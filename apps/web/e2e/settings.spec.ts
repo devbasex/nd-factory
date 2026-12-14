@@ -40,12 +40,28 @@ test("R14 は、つなぐアカウントを確認のダイアログで出し、�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("R19 の手元のマシンの登録は 3 つの手順で token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
+test("R19 のマシンの登録は、コマンドを 1 つ出し、閉じた後の画面に出さない（#619）", async ({ page }) => {
+  await page.goto(`${DUMMY}/me/machines`);
+  const section = page.locator('main [data-part="local-machines"]');
+  await section.getByRole("button", { name: "マシンを登録", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator('[data-step="waiting"]')).toContainText("nd-runtime setup");
+  const command = (await dialog.locator("pre code").textContent()) ?? "";
+  expect(command).not.toBe("");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.content()).not.toContain(command);
+});
+
+test("R19 の手元のマシンの前の手順の登録は 3 つの手順で token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/me/machines`);
   const section = page.locator('main [data-part="local-machines"]');
   await expect(section.locator('[data-part="machine-select"] option')).toHaveCount(3);
   await section.getByRole("button", { name: "マシンを登録", exact: true }).click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "前の手順で登録する", exact: true }).click();
   await expect(dialog.locator('[data-step="1"]')).toContainText("SHA-256");
   expect(await smallTargets(page)).toEqual([]);
   await dialog.getByRole("button", { name: "次へ", exact: true }).click();

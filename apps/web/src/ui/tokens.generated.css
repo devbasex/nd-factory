@@ -37,6 +37,7 @@
   --font-size-section: 1rem;
   --font-size-title: 1.125rem;
   --font-size-input: 1rem;
+  --font-size-chat: 1rem;
   --font-family-base: system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   --font-family-mono: ui-monospace, monospace;
   --space-1: 0.25rem;
@@ -53,6 +54,8 @@
   --size-side: 270px;
   --size-content-max: 1200px;
   --size-field-max: 32rem;
+  --size-chat-max: 720px;
+  --size-panel: 360px;
   --motion-color: 120ms;
   --motion-dialog: 180ms;
 }

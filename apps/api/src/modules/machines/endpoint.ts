@@ -10,6 +10,7 @@ import { commitMachineRequest, readMachine } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import { checkRuntimeVersion } from "./version.ts";
+import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
 import { operationByRoute } from "@nd-factory/contracts/operations";
 
 // エンドポイント machine の HTTP の要求の処理。利用者向けの振り分け（dispatch）を通さない（本文のバイト列と要求の nonce のヘッダと応答のヘッダが要るため）。
@@ -29,7 +30,7 @@ const LANE_RESULTS_OPERATION = "machine.lane_instruction_results.create";
 const APPROVALS_OPERATION = "machine.approvals.create";
 const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
 const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
-const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION, LANE_INSTRUCTIONS_OPERATION, LANE_RESULTS_OPERATION, APPROVALS_OPERATION, SESSION_INSTRUCTIONS_OPERATION, SESSION_REPORTS_OPERATION]);
+const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION, LANE_INSTRUCTIONS_OPERATION, LANE_RESULTS_OPERATION, APPROVALS_OPERATION, SESSION_INSTRUCTIONS_OPERATION, SESSION_REPORTS_OPERATION, REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION]);
 
 // ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
 export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
@@ -98,6 +99,11 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   }
 
   const body = event.body === undefined ? new Uint8Array() : event.isBase64Encoded ? Buffer.from(event.body, "base64") : Buffer.from(event.body, "utf8");
+  // コマンド 1 つの登録は token を持つ前の要求。登録コードと、それに結んだ proof で照合する（registrations.ts）
+  if (operation === REGISTRATION_CLAIM_OPERATION || operation === REGISTRATION_CONFIRM_OPERATION) {
+    const result = await registrationRequest({ operation, code: bearerOf(event), proof: header(event, "dpop"), url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, log }, deps);
+    return reply(result.status, result.body);
+  }
   const auth = await authenticateMachine(
     { token: bearerOf(event), proof: header(event, "dpop"), method: "POST", url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, operation, log },
     deps,
@@ -201,11 +207,12 @@ async function lanesExchange(operation: string, auth: MachineAuthOk, json: unkno
 async function sessionsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
   const { nowMs, log } = context;
   const reports = operation === SESSION_REPORTS_OPERATION ? sessionReportsRequest.safeParse(json) : null;
-  if (!(reports ?? sessionInstructionsRequest.safeParse(json)).success) return problem(400, "body_invalid");
+  const asked = sessionInstructionsRequest.safeParse(json);
+  if (!(reports ?? asked).success) return problem(400, "body_invalid");
   const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
-  const body = reports?.data === undefined ? { instructions: await local.sessionInstructions(deps.db, auth.machineId) } : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
+  const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, asked.data?.teams === true) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

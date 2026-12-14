@@ -1,6 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { env } from "node:process";
+import { fileURLToPath } from "node:url";
 import { sessionReport, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
@@ -12,6 +15,7 @@ import { MACHINE_ID, TOKEN } from "./support.ts";
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
 const SES2 = "ses_01890a5d-ac96-774b-bcce-0000000000a2" as const;
 const NAMES = sessionNames(SES, MACHINE_ID);
+const TEAM = "team_01890a5d-ac96-774b-bcce-000000000001" as const;
 const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
 
 let root: string;
@@ -86,10 +90,10 @@ type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
   createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
-const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, ...over });
+const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
-  m.accept(instructions);
+  m.accept(instructions, [TEAM]);
   await m.idle();
   const reports = [...m.reports()];
   for (const report of reports) sessionReport.parse(report);
@@ -142,10 +146,10 @@ describe("始める・停止・再開・削除", () => {
   it("二重の指示でも、コンテナは 1 つ。処理の途中と、結果を送る前の指示は、もう一度受けない", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
-    m.accept([instruction(), instruction()]);
-    m.accept([instruction()]);
+    m.accept([instruction(), instruction()], [TEAM]);
+    m.accept([instruction()], [TEAM]);
     await m.idle();
-    m.accept([instruction()]);
+    m.accept([instruction()], [TEAM]);
     await m.idle();
     expect(m.reports()).toEqual([{ ...DONE, kind: "running" }]);
     expect(sessionCreates(docker)).toHaveLength(1);
@@ -166,12 +170,33 @@ describe("始める・停止・再開・削除", () => {
   it.each([
     ["access", 10, "access", "github_login_required"],
     ["access", 11, "access", "repo_not_writable"],
+    // GitHub に確かめられない
+    ["access", 1, "access", "clone_failed"],
+    ["clone", 15, "repository", "issue_authors_open"],
     ["start", 13, "claude", "claude_login_required"],
     ["start", 14, "claude", "claude_failed"],
   ])("%s が %i で終わると、段階と理由を知らせる", async (name, code, step, problem) => {
     const docker = fakeDocker();
     docker.scripts[name] = bad(code, "\u001b[31m理由\u001b[0m");
     expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "failed", step, problem: { code: problem, text: "理由" } }]);
+    // 書き込めると確かめるまで、コンテナを作らない
+    expect(docker.containers.has(NAMES.container)).toBe(name !== "access");
+  });
+
+  it("使用するチームの外と、チームの分からない指示では始めない。停止は受ける", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    const refused = [{ ...DONE, kind: "failed", step: "image", problem: { code: "team_not_enabled", text: "" } }];
+    for (const [i, teams] of [[instruction(), []], [instruction({ team_id: undefined }), [TEAM]]] as const) {
+      m.accept([i], teams);
+      await m.idle();
+      expect(m.reports()).toEqual(refused);
+      m.sent(m.reports());
+    }
+    expect(docker.calls).toEqual([]);
+    m.accept([instruction({ kind: "stop", generation: 2 })], []);
+    await m.idle();
+    expect(m.reports()).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
   });
 
   it("Docker が無い・古いときは、始めずに理由を知らせる", async () => {
@@ -187,7 +212,7 @@ describe("始める・停止・再開・削除", () => {
     const docker = fakeDocker();
     const m = manager(docker);
     docker.scripts["access"] = () => {
-      m.accept([instruction({ kind: "stop", generation: 2 })]);
+      m.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
       return ok();
     };
     const reports = await process(m, instruction());
@@ -335,11 +360,57 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const server = h.server;
     const docker = fakeDocker();
     server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
     await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
     h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
     await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running") && server.heartbeats.at(-1)?.containers?.sessions?.length === 1);
     expect(server.heartbeats[0]?.containers).toEqual({ state: "ready", sessions: [] });
     expect(server.heartbeats.at(-1)?.containers).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
     expect(server.invalid).toBe(0);
+  });
+
+  it("席を失ったか、オフにしたチームの指示は、始めずに断る", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    server.sessionInstructions = [instruction()];
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.length > 0);
+    expect(server.sessionReports).toMatchObject([{ kind: "failed", problem: { code: "team_not_enabled" } }]);
+    expect(docker.containers.has(NAMES.container)).toBe(false);
+  });
+});
+
+describe("session.sh", () => {
+  /** 偽の gh と git で手順を打ち、終了コードを返す */
+  const run = async (args: string[], gh: string, settings?: object): Promise<number> => {
+    const bin = join(root, "bin");
+    await mkdir(join(root, "web", ".ndf"), { recursive: true });
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, "gh"), `#!/bin/sh\n[ "$1" = auth ] && exit 0\n${gh}\n`, { mode: 0o755 });
+    await writeFile(join(bin, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    if (settings !== undefined) await writeFile(join(root, "web", ".ndf", "release.json"), JSON.stringify(settings));
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    return await new Promise((resolve) => execFile("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, ND_WORK: root } }, (error) => resolve(error === null ? 0 : Number(error.code))));
+  };
+
+  it.each([
+    ["書き込める", "echo true", 0],
+    ["書き込みの権限が無い", "echo false", 11],
+    ["見えない", "echo 'gh: Not Found (HTTP 404)' >&2; exit 1", 11],
+    ["GitHub に確かめられない", "echo 'error connecting to api.github.com' >&2; exit 1", 1],
+  ])("access: %s", async (_name, gh, code) => {
+    expect(await run(["access", "acme/web"], gh)).toBe(code);
+  });
+
+  const ALL = { queue: { authors: "all" } };
+  it.each([
+    ["公開で、だれの Issue でも流す設定", "echo false", ALL, 15],
+    ["公開かを読めず、だれの Issue でも流す設定", "exit 1", ALL, 15],
+    ["公開で、既定の設定", "echo false", { queue: {} }, 0],
+    ["公開で、設定が無い", "echo false", undefined, 0],
+    ["非公開で、だれの Issue でも流す設定", "echo true", ALL, 0],
+  ])("clone: %s", async (_name, gh, settings, code) => {
+    expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
   });
 });

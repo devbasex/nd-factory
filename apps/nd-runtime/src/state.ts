@@ -96,7 +96,7 @@ const runtimeStateSchema = z.looseObject({
 
 export type RuntimeState = z.infer<typeof runtimeStateSchema>;
 
-const STATE_FILE = "state.json";
+export const STATE_FILE = "state.json";
 const LOCK_RETRY_MS = 20;
 
 /** 状態ディレクトリ。Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/`（既定 `~/.local/state/nd-runtime/`）、macOS は `~/Library/Application Support/nd-runtime/` */

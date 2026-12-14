@@ -26,17 +26,18 @@ import { collectedPlaces, type PlacementData, placementLabel } from "./local/gro
 import { machineNotices } from "./local/machine-notices.ts";
 import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
+import { Command, SetupMachineDialog } from "./me-machine-setup.tsx";
 import { machineNeedsAction } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
-import { ReasonField } from "./shared/decision.tsx";
+import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・コンテナ・同時実行の上限・登録の解除を項目に並べる。
-// 登録はダイアログで行う。NDF の認証（#626）・使用するチーム（#620）・登録の流れ（#619）・コンテナの操作（#617）・上限の変更（#628）は、
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
+// 登録はダイアログで行う（コマンド 1 つの登録と、前の手順の登録）。NDF の認証（#626）・コンテナの操作（#617）・上限の変更（#628）は、
 // それぞれの課題がこの枠に項目を足す（web-screens.md の「設定」）。一覧はつながっているときだけ読む。登録の後に状態が変わるので、間隔ごとに読み直す
 
 type Machine = ListRow<"machines.list">;
@@ -103,7 +104,7 @@ function MachineWriteDialogs({ action, anew, onAnew, onClose }: { action: Settin
   );
 }
 
-export function MachinesScreen({ client, io }: RouteScreenProps<"R19">) {
+export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const { t } = useI18n();
   const returnTo = routePath("R19");
   const spec = useMemo(
@@ -128,7 +129,8 @@ export function MachinesScreen({ client, io }: RouteScreenProps<"R19">) {
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload: read.reload });
   const online = io.online();
   const [search, setSearch] = useSearchParams();
-  const [dialog, setDialog] = useState<"register" | "update" | null>(null);
+  // setup はコマンド 1 つの登録、register は前の手順（init・register・install）の登録
+  const [dialog, setDialog] = useState<"setup" | "register" | "update" | null>(null);
   const [removing, setRemoving] = useState<Machine | null>(null);
   const [kind, setKind] = useState("");
   const [reason, setReason] = useState("");
@@ -174,7 +176,7 @@ export function MachinesScreen({ client, io }: RouteScreenProps<"R19">) {
       { replace: true },
     );
   const registerButton = (
-    <Button variant={value?.machines.length === 0 ? "primary" : "normal"} needsConnection={!online} disabled={value === null} onClick={() => setDialog("register")}>
+    <Button variant={value?.machines.length === 0 ? "primary" : "normal"} needsConnection={!online} disabled={value === null} onClick={() => setDialog("setup")}>
       {t("screens.me.machines.register")}
     </Button>
   );
@@ -212,6 +214,17 @@ export function MachinesScreen({ client, io }: RouteScreenProps<"R19">) {
         value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
         body: <Environment machine={machine} online={online} onUpdate={() => setDialog("update")} />,
       },
+      ...(usesTeams(machine, frame)
+        ? [
+            {
+              id: "teams",
+              title: "settings.machines.teams",
+              state: "done",
+              value: enabledTeamNames(machine, frame).join("・") || t("settings.machines.teamsNone"),
+              body: <MachineTeams machine={machine} reload={read.reload} {...{ client, io, frame }} />,
+            } satisfies SettingsItem,
+          ]
+        : []),
       {
         id: "containers",
         title: "settings.machines.containers",
@@ -278,7 +291,18 @@ export function MachinesScreen({ client, io }: RouteScreenProps<"R19">) {
         }
         items={items}
       />
-      {dialog === null || value === null ? null : (
+      {dialog === "setup" ? (
+        <SetupMachineDialog
+          client={client}
+          io={io}
+          onLegacy={() => setDialog("register")}
+          onClose={() => {
+            setDialog(null);
+            read.reload();
+          }}
+        />
+      ) : null}
+      {dialog === null || dialog === "setup" || value === null ? null : (
         <RegisterMachineDialog
           client={client}
           io={io}
@@ -361,6 +385,89 @@ function Environment({ machine, online, onUpdate }: { machine: Machine; online: 
   );
 }
 
+type Frame = RouteScreenProps<"R19">["frame"];
+const TEAMS_UPDATE = "machine_teams.update";
+
+// 登録待ちと止めたマシンでは何も始められないので、使用するチームの項目を出さない
+const usesTeams = (machine: Machine, frame: Frame) => frame.teams !== null && frame.teams.length > 0 && (machine.state === "online" || machine.state === "offline");
+const enabledTeamNames = (machine: Machine, frame: Frame) => (frame.teams ?? []).filter((team) => machine.enabled_team_ids?.includes(team.team_id) ?? true).map((team) => team.name);
+
+// 使用するチーム。1 つずつ変える。オフにするときは、動いているセッションをどうするかを選ぶまで送らない（初めから選んでおかない）
+function MachineTeams({ machine, client, io, frame, reload }: { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; frame: Frame; reload: () => void }) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
+  const online = io.online();
+  const [turningOff, setTurningOff] = useState<{ team_id: string; name: string } | null>(null);
+  const [use, setUse] = useState("");
+  const [error, setError] = useState<MessageKey | undefined>(undefined);
+  const teams = frame.teams ?? [];
+  const send = (teamId: string, values: { use?: string }) => action.run(TEAMS_UPDATE, values, { ids: { machine_id: machine.machine_id, team_id: teamId } }, "screens.me.machines.teams.saved");
+  const close = () => {
+    setTurningOff(null);
+    setUse("");
+    setError(undefined);
+  };
+  const turnOff = () => {
+    if (turningOff === null) return;
+    const values = use === "" ? {} : { use };
+    const invalid = fieldErrorsOf(checkFields(TEAMS_UPDATE, values));
+    setError(invalid?.["use"]);
+    if (invalid !== null) return;
+    close();
+    send(turningOff.team_id, values);
+  };
+  const projectsOf = (teamId: string) => [...(frame.projectTeams ?? [])].flatMap(([project, team]) => (team === teamId ? [projectNameOf(frame, project)] : []));
+  return (
+    <div data-part="machine-teams">
+      <p className="nd-note">{t("screens.me.machines.teams.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <ul>
+        {teams.map((team) => (
+          <li key={team.team_id}>
+            <label>
+              <input
+                type="checkbox"
+                value={team.team_id}
+                checked={machine.enabled_team_ids?.includes(team.team_id) ?? true}
+                disabled={!online || action.busy}
+                onChange={(event) => (event.target.checked ? send(team.team_id, { use: "on" }) : setTurningOff(team))}
+              />
+              {team.name}
+            </label>{" "}
+            <span className="nd-note">{projectsOf(team.team_id).join("・")}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="nd-note">{t("screens.me.machines.teams.publicHelp")}</p>
+      <ConfirmDialog
+        open={turningOff !== null}
+        title={t("screens.me.machines.teams.offTitle")}
+        body={t("screens.me.machines.teams.offBody", { team: turningOff?.name ?? "", machine: machine.name })}
+        confirmLabel={t("screens.me.machines.teams.off")}
+        onConfirm={turnOff}
+        onClose={close}
+      >
+        <SelectField
+          label={t("fields.machine_teams_update.use.label")}
+          value={use}
+          options={[
+            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
+            { value: "off_keep", label: t("screens.me.machines.teams.offKeep") },
+            { value: "off_stop", label: t("screens.me.machines.teams.offStop") },
+          ]}
+          onChange={setUse}
+        />
+        {error === undefined ? null : (
+          <p className="nd-error" role="alert">
+            {t(error)}
+          </p>
+        )}
+      </ConfirmDialog>
+      <BlindDialog action={action} />
+    </div>
+  );
+}
+
 // 持ち主が install --lane-repo で許したリポジトリ
 function LaneRepos({ lanes }: { lanes: Machine["lanes"] }) {
   const { t } = useI18n();
@@ -408,17 +515,6 @@ const INSTALL_COMMAND = "node nd-runtime.mjs install";
 const HOOK_COMMAND = "node nd-runtime.mjs hook-install";
 const CONTAINER_HOOK_COMMANDS = `docker cp nd-runtime.mjs dev:/tmp/nd-runtime.mjs
 docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install`;
-
-function Command({ label, text }: { label?: string; text: string }) {
-  return (
-    <>
-      {label === undefined ? null : <p>{label}</p>}
-      <pre className="nd-command" tabIndex={0}>
-        <code>{text}</code>
-      </pre>
-    </>
-  );
-}
 
 /** 発行の結果。token は閉じるまでこのダイアログの状態だけが持つ */
 type Registered = { token: string | null; command: string };

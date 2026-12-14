@@ -297,9 +297,75 @@ textarea {
   flex-direction: column;
   gap: var(--space-2);
 }
-.nd-unit[data-kind="human"] {
+/* 自分の発言は吹き出しにし、応答は枠の無い本文にする */
+.nd-unit-body {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.nd-unit[data-kind="human"],
+.nd-unit[data-kind="command"] {
   align-items: flex-end;
-  text-align: end;
+}
+.nd-unit:is([data-kind="human"], [data-kind="command"]) > .nd-unit-body {
+  max-inline-size: 85%;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--space-4);
+  background: var(--color-selected);
+  line-height: 1.6;
+}
+/* 時刻・コピー・元の行。発言より控えめにする */
+.nd-unit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  max-inline-size: 100%;
+}
+.nd-unit-foot > .nd-source {
+  display: contents;
+}
+.nd-unit-foot > .nd-source > :not(button) {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+.nd-unit-foot button,
+.nd-code-head button,
+.nd-unit .nd-disclosure-head button {
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  padding-inline: var(--space-2);
+}
+.nd-unit-foot button,
+.nd-code-head {
+  font-size: var(--font-size-note);
+}
+:is(.nd-unit-foot, .nd-code-head, .nd-unit .nd-disclosure-head) button:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+/* ツールの実行など、畳んだ 1 行だけの単位は、開くまで時刻と元の行を出さない */
+.nd-unit[data-quiet="true"]:not(:has([data-open="true"])) > .nd-unit-foot {
+  display: none;
+}
+.nd-code-block {
+  margin-block: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.nd-code-block pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+.nd-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: var(--space-3);
+  background: var(--color-side);
+  color: var(--color-muted);
 }
 .nd-unit[data-kind="gap"],
 .nd-unit[data-kind="file_switch"],
@@ -339,15 +405,39 @@ textarea {
   align-items: center;
   gap: var(--space-2);
 }
+/* 開いた中身は、左の線で会話と分ける */
+.nd-disclosure[data-open="true"] > div:last-child {
+  margin-block: var(--space-1) var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border);
+}
+/* ツールの実行は、枠の無い控えめな 1 行にする */
 .nd-tool-card,
+.nd-unit .nd-disclosure {
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+}
+.nd-tool-card > .nd-disclosure > .nd-disclosure-head {
+  flex-wrap: nowrap;
+}
+.nd-tool-card > .nd-disclosure > .nd-disclosure-head > button {
+  margin-inline-start: calc(var(--space-2) * -1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-tool-card .nd-badge {
+  flex: none;
+}
+.nd-tool-card .nd-badge[data-tone="done"] {
+  background: none;
+  color: var(--color-muted);
+}
 .nd-question-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
-}
-.nd-tool-card[data-error="true"] {
-  border-color: var(--color-tone-failed-text);
 }
 .nd-image-button {
   padding: 0;
@@ -918,7 +1008,8 @@ textarea {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-6);
+  margin-block: var(--space-4);
 }
 .nd-chat-head {
   display: flex;
@@ -926,26 +1017,59 @@ textarea {
   align-items: center;
   gap: var(--space-2);
 }
-/* 入力欄は会話の下端に固定する。下端の帯がある幅では、その上に置く */
+/* 入力欄などは会話の下端に固定する。下端の帯がある幅では、その上に置く */
 .nd-chat {
   --nd-chat-bottom: var(--nd-bar-height);
 }
-.nd-composer {
+.nd-chat-dock {
   position: sticky;
   inset-block-end: var(--nd-chat-bottom);
-  background: var(--color-surface);
-  border-block-start: 1px solid var(--color-border);
-  padding-block: var(--space-2);
+  /* 会話が短くても、画面の下に置く */
+  margin-block-start: auto;
+  padding-block-end: var(--space-2);
+  background: var(--color-ground);
 }
 .nd-chat-end {
   scroll-margin-block-end: var(--nd-chat-bottom);
 }
-/* 会話の文を書く欄は、会話の幅いっぱいに使う */
-.nd-composer .nd-field {
-  max-inline-size: none;
+.nd-composer > p {
+  margin-block: var(--space-1) 0;
 }
+.nd-composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--space-4);
+}
+.nd-composer-box:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+/* 書いた分だけ伸びる。field-sizing を知らないブラウザーでは、2 行のまま中で送る */
 .nd-composer textarea {
-  min-block-size: calc(var(--size-target-min) * 2);
+  flex: 1;
+  min-inline-size: 0;
+  max-block-size: 30vh;
+  padding: var(--space-2);
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: var(--font-size-chat);
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
+}
+.nd-composer textarea::placeholder {
+  color: var(--color-muted);
+}
+.nd-composer-box .nd-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 /* 答えの欄は箱を作らない。固定の帯が動ける範囲（包む箱）を画面の本文の全体にし、
    答えの欄が画面の外にある間に帯が欄の頭まで引き上がって、課題や選択肢の上へ重ならないようにする */
@@ -966,7 +1090,7 @@ textarea {
     --nd-bar-space: 0px;
     scroll-padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-2));
   }
-  :root:has(.nd-top-action, .nd-chat-slots) {
+  :root:has(.nd-top-action, .nd-chat-dock) {
     --nd-bar-space: calc(var(--size-target-min) + var(--space-8));
   }
   /* 答えの 3 つのボタンは狭い幅で 2 段に折り返すので、2 段分を空ける */
@@ -995,12 +1119,11 @@ textarea {
 }
 /* 横にしたスマートフォン。下端の固定の帯を本文の流れに戻して、本文の高さを残す */
 @media (max-width: 639px) and (max-height: 499px) {
-  :root:has(.nd-top-action, .nd-answer-bar, .nd-chat-slots, .nd-composer) {
+  :root:has(.nd-top-action, .nd-answer-bar, .nd-chat-dock, .nd-composer) {
     --nd-bar-space: 0px;
   }
   .nd-answer-bar,
-  .nd-composer,
-  .nd-body .nd-chat-slots,
+  .nd-body .nd-chat-dock,
   .nd-top-action {
     position: static;
   }
@@ -1107,16 +1230,137 @@ textarea {
 }
 
 /* R17 手元の会話 */
-.nd-local-session {
-  min-inline-size: 0;
+.nd-body > main:has(> .nd-local-session) {
+  padding-block: 0;
 }
 .nd-local-main {
+  display: flex;
+  flex-direction: column;
   min-inline-size: 0;
+  min-block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height));
+}
+.nd-local-main > .nd-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* 会話と入力欄は、読みやすい幅で止めて中央に置く */
+.nd-local-main > .nd-chat > :not(dialog) {
+  inline-size: 100%;
+  max-inline-size: var(--size-chat-max);
+  margin-inline: auto;
+}
+.nd-local-main .nd-chat-flow {
+  font-size: var(--font-size-chat);
+  line-height: 1.8;
+}
+.nd-local-main .nd-document h2 {
+  font-size: var(--font-size-title);
+}
+.nd-local-main .nd-document > :first-child {
+  margin-block-start: 0;
+}
+.nd-local-main .nd-document :not(pre) > code {
+  padding-inline: var(--space-1);
+  border-radius: var(--space-1);
+  background: var(--color-side);
+}
+.nd-local-main .nd-document code {
+  font-size: var(--font-size-body);
 }
 .nd-local-head {
   display: grid;
   gap: var(--space-1);
+  padding-block: var(--space-2);
+  background: var(--color-ground);
   overflow-wrap: anywhere;
+}
+.nd-local-head h1,
+.nd-local-head > p {
+  margin: 0;
+}
+.nd-local-head h1 {
+  min-inline-size: 0;
+}
+.nd-local-actions {
+  position: relative;
+  display: flex;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+.nd-local-actions > .nd-menu {
+  position: static;
+}
+.nd-local-actions .nd-menu-button {
+  border-color: transparent;
+  background: none;
+  color: var(--color-muted);
+}
+.nd-local-actions > .nd-menu > .nd-menu-panel {
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+}
+/* 補助パネル。1024 px 未満では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
+.nd-panel {
+  position: fixed;
+  inset-block: var(--nd-top-space) var(--nd-bar-height);
+  inset-inline: 0;
+  z-index: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-ground);
+}
+.nd-panel-head {
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-ground);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-panel-head h2 {
+  margin: 0;
+}
+.nd-panel-body {
+  padding: var(--space-3) var(--space-4);
+}
+@media (max-width: 1023px) {
+  .nd-local-session[data-paneled="true"] > .nd-local-main {
+    visibility: hidden;
+  }
+}
+@media (min-width: 640px) {
+  .nd-panel {
+    inset-inline-start: var(--size-side);
+  }
+  :root:has(.nd-composer) {
+    scroll-padding-block-end: calc(var(--nd-bar-height) + 12rem);
+  }
+}
+/* 高さに余裕のある画面では、見出しも上に留める */
+@media (min-width: 640px) and (min-height: 600px) {
+  .nd-local-head {
+    position: sticky;
+    inset-block-start: var(--nd-top-space);
+    z-index: 1;
+  }
+  :root:has(.nd-local-head) {
+    scroll-padding-block-start: calc(var(--nd-top-space) + 7rem);
+  }
+}
+@media (min-width: 1024px) {
+  .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
+    max-inline-size: none;
+    padding-inline-end: calc(var(--size-panel) + var(--space-4));
+  }
+  .nd-panel {
+    inset-inline-start: auto;
+    inline-size: var(--size-panel);
+    border-inline-start: 1px solid var(--color-border);
+  }
 }
 /* 手元の会話の status。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
 .nd-status {
@@ -1161,11 +1405,18 @@ textarea {
   overflow-wrap: anywhere;
   min-inline-size: 0;
 }
-.nd-chat-unseen {
-  position: sticky;
-  inset-block-end: var(--nd-chat-bottom);
-  text-align: center;
-  scroll-margin-block-end: var(--nd-chat-bottom);
+/* 下へ戻るボタンは、固定した領域のすぐ上に浮かべる */
+.nd-chat-jump {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  padding-block-end: var(--space-2);
+  pointer-events: none;
+}
+.nd-chat-jump button {
+  pointer-events: auto;
 }
 .nd-chat-newer {
   display: flex;
@@ -1177,13 +1428,10 @@ textarea {
   max-block-size: 25vh;
   overflow-y: auto;
 }
-.nd-chat-slots {
-  position: sticky;
-  inset-block-end: var(--nd-chat-bottom);
-  background: var(--color-surface);
+/* 固定した領域の中にフォーカスがある間は、その側の送りの余白を外す。余白を残すと、1 文字を打つたびに会話が動く */
+:root:root:has(.nd-chat-dock :focus) {
+  scroll-padding-block-end: 0;
 }
-@media (min-width: 1024px) {
-  .nd-local-session .nd-chat-flow article {
-    max-inline-size: 72ch;
-  }
+:root:root:has(.nd-local-head :focus) {
+  scroll-padding-block-start: 0;
 }

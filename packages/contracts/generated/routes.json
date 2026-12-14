@@ -397,6 +397,24 @@
   },
   {
     "method": "POST",
+    "path": "/v1/machine_teams/update",
+    "operation": "machine_teams.update",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine_registrations/get",
+    "operation": "machine_registrations.get",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine_registrations/create",
+    "operation": "machine_registrations.create",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/machine_downloads/list",
     "operation": "machine_downloads.list",
     "endpoint": "user"
@@ -657,6 +675,18 @@
     "method": "POST",
     "path": "/v1/machine/session_reports/create",
     "operation": "machine.session_reports.create",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/registrations/create",
+    "operation": "machine.registrations.create",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/registration_confirmations/create",
+    "operation": "machine.registration_confirmations.create",
     "endpoint": "machine"
   },
   {

@@ -7,7 +7,7 @@ import { REREGISTER_FLAG_FILE, SEND_AT_FILE, sendSigned, type ClientContext } fr
 import { machineIdOf } from "./keys.ts";
 import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
-import { readState, writeFileAtomic, writeState } from "./state.ts";
+import { readState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
 // `register`: 画面で発行した登録の token を標準入力で受け、最初のハートビートを送って登録を終える
 
@@ -59,12 +59,43 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
     return 2;
   }
 
+  const sent = await sendFirstHeartbeat(dir, state, { api, token, ...(opts.distributionKey === undefined ? {} : { distributionKey: opts.distributionKey }) }, io, deps);
+  if (sent.code !== 0) return sent.code;
+  const { pending, owner } = sent;
+  io.out("登録しました");
+  if (owner !== undefined) io.out(`この PC の Claude Code の会話ログを画面で読めるのは ${owner} さんだけです`);
+  const proceed = opts.yes === true || (io.interactive && isYes(await io.ask("続けますか？ [y/N] ")));
+  const latest = (await readState(dir)) ?? pending;
+  if (!proceed) {
+    await writeState(dir, { ...latest, send_declined: true });
+    io.out("会話ログを送らない設定にしました。送るには、--yes を付けて register をもう一度打ってください");
+    return 0;
+  }
+  const { send_declined: _declined, ...rest } = latest;
+  await writeState(dir, rest);
+  io.out("続けて、install を打って常駐サービスとして入れてください");
+  return 0;
+}
+
+/**
+ * 受けた token を状態へ書き、最初のハートビートを送る（`register` と `setup` が使う）。会話ログを送らない印を立てたまま書くので、
+ * 送ってよいかは呼び手が決めて印を外す。失敗は表示して、0 でない終了コードを返す
+ */
+export async function sendFirstHeartbeat(
+  dir: string,
+  state: RuntimeState,
+  target: { api: string; token: string; distributionKey?: string },
+  io: Io,
+  deps: RegisterDeps,
+): Promise<{ code: 0; pending: RuntimeState; owner: string | undefined } | { code: 1 | 4 }> {
+  const { api, token } = target;
+  if (state.key_jwk === undefined || state.key_storage === undefined) throw new Error("端末キーがありません");
   // 持ち主を表示して利用者が続けると答えるまで、会話ログを送らない印を立てておく（通信の失敗・確認中の中断でも送れる状態にしない）
   const pending = { ...state, api, token, machine_state: "pending" as const, send_declined: true };
   // 配布キーの固定は登録ごとにやり直す（古い配布キーが漏れたときに、登録し直せば抜けられる）
   delete pending.response_trust;
   delete pending.response_unverified;
-  if (opts.distributionKey !== undefined) pending.response_trust = { key: opts.distributionKey };
+  if (target.distributionKey !== undefined) pending.response_trust = { key: target.distributionKey };
   delete pending.server_nonce;
   delete pending.socket_url;
   // マシンの ID は今回受けた token から取り直す（前の登録の ID を引き継がない）
@@ -100,7 +131,7 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
       break;
     case "outdated":
       io.err(`nd ランタイムを更新してください（必要な版 ${result.outdated}）`);
-      return 4;
+      return { code: 4 };
     case "stopped":
     case "rejected":
       io.err(
@@ -108,34 +139,21 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
           ? "手元の時計がずれています。時計を合わせてもう一度打ってください"
           : `登録を受け付けられませんでした（${result.status} ${result.reason}）。画面で登録し直してください`,
       );
-      return 1;
+      return { code: 1 };
     case "limited":
       io.err(`送る量の上限に達しています（${result.limited}）。しばらくしてからもう一度打ってください`);
-      return 1;
+      return { code: 1 };
     case "retry":
       if (result.reason === "response_unverified") {
         io.err("応答の署名を検証できませんでした。画面のコマンドをそのまま写したかを確かめて、もう一度打ってください");
-        return 1;
+        return { code: 1 };
       }
       io.err(`接続先へ送れませんでした（${result.reason}）。接続を確かめて、もう一度打ってください`);
-      return 1;
+      return { code: 1 };
   }
 
   const parsed = heartbeatResponse.safeParse(result.body);
-  const owner = parsed.success ? parsed.data.owner_name : undefined;
-  io.out("登録しました");
-  if (owner !== undefined) io.out(`この PC の Claude Code の会話ログを画面で読めるのは ${owner} さんだけです`);
-  const proceed = opts.yes === true || (io.interactive && isYes(await io.ask("続けますか？ [y/N] ")));
-  const latest = (await readState(dir)) ?? pending;
-  if (!proceed) {
-    await writeState(dir, { ...latest, send_declined: true });
-    io.out("会話ログを送らない設定にしました。送るには、--yes を付けて register をもう一度打ってください");
-    return 0;
-  }
-  const { send_declined: _declined, ...rest } = latest;
-  await writeState(dir, rest);
-  io.out("続けて、install を打って常駐サービスとして入れてください");
-  return 0;
+  return { code: 0, pending, owner: parsed.success ? parsed.data.owner_name : undefined };
 }
 
 /** 標準入力から 1 行を読む。端末なら入力を表示しない */
@@ -183,7 +201,7 @@ function isYes(answer: string): boolean {
 }
 
 /** https の URL の origin を返す。手元の試験のために、ループバックだけ http を許す */
-function parseApi(value: string): string | null {
+export function parseApi(value: string): string | null {
   let url: URL;
   try {
     url = new URL(value);

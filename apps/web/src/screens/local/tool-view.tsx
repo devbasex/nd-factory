@@ -241,7 +241,7 @@ export function SubagentCard({ block, images, subagents }: { block: ToolUse; ima
   return (
     <div className="nd-tool-card" data-tool="subagent" data-error={block.result?.isError === true}>
       <Disclosure label={t("local.render.subagent", { description })} badge={<ResultBadge result={block.result} />}>
-        {report.length > 0 ? <DocumentBody markdown={report} links="app-or-https-confirm" /> : null}
+        {report.length > 0 ? <DocumentBody markdown={report} links="app-or-https-confirm" copyCode /> : null}
         {block.result?.parts.map((part, i) => (part.type === "image" ? <ImageView key={i} image={part.ref} images={images} /> : null))}
         <SubagentConversation block={block} subagents={subagents} />
       </Disclosure>

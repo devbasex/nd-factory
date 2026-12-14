@@ -188,7 +188,7 @@ Claude Code の hook が会話の始まりを知らせ、nd ランタイムが�
 | I22 | 終わらない差し替えは同じ番号で呼び直し、確かめられるまで保留を下ろさない | これから | [データ](detail/database.md#受け持つ不変条件) |
 | I23 | 会話の操作は、承認の依頼の状態を変えない | これから | [オーガナイザー](detail/organizer.md#受け持つ不変条件) |
 | I24 | オーガナイザー専用の委任は、どの段階でも承認を確定できない | これから | 同上 |
-| I25 | マシンの要求は、登録の token と端末キーの署名がそろったときだけ通る | 守る | [マシンの守り](detail/machine-security.md#受け持つ不変条件) |
+| I25 | マシンの要求は、登録の token と端末キーの署名がそろったときだけ通る。登録の途中だけは、token の代わりに登録コードを使う | 守る | [マシンの守り](detail/machine-security.md#受け持つ不変条件) |
 | I26 | 使い終えた token が正しい署名つきで来たら、盗用としてマシンを止める | 守る | 同上 |
 | I27 | nd ランタイムは、署名と要求に結んだ値の合う応答だけを受け入れる | 配布キーを固定したマシンで守る。API が署名するのは、反映のパイプラインがある設置だけ | 同上 |
 | I28 | 動かすのは、署名した配布のマニフェストに載るものだけ。版を下げない | これから | 同上 |
@@ -230,7 +230,7 @@ Claude Code の hook が会話の始まりを知らせ、nd ランタイムが�
 | キューか実行を中心にする | 進みは読めても、指示と相談の入口が無い。なぜその順で、何を頼んだかは会話にしか残らない |
 | 人を待つものの一覧を中心にする | 待つものは読めるが、次に何を頼むかを決められない。見落としを防ぐ役は、ヘッダーのベルが受け持つ |
 
-利用者は手元で、Claude Code と会話しながら承認に答え、途中で指示している。画面でも同じ形なら、覚え直さずに使える。枠のセッションの一覧と、最後に開いた会話から始まる最初の画面は、この形になっている（[ナビゲーション](detail/web-routes.md#ナビゲーション)）。補助パネルとカードはまだ無く、[ルートの作り直し](detail/web-routes.md#画面の作り直し) が順に替える。それまでは、スプリントの画面と承認待ちの一覧が動く。
+利用者は手元で、Claude Code と会話しながら承認に答え、途中で指示している。画面でも同じ形なら、覚え直さずに使える。枠のセッションの一覧と、最後に開いた会話から始まる最初の画面は、この形になっている（[ナビゲーション](detail/web-routes.md#ナビゲーション)）。補助パネルは枠だけがあり、その中身と承認のカードはまだ無い。[ルートの作り直し](detail/web-routes.md#画面の作り直し) が順に替える。それまでは、スプリントの画面と承認待ちの一覧が動く。
 
 ### セッションは 1 つのコンテナに 1 つにする
 
@@ -295,7 +295,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 
 | 主題 | 文書 |
 | --- | --- |
-| 画面の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#会話の画面の作り直し) と [mock/](mock/README.md) |
+| 画面の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | スプリントとレーンの廃止 | [段取りと、データを読める期間](detail/sprints.md#スプリントとレーンの廃止) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
@@ -345,9 +345,9 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F30 | セッションをコンテナで始める・停止する・再開する・削除する | 持ち主本人 | S1・S16 | 画面はこれから（[#627](https://github.com/devbasex/nd-factory/issues/627)） |
 | F31 | セッションのキューと、実行の詳細を読む | F27 と同じ | S2 | `ndf run` の進みだけ読める。キューはこれから（[#625](https://github.com/devbasex/nd-factory/issues/625)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | これから（[#629](https://github.com/devbasex/nd-factory/issues/629)） |
-| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | これから（[#619](https://github.com/devbasex/nd-factory/issues/619)） |
+| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R19 のダイアログで、コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
 | F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | これから（[#626](https://github.com/devbasex/nd-factory/issues/626)） |
-| F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | これから（[#620](https://github.com/devbasex/nd-factory/issues/620)・[#628](https://github.com/devbasex/nd-factory/issues/628)） |
+| F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 使用するチームは動いている。同時実行の上限はこれから（[#628](https://github.com/devbasex/nd-factory/issues/628)） |
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | これから（[#622](https://github.com/devbasex/nd-factory/issues/622)） |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | これから（[#630](https://github.com/devbasex/nd-factory/issues/630)） |
 

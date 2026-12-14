@@ -251,6 +251,7 @@
       "issue_in_progress": "Another sprint is already working on the same issue. Wait for it to finish or cancel it",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
+      "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
       "ndf_unusable": "NDF or tmux is not usable on the machine. Install it there and wait for the machine to connect",
       "lane_running": "Already canceling. Wait until it stops on the machine",
       "launch_failed": "ndf run could not be started on the machine",
@@ -272,6 +273,7 @@
       "container_failed": "The container could not be started. Read the output, fix Docker on the machine, then try again",
       "container_missing": "The container is gone from the machine. Resume to rebuild it from the remaining volume",
       "clone_failed": "The repository could not be cloned. Check the branch name and the network, then try again",
+      "issue_authors_open": "This public repository is set to develop issues from anyone. Change queue.authors in .ndf/release.json from all to auto or write, then try again",
       "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
@@ -577,6 +579,7 @@
         "all": "All",
         "chooseMachine": "Choose a machine",
         "machineOffline": "{{name}} (offline; lanes wait until it connects)",
+        "machineTeamOff": "{{name}} (team is off)",
         "machinesUnread": "Your machines could not be loaded"
       },
       "empty": {
@@ -755,6 +758,17 @@
           "no_longer_used": "No longer used",
           "compromised": "Stolen, lost, or suspicious"
         },
+        "teams": {
+          "title": "Teams to use",
+          "help": "Projects of the teams turned on can be developed on this machine. Only you can start them. All your teams are on at first. After you change this, teams you join later start off",
+          "publicHelp": "The queue of a public repository develops only issues created by people with write access",
+          "saved": "Saved the teams to use",
+          "off": "Turn off",
+          "offTitle": "Turn this team off?",
+          "offBody": "New development for projects of {{team}} can no longer start on {{machine}}. In sprints, running lanes continue until they finish and waiting lanes do not start. To stop them, cancel the sprint on its screen",
+          "offKeep": "Continue until they finish",
+          "offStop": "Stop (conversations and work are kept)"
+        },
         "laneRepos": "Repositories allowed to be developed from the screen",
         "laneConcurrency": "Issues at a time: {{count}}",
         "laneConcurrencyUnset": "Issues at a time: as set in NDF",
@@ -793,6 +807,51 @@
         "devComposeSetup": "With compose, run the following on your computer, in the directory that has the compose file and the two scripts. It backs up the logs, recreates the container, restores the logs and runs the setup, and stops if any step fails. Replace dev with the service name of your development container. At the end, a new shell opens inside the container",
         "backupHelp": "The backup stays in your home directory as nd-relay-logs-dev.tar. Delete it after you confirm that you can read your earlier conversations on the screen",
         "containerHook": "In either case, after the setup, run the following on your computer to install the hook for Claude Code in the development container. Run it again whenever you recreate the container. Replace dev with the name of your development container shown by `docker ps`, and vscode with the user that runs Claude Code"
+      },
+      "setup": {
+        "title": "Register a machine",
+        "osLabel": "Operating system of the machine",
+        "os": {
+          "macos": "macOS",
+          "linux": "Linux",
+          "wsl": "Windows (WSL2)"
+        },
+        "osHint": {
+          "macos": "Run it in the terminal you usually use.",
+          "linux": "Run it in a terminal on the machine to register (an SSH session works too).",
+          "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
+        },
+        "prereq": {
+          "macos": "Node.js 24 or later and tmux are required. If missing, install them with brew install node tmux. No administrator rights (sudo) are used.",
+          "linux": "Node.js 24 or later and tmux are required. If missing, install Node.js following https://nodejs.org/ and tmux with sudo apt install tmux or similar.",
+          "wsl": "Node.js 24 or later and tmux are required inside WSL. If missing, install Node.js following https://nodejs.org/ and tmux with sudo apt install tmux."
+        },
+        "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service and the Claude Code hook",
+        "expires": "This command can be used once within 10 minutes.",
+        "waiting": "Waiting for the machine to connect. This view updates by itself.",
+        "reissue": "Create a new code",
+        "legacy": "Use the previous steps",
+        "lost": "The code could not be received. Create a new one",
+        "found": "Found {{name}} ({{os}}).",
+        "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service and the Claude Code hook are installed.",
+        "grants": "Once registered, this account's screen can start containers and run commands on this machine. The hook sends Claude Code conversations you start from now on to the screen.",
+        "notYours": "If you did not run the command yourself, do not share the confirmation code with anyone and close this screen.",
+        "installing": "Installing the background service and the hook.",
+        "environment": "Checking the environment. Once you fix what is missing, this view moves on by itself.",
+        "dockerMissing": "is not running.",
+        "dockerTooOld": "is too old (26 or later is required).",
+        "dockerFix": {
+          "macos": "Install and start Docker Desktop.",
+          "linux": "Install Docker Engine and make docker usable by your OS user (run sudo usermod -aG docker $USER, then sign in again).",
+          "wsl": "Install Docker Desktop on Windows and turn on this distribution under Settings → Resources → WSL integration."
+        },
+        "runtimeName": "nd runtime",
+        "runtimeOutdated": "is out of date. Close this dialog and run the command from Register a machine again.",
+        "done": "Registered {{name}}. It connects by itself while the machine is awake.",
+        "updated": "Updated {{name}}.",
+        "expired": "The code has expired. Create a new one.",
+        "declined": "Cancelled in the terminal. Nothing was registered.",
+        "failed": "The confirmation code was wrong 3 times, so this code can no longer be used. Create a new one."
       }
     },
     "projectSettings": {
@@ -1408,6 +1467,13 @@
         "invalid": "Rewrite the reason"
       }
     },
+    "machine_teams_update": {
+      "use": {
+        "label": "Running sessions",
+        "required": "Choose what to do with running sessions",
+        "invalid": "Choose again what to do with running sessions"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "Monthly cap",
@@ -1565,13 +1631,11 @@
     },
     "session": {
       "flow": "Local conversation",
-      "roleOrganizer": "Local conversation",
       "roleConductor": "Lane",
       "placeHost": "Host",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "Last received",
       "lastRead": "Last read",
-      "stopped": "Stopped",
       "readOnly": "A lane conversation is read-only",
       "empty": "No messages yet",
       "older": "Read older messages",
@@ -1590,7 +1654,14 @@
       },
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "State as of",
-      "sourceBadge": "Local"
+      "toEnd": "Go to the latest message",
+      "past": "Past conversations",
+      "pastEmpty": "There are no ended conversations in the same place",
+      "pastFailed": "Could not load past conversations",
+      "terminal": "Terminal",
+      "terminalAttach": "Run this command in a terminal on the machine to attach to this session. To detach, press Ctrl+B and then D",
+      "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
+      "stopped": "Stopped"
     },
     "notices": {
       "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
@@ -1689,7 +1760,7 @@
       "label": "Message to your local Claude Code",
       "send": "Send",
       "withdraw": "Withdraw",
-      "note": "A message sent while Claude Code is working is delivered after that work ends. You cannot grant permission or approval here. Answer on the question card or in your terminal",
+      "note": "You cannot grant permission or approval here. Answer on the question card or in your terminal",
       "pending": "Waiting",
       "claimed": "Delivering to your machine",
       "delivered": "Delivered to your local Claude Code",
@@ -1697,7 +1768,18 @@
       "required": "Write a message",
       "tooLong": "The message is too long",
       "sent": "Message sent",
-      "withdrawn": "Message withdrawn"
+      "withdrawn": "Message withdrawn",
+      "placeholder": "Reply to Claude",
+      "keys": "Press Enter to send and Shift+Enter for a new line.",
+      "queued": "Your message is delivered when the current work ends.",
+      "stopped": "This session is stopped. Resume it to continue the conversation"
+    },
+    "panel": {
+      "queue": "Queue",
+      "run": "Run details",
+      "approval": "Approval material",
+      "question": "Decision material",
+      "soon": "This content is not ready yet"
     }
   },
   "externalLink": {
@@ -1766,6 +1848,8 @@
       "containersCount_other": "{{count}} collected places",
       "limits": "Concurrency limit",
       "limitsUnknown": "The machine has not reported it yet",
+      "teams": "Teams to use",
+      "teamsNone": "No teams in use",
       "removal": "Remove registration",
       "removalValue": "When you stop using it, or it is lost or stolen",
       "removalLead": "After removal, you can no longer start sessions on this machine."
@@ -1793,5 +1877,13 @@
       "auditOwner": "Records of approvals, invitations, and setting changes",
       "auditMember": "Records of your own operations"
     }
+  },
+  "copy": {
+    "action": "Copy",
+    "done": "Copied",
+    "failed": "Could not copy",
+    "message": "Copy message",
+    "code": "Copy code",
+    "command": "Copy command"
   }
 }

@@ -99,7 +99,7 @@ const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
 // 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る
 const GITHUB_IDP_THROTTLE = { rate: 5, burst: 10 } as const;
 
-// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 11 の、#4 が処理を持つ 18 の操作。
+// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 12 の、#4 が処理を持つ 19 の操作。
 // 経路は形の正本の生成物 routes.json から作り、手で書かない
 export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "sessions.create",
@@ -123,12 +123,15 @@ export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、コマンド 1 つの登録（#619）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
   "machines.delete",
+  "machine_teams.update",
   "machine_downloads.list",
+  "machine_registrations.create",
+  "machine_registrations.get",
   "local_sessions.list",
   "local_messages.list",
   "local_runs.list",
@@ -483,7 +486,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 18 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作・承認と止まった課題の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 19 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作・承認と止まった課題の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));

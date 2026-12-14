@@ -251,6 +251,7 @@
       "issue_in_progress": "同じ課題を進めているスプリントがあります。終わるのを待つか、そのスプリントを取り消してください",
       "not_machine_owner": "自分のマシンでないか、登録を解除したマシンです。自分のマシンを選んでください",
       "repo_not_allowed": "選んだマシンは、このリポジトリを流すことを許していません。マシンでリポジトリを許してください",
+      "team_not_enabled": "選んだマシンでは、このプロジェクトのチームがオフです。自分の設定の手元のマシンの「使用するチーム」でオンにしてください",
       "ndf_unusable": "選んだマシンで NDF か tmux を使えません。マシンで入れてから、つながるのを待ってください",
       "lane_running": "もう取り消しています。マシンで止まるまで待ってください",
       "launch_failed": "マシンで ndf run を起動できませんでした",
@@ -272,6 +273,7 @@
       "container_failed": "コンテナを起動できませんでした。出力を読み、マシンの Docker を直してから、やり直してください",
       "container_missing": "コンテナがマシンから消えています。再開すると、残っているボリュームから作り直します",
       "clone_failed": "リポジトリを取得できませんでした。ブランチの名前とネットワークを確かめてから、やり直してください",
+      "issue_authors_open": "公開リポジトリなのに、だれの Issue でも開発する設定になっています。リポジトリの .ndf/release.json の queue.authors を all から auto か write に変えてから、やり直してください",
       "claude_login_required": "マシンの Claude のログインが要ります。認証を設定してから、やり直してください",
       "claude_failed": "Claude を起動できませんでした。出力を読んでから、再開してください",
       "stop_failed": "コンテナを停止できませんでした。マシンの Docker を確かめてから、もう一度停止してください",
@@ -577,6 +579,7 @@
         "all": "すべて",
         "chooseMachine": "マシンを選ぶ",
         "machineOffline": "{{name}}（つながっていない。つながるまで待ちになる）",
+        "machineTeamOff": "{{name}}（使用するチームがオフ）",
         "machinesUnread": "自分のマシンを読めませんでした"
       },
       "empty": {
@@ -755,6 +758,17 @@
           "no_longer_used": "使わなくなった",
           "compromised": "盗まれた・なくした・疑わしい"
         },
+        "teams": {
+          "title": "使用するチーム",
+          "help": "オンにしたチームのプロジェクトを、このマシンで開発できます。開始できるのは自分だけです。初めは、所属するすべてのチームがオンです。一度変えると、後から参加したチームはオフで始まります",
+          "publicHelp": "公開リポジトリのキューは、書き込み権限のある人が作成した Issue だけを開発します",
+          "saved": "使用するチームを保存しました",
+          "off": "オフにする",
+          "offTitle": "使用するチームから外しますか",
+          "offBody": "{{machine}} で、{{team}} のプロジェクトの開発を新しく始められなくします。スプリントの、動いているレーンは終わるまで続き、待っているレーンは始まりません。止めるには、スプリントの画面で取り消してください",
+          "offKeep": "終わるまで続ける",
+          "offStop": "停止する（会話と作業内容は残ります）"
+        },
         "laneRepos": "画面から開発を流すことを許したリポジトリ",
         "laneConcurrency": "同時に進める課題 {{count}} 件",
         "laneConcurrencyUnset": "同時に進める課題の数は NDF の設定のまま",
@@ -793,6 +807,51 @@
         "devComposeSetup": "compose の場合は、compose のファイルと 2 つの手順のファイルを置いたディレクトリで、PC から次を打ちます。会話ログの退避、作り直し、復元、設置を続けて行い、途中で失敗すればそこで止まります。dev は開発コンテナのサービスの名前に置き換えます。最後に、開発コンテナの中に新しいシェルが開きます",
         "backupHelp": "退避した会話ログは、PC のホームの nd-relay-logs-dev.tar に残ります。以前の会話を画面で読めることを確かめてから消してください",
         "containerHook": "どちらの場合も、設置の後に PC から次を打ち、開発コンテナの Claude Code に hook を入れます。コンテナを作り直したときも打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます"
+      },
+      "setup": {
+        "title": "マシンを登録",
+        "osLabel": "登録するマシンの OS",
+        "os": {
+          "macos": "macOS",
+          "linux": "Linux",
+          "wsl": "Windows（WSL2）"
+        },
+        "osHint": {
+          "macos": "普段使っているターミナルで打ってください。",
+          "linux": "登録するマシンのターミナルで打ってください（SSH でつないでも打てます）。",
+          "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで打ってください。"
+        },
+        "prereq": {
+          "macos": "Node.js 24 以上と tmux が要ります。無ければ brew install node tmux で入れてください。管理者の権限（sudo）は使いません。",
+          "linux": "Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux などで入れてください。",
+          "wsl": "WSL の中に Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux で入れてください。"
+        },
+        "command": "このコマンドを 1 つ打つと、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
+        "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
+        "waiting": "マシンからの接続を待っています。つながると、この表示は自分で変わります。",
+        "reissue": "コードを作り直す",
+        "legacy": "前の手順で登録する",
+        "lost": "コードを受け取れませんでした。作り直してください",
+        "found": "{{name}}（{{os}}）が見つかりました。",
+        "typeCode": "ターミナルに、次の確認コードを打ってください。打つと登録が終わり、常駐サービスと Claude Code の hook が入ります。",
+        "grants": "登録すると、このアカウントの画面から、このマシンでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
+        "notYours": "自分で打ったコマンドでなければ、確認コードを人に伝えず、この画面を閉じてください。",
+        "installing": "常駐サービスと hook を入れています。",
+        "environment": "動作環境を確かめています。足りないものを直すと、この表示は自分で進みます。",
+        "dockerMissing": "が動いていません。",
+        "dockerTooOld": "の版が古すぎます（26 以上が要ります）。",
+        "dockerFix": {
+          "macos": "Docker Desktop を入れて起動してください。",
+          "linux": "Docker Engine を入れ、自分の OS ユーザーで docker を打てるようにしてください（sudo usermod -aG docker $USER の後に入り直す）。",
+          "wsl": "Windows に Docker Desktop を入れ、設定の Resources → WSL integration でこのディストリビューションをオンにしてください。"
+        },
+        "runtimeName": "nd ランタイム",
+        "runtimeOutdated": "が古い版です。このダイアログを閉じて、もう一度「マシンを登録」からコマンドを打ってください。",
+        "done": "{{name}} を登録しました。マシンが起きている間は、自分でつながります。",
+        "updated": "{{name}} を更新しました。",
+        "expired": "コードの期限が切れました。作り直してください。",
+        "declined": "ターミナルで取りやめました。何も登録していません。",
+        "failed": "確認コードを 3 回違えたので、このコードは使えなくなりました。作り直してください。"
       }
     },
     "projectSettings": {
@@ -1408,6 +1467,13 @@
         "invalid": "理由を書き直してください"
       }
     },
+    "machine_teams_update": {
+      "use": {
+        "label": "動いているセッション",
+        "required": "動いているセッションをどうするかを選んでください",
+        "invalid": "動いているセッションをどうするかを選び直してください"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "月間上限額",
@@ -1565,13 +1631,11 @@
     },
     "session": {
       "flow": "手元の会話",
-      "roleOrganizer": "手元の会話",
       "roleConductor": "レーン",
       "placeHost": "ホスト",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "最後に受けた時刻",
       "lastRead": "最後に読んだ時刻",
-      "stopped": "停止中",
       "readOnly": "レーンの会話は読むだけです",
       "empty": "まだ発言がありません",
       "older": "古い分を読む",
@@ -1590,7 +1654,14 @@
       },
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "状態を確かめた時刻",
-      "sourceBadge": "手元"
+      "toEnd": "最新の発言へ",
+      "past": "過去の会話",
+      "pastEmpty": "同じ場所の終わった会話はありません",
+      "pastFailed": "過去の会話を読み込めませんでした",
+      "terminal": "ターミナル",
+      "terminalAttach": "マシンのターミナルで次のコマンドを実行すると、このセッションの端末につながります。抜けるときは Ctrl+B の後に D を押します",
+      "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。手元の端末で動いている間は、実行せずにその端末を使ってください",
+      "stopped": "停止中"
     },
     "notices": {
       "offline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
@@ -1689,7 +1760,7 @@
       "label": "手元の Claude Code へ送る文",
       "send": "送る",
       "withdraw": "取り下げる",
-      "note": "作業中に送った文は、その作業が終わってから渡します。ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
+      "note": "ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
       "pending": "待っています",
       "claimed": "手元へ渡しています",
       "delivered": "手元の Claude Code へ渡しました",
@@ -1697,7 +1768,18 @@
       "required": "文を書いてください",
       "tooLong": "文が長すぎます",
       "sent": "文を送りました",
-      "withdrawn": "文を取り下げました"
+      "withdrawn": "文を取り下げました",
+      "placeholder": "Claude に返信",
+      "keys": "Enter で送信、Shift+Enter で改行します。",
+      "queued": "送った文は、現在の処理が終わると渡されます。",
+      "stopped": "停止中のセッションです。再開すると会話を続けられます"
+    },
+    "panel": {
+      "queue": "キュー",
+      "run": "実行の詳細",
+      "approval": "承認資料",
+      "question": "判断資料",
+      "soon": "この内容は準備中です"
     }
   },
   "externalLink": {
@@ -1766,6 +1848,8 @@
       "containersCount_other": "集めている置き場 {{count}} 件",
       "limits": "同時実行の上限",
       "limitsUnknown": "マシンがまだ知らせていません",
+      "teams": "使用するチーム",
+      "teamsNone": "使うチームがありません",
       "removal": "登録の解除",
       "removalValue": "使わなくなったとき、紛失・盗難のとき",
       "removalLead": "解除すると、このマシンではセッションを開始できなくなります。"
@@ -1793,5 +1877,13 @@
       "auditOwner": "承認・招待・設定の変更の記録",
       "auditMember": "自分の操作の記録"
     }
+  },
+  "copy": {
+    "action": "コピー",
+    "done": "コピーしました",
+    "failed": "コピーできませんでした",
+    "message": "発言をコピー",
+    "code": "コードをコピー",
+    "command": "コマンドをコピー"
   }
 }

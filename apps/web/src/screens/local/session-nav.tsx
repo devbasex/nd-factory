@@ -14,6 +14,7 @@ import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { RunList } from "./run-list.tsx";
 import type { SessionFeed } from "./session-feed.ts";
 import { byMachine, byState, inTeam, type ListedSession, type ListState, type MachineSessions } from "./session-list.ts";
+import { withoutPanel } from "./side-panel.tsx";
 
 // 枠の左の列のセッションの一覧（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。行から会話（R17）を開く
 
@@ -23,7 +24,8 @@ export type ListMode = "state" | "machine";
 // サーバーが手元の会話を持つ期間（最後のチャンクから）
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
-const BADGES: Record<ListState, StatusBadgeProps> = {
+/** 一覧と会話の見出しの、状態のバッジ */
+export const STATE_BADGES: Record<ListState, StatusBadgeProps> = {
   attention: { tone: "waiting", labelKey: "local.list.state.attention" },
   running: { tone: "running", labelKey: "local.list.state.running" },
   idle: { tone: "pending", labelKey: "local.list.state.idle" },
@@ -128,7 +130,7 @@ function StateGroup({ state, sessions, feed }: GroupProps) {
   return (
     <section data-group={state}>
       <h2>
-        <StatusBadge {...BADGES[state]} /> <span className="nd-note">{sessions.length}</span>
+        <StatusBadge {...STATE_BADGES[state]} /> <span className="nd-note">{sessions.length}</span>
       </h2>
       {state === "unknown" ? <p className="nd-note">{t("local.list.unknownNote")}</p> : null}
       <Rows sessions={sessions} feed={feed} badge={false} />
@@ -198,7 +200,7 @@ function Row({ session, team, badge }: { session: ListedSession; team: string | 
   const place = row.place?.kind === "container" ? placementLabel({ kind: "container", id: row.container_id, name: row.place.name }).text : null;
   return (
     <li data-local-session={row.session_id} data-state={state}>
-      <Link className="nd-session" to={`${to}${search}`} aria-current={pathname === to ? "page" : undefined}>
+      <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
         <span className="nd-session-name">{session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name}</span>
         {row.last_chunk_at === null ? null : (
           <span className="nd-session-time">
@@ -207,7 +209,7 @@ function Row({ session, team, badge }: { session: ListedSession; team: string | 
         )}
         {lastHuman === null || lastHuman === session.name ? null : <span className="nd-session-last">{lastHuman}</span>}
         <span className="nd-session-meta">
-          {badge ? <StatusBadge {...BADGES[state]} /> : null}
+          {badge ? <StatusBadge {...STATE_BADGES[state]} /> : null}
           <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
           {session.branch === null ? null : <span data-part="branch">{session.branch}</span>}
           {team === null ? null : <span data-part="team">{team}</span>}

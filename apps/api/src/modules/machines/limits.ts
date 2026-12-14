@@ -74,7 +74,7 @@ function quotaStateOf(row: MachineRow, stored: number, limits: LocalLimits, nowM
 }
 
 // 最後のハートビートで受けた版が最小の版より古いか。版をまだ送っていなければ古いとしない。読めない版は古いとする
-function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
+export function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
   if (row.runtime_version === undefined) return false;
   const against = compareVersions(row.runtime_version, minVersion);
   return against === null || against < 0;
@@ -101,6 +101,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number)
     max_stored_bytes: limits.maxStoredBytes,
     places: (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null })),
     lanes: row.lanes ?? null,
+    enabled_team_ids: row.enabled_team_ids ?? null,
     response_unverified_at: row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null,
   };
 }

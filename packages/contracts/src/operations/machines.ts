@@ -14,6 +14,10 @@ import { list, uuid } from "./samples.ts";
 // ほかの人のマシンは 404 not_found にする。チームの ID は受けない（チームへ結ぶのは #7）。
 // machines.list は人のログインと委任から呼べる（human_only にしない）。machines.create と machines.delete は人だけ
 const { read, human } = ownedBy("#7");
+const { human: humanTeams } = ownedBy("#620");
+
+// プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開する・続けるときの理由
+export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
 
 const placeRow = z.strictObject({
   container_id: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/),
@@ -56,6 +60,8 @@ const machineRow = z.strictObject({
   places: z.array(placeRow).max(32),
   // レーンを流すための用意（最後のハートビートの値）。まだ知らせていなければ null
   lanes: laneRow.nullable(),
+  // 使用するチーム。まだ選んでいなければ null（所属するすべてのチーム）
+  enabled_team_ids: z.array(idOf("team")).nullable(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
 });
@@ -79,6 +85,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   max_stored_bytes: 1_073_741_824,
   places: [{ container_id: "dev-1-a1b2c3", container_name: "dev-1", state: "running", last_seen_at: "2026-01-02T23:58:00.000Z", removed_at: null }],
   lanes: { repos: [], max_lanes: 2, problems: [] },
+  enabled_team_ids: null,
   response_unverified_at: null,
   ...over,
 });
@@ -99,6 +106,9 @@ const CREATE_FIELDS = z.strictObject({ fingerprint: z.string().min(1).max(128), 
 
 // 外す入力欄。外す理由の種類は必ず選ぶ（既定の値を持たない）。自由な文の理由は任意（machine-security.md の決定 170）
 const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "compromised"]), reason: optionalReason });
+
+// 使用するチームを 1 つずつ変える。オフにするときは、動いているセッションを続ける（off_keep）か止める（off_stop）かを必ず選ぶ（既定の値を持たない）
+const TEAM_FIELDS = z.strictObject({ use: z.enum(["on", "off_keep", "off_stop"]) });
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
@@ -139,5 +149,13 @@ export const MACHINE_OPERATIONS = [
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
+  }),
+  // 反映先を持たない。画面は確定の後に読み直す
+  humanTeams("machine_teams.update", ["F35"], "machines.list", {}, {
+    fields: TEAM_FIELDS,
+    item: itemWith(TEAM_FIELDS, { machine_id: idOf("mch"), team_id: idOf("team") }),
+    sameTarget: ["machine_id", "team_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled_team_ids: z.array(idOf("team")) })),
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled_team_ids: [] } }], edge: [] },
   }),
 ] as const;

@@ -4,9 +4,10 @@ import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { ConnectionApi } from "../local/wake.ts";
 import { type LocalLimits, localLimitsOf } from "./limits.ts";
+import { machineRegistrationsCreateHandler, machineRegistrationsGetHandler } from "./registrations.ts";
 import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandler, machinesListHandler } from "./registry.ts";
 
-// 手元のマシンのモジュール（#399）。この入口は 4 つの操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
+// 手元のマシンのモジュール（#399）。この入口は 6 つの操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
 
 export type MachineDeps = {
   readonly limits: LocalLimits;
@@ -38,12 +39,14 @@ export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string
     "machines.list": machinesListHandler(deps),
     "machines.delete": machinesDeleteHandler(deps),
     "machine_downloads.list": machineDownloadsListHandler(deps),
+    "machine_registrations.create": machineRegistrationsCreateHandler(deps),
+    "machine_registrations.get": machineRegistrationsGetHandler(deps),
   };
 }
 
-const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list"]);
+const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get"]);
 
-// 4 つの操作の対象は、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
+// 6 つの操作の対象は、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元のマシンの操作でなければ null（認可の読み手が、対象の無い操作として断つ）
 export function machineTargetOf(op: OperationDef): Target | null {
   return MACHINE_OPERATIONS.has(op.name) ? { kind: "none" } : null;
