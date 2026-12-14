@@ -500,7 +500,7 @@
       },
       "delivery": {
         "failed": "The answer did not reach NDF. The issue moved on, or was canceled",
-        "answer_unavailable": "Answers from the screen cannot be handed to NDF yet, because a restart could approve the next step too (waiting for ai-plugins#5876 to be fixed). In a terminal on the machine, move to the repository and run this",
+        "answer_unavailable": "The answer was not handed over because NDF on the machine is too old or its version could not be read. With an older version, a restart could approve the next step too. Update NDF to 12.2.4 or later and answer again, or in a terminal on the machine, move to the repository and run this",
         "approval_changed": "The answer was not handed over because the request changed after you read it",
         "launch_failed": "The answer could not be handed over on the machine. You can answer again"
       }

@@ -39,10 +39,12 @@ const waits = (what: string) => item(12, "waiting", { step: "approve_design", ap
 function fakeNdf(items: unknown[] = []) {
   const fake = {
     items,
+    version: { code: 0, stdout: "ndf 12.2.4\n", stderr: "" } as CommandResult,
     calls: [] as string[][],
     run: async (_args: readonly string[]): Promise<CommandResult> => json(0, { status: "ok", items: [], metrics: {} }),
-    runner: (async (args, opts) => {
+    runner: (async (args, opts): Promise<CommandResult> => {
       if (args.includes("--help")) return { code: 0, stdout: "usage: ndf run [--detach] [--stop]", stderr: "" };
+      if (args[0] === "--version") return fake.version;
       if (args.includes("--status")) return json(0, { items: fake.items, metrics: { status_version: 1 } });
       expect(opts?.cwd).toBe(repo);
       fake.calls.push([...args]);
@@ -140,13 +142,13 @@ describe("始める・続ける", () => {
   it("許していないリポジトリと、origin の違うクローンでは、何も打たない", async () => {
     const ndf = fakeNdf([waits("設計の方針")]);
     const answer: LaneInstruction = { lane_id: LANE, generation: 1, kind: "answer", repository: "acme/web", issue: 12, answer_id: ANSWER, digest: "a".repeat(64), word: "approved", reason: null };
-    const other = await setup(ndf, { answersReady: true });
+    const other = await setup(ndf);
     const refused = await other.process()(start({ repository: "acme/other" }), { ...answer, repository: "acme/other" }, start({ kind: "stop", repository: "acme/other", generation: 4 }));
     expect(refused).toEqual([
       { lane_id: LANE, generation: 1, state: "failed", reason: "launch_failed", text: "このマシンで流すことを許していないリポジトリ: acme/other" },
       expect.objectContaining({ state: "answer_failed", reason: "launch_failed" }),
     ]);
-    const moved = await setup(ndf, { answersReady: true, git: async () => ({ code: 0, stdout: "https://github.com/acme/fork.git\n", stderr: "" }) });
+    const moved = await setup(ndf, { git: async () => ({ code: 0, stdout: "https://github.com/acme/fork.git\n", stderr: "" }) });
     expect(await moved.process()(start(), answer, start({ kind: "stop" }))).toEqual([expect.objectContaining({ state: "failed", text: expect.stringContaining("origin") as string }), expect.objectContaining({ state: "answer_failed" })]);
     expect(ndf.calls).toEqual([]);
   });
@@ -175,16 +177,38 @@ describe("答えを渡す", () => {
   };
   const failure = { lane_id: LANE, generation: 1, answer_id: ANSWER, issue: 12, state: "answer_failed" };
 
-  it("NDF が答えを付け直さなくなるまで、承認も差し戻しも打たず、渡せない理由を返す", async () => {
+  const APPROVE = ["--output-format=json", "run", "12", "--approve", "--detach"];
+  const REJECT = ["--output-format=json", "run", "12", "--reject=危険が足りない", "--detach"];
+
+  it.each(["12.2.4", "12.2.10", "12.3.0", "13.0.0"])("答えを付け直さない版（%s）では、承認も差し戻しも打つ", async (version) => {
+    for (const [over, args] of [[{}, APPROVE], [{ word: "request_changes", reason: "危険が足りない" }, REJECT]] as const) {
+      const ndf = fakeNdf([waits("設計の方針")]);
+      ndf.version = { code: 0, stdout: `ndf ${version}\n`, stderr: "" };
+      const { process } = await setup(ndf);
+      expect(await process()(await answerTo(ndf, over))).toEqual([]);
+      expect(ndf.calls).toEqual([args]);
+      await rm(join(dir, LANE_INSTRUCTIONS_FILE));
+    }
+  });
+
+  it.each([
+    ["古い版", { code: 0, stdout: "ndf 12.2.3\n", stderr: "" }],
+    ["前の番号が古い版", { code: 0, stdout: "ndf 11.4.7\n", stderr: "" }],
+    ["版を出せない版", { code: 2, stdout: "", stderr: "知らないサブコマンド: --version" }],
+    ["読めない版", { code: 0, stdout: "ndf dev\n", stderr: "" }],
+  ])("答えを付け直す版か、版が分からなければ、承認も差し戻しも打たず、渡せない理由を返す: %s", async (_name, version) => {
     const ndf = fakeNdf([waits("設計の方針")]);
+    ndf.version = version;
     const { process } = await setup(ndf);
-    expect(await process()(await answerTo(ndf))).toEqual([{ ...failure, reason: "answer_unavailable", text: null }]);
+    for (const over of [{}, { word: "request_changes", reason: "危険が足りない" }] as const) {
+      expect(await process()(await answerTo(ndf, over))).toEqual([{ ...failure, reason: "answer_unavailable", text: null }]);
+    }
     expect(ndf.calls).toEqual([]);
   });
 
   it("--approve を打った直後に落ちても、起きた後に次の承認を通さない（I5）", async () => {
     const ndf = fakeNdf([waits("設計の方針")]);
-    const { process, clock } = await setup(ndf, { answersReady: true });
+    const { process, clock } = await setup(ndf);
     const instruction = await answerTo(ndf);
     ndf.run = async () => {
       // 打った後、NDF は次の承認で待つところまで進んだ。結果を記す前に落ちる
@@ -200,7 +224,7 @@ describe("答えを渡す", () => {
 
   it("読んだ後に承認の中身が変わったか、もう待っていなければ渡さない（I5）", async () => {
     const ndf = fakeNdf([waits("設計の方針")]);
-    const { process } = await setup(ndf, { answersReady: true });
+    const { process } = await setup(ndf);
     const instruction = await answerTo(ndf);
     for (const items of [[waits("書き直した方針")], [item(12, "running")]]) {
       ndf.items = items;
@@ -212,7 +236,7 @@ describe("答えを渡す", () => {
   it("同じ承認で待ったままなら 60 秒ごとに 3 回まで打ち、NDF の理由を添えて失敗にする", async () => {
     const ndf = fakeNdf([waits("設計の方針")]);
     ndf.run = async () => json(3, { cause: { kind: "precondition", detail: "別のセッションがある" } });
-    const { process, clock } = await setup(ndf, { answersReady: true });
+    const { process, clock } = await setup(ndf);
     const instruction = await answerTo(ndf, { word: "request_changes", reason: "--approve" });
     const take = process();
     for (let i = 0; i < 3; i += 1) {

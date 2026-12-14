@@ -156,8 +156,6 @@ export type RunDeps = KeyDeps & {
   ndf?: CommandRunner;
   /** `git` の実行器（レーンのリポジトリを見分けるために `origin` を読む。テストは差し替える） */
   git?: CommandRunner;
-  /** 承認と差し戻しを打つか（既定は lanes.ts の `ANSWERS_READY`。テストは差し替える） */
-  answersReady?: boolean;
   /** プロセスの始まった時刻の印を読む（既定は processes.ts の `processStart`。テストは差し替える） */
   processStart?: (pid: number) => Promise<string | null>;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
@@ -422,7 +420,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     git,
     nowMs: now,
     signal,
-    answersReady: deps.answersReady,
     onDone: () => {
       // 起動や停止の後は、次の間隔を待たずに進みを読む
       runsPollAtMs = 0;

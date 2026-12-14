@@ -11,7 +11,7 @@ import { type Approval, approvalOf, cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
-// `ndf run` を、NDF の公開の口だけで読む・起動する・止める。進み具合は `ndf run --status`、画面から流せる版かは `ndf run --help` で見る。
+// `ndf run` を、NDF の公開の口だけで読む・起動する・止める。進み具合は `ndf run --status`、画面から流せる版かは `ndf run --help`、答えを渡せる版かは `ndf --version` で見る。
 // 打つコマンドと出力の形を知るのはこのモジュールだけにする。起動と停止を打つかどうかは lanes.ts が決める。読めないものは送らず、理由だけを返す
 
 /** 打つ間隔（ミリ秒）。前に打ち始めてから数える */
@@ -124,6 +124,22 @@ export async function ndfLaneProblem(ndf: CommandRunner, signal?: AbortSignal): 
     signal?.throwIfAborted();
     return isErrno(error, "ENOENT") ? "ndf_missing" : "ndf_failed";
   }
+}
+
+/**
+ * 起動し直しで `--approve`・`--reject` を付け直さなくなった最初の版（devbasex/ai-plugins#5876）。
+ * 使い方の出力も進みの形も前の版と同じなので、ここだけは版の数字で見分ける
+ */
+const ANSWER_SAFE_VERSION = [12, 2, 4] as const;
+
+/** 答えを渡してよい版か。版を読めなければ、渡さない側に倒す。止める合図のほかでは投げない */
+export async function ndfTakesAnswers(ndf: CommandRunner, signal?: AbortSignal): Promise<boolean> {
+  const result = await ndf(["--version"], { timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  signal?.throwIfAborted();
+  const version = result?.code === 0 ? /^ndf (\d+)\.(\d+)\.(\d+)$/.exec(result.stdout.trim())?.slice(1).map(Number) : undefined;
+  if (version === undefined) return false;
+  const at = ANSWER_SAFE_VERSION.findIndex((n, i) => version[i] !== n);
+  return at === -1 || (version[at] ?? 0) > (ANSWER_SAFE_VERSION[at] ?? 0);
 }
 
 async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal): Promise<{ entries: RunEntry[]; rejected: RunRepo["rejected"]; status: Omit<RepoStatus, "path"> } | RejectReason> {
