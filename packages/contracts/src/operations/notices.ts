@@ -106,12 +106,12 @@ export const NOTICE_OPERATIONS = [
     after: [{ read: "notification_targets.list", target: "result.item.destination_id" }],
     examples: { normal: CREATED.map(one), edge: [] },
   }),
-  // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽で、state は送った後の通知先の状態
+  // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽、時間切れなどで届いたか分からなければ null で、state は送った後の通知先の状態
   write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
     item: z.strictObject({ destination_id: idOf("dst"), idempotency_key: uuidValue }),
     sameTarget: ["destination_id"],
-    result: okItem(z.strictObject({ destination_id: idOf("dst"), sent: z.boolean(), state: destinationState })),
-    examples: { normal: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: true, state: "active" } }], edge: [] },
+    result: okItem(z.strictObject({ destination_id: idOf("dst"), sent: z.boolean().nullable(), state: destinationState })),
+    examples: { normal: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: true, state: "active" } }], edge: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: null, state: "active" } }] },
   }),
   // 外すと宛先の値の秘密も消すため human_only（C1）。外した行は一覧から消えるが、見本は行を消す形を持たないので反映先を持たない
   human("notification_targets.delete", ["F15"], "notification_targets.list", {}, {

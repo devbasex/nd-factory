@@ -1,12 +1,13 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
-import { callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
+import { callHttp, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
 import { generateRequestDetails } from "web-push";
 
 // 通知先 1 つへ送る。宛先の値は秘密の器からだけ読み、ログに出さない
 
-// sent: 届けた。invalid: 購読が切れた。failed: 相手が宛先の誤りを返した。unreachable: 今は送れない（通知先は変えない）
-export type SendResult = "sent" | "invalid" | "failed" | "unreachable";
+// sent: 届けた。invalid: 購読が切れた。failed: 相手が宛先の誤りを返した。unreachable: 今は送れない（通知先は変えない）。
+// unknown: 時間切れか相手の障害で、届いたか分からない（通知先は変えない）
+export type SendResult = "sent" | "invalid" | "failed" | "unreachable" | "unknown";
 
 type Message = { readonly kind: NoticeRow["kind"] | "test"; readonly url: string; readonly tag: string };
 
@@ -50,6 +51,9 @@ export const NOTICE_TTL_MS = 3_600_000;
 // 届いたか分からない失敗でも送り直す（同じ通知が 2 度届いても、届かないよりよい）。試しは人が画面で待つので、API の関数の期限に収める
 const repeatable = (message: Message): boolean => message.kind !== "test";
 
+// 宛先の誤りでない失敗を分ける。一時の失敗のうち、届いていないと言い切れるのは 429 だけ
+const undelivered = ({ status, class: result }: OutboundResult): SendResult => (result === "rejected" || status === 429 ? "unreachable" : "unknown");
+
 export function createSender(deps: SenderDeps): Sender {
   const push = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     if (deps.vapid === null) return "unreachable";
@@ -61,22 +65,23 @@ export function createSender(deps: SenderDeps): Sender {
     });
     // 長さは送り手が付ける
     const { "Content-Length": _length, ...rest } = headers as Record<string, unknown>;
-    const { status, class: result } = await callHttp(
+    const answer = await callHttp(
       { method: "post", url: endpoint, headers: Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, String(v)])), body, idempotent: repeatable(message), peer: "push" },
       "http-notify",
       deps.outbound,
     );
-    return result === "ok" ? "sent" : status === 404 || status === 410 ? "invalid" : "unreachable";
+    return answer.class === "ok" ? "sent" : answer.status === 404 || answer.status === 410 ? "invalid" : undelivered(answer);
   };
   const slack = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     const { webhook_url } = JSON.parse(await deps.secret(to.secret_name)) as { webhook_url: string };
-    const { status, class: result } = await callHttp(
+    const answer = await callHttp(
       { method: "post", url: webhook_url, body: { text: `${SLACK_TEXT[language][message.kind]}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
       "http-notify",
       deps.outbound,
     );
     // 408 と 429 は宛先の誤りでなく、時を置けば通る
-    return result === "ok" ? "sent" : status >= 400 && status < 500 && status !== 408 && status !== 429 ? "failed" : "unreachable";
+    const { status } = answer;
+    return answer.class === "ok" ? "sent" : status >= 400 && status < 500 && status !== 408 && status !== 429 ? "failed" : undelivered(answer);
   };
   return async (to, message, locale) => {
     const language: Language = locale?.startsWith("en") === true ? "en" : "ja";
