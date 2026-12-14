@@ -1,7 +1,7 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, expect } from "vitest";
 import { requireBinary } from "./require-binary.ts";
@@ -174,6 +174,33 @@ export function fakePath(name: string, body: string[], extra: Record<string, str
   for (const [file, content] of Object.entries(extra)) writeFileSync(join(bin, file), content);
   return `${bin}:${process.env.PATH ?? ""}`;
 }
+
+/** `path` のうち `hidden` に当たる名前を持つディレクトリを、それを除いたシンボリックリンクの束に替えた `PATH` */
+export function pathHiding(hidden: (name: string) => boolean, path = process.env.PATH ?? ""): string {
+  return path
+    .split(delimiter)
+    .map((dir) => {
+      const names = existsSync(dir) ? readdirSync(dir) : [];
+      if (!names.some(hidden)) return dir;
+      const stand = tempDir("leak-path-hiding-");
+      for (const name of names) if (!hidden(name)) symlinkSync(join(dir, name), join(stand, name));
+      return stand;
+    })
+    .join(delimiter);
+}
+
+/**
+ * 端末に入っている Python をすべて隠し、`tools` の名前の実行ファイル（値は bash の本体）を先頭に置いた `PATH`。
+ * 既定では、3.11 より古い `python3` だけが見える
+ */
+export function pathWithPythons(tools: Record<string, string> = { python3: "exit 1" }, path?: string): string {
+  const bin = tempDir("leak-pythons-");
+  for (const [name, body] of Object.entries(tools)) writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  return `${bin}${delimiter}${pathHiding((name) => name.startsWith("python3"), path)}`;
+}
+
+/** 起動されるたびに `marker` へ印を書き、本物の `python3` を打つ bash の本体 */
+export const markedPython = (marker: string) => `echo ran >> '${marker}'\nexec '${which("python3")}' "$@"`;
 
 /** gitleaks の隣の既定の設定のファイル（偽の gitleaks を置くときは隣に写す） */
 const defaultConfigBeside = () => ({ "gitleaks.default.toml": readFileSync(join(dirname(which("gitleaks")), "gitleaks.default.toml"), "utf8") });

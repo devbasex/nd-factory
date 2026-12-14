@@ -233,11 +233,11 @@ NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持�
 
 | 道具 | 最低の版 | 版の確かめ方 |
 | --- | --- | --- |
-| Python（`python3` の名前で起動するもの） | 3.11 | `python3 --version` |
+| Python（`python3` が 3.11 以上ならそれを使う。古いか無ければ、`PATH` にある `python3.<番号>` から 3.11 以上で番号が最も大きいものを選ぶ） | 3.11 | `python3 --version`。古ければ `python3.14 --version` のように、入れた番号の名前でも確かめる |
 | Git | 2.40 | `git --version` |
 | gitleaks（隣に既定の設定のファイル `gitleaks.default.toml` を置く） | 固定の版（`tools/checks/install-gitleaks.sh` の `GITLEAKS_VERSION`） | `gitleaks version` |
 
-版が足りないと、`leak-scan.sh` は起動時に `leak-scan: python3 が 3.11 より古い` か `leak-scan: git が 2.40 より古い` を出して終了コード `1` で終える（Git の版は履歴の探しでだけ確かめる）。この終了は当たりの有無を判定していないので、道具を新しくしてから打ち直す。gitleaks は、各手順の `install-gitleaks.sh` が固定の版を置く。
+版が足りないと、`leak-scan.sh` は起動時に `leak-scan: tomllib を読み込める python3（3.11 以上）が無い` と入れ方の行か、`leak-scan: git が 2.40 より古い` を出して終了コード `1` で終える（Git の版は履歴の探しでだけ確かめる）。この終了は当たりの有無を判定していないので、道具を新しくしてから打ち直す。gitleaks は、各手順の `install-gitleaks.sh` が固定の版を置く。
 
 ## commit の時点の手元の検査
 
@@ -277,7 +277,7 @@ NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持�
 | --- | --- |
 | `leak-scan: 当たり <規則> <ファイル>:<行>` の行と、続く `staged-leak-scan: <規則のパス> の探しが終了コード 1 で終わった…` | ステージした内容に当たりがある。当たった値は出ない。出たファイルの出た行を直してステージし直す。正当な当たりは「正当な当たりを規則単位で外す」に従う |
 | `staged-leak-scan: …の探しが終了コード 2 で終わった…` | `.gitleaksignore` をステージしたか、規則のファイルが無い。`.gitleaksignore` は使えないので、ステージから外す |
-| `staged-leak-scan: gitleaks が PATH に無い`・`gitleaks の隣（…）に gitleaks.default.toml が無い`・`tomllib を読み込める python3（3.11 以上）が無い` と、`…の入れ方:` の行 | 検査の道具が足りない。足りないものはすべて 1 回で出る。入れ方の行に従って入れてから commit し直す |
+| `staged-leak-scan: gitleaks が PATH に無い`・`gitleaks の隣（…）に gitleaks.default.toml が無い`・`tomllib を読み込める python3（3.11 以上）が無い` と、`…の入れ方:` の行 | 検査の道具が足りない。足りないものはすべて 1 回で出る。Python の行は、`python3` にも `PATH` の `python3.<番号>` にも 3.11 以上が無いときだけ出る。入れ方の行に従って入れてから commit し直す |
 | `staged-leak-scan: gitleaks <手元の版> は固定のバージョン <固定の版> と違う…` | 警告で、commit は止まらない。当たり方が Pull Request の検査とずれることがあるので、固定の版へそろえる |
 | `staged-leak-scan: 規則のファイルを index から読めない: <規則のパス>` | `.gitleaks.toml` か `tools/checks/gitleaks-default.toml` をステージで消した。戻して commit し直す |
 | `staged-leak-scan: ステージした変更を読めない`・`ステージした内容を書き出せない` | index が壊れているか、一時のディレクトリ（`$TMPDIR`、無ければ `/tmp`）に空きが無い。git の状態か空きを直して commit し直す |

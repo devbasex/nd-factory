@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GIT_IDENTITY, ROOT, TIMEOUT, commitAll, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, type RunResult, tempDir, writeBytes } from "./support/leak-scan.ts";
+import { GIT_IDENTITY, ROOT, TIMEOUT, commitAll, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, markedPython, pathHiding, pathWithPythons, type RunResult, tempDir, writeBytes } from "./support/leak-scan.ts";
 
 // 手元の検査の結合テスト（.githooks/pre-commit と tools/checks/staged-leak-scan.sh。#474）。
 // 一時のリポジトリに起点・本体・漏れの検査の部品と 2 つの規則を写し、core.hooksPath を .githooks にして、実際に git commit を打つ。
@@ -255,16 +255,8 @@ function dirHolding(name: string): string {
   return found;
 }
 
-/** gitleaks を持つディレクトリを、gitleaks と隣の設定を除いたシンボリックリンクの束に替えた `PATH`（gitleaks だけが見えなくなる） */
-function pathWithoutGitleaks(): string {
-  const holder = dirHolding("gitleaks");
-  const stand = tempDir("path-without-gitleaks-");
-  for (const entry of readdirSync(holder)) {
-    if (entry === "gitleaks" || entry === "gitleaks.default.toml") continue;
-    symlinkSync(join(holder, entry), join(stand, entry));
-  }
-  return (process.env.PATH ?? "").split(delimiter).map((dir) => (dir === holder ? stand : dir)).join(delimiter);
-}
+/** gitleaks と隣の設定だけが見えない `PATH` */
+const pathWithoutGitleaks = () => pathHiding((name) => name === "gitleaks" || name === "gitleaks.default.toml");
 
 /**
  * 実際の gitleaks の代わりの実行ファイルを置いたディレクトリを先頭に足した `PATH`。
@@ -277,19 +269,6 @@ function pathWithFakeGitleaks(script: string, neighborConfig = true): string {
   chmodSync(join(dir, "gitleaks"), 0o755);
   if (neighborConfig) copyFileSync(join(ROOT, "tools", "checks", "gitleaks-default.toml"), join(dir, "gitleaks.default.toml"));
   return `${dir}${delimiter}${process.env.PATH ?? ""}`;
-}
-
-/** `tomllib` を読み込めない `python3` を置いたディレクトリ */
-function oldPythonDir(): string {
-  const dir = tempDir("old-python-");
-  writeFileSync(join(dir, "python3"), "#!/usr/bin/env bash\nexit 1\n");
-  chmodSync(join(dir, "python3"), 0o755);
-  return dir;
-}
-
-/** `tomllib` を読み込めない `python3` を先頭に置いた `PATH` */
-function pathWithOldPython(): string {
-  return `${oldPythonDir()}${delimiter}${process.env.PATH ?? ""}`;
 }
 
 describe("検査の道具が足りない手元では止まり、足りないものと入れ方を出す（#474 の 5）", () => {
@@ -326,10 +305,43 @@ describe("検査の道具が足りない手元では止まり、足りないも�
       const root = hookedRepo();
       const before = head(root);
       stage(root, { "src/clean.ts": CLEAN_FILE });
-      const result = commit(root, { PATH: pathWithOldPython() });
+      const result = commit(root, { PATH: pathWithPythons() });
       expectBlocked(root, before, result);
       expect(result.output).toContain("python3");
       expect(result.output).toContain("3.11");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "python3 が古くても PATH に python3.14 があれば、それで検査が動く（#603）",
+    () => {
+      const root = hookedRepo();
+      const marker = join(tempDir("python-marker-"), "ran");
+      const env = { PATH: pathWithPythons({ python3: "exit 1", "python3.14": markedPython(marker) }) };
+      const before = head(root);
+      stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
+      const blocked = commit(root, env);
+      expectBlocked(root, before, blocked);
+      expect(blocked.output).toContain("nd-aws-account-id");
+      stage(root, { "src/settings.ts": CLEAN_FILE });
+      expectCommitted(root, before, commit(root, env));
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "python3 が 3.11 以上なら、python3.<番号> を探さずそれを使う（#603）",
+    () => {
+      const root = hookedRepo();
+      const marker = join(tempDir("python-marker-"), "ran");
+      const other = join(tempDir("python-marker-"), "ran");
+      const before = head(root);
+      stage(root, { "src/clean.ts": CLEAN_FILE });
+      expectCommitted(root, before, commit(root, { PATH: pathWithPythons({ python3: markedPython(marker), "python3.99": markedPython(other) }) }));
+      expect(existsSync(marker)).toBe(true);
+      expect(existsSync(other)).toBe(false);
     },
     TIMEOUT,
   );
@@ -340,7 +352,7 @@ describe("検査の道具が足りない手元では止まり、足りないも�
       const root = hookedRepo();
       const before = head(root);
       stage(root, { "src/clean.ts": CLEAN_FILE });
-      const result = commit(root, { PATH: `${oldPythonDir()}${delimiter}${pathWithoutGitleaks()}` });
+      const result = commit(root, { PATH: pathWithPythons(undefined, pathWithoutGitleaks()) });
       expectBlocked(root, before, result);
       expect(result.output).toContain("gitleaks");
       expect(result.output).toContain("python3");
@@ -694,7 +706,7 @@ function stagedCleanRepo(): string {
 const NO_GITLEAKS_LINE = "staged-leak-scan: gitleaks が PATH に無い";
 const noNeighborLine = (dir: string) => `staged-leak-scan: gitleaks の隣（${dir}）に gitleaks.default.toml が無い`;
 const NO_PYTHON_LINE = "staged-leak-scan: tomllib を読み込める python3（3.11 以上）が無い";
-const LINUX_PYTHON_HINT = "  python3 の入れ方: 配布のパッケージか pyenv で 3.11 以上を入れ、python3 の名前で起動できるようにする";
+const LINUX_PYTHON_HINT = "  python3 の入れ方: 配布のパッケージか pyenv で 3.11 以上を入れ、python3 か python3.<番号> を置いたディレクトリを PATH に足す";
 const STOPPED_LINE = "staged-leak-scan: 検査の道具が足りないので commit を止めた。上の案内で入れてから commit し直す";
 const LINUX_X64_HINT = "  gitleaks の入れ方: tools/checks/install-gitleaks.sh <置く先> を打ち、置く先を PATH に足す";
 const releaseHint = (version: string, asset: string) =>
@@ -756,7 +768,7 @@ describe("check_tools の gitleaks が無いときと隣の設定が無いとき
     "gitleaks が無く python3 も足りないと、gitleaks の 2 行・python3 の 2 行・止めた行の順に出す",
     () => {
       const root = stagedCleanRepo();
-      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${oldPythonDir()}${delimiter}${pathWithoutGitleaks()}`);
+      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${pathWithPythons(undefined, pathWithoutGitleaks())}`);
       expect(result.status, result.stderr).toBe(1);
       expect(result.stderr).toBe(`${NO_GITLEAKS_LINE}\n${LINUX_X64_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`);
     },
@@ -807,7 +819,7 @@ describe("check_tools の gitleaks が無いときと隣の設定が無いとき
     () => {
       const root = stagedCleanRepo();
       const dir = gitleaksWithoutNeighborDir();
-      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${oldPythonDir()}${delimiter}${dir}${delimiter}${process.env.PATH ?? ""}`);
+      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${dir}${delimiter}${pathWithPythons()}`);
       expect(result.status, result.stderr).toBe(1);
       expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_X64_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`);
     },
