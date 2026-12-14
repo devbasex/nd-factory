@@ -315,7 +315,7 @@
       "machine_lost": "The machine was removed, so the lane cannot continue",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong",
-      "login_in_progress": "A sign-in for the same target is in progress. Finish or cancel it first.",
+      "login_in_progress": "A sign-in or a removal for the same target is in progress. Finish or cancel it first.",
       "auth_name_required": "Enter an account name.",
       "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
       "login_closed": "This sign-in has already ended."
@@ -2363,6 +2363,21 @@
           "account_in_use": "A running session uses this account, so it cannot be registered again.",
           "cli_missing": "The machine's image does not have this CLI.",
           "cli_failed": "The machine could not proceed with the sign-in. Please retry."
+        },
+        "remove": "Remove",
+        "removeTitle": "Remove sign-in",
+        "removeBody": "This deletes the {{name}} sign-in from this machine. To use it again, sign in again.",
+        "removeRunning_one": "{{count}} session is running on this machine. Work that uses this sign-in will fail once it is removed.",
+        "removeRunning_other": "{{count}} sessions are running on this machine. Work that uses this sign-in will fail once it is removed.",
+        "removeRunningClaude_one": "{{count}} session is running on this machine. If it uses this account, the account is kept and you will be told.",
+        "removeRunningClaude_other": "{{count}} sessions are running on this machine. If any of them uses this account, the account is kept and you will be told.",
+        "removalStarted": "Asked the machine to remove the sign-in.",
+        "removing": "The machine is removing the {{name}} sign-in.",
+        "removed": "Sign-in removed.",
+        "removalProblems": {
+          "account_in_use": "A running session uses this account, so it was not removed. Stop the session, then remove it again.",
+          "expired": "No result arrived from the machine within 10 minutes. Check that the machine is connected and its nd runtime is up to date, then try again.",
+          "failed": "The machine could not remove the sign-in. Please try again."
         }
       },
       "containers": "Containers",
