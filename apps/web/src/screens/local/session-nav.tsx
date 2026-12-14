@@ -44,9 +44,11 @@ export type SessionNavProps = {
   owned: readonly { team_id: string }[];
   // 左下のアカウント欄
   account: ReactNode;
+  // 一覧の上に出す「セットアップ」の残り。途中でなければ何も描かない
+  setup?: ReactNode;
 };
 
-export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, account }: SessionNavProps) {
+export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, account, setup }: SessionNavProps) {
   const { t } = useI18n();
   const rows = inTeam(feed.rows, teamId);
   const others = teamId === null ? [] : feed.rows.filter((row) => row.teamId !== teamId);
@@ -55,6 +57,7 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
   return (
     <>
       <nav className="nd-sessions" aria-label={t("local.list.title")}>
+        {setup}
         <NewSession feed={feed} teamId={teamId} owned={owned} />
         <div className="nd-modes" role="group" aria-label={t("local.list.mode.label")}>
           {(["state", "machine"] as const).map((value) => (

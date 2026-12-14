@@ -349,7 +349,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | GitHub と Claude アカウントのログインを作った。画面は R19 の項目。実機と本物のアカウントでの確かめ、Codex・Kiro の CLI をイメージに入れること、従量課金の接続はこれから（[画面からの認証](detail/machines.md#画面からの認証)） |
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 使用するチームは動いている。同時実行の上限はこれから（[#628](https://github.com/devbasex/nd-factory/issues/628)） |
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
-| F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | これから（[#630](https://github.com/devbasex/nd-factory/issues/630)） |
+| F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
 
 F8〜F10・F13 はスプリントとレーンの機能で、[#632](https://github.com/devbasex/nd-factory/issues/632) が廃止する。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

@@ -29,6 +29,7 @@ const ROWS: Row[] = [
   ["R14", "/me", "me", "me", true],
   ["R16", "/approvals", "main", "approvals", true],
   ["R17", "/m/:machineId/c/:containerId/sessions/:sessionId", "main", "localSession", true],
+  ["R18", "/setup", "main", "setup", false],
   ["R19", "/me/machines", "me", "machines", false],
 ];
 
