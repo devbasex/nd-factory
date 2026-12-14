@@ -201,11 +201,12 @@ async function lanesExchange(operation: string, auth: MachineAuthOk, json: unkno
 async function sessionsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
   const { nowMs, log } = context;
   const reports = operation === SESSION_REPORTS_OPERATION ? sessionReportsRequest.safeParse(json) : null;
-  if (!(reports ?? sessionInstructionsRequest.safeParse(json)).success) return problem(400, "body_invalid");
+  const asked = sessionInstructionsRequest.safeParse(json);
+  if (!(reports ?? asked).success) return problem(400, "body_invalid");
   const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
-  const body = reports?.data === undefined ? { instructions: await local.sessionInstructions(deps.db, auth.machineId) } : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
+  const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, asked.data?.teams === true) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

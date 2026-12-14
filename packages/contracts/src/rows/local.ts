@@ -128,6 +128,8 @@ export const machineRow = overwriteRow(1, {
   lanes: laneReport.optional(),
   // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
   containers: containerHostState.optional(),
+  // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
+  enabled_team_ids: z.array(idOf("team")).optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -333,6 +335,7 @@ export const sessionStep = z.enum(["image", "access", "container", "repository",
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
+  "team_not_enabled",
   "docker_unavailable",
   "docker_too_old",
   "image_failed",
@@ -342,6 +345,7 @@ export const sessionProblemCode = z.enum([
   "container_failed",
   "container_missing",
   "clone_failed",
+  "issue_authors_open",
   "claude_login_required",
   "claude_failed",
   "stop_failed",

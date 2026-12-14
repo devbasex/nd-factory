@@ -29,6 +29,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   stored_bytes_30d: 0,
   max_stored_bytes: 1,
   lanes: null,
+  enabled_team_ids: null,
   places: [],
   ...over,
 });

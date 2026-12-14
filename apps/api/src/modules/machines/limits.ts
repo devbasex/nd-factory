@@ -101,6 +101,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number)
     max_stored_bytes: limits.maxStoredBytes,
     places: (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null })),
     lanes: row.lanes ?? null,
+    enabled_team_ids: row.enabled_team_ids ?? null,
     response_unverified_at: row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null,
   };
 }

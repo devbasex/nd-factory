@@ -228,6 +228,7 @@
       "issue_in_progress": "Another sprint is already working on the same issue. Wait for it to finish or cancel it",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
+      "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
       "ndf_unusable": "NDF or tmux is not usable on the machine. Install it there and wait for the machine to connect",
       "lane_running": "Already canceling. Wait until it stops on the machine",
       "launch_failed": "ndf run could not be started on the machine",
@@ -249,6 +250,7 @@
       "container_failed": "The container could not be started. Read the output, fix Docker on the machine, then try again",
       "container_missing": "The container is gone from the machine. Resume to rebuild it from the remaining volume",
       "clone_failed": "The repository could not be cloned. Check the branch name and the network, then try again",
+      "issue_authors_open": "This public repository is set to develop issues from anyone. Change queue.authors in .ndf/release.json from all to auto or write, then try again",
       "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
@@ -643,6 +645,7 @@
         "all": "All",
         "chooseMachine": "Choose a machine",
         "machineOffline": "{{name}} (offline; lanes wait until it connects)",
+        "machineTeamOff": "{{name}} (team is off)",
         "machinesUnread": "Your machines could not be loaded"
       },
       "empty": {
@@ -820,6 +823,17 @@
           "unselected": "Select",
           "no_longer_used": "No longer used",
           "compromised": "Stolen, lost, or suspicious"
+        },
+        "teams": {
+          "title": "Teams to use",
+          "help": "Projects of the teams turned on can be developed on this machine. Only you can start them. All your teams are on at first. After you change this, teams you join later start off",
+          "publicHelp": "The queue of a public repository develops only issues created by people with write access",
+          "saved": "Saved the teams to use",
+          "off": "Turn off",
+          "offTitle": "Turn this team off?",
+          "offBody": "New development for projects of {{team}} can no longer start on {{machine}}. In sprints, running lanes continue until they finish and waiting lanes do not start. To stop them, cancel the sprint on its screen",
+          "offKeep": "Continue until they finish",
+          "offStop": "Stop (conversations and work are kept)"
         },
         "laneRepos": "Repositories allowed to be developed from the screen",
         "laneConcurrency": "Issues at a time: {{count}}",
@@ -1472,6 +1486,13 @@
         "required": "Write a reason",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
+      }
+    },
+    "machine_teams_update": {
+      "use": {
+        "label": "Running sessions",
+        "required": "Choose what to do with running sessions",
+        "invalid": "Choose again what to do with running sessions"
       }
     },
     "spend_caps_update": {

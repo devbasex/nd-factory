@@ -52,6 +52,8 @@ describe("スプリントを始める（F8）", () => {
     }
     w.machine(MCH2, OWNER, { lanes: { ...HOST, repos: [{ repo: "acme/api", concurrency: 1 }] } });
     expect(await w.start({ machine_id: MCH2 })).toMatchObject(refusal(409, "repo_not_allowed"));
+    w.machine(MCH2, OWNER, { enabled_team_ids: [OTHER_TEAM as Id<"team">] });
+    expect(await w.start({ machine_id: MCH2 })).toMatchObject(refusal(409, "team_not_enabled"));
     expect(await w.start({ issues: ["acme/elsewhere#1"] })).toMatchObject(refusal(409, "repo_not_in_project"));
     expect(await w.start({ issues: ["acme/web#1", "acme/Web#1"] })).toMatchObject(refusal(400, "item_invalid"));
     expect(await w.start({}, delegation(OWNER))).toMatchObject(refusal(403, "human_only"));
@@ -155,6 +157,16 @@ describe("割り当てと枠（#59）", () => {
     expect(await w.report([{ lane_id: (await w.lane(first)).lane_id as Id<"lane">, generation: 1, state: "launched" }])).toEqual(["closed"]);
   });
 
+  it("持ち主がチームの席を失った後は割り当てない", async () => {
+    const w = world();
+    const id = await w.started();
+    await w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${OWNER}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
+    await w.heartbeat();
+    expect(await w.instructions()).toEqual([]);
+    // 持ち主は席が無いので、ほかのメンバーが読む
+    expect(await w.lanes(id, human(MEMBER))).toMatchObject([{ state: "waiting" }]);
+  });
+
   it("割り当ての移しの間と、リポジトリの許しが消えた間は割り当てない", async () => {
     const w = world();
     const id = await w.started();
@@ -165,6 +177,10 @@ describe("割り当てと枠（#59）", () => {
     w.machine(MCH, OWNER, { lanes: { ...HOST, repos: [] } });
     await w.heartbeat();
     expect((await w.lane(id)).state).toBe("waiting");
+    w.machine(MCH, OWNER, { enabled_team_ids: [] });
+    await w.heartbeat();
+    expect((await w.lane(id)).state).toBe("waiting");
+    // 使用するチームを選んでいない、前の形の行（--lane-repo で許したリポジトリだけを持つ）は、そのまま流せる
     w.machine(MCH);
     await w.heartbeat();
     expect((await w.lane(id)).state).toBe("assigned");

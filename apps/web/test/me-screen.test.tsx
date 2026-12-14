@@ -131,6 +131,7 @@ type Options = {
   readTime?: ScreenIo["readTime"];
   isCurrent?: ScreenIo["auth"]["isCurrent"];
   locale?: "ja" | "en";
+  frame?: MeProps["frame"];
 };
 
 function meScreen(o: Options = {}) {
@@ -140,7 +141,7 @@ function meScreen(o: Options = {}) {
       client={client as RouteClient<"R14">}
       io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime, isCurrent: o.isCurrent })}
       role="unknown"
-      frame={FRAME}
+      frame={o.frame ?? FRAME}
       self={o.source ?? { kind: "read" }}
       params={{}}
       linkLogin={o.linkLogin}
@@ -963,6 +964,31 @@ describe("R14 の手元のマシン", () => {
     await issueToken(host);
     expect(dialog()!.textContent).toContain("token を受け取れませんでした");
     expect(dialog()!.querySelector('[data-part="token"]')).toBeNull();
+  });
+
+  it("使用するチームを、所属するチームごとに変える。オフは、動いているセッションをどうするかを選ぶまで送らない", async () => {
+    const [ALPHA, BETA] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "team_01935b4e-7c2a-7d10-8f3e-00000000a002"];
+    const frame = { ...FRAME, teams: [{ team_id: ALPHA, name: "acme-alpha" }, { team_id: BETA, name: "acme-beta" }] } as unknown as MeProps["frame"];
+    const boxes = (host: HTMLElement) => [...machineItem(host)!.querySelectorAll<HTMLInputElement>('[data-part="machine-teams"] input[type="checkbox"]')];
+    // まだ選んでいないマシンは、所属するすべてのチームがオン
+    const { host, calls } = meScreen({ frame, handler: machinesHandler([machineRow({ enabled_team_ids: null })]) });
+    const sent = () => calls.filter((c) => c.name === "machine_teams.update").map((c) => c.item);
+    await until(() => expect(boxes(host).map((b) => b.checked)).toEqual([true, true]));
+    const open = () => [...document.querySelectorAll<HTMLDialogElement>("dialog")].find((d) => d.textContent!.includes("使用するチームから外しますか"))!;
+    click(boxes(host)[0]!);
+    await until(() => expect(open()).toBeDefined());
+    click(buttonNamed(open(), "オフにする"));
+    await until(() => expect(open().querySelector('[role="alert"]')).not.toBeNull());
+    expect(sent()).toEqual([]);
+    choose(open().querySelector("select")!, "off_stop");
+    click(buttonNamed(open(), "オフにする"));
+    await until(() => expect(sent()).toEqual([{ machine_id: MACHINE, team_id: ALPHA, use: "off_stop" }]));
+    unmountAll();
+
+    const on = meScreen({ frame, handler: machinesHandler([machineRow({ enabled_team_ids: [BETA] })]) });
+    await until(() => expect(boxes(on.host).map((b) => b.checked)).toEqual([false, true]));
+    click(boxes(on.host)[0]!);
+    await until(() => expect(on.calls.find((c) => c.name === "machine_teams.update")?.item).toEqual({ machine_id: MACHINE, team_id: ALPHA, use: "on" }));
   });
 
   it("登録解除は、理由の種類を選ばないと送らず、確認の後に machines.delete を送る", async () => {

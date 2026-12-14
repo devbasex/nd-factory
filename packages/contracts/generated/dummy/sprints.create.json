@@ -113,6 +113,11 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "team_not_enabled"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "repo_not_allowed"
     },
     {

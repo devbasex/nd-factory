@@ -64,6 +64,7 @@
   "machines.list": "machines.list.json",
   "machines.create": "machines.create.json",
   "machines.delete": "machines.delete.json",
+  "machine_teams.update": "machine_teams.update.json",
   "machine_downloads.list": "machine_downloads.list.json",
   "local_sessions.list": "local_sessions.list.json",
   "local_messages.list": "local_messages.list.json",

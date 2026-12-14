@@ -194,6 +194,12 @@
 | — | `removal_kind` | 列挙（`"no_longer_used"`・`"compromised"`） | 必須 | — |
 | — | `reason` | 文字列 | 任意 | 1〜10000 字 |
 
+## `machine_teams.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `use` | 列挙（`"on"`・`"off_keep"`・`"off_stop"`） | 必須 | — |
+
 ## `local_inputs.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
