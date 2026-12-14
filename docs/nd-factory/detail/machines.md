@@ -6,10 +6,7 @@ covers:
   - "apps/nd-runtime/scripts/**"
   - "apps/nd-runtime/session/**"
   - "apps/nd-runtime/src/**"
-  - "apps/nd-runtime/test/session-queues.test.ts"
   - "apps/api/src/modules/local/**"
-  - "apps/api/test/modules/containers.test.ts"
-  - "apps/api/test/modules/local.test.ts"
   - "apps/api/src/entries/local-purge-fn.ts"
   - "apps/api/src/entries/machine-socket-fn.ts"
   - "apps/api/src/entries/scheduled-fn.ts"
@@ -400,7 +397,7 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 
 ## 画面から `ndf run` を流す
 
-コマンドの形・結果の訳し方・流してよい条件は [ランナー](runner.md) が持つ。手元を外から動かす道になるので、マシンの前で打つ許し（`install --lane-repo`）があるリポジトリだけに限り、許しが無ければ読むだけにする。
+コマンドの形・結果の訳し方・流してよい条件は [ランナー](runner.md) が持つ。
 
 常駐サービスは `ndf run` を直に打たず、`--detach` を付けて打つ（決定 222）。基準は、サービスを起こし直しても、流している課題が止まらないことである。
 
@@ -521,7 +518,8 @@ nd ランタイムは、どの経路の要求も 1 本ずつ送る。前の要�
 
 | 操作 | 決まり |
 | --- | --- |
-| `machines.list` | 自分のマシンだけを返す。停止・量の上限・古い版・[検証できない応答の報告](machine-security.md#受けるかの判定) と、[レーンを流すための用意](#マシンが知らせること) も示す。まだ知らせていないマシンの用意は null にする |
+| `machines.list` | 自分のマシンだけを返す。停止・量の上限・古い版・[検証できない応答の報告](machine-security.md#受けるかの判定) と、[レーンを流すための用意](#マシンが知らせること) も示す。まだ知らせていないマシンの用意は null にする。使用するチームも示し、選んでいなければ null にする |
+| `machine_teams.update` | [使用するチーム](machine-security.md#開発してよいリポジトリの許可) を 1 つずつ変える。持ち主本人のログインだけが打て、今席を持つチームだけを受ける。外は 404 |
 | `local_sessions.list` | ふだんは本体の会話だけを返す。サブエージェントは、親を指定したときだけ。[会話の状態](#会話の状態) が分からなければ、`state` は null |
 | `local_runs.list` | 自分のすべてのマシンの `ndf run` の進み具合を返す |
 | `session_queues.list` | 自分のマシンの、指したセッションの [キュー](#セッションのキュー) だけを返す。ほかのセッションの行は読まない。まだ届いていないか期限を過ぎていれば空 |
@@ -604,10 +602,10 @@ sequenceDiagram
 
 | 操作・経路 | 決まり |
 | --- | --- |
-| `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。使用するチームを選ぶ設定は [#620](https://github.com/devbasex/nd-factory/issues/620) が足し、それまでは所属するすべてのチームである |
+| `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
 | `session_containers.stop`・`delete` | 席を外れた後も受ける。自分のマシンの片付けを止めない |
 | `session_containers.list` | 自分のマシンの分だけを返す。範囲を選んだ委任も読める。本人が読んだとき、残して 10 秒以内の指示があれば、そのマシンへ知らせる。[読む操作で知らせる理由](#手元の会話へ送る操作) は、答えと文と同じである |
-| `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す |
+| `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す。持ち主が席を持つ、使用するチームの一覧も添える |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す |
 
 - 始める・停止・再開・削除は持ち主本人のログインだけが行える。ほかの人には 404、委任には 403 を返す
@@ -621,10 +619,12 @@ sequenceDiagram
 | 段階 | すること | 失敗の種類 |
 | --- | --- | --- |
 | `image` | Docker の版を見て、イメージを用意する | `docker_unavailable`・`docker_too_old`・`image_failed` |
-| `access` | ボリュームと収集コンテナを用意し、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable` |
+| `access` | ボリュームと収集コンテナを用意し、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable`。GitHub に確かめられなければ `clone_failed` |
 | `container` | コンテナを作って起動する | `name_taken`・`container_failed` |
-| `repository` | clone し、`docker` を使うリポジトリならサイドカーを付ける | `clone_failed` |
+| `repository` | clone し、`docker` を使うリポジトリならサイドカーを付ける | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
 | `claude` | hook を入れ、Claude Code を起動し、中断したキューを続ける | `claude_login_required`・`claude_failed` |
+
+使用するチームの写しに無い指示は、どの段階にも進まず `team_not_enabled` の失敗にする。
 
 失敗には、段階・種類・コマンドの出力の末尾が残る。画面は種類から「何をすればよいか」の文を選ぶ。出力は、秘密の形に当たる文字を伏せてから残す。
 

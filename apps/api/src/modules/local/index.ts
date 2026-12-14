@@ -7,6 +7,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionInstructions, sessionReportsCreate } from "./containers.ts";
 import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
+import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { localMessagesListHandler, localRunsListHandler, localSessionsListHandler } from "./reads.ts";
 import { buildRunsWrite, buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
 import type { ConnectionApi } from "./wake.ts";
@@ -53,10 +54,11 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "local_inputs.create": localInputsCreateHandler(),
     "local_inputs.withdraw": localInputsWithdrawHandler(),
     ...sessionContainersHandlers(deps),
+    "machine_teams.update": machineTeamsUpdateHandler,
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "machine_teams.update"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

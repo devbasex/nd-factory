@@ -6,6 +6,7 @@ import { branchName, sessionContainerState, sessionProblem, sessionQueue, type S
 import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { TEAM_NOT_ENABLED } from "./machines.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F30: セッションのコンテナ（#617）。始める・停止する・再開する・削除するのは、マシンの持ち主本人のログインだけ。
@@ -108,7 +109,7 @@ const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always
 // マシンで始めてよいかの照らし。再開のときも同じものを見る
 const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
 
-const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, { code: "project_transfer_in_progress", status: 409, when: "always" }] as const;
+const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }] as const;
 
 const target = (n: number, state: SessionContainer["state"]) => one({ session_id: container(n, {}).session_id, state });
 

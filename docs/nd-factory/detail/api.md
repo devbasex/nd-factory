@@ -3,7 +3,6 @@ covers:
   - "apps/api/package.json"
   - "apps/api/tsconfig.json"
   - "apps/api/src/entries/api-fn.ts"
-  - "apps/api/test/api-fn.test.ts"
   - "apps/api/src/modules/audit/**"
   - "packages/core/src/dispatch/**"
   - "packages/core/src/authorize.ts"

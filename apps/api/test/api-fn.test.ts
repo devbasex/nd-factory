@@ -199,8 +199,8 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 // #4 が処理を持つ 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// #399・#400・#402 が処理を持つ、人が呼ぶ 15 の操作（手元のマシンの 4 つと、手元の会話の読み出しの 2 つと、ndf run の進み具合と、手元の入力の 3 つと、#617 のセッションのコンテナの 5 つ）
-const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machines.create", "machines.delete", "machines.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
+// #399・#400・#402・#617・#619・#620・#625 が処理を持つ、人が呼ぶ 19 の操作（手元のマシンと登録の 6 つと、使用するチームと、手元の会話の読み出しの 2 つと、ndf run の進み具合と、手元の入力の 3 つと、セッションのコンテナの 5 つと、セッションのキュー）
+const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・閉じる）
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6")).map((op) => op.name);
 // #6 が処理を持つ 11 の操作（スプリント・レーン・進捗の事象・実行の場所）
