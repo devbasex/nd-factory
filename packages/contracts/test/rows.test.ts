@@ -45,7 +45,7 @@ const LOCAL_ROWS = ["machine_count", "registration", "retired_key", "connection"
 // 手元のマシンでスプリントを動かす（#6）ために足した行（枠・進めている課題の印・スプリントの ID の引き当て）
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
-const DECISION_ROWS = ["approval_ref", "approval_material"];
+const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 

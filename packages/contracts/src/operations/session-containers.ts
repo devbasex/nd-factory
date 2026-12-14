@@ -6,13 +6,12 @@ import { branchName, sessionContainerState, sessionProblem, sessionStep, unsaved
 import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
-import { list, one, PROJECT_A, uuid } from "./samples.ts";
+import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F30: セッションのコンテナ（#617）。始める・停止する・再開する・削除するのは、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、コンテナはマシンの nd ランタイムが作る（machines.md の「セッションのコンテナ」）
 const { read, human } = ownedBy("#617");
 
-const MACHINE = `mch_${uuid(0xe201)}`;
 
 const sessionContainer = z.strictObject({
   machine_id: idOf("mch"),

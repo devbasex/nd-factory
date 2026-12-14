@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Server } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "../src/command.ts";
-import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
+import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, readReleases, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
 import { pauseCommand } from "../src/status.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
@@ -253,6 +253,55 @@ describe("承認資料", () => {
     const read = await approvalsOf({ approval: { ...DESIGN, summary: secret } });
     expect(read.approval?.material.summary).toBe("[redacted]");
     expect(read.digest).not.toBe((await approvalsOf({ approval: { ...DESIGN, summary: "[redacted]" } })).digest);
+  });
+
+  // devbasex/ai-plugins#5996 の項目の形（中身は作り物）
+  const TOLD = {
+    behavior_change: { state: "known", before: "選べない", after: "月で絞れる" },
+    impact: { state: "known", changed: ["一覧"], api: { result: "changed", detail: "条件が増える" }, data: { result: "unchanged", detail: "" }, config: { result: "unchecked", detail: "見ていない" } },
+    verification: {
+      criteria: { state: "known", items: [{ criterion: "絞れる", met: true, test: "a.test.ts" }] },
+      ci: { state: "known", result: "passed", head: "0123456", passed: 3, failed: [], running: [] },
+      review: { state: "none", detail: "差分のレビューをしない設定" },
+    },
+    unverified: { state: "unavailable", reason: "回答を読めない", items: [{ what: "本番の量", impact: "遅くなる" }] },
+    rollback: { state: "known", steps: "PR を取り消す", minutes: 5, data_change: false },
+    change_size: { state: "known", files: 2, additions: 30, deletions: 4 },
+  };
+
+  it("値がある・無し・取れなかったを、そのまま見分けて送る。項目の無い古い NDF では、項目ごと無いまま送る", async () => {
+    const { material } = (await approvalsOf({ approval: { ...DESIGN, ...TOLD } })).approval!;
+    const { verification, ...rest } = TOLD;
+    expect(material).toMatchObject({ ...rest, ...verification, unknown_fields: [], truncated: [] });
+    const old = (await approvalsOf({})).approval!.material;
+    for (const name of [...Object.keys(rest), ...Object.keys(verification)]) expect(old).not.toHaveProperty(name);
+  });
+
+  it("形の違う項目は名前だけを送り、長い並びは切ったことを残す。確認結果の CI が変わっても要約値は変わらない", async () => {
+    const changed = Array.from({ length: 101 }, () => "x");
+    const read = await approvalsOf({ approval: { ...DESIGN, ...TOLD, rollback: { state: "known" }, impact: { ...TOLD.impact, changed }, verification: { ...TOLD.verification, cost: 1 } } });
+    expect(read.approval?.material).toMatchObject({ unknown_fields: ["rollback", "verification.cost"], truncated: ["impact"] });
+    expect(read.approval?.material).not.toHaveProperty("rollback");
+    const digestWith = async (verification: object) => (await approvalsOf({ approval: { ...DESIGN, ...TOLD, verification } })).digest;
+    const digest = await digestWith(TOLD.verification);
+    expect(await digestWith({ ...TOLD.verification, ci: { state: "known", result: "failed", head: "0123456", passed: 2, failed: ["lint"], running: [] } })).toBe(digest);
+    expect(await digestWith({ ...TOLD.verification, review: { state: "none", detail: "別の理由" } })).not.toBe(digest);
+  });
+
+  it("リリースの確認は、このリポジトリの項目だけを読む。材料の無い前の版でも、含む PR を出す", async () => {
+    const asking = { kind: "release", name: "minor", repo, result: "asking", reason: "2.4.0 を出しますか", since: "v2.3.0", lines: 10, pulls: [{ number: 7, title: "直した" }] };
+    const level_reason = { state: "known", text: "機能の追加" };
+    const read = async (...items: unknown[]) => await readReleases(returns(output(items)), repo);
+    const [release, ...others] = (await read({ kind: "issue" }, { ...asking, repo: "/work/other" }, { ...asking, level_reason })) ?? [];
+    expect(others).toEqual([]);
+    expect(release).toMatchObject({ issue: null, step: "release", what: "2.4.0 を出しますか", level: "minor", material: { level_reason, included_pulls: { state: "known", items: asking.pulls } } });
+    expect(release?.material).not.toHaveProperty("rollback");
+    // 測った行の数だけが変わっても、同じ確認のまま。含む PR が増えたら別の確認になる
+    expect((await read({ ...asking, level_reason, lines: 99 }))?.[0]?.digest).toBe(release?.digest);
+    expect((await read({ ...asking, level_reason, pulls: [] }))?.[0]?.digest).not.toBe(release?.digest);
+    // 引数を知らない版は「無い」、時間切れは「読めない」
+    expect(await readReleases(returns({ code: 2, stdout: TOO_OLD, stderr: "" }), repo)).toEqual([]);
+    expect(await readReleases(fails("ETIMEDOUT"), repo)).toBeNull();
   });
 
   it("承認を待っていない課題と、読めない形の承認には付けない", async () => {

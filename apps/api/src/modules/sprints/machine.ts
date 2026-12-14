@@ -1,9 +1,14 @@
 import {
   type ApprovalRequest,
+  type HeartbeatContainers,
   type LaneInstruction,
   type LaneInstructionResult,
   type LaneRun,
   LANES_MAX,
+  type SessionApprovalRequest,
+  WAITING_APPROVALS_MAX,
+  type WaitingPlace,
+  type WantedApproval,
   type WatchedLane,
 } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
@@ -14,6 +19,7 @@ import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { createApproval } from "../decisions/create.ts";
 import { answerFailed, answerInstructions } from "../decisions/deliver.ts";
+import { closeMachineApprovals, createSessionApproval, sessionAnswerFailed, sessionAnswerInstructions, sessionApprovalsHeartbeat } from "../decisions/session.ts";
 import { loadProject, projectPk } from "../projects/rows.ts";
 import { changeSprint, readLane, type SprintAt } from "./rows.ts";
 import { hostRefusal, teamLaneLimit } from "./rules.ts";
@@ -83,14 +89,22 @@ const watchedOf = (lane: LaneRow): WatchedLane => {
   return { lane_id: lane.lane_id, generation: lane.generation, repository: lane.repository, issues: numbersOf(lane), ...(wanted.length === 0 ? {} : { approvals_wanted: wanted }) };
 };
 
-export type LaneHeartbeat = { readonly lanes?: WatchedLane[]; readonly has_lane_instructions?: true };
+export type LaneHeartbeat = { readonly lanes?: WatchedLane[]; readonly approvals_wanted?: WantedApproval[]; readonly has_lane_instructions?: true };
+
+// セッションのコンテナの実行が待つ承認。この項目を載せない前の版と一時停止の間（waiting が無い）は、何も変えない
+async function sessionHeartbeat(db: Db, machineId: string, waiting: readonly WaitingPlace[] | undefined, containers: HeartbeatContainers["sessions"], log: Logger): Promise<LaneHeartbeat> {
+  if (waiting === undefined) return {};
+  const { wanted, answered } = await sessionApprovalsHeartbeat(db, { machineId, waiting, containers, log });
+  return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_lane_instructions: true as const } : {}) };
+}
 
 // ハートビートに載った進みを当て、受け取られない割り当てを戻し、待ちのレーンを待ち始めた順に割り当てる。
 // 割り当てはマシンとつながっている間だけ行う（つながらないマシンに枠を持たせない）
-async function lanesHeartbeat(db: Db, input: { readonly machine: MachineRow; readonly runs: readonly LaneRun[]; readonly paused: boolean; readonly nowMs: number; readonly log: Logger }): Promise<LaneHeartbeat> {
+async function lanesHeartbeat(db: Db, input: { readonly machine: MachineRow; readonly runs: readonly LaneRun[]; readonly waiting?: readonly WaitingPlace[] | undefined; readonly containers?: HeartbeatContainers["sessions"]; readonly paused: boolean; readonly nowMs: number; readonly log: Logger }): Promise<LaneHeartbeat> {
   const { machine, nowMs, log } = input;
+  const session = await sessionHeartbeat(db, machine.machine_id, input.waiting, input.containers, log);
   const before = await openLanes(db, machine.machine_id);
-  if (before.length === 0) return {};
+  if (before.length === 0) return session;
   const now = new Date(nowMs).toISOString();
   const pass: Pass = { db, now, nowMs, log };
   const clock = { nowMs, skewMs: (machine.clock_skew_seconds ?? 0) * 1000 };
@@ -129,6 +143,7 @@ async function lanesHeartbeat(db: Db, input: { readonly machine: MachineRow; rea
   const after = await openLanes(db, machine.machine_id);
   const watched = after.filter(isReporting).slice(0, LANES_MAX);
   return {
+    ...session,
     ...(watched.length === 0 ? {} : { lanes: watched.map(watchedOf) }),
     ...(after.some(pendingInstruction) ? { has_lane_instructions: true as const } : {}),
   };
@@ -155,7 +170,7 @@ async function staleLanes(db: Db, teams: ReadonlySet<string>, nowMs: number): Pr
 // 取り消しを求めたレーンには、止める指示だけを出す
 async function laneInstructionsList(db: Db, machineId: string, nowMs: number, log: Logger): Promise<LaneInstruction[]> {
   const now = new Date(nowMs).toISOString();
-  const out: LaneInstruction[] = [];
+  const out: LaneInstruction[] = await sessionAnswerInstructions(db, machineId, log);
   for (const lane of (await openLanes(db, machineId)).filter(pendingInstruction)) {
     const ident = { lane_id: lane.lane_id, generation: lane.generation, repository: lane.repository };
     if (isCanceling(lane)) out.push({ ...ident, kind: "stop", issues: numbersOf(lane) });
@@ -186,6 +201,10 @@ async function laneInstructionResults(db: Db, machine: Pick<MachineRow, "machine
   const lanes = new Map((await openLanes(db, machine.machine_id)).map((l) => [l.lane_id, l]));
   const out: ("recorded" | "closed")[] = [];
   for (const result of results) {
+    if (result.state === "session_answer_failed") {
+      out.push(await sessionAnswerFailed(db, machine.machine_id, result, now, log));
+      continue;
+    }
     const lane = lanes.get(result.lane_id);
     if (lane === undefined) out.push("closed");
     // 同じ要求の前の結果がレーンを書き替えていてもよいように、答えの結果は読み直してから当てる
@@ -195,7 +214,7 @@ async function laneInstructionResults(db: Db, machine: Pick<MachineRow, "machine
   return out;
 }
 
-async function recordResult(db: Db, lane: LaneRow, result: Exclude<LaneInstructionResult, { state: "answer_failed" }>, clock: { readonly nowMs: number; readonly skewMs: number }, log: Logger): Promise<"recorded" | "closed"> {
+async function recordResult(db: Db, lane: LaneRow, result: Exclude<LaneInstructionResult, { state: "answer_failed" | "session_answer_failed" }>, clock: { readonly nowMs: number; readonly skewMs: number }, log: Logger): Promise<"recorded" | "closed"> {
   const now = new Date(clock.nowMs).toISOString();
   const lanes = await changeSprint(
     db,
@@ -217,12 +236,13 @@ async function recordResult(db: Db, lane: LaneRow, result: Exclude<LaneInstructi
 }
 
 // 承認資料を受けて、承認の依頼を作る。もう待っていない承認と前の世代は closed で何も変えない
-async function laneApprovalsCreate(db: Db, machineId: string, request: ApprovalRequest, clock: Clock, log: Logger): Promise<"recorded" | "closed"> {
-  const lane = (await openLanes(db, machineId)).find((l) => l.lane_id === request.lane_id);
+async function laneApprovalsCreate(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest | SessionApprovalRequest, clock: Clock, log: Logger): Promise<"recorded" | "closed"> {
+  if (!("lane_id" in request)) return createSessionApproval(db, machine, request, clock, log);
+  const lane = (await openLanes(db, machine.machine_id)).find((l) => l.lane_id === request.lane_id);
   return lane === undefined ? "closed" : createApproval(db, lane, request, clock, log);
 }
 
-// 登録を解除したマシンのレーンを失敗にする（machine_lost）。後ろのレーンは取り消しになる
+// 登録を解除したマシンのレーンを失敗にする（machine_lost）。後ろのレーンと、セッションの承認の依頼は取り消しになる
 export async function failMachineLanes(db: Db, machineId: string, nowMs: number, log: Logger): Promise<void> {
   const now = new Date(nowMs).toISOString();
   for (const lane of await openLanes(db, machineId)) {
@@ -238,6 +258,7 @@ export async function failMachineLanes(db: Db, machineId: string, nowMs: number,
     );
     if (lanes === null) throw new Error("マシンを失ったレーンを書けない");
   }
+  await closeMachineApprovals(db, machineId, log);
 }
 
 // エンドポイント machine が使うレーンの部品の組

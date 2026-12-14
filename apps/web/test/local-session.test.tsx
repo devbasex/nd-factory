@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import { act, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
+import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen } from "../src/screens/local/local-session.tsx";
@@ -16,6 +17,7 @@ import { buttonNamed, click, render, typeInto, unmountAll } from "./support/rend
 type Row = Record<string, unknown>;
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const FRAME: FrameState = { places: null, projectTeams: null, teams: null, role: () => "unknown" };
 const encoder = new TextEncoder();
 const realTimeout = globalThis.setTimeout;
 
@@ -138,7 +140,7 @@ const advance = (ms: number) =>
   });
 
 async function open(world: World, online = true, device: ScreenDevice | null = null) {
-  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
   await advance(0);
   await advance(0);
   return view;
@@ -200,6 +202,37 @@ afterEach(() => {
 });
 
 describe("LocalSession", () => {
+  it("この会話で待っている承認だけをカードにし、分からない項目の分からなさを書く。質問は入力欄に下書きを入れるだけで送らない", async () => {
+    const samples = approvalsGetDoc as unknown as { normal: { item: Row }[] };
+    const [, , merge] = samples.normal.map((r) => r.item) as [Row, Row, Row];
+    const at = (repository: string) => ({ machine_id: MACHINE, container_id: "host", repository });
+    const { ci: _ci, unverified: _unverified, ...old } = merge["material"] as Row;
+    const own = { ...merge, title: "請求の一覧を絞り込む", place: at("acme/api"), pull_request: null, material: old };
+    const list = [own, { ...own, approval_id: "apr_other", title: "ほかのリポジトリ", place: at("acme/web") }];
+    const world = worldOf({ main: chunks([human(1)], 1), session: sessionRow({ status: { workspace: { repository: "api" } } }) });
+    const base = clientOf(world);
+    const client = {
+      call: async (name: string, items: readonly Row[]) =>
+        name === "approvals.list" ? reply({ ok: true, items: list, next_cursor: null }) : name === "approvals.get" ? reply({ ok: true, item: own }) : (base.call as unknown as (n: string, i: readonly Row[]) => unknown)(name, items),
+    } as unknown as RouteClient<"R17">;
+    const frame = { ...FRAME, projectTeams: new Map([["prj_1", "team_1"]]) };
+    const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    for (let i = 0; i < 6; i++) await advance(0);
+    const cards = [...host.querySelectorAll("[data-approval]")];
+    expect(cards.map((card) => card.querySelector("h3")?.textContent)).toEqual(["請求の一覧を絞り込む"]);
+    const fact = (name: string) => [...cards[0]!.querySelectorAll("dt")].find((d) => d.textContent === name)?.nextElementSibling?.textContent;
+    expect(fact("変更の量")).toBe("ファイル 6 個、+180 −60 行");
+    expect(fact("CI")).toBe("この NDF は知らせません");
+    expect(fact("未確認のこと")).toBe("この NDF は知らせません");
+    click([...cards[0]!.querySelectorAll("a")].find((a) => a.textContent === "承認資料を読む"));
+    for (let i = 0; i < 4; i++) await advance(0);
+    expect(host.querySelector('[data-panel="approval"] [data-material]')?.textContent).toContain("判断すること");
+    click(buttonNamed(host, "質問する"));
+    await advance(0);
+    expect(host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value).toContain("請求の一覧を絞り込む");
+    expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+  });
+
   it("末尾のページから開き、見出しに置き場が出る", async () => {
     const world = worldOf({ main: chunks(Array.from({ length: 120 }, (_, i) => human(i)), 1000) });
     const { host } = await open(world);
@@ -343,7 +376,7 @@ describe("LocalSession", () => {
     const flaky = clientOf(world);
     let down = false;
     const client = { call: async (...args: Parameters<typeof flaky.call>) => (down ? { kind: "network", owner: SESSION } : flaky.call(...args)) } as unknown as RouteClient<"R17">;
-    const { host } = render(<LocalSession client={client} io={io()} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    const { host } = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
     await advance(0);
     await advance(0);
     expect(text(host)).toContain("発言 1");
@@ -718,7 +751,7 @@ describe("会話の文", () => {
       [other]: worldOf({ main: chunks([human(2)], 1), session: sessionRow({ machine_id: other }), machine: machineRow({ machine_id: other, name: "other-pc" }) }),
     };
     const show = (machineId: string, online = true) => (
-      <LocalSessionScreen client={online ? clientOf(worlds[machineId]!) : OFFLINE} io={io(online, withRecords)} params={{ machineId, containerId: "host", sessionId: "organizer-1" }} {...({} as Pick<RouteScreenProps<"R17">, "role" | "frame" | "self">)} />
+      <LocalSessionScreen client={online ? clientOf(worlds[machineId]!) : OFFLINE} io={io(online, withRecords)} params={{ machineId, containerId: "host", sessionId: "organizer-1" }} frame={FRAME} {...({} as Pick<RouteScreenProps<"R17">, "role" | "self">)} />
     );
     const view = render(show(MACHINE));
     await advance(0);

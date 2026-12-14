@@ -18,6 +18,7 @@
         "state": "waiting",
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
+        "place": null,
         "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
         "delivery": null,
         "delivery_reason": null,
@@ -63,6 +64,7 @@
         "state": "waiting",
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
+        "place": null,
         "lane_id": null,
         "delivery": null,
         "delivery_reason": null,
@@ -101,6 +103,11 @@
         "state": "waiting",
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
+        "place": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "dev-1-a1b2c3",
+          "repository": "acme/api"
+        },
         "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
         "delivery": null,
         "delivery_reason": null,
@@ -126,9 +133,97 @@
             "reask": null
           },
           "unknown_fields": [
-            "rollback"
+            "audience"
           ],
-          "truncated": []
+          "truncated": [],
+          "behavior_change": {
+            "state": "known",
+            "before": "請求の一覧は、月を選べない",
+            "after": "請求の一覧を、月で絞り込める"
+          },
+          "impact": {
+            "state": "known",
+            "changed": [
+              "請求の一覧の画面",
+              "請求の一覧を返す API"
+            ],
+            "api": {
+              "result": "changed",
+              "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+            },
+            "data": {
+              "result": "unchanged",
+              "detail": "表の形は変えない"
+            },
+            "config": {
+              "result": "unchecked",
+              "detail": "検証環境の設定だけを見た"
+            }
+          },
+          "criteria": {
+            "state": "known",
+            "items": [
+              {
+                "criterion": "月で絞り込める",
+                "met": true,
+                "test": "invoices.test.ts の「月で絞る」"
+              },
+              {
+                "criterion": "1 万件でも 1 秒で返る",
+                "met": false,
+                "test": "大量のデータを用意できず、測っていない"
+              }
+            ]
+          },
+          "ci": {
+            "state": "known",
+            "result": "passed",
+            "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+            "passed": 12,
+            "failed": [],
+            "running": []
+          },
+          "review": {
+            "state": "known",
+            "rounds": 2,
+            "fixes": 1,
+            "findings": [
+              {
+                "severity": "minor",
+                "aspect": "tests",
+                "path": "src/invoices.ts",
+                "line": 48,
+                "body": "境の月を確かめるテストが無い",
+                "round": 1,
+                "handed_to_fix": true
+              }
+            ]
+          },
+          "unverified": {
+            "state": "known",
+            "items": [
+              {
+                "what": "1 万件を超える請求での速さ",
+                "impact": "一覧の表示が遅くなる"
+              },
+              {
+                "what": "うるう年の 2 月",
+                "impact": "末日の請求が漏れる"
+              }
+            ]
+          },
+          "rollback": {
+            "state": "known",
+            "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+            "minutes": 10,
+            "data_change": false
+          },
+          "change_size": {
+            "state": "known",
+            "files": 6,
+            "additions": 180,
+            "deletions": 60
+          }
         },
         "pull_request": {
           "url": "https://github.com/acme/api/pull/36",
@@ -139,6 +234,69 @@
             "ci": "success"
           }
         },
+        "issue_request": null,
+        "answer": null
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+        "gate": "release",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+        "sprint_id": null,
+        "organizer_id": null,
+        "organizer_title": null,
+        "issues": [],
+        "title": "2.4.0 を出す確認",
+        "state": "waiting",
+        "waiting_since": "2026-01-02T02:40:00.000Z",
+        "version": 1,
+        "place": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "dev-1-a1b2c3",
+          "repository": "acme/api"
+        },
+        "lane_id": null,
+        "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
+        "can_answer": true,
+        "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+        "material": {
+          "summary": null,
+          "design_review": null,
+          "diff": null,
+          "merge": null,
+          "unknown_fields": [],
+          "truncated": [],
+          "user_impact": {
+            "state": "known",
+            "features": [
+              "請求の一覧を、月で絞り込める"
+            ],
+            "fixes": [],
+            "compatibility": "今の使い方は変わらない"
+          },
+          "level_reason": {
+            "state": "known",
+            "text": "機能の追加に当たる"
+          },
+          "included_pulls": {
+            "state": "known",
+            "items": [
+              {
+                "number": 36,
+                "title": "請求の一覧を月で絞り込めるようにする"
+              }
+            ]
+          },
+          "rollback": {
+            "state": "unavailable",
+            "reason": "判断の回答に書かれていなかった"
+          }
+        },
+        "pull_request": null,
         "issue_request": null,
         "answer": null
       }
@@ -179,6 +337,8 @@
         "waiting_since": "2026-01-02T01:00:00.000Z",
 
         "version": 1,
+
+        "place": null,
 
         "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
 
@@ -259,6 +419,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -309,6 +470,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": null,
           "delivery": null,
           "delivery_reason": null,
@@ -355,6 +517,11 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -380,9 +547,97 @@
               "reask": null
             },
             "unknown_fields": [
-              "rollback"
+              "audience"
             ],
-            "truncated": []
+            "truncated": [],
+            "behavior_change": {
+              "state": "known",
+              "before": "請求の一覧は、月を選べない",
+              "after": "請求の一覧を、月で絞り込める"
+            },
+            "impact": {
+              "state": "known",
+              "changed": [
+                "請求の一覧の画面",
+                "請求の一覧を返す API"
+              ],
+              "api": {
+                "result": "changed",
+                "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+              },
+              "data": {
+                "result": "unchanged",
+                "detail": "表の形は変えない"
+              },
+              "config": {
+                "result": "unchecked",
+                "detail": "検証環境の設定だけを見た"
+              }
+            },
+            "criteria": {
+              "state": "known",
+              "items": [
+                {
+                  "criterion": "月で絞り込める",
+                  "met": true,
+                  "test": "invoices.test.ts の「月で絞る」"
+                },
+                {
+                  "criterion": "1 万件でも 1 秒で返る",
+                  "met": false,
+                  "test": "大量のデータを用意できず、測っていない"
+                }
+              ]
+            },
+            "ci": {
+              "state": "known",
+              "result": "passed",
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "passed": 12,
+              "failed": [],
+              "running": []
+            },
+            "review": {
+              "state": "known",
+              "rounds": 2,
+              "fixes": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "tests",
+                  "path": "src/invoices.ts",
+                  "line": 48,
+                  "body": "境の月を確かめるテストが無い",
+                  "round": 1,
+                  "handed_to_fix": true
+                }
+              ]
+            },
+            "unverified": {
+              "state": "known",
+              "items": [
+                {
+                  "what": "1 万件を超える請求での速さ",
+                  "impact": "一覧の表示が遅くなる"
+                },
+                {
+                  "what": "うるう年の 2 月",
+                  "impact": "末日の請求が漏れる"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "known",
+              "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+              "minutes": 10,
+              "data_change": false
+            },
+            "change_size": {
+              "state": "known",
+              "files": 6,
+              "additions": 180,
+              "deletions": 60
+            }
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/36",
@@ -393,6 +648,74 @@
               "ci": "success"
             }
           },
+          "issue_request": null,
+          "answer": {
+            "word": "approved",
+            "reason": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "lane_id": null,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "user_impact": {
+              "state": "known",
+              "features": [
+                "請求の一覧を、月で絞り込める"
+              ],
+              "fixes": [],
+              "compatibility": "今の使い方は変わらない"
+            },
+            "level_reason": {
+              "state": "known",
+              "text": "機能の追加に当たる"
+            },
+            "included_pulls": {
+              "state": "known",
+              "items": [
+                {
+                  "number": 36,
+                  "title": "請求の一覧を月で絞り込めるようにする"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "unavailable",
+              "reason": "判断の回答に書かれていなかった"
+            }
+          },
+          "pull_request": null,
           "issue_request": null,
           "answer": {
             "word": "approved",
@@ -418,6 +741,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -473,6 +797,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -523,6 +848,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": null,
           "delivery": null,
           "delivery_reason": null,
@@ -569,6 +895,11 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -594,9 +925,97 @@
               "reask": null
             },
             "unknown_fields": [
-              "rollback"
+              "audience"
             ],
-            "truncated": []
+            "truncated": [],
+            "behavior_change": {
+              "state": "known",
+              "before": "請求の一覧は、月を選べない",
+              "after": "請求の一覧を、月で絞り込める"
+            },
+            "impact": {
+              "state": "known",
+              "changed": [
+                "請求の一覧の画面",
+                "請求の一覧を返す API"
+              ],
+              "api": {
+                "result": "changed",
+                "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+              },
+              "data": {
+                "result": "unchanged",
+                "detail": "表の形は変えない"
+              },
+              "config": {
+                "result": "unchecked",
+                "detail": "検証環境の設定だけを見た"
+              }
+            },
+            "criteria": {
+              "state": "known",
+              "items": [
+                {
+                  "criterion": "月で絞り込める",
+                  "met": true,
+                  "test": "invoices.test.ts の「月で絞る」"
+                },
+                {
+                  "criterion": "1 万件でも 1 秒で返る",
+                  "met": false,
+                  "test": "大量のデータを用意できず、測っていない"
+                }
+              ]
+            },
+            "ci": {
+              "state": "known",
+              "result": "passed",
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "passed": 12,
+              "failed": [],
+              "running": []
+            },
+            "review": {
+              "state": "known",
+              "rounds": 2,
+              "fixes": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "tests",
+                  "path": "src/invoices.ts",
+                  "line": 48,
+                  "body": "境の月を確かめるテストが無い",
+                  "round": 1,
+                  "handed_to_fix": true
+                }
+              ]
+            },
+            "unverified": {
+              "state": "known",
+              "items": [
+                {
+                  "what": "1 万件を超える請求での速さ",
+                  "impact": "一覧の表示が遅くなる"
+                },
+                {
+                  "what": "うるう年の 2 月",
+                  "impact": "末日の請求が漏れる"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "known",
+              "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+              "minutes": 10,
+              "data_change": false
+            },
+            "change_size": {
+              "state": "known",
+              "files": 6,
+              "additions": 180,
+              "deletions": 60
+            }
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/36",
@@ -607,6 +1026,74 @@
               "ci": "success"
             }
           },
+          "issue_request": null,
+          "answer": {
+            "word": "request_changes",
+            "reason": "作り物の指摘",
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "lane_id": null,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "user_impact": {
+              "state": "known",
+              "features": [
+                "請求の一覧を、月で絞り込める"
+              ],
+              "fixes": [],
+              "compatibility": "今の使い方は変わらない"
+            },
+            "level_reason": {
+              "state": "known",
+              "text": "機能の追加に当たる"
+            },
+            "included_pulls": {
+              "state": "known",
+              "items": [
+                {
+                  "number": 36,
+                  "title": "請求の一覧を月で絞り込めるようにする"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "unavailable",
+              "reason": "判断の回答に書かれていなかった"
+            }
+          },
+          "pull_request": null,
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -632,6 +1119,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -687,6 +1175,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": null,
           "delivery_reason": null,
@@ -737,6 +1226,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": null,
           "delivery": null,
           "delivery_reason": null,
@@ -783,6 +1273,11 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": null,
           "delivery_reason": null,
@@ -808,9 +1303,97 @@
               "reask": null
             },
             "unknown_fields": [
-              "rollback"
+              "audience"
             ],
-            "truncated": []
+            "truncated": [],
+            "behavior_change": {
+              "state": "known",
+              "before": "請求の一覧は、月を選べない",
+              "after": "請求の一覧を、月で絞り込める"
+            },
+            "impact": {
+              "state": "known",
+              "changed": [
+                "請求の一覧の画面",
+                "請求の一覧を返す API"
+              ],
+              "api": {
+                "result": "changed",
+                "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+              },
+              "data": {
+                "result": "unchanged",
+                "detail": "表の形は変えない"
+              },
+              "config": {
+                "result": "unchecked",
+                "detail": "検証環境の設定だけを見た"
+              }
+            },
+            "criteria": {
+              "state": "known",
+              "items": [
+                {
+                  "criterion": "月で絞り込める",
+                  "met": true,
+                  "test": "invoices.test.ts の「月で絞る」"
+                },
+                {
+                  "criterion": "1 万件でも 1 秒で返る",
+                  "met": false,
+                  "test": "大量のデータを用意できず、測っていない"
+                }
+              ]
+            },
+            "ci": {
+              "state": "known",
+              "result": "passed",
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "passed": 12,
+              "failed": [],
+              "running": []
+            },
+            "review": {
+              "state": "known",
+              "rounds": 2,
+              "fixes": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "tests",
+                  "path": "src/invoices.ts",
+                  "line": 48,
+                  "body": "境の月を確かめるテストが無い",
+                  "round": 1,
+                  "handed_to_fix": true
+                }
+              ]
+            },
+            "unverified": {
+              "state": "known",
+              "items": [
+                {
+                  "what": "1 万件を超える請求での速さ",
+                  "impact": "一覧の表示が遅くなる"
+                },
+                {
+                  "what": "うるう年の 2 月",
+                  "impact": "末日の請求が漏れる"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "known",
+              "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+              "minutes": 10,
+              "data_change": false
+            },
+            "change_size": {
+              "state": "known",
+              "files": 6,
+              "additions": 180,
+              "deletions": 60
+            }
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/36",
@@ -821,6 +1404,74 @@
               "ci": "success"
             }
           },
+          "issue_request": null,
+          "answer": {
+            "word": "drop",
+            "reason": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "lane_id": null,
+          "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "user_impact": {
+              "state": "known",
+              "features": [
+                "請求の一覧を、月で絞り込める"
+              ],
+              "fixes": [],
+              "compatibility": "今の使い方は変わらない"
+            },
+            "level_reason": {
+              "state": "known",
+              "text": "機能の追加に当たる"
+            },
+            "included_pulls": {
+              "state": "known",
+              "items": [
+                {
+                  "number": 36,
+                  "title": "請求の一覧を月で絞り込めるようにする"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "unavailable",
+              "reason": "判断の回答に書かれていなかった"
+            }
+          },
+          "pull_request": null,
           "issue_request": null,
           "answer": {
             "word": "drop",
@@ -846,6 +1497,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": null,
           "delivery_reason": null,
@@ -901,6 +1553,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -951,6 +1604,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": null,
           "delivery": null,
           "delivery_reason": null,
@@ -997,6 +1651,11 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,
@@ -1022,9 +1681,97 @@
               "reask": null
             },
             "unknown_fields": [
-              "rollback"
+              "audience"
             ],
-            "truncated": []
+            "truncated": [],
+            "behavior_change": {
+              "state": "known",
+              "before": "請求の一覧は、月を選べない",
+              "after": "請求の一覧を、月で絞り込める"
+            },
+            "impact": {
+              "state": "known",
+              "changed": [
+                "請求の一覧の画面",
+                "請求の一覧を返す API"
+              ],
+              "api": {
+                "result": "changed",
+                "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+              },
+              "data": {
+                "result": "unchanged",
+                "detail": "表の形は変えない"
+              },
+              "config": {
+                "result": "unchecked",
+                "detail": "検証環境の設定だけを見た"
+              }
+            },
+            "criteria": {
+              "state": "known",
+              "items": [
+                {
+                  "criterion": "月で絞り込める",
+                  "met": true,
+                  "test": "invoices.test.ts の「月で絞る」"
+                },
+                {
+                  "criterion": "1 万件でも 1 秒で返る",
+                  "met": false,
+                  "test": "大量のデータを用意できず、測っていない"
+                }
+              ]
+            },
+            "ci": {
+              "state": "known",
+              "result": "passed",
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "passed": 12,
+              "failed": [],
+              "running": []
+            },
+            "review": {
+              "state": "known",
+              "rounds": 2,
+              "fixes": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "tests",
+                  "path": "src/invoices.ts",
+                  "line": 48,
+                  "body": "境の月を確かめるテストが無い",
+                  "round": 1,
+                  "handed_to_fix": true
+                }
+              ]
+            },
+            "unverified": {
+              "state": "known",
+              "items": [
+                {
+                  "what": "1 万件を超える請求での速さ",
+                  "impact": "一覧の表示が遅くなる"
+                },
+                {
+                  "what": "うるう年の 2 月",
+                  "impact": "末日の請求が漏れる"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "known",
+              "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+              "minutes": 10,
+              "data_change": false
+            },
+            "change_size": {
+              "state": "known",
+              "files": 6,
+              "additions": 180,
+              "deletions": 60
+            }
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/36",
@@ -1035,6 +1782,74 @@
               "ci": "success"
             }
           },
+          "issue_request": null,
+          "answer": {
+            "word": "rejected",
+            "reason": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "lane_id": null,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "user_impact": {
+              "state": "known",
+              "features": [
+                "請求の一覧を、月で絞り込める"
+              ],
+              "fixes": [],
+              "compatibility": "今の使い方は変わらない"
+            },
+            "level_reason": {
+              "state": "known",
+              "text": "機能の追加に当たる"
+            },
+            "included_pulls": {
+              "state": "known",
+              "items": [
+                {
+                  "number": 36,
+                  "title": "請求の一覧を月で絞り込めるようにする"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "unavailable",
+              "reason": "判断の回答に書かれていなかった"
+            }
+          },
+          "pull_request": null,
           "issue_request": null,
           "answer": {
             "word": "rejected",
@@ -1060,6 +1875,7 @@
           "state": "answered",
           "waiting_since": null,
           "version": 2,
+          "place": null,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
           "delivery_reason": null,

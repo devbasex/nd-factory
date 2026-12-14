@@ -330,22 +330,31 @@ export const laneRun = z.strictObject({ ...laneIdent, ...laneStatus });
 export type LaneRun = z.infer<typeof laneRun>;
 
 // 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する
-export const approvalRequest = z.strictObject({
-  ...laneIdent,
-  issue: z.int().min(1),
-  step: ISSUE_STEP,
-  what: z.string().min(1).max(200),
-  digest: sha256Hex,
-  material: approvalMaterial,
-});
-export type ApprovalRequest = z.infer<typeof approvalRequest>;
+const approvalBody = { step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial };
+const laneApprovalRequest = z.strictObject({ ...laneIdent, issue: z.int().min(1), ...approvalBody });
+export type ApprovalRequest = z.infer<typeof laneApprovalRequest>;
+// セッションのコンテナの中の実行の承認。会話のコンテナの ID は、セッションの ID と同じ。issue が null ならリリースの確認
+const sessionApprovalIdent = { container_id: idOf("ses"), repository: githubRepo, issue: z.int().min(1).nullable() };
+const sessionApprovalRequest = z.strictObject({ ...sessionApprovalIdent, pr: z.int().min(1).nullable(), ...approvalBody });
+export type SessionApprovalRequest = z.infer<typeof sessionApprovalRequest>;
+export const approvalRequest = z.union([laneApprovalRequest, sessionApprovalRequest]);
 // closed は、その承認をもう待っていないか、前の世代のレーンのもの。何も変えない
 export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
+// セッションのコンテナごとの、今待っている承認の要約値。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）
+export const WAITING_APPROVALS_MAX = 50;
+export const waitingPlace = z.strictObject({ container_id: idOf("ses"), repository: githubRepo, digests: z.array(sha256Hex).max(WAITING_APPROVALS_MAX) });
+export type WaitingPlace = z.infer<typeof waitingPlace>;
+// 依頼をまだ作っていない承認。nd ランタイムは machine.approvals.create で承認資料を送る
+const wantedApproval = z.object({ container_id: idOf("ses"), digest: sha256Hex });
+export type WantedApproval = z.infer<typeof wantedApproval>;
+
 export const laneInstructionsRequest = z.strictObject({});
 const answerIdent = { answer_id: uuid, issue: z.int().min(1) };
+const answerBody = { digest: sha256Hex, word: z.enum(["approved", "request_changes"]), reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable() };
+const sessionAnswerIdent = { answer_id: uuid, ...sessionApprovalIdent };
 // 自分のマシンへの指示を、結果を受けるまで同じ形で返す。issues は、そのレーンのまだ終わっていない番号だけ。
-// answer は、人が読んだ承認（digest）への答え。その承認を待たなくなるまで返す
+// answer と session_answer は、人が読んだ承認（digest）への答え。その承認を待たなくなるまで返す
 export const laneInstruction = z.discriminatedUnion("kind", [
   z.strictObject({ ...laneIdent, kind: z.enum(["start", "resume", "stop"]), repository: githubRepo, issues: issueNumbers }),
   z.strictObject({
@@ -353,10 +362,9 @@ export const laneInstruction = z.discriminatedUnion("kind", [
     ...answerIdent,
     kind: z.literal("answer"),
     repository: githubRepo,
-    digest: sha256Hex,
-    word: z.enum(["approved", "request_changes"]),
-    reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
+    ...answerBody,
   }),
+  z.strictObject({ ...sessionAnswerIdent, kind: z.literal("session_answer"), ...answerBody }),
 ]);
 export type LaneInstruction = z.infer<typeof laneInstruction>;
 export const laneInstructionsResponse = z.strictObject({ instructions: z.array(laneInstruction).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });
@@ -367,6 +375,7 @@ export const laneInstructionResult = z.discriminatedUnion("state", [
   z.strictObject({ ...laneIdent, state: z.literal("failed"), reason: z.enum(["launch_failed", "ndf_unusable", "login_required", "account_limit"]), text: z.string().max(STOP_TEXT_MAX).nullable() }),
   z.strictObject({ ...laneIdent, state: z.literal("stopped"), ...laneStatus }),
   z.strictObject({ ...laneIdent, ...answerIdent, state: z.literal("answer_failed"), reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() }),
+  z.strictObject({ ...sessionAnswerIdent, state: z.literal("session_answer_failed"), digest: sha256Hex, reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() }),
 ]);
 export type LaneInstructionResult = z.infer<typeof laneInstructionResult>;
 export const laneInstructionResultsRequest = z.strictObject({ results: z.array(laneInstructionResult).min(1).max(LANES_MAX) });
@@ -413,6 +422,8 @@ export const heartbeatRequest = z
     runs: z.array(runEntry).max(RUNS_MAX).optional(),
     // 前の応答の lanes が指すレーンの進み。レーンごとに、読めた一覧の全体を載せる
     lane_runs: z.array(laneRun).max(LANES_MAX).optional(),
+    // セッションのコンテナの実行が待っている承認。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の依頼を保つ）
+    approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),
     // レーンを流すための用意。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     lanes: laneReport.optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
@@ -428,8 +439,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.containers !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と containers を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と approvals_waiting と containers を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -447,6 +458,8 @@ export const heartbeatResponse = z.object({
   has_inputs: z.literal(true).optional(),
   // 進みを知らせてほしい、このマシンの終わっていないレーン
   lanes: z.array(watchedLane).max(LANES_MAX).optional(),
+  // 依頼をまだ作っていない、セッションの承認
+  approvals_wanted: z.array(wantedApproval).max(WAITING_APPROVALS_MAX).optional(),
   // 受け取っていないか結果を受けていない指示がある。nd ランタイムは machine.lane_instructions.list を呼ぶ
   has_lane_instructions: z.literal(true).optional(),
   // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ

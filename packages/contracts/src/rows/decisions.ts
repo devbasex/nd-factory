@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { githubIssueRef, utcDateTime } from "../values.ts";
+import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
 import { overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { STOP_TEXT_MAX } from "./sprints.ts";
 
@@ -12,9 +12,9 @@ export const deliveryState = z.enum(["pending", "delivering", "delivered", "fail
 // 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
 export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
-// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼
+// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
-export const approvalGate = z.enum(["design", "merge", "other", "issue_request"]);
+export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
 // 答えの語。drop はこの課題を外す（NDF へは送らない）、rejected は起票の依頼だけが使う
 export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected"]);
@@ -25,6 +25,8 @@ export const ANSWER_REASON_MAX = 2_000;
 // 無い項目は null、知らない項目は名前だけを unknown_fields に、上限で切った項目は名前を truncated に持つ
 export const MATERIAL_SUMMARY_MAX = 20_000;
 export const MATERIAL_DIFF_MAX = 1_048_576;
+export const MATERIAL_ITEMS_MAX = 100;
+export const MATERIAL_PULLS_MAX = 500;
 const fieldNames = z.array(z.string().min(1).max(100)).max(50);
 const materialLine = z.string().max(2_000);
 export const designFinding = z.strictObject({
@@ -34,6 +36,39 @@ export const designFinding = z.strictObject({
   line: z.int().min(0).nullable(),
   body: z.string().max(4_000),
 });
+
+// NDF が項目ごとに知らせる状態。値がある（known）・無いと確かめた（none。何が無いか）・取れなかった（unavailable。理由）。
+// 項目そのものが無い資料は、その項目を知らない NDF か、前の nd ランタイムが作ったもの。画面は「この NDF は知らせない」と出す
+const told = <S extends z.ZodRawShape>(shape: S) =>
+  z.discriminatedUnion("state", [z.strictObject({ state: z.literal("known"), ...shape }), z.strictObject({ state: z.literal("none"), detail: materialLine }), z.strictObject({ state: z.literal("unavailable"), reason: materialLine })]);
+const lineList = z.array(materialLine).max(MATERIAL_ITEMS_MAX);
+const impactArea = z.strictObject({ result: z.enum(["changed", "unchanged", "unchecked"]), detail: materialLine });
+const unverifiedItems = z.array(z.strictObject({ what: materialLine, impact: materialLine })).max(MATERIAL_ITEMS_MAX);
+export const toldMaterial = {
+  // 変わる動作
+  behavior_change: told({ before: materialLine, after: materialLine }),
+  // 影響する範囲
+  impact: told({ changed: lineList, api: impactArea, data: impactArea, config: impactArea }),
+  // 確認結果（受け入れ条件・承認を求めた時点の CI・レビュー）
+  criteria: told({ items: z.array(z.strictObject({ criterion: materialLine, met: z.boolean(), test: materialLine })).max(MATERIAL_ITEMS_MAX) }),
+  ci: told({ result: z.enum(["passed", "failed", "running"]), head: z.string().max(64), passed: z.int().min(0), failed: lineList, running: lineList }),
+  review: told({ rounds: z.int().min(0), fixes: z.int().min(0), findings: z.array(designFinding.extend({ round: z.int().min(0), handed_to_fix: z.boolean() })).max(MATERIAL_ITEMS_MAX) }),
+  // 確かめていないこと。取れなかったときも、NDF が見つけたものがあれば items に持つ
+  unverified: z.discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("known"), items: unverifiedItems }),
+    z.strictObject({ state: z.literal("none"), detail: materialLine }),
+    z.strictObject({ state: z.literal("unavailable"), reason: materialLine, items: unverifiedItems }),
+  ]),
+  // 元に戻す方法
+  rollback: told({ steps: z.string().max(4_000), minutes: z.int().min(0), data_change: z.boolean() }),
+  change_size: told({ files: z.int().min(0), additions: z.int().min(0), deletions: z.int().min(0) }),
+  // ここからリリースの確認だけが持つ。利用者への影響・含む PR・バージョンの理由
+  user_impact: told({ features: lineList, fixes: lineList, compatibility: materialLine }),
+  included_pulls: told({ items: z.array(z.strictObject({ number: z.int().min(1), title: materialLine })).max(MATERIAL_PULLS_MAX) }),
+  level_reason: told({ text: materialLine }),
+} as const;
+export type ToldName = keyof typeof toldMaterial;
+
 export const approvalMaterial = z.strictObject({
   // 設計の要約（Markdown）
   summary: z.string().max(MATERIAL_SUMMARY_MAX).nullable(),
@@ -54,19 +89,25 @@ export const approvalMaterial = z.strictObject({
       reask: materialLine.nullable(),
     })
     .nullable(),
+  ...z.object(toldMaterial).partial().shape,
   unknown_fields: fieldNames,
   truncated: fieldNames,
 });
 export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 
+// セッションのコンテナの実行から作った依頼の出所。会話のコンテナの ID は、セッションの ID と同じ
+export const approvalOrigin = z.strictObject({ owner_id: idOf("usr"), machine_id: idOf("mch"), container_id: idOf("ses"), repository: githubRepo });
+
 // 承認の依頼（PROJECT#<プロジェクト> / APPROVAL#<依頼>）。上書き。
+// レーンの依頼は sprint_id・lane_id・issue を、セッションの依頼は origin を持つ。リリースの確認は issue を持たない。
 // project_id は表と鍵の決まりで持ち、waiting の索引の区切りの鍵にもなる。答えるか取り消すと waiting_since を消す
 export const approvalRow = overwriteRow(1, {
   approval_id: idOf("apr"),
   project_id: idOf("prj"),
-  sprint_id: idOf("spr"),
-  lane_id: idOf("lane"),
-  issue: githubIssueRef,
+  sprint_id: idOf("spr").optional(),
+  lane_id: idOf("lane").optional(),
+  origin: approvalOrigin.optional(),
+  issue: githubIssueRef.optional(),
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),
@@ -89,6 +130,21 @@ export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">
 export const approvalRefRow = versionlessRow(1, { approval_id: idOf("apr"), project_id: idOf("prj") });
 export type ApprovalRefRow = z.infer<typeof approvalRefRow>;
 export const approvalRefKey = (row: Pick<ApprovalRefRow, "approval_id">): RowKey => ({ pk: `APPROVAL#${row.approval_id}`, sk: "REF" });
+
+// 待っている承認から、セッションの依頼を引く行（MACHINE#<マシン> / OPEN#<セッション>#<要約値>）。
+// 1 つの承認から依頼を 2 つ作らないための印で、待ちが解けたら消す
+export const openApprovalRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: idOf("ses"),
+  digest: sha256Hex,
+  approval_id: idOf("apr"),
+  project_id: idOf("prj"),
+});
+export type OpenApprovalRow = z.infer<typeof openApprovalRow>;
+export const openApprovalKey = (row: Pick<OpenApprovalRow, "machine_id" | "container_id" | "digest">): RowKey => ({
+  pk: `MACHINE#${row.machine_id}`,
+  sk: `OPEN#${row.container_id}#${row.digest}`,
+});
 
 // 承認資料の切れ端（APPROVAL#<依頼> / MATERIAL#<番号>）。資料の JSON を gzip で縮め、1 行の上限（400 KB）に収まるように切る
 export const MATERIAL_PART_BYTES = 350_000;
@@ -130,5 +186,6 @@ export const answerKey = (row: Pick<AnswerRow, "project_id" | "parent_id" | "ans
 // U3b より前の書き手が保存した行（incarnation と、U3b で足した version の無い行）を、旧形式の補い（repairIdentity）で読む
 export const approvalCodec = rowCodec({ latest: { version: 1, schema: approvalRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: approvalKey });
 export const approvalRefCodec = rowCodec({ latest: { version: 1, schema: approvalRefRow }, writeVersion: 1, keyOf: approvalRefKey });
+export const openApprovalCodec = rowCodec({ latest: { version: 1, schema: openApprovalRow }, writeVersion: 1, keyOf: openApprovalKey });
 export const materialPartCodec = rowCodec({ latest: { version: 1, schema: materialPartRow }, writeVersion: 1, keyOf: materialPartKey });
 export const answerCodec = rowCodec({ latest: { version: 1, schema: answerRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: answerKey });

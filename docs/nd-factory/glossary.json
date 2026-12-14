@@ -611,6 +611,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "リリースの確認",
+      "context": "judgment",
+      "meaning": "`ndf queue` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "承認カード",
       "context": "judgment",
       "meaning": "会話の中に出す承認の依頼。何を承認するか・変更の量・CI・未確認のことの件数と、承認資料を開くボタンを持つ",

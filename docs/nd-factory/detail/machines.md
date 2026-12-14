@@ -24,7 +24,7 @@ covers:
 | Claude Code の hook | `src/hook.ts` | 送る会話をセッションファイルで知らせる。hook を `settings.json` に入れる・外す |
 | 会話の状態 | `src/processes.ts`・`src/run.ts` | Claude Code のプロセスがまだあるかを確かめ、[会話の状態](#会話の状態) を決める |
 | 問いへの答え | `src/questions.ts`・`modules/local/inputs.ts` | 開いている問いと答えの受け渡し。渡せたかの確かめ |
-| 承認資料 | `src/approvals.ts` | 承認を待つ課題の資料と要約値を作る。決まりは [承認と通知](decisions.md#承認資料) にある |
+| 承認資料 | `src/approvals.ts`・`src/session-approvals.ts` | 承認を待つレーンの課題と、セッションのコンテナの中の実行の資料と要約値を作る。決まりは [承認と通知](decisions.md#承認資料) にある |
 | `ndf run` の起動と進み具合 | `src/ndf-runs.ts` | `ndf run` を打って読む。画面から流せる `ndf` か、答えを渡せる版かを見る。引数と出力の形は contracts の `ndf-run.ts` が持つ |
 | レーンの指示 | `src/lanes.ts` | 画面からの指示で起動し、止め、承認の答えを渡す。決まりは [ランナー](runner.md) にある |
 | 会話へ送る文 | `src/messages.ts`・`modules/local/inputs.ts` | 会話が止まっているかの見分けと、文の受け渡し |
@@ -389,6 +389,8 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 | 応答 | `lanes` | 進みを知らせてほしいレーン。世代・リポジトリ・終わっていない番号と、承認資料を求める番号（`approvals_wanted`） |
 | 応答 | `has_lane_instructions` | 終わっていない指示がある。nd ランタイムが `lane_instructions/list` で取りに行く |
 | 要求 | `lane_runs` | 応答が指したレーンの進み。承認を待つ課題には、承認資料の要約値を添える。一時停止の間は載せない。会話を送らない設定のマシンでも載せる |
+| 要求 | `approvals_waiting` | 動いているセッションのコンテナごとの、待っている承認の要約値（[セッションの承認](decisions.md#セッションの承認)）。60 秒ごとに読む。読めなかったコンテナは載せない。一時停止の間は載せない |
+| 応答 | `approvals_wanted` | そのうち、承認資料を求めるもの |
 
 承認資料は、求められた分を 1 件ずつ `/v1/machine/approvals/create` で送る。分ける理由は [承認と通知](decisions.md#そのほかの決定) にある。
 

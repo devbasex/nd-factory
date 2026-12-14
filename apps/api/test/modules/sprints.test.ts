@@ -338,7 +338,7 @@ describe("進みを受ける（I6・I7・I13）", () => {
     const id = await w.started();
     await w.heartbeat();
     const [instruction] = await w.instructions();
-    const result = { lane_id: instruction!.lane_id, generation: 1, state: "failed", reason: "login_required", text: "claude のログインが要る" } as const;
+    const result = { lane_id: (instruction as { lane_id: string }).lane_id, generation: 1, state: "failed", reason: "login_required", text: "claude のログインが要る" } as const;
     expect(await w.report([result])).toEqual(["recorded"]);
     expect(await w.report([result])).toEqual(["recorded"]);
     expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: "login_required", issues: [{ stop_text: "claude のログインが要る" }] });

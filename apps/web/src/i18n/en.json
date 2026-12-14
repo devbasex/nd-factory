@@ -336,7 +336,8 @@
         "design": "Design approval",
         "merge": "Production merge approval",
         "other": "Approval",
-        "issueRequest": "Issue request"
+        "issueRequest": "Issue request",
+        "release": "Release confirmation"
       },
       "actions": {
         "filter": "Filter by project"
@@ -417,16 +418,48 @@
         "githubUnread": "The size of the change and the CI result could not be read from GitHub.",
         "unknownFields": "Fields this screen does not know: {{names}}",
         "truncated": "Fields cut because they are long: {{names}}",
-        "ownerOnly": "Only the owner of the machine that runs this lane can answer."
+        "ownerOnly": "Only the owner of the machine running this can answer.",
+        "decide": "What to decide",
+        "behaviorChange": "Behavior change",
+        "before": "Before",
+        "after": "After",
+        "impact": "Affected areas",
+        "unverified": "Not verified",
+        "unverifiedImpact": "If it goes wrong: {{impact}}",
+        "rollback": "How to roll back",
+        "rollbackMinutes": "Takes about {{minutes}} min.",
+        "dataChanged": "Data is changed.",
+        "dataUnchanged": "No data is changed.",
+        "related": "Related material",
+        "userImpact": "Impact on users",
+        "features": "New features",
+        "fixes": "Fixes",
+        "compatibility": "Compatibility",
+        "levelReason": "Reason for the version",
+        "changes": "Size of the change",
+        "changeSize": "{{files}} files, +{{additions}} −{{deletions}} lines",
+        "codeDiff": "Open the code diff on GitHub",
+        "criteria": "Acceptance criteria",
+        "met": "Met",
+        "unmet": "Not met",
+        "ci": "CI",
+        "ciAt": "When approval was requested ({{head}}), {{passed}} passed.",
+        "ciFailed": "Failed: {{names}}",
+        "ciRunning": "Running: {{names}}",
+        "githubNow": "GitHub now:",
+        "review": "Review findings",
+        "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
+        "count_one": "{{count}}",
+        "count_other": "{{count}}"
       },
       "words": {
         "approved": "Approve",
-        "request_changes": "Request changes",
+        "request_changes": "Reject",
         "drop": "Drop this issue",
         "rejected": "Reject"
       },
       "actions": {
-        "confirmRequestChanges": "Confirm the request for changes",
+        "confirmRequestChanges": "Confirm rejection",
         "createIssue": "Create the issue",
         "skipIssue": "Do not create the issue"
       },
@@ -449,6 +482,34 @@
         "answer_unavailable": "The answer was not handed over because NDF on the machine is too old or its version could not be read. With an older version, a restart could approve the next step too. Update NDF to 12.2.4 or later and answer again, or in a terminal on the machine, move to the repository and run this",
         "approval_changed": "The answer was not handed over because the request changed after you read it",
         "launch_failed": "The answer could not be handed over on the machine. You can answer again"
+      },
+      "decide": {
+        "design": "Decide whether coding can start with this design.",
+        "merge": "Decide whether this change can be merged to production.",
+        "other": "Decide whether this step can go ahead.",
+        "release": "Decide whether to release with these contents."
+      },
+      "tabs": {
+        "label": "Sections of the approval material",
+        "overview": "Overview",
+        "diff": "Diff",
+        "checks": "Checks",
+        "pulls": "Included PRs"
+      },
+      "told": {
+        "none": "None: {{detail}}",
+        "unavailable": "Could not be obtained: {{reason}}",
+        "unsupported": "This NDF does not report it",
+        "noneShort": "None",
+        "unavailableShort": "Could not be obtained"
+      },
+      "impact": {
+        "api": "API",
+        "data": "Data",
+        "config": "Configuration",
+        "changed": "Changes",
+        "unchanged": "No change",
+        "unchecked": "Not checked"
       }
     },
     "sprints": {
@@ -1736,7 +1797,7 @@
       "label": "Message to your local Claude Code",
       "send": "Send",
       "withdraw": "Withdraw",
-      "note": "You cannot grant permission or approval here. Answer on the question card or in your terminal",
+      "note": "Writing here does not grant permission or approval. Answer on the question or approval card, or in your terminal",
       "pending": "Waiting",
       "claimed": "Delivering to your machine",
       "delivered": "Delivered to your local Claude Code",
@@ -1756,6 +1817,19 @@
       "approval": "Approval material",
       "question": "Decision material",
       "soon": "This content is not ready yet"
+    },
+    "approval": {
+      "card": "Approval card: {{title}}",
+      "read": "Read the approval material",
+      "ask": "Ask a question",
+      "askDraft": "I have a question about the approval material for \"{{title}}\".",
+      "band_one": "{{count}} waiting for approval",
+      "band_other": "{{count}} waiting for approval",
+      "waiting": "Waiting for approval",
+      "empty": "No approval is waiting in this conversation.",
+      "noRun": "This run was not found",
+      "queueSoon": "The rest of the queue is being prepared",
+      "runSoon": "Per-step times and output are being prepared"
     }
   },
   "externalLink": {

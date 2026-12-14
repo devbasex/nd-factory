@@ -4,11 +4,12 @@ import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue, sha256Hex } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState } from "../rows/decisions.ts";
 import { ISSUE_STEP, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
+import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
-import { APPROVAL_A, byProject, list, one, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, byProject, list, MACHINE, one, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
 
 // F11・F12: 承認の依頼と、止まった課題の一覧（受け持つ子 #8）
 const { read, human } = ownedBy("#8");
@@ -29,6 +30,8 @@ const waitingRow = {
   state: decisionState,
   waiting_since: at.nullable(),
   version,
+  // 待っている実行の置き場。マシンの持ち主本人にだけ返し、会話と結びつけるのに使う
+  place: z.strictObject({ machine_id: idOf("mch"), container_id: containerId, repository: githubRepo }).nullable(),
 };
 const approvalListRow = z.strictObject({ approval_id: idOf("apr"), gate: approvalGate, ...waitingRow });
 type ApprovalListRow = z.infer<typeof approvalListRow>;
@@ -121,8 +124,12 @@ const waiting = (over: Partial<ApprovalListRow>) => ({
   state: "waiting" as const,
   waiting_since: "2026-01-02T02:00:00.000Z",
   version: 1,
+  place: null,
   ...over,
 });
+// 待っている実行の置き場。手元の会話の見本（local.ts）の、開発コンテナの会話と同じ所
+const PLACE = { machine_id: MACHINE, container_id: "dev-1-a1b2c3", repository: "acme/api" };
+const RELEASE_ID = `apr_${uuid(0xd062)}`;
 const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<ApprovalListRow>): ApprovalListRow => ({ approval_id: id, gate, ...waiting(over) });
 
 // 一覧では答えを待つのに、答えを送ると今の状態と食い違う見本の依頼。受付が終わった依頼と、資料が変わった依頼
@@ -144,7 +151,9 @@ const APPROVALS: ApprovalListRow[] = [
     issues: ["acme/api#34"],
     title: "請求の API の本番へのマージ",
     waiting_since: "2026-01-02T00:30:00.000Z",
+    place: PLACE,
   }),
+  approval(RELEASE_ID, "release", { project_id: PROJECT_B, sprint_id: null, issues: [], title: "2.4.0 を出す確認", waiting_since: "2026-01-02T02:40:00.000Z", place: PLACE }),
   approval(APPROVAL_CLOSED, "design", { sprint_id: null, title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { sprint_id: null, title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
 ];
@@ -229,8 +238,29 @@ const MERGE: ApprovalDetail = {
       risks: ["検証環境での確かめ: 検証ブランチの設定が無いので、検証環境で確かめていない"],
       reask: null,
     },
-    unknown_fields: ["rollback"],
+    behavior_change: { state: "known", before: "請求の一覧は、月を選べない", after: "請求の一覧を、月で絞り込める" },
+    impact: {
+      state: "known",
+      changed: ["請求の一覧の画面", "請求の一覧を返す API"],
+      api: { result: "changed", detail: "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える" },
+      data: { result: "unchanged", detail: "表の形は変えない" },
+      config: { result: "unchecked", detail: "検証環境の設定だけを見た" },
+    },
+    criteria: {
+      state: "known",
+      items: [
+        { criterion: "月で絞り込める", met: true, test: "invoices.test.ts の「月で絞る」" },
+        { criterion: "1 万件でも 1 秒で返る", met: false, test: "大量のデータを用意できず、測っていない" },
+      ],
+    },
+    ci: { state: "known", result: "passed", head: HEAD, passed: 12, failed: [], running: [] },
+    review: { state: "known", rounds: 2, fixes: 1, findings: [{ severity: "minor", aspect: "tests", path: "src/invoices.ts", line: 48, body: "境の月を確かめるテストが無い", round: 1, handed_to_fix: true }] },
+    unverified: { state: "known", items: [{ what: "1 万件を超える請求での速さ", impact: "一覧の表示が遅くなる" }, { what: "うるう年の 2 月", impact: "末日の請求が漏れる" }] },
+    rollback: { state: "known", steps: "マージした PR を取り消す PR を出し、もう一度反映する", minutes: 10, data_change: false },
+    change_size: { state: "known", files: 6, additions: 180, deletions: 60 },
+    unknown_fields: ["audience"],
   },
+  place: PLACE,
   pull_request: { url: "https://github.com/acme/api/pull/36", github: { head_sha: HEAD, changed_files: 6, changed_lines: 240, ci: "success" } },
 };
 
@@ -254,9 +284,34 @@ const ISSUE_REQUEST: ApprovalDetail = {
   },
 };
 
+const RELEASE: ApprovalDetail = {
+  ...DESIGN,
+  approval_id: RELEASE_ID,
+  gate: "release",
+  project_id: PROJECT_B,
+  sprint_id: null,
+  lane_id: null,
+  issues: [],
+  title: "2.4.0 を出す確認",
+  organizer_id: null,
+  organizer_title: null,
+  waiting_since: "2026-01-02T02:40:00.000Z",
+  place: PLACE,
+  material: {
+    ...MATERIAL,
+    summary: null,
+    design_review: null,
+    diff: null,
+    user_impact: { state: "known", features: ["請求の一覧を、月で絞り込める"], fixes: [], compatibility: "今の使い方は変わらない" },
+    level_reason: { state: "known", text: "機能の追加に当たる" },
+    included_pulls: { state: "known", items: [{ number: 36, title: "請求の一覧を月で絞り込めるようにする" }] },
+    rollback: { state: "unavailable", reason: "判断の回答に書かれていなかった" },
+  },
+};
+
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
-const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, OTHER];
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, OTHER];
 
 const answered = (d: ApprovalDetail, word: z.infer<typeof approvalWord>): ApprovalDetail => ({
   ...d,
@@ -290,7 +345,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(approvalWord.options.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },

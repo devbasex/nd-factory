@@ -21,7 +21,7 @@ covers:
 | 状態の規則 | `modules/sprints/state.ts` | レーン・課題・スプリントの状態の移り方。表にも時計にも触れない |
 | 行の書き込み | `modules/sprints/rows.ts` | レーン・枠・課題の印・スプリントの数え直し・事象と、待ちが解けた承認の依頼の取り消しを 1 つのトランザクションにまとめる |
 | 画面の操作 | `modules/sprints/` の `candidates.ts`・`reads.ts`・`writes.ts`・`settings.ts` | 課題の候補・読む・始める・続ける・取り消す・実行の場所 |
-| マシンとのやりとり | `modules/sprints/machine.ts` | 進みを当てる・割り当てる・指示を渡す・結果を受ける |
+| マシンとのやりとり | `modules/sprints/machine.ts` | 進みを当てる・割り当てる・指示を渡す・結果を受ける。[セッションの承認](decisions.md#セッションの承認) の待ちと答えも、同じハートビートと指示の口で `modules/decisions/` へ渡す |
 | 操作の形 | `operations/sprints.ts`・`operations/sprint-samples.ts` | 入力・結果・理由の形と、画面の見本 |
 | 実行の設定 | `operations/execution.ts` | チームの実行の場所・推論の手段・持ち込みのキー |
 | 使える量の操作 | `operations/usage.ts` | 使える量・月間上限額・費用の読み出し |

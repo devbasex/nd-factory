@@ -336,7 +336,8 @@
         "design": "設計の承認",
         "merge": "本番へのマージの承認",
         "other": "承認",
-        "issueRequest": "起票の依頼"
+        "issueRequest": "起票の依頼",
+        "release": "リリースの確認"
       },
       "actions": {
         "filter": "プロジェクトで絞る"
@@ -417,22 +418,54 @@
         "githubUnread": "変更の量と CI の結果は、GitHub から読めませんでした。",
         "unknownFields": "この画面が知らない項目: {{names}}",
         "truncated": "長いため途中で切った項目: {{names}}",
-        "ownerOnly": "答えられるのは、このレーンを動かしているマシンの持ち主だけです。"
+        "ownerOnly": "答えられるのは、この実行を動かしているマシンの持ち主だけです。",
+        "decide": "判断すること",
+        "behaviorChange": "変わる動作",
+        "before": "変更前",
+        "after": "変更後",
+        "impact": "影響する範囲",
+        "unverified": "未確認のこと",
+        "unverifiedImpact": "問題が起きたときの影響: {{impact}}",
+        "rollback": "元に戻す方法",
+        "rollbackMinutes": "目安は {{minutes}} 分です。",
+        "dataChanged": "データの変更があります。",
+        "dataUnchanged": "データの変更はありません。",
+        "related": "関連する資料",
+        "userImpact": "利用者への影響",
+        "features": "新機能",
+        "fixes": "修正",
+        "compatibility": "互換性",
+        "levelReason": "バージョンの理由",
+        "changes": "変更の量",
+        "changeSize": "ファイル {{files}} 個、+{{additions}} −{{deletions}} 行",
+        "codeDiff": "コードの差分を GitHub で開く",
+        "criteria": "受け入れ条件",
+        "met": "満たした",
+        "unmet": "満たしていない",
+        "ci": "CI",
+        "ciAt": "承認を求めた時点（{{head}}）で、成功 {{passed}} 件。",
+        "ciFailed": "失敗: {{names}}",
+        "ciRunning": "実行中: {{names}}",
+        "githubNow": "今の GitHub:",
+        "review": "レビューの指摘",
+        "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
+        "count_one": "{{count}} 件",
+        "count_other": "{{count}} 件"
       },
       "words": {
-        "approved": "承認する",
-        "request_changes": "差し戻す",
+        "approved": "承認",
+        "request_changes": "却下",
         "drop": "この課題を外す",
         "rejected": "承認しない"
       },
       "actions": {
-        "confirmRequestChanges": "差し戻しを確定する",
+        "confirmRequestChanges": "却下を確定する",
         "createIssue": "起票する",
         "skipIssue": "起票しない"
       },
       "effects": {
         "drop": "この課題だけを取り消し、ほかの課題は続けます。Pull Request と作業場所は残ります。",
-        "mergeRequestChanges": "本番へのマージの承認を差し戻すと、この課題はそこで止まります。"
+        "mergeRequestChanges": "本番へのマージの承認を却下すると、この課題はそこで止まります。"
       },
       "ci": {
         "success": "CI は成功しました。",
@@ -449,6 +482,34 @@
         "answer_unavailable": "マシンの NDF が古いか、版を確かめられないため、画面からの答えを渡せませんでした。古い版は、起動し直したときに次の承認まで通すおそれがあります。NDF を 12.2.4 以降にしてからもう一度答えるか、マシンの端末で、リポジトリへ移って次を打ってください",
         "approval_changed": "読んだ後に承認の中身が変わったため、答えを渡しませんでした",
         "launch_failed": "マシンで答えを渡せませんでした。もう一度答えられます"
+      },
+      "decide": {
+        "design": "この設計で、コードを書き始めてよいかを決めます。",
+        "merge": "この変更を、本番へマージしてよいかを決めます。",
+        "other": "この工程を、先へ進めてよいかを決めます。",
+        "release": "この内容で、リリースしてよいかを決めます。"
+      },
+      "tabs": {
+        "label": "承認資料の見出し",
+        "overview": "概要",
+        "diff": "差分",
+        "checks": "確認結果",
+        "pulls": "含まれる PR"
+      },
+      "told": {
+        "none": "無し: {{detail}}",
+        "unavailable": "取れませんでした: {{reason}}",
+        "unsupported": "この NDF は知らせません",
+        "noneShort": "無し",
+        "unavailableShort": "取れませんでした"
+      },
+      "impact": {
+        "api": "API",
+        "data": "データ",
+        "config": "設定",
+        "changed": "変わる",
+        "unchanged": "変わらない",
+        "unchecked": "確かめていない"
       }
     },
     "sprints": {
@@ -1190,7 +1251,7 @@
       },
       "reason": {
         "label": "理由",
-        "required": "差し戻す理由を書いてください",
+        "required": "却下する理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
       }
@@ -1736,7 +1797,7 @@
       "label": "手元の Claude Code へ送る文",
       "send": "送る",
       "withdraw": "取り下げる",
-      "note": "ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
+      "note": "ここに書いても許可や承認にはなりません。問いか承認のカード、または手元の端末で答えてください",
       "pending": "待っています",
       "claimed": "手元へ渡しています",
       "delivered": "手元の Claude Code へ渡しました",
@@ -1756,6 +1817,19 @@
       "approval": "承認資料",
       "question": "判断資料",
       "soon": "この内容は準備中です"
+    },
+    "approval": {
+      "card": "承認カード: {{title}}",
+      "read": "承認資料を読む",
+      "ask": "質問する",
+      "askDraft": "「{{title}}」の承認資料について質問です。",
+      "band_one": "承認待ち {{count}} 件",
+      "band_other": "承認待ち {{count}} 件",
+      "waiting": "承認待ち",
+      "empty": "この会話で待っている承認はありません。",
+      "noRun": "この実行は見つかりません",
+      "queueSoon": "キューのほかの内容は準備中です",
+      "runSoon": "工程ごとの時間と出力は準備中です"
     }
   },
   "externalLink": {

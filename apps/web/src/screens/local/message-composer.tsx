@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
@@ -27,14 +27,29 @@ export type MessageComposerProps = {
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
   withdraw(inputId: string): void;
+  // 承認資料の「質問する」が入れる下書き。入れるだけで送らない。押すたびに新しい値を渡す
+  draft?: { text: string } | null;
+  // 狭い幅の補助パネルが、欄を覆っている。覆っている間は欄へ移れないので、閉じた後に移る
+  covered?: boolean;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, send, withdraw }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, send, withdraw, draft = null, covered = false }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
   const [error, setError] = useState<MessageKey | null>(null);
   useDraft(text);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const focused = useRef<{ text: string } | null>(null);
+  // 書きかけの文は消さずに、その後ろへ足す
+  useEffect(() => {
+    if (draft !== null) setText((prev) => (prev.trim() === "" ? draft.text : `${prev}\n${draft.text}`));
+  }, [draft]);
+  useEffect(() => {
+    if (draft === null || covered || focused.current === draft) return;
+    focused.current = draft;
+    box.current?.focus({ preventScroll: true });
+  }, [draft, covered]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める
@@ -81,6 +96,7 @@ export function MessageComposer({ inputs, online, busy, working, stopped, send, 
             </label>
             {/* 送っている間は書けなくする。確定すると欄を空にするので、その間に書いた文が消えるため */}
             <textarea
+              ref={box}
               id={id}
               rows={2}
               value={text}

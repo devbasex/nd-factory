@@ -6,7 +6,8 @@ import type { AgentCall } from "../../transcript/subagent.ts";
 import type { AssistantBlock, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
 import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { QuestionCard } from "./question-card.tsx";
-import { diffLineKind, foldText, looksLikeDiff } from "./text-fold.ts";
+import { DiffText } from "../shared/diff-text.tsx";
+import { foldText, looksLikeDiff } from "./text-fold.ts";
 import { UnitView } from "./unit-view.tsx";
 
 // ツールの呼び出しと結果の描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。すべて React の要素で描き、文は文字としてだけ出す
@@ -77,17 +78,7 @@ export function FoldedText({ text, limit, variant, error = false }: FoldedProps)
   const [expanded, setExpanded] = useState(false);
   const { head, restLines } = foldText(text, limit);
   const shown = expanded ? text : head;
-  const body =
-    variant === "diff" ? (
-      shown.split("\n").map((line, i) => (
-        <span key={i} className="nd-diff-line" data-kind={diffLineKind(line)}>
-          {line}
-          {"\n"}
-        </span>
-      ))
-    ) : (
-      shown
-    );
+  const body = variant === "diff" ? <DiffText text={shown} /> : shown;
   const content =
     variant === "plain" ? (
       <div className="nd-plain">{body}</div>

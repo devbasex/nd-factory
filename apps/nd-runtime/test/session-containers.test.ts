@@ -342,4 +342,39 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.heartbeats.at(-1)?.containers).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
     expect(server.invalid).toBe(0);
   });
+
+  it("コンテナの中の実行が待つ承認を、要約値で知らせ、求められた資料を 1 回送り、答えをコンテナの中で打つ", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    const container = sessionNames(SES, MACHINE_ID).container;
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const waiting = { name: "#12", result: "waiting", step: "approve_merge", reason: null, pr: 80, usd: 0, updated_at: "2026-12-13T14:00:00+00:00", approval: { what: "本番へのマージ" } };
+    const ran: string[][] = [];
+    const runner: CommandRunner = async (args, opts) => {
+      const command = args[0] === "exec" ? args.slice(args.indexOf(container) + 1) : [];
+      if (command[0] === "sh") return ok("web");
+      if (command[0] === "git") return ok("https://github.com/acme/web.git\n");
+      if (command[0] !== "ndf") return docker.runner(args, opts);
+      if (command.includes("--version")) return ok("ndf 12.2.10\n");
+      if (command.includes("--status")) return ok(JSON.stringify({ items: command.includes("queue") ? [] : [waiting], metrics: { status_version: 1 } }));
+      ran.push([args[2] ?? "", ...command]);
+      return ok("{}");
+    };
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const place = () => server.heartbeats.at(-1)?.approvals_waiting?.[0];
+    await h.runUntil(() => place() !== undefined);
+    const digest = place()?.digests[0] as string;
+    expect(place()).toEqual({ container_id: SES, repository: "acme/web", digests: [digest] });
+    expect(server.approvals).toEqual([]);
+    server.wantedApprovals = [{ container_id: SES, digest }];
+    await h.runUntil(() => server.approvals.length > 0);
+    await h.runFor(130_000);
+    expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: 12, pr: 80, step: "approve_merge", digest })]);
+    server.instructions = [{ kind: "session_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest, word: "approved", reason: null }];
+    await h.runUntil(() => ran.length > 0);
+    expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "run", "12", "--approve", "--detach"]);
+    expect(server.invalid).toBe(0);
+  });
 });

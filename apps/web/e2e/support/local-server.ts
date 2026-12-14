@@ -178,7 +178,8 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
     return route.fulfill({
       status: 200,
       headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
-      json: [result],
+      // 結果は、入力の件数だけ並べる
+      json: items.map(() => result),
     });
   });
 }

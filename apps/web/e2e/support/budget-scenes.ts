@@ -15,7 +15,7 @@ export const BUDGET_SCENES = [
   { name: "S1 始める（課題 n 個）", budget: { actions: 2 + MANY_ISSUES, pages: 1 } },
   { name: "S2 いま", budget: { actions: 0, pages: 1 } },
   { name: "S3 承認", budget: { actions: 2, pages: 1 } },
-  { name: "S3 差し戻し", budget: { actions: 3, pages: 1 } },
+  { name: "S3 却下", budget: { actions: 3, pages: 1 } },
   { name: "S5 通知から承認", budget: { actions: 2, pages: 1 } },
   { name: "S5 Slack から承認", budget: { actions: 3, pages: 2 } },
   // 表の「S2・S3 と同じ」は、開く（S2 の 0 手・1 ページ）と承認の詳細を読む（S3 の 2 手・1 ページ）の和とする

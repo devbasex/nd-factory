@@ -1,5 +1,5 @@
 import type { AnyRowCodec } from "./row-codec.ts";
-import { answerCodec, approvalCodec, approvalRefCodec, materialPartCodec } from "./rows/decisions.ts";
+import { answerCodec, approvalCodec, approvalRefCodec, materialPartCodec, openApprovalCodec } from "./rows/decisions.ts";
 import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
@@ -164,6 +164,7 @@ export const TABLES = defineTables([
     rows: [
       { name: "answer", skPattern: new RegExp(`^APPROVAL#${ID}#ANSWER#${ID}$`), codec: answerCodec, writes: "overwrite" },
       { name: "approval", skPattern: new RegExp(`^APPROVAL#${ID}$`), codec: approvalCodec, writes: "overwrite" },
+      { name: "open_approval", skPattern: new RegExp(`^OPEN#${ID}#${ID}$`), codec: openApprovalCodec, writes: "overwrite" },
       { name: "approval_ref", skPattern: /^REF$/, codec: approvalRefCodec, writes: "append" },
       { name: "approval_material", skPattern: /^MATERIAL#\d{2}$/, codec: materialPartCodec, writes: "append" },
     ],

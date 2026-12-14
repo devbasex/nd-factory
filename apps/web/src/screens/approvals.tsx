@@ -13,6 +13,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { GATE_KEYS } from "./shared/approval-material.tsx";
 import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
@@ -41,13 +42,6 @@ function rowsOf<N extends "approvals.list" | "stopped_issues.list" | "sprints.li
 ): ListRow<N>[] {
   return (parts[op] ?? []) as ListRow<N>[];
 }
-
-const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
-  design: "screens.approvals.kinds.design",
-  merge: "screens.approvals.kinds.merge",
-  other: "screens.approvals.kinds.other",
-  issue_request: "screens.approvals.kinds.issueRequest",
-};
 
 const sinceOf = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
 
