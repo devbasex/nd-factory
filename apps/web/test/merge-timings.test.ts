@@ -150,7 +150,7 @@ describe("teardown", () => {
   const fullConfig = (shard: Shard | null = null) => ({ shard, projects: PROJECTS.map((name) => ({ name })) }) as unknown as FullConfig;
 
   it("playwright.config.ts の globalSetup と globalTeardown が、FullConfig を受ける既定の書き出しを指す", async () => {
-    expect(config.globalSetup).toBe("./e2e/support/timings-setup.ts");
+    expect(config.globalSetup).toEqual(["../../tools/test/support/temp-root.ts", "./e2e/support/timings-setup.ts"]);
     expect(config.globalTeardown).toBe("./e2e/support/merge-timings.ts");
     expect(typeof teardown).toBe("function");
     expect(teardown.length).toBe(1);

@@ -1,4 +1,4 @@
-import { access, constants, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JWK } from "jose";
@@ -48,23 +48,15 @@ export type Harness = {
   cleanup(): Promise<void>;
 };
 
-const MEMORY_DIR = "/dev/shm";
-
 /**
  * 一時のディレクトリの置き場。`run` は回ごとに状態のファイルを fsync で書くので、実ディスクに置くと、並んで走るほかのテストの
- * 書き込みでディスクが詰まったときに何秒も止まる。メモリの上の置き場があればそこを使う（無い OS では、ふつうの一時ディレクトリ）
+ * 書き込みでディスクが詰まったときに何秒も止まる。テストの共通の準備（tools/test/support/temp-root.ts）がメモリの上に作った置き場が
+ * あればそこを使う（無い OS では、ふつうの一時ディレクトリ）
  */
-async function scratchBase(): Promise<string> {
-  try {
-    await access(MEMORY_DIR, constants.W_OK | constants.X_OK);
-    return MEMORY_DIR;
-  } catch {
-    return tmpdir();
-  }
-}
+const scratchBase = (): string => process.env.ND_TEST_MEMORY_DIR ?? tmpdir();
 
 export async function createHarness(opts: { server?: MachineServerOptions; state?: Partial<RuntimeState>; sendAt?: "empty" | "missing" } = {}): Promise<Harness> {
-  const root = await realpath(await mkdtemp(join(await scratchBase(), "nd-runtime-run-")));
+  const root = await realpath(await mkdtemp(join(scratchBase(), "nd-runtime-run-")));
   const dir = join(root, "state");
   const clock = createFakeClock(START_MS);
   const times: number[] = [];
