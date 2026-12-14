@@ -21,6 +21,8 @@ type IssueSample = {
   pull_request: string | null;
   stop_reason: StopReason | null;
   stop_text: string | null;
+  stop_config_dir: string | null;
+  stop_resets_at: string | null;
   unmet: string[];
   unreadable: string | null;
   attach: string | null;
@@ -34,6 +36,8 @@ export const laneIssueSample = (issue: string, state: LaneIssueState, over: Part
   pull_request: null,
   stop_reason: null,
   stop_text: null,
+  stop_config_dir: null,
+  stop_resets_at: null,
   unmet: [],
   unreadable: null,
   attach: null,

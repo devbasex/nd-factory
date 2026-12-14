@@ -423,6 +423,16 @@ function IssueItem({ issue }: { issue: LaneIssue }) {
         </div>
       )}
       {issue.stop_reason === null ? null : <p>{t(reasonKey(issue.stop_reason))}</p>}
+      {issue.stop_config_dir ? (
+        <p className="nd-note" data-config-dir="">
+          {t("screens.sprintDetail.items.configDir")} <code>{issue.stop_config_dir}</code>
+        </p>
+      ) : null}
+      {issue.stop_resets_at ? (
+        <p className="nd-note" data-resets-at="">
+          {t("screens.sprintDetail.items.resetsAt")} <TimeText iso={issue.stop_resets_at} mode="absolute" />
+        </p>
+      ) : null}
       {issue.stop_text === null ? null : <p data-stop-text="">{issue.stop_text}</p>}
     </li>
   );

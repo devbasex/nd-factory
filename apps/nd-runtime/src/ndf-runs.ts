@@ -4,7 +4,7 @@ import { type LaneRun, laneRunItem, type LaneRunItem, NDF_STATUS_VERSION, type W
 import { NDF_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
 import { type LaneReport, RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
-import { ATTACH_MAX, STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
+import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { type Approval, approvalOf, cut } from "./approvals.ts";
@@ -28,8 +28,19 @@ const LOST_REASON = "ndf run のプロセスが途中で終わった";
 const invalidSchema = z.looseObject({ cause: z.looseObject({ kind: z.literal("invalid") }) });
 const itemSchema = ndfStatusItem.extend({ result: z.enum(["running", "stopped", "waiting", "lost", "done", "partial"]) });
 
-/** つなぐコマンドは、NDF の契約のスキーマにまだ載っていない。無くても形が違っても、ほかの項目は読む */
-const laneItemSchema = ndfStatusItem.extend({ tmux: z.looseObject({ attach: z.string().min(1).max(ATTACH_MAX) }).nullish().catch(null) });
+const attachSchema = z.string().min(1).max(ATTACH_MAX);
+/** 止まった理由（NDF 12.2.4 以降）。種類は訳さずに送る。添える値は、形が違えばそれだけを落とす */
+const stopSchema = z.looseObject({
+  kind: ISSUE_RESULT,
+  detail: z.string(),
+  at: z.iso.datetime({ offset: true }),
+  config_dir: z.string().min(1).max(CONFIG_DIR_MAX).nullish().catch(null),
+  // NDF は分までで書く（`2026-01-02T05:00+09:00`）
+  resets_at: z.union([z.iso.datetime({ offset: true, precision: -1 }), z.iso.datetime({ offset: true })]).nullish().catch(null),
+  attach: attachSchema.nullish().catch(null),
+});
+/** つなぐコマンドと止まった理由は、固定の点の NDF の契約のスキーマにまだ載っていない。無くても形が違っても、ほかの項目は読む */
+const laneItemSchema = ndfStatusItem.extend({ tmux: z.looseObject({ attach: attachSchema }).nullish().catch(null), stop: stopSchema.nullish().catch(null) });
 
 type RejectReason = "repo_missing" | "not_found" | "too_old" | "timeout" | "failed" | "version" | "shape";
 /** `item` は読めなかった Issue（`#<番号>`）。リポジトリの全体を読めなければ、打ったコマンド */
@@ -168,6 +179,17 @@ function entryOf(repo: string, item: unknown): RunEntry | null {
   return entry.success ? entry.data : null;
 }
 
+function stopOf({ kind, detail, at, config_dir, resets_at, attach }: z.infer<typeof stopSchema>): LaneRunItem["stop"] {
+  return {
+    kind,
+    detail: cut(detail, STOP_TEXT_MAX),
+    at: new Date(at).toISOString(),
+    ...(config_dir == null ? {} : { config_dir }),
+    ...(resets_at == null ? {} : { resets_at: new Date(resets_at).toISOString() }),
+    ...(attach == null ? {} : { attach }),
+  };
+}
+
 function laneItemOf(item: unknown): { item: LaneRunItem; approval: Approval | null }[] {
   const parsed = laneItemSchema.safeParse(item);
   if (!parsed.success) return [];
@@ -183,6 +205,7 @@ function laneItemOf(item: unknown): { item: LaneRunItem; approval: Approval | nu
     usd,
     updated_at: new Date(updated_at).toISOString(),
     ...(approval === null ? {} : { approval_digest: approval.digest }),
+    ...(parsed.data.stop == null ? {} : { stop: stopOf(parsed.data.stop) }),
     ...(result !== "running" || parsed.data.tmux == null ? {} : { attach: parsed.data.tmux.attach }),
   });
   return sent.success ? [{ item: sent.data, approval }] : [];

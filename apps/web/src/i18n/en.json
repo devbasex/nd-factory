@@ -237,6 +237,8 @@
       "run_lost": "The ndf run process ended unexpectedly. Resume the lane",
       "login_required": "Claude on the machine needs a login. Log in there and then resume",
       "account_limit": "The Claude account reached its usage limit. Resume after it resets",
+      "input_wait": "A step is waiting for terminal input on the machine. Attach from a terminal there and answer",
+      "relaunch_limit": "ndf run kept ending unexpectedly and reached the relaunch limit. Fix the cause and then resume",
       "machine_lost": "The machine was removed, so the lane cannot continue",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong"
@@ -540,6 +542,8 @@
         "offlineSince": "The machine is not connected. Last seen",
         "resumeByOwner": "The owner of the machine can resume this lane",
         "attach": "Command to attach to the running screen from a terminal on the machine",
+        "configDir": "Claude config directory in use",
+        "resetsAt": "Resets at",
         "canceling": "Canceling. Waiting for it to stop on the machine",
         "pr": "PR #{{pr}}"
       },

@@ -142,6 +142,38 @@ describe("レーンの課題の進み", () => {
     expect(laneRunsOf([LANE], unknown.statuses.map((s) => ({ ...s, repository: "acme/App" })))).toEqual([{ lane_id: LANE.lane_id, generation: 2, status_version: '"2.0"', items: [] }]);
   });
 
+  it("始める前に止まった理由を、種類の値のまま読む。知らない種類も通し、添える値の形が違えばそれだけを落とす。無い NDF では載せない（#605）", async () => {
+    // NDF 12.2.7 の、Issue の記録が無く止まりの記録だけがある行の形
+    const row = (n: number, stop: object) => item(n, { result: "stopped", mode: null, step: null, reason: "理由の文", usd: 0, started_at: null, updated_at: "2026-12-13T14:50:00+00:00", stop: { issue: n, detail: "理由の文", at: "2026-12-13T14:50:00+00:00", ...stop } });
+    const { statuses } = await readNdfRuns(
+      returns(
+        output([
+          row(1, { kind: "login_missing", config_dir: "/home/acme/.claude" }),
+          row(2, { kind: "usage_limit", resets_at: "2026-12-14T05:00+09:00" }),
+          row(3, { kind: "usage_limit", resets_at: null }),
+          row(4, { kind: "input_wait", attach: "tmux -L acme attach" }),
+          row(5, { kind: "relaunch_limit", limit: 3, exit_code: 1 }),
+          row(6, { kind: "stopped_by_moon", config_dir: 1 }),
+          item(7, { result: "stopped", stop: "x" }),
+          item(8),
+        ]),
+      ),
+      [repo],
+      NOW,
+    );
+    const base = { detail: "理由の文", at: "2026-12-13T14:50:00.000Z" };
+    expect(statuses[0]?.items.map((i) => i.stop)).toEqual([
+      { ...base, kind: "login_missing", config_dir: "/home/acme/.claude" },
+      { ...base, kind: "usage_limit", resets_at: "2026-12-13T20:00:00.000Z" },
+      { ...base, kind: "usage_limit" },
+      { ...base, kind: "input_wait", attach: "tmux -L acme attach" },
+      { ...base, kind: "relaunch_limit" },
+      { ...base, kind: "stopped_by_moon" },
+      undefined,
+      undefined,
+    ]);
+  });
+
   it.each([
     ["https://github.com/acme/app.git", "acme/app"],
     ["git@github.com:acme/app.git", "acme/app"],
