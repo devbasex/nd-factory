@@ -10,12 +10,14 @@ import { Loading } from "../../ui/loading.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { sessionKey } from "../local/group-sessions.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
+import { SetupContext } from "../setup/setup-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 
-// R2 最初の画面。最後に開いたセッションの会話（R17）へ移し、無ければ次にすることを案内する（web-routes.md の「画面マップ」）
+// R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
+// 無ければ次にすることを案内する（web-routes.md の「画面マップ」）
 
 type Opened = { machine_id: string; container_id: string; session_id: string };
 
@@ -53,11 +55,13 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   const { t } = useI18n();
   const { state, search } = useLocation();
   const feed = useContext(SessionFeedContext);
+  const setup = useContext(SetupContext);
   const last = useLastOpened(io.device, frame.deviceOpening === true);
   const action = useSettingsAction(teamClient, io, { returnTo: "/", failed: "screens.team.states.failed", reload: () => {} });
   // 「一覧」から来たときは、会話へ移さない
   const asked = (state as { showList?: unknown } | null)?.showList === true;
 
+  if (setup.active && !asked) return <Navigate to={`${routePath("R18")}${search}`} replace />;
   let body;
   if (feed.kind === "error") body = <ErrorNotice code="unavailable" onRetry={feed.reload} />;
   else if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo={routePath("R14")} />;
