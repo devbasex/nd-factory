@@ -13,13 +13,14 @@ export const laneState = z.enum(["waiting", "assigned", "running", "waiting_huma
 // 待ち・動いている・人を待つ・止まった・終わった・終わった（条件が残る）・失敗・外した。終わりの状態は後ろの 4 つ
 export const laneIssueState = z.enum(["waiting", "running", "waiting_human", "stopped", "done", "partial", "failed", "dropped"]);
 // 止まった・失敗した理由の種類。理由の文からは決めない（I6）
-export const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped", "run_lost", "login_required", "account_limit", "machine_lost", "run_not_started", "stopped_by_user"]);
+export const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped", "run_lost", "login_required", "account_limit", "machine_lost", "run_not_started", "stopped_by_user", "input_wait", "relaunch_limit"]);
 
 // 1 つのスプリントの課題とレーンの数の上限
 export const SPRINT_ISSUES_MAX = 20;
 export const STOP_TEXT_MAX = 2_000;
 export const ATTACH_MAX = 300;
 export const ISSUE_TITLE_MAX = 256;
+export const CONFIG_DIR_MAX = 1_000;
 export const ISSUE_STEP = z.string().min(1).max(64);
 export const ISSUE_RESULT = z.string().min(1).max(64);
 export const issueUnmet = z.array(z.string().min(1).max(200)).max(10);
@@ -61,10 +62,13 @@ export const laneIssue = z.object({
   stop_reason: stopReason.optional(),
   // 止まった理由の文。マシンの持ち主本人にだけ見せる
   stop_text: z.string().max(STOP_TEXT_MAX).optional(),
+  // ログインを確かめるときに見ていた Claude の設定のディレクトリ（login_required）と、利用上限の戻る時刻（account_limit）。マシンの持ち主本人にだけ見せる
+  stop_config_dir: z.string().min(1).max(CONFIG_DIR_MAX).optional(),
+  stop_resets_at: utcDateTime.optional(),
   unmet: issueUnmet.optional(),
   // 訳せなかった result の値。状態は前のまま残す（I6）
   unreadable: ISSUE_RESULT.optional(),
-  // 動いている画面に端末からつなぐコマンド（NDF の文のまま）。マシンの持ち主本人にだけ見せる
+  // 動いているか、入力を待っている画面に端末からつなぐコマンド（NDF の文のまま）。マシンの持ち主本人にだけ見せる
   attach: z.string().min(1).max(ATTACH_MAX).optional(),
   // NDF の累計の額（足さずに上書きする。米ドルの最小単位）
   usd_minor: z.int().min(0).optional(),

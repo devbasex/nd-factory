@@ -24,7 +24,7 @@ import {
 } from "../rows/local.ts";
 import { sha256Hex, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, deliveryReason } from "../rows/decisions.ts";
-import { ATTACH_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
+import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
 import { idOf } from "../ids.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -249,6 +249,16 @@ const issueNumbers = z.array(z.int().min(1)).min(1).max(SPRINT_ISSUES_MAX);
 const watchedLane = z.object({ ...laneIdent, repository: githubRepo, issues: issueNumbers, approvals_wanted: issueNumbers.optional() });
 export type WatchedLane = z.infer<typeof watchedLane>;
 
+// 止まった理由（`ndf run --status` の `stop`）。kind は NDF の値のまま載せ、訳は API が行う。添える値は種類ごとに違う
+const laneRunStop = z.strictObject({
+  kind: ISSUE_RESULT,
+  detail: z.string().max(STOP_TEXT_MAX),
+  at: utcDateTime,
+  config_dir: z.string().min(1).max(CONFIG_DIR_MAX).optional(),
+  resets_at: utcDateTime.optional(),
+  attach: z.string().min(1).max(ATTACH_MAX).optional(),
+});
+
 // 課題 1 つの進み。result は `ndf run --status` の値のまま載せ、訳は API が行う
 export const laneRunItem = z.strictObject({
   issue: z.int().min(1),
@@ -261,6 +271,7 @@ export const laneRunItem = z.strictObject({
   updated_at: utcDateTime,
   // 動いている画面に端末からつなぐコマンド（`tmux.attach`）
   attach: z.string().min(1).max(ATTACH_MAX).optional(),
+  stop: laneRunStop.optional(),
   // 承認を待つ課題の、承認資料の要約値（decisions.md の「承認資料」）
   approval_digest: sha256Hex.optional(),
 });

@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { inference, place, reasonCode, uuid as uuidValue } from "../rows/common.ts";
 import { progressEventKind } from "../rows/events.ts";
-import { ATTACH_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, laneIssueState, laneState, SPRINT_ISSUES_MAX, sprintState, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
+import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, laneIssueState, laneState, SPRINT_ISSUES_MAX, sprintState, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
 import { githubIssueRef, githubRepo, money } from "../values.ts";
 import { at, REASON_FIELDS, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -117,9 +117,12 @@ const laneIssueRow = z.strictObject({
   pull_request: githubUrl.nullable(),
   stop_reason: stopReason.nullable(),
   stop_text: z.string().max(STOP_TEXT_MAX).nullable(),
+  // 見ていた Claude の設定のディレクトリと、利用上限の戻る時刻。マシンの持ち主本人のログインにだけ返す
+  stop_config_dir: z.string().max(CONFIG_DIR_MAX).nullable(),
+  stop_resets_at: at.nullable(),
   unmet: issueUnmet,
   unreadable: ISSUE_RESULT.nullable(),
-  // 動いている画面に端末からつなぐコマンド。マシンの持ち主本人のログインにだけ返す
+  // 動いているか、入力を待っている画面に端末からつなぐコマンド。マシンの持ち主本人のログインにだけ返す
   attach: z.string().max(ATTACH_MAX).nullable(),
   usd: money.nullable(),
 });

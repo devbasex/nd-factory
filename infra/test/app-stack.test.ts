@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
 import { localValues, type Settings } from "@nd-factory/contracts/settings";
-import type { CfnElement } from "aws-cdk-lib";
+import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
@@ -890,8 +890,9 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     const variables = variablesOf(functionNamed(withBundle.template, "acme-test-machine-api"));
     expect(variables["ND_RUNTIME_SHA256"]).toBe(sha);
     expect(JSON.stringify(variables["ND_RUNTIME_DOWNLOAD_URL"])).toContain(`/downloads/nd-runtime-${sha.slice(0, 12)}.mjs`);
-    // 置く名前は、アセットのディレクトリの中の相対パスに現れる（テンプレートにはアセットの ID だけが入る）
-    const app = newApp();
+    // 置く名前は、アセットのディレクトリの中の相対パスに現れる（テンプレートにはアセットの ID だけが入る）。
+    // アセットの写しを見るので、写しを飛ばす newApp は使わない
+    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
     new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle(content) });
     const out = app.synth().directory;
     const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);

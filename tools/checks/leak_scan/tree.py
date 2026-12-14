@@ -15,11 +15,16 @@ from model import Budget, Context, CopyError, LogLine, Mark, Run, SkipKind, Targ
 DEPENDENCY_DIRS = ("node_modules", "bower_components")
 
 
+def in_git_dir(path: str) -> bool:
+    """`.git` の中のパス。pack の圧縮されたバイト列は、作り物の値が途中で切れて当たり得る。履歴の中身は git の探しが読む。"""
+    return ".git" in path.split("/")
+
+
 def is_excluded(path: str, config: Path, root: Path, tracked: frozenset[str] | None) -> bool:
     """決定 6 の対象外のパス（今の木と履歴で使う）。"""
-    parts = path.split("/")
-    if ".git" in parts:
+    if in_git_dir(path):
         return True
+    parts = path.split("/")
     if tracked is not None and path not in tracked and any(part in DEPENDENCY_DIRS for part in parts[:-1]):
         return True
     return os.path.normpath(os.path.join(os.path.realpath(root), path)) == os.path.realpath(config)
@@ -123,7 +128,7 @@ class _Collector:
             return
         mode = self._mode(path)
         if kind is SkipKind.ALLOWLIST_DIR:
-            if ".git" in path.split("/"):
+            if in_git_dir(path):
                 return
             if mode is None or not stat.S_ISDIR(mode):
                 self.fail()

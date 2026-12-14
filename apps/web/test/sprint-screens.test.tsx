@@ -301,6 +301,27 @@ describe("スプリントの詳細（R5）", () => {
     expect(host.querySelector("[data-attach] code")?.textContent).toBe("tmux -L ndf attach -t acme-web");
   });
 
+  it.each([
+    { over: { stop_reason: "login_required", stop_config_dir: "/home/acme/.claude" }, guide: "マシンでログインしてから", selector: "[data-config-dir] code", value: "/home/acme/.claude" },
+    { over: { stop_reason: "account_limit", stop_resets_at: "2026-01-02T05:00:00.000Z" }, guide: "枠が戻ってから", selector: "[data-resets-at] time", value: null },
+    { over: { stop_reason: "input_wait", attach: "tmux -L acme attach" }, guide: "マシンの端末でつないで答えてください", selector: "[data-attach] code", value: "tmux -L acme attach" },
+    { over: { stop_reason: "relaunch_limit" }, guide: "起動し直しの回数の上限に達しました", selector: "[data-stop-text]", value: "NDF の理由の文" },
+    // 知らない種類
+    { over: { stop_reason: "run_stopped" }, guide: "NDF が止まりました", selector: "[data-stop-text]", value: "NDF の理由の文" },
+  ])("止まった理由 $over.stop_reason ごとに、次にすることを案内する（#605）", async ({ over, guide, selector, value }) => {
+    const stopped = LANES.find((l) => l["state"] === "stopped")!;
+    const issue = { ...(stopped["issues"] as Record<string, unknown>[])[0], stop_text: "NDF の理由の文", ...over };
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list([{ ...stopped, stop_reason: over.stop_reason, issues: [issue] }]) }));
+    await rowsReady(host);
+    const row = host.querySelector("[data-issue]");
+    expect(row?.textContent).toContain(guide);
+    const shown = row?.querySelector(selector);
+    expect(shown).not.toBeNull();
+    if (value !== null) expect(shown?.textContent).toBe(value);
+    expect(row?.querySelectorAll("[data-config-dir], [data-resets-at], [data-attach]")).toHaveLength(selector === "[data-stop-text]" ? 0 : 1);
+    expect(row?.querySelector("[data-stop-text]")?.textContent).toBe("NDF の理由の文");
+  });
+
   it("もう終わっていた（409 state_mismatch）ら、その旨を出して読み直す", async () => {
     let reads = 0;
     const { host } = detailScreen(

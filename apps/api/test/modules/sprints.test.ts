@@ -286,6 +286,53 @@ describe("進みを受ける（I6・I7・I13）", () => {
     expect((await w.lanes(id, human(MEMBER)))[0]?.issues[0]).toMatchObject({ attach: null });
   });
 
+  it.each([
+    { kind: "login_missing", add: { config_dir: "/home/acme/.claude" }, reason: "login_required", shown: { stop_config_dir: "/home/acme/.claude" } },
+    { kind: "usage_limit", add: { resets_at: "2026-12-14T05:00:00.000Z" }, reason: "account_limit", shown: { stop_resets_at: "2026-12-14T05:00:00.000Z" } },
+    { kind: "input_wait", add: { attach: "tmux -L acme attach" }, reason: "input_wait", shown: { attach: "tmux -L acme attach" } },
+    { kind: "relaunch_limit", add: {}, reason: "relaunch_limit", shown: {} },
+    // 知らない種類は訳さず、NDF の理由の文を見せる
+    { kind: "stopped_by_moon", add: {}, reason: "run_stopped", shown: {} },
+  ])("始める前に止まった理由 $kind を、10 分を待たずに種類の値から訳す（#605）", async ({ kind, add, reason, shown }) => {
+    const w = world();
+    const id = await w.started();
+    const laneId = await w.launch(id);
+    await w.heartbeat([w.run(laneId, [{ issue: 12, result: "stopped", reason: "NDF の理由の文", stop: { kind, detail: "NDF の理由の文", at: new Date(w.now.ms).toISOString(), ...add } }])]);
+    const none = { stop_config_dir: null, stop_resets_at: null, attach: null };
+    expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: reason, can_resume: true, issues: [{ state: "stopped", stop_reason: reason, stop_text: "NDF の理由の文", ...none, ...shown }] });
+    // 添える値は、マシンの持ち主本人にだけ出す
+    expect((await w.lanes(id, human(MEMBER)))[0]).toMatchObject({ issues: [{ stop_reason: reason, stop_text: null, ...none }] });
+  });
+
+  it("前に流した記録が残る課題でも、今の指示で始める前に止まった理由を読む。前の理由は読まない（#605）", async () => {
+    const w = world();
+    const id = await w.started();
+    const laneId = await w.launch(id);
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const run = (at: number) => w.heartbeat([w.run(laneId, [{ issue: 12, result: "done", reason: "前の理由", updated_at: iso(w.now.ms - 3_600_000), stop: { kind: "login_missing", detail: "今の理由", at: iso(at) } }])]);
+    await run(w.now.ms - 3_600_000);
+    expect(await w.lane(id)).toMatchObject({ state: "running", stop_reason: null });
+    await run(w.now.ms);
+    expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: "login_required", issues: [{ state: "stopped", stop_text: "今の理由" }] });
+  });
+
+  it("プロセスが消えていても、繰り返しが諦めたと分かれば 10 分を待たない。知らない種類なら待ち、理由の文を添える（#605）", async () => {
+    const w = world();
+    const id = await w.started();
+    const laneId = await w.launch(id);
+    const lost = (kind: string) => w.heartbeat([w.run(laneId, [{ issue: 12, result: "lost", stop: { kind, detail: "NDF の理由の文", at: new Date(w.now.ms).toISOString() } }])]);
+    await lost("stopped_by_moon");
+    expect((await w.lane(id)).state).toBe("running");
+    w.now.ms += LOST_MS;
+    await lost("stopped_by_moon");
+    expect(await w.lane(id)).toMatchObject({ stop_reason: "run_lost", issues: [{ stop_text: "NDF の理由の文" }] });
+    const other = world();
+    const otherId = await other.started();
+    const otherLane = await other.launch(otherId);
+    await other.heartbeat([other.run(otherLane, [{ issue: 12, result: "lost", stop: { kind: "relaunch_limit", detail: "諦めた", at: new Date(other.now.ms).toISOString() } }])]);
+    expect(await other.lane(otherId)).toMatchObject({ state: "stopped", stop_reason: "relaunch_limit" });
+  });
+
   it("起動できなければ、理由の種類と文を持って止まる", async () => {
     const w = world();
     const id = await w.started();

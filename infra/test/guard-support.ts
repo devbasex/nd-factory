@@ -1,7 +1,8 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "aws-cdk-lib";
+import { onTestFinished } from "vitest";
 import { buildApp } from "../bin/app.ts";
 import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "../lib/app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "../lib/assembly-check.ts";
@@ -76,8 +77,10 @@ export type Manifest = { artifacts: Record<string, { type: string; properties: R
 
 export const readJsonFile = <T>(path: string) => JSON.parse(readFileSync(path, "utf8")) as T;
 
+// 中身を書き換えるので共有せずに写しを取り、溜めないよう、使ったテストの終わりに消す（1 つ約 31 MB）。テストの中で呼ぶ
 export function mutated<T>(file: string, mutate: (value: T, dir: string) => void): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-assembly-copy-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(realAssembly(), dir, { recursive: true });
   const value = readJsonFile<T>(join(dir, file));
   mutate(value, dir);

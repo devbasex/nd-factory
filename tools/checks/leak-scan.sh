@@ -14,7 +14,7 @@
 #   設定: 必ず渡す。省くと gitleaks は探す木の根の .gitleaks.toml を読み、既定の規則が抜けるため
 #   --report: 当たりを JSON で書く先（探す木の外に置く）。項目は RuleID・File・StartLine・EndLine・Commit だけ
 #   --paths: File に実際のファイルの名前を出し、gitleaks の生の出力も標準エラーへ出す。手元で当たりの場所を引くときだけ渡す（CI のジョブは渡さない）
-# 終了コード: 0 当たり無し、1 当たりがある・gitleaks が失敗した・読めずに飛ばした対象か探し終えたことを確かめられない対象がある・python3 か git が無いか版が古い、2 引数の誤り・除外のファイルがある
+# 終了コード: 0 当たり無し、1 当たりがある・gitleaks が失敗した・読めずに飛ばした対象か探し終えたことを確かめられない対象がある・使える Python か git が無いか版が古い、2 引数の誤り・除外のファイルがある
 set -euo pipefail
 
 usage() {
@@ -71,9 +71,10 @@ cannot_scan() {
   exit 1
 }
 
-command -v python3 >/dev/null 2>&1 || cannot_scan "python3 が無い"
-# 本体は tomllib（Python 3.11 以降）を読み込む
-python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1 || cannot_scan "python3 が 3.11 より古い"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=leak_scan/find-python.sh
+source "$script_dir/leak_scan/find-python.sh"
+python="$(find_python)" || cannot_scan "$NO_PYTHON_MESSAGE"$'\n'"$(python_hint)"
 # 履歴の探しは git check-attr --source（Git 2.40 以降）を使う
 if [[ "$mode" == git ]]; then
   if [[ ! "$(git --version 2>/dev/null)" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] ||
@@ -89,5 +90,4 @@ if [[ "$mode" == git ]] && ! git rev-list --quiet "${range:-HEAD}" -- >/dev/null
 fi
 
 # -B: 探す木の中に __pycache__ を作らない
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-exec python3 -I -B "$script_dir/leak_scan/main.py" "$mode" "$config" "$range" "$report" "$paths"
+exec "$python" -I -B "$script_dir/leak_scan/main.py" "$mode" "$config" "$range" "$report" "$paths"
