@@ -1,0 +1,143 @@
+#!/bin/bash
+# セッションのコンテナの中の手順（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）。nd ランタイムが docker exec か、
+# 一時のコンテナで打つ。どれも、2 回打っても同じ結果になる。失敗の種類は終了コードで返す（session-containers.ts の EXIT_CODES）
+set -euo pipefail
+
+work=${ND_WORK:-/work}
+fail() { echo "$2" >&2; exit "$1"; }
+clone_dir() { echo "$work/${1##*/}"; }
+wrapper=session
+# このディレクトリを信頼するかの問いで止めない（始めたのは、持ち主が選んだリポジトリ）。.claude.json はほかのセッションと共有するので、
+# Claude Code と同じ排他（<実パス>.lock のディレクトリ）を取ってから書く
+trust() {
+  local file lock=
+  file=$(realpath "$HOME/.claude.json")
+  jq -e --arg d "$1" '.projects[$d].hasTrustDialogAccepted == true' "$file" > /dev/null 2>&1 && return
+  for _ in $(seq 60); do
+    if mkdir "$file.lock" 2> /dev/null; then lock=1 && break; fi
+    sleep 0.2
+  done
+  [ -n "$lock" ] || fail 14 "Claude Code の設定のファイルがほかのセッションに使われています"
+  jq --arg d "$1" '.projects[$d].hasTrustDialogAccepted = true' "$file" > "$file.nd" && chmod 600 "$file.nd" && mv "$file.nd" "$file" || { rmdir "$file.lock"; fail 14 "Claude Code の設定のファイルを書けません"; }
+  rmdir "$file.lock"
+}
+
+case "${1-}" in
+# root の一時のコンテナで、ボリュームの中の置き場を作る。置き場ごとに別々にマウントするので、先に要る
+init)
+  id=$2
+  install -d -m 700 -o node -g node /auth/claude-accounts /auth/claude-shared /auth/gh /auth/codex /auth/kiro
+  # 初回の案内で止めない
+  [ -s /auth/claude-shared/claude.json ] || {
+    echo '{"hasCompletedOnboarding":true}' > /auth/claude-shared/claude.json.new
+    chmod 600 /auth/claude-shared/claude.json.new && chown node:node /auth/claude-shared/claude.json.new
+    mv /auth/claude-shared/claude.json.new /auth/claude-shared/claude.json
+  }
+  chmod 1777 /nd-relay
+  install -d -m 700 -o node -g node "/nd-relay/$id"
+  ;;
+
+# 認証ボリュームだけをマウントした一時のコンテナで、GitHub のログインと、リポジトリへの書き込みの権限を確かめる
+access)
+  gh auth token --hostname github.com > /dev/null 2>&1 || fail 10 "GitHub にログインしていません"
+  allowed=$(gh api "repos/$2" --jq .permissions.push 2>&1) || {
+    case "$allowed" in *"HTTP 401"*) fail 10 "$allowed" ;; *"HTTP 404"* | *"HTTP 403"*) fail 11 "$allowed" ;; *) fail 1 "$allowed" ;; esac
+  }
+  [ "$allowed" = true ] || fail 11 "$2 への書き込みの権限がありません"
+  ;;
+
+# リポジトリを取得する。途中で止まった取得を、済んだものと取り違えない
+clone)
+  dir=$(clone_dir "$2") branch=${3-}
+  if [ ! -d "$dir" ]; then
+    rm -rf "$work/.nd/clone"
+    git clone ${branch:+--branch "$branch"} -- "https://github.com/$2.git" "$work/.nd/clone" 2>&1 || fail 12 "git clone が失敗しました"
+    who=$(gh api user --jq '[.name // .login, "\(.id)+\(.login)@users.noreply.github.com"] | @tsv' 2> /dev/null) && {
+      git config --global user.name "${who%%$'\t'*}"
+      git config --global user.email "${who#*$'\t'}"
+    }
+    mv "$work/.nd/clone" "$dir"
+  fi
+  # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）
+  if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
+  ;;
+
+# Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける
+start)
+  id=$2 dir=$(clone_dir "$3")
+  cd "$dir"
+  # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
+  mkdir -p "$HOME/.config/nd-relay"
+  printf '%s\n' "$id" > "$HOME/.config/nd-relay/container-id"
+  sh /opt/nd-session/nd-relay-container-setup.sh > /dev/null
+  node /opt/nd-session/nd-runtime.mjs hook-install > /dev/null
+
+  row() { ndf relay ls | jq -r --arg n "$wrapper" ".items[] | select(.name == \$n) | $1"; }
+  if [ "$(row .running)" != true ]; then
+    [ "$(ndf relay account list 2> /dev/null | jq '.items | length' || true)" -gt 0 ] || claude auth status > /dev/null 2>&1 || fail 13 "Claude にログインしていません"
+    # 最後の会話。区切らずに落ちたときは NDF の一覧から、どちらにも無ければ（初回）セッションの ID から決める
+    last=$(row '.session_id // empty')
+    [ -n "$last" ] || last=$(cat "$work/.nd/conversation" 2> /dev/null || echo "${id#ses_}")
+    if find -L "$HOME/.claude/projects" -maxdepth 2 -name "$last.jsonl" | grep -q .; then how=--resume; else how=--session-id; fi
+    rm -f "/nd-relay/$id/sessions/"*.json
+    trust "$dir"
+    ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    # SessionStart の hook がセッションファイルを書けば、起動している
+    for _ in $(seq 60); do
+      compgen -G "/nd-relay/$id/sessions/*.json" > /dev/null && break
+      [ "$(row .running)" = true ] || { sleep 2; [ "$(row .running)" = true ] || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"; }
+      sleep 1
+    done
+    compgen -G "/nd-relay/$id/sessions/*.json" > /dev/null || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"
+  fi
+  # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
+  if [ -e "$work/.nd/queue-paused" ] || ndf queue --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then
+    ndf queue --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
+    rm -f "$work/.nd/queue-paused"
+  fi
+  ;;
+
+# 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒
+stop)
+  dir=$(clone_dir "$2") within=$3
+  [ -d "$dir" ] || exit 0
+  cd "$dir"
+  state() { ndf queue --status | jq -r "$1"; }
+  if [ "$(state '.metrics | (.repos | length) > 0 and .state != "paused"')" = true ]; then
+    touch "$work/.nd/queue-paused"
+    ndf queue --pause --within "$within" > /dev/null || true
+    for _ in $(seq $((within + 30))); do
+      [ "$(state '.metrics.state')" = paused ] && break
+      sleep 1
+    done
+  fi
+  # キューの外で流している ndf run
+  mapfile -t issues < <(ndf run --status | jq -r '.items[] | select(.result == "running") | .issue')
+  [ "${#issues[@]}" = 0 ] || timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+  last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
+  [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
+  ndf relay stop "$wrapper" > /dev/null || true
+  ;;
+
+# 削除で失われるものを数える。セッションのボリュームを読むだけの一時のコンテナで打ち、リポジトリの設定が指すコマンドを動かさない
+unsaved)
+  changes=0 commits=0 stashes=0 unknown=false
+  export GIT_OPTIONAL_LOCKS=0
+  g() { git -c safe.directory='*' -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+  while IFS= read -r -d '' gitdir; do
+    repo=${gitdir%/.git}
+    { n=$(g -C "$repo" stash list | wc -l) && stashes=$((stashes + n)); } || unknown=true
+    # どのリモートのブランチにも、タグにも無いコミット。どの作業場所の先頭も数える
+    { heads=$(g -C "$repo" worktree list --porcelain | sed -n 's/^HEAD //p' | grep -v '^0*$' || true) && n=$(g -C "$repo" rev-list --count --branches $heads --not --remotes) && commits=$((commits + n)); } || unknown=true
+    while IFS= read -r tree; do
+      if [ -d "$tree" ]; then
+        { n=$(g -C "$tree" status --porcelain --untracked-files=all | wc -l) && changes=$((changes + n)); } || unknown=true
+      fi
+    done < <(g -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p')
+  done < <(find "$work" -path "$work/.nd" -prune -o -path '*/node_modules' -prune -o -name .git -type d -print0)
+  # リポジトリの外に置いたファイル
+  n=$(find "$work" -mindepth 1 -maxdepth 1 ! -name .nd ! -exec test -e '{}/.git' \; -print | wc -l)
+  jq -cn --argjson changes "$((changes + n))" --argjson commits "$commits" --argjson stashes "$stashes" --argjson unknown "$unknown" '$ARGS.named'
+  ;;
+*) fail 2 "知らない手順: ${1-}" ;;
+esac

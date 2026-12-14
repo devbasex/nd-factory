@@ -1,4 +1,4 @@
-import { approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type LaneInstruction, type LaneInstructionResult, laneInstructionResultsRequest, type MachineInput, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
+import { approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type LaneInstruction, type LaneInstructionResult, laneInstructionResultsRequest, type MachineInput, type SessionInstruction, type SessionReport, sessionReportsRequest, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
@@ -37,6 +37,9 @@ export type MachineServer = {
   /** レーンの指示（本物のサーバーと同じく、結果を受けるまで返す）と、受けた結果 */
   instructions: LaneInstruction[];
   laneResults: LaneInstructionResult[];
+  /** セッションのコンテナの指示（終わりの知らせを受けるまで返す）と、受けた知らせ */
+  sessionInstructions: SessionInstruction[];
+  sessionReports: SessionReport[];
   /** 受けた承認資料。受けた課題は、応答の `lanes` の `approvals_wanted` から外れる */
   approvals: ApprovalRequest[];
   /** 要求の本文の検査で落ちたものの数 */
@@ -60,6 +63,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     inputResults: [],
     instructions: [],
     laneResults: [],
+    sessionInstructions: [],
+    sessionReports: [],
     approvals: [],
     invalid: 0,
     signer: null,
@@ -86,7 +91,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.lanes.length === 0 ? {} : { lanes: server.lanes }), ...(server.instructions.length === 0 ? {} : { has_lane_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.lanes.length === 0 ? {} : { lanes: server.lanes }), ...(server.instructions.length === 0 ? {} : { has_lane_instructions: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
     }
     if (req.path.endsWith("/approvals/create")) {
       const parsed = approvalRequest.safeParse(json);
@@ -104,6 +109,13 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       server.laneResults.push(...results);
       server.instructions = server.instructions.filter((i) => !results.some((r) => r.lane_id === i.lane_id));
       return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/session_reports/create")) {
+      const { reports } = sessionReportsRequest.parse(json);
+      server.sessionReports.push(...reports);
+      server.sessionInstructions = server.sessionInstructions.filter((i) => !reports.some((r) => r.session_id === i.session_id && r.kind !== "step"));
+      return reply(res, 200, { results: reports.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_inputs/list")) {
       if (!inputsRequest.safeParse(json).success) server.invalid += 1;

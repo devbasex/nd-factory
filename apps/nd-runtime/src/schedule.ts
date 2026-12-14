@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "instructions" | "lane_results" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "instructions" | "lane_results" | "session_instructions" | "session_reports" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
@@ -41,6 +41,10 @@ export type SendView = {
   instructionsDue: boolean;
   /** まだ送っていない、レーンの指示の結果がある */
   laneResultsDue: boolean;
+  /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。レーンの指示と同じ扱いにする */
+  sessionInstructionsDue: boolean;
+  /** まだ送っていない、セッションのコンテナの知らせがある */
+  sessionReportsDue: boolean;
   /** サーバーが求めた承認資料がある */
   approvalDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
@@ -65,6 +69,8 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
   if (sinceHeartbeat < HEARTBEAT_MAX_DELAY_MS) {
     if (s.laneResultsDue) return go("lane_results");
     if (s.instructionsDue) return go("instructions");
+    if (s.sessionReportsDue) return go("session_reports");
+    if (s.sessionInstructionsDue) return go("session_instructions");
     if (s.approvalDue) return go("approval");
   }
   if (s.paused) return sinceHeartbeat >= HEARTBEAT_INTERVAL_MS ? go("heartbeat") : wait(nextHeartbeatAt);

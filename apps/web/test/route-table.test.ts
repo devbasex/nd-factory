@@ -54,7 +54,8 @@ describe("画面マップの表", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
     // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼だけである（人が呼ぶと 403。packages/contracts/src/operations/organizers.ts の issue_requests.create）
-    expect(missing).toEqual(["issue_requests.create"]);
+    // セッションのコンテナの操作の画面は #627 が作る
+    expect(missing).toEqual([...OPERATIONS.filter((op) => op.name.startsWith("session_containers.")).map((op) => op.name), "issue_requests.create"]);
   });
 });
 

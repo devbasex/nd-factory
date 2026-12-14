@@ -72,6 +72,14 @@
     "owner": "#400"
   },
   {
+    "operation": "machine.session_instructions.list",
+    "owner": "#617"
+  },
+  {
+    "operation": "machine.session_reports.create",
+    "owner": "#617"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

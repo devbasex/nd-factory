@@ -151,6 +151,11 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
+  "session_containers.list",
+  "session_containers.create",
+  "session_containers.stop",
+  "session_containers.resume",
+  "session_containers.delete",
 ];
 
 /** #5 と #285 が api-fn へつなぐ受け口 user の 16 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */

@@ -71,6 +71,11 @@
   "local_inputs.list": "local_inputs.list.json",
   "local_inputs.create": "local_inputs.create.json",
   "local_inputs.withdraw": "local_inputs.withdraw.json",
+  "session_containers.list": "session_containers.list.json",
+  "session_containers.create": "session_containers.create.json",
+  "session_containers.stop": "session_containers.stop.json",
+  "session_containers.resume": "session_containers.resume.json",
+  "session_containers.delete": "session_containers.delete.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
@@ -101,5 +106,7 @@
   "machine.local_messages.create": null,
   "machine.local_inputs.list": null,
   "machine.local_input_results.create": null,
+  "machine.session_instructions.list": null,
+  "machine.session_reports.create": null,
   "machine.organizer_wipes.create": null
 }

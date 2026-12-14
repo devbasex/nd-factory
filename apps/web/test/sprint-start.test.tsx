@@ -422,7 +422,7 @@ describe("スプリントを始める（R4）", () => {
     add("900");
     await until(() => expect(box().textContent).toContain("acme/web#12 の形で書いてください"));
     for (const [ref, text] of [
-      ["acme/elsewhere#1", "このプロジェクトに登録していないリポジトリの課題です"],
+      ["acme/elsewhere#1", "このプロジェクトに登録していないリポジトリです"],
       ["acme/docs#1", "GitHub App がこのリポジトリの課題を読めません"],
       ["acme/web#1", "開いている課題が見つかりません"],
     ] as const) {
