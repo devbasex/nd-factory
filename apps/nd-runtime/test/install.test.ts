@@ -20,6 +20,7 @@ const basePaths = (over: Partial<InstallPaths> = {}): InstallPaths => ({
   uid: 1000,
   nodePath: "/usr/bin/node",
   toolDirs: [],
+  terminalDirs: [],
   claudeConfigDir: null,
   stateDir: "/home/u/.local/state/nd-runtime",
   relayDir: "/home/u/.local/state/nd-runtime/relay",
@@ -123,6 +124,37 @@ describe("installPlan", () => {
     if (plist?.kind !== "write") throw new Error("write-service が無い");
     expect(plist.content).toContain("<string>/opt/a&amp;b/node</string>");
     expect(plist.content).toContain("<string>/s/&lt;x&gt;/nd-runtime.mjs</string>");
+  });
+
+  describe.each([
+    { platform: "linux", pick: /PATH=([^"]*)"/, rest: ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/sbin"] },
+    { platform: "darwin", pick: /<key>PATH<\/key>\s*<string>([^<]*)</, rest: ["/usr/local/bin", "/usr/sbin", "/sbin"] },
+  ] as const)("$platform のサービスの PATH の並び", ({ platform, pick, rest }) => {
+    const brew = "/opt/homebrew/bin";
+    const servicePath = (terminal: string[], toolDirs: string[], links: Record<string, string> = {}) => {
+      const terminalDirs = terminal.map((dir) => ({ dir, real: links[dir] ?? dir }));
+      const service = find(installPlan(platform, basePaths({ toolDirs, terminalDirs })), "write-service");
+      if (service?.kind !== "write") throw new Error("write-service が無い");
+      return pick.exec(service.content)?.[1]?.split(":");
+    };
+
+    it("端末で道具の場所が /usr/bin より前なら、サービスでも前にし、端末に無い OS の既定の場所は後ろに足す", () => {
+      expect(servicePath([brew, "/usr/bin", "/bin"], [brew])).toEqual([brew, "/usr/bin", "/bin", ...rest]);
+    });
+
+    it("端末で /usr/bin が先なら、サービスでも先にする", () => {
+      expect(servicePath(["/usr/bin", "/bin", brew], [brew])).toEqual(["/usr/bin", "/bin", brew, ...rest]);
+    });
+
+    it("道具の場所でも OS の既定の場所でもないディレクトリは入れない", () => {
+      expect(servicePath(["/home/u/other", brew, "/usr/bin", "/bin"], [brew])).toEqual([brew, "/usr/bin", "/bin", ...rest]);
+    });
+
+    it("実パスで書く道具の場所は、端末の PATH のリンクの位置に並べ、端末の PATH に無い道具の場所は最後に足す", () => {
+      const links = { "/run/fnm_multishells/1/bin": "/fnm/v22.1.0/bin" };
+      expect(servicePath(["/run/fnm_multishells/1/bin", "/usr/bin", "/bin"], ["/fnm/v22.1.0/bin", "/opt/node/bin"], links))
+        .toEqual(["/fnm/v22.1.0/bin", "/usr/bin", "/bin", ...rest, "/opt/node/bin"]);
+    });
   });
 
   it.each(["linux", "darwin"] as const)("%s: sudo を含むステップを持たない", (platform) => {
@@ -605,8 +637,8 @@ describe("installCommand", () => {
       const { content } = await install([bin], "/usr/bin/node");
       expect(content).toContain(
         platform === "darwin"
-          ? `<key>PATH</key>\n    <string>/usr/bin:/bin:/usr/sbin:/sbin:${home}/docker &amp; bin:${tmuxBin}</string>`
-          : `Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${bin}:${tmuxBin}"`,
+          ? `<key>PATH</key>\n    <string>${home}/docker &amp; bin:${tmuxBin}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>`
+          : `Environment="PATH=${bin}:${tmuxBin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"`,
       );
     });
 
@@ -619,12 +651,12 @@ describe("installCommand", () => {
       await symlink(join(versioned, "ndf"), join(linked, "ndf"));
 
       const found = await install([versioned, linked, stable], "/usr/bin/node");
-      expect(found.content).toContain(`:${stable}`);
+      expect(found.content).toContain(`${stable}:`);
       expect(found.content).not.toContain(versioned);
       expect(found.out).not.toContain("ndf の場所は");
 
       const fallback = await install([versioned, linked], "/usr/bin/node");
-      expect(fallback.content).toContain(`:${versioned}`);
+      expect(fallback.content).toContain(`${versioned}:`);
       expect(fallback.out).toContain("ndf か Node.js を更新したら install を打ち直してください");
     });
 
