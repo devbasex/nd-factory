@@ -2,8 +2,6 @@
 covers:
   - "tools/checks/leak-scan.sh"
   - "tools/checks/leak_scan/**"
-  - "tools/test/leak-scan-tree.integration.test.ts"
-  - "tools/test/support/leak-scan.ts"
 ---
 # 漏れの検査の 1 回の探し
 
