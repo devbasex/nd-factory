@@ -6,7 +6,6 @@ covers:
   - "apps/api/src/modules/machines/**"
   - "infra/lib/response-key-chain.ts"
   - "infra/lib/response-keys.ts"
-  - "apps/api/test/modules/machine-endpoint.test.ts"
 ---
 # 手元のマシンの守り
 

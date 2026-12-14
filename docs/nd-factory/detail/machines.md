@@ -12,9 +12,6 @@ covers:
   - "apps/api/src/entries/scheduled-fn.ts"
   - "apps/web/src/screens/me-machine-setup.tsx"
   - "apps/web/src/screens/me-ndf-auths.tsx"
-  - "apps/api/test/modules/containers.test.ts"
-  - "apps/api/test/modules/local.test.ts"
-  - "apps/nd-runtime/test/concurrency.test.ts"
 ---
 # 手元のマシンと nd ランタイム
 
