@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 新しいセッション（#627）。始める → 準備 → 会話ができるまで。勧める作業は入力欄に入れるだけで、送らない
@@ -15,6 +15,8 @@ const container = (over: Record<string, unknown>) => ({
   project_id: PROJECT,
   repository: "acme/web",
   branch: null,
+  name: null,
+  repository_facts: null,
   state: "preparing",
   step: "image",
   problem: null,
@@ -41,15 +43,27 @@ test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
 });
 
-const steps = (page: Page) => page.locator("[data-step]");
+// kinds は使える認証の種類
+const auths = (...kinds: string[]) => ({
+  ok: true,
+  item: { machine_id: MACHINE, statuses: kinds.map((kind) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null })), reported_at: "2026-01-02T23:59:00.000Z", logins: [] },
+});
 
-test("プロジェクトとマシンを選んで始め、準備の段階を見て、会話で勧める作業を入力欄へ入れられる", async ({ page }) => {
+function projectWorld(): LocalWorld {
   const world = newWorld();
   world.machine = { ...world.machine, free_memory_bytes: 8 * 1024 ** 3 };
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
   world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: PROJECT, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z" }]);
   world.replies["session_containers.list"] = listOf([]);
+  world.replies["ndf_auths.get"] = auths("github", "claude");
+  return world;
+}
+
+const steps = (page: Page) => page.locator("[data-step]");
+
+test("プロジェクトとマシンを選んで始め、準備の段階を見て、会話で勧める作業を入力欄へ入れられる", async ({ page }) => {
+  const world = projectWorld();
   world.replies["session_containers.create"] = { ok: true, item: { session_id: SES, state: "preparing" } };
   world.replies["issue_candidates.list"] = listOf([101, 102, 103].map(issue));
   world.replies["local_inputs.list"] = listOf([]);
@@ -87,6 +101,26 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   await start.getByRole("button", { name: "バグを調査する" }).click();
   await expect(field).toHaveValue("次の不具合の原因を調査してください。");
   expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
+});
+
+test("NDF の認証の足りないマシンでは始められず、直す画面へ移れる", async ({ page }) => {
+  const world = projectWorld();
+  world.replies["ndf_auths.get"] = auths("github");
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  const reason = dialog.locator('[data-machine-block="authMissing"]');
+  await expect(reason).toContainText("acme-pc: 必須の NDF の認証");
+  await expect(dialog.getByLabel("マシン")).not.toHaveValue(MACHINE);
+  await dialog.getByRole("button", { name: "開始" }).click();
+  await expect(dialog).toBeVisible();
+  expect(world.calls.some((c) => c.name === "session_containers.create")).toBe(false);
+
+  await reason.getByRole("link", { name: "NDF の認証を設定する" }).click();
+  await expect(page).toHaveURL(new RegExp(`/me/machines\\?machine=${MACHINE}&item=auth$`));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-part="ndf-auth-claude"]')).toBeVisible();
 });
 
 test("準備に失敗したら、段階と直し方とやり直すボタンを出す", async ({ page }) => {

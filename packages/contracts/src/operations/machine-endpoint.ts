@@ -34,6 +34,7 @@ import {
   runEntry,
   RUNS_MAX,
   SESSION_CONTAINERS_MAX,
+  repositoryFacts,
   sessionInstructionKind,
   sessionProblem,
   sessionQueue,
@@ -421,7 +422,9 @@ export const sessionInstructionsResponse = z.strictObject({ instructions: z.arra
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
 export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
-  z.strictObject({ ...containerIdent, kind: z.enum(["running", "stopped", "deleted"]) }),
+  // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない
+  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional() }),
+  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
 ]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { machineChoices, repoSituation, suggestionFor, unregisteredRepos } from "../src/screens/local/new-session.ts";
+import { knownRepository, machineChoices, type MachineAuth, repoSituation, suggestionFor, unregisteredRepos } from "../src/screens/local/new-session.ts";
 
 // 新しいセッションの判定（#627）。選べないマシンの理由・勧める作業・プロジェクトの候補
 
@@ -44,6 +44,8 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
   project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a101" as ContainerRow["project_id"],
   repository: "acme/web",
   branch: null,
+  name: null,
+  repository_facts: null,
   state: "running",
   step: null,
   problem: null,
@@ -52,6 +54,8 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
   updated_at: "2026-01-02T23:59:00.000Z",
   ...over,
 });
+
+const ready = (): MachineAuth => "ready";
 
 describe("選べるマシン", () => {
   it("選べないマシンは理由を添え、選べるマシンの後に並べる", () => {
@@ -66,7 +70,7 @@ describe("選べるマシン", () => {
       machine(8, { containers: "docker_too_old" }),
       machine(9, { enabled_team_ids: [OTHER_TEAM] }),
     ];
-    const blocks = Object.fromEntries(machineChoices(machines, TEAM).map((c) => [c.machine.name, c.block]));
+    const blocks = Object.fromEntries(machineChoices(machines, TEAM, ready).map((c) => [c.machine.name, c.block]));
     expect(blocks).toEqual({
       "acme-pc-1": "offline",
       "acme-pc-2": "pending",
@@ -82,13 +86,39 @@ describe("選べるマシン", () => {
 
   it("チームでの使用がオンで、動作環境がそろったマシンを、メモリの空きが多い順に勧める", () => {
     const machines = [machine(1, { free_memory_bytes: 2 * GB }), machine(2, { free_memory_bytes: null }), machine(3, { state: "offline", free_memory_bytes: 64 * GB }), machine(4, { free_memory_bytes: 16 * GB, enabled_team_ids: [TEAM] })];
-    const choices = machineChoices(machines, TEAM);
+    const choices = machineChoices(machines, TEAM, ready);
     expect(choices.map((c) => [c.machine.name, c.block])).toEqual([
       ["acme-pc-4", null],
       ["acme-pc-1", null],
       ["acme-pc-2", null],
       ["acme-pc-3", "offline"],
     ]);
+  });
+});
+
+describe("NDF の認証とマシン", () => {
+  const blockWith = (auth: MachineAuth, over: Partial<MachineRow> = {}) => machineChoices([machine(1, over)], TEAM, () => auth)[0]?.block;
+
+  it("必須の認証がそろっていないか、読んでいる途中のマシンは選べない。読めなかったときは止めない", () => {
+    expect((["ready", "missing", "reading", "unknown"] as const).map((auth) => blockWith(auth))).toEqual([null, "authMissing", "authReading", null]);
+  });
+
+  it("理由は、動作環境 → NDF の認証 → 使用するチームの順に 1 つだけ出す", () => {
+    expect(blockWith("missing", { containers: "docker_unavailable" })).toBe("dockerUnavailable");
+    expect(blockWith("missing", { enabled_team_ids: [OTHER_TEAM] })).toBe("authMissing");
+  });
+});
+
+describe("前のセッションで分かったリポジトリの値", () => {
+  it("ブランチはいちばん新しく始めたセッションの値を使い、設定は 1 つでもあると知らせていればあるとする", () => {
+    const rows = [
+      container(1, { created_at: "2026-01-01T00:00:00.000Z", repository_facts: { ndf: true, branches: ["old"] } }),
+      container(2, { created_at: "2026-01-02T00:00:00.000Z", repository: "Acme/Web", repository_facts: { ndf: false, branches: ["main", "feature/login"] } }),
+      container(3, { repository: "acme/api", repository_facts: { ndf: false, branches: ["api"] } }),
+      container(4, { created_at: "2026-01-03T00:00:00.000Z" }),
+    ];
+    expect(knownRepository(rows, "acme/web")).toEqual({ ndf: true, branches: ["main", "feature/login"] });
+    expect(knownRepository(rows, "acme/docs")).toEqual({ ndf: null, branches: [] });
   });
 });
 
