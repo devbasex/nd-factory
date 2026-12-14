@@ -1659,6 +1659,7 @@
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
       "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running). Host conversations are arriving",
       "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
+      "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
       "updateSteps": "How to update",
       "tmuxMissing": "This machine cannot take lanes (tmux was not found). Install tmux on it and run `install` again",
       "ndfMissing": "This machine cannot take lanes (ndf was not found). Install NDF on it and run `install` again",

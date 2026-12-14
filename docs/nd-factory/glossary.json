@@ -415,6 +415,12 @@
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
+      "term": "短命キー",
+      "context": "platform",
+      "meaning": "API の関数がメモリの中で作り、応答ごとの署名に使うキー。応答キーが 24 時間の期限で証明する",
+      "source": "docs/nd-factory/detail/machine-security.md"
+    },
+    {
       "term": "配布のマニフェスト",
       "context": "platform",
       "meaning": "nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布キーで署名したファイル",

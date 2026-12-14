@@ -347,6 +347,8 @@ export const heartbeatRequest = z
     no_organizer: z.boolean(),
     rejected_sessions: z.int().min(0),
     key_storage: keyStorage,
+    // 兆候の報告（machine-security.md の「兆候の報告」）。今は response_unverified だけで、サーバーは知らない値を読み飛ばす
+    reports: z.array(z.string().min(1).max(64)).max(16).optional(),
     // 登録待ちの最初のハートビートだけ。端末キーの公開鍵
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })

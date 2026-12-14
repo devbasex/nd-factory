@@ -9,6 +9,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createMachineHandlers, machineTargetOf, type MachineDeps } from "../../src/modules/machines/index.ts";
+import { makeInstallation } from "../../../../packages/core/test/fakes/response-keys.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { compareVersions } from "../../src/modules/machines/version.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
@@ -50,7 +51,7 @@ function setup(over: Partial<MachineDeps> = {}): Setup {
   for (const userId of [OWNER, OTHER]) {
     table.seed("users", { pk: `COGNITO#${subOf(userId)}`, sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: subOf(userId), user_id: userId, bound_auth_time: BOUND_AT });
   }
-  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, apiUrl: API_URL, ...over };
+  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, apiUrl: API_URL, responseChain: null, ...over };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: createMachineHandlers(machineDeps),
@@ -124,6 +125,12 @@ describe("machines.create", () => {
     expect(item.register_command).toBe(`node nd-runtime.mjs register --api ${API_URL}`);
     expect(s.table.reads.filter((r) => r.table === "teams")).toEqual([]);
     expect(s.table.rows("teams")).toEqual([]);
+  });
+
+  it("応答に署名する設置では、登録のコマンドに配布キーのフィンガープリントを入れる", async () => {
+    const { chain, key } = await makeInstallation(createClock(() => NOW));
+    const item = itemsOf(await create(setup({ responseChain: chain })))[0]?.["item"] as { register_command: string };
+    expect(item.register_command).toBe(`node nd-runtime.mjs register --api ${API_URL} --distribution-key ${key}`);
   });
 
   it("持ち主のマシンの数の行を作り（最初の登録で 1）、2 台目で 2 になる", async () => {

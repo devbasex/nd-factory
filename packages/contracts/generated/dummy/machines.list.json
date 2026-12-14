@@ -42,7 +42,8 @@
             ],
             "max_lanes": 2,
             "problems": []
-          }
+          },
+          "response_unverified_at": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
@@ -73,7 +74,8 @@
               "tmux_missing",
               "ndf_missing"
             ]
-          }
+          },
+          "response_unverified_at": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
@@ -104,7 +106,8 @@
             "repos": [],
             "max_lanes": 2,
             "problems": []
-          }
+          },
+          "response_unverified_at": null
         }
       ],
       "next_cursor": null
@@ -136,7 +139,8 @@
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
           "places": [],
-          "lanes": null
+          "lanes": null,
+          "response_unverified_at": null
         }
       ],
       "next_cursor": null
@@ -179,7 +183,8 @@
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
         "places": [],
-        "lanes": null
+        "lanes": null,
+        "response_unverified_at": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
@@ -198,7 +203,8 @@
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
         "places": [],
-        "lanes": null
+        "lanes": null,
+        "response_unverified_at": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
@@ -217,7 +223,8 @@
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
         "places": [],
-        "lanes": null
+        "lanes": null,
+        "response_unverified_at": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
@@ -236,7 +243,8 @@
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
         "places": [],
-        "lanes": null
+        "lanes": null,
+        "response_unverified_at": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
@@ -255,7 +263,8 @@
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
         "places": [],
-        "lanes": null
+        "lanes": null,
+        "response_unverified_at": null
       }
     ]
   },
