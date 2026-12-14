@@ -4,8 +4,9 @@ import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { requestProblem } from "@nd-factory/contracts/reasons";
 import { ErrorResponse, User } from "oidc-client-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiSessionOf, type AuthClient, boot, type BootDeps, type BootState } from "../src/app/boot.ts";
+import { apiSessionOf, type AuthClient, boot, type BootDeps, type BootState, SELF_OFFLINE } from "../src/app/boot.ts";
 import type { SignoutPort } from "../src/app/signout.ts";
+import { SessionUnavailableError } from "../src/offline/api-transport.ts";
 import { forgetDeviceMemory } from "../src/offline/erase.ts";
 import { createLoginStore, LOGIN_FORM_VERSION, sessionFingerprint } from "../src/offline/login-store.ts";
 import { freshIndexedDb, openDb } from "./offline/support.ts";
@@ -141,7 +142,8 @@ function setup(
       },
     },
   };
-  return { deps, auth, apiCalls, loginStore, flag, session, sessionStorage };
+  const refreshWith = (refresh: typeof opts.refresh) => void (opts.refresh = refresh);
+  return { deps, auth, apiCalls, loginStore, flag, session, sessionStorage, refreshWith };
 }
 
 /** 前に確定したサインインのキャッシュを置き、再読み込みの後のようにメモリを捨てる */
@@ -281,6 +283,30 @@ describe("ログインをつなぐ戻り", () => {
   });
 });
 
+describe("GitHub App を結ぶ戻り（#259）", () => {
+  const GITHUB_RETURN = "https://app.example.com/github/return?code=a&state=b";
+  const FLOW = JSON.stringify({ teamId: "team_acme", state: "b" });
+
+  it("認可コードを保存してから、始めたチームの R10 へ履歴を置き換え、サインインの戻りとして扱わない", async () => {
+    await cachedSignin();
+    const s = setup({ href: GITHUB_RETURN });
+    s.session.set("nd.github", FLOW);
+    let saved: unknown = null;
+    vi.mocked(s.deps.history.replaceState).mockImplementation(() => void (saved = JSON.parse(s.session.get("nd.github")!)));
+    as(await boot(s.deps), "ready");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/t/team_acme/projects/new");
+    expect(saved).toMatchObject({ returned: { code: "a" } });
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+  });
+
+  it("始めた記録が無ければ / を開く", async () => {
+    await cachedSignin();
+    const s = setup({ href: GITHUB_RETURN });
+    as(await boot(s.deps), "ready");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/");
+  });
+});
+
 describe("サインインの戻り", () => {
   it("キャッシュの無い初めてのサインインは、sessions.create の後にだけキャッシュを置き、users.get を読んで ready（条件 76）", async () => {
     const token = tokenOf("jti-new");
@@ -297,14 +323,14 @@ describe("サインインの戻り", () => {
     await expect(s.loginStore.readSession()).resolves.toMatchObject({ userId: SAMPLE_SELF_ID });
     expect(state.self).toEqual({
       kind: "ok",
-      user: { id: SAMPLE_SELF_ID, created_at: SELF["created_at"], locale: SELF["locale"], time_zone: SELF["time_zone"] },
+      user: { id: SAMPLE_SELF_ID, created_at: SELF["created_at"], display_name: SELF["display_name"], locale: SELF["locale"], time_zone: SELF["time_zone"] },
     });
     expect(state.idps).toEqual(["google", "github"]);
     expect(await state.api.session()).toMatchObject({ accessToken: token });
-    expect(state.api.opened).toEqual({ userId: "sub-1", fingerprint: await fingerprintOf("jti-new") });
+    expect(state.api.opened).toEqual({ userId: SAMPLE_SELF_ID, fingerprint: await fingerprintOf("jti-new") });
   });
 
-  // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（screens.md の手数の目標の「サインインから」）
+  // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（web-routes.md の「手数の目標」の「サインインから」）
   it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"], ["/signin"], ["/signin?x=1"]])(
     "戻す先が画面マップの path でないかサインインの画面なら（%s）/ にする",
     async (returnTo) => {
@@ -438,7 +464,7 @@ describe("キャッシュからの起動", () => {
     const state = as(await boot(s.deps), "ready");
     expect(s.auth.signinSilent).toHaveBeenCalledOnce();
     expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
-    expect(await state.api.session()).toMatchObject({ userId: "sub-1", fingerprint: await fingerprintOf("jti-cached") });
+    expect(await state.api.session()).toMatchObject({ userId: SAMPLE_SELF_ID, fingerprint: await fingerprintOf("jti-cached") });
     expect(s.auth.signinRedirect).not.toHaveBeenCalled();
   });
 
@@ -449,10 +475,36 @@ describe("キャッシュからの起動", () => {
     expect(s.apiCalls).toHaveLength(0);
   });
 
-  it("取り直しの一時の失敗では、キャッシュを残して「もう一度」を出す", async () => {
+  it("取り直しの一時の失敗では、キャッシュを残し、token の無いまま端末の持ち主のセッションで始める", async () => {
     const s = setup({ refresh: "network" });
-    expect(await boot(s.deps)).toEqual({ kind: "restore_unavailable" });
+    const state = as(await boot(s.deps), "ready");
+    expect(state.self).toEqual({ kind: "error", reason: SELF_OFFLINE });
+    expect(state.api.opened).toEqual({ userId: SAMPLE_SELF_ID, fingerprint: await fingerprintOf("jti-cached") });
     expect(await loginRows()).toBe(1);
+    expect(s.apiCalls).toHaveLength(0);
+    // つながらない間は送らず、つながったら取り直した token で送る
+    await expect(state.api.session()).rejects.toBeInstanceOf(SessionUnavailableError);
+    s.refreshWith(undefined);
+    expect(await state.api.session()).toMatchObject({ accessToken: tokenOf("jti-cached", 2), ...state.api.opened });
+  });
+
+  it("token の期限が切れたら、送る前に 1 回だけ取り直す", async () => {
+    const s = setup();
+    const { api } = as(await boot(s.deps), "ready");
+    s.auth.signinSilent.mockClear();
+    s.auth.getUser.mockResolvedValueOnce({ expired: true, access_token: tokenOf("jti-cached") } as unknown as User);
+    expect(await api.session()).toMatchObject(api.opened);
+    expect(s.auth.signinSilent).toHaveBeenCalledOnce();
+  });
+
+  it("開いている間に refresh token が拒まれたら、キャッシュを消して読み直す", async () => {
+    const s = setup();
+    const { api } = as(await boot(s.deps), "ready");
+    s.refreshWith("invalid_grant");
+    s.auth.getUser.mockResolvedValueOnce(null);
+    expect(await api.session()).toBeNull();
+    expect(await loginRows()).toBe(0);
+    expect(s.deps.location.reload).toHaveBeenCalledOnce();
   });
 
   it("取り直しの間にフラグが置かれたら、結果を捨てて IdP を選ぶ画面を返す", async () => {
@@ -520,6 +572,25 @@ describe("サインインのやり直し（relogin）", () => {
     expect(await loginRows()).toBe(1);
     expect(s.auth.signinRedirect).not.toHaveBeenCalled();
   });
+
+  it("認可の頁へ移る途中は、セッションを読まれても重ねて求められても読み直さず、移れなければ途中でなくなる", async () => {
+    await cachedSignin();
+    const s = setup();
+    const state = as(await boot(s.deps), "ready");
+    let fail = (_error: Error) => {};
+    s.auth.signinRedirect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => void (fail = reject)));
+    expect(state.api.leaving?.()).toBe(false);
+    const moving = state.relogin("google");
+    await vi.waitFor(() => expect(s.auth.signinRedirect).toHaveBeenCalledOnce());
+    expect(state.api.leaving?.()).toBe(true);
+    expect(await state.api.session()).toBeNull();
+    await state.relogin();
+    expect(s.auth.signinRedirect).toHaveBeenCalledOnce();
+    expect(s.deps.location.reload).not.toHaveBeenCalled();
+    fail(new Error("移れない"));
+    await expect(moving).rejects.toThrow("移れない");
+    expect(state.api.leaving?.()).toBe(false);
+  });
 });
 
 const authOf = (getUser: () => Promise<unknown>) => ({ getUser }) as unknown as AuthClient;
@@ -527,21 +598,21 @@ const authOf = (getUser: () => Promise<unknown>) => ({ getUser }) as unknown as 
 describe("apiSessionOf", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("期限内の利用者の token と、sub と origin_jti から作った指紋を返す", async () => {
+  it("期限内の利用者の token と、渡した API の利用者 ID と、sub と origin_jti から作った指紋を返す", async () => {
     const token = jwt({ sub: "sub-1", origin_jti: "jti-1" });
-    const session = apiSessionOf(authOf(async () => ({ access_token: token, expired: false })));
+    const session = apiSessionOf(authOf(async () => ({ access_token: token, expired: false })), "usr-example");
     expect(await session()).toEqual({
       accessToken: token,
-      userId: "sub-1",
+      userId: "usr-example",
       fingerprint: await sessionFingerprint("sub-1", "jti-1"),
     });
   });
 
   it("呼ぶたびに getUser を読み直す", async () => {
     const users = [jwt({ sub: "sub-1", origin_jti: "jti-1" }), jwt({ sub: "sub-2", origin_jti: "jti-2" })];
-    const session = apiSessionOf(authOf(async () => ({ access_token: users.shift(), expired: false })));
-    expect((await session())?.userId).toBe("sub-1");
-    expect((await session())?.userId).toBe("sub-2");
+    const session = apiSessionOf(authOf(async () => ({ access_token: users.shift(), expired: false })), "usr-example");
+    expect((await session())?.fingerprint).toBe(await sessionFingerprint("sub-1", "jti-1"));
+    expect((await session())?.fingerprint).toBe(await sessionFingerprint("sub-2", "jti-2"));
   });
 
   it("期限ちょうどの token は期限切れとして null を返す", async () => {
@@ -553,7 +624,7 @@ describe("apiSessionOf", () => {
       profile: { sub: "sub-1", iss: "https://acme-test.auth.example.com", aud: "example-app-client", exp: 0, iat: 0 },
       expires_at: Math.floor(Date.now() / 1000),
     });
-    expect(await apiSessionOf(authOf(async () => user))()).toBeNull();
+    expect(await apiSessionOf(authOf(async () => user), "usr-example")()).toBeNull();
   });
 
   it.each([
@@ -563,7 +634,7 @@ describe("apiSessionOf", () => {
     ["origin_jti が無い", { access_token: jwt({ sub: "sub-1" }), expired: false }],
     ["access token の無いキャッシュの値", { refresh_token: "refresh-example" }],
   ])("%s なら null を返す", async (_label, user) => {
-    expect(await apiSessionOf(authOf(async () => user))()).toBeNull();
+    expect(await apiSessionOf(authOf(async () => user), "usr-example")()).toBeNull();
   });
 });
 

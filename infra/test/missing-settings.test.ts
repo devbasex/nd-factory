@@ -20,6 +20,7 @@ const COMPLETE: Settings = {
   prefix: "acme",
   environment: "test",
   login: { google: { client_id: "example-client-id" } },
+  github_app: { app: { id: 1, client_id: "example-app-client", slug: "acme-app" } },
   ops: { notify_emails: ["ops@example.com"] },
 };
 
@@ -94,6 +95,19 @@ describe("collectMissingSettings", () => {
       const settings = { ...COMPLETE, login: { ...COMPLETE.login, github: { ...github, client_id: "example-github-client" } } };
       expect(await collect({ settings })).toEqual([]);
     });
+  });
+
+  it("リポジトリの GitHub App の設定が無いか、器だけなら 1 行で、次の操作を含む", async () => {
+    const { github_app: _app, ...none } = COMPLETE;
+    expect(only(await collect({ settings: none }), "github_app")).toContain("github_app: {}");
+    const text = only(await collect({ settings: { ...COMPLETE, github_app: {} } }), "github_app");
+    for (const part of ["acme/test/github-app-client-secret", "acme/test/github-app-private-key", "github_app.app"]) expect(text).toContain(part);
+  });
+
+  it("Web Push の秘密鍵の器だけなら 1 行で、器の名前を含む。書いていない設置は使わないので出さない", async () => {
+    const text = only(await collect({ settings: { ...COMPLETE, web_push: {} } }), "web_push");
+    for (const part of ["acme/test/web-push-private-key", "web_push.public_key"]) expect(text).toContain(part);
+    expect(await collect({ settings: { ...COMPLETE, web_push: { public_key: `B${"a".repeat(86)}` } } })).toEqual([]);
   });
 
   it("運用の知らせの宛先が無い・空なら 1 行", async () => {
@@ -225,7 +239,7 @@ describe("collectMissingSettings", () => {
     );
   });
 
-  it("5 種類が当たれば、照らしの順に 1 種類 1 行", async () => {
+  it("6 種類が当たれば、照らしの順に 1 種類 1 行", async () => {
     const items = await collect({
       settings: {
         prefix: "acme",
@@ -235,7 +249,7 @@ describe("collectMissingSettings", () => {
       tags: INACTIVE,
       azs: 1,
     });
-    expect(items.map((i) => i.key)).toEqual(["google_client_id", "github_client_id", "cost_allocation_tags", "ops_notify_emails", "get_azs"]);
+    expect(items.map((i) => i.key)).toEqual(["google_client_id", "github_client_id", "github_app", "cost_allocation_tags", "ops_notify_emails", "get_azs"]);
   });
 
   it("照らしが投げると、その照らしを確かめられないの 1 行にして続ける", async () => {

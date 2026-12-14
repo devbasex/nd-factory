@@ -1,7 +1,7 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
-// 置き場ごとの塊の中身は docs/design-process/issue-1/design-detail.md の「ESLint の設定」の表にある（#1 の決定 1・9）
+// 置き場ごとに規則を分ける理由は docs/nd-factory/detail/ci.md の「設計の決まりを縛る検査」にある（#1 の決定 1・9）
 
 /**
  * #29 が料金プランの名前の書き出しを置いたら真にする。偽の間は書き出しが読めなければ名前の選び方を作らず、
@@ -45,7 +45,7 @@ const OTHER_APP_SRC = APP_DIRS.filter((d) => d !== "api" && d !== "web").flatMap
 ]);
 const INFRA_LIB = ["infra/lib/**/*.ts", "infra/lib/**/*.tsx"];
 
-const BOUNDARY = "は横断の部品だけが使う（#1 の決定 1・プラットフォームの決定 91）";
+const BOUNDARY = "は横断の部品だけが使う（#1 の決定 1・決定 91）";
 
 /** `apps/*` の src で、横断の部品の外での直の利用を落とす選び方（`no-restricted-syntax` 以外） */
 const boundaryRules = {
@@ -154,7 +154,7 @@ const boundarySyntax = [
 
 /**
  * 画面の src のうち、`fetch` という名前のプロパティを読んでよいファイル。起動の組み立てと Service Worker は大域の `fetch` を読み、
- * 送信の口と起動は渡された関数を読む。画面の設計の「API へ送る部品」の節と同じ一覧にする
+ * 送信の口と起動は渡された関数を読む。docs/nd-factory/detail/web-data.md の「大域の fetch を読む場所」の表と同じ一覧にする
  */
 const WEB_FETCH_FILES = [
   "apps/web/src/app/compose.ts",
@@ -208,9 +208,9 @@ function planSyntax(planNames) {
   ]);
 }
 
-/** `apps/web` の外の `*.tsx` を 1 ファイル 1 件で落とす選び方（プラットフォームの決定 140） */
+/** `apps/web` の外の `*.tsx` を 1 ファイル 1 件で落とす選び方（決定 140） */
 const tsxOutsideWebSyntax = [
-  { selector: "Program", message: "画面（apps/web）の外は TSX を使わない（プラットフォームの決定 140）" },
+  { selector: "Program", message: "画面（apps/web）の外は TSX を使わない（決定 140）" },
 ];
 
 /** `files` の glob のうち `*.ts` だけ・`*.tsx` だけを取り出す */

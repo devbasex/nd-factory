@@ -21,22 +21,22 @@
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
-          "gate": "redline",
+          "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "organizer_id": null,
           "organizer_title": null,
           "issues": [
-            "acme/web#12"
+            "acme/web#15"
           ],
-          "title": "課金に触れる操作の確認",
+          "title": "新しい工程の承認",
           "state": "waiting",
           "waiting_since": "2026-01-02T02:30:00.000Z",
           "version": 1
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
-          "gate": "release",
+          "gate": "merge",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "organizer_id": null,
@@ -44,14 +44,14 @@
           "issues": [
             "acme/api#34"
           ],
-          "title": "請求の API のリリース承認",
+          "title": "請求の API の本番へのマージ",
           "state": "waiting",
           "waiting_since": "2026-01-02T00:30:00.000Z",
           "version": 1
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
-          "gate": "redline",
+          "gate": "design",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": null,
           "organizer_id": null,
@@ -66,7 +66,7 @@
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
-          "gate": "redline",
+          "gate": "design",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": null,
           "organizer_id": null,
@@ -171,22 +171,22 @@
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
-            "gate": "redline",
+            "gate": "other",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
             "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
             "organizer_id": null,
             "organizer_title": null,
             "issues": [
-              "acme/web#12"
+              "acme/web#15"
             ],
-            "title": "課金に触れる操作の確認",
+            "title": "新しい工程の承認",
             "state": "waiting",
             "waiting_since": "2026-01-02T02:30:00.000Z",
             "version": 1
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
-            "gate": "redline",
+            "gate": "design",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
             "sprint_id": null,
             "organizer_id": null,
@@ -201,7 +201,7 @@
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
-            "gate": "redline",
+            "gate": "design",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
             "sprint_id": null,
             "organizer_id": null,
@@ -224,7 +224,7 @@
         "items": [
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
-            "gate": "release",
+            "gate": "merge",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
             "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
             "organizer_id": null,
@@ -232,7 +232,7 @@
             "issues": [
               "acme/api#34"
             ],
-            "title": "請求の API のリリース承認",
+            "title": "請求の API の本番へのマージ",
             "state": "waiting",
             "waiting_since": "2026-01-02T00:30:00.000Z",
             "version": 1

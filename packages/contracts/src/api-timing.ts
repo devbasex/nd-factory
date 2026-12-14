@@ -1,4 +1,4 @@
-// API の関数の時間の値の正本（docs/specifications/login-unlink-and-session-guards.md の「解除の予約とリースの長さ」）。
+// API の関数の時間の値の正本（docs/nd-factory/detail/signin.md の「ログインを外す」）。
 // infra のスタックはこの functionTimeoutSeconds で API の関数のタイムアウトを指定し（infra/test/app-stack.test.ts で照らす）、
 // core はここから冪等キーのリースの長さ（IDEMPOTENCY_LEASE_MS）と、ログインの連携の解除の実行のリースの長さ（LOGIN_DELETE_LEASE_MS）を導く。
 // 読み手は値を写さず、この定数を参照する

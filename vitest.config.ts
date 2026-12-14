@@ -4,15 +4,20 @@ import { defineConfig } from "vitest/config";
 // 結合のテスト（`*.integration.test.ts`）は実行ファイルを起こすので、vitest.integration.config.ts で別に打つ
 export default defineConfig({
   test: {
+    // 一時ファイルをこの実行だけの置き場へ集め、途中で止められた前の実行の残りを始めに消す
+    globalSetup: ["tools/test/support/temp-root.ts"],
     projects: [
       { test: { name: "contracts", include: ["packages/contracts/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "core", include: ["packages/core/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], environment: "node" } },
+      { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "web", include: ["apps/web/test/**/*.test.ts", "apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
       {
         test: {
           name: "infra",
           include: ["infra/test/**/*.test.ts"],
+          // 合成の出力は大きいので、実行の終わりを待たず、テストのファイルの終わりに消す
+          setupFiles: ["infra/test/temp-dir.setup.ts"],
           environment: "node",
           testTimeout: 120_000,
           hookTimeout: 120_000,

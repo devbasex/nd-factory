@@ -10,6 +10,7 @@ test("英語のブラウザーでは英語の文を出し、日時は利用者�
   await page.goto(`${DUMMY}/me`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("My settings");
   expect(await page.getAttribute("html", "lang")).toBe("en");
+  await expect(page.locator(".nd-teams > button")).toHaveAccessibleName("Switch team. Current: All teams");
   // 2026-01-02T03:04 UTC は、ロサンゼルスでは前の日
   await expect(page.locator("main dl.nd-detail time").first()).toContainText("01/01/2026");
 });

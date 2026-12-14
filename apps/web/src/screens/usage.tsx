@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { reasonKey } from "../i18n/translate.ts";
+import { planKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
@@ -22,8 +22,8 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 
-// R12 使える量と費用。今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（スプリントごと、新しい順）を出し、
-// 持ち主には月間上限額を変える操作を出す（screens.md の「設定の各画面」の R12 の行）。オフラインでは「読めない」画面。
+// R12 使える量と費用。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（スプリントごと、新しい順）を出し、
+// 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「画面の決まり」）。オフラインでは「読めない」画面。
 // 上限額を今月の使った額より小さくして保存するときは、確認のダイアログで、この後スプリントを始められなくなることを出す
 
 type Usage = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>>, { ok: true }>["item"];
@@ -65,6 +65,13 @@ function costsBySprint(records: readonly UsageRecord[]): SprintCost[] {
     .sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
 }
 
+// 表示の名前を持たないプランは、設定の表の名前のまま出す
+function PlanName({ plan }: { plan: string }) {
+  const { t } = useI18n();
+  const key = planKey(plan);
+  return <span data-part="plan">{key === null ? plan : t(key)}</span>;
+}
+
 function UsageSection({ usage }: { usage: Usage }) {
   const { t } = useI18n();
   return (
@@ -72,6 +79,7 @@ function UsageSection({ usage }: { usage: Usage }) {
       <h2>{t("screens.usage.sections.usage")}</h2>
       <DetailList
         items={[
+          { name: t("screens.usage.items.plan"), value: <PlanName plan={usage.plan} /> },
           { name: t("screens.usage.items.month"), value: usage.month },
           { name: t("screens.usage.items.used"), value: <Amount money={usage.used} /> },
           {

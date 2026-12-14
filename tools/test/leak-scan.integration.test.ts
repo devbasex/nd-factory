@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { json } from "../../packages/contracts/scripts/generate.ts";
 import { write } from "./support/temp-tree.ts";
 import {
   SCRIPT,
@@ -259,6 +260,22 @@ describe("nd-factory の規則（.gitleaks.toml）", () => {
     const root = makeTree({ "package-lock.json": `{ "account": "${fakeAccount()}" }\n` });
     const result = scan(root, ["dir", ND_CONFIG]);
     expect(rulesByFile(result.findings)).toEqual({ "package-lock.json": ["nd-aws-account-id"] });
+  }, TIMEOUT);
+
+  it("生成物の JSON に並ぶ整数の上限値は、区切って読む位置をどうずらしても当たらない（#557）", () => {
+    // 上限値の 1 行（22 バイト）より多くずらし、約 100 KB の区切りを行のどの位置にも当てる
+    const shifts = Array.from({ length: 32 }, (_, i) => i);
+    const value = (shift: number) => ({
+      pad: "x".repeat(shift),
+      groups: Array.from({ length: 20 }, () => Array.from({ length: 400 }, () => Number.MAX_SAFE_INTEGER)),
+    });
+    const tree = (text: (v: unknown) => string) => treeOf(Object.fromEntries(shifts.map((s) => [`${s}.json`, text(value(s))])));
+    // 空行の無い JSON では当たる（この入力で区切りが数の途中に来ることの確かめ）
+    const plain = scan(tree((v) => JSON.stringify(v, null, 2)), ["dir", ND_CONFIG]);
+    expect(new Set(plain.findings.map((f) => f.RuleID))).toEqual(new Set(["nd-aws-account-id"]));
+    const result = scan(tree(json), ["dir", ND_CONFIG]);
+    expect(result.findings).toEqual([]);
+    expect(result.status, result.output).toBe(0);
   }, TIMEOUT);
 });
 

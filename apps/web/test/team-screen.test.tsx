@@ -32,6 +32,8 @@ const normalItems = (doc: unknown): Row[] => (doc as { normal: { items: Row[] }[
 const TEAM = normalItem(teamDoc);
 const TEAM_ID = TEAM["team_id"] as string;
 const SEATS = normalItems(seatsDoc);
+// 持ち主が読む席の見本。呼び名の無い席がアカウントの表示を持つ
+const OWNER_SEATS = (seatsDoc as unknown as { byRole: { owner: { items: Row[] }[] } }).byRole.owner[0]!.items;
 // 見本の席のうち、指定した役割の最初の席
 const seatWithRole = (role: string): Row => SEATS.find((s) => s["role"] === role)!;
 const INVITATIONS = normalItems(invitationsDoc);
@@ -95,9 +97,7 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 });
 
 const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
-  counts: null,
   places: [{ to: `/t/${TEAM_ID}`, name: "acme" }],
-  sprintsPath: null,
   projectTeams: null,
   teams: [{ team_id: TEAM_ID, name: "acme" }],
   // R9 はルートの teamId で役割を決める
@@ -136,7 +136,7 @@ function Where() {
   return <output data-path={location.pathname} data-search={location.search} />;
 }
 
-function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale } = {}) {
+function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string } = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
@@ -152,7 +152,7 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
         role="unknown"
         frame={frameOf(options.role ?? "owner", reloadPlaces)}
-        self={null}
+        self={options.self ?? null}
         params={{ teamId: TEAM_ID }}
       />
       <Where />
@@ -205,6 +205,7 @@ const choose = (select: HTMLSelectElement | null | undefined, value: string) => 
   });
 };
 const seatRow = (host: HTMLElement, userId: unknown) => host.querySelector<HTMLElement>(`[data-seat="${String(userId)}"]`)!;
+const seatName = (host: HTMLElement, seat: Row) => seatRow(host, seat["user_id"]).querySelector("span")?.textContent;
 
 const READS = ["teams.get", "seats.list", "invitations.list", "projects.list", "project_transfers.list"];
 const MANAGE = ["名前を変える", "人を招く", "外す", "メンバーにする", "持ち主にする", "取り下げる", "受け入れる", "プロジェクトを作る"];
@@ -290,9 +291,31 @@ describe("チーム（R9）", () => {
     const own = PROJECTS.filter((p) => p["team_id"] === TEAM_ID);
     expect(section(host, "projects").querySelectorAll("[data-project]")).toHaveLength(own.length);
     expect(section(host, "transfers").querySelectorAll("[data-transfer]")).toHaveLength(TRANSFERS.length);
-    // 呼び名の無い席は呼び名が無いことを出す
-    const nameless = SEATS.find((s) => s["display_name"] === "")!;
-    expect(seatRow(host, nameless["user_id"]).textContent).toContain("呼び名がありません");
+  });
+
+  it("持ち主が見ると、呼び名の無い席と、席を外す確認の文にアカウントの表示を出す", async () => {
+    const { host } = screen(handlerOf({ "seats.list": () => list(OWNER_SEATS) }));
+    await rowsReady(host);
+    const nameless = OWNER_SEATS.find((s) => s["display_name"] === "")!;
+    expect(seatName(host, nameless)).toBe("ops@example.com");
+    click(buttonNamed(seatRow(host, nameless["user_id"]), "外す"));
+    expect(dialog(host)?.textContent).toContain("ops@example.com");
+  });
+
+  it.each(["owner", "member"] as const)("アカウントの表示が応答に無ければ、呼び名の無い席どうしを ID の末尾で見分けられる（%s）", async (role) => {
+    const nameless = SEATS.map((s) => ({ ...s, display_name: "" }));
+    const { host } = screen(handlerOf({ "seats.list": () => list(nameless) }), { role });
+    await rowsReady(host);
+    expect(nameless.map((s) => seatName(host, s))).toEqual(["00b001", "00b002", "00b003"].map((id) => `呼び名がありません（ID の末尾: ${id}）`));
+  });
+
+  it.each(["owner", "member"] as const)("呼び名のある席は呼び名を出し、自分の席にだけ「あなた」の印を付ける（%s）", async (role) => {
+    const self = seatWithRole(role);
+    const { host } = screen(handlerOf(), { role, self: self["user_id"] as string });
+    await rowsReady(host);
+    for (const s of SEATS.filter((x) => x["display_name"] !== "")) expect(seatName(host, s)).toBe(s["display_name"]);
+    const marked = SEATS.filter((s) => [...seatRow(host, s["user_id"]).querySelectorAll("span")].some((e) => e.textContent === "あなた"));
+    expect(marked).toEqual([self]);
   });
 
   it("招待の一覧が読めなくても、チームと席は出し、招待の節に読めなかったことを出す", async () => {
@@ -413,6 +436,62 @@ describe("チーム（R9）", () => {
     expect(named("invitations.delete")[0]!.item).toEqual({ team_id: TEAM_ID, invitation_id: pending[0]!["invitation_id"] });
   });
 
+  describe("招待のリンクを写す", () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    const NEW_ID = "inv_01935b4e-7c2a-7d10-8f3e-00000000b299";
+    const linkOf = (id: unknown) => `${window.location.origin}/t/${TEAM_ID}?invitation=${String(id)}`;
+    beforeEach(() => {
+      writeText.mockClear();
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, "clipboard");
+    });
+
+    it("持ち主が招くと、その招待の行にリンクが出て、1 回押すと写せる。写したリンクを開くと受けられる", async () => {
+      const rows = [...INVITATIONS];
+      const { host } = screen(
+        handlerOf({
+          "invitations.list": () => list(rows),
+          "invitations.create": () => {
+            rows.push({ ...INVITATIONS.find((i) => i["state"] === "pending")!, invitation_id: NEW_ID });
+            return { ok: true, item: { invitation_id: NEW_ID } };
+          },
+        }),
+      );
+      await rowsReady(host);
+      click(buttonNamed(section(host, "invitations"), "人を招く"));
+      type(dialog(host)?.querySelector("input"), "new@example.com");
+      click(dialogButton(host, "招く"));
+      const row = () => host.querySelector<HTMLElement>(`[data-invitation="${NEW_ID}"]`)!;
+      await until(() => expect(row()).not.toBeNull());
+      expect(row().querySelector('[data-part="invitation-link"]')?.textContent).toBe(linkOf(NEW_ID));
+      click(buttonNamed(row(), "リンクを写す"));
+      await until(() => expect(row().querySelector('[role="status"]')?.textContent).toBe("リンクを写しました"));
+      expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)]]);
+
+      const copied = new URL(writeText.mock.calls[0]![0]);
+      const invited = screen(handlerOf(), { at: `${copied.pathname}${copied.search}`, role: "unknown" });
+      await until(() => expect(buttonNamed(invited.host, "招待を受ける")).toBeDefined());
+      click(buttonNamed(invited.host, "招待を受ける"));
+      await until(() => expect(invited.named("invitations.accept")[0]?.item).toMatchObject({ invitation_id: NEW_ID, team_id: TEAM_ID }));
+    });
+
+    const STATES = ["pending", "accepted", "withdrawn", "expired"];
+    it.each([
+      ["owner", ["pending"]],
+      ["member", []],
+      ["unknown", []],
+    ] as const)("役割が %s のとき、リンクを出す招待の状態は %j だけ", async (role, linked) => {
+      const { host } = screen(handlerOf({ "invitations.list": () => list(STATES.map((state) => ({ ...INVITATIONS[0]!, invitation_id: state, state }))) }), { role });
+      await rowsReady(host);
+      const rows = [...host.querySelectorAll<HTMLElement>("[data-invitation]")];
+      expect(rows).toHaveLength(STATES.length);
+      expect(rows.filter((r) => r.querySelector('[data-part="invitation-link"]') !== null).map((r) => r.dataset["invitation"])).toEqual(linked);
+      expect(rows.filter((r) => buttonNamed(r, "リンクを写す") !== undefined).map((r) => r.dataset["invitation"])).toEqual(linked);
+    });
+  });
+
   it("チームを作るダイアログで作ると、枠の一覧を読み直し、作ったチームの R9 へ移る", async () => {
     const { host, named, reloadPlaces } = screen(handlerOf());
     await rowsReady(host);
@@ -508,7 +587,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
       self: { kind: "ok", user: { id: USER["user_id"] as string, created_at: USER["created_at"] as string, locale: "ja", time_zone: "UTC" } },
       idps: ["google"],
       relogin: async () => {},
-      api: { baseUrl: "https://api.example.com", session: async () => SESSION as never, opened: SESSION },
+      api: { baseUrl: "https://api.example.com", session: async () => SESSION as never, opened: SESSION, refresh: async () => false },
     };
     const host = document.createElement("div");
     document.body.append(host);

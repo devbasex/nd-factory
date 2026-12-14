@@ -3,16 +3,16 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
 import type { ApiSender, SessionOwner } from "../offline/api-transport.ts";
 import { DEADLINE_MS } from "../offline/api-transport.ts";
-import { type AuthzRecord, judgeVisibility, withAuthzLock } from "../offline/authz.ts";
+import { judgeVisibility, withAuthzLock } from "../offline/authz.ts";
 import { type GenerationStore, localGeneration } from "../offline/authz-generation.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { CREATE, conversationIdOf, overlayQueuedItem, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
-import { tagOf, unseal } from "../offline/crypto.ts";
+import { tagOf } from "../offline/crypto.ts";
 import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
 import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
-import { createHeldStore, type HeldStore, type HeldView, visibleFieldsOf } from "../offline/held-store.ts";
+import { createHeldStore, type HeldStore, type HeldView, readHeldAuthz, visibleFieldsOf } from "../offline/held-store.ts";
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
@@ -87,7 +87,7 @@ type Conversation = { organizerId: string; projectId: string };
 // removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
 // enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
 // 画面の状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
-type ScreenStateKind = "last-conversation";
+type ScreenStateKind = "last-conversation" | "selected-team" | "team-places";
 export const STATE_TARGET = "self";
 
 type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
@@ -122,6 +122,23 @@ export type ScreenDevice = {
   // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
   subscribe(listener: () => void): () => void;
 };
+
+/**
+ * 今ある写しを使わない口。描けない中身の写しが残っていても読み直せるように、この口で結果を置こうとした対象だけ、
+ * 写しを読ませる
+ */
+export function withoutStored(device: ScreenDevice): ScreenDevice {
+  const renewed = new Set<string>();
+  const keyOf = (s: { kind: SnapshotKind; targetId: string }) => `${s.kind}/${s.targetId}`;
+  return {
+    ...device,
+    async apply(ticket, read, targets, show) {
+      for (const target of [...read.snapshots, ...read.missing]) renewed.add(keyOf(target));
+      return device.apply(ticket, read, targets, show);
+    },
+    readSnapshot: async (kind, targetId) => (renewed.has(keyOf({ kind, targetId })) ? device.readSnapshot(kind, targetId) : { kind: "none" }),
+  };
+}
 
 export type DeviceView = {
   snapshot(): DeviceSnapshot;
@@ -424,9 +441,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       withAuthzLock("shared", async () => {
         if (!(await sessionMatches(db, owner))) return "stale";
         const keys = await readOwner(db);
-        const row = await db.get("authz", "authz");
-        // 記録を復号できなければ、見られないとして扱う
-        const record = keys === null || row === undefined ? null : await unseal<AuthzRecord>(keys.key, row).catch(() => null);
+        const record = keys === null ? null : await readHeldAuthz(db, keys);
         const items = await heldStore.list();
         if (!(await sessionMatches(db, owner))) return "stale";
         return items.map((item) => visibleFieldsOf(item, record));

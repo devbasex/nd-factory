@@ -14,10 +14,20 @@
     "./all-or-nothing": "./src/all-or-nothing.ts",
     "./operation": "./src/operation.ts",
     "./operations": "./src/operations/index.ts",
-    "./ndf": "./src/ndf.ts",
-    "./ndf-contract-use": "./src/ndf-contract-use.ts",
-    "./ndf-contract-use-schema": "./src/ndf-contract-use-schema.ts",
+    "./machine-endpoint": "./src/operations/machine-endpoint.ts",
+    "./local-question": "./src/local-question.ts",
+    "./local-session-status": "./src/local-session-status.ts",
+    "./ndf-run": "./src/ndf-run.ts",
     "./data": "./src/data.ts",
+    "./data/nd-relay-collector-run.sh": "./data/nd-relay-collector-run.sh",
+    "./data/nd-relay-collector.compose.yaml": "./data/nd-relay-collector.compose.yaml",
+    "./data/nd-relay-container-setup.sh": "./data/nd-relay-container-setup.sh",
+    "./data/nd-relay-dev-compose-setup.sh": "./data/nd-relay-dev-compose-setup.sh",
+    "./data/nd-relay-dev.compose.yaml": "./data/nd-relay-dev.compose.yaml",
+    "./data/nd-relay-devcontainer-restore.sh": "./data/nd-relay-devcontainer-restore.sh",
+    "./data/nd-relay-devcontainer-save.sh": "./data/nd-relay-devcontainer-save.sh",
+    "./data/nd-relay-devcontainer.json": "./data/nd-relay-devcontainer.json",
+    "./data/nd-relay-logs.sh": "./data/nd-relay-logs.sh",
     "./client": "./src/client.ts",
     "./row-codec": "./src/row-codec.ts",
     "./rows/*": "./src/rows/*.ts",
@@ -32,9 +42,6 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "mdast-util-from-markdown": "2.1.0",
-    "mdast-util-gfm": "3.1.0",
-    "micromark-extension-gfm": "3.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

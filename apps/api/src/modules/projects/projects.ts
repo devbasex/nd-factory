@@ -1,0 +1,88 @@
+import { assignmentCodec, projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
+import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
+import { failed, pageOf } from "../teams/rules.ts";
+import type { ProjectModuleDeps } from "./index.ts";
+import { type AllowedRepository, allowedRepositories } from "./installations.ts";
+import { loadProject, ownedProject, ownedTeam } from "./rows.ts";
+import { transferViewOf } from "./transfers.ts";
+
+// projects.list・projects.get・projects.create・projects.update
+
+const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+
+export const projectsListHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const page = pageOf(await deps.visibleProjects(ctx.principal), (id) => id, raw as { limit?: number; cursor?: string });
+    const projects = await Promise.all(page.items.map((id) => loadProject(ctx.db, id)));
+    const items = projects.flatMap((p) => (p?.row.current_team_id === undefined ? [] : [{ project_id: p.row.project_id, team_id: p.row.current_team_id, name: p.row.name }]));
+    return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
+  };
+
+export const projectsGetHandler =
+  (_deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const project = await loadProject(ctx.db, (raw as { project_id: string }).project_id);
+    if (project?.row.current_team_id === undefined) return refuse(404, "not_found");
+    const { row } = project;
+    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row), unfinished_sprints: row.running_sprints } }, writes: [] };
+  };
+
+type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };
+
+export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps) => {
+  const repoId = newId("repo", deps.clock);
+  const item = rowToCreate(repositoryCodec, { repo_id: repoId, project_id: projectId, github_repo: found.name, installation_id: found.installationId, primary, added_at: deps.clock.iso(), version: 1 });
+  return { repoId, write: putIfAbsent({ table: "projects", item, onConflict: "state_mismatch" }) };
+};
+
+// プロジェクト・主とサブのリポジトリ・最初の割り当てを 1 つのトランザクションで書く（I1・I3）
+export const projectsCreateHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as CreateItem;
+    const owned = await ownedTeam(ctx, item.team_id);
+    if (!owned.ok) return owned.refused;
+    if (item.primary_repository === undefined) return refuse(409, "primary_repository_missing");
+    const names = [item.primary_repository, ...(item.sub_repositories ?? [])].map((name) => name.toLowerCase());
+    if (new Set(names).size !== names.length) return refuse(409, "repository_already_added");
+    const allowed = await allowedRepositories(deps, ctx, item.team_id, owned.person);
+    const found = names.flatMap((name) => allowed.get(name) ?? []);
+    if (found.length !== names.length) return refuse(409, "repository_not_allowed");
+
+    const projectId = newId("prj", deps.clock);
+    const assignId = newIdempotencyKey(deps.clock);
+    const now = deps.clock.iso();
+    const create = (row: Parameters<typeof putIfAbsent>[0]["item"]): TransactItem => putIfAbsent({ table: "projects", item: row, onConflict: "state_mismatch" });
+    const project = rowToCreate(projectCodec, {
+      project_id: projectId,
+      name: item.name,
+      current_team_id: item.team_id,
+      current_assign_id: assignId,
+      progress_db_state: "absent",
+      progress_db_rotation_seq: 0,
+      progress_db_rotation_pending: false,
+      progress_db_rotation_attempts: 0,
+      running_sprints: 0,
+      gh_token_generation: 0,
+      created_at: now,
+      version: 1,
+    });
+    const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: item.team_id, confirmed_by: owned.person, confirmed_at: now });
+    const repositories = found.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps).write);
+    return { result: { ok: true, item: { project_id: projectId, team_id: item.team_id } }, writes: [create(project), create(assignment), ...repositories, owned.seatCheck] };
+  };
+
+export const projectsUpdateHandler =
+  (_deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as { readonly project_id: string; readonly name: string; readonly version: number };
+    const owned = await ownedProject(ctx, item.project_id);
+    if (!owned.ok) return owned.refused;
+    const { project } = owned;
+    if (project.row.version !== item.version) return refuse(409, "version_mismatch");
+    const write = replaceRead({ table: "projects", codec: projectCodec, read: project, next: { ...project.row, name: item.name }, onConflict: "version_mismatch" });
+    return { result: { ok: true, item: { project_id: item.project_id, version: project.row.version + 1 } }, writes: [write, owned.seatCheck] };
+  };

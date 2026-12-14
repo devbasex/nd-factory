@@ -25,7 +25,7 @@ describe("buildTokens", () => {
     const css = await readFile(join(TOKENS_DIR, "tokens.generated.css"), "utf8");
     const [light, dark] = css.split("@media (prefers-color-scheme: dark)");
     expect(light).toContain("--size-target-min: 44px;");
-    expect(dark).toContain("--color-ground: #14161c;");
+    expect(dark).toContain("--color-ground: #262624;");
   });
 
   it("JSON の値を変えると check が落ちる", async () => {
@@ -33,5 +33,40 @@ describe("buildTokens", () => {
     const json = (await readFile(join(work, "tokens.json"), "utf8")).replace('"44px"', '"40px"');
     await writeFile(join(work, "tokens.json"), json);
     await expect(buildTokens("check", work)).rejects.toThrow("tokens.generated.css");
+  });
+});
+
+// 文字と背景の対比（WCAG 2.2 の AA）。画面で重ねる組を並べ、明暗の両方の値で測る（#616 の受け入れ条件 4）
+describe("色の対比", () => {
+  const TONES = ["waiting", "running", "done", "stopped", "failed", "neutral", "pending", "approve"];
+  const GROUNDS = ["ground", "surface", "side", "selected", "hover"];
+  const TEXTS: [string, string][] = [
+    ...GROUNDS.flatMap((bg): [string, string][] => [["text", bg], ["muted", bg], ["link", bg]]),
+    ["header.text", "header.bg"],
+    ["header.muted", "header.bg"],
+    ["primary.text", "primary.bg"],
+    ["muted", "tone.neutral.bg"],
+    ...TONES.map((tone): [string, string] => [`tone.${tone}.text`, `tone.${tone}.bg`]),
+  ];
+  type Node = { $value?: string; [key: string]: unknown };
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const contrast = (a: string, b: string) => {
+    const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (light! + 0.05) / (dark! + 0.05);
+  };
+
+  it.each(["tokens.json", "tokens.dark.json"])("%s の文字は 4.5:1 以上、フォーカスの枠は 3:1 以上", async (file) => {
+    const { color } = JSON.parse(await readFile(join(TOKENS_DIR, file), "utf8")) as { color: Node };
+    const valueOf = (path: string) => {
+      const value = path.split(".").reduce<Node | undefined>((node, key) => node?.[key] as Node | undefined, color)?.$value;
+      if (value === undefined) throw new Error(`色が無い: ${path}`);
+      return value;
+    };
+    const low = (pairs: [string, string][], min: number) => pairs.map(([fg, bg]) => `${fg} / ${bg} ${contrast(valueOf(fg), valueOf(bg)).toFixed(2)}`).filter((line) => Number(line.split(" ").at(-1)) < min);
+    expect(low(TEXTS, 4.5)).toEqual([]);
+    expect(low(GROUNDS.map((bg) => ["focus", bg]), 3)).toEqual([]);
   });
 });

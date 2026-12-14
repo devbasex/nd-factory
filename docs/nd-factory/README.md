@@ -1,0 +1,54 @@
+# nd-factory の文書
+
+nd-factory が何をし、どう作られているかを読むための一式である。機能の分け方を、すべての文書の共通の軸にする。
+
+| 知りたいこと | 文書 |
+| --- | --- |
+| なぜ作り、何ができるか | [要求定義書](requirements.md) |
+| 全体の組み立てと、その理由 | [設計書](design.md) |
+| 機能ごとの作りと、その理由 | [詳細設計書](#機能の一覧) |
+| これから作るもの | [実装計画](plan.md) |
+
+## 機能の一覧
+
+機能ごとの詳細設計書が、先頭の `covers:` で受け持つファイルのパス（リポジトリの根からの glob）を持つ。1 行に 1 つのパスを書き、`{a,b}` のような波括弧でまとめない。変更から書き直す文書を選ぶ NDF は Git の glob で照らし、波括弧を展開しないので、受け持ちが無いことになる。テスト（`test/`・`e2e/` の下）・`README.md`・`docs/`・`issues/`・`package-lock.json` を除く Git の管理下のすべてのファイルが、ちょうど 1 本の詳細設計書に当たる。`tools/test/nd-factory-docs.test.ts` がこれを検査するので、ファイルを足したら、受け持つ詳細設計書の `covers:` に当たるかを見る。
+
+| # | 機能 | 詳細設計書 |
+| --- | --- | --- |
+| 1 | スキーマの正本（contracts） | [detail/contracts.md](detail/contracts.md) |
+| 2 | 横断の部品（core） | [detail/core.md](detail/core.md) |
+| 3 | API の起点と認可 | [detail/api.md](detail/api.md) |
+| 4 | サインインとログイン | [detail/signin.md](detail/signin.md) |
+| 5 | 利用者とチーム | [detail/users-and-teams.md](detail/users-and-teams.md) |
+| 6 | データベース | [detail/database.md](detail/database.md) |
+| 7 | 手元のマシンと nd ランタイム | [detail/machines.md](detail/machines.md) |
+| 8 | 手元の会話の画面 | [detail/local-conversation.md](detail/local-conversation.md) |
+| 9 | 画面の土台 | [detail/web-foundation.md](detail/web-foundation.md) |
+| 10 | 画面のルートと操作 | [detail/web-routes.md](detail/web-routes.md) |
+| 11 | 画面のオフラインとデータ | [detail/web-data.md](detail/web-data.md) |
+| 12 | 業務の画面 | [detail/web-screens.md](detail/web-screens.md) |
+| 13 | AWS のスタック | [detail/app-stack.md](detail/app-stack.md) |
+| 14 | 反映のパイプライン | [detail/pipeline.md](detail/pipeline.md) |
+| 15 | 設置のコマンド | [detail/setup.md](detail/setup.md) |
+| 16 | 漏れの検査 | [detail/leak-check.md](detail/leak-check.md) |
+| 17 | CI と手元の検査 | [detail/ci.md](detail/ci.md) |
+| 18 | モックの配信 | [detail/mock-viewer.md](detail/mock-viewer.md) |
+| 19 | リポジトリの決まりと NDF の設定 | [detail/repository.md](detail/repository.md) |
+| 20 | NDF の契約の照合 | [detail/ndf-contract.md](detail/ndf-contract.md) |
+| 21 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
+| 22 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
+| 23 | スプリントとレーン | [detail/sprints.md](detail/sprints.md) |
+| 24 | ランナー | [detail/runner.md](detail/runner.md) |
+| 25 | 承認と通知 | [detail/decisions.md](detail/decisions.md) |
+| 26 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
+| 27 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
+
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。用語の意味は [用語集](glossary.md) にある。
+
+画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、そのうちの `ui-v12/` である。
+
+## この一式に無いもの
+
+| 知りたいこと | 文書 |
+| --- | --- |
+| 設置・反映・検査の手順 | [docs/operations/](../operations/setup.md) |

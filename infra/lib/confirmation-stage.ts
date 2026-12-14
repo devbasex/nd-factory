@@ -1,5 +1,5 @@
 // 設定の値と宣言の記録から、人の確定の段階と、承認を待たない反映を拒むかを決める。
-// 規則の文章の正本は docs/design/api.md の「段階の保存先」で、機械が読む正本は
+// 規則の文章の正本は docs/nd-factory/detail/api.md の「人の確定の段階」で、機械が読む正本は
 // packages/contracts/test/fixtures/confirmation-stage-cases.json の表。反映の直前の検査に束ねるので、依存を持たない
 
 export type Stage = "ai" | "human";

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { fake, seed, setFaker } from "zod-schema-faker/v4";
 
-// 形の正本の往復のテスト（#1 の決定 8。中身は docs/design-process/issue-1/design-detail.md の「形の正本の往復のテスト」）。
+// 形の正本の往復のテスト（#1 の決定 8。設計は docs/nd-factory/detail/contracts.md）。
 // 照らしの関数はどれも作り物の入力を渡せる純粋な関数にし、壊れが無ければ空の配列、あれば 1 件 1 文字列の当たりを返す。
 // リポジトリの入力に打つテストと、1 か所を壊した作り物の入力で落ちることを確かめるテストを分ける
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -100,19 +100,19 @@ const PART_LABEL: Record<Part, string> = { item: "要素", result: "結果" };
 const FEATURES = Array.from({ length: 20 }, (_, i) => `F${i + 1}`);
 
 /**
- * 照らすこと 8 の操作でない受け口の経路（docs/design/api.md）。操作の表と経路の登録に無いので、照らすこと 7 の外に置き、
+ * 照らすこと 8 の操作でない受け口の経路（docs/nd-factory/detail/contracts.md の「操作の表」）。操作の表と経路の登録に無いので、照らすこと 7 の外に置き、
  * 照らすこと 8 で合成の経路の期待に足す（反映した後は、ここの経路がすべて合成にあることも確かめる）
  */
 const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
-  { receiver: "mcp", route: "POST /mcp", why: "MCP の受け口（docs/design/api.md の MCP の「HTTP の経路」）" },
+  { receiver: "mcp", route: "POST /mcp", why: "MCP の受け口（docs/nd-factory/detail/api.md の「MCP」）" },
   { receiver: "mcp", route: "GET /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
   { receiver: "mcp", route: "DELETE /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
-  { receiver: "github", route: "POST /v1/github/webhooks", why: "GitHub の Webhook の受け口（docs/design/api.md の操作の表の外の経路）" },
+  { receiver: "github", route: "POST /v1/github/webhooks", why: "GitHub の Webhook の受け口（docs/nd-factory/detail/api.md の「ほかに足すもの」）" },
 ];
 
 /**
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
- * #2 の登録にある受け口（user・runner・machine）はすべてここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
+ * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user・runner はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
 /**
  * #4 が api-fn へつなぐ受け口 user の 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）。
@@ -139,16 +139,75 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
+/** #399・#400・#402・#617・#619 が api-fn へつなぐ受け口 user の操作（手元のマシンと手元の会話・セッションのコンテナ・コマンド 1 つの登録）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
+const LOCAL_USER_OPERATIONS: readonly string[] = [
+  "machines.list",
+  "machines.create",
+  "machines.delete",
+  "machine_downloads.list",
+  "machine_registrations.create",
+  "machine_registrations.get",
+  "local_sessions.list",
+  "local_messages.list",
+  "local_runs.list",
+  "local_inputs.list",
+  "local_inputs.create",
+  "local_inputs.withdraw",
+  "session_containers.list",
+  "session_containers.create",
+  "session_containers.stop",
+  "session_containers.resume",
+  "session_containers.delete",
+];
+
+/** #5 と #285 が api-fn へつなぐ受け口 user の 16 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */
+const PROJECT_OPERATIONS: readonly string[] = [
+  "projects.list",
+  "projects.get",
+  "projects.create",
+  "projects.update",
+  "github_installations.list",
+  "github_installations.start",
+  "github_installations.verify",
+  "github_installations.link",
+  "repositories.list",
+  "repositories.add",
+  "repositories.remove",
+  "project_transfers.list",
+  "project_transfers.create",
+  "project_transfers.accept",
+  "project_transfers.delete",
+  "projects.close",
+];
+
+/** #8 が api-fn へつなぐ受け口 user の 4 の操作（承認の依頼と止まった課題）。スタックの DECISION_OPERATIONS と同じ集まり */
+const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
+// 通知と通知先の 7 つの操作（#286・#606）
+const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
+/** #6 が api-fn へつなぐ受け口 user の 11 の操作（スプリント・レーン・課題の候補・実行の場所）。スタックの SPRINT_OPERATIONS と同じ集まり */
+const SPRINT_OPERATIONS: readonly string[] = [
+  "waiting_counts.get",
+  "issue_candidates.list",
+  "sprints.create",
+  "sprints.list",
+  "sprints.get",
+  "sprints.cancel",
+  "lanes.list",
+  "lanes.resume",
+  "progress_events.list",
+  "execution_settings.get",
+  "execution_settings.update",
+];
+
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: SIGNIN_TEAM_OPERATIONS,
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作だけを api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 はスプリントと実行の場所の 11 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
-  { kind: "endpoint", endpoint: "machine", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
 ];
@@ -511,7 +570,7 @@ function operationIssues(ops: readonly OperationView[], generated: GeneratedView
   ];
 }
 
-/** 合成したテンプレートの `AWS::ApiGatewayV2::Route` の `RouteKey`（`PUT /v1/users` の形） */
+/** 合成したテンプレートの `AWS::ApiGatewayV2::Route` の `RouteKey`（`PUT /v1/users` の形）。WebSocket の経路（`$` で始まる）は除く */
 function templateRoutes(template: unknown): string[] {
   const resources = asSchema(asSchema(template)?.Resources) ?? {};
   const keys: string[] = [];
@@ -520,6 +579,8 @@ function templateRoutes(template: unknown): string[] {
     if (resource?.Type !== "AWS::ApiGatewayV2::Route") continue;
     const key = asSchema(resource.Properties)?.RouteKey;
     if (typeof key !== "string") throw new Error(`経路の RouteKey が文字列でない: ${JSON.stringify(key)}`);
+    // WebSocket API の経路（$connect・$default）は HTTP の経路の表の外。手元のマシンの接続（#399）が持つ
+    if (key.startsWith("$")) continue;
     keys.push(key);
   }
   return keys;
@@ -716,7 +777,7 @@ async function loadContracts(): Promise<ContractsInput> {
     throw new Error(`${OPERATION} に resultSchemaOf・isPending・MAX_ITEMS が無い`);
   }
   // zod-schema-faker のメールの形は内部の randexp で作り、長さの上限を重ねると値を上限で切ってメールの形を外す。
-  // #2 の見本の生成と同じく、作り物の値へ置き換えた写しから要素の見本を作る（docs/specifications/contracts-and-core.md の見本の行）
+  // #2 の見本の生成と同じく、作り物の値へ置き換えた写しから要素の見本を作る（docs/nd-factory/detail/contracts.md）
   const { withFakeValues } = (await import(pathToFileURL(join(ROOT, ARTIFACTS)).href)) as { withFakeValues?: unknown };
   if (typeof withFakeValues !== "function") throw new Error(`${ARTIFACTS} に withFakeValues が無い`);
   const fakeable = withFakeValues as (schema: z.ZodType) => z.ZodType;
@@ -1580,6 +1641,8 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
+    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで SHA-256 を求める）
+    writeFileSync(join(webDist, "nd-runtime.mjs"), "export const main = () => 0;\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);
 
@@ -1616,6 +1679,7 @@ function synthesize(webDist: string, outDir: string): string[] {
     env: {
       PATH: process.env.PATH,
       ND_WEB_DIST: webDist,
+      ND_RUNTIME_BUNDLE: join(webDist, "nd-runtime.mjs"),
       ND_SETTINGS: join(ROOT, SYNTH_SETTINGS),
       CDK_DEFAULT_ACCOUNT: "123456789012",
       CDK_DEFAULT_REGION: "us-west-2",

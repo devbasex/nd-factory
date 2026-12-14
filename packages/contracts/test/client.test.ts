@@ -15,7 +15,7 @@ import {
   type Transport,
 } from "../src/client.ts";
 import { z } from "zod";
-import { AFTER_ROWS, defineOperation, type ItemOf, itemWith, MAX_ITEMS, okItem, okList, resultSchemaOf } from "../src/operation.ts";
+import { AFTER_ROWS, defineOperation, isPending, type ItemOf, itemWith, MAX_ITEMS, okItem, okList, type OperationDef, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { canonicalJson, itemFingerprintOf } from "../src/request-body.ts";
 import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
@@ -98,6 +98,44 @@ describe("createOperationClient", () => {
     expect(await client.call("fixture_notes.create", [CREATE_ITEM])).toEqual({ ok: false, status: 0, reason: "response_invalid" });
   });
 
+  // 見本の値のどのオブジェクトにも、後の版が足したような項目を足す
+  const withExtra = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(withExtra);
+    if (value === null || typeof value !== "object") return value;
+    return { ...Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withExtra(v)])), added_later: { any: 1 } };
+  };
+
+  it("知らない項目の付いた応答は、どの操作でもその項目を落として読む", async () => {
+    let read = 0;
+    for (const op of OPERATIONS as readonly OperationDef[]) {
+      if (isPending(op.result) || isPending(op.item)) continue;
+      const doc = buildDummy(op);
+      for (const result of [...(doc?.normal ?? []), ...(doc?.failures ?? [])]) {
+        const body = [withExtra(result)];
+        // API と生成物の検査が使う形は、余分な項目を今までどおり拒む
+        expect(resultSchemaOf(op).safeParse(body[0]).success, op.name).toBe(false);
+        const client = createOperationClient<readonly OperationDef[]>(replying(200, body), OPERATIONS);
+        expect(await client.call(op.name as never, [{}] as never), op.name).toEqual({ ok: true, results: [result] });
+        // 受けた本文は書き換えない
+        expect(body).toEqual([withExtra(result)]);
+        read += 1;
+      }
+    }
+    expect(read).toBeGreaterThan(0);
+  });
+
+  it("知らない項目があっても、知っている項目の型が違えば response_invalid", async () => {
+    const body = [{ ok: true, item: { ...CREATED.item, version: "1", added_later: 1 } }];
+    const client = createOperationClient(replying(200, body), FIXTURE_OPERATIONS);
+    expect(await client.call("fixture_notes.create", [CREATE_ITEM])).toEqual({ ok: false, status: 0, reason: "response_invalid" });
+  });
+
+  it("知らない項目の付いた problem の本文も、その項目を落として読む", async () => {
+    const body = { type: "about:blank", status: 503, reason: "unavailable", added_later: "x" };
+    const client = createOperationClient(replying(503, body), FIXTURE_OPERATIONS);
+    expect(await client.call("fixture_notes.list", [LIST_ITEM])).toEqual({ ok: false, status: 503, reason: "unavailable" });
+  });
+
   it("problem の本文で要求全体の誤りを返し、本文が読めなければ response_invalid", async () => {
     const problem = createOperationClient(replying(400, { type: "about:blank", status: 400, reason: "body_not_array" }), FIXTURE_OPERATIONS);
     expect(await problem.call("fixture_notes.list", [LIST_ITEM])).toEqual({ ok: false, status: 400, reason: "body_not_array" });
@@ -108,14 +146,12 @@ describe("createOperationClient", () => {
   it.each([
     ["表に無い理由（502 の unexpected）", 502, { reason: "unexpected" }],
     ["problem の形でない（type が無い）", 400, { status: 400, reason: "body_not_array" }],
-    ["余分な項目を持つ", 400, { type: "about:blank", status: 400, reason: "body_not_array", detail: "x" }],
     ["本文の status が HTTP の状態と違う", 502, { type: "about:blank", status: 503, reason: "unavailable" }],
     ["status と reason が理由の表の組でない", 400, { type: "about:blank", status: 400, reason: "unavailable" }],
     ["正本に無い理由を持つ", 503, { type: "about:blank", status: 503, reason: "typo" }],
     ["理由と状態の組が正本と違う", 503, { type: "about:blank", status: 503, reason: "body_not_array" }],
     ["本文の status（400）が HTTP の状態（503）と違う", 503, { type: "about:blank", status: 400, reason: "body_not_array" }],
     ["type を持たない", 503, { status: 503, reason: "unavailable" }],
-    ["形の外の項目を持つ", 503, { type: "about:blank", status: 503, reason: "unavailable", detail: "x" }],
   ])("非 200 の%s本文は response_invalid", async (_label, status, body) => {
     const client = createOperationClient(replying(status, body), FIXTURE_OPERATIONS);
     expect(await client.call("fixture_notes.list", [LIST_ITEM])).toEqual({ ok: false, status: 0, reason: "response_invalid" });

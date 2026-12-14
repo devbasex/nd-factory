@@ -96,11 +96,16 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `query` | 文字列 | 任意 | 1〜100 字 |
+| — | `repository` | 文字列（形の決まり） | 任意 | — |
+| — | `milestone` | 文字列 | 任意 | 1〜300 字 |
+| — | `issue` | 文字列（形の決まり） | 任意 | — |
 
 ## `sprints.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
+| — | `machine_id` | 文字列（形の決まり） | 必須 | — |
+| — | `title` | 文字列 | 任意 | 1〜200 字 |
 | — | `issues` | 配列（文字列（形の決まり）） | 必須 | 1〜20 件 |
 | — | `lanes` | 配列（オブジェクト） | 任意 | 20 件まで |
 
@@ -115,32 +120,39 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | `answer` = `"approved"` | `answer` | 定数 `"approved"` | 必須 | — |
-| `answer` = `"approved"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
 | `answer` = `"request_changes"` | `answer` | 定数 `"request_changes"` | 必須 | — |
-| `answer` = `"request_changes"` | `reason` | 文字列 | 必須 | 1〜10000 字 |
-| `answer` = `"request_changes"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
-| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `answer` | 列挙（`"rejected"`・`"retry"`・`"finish"`・`"cancel"`） | 必須 | — |
-| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `reason` | 文字列 | 任意 | 1〜10000 字 |
-| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
+| `answer` = `"request_changes"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
+| `answer` = `"drop"` | `answer` | 定数 `"drop"` | 必須 | — |
+| `answer` = `"rejected"` | `answer` | 定数 `"rejected"` | 必須 | — |
+| `answer` = `"rejected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
 
-## `questions.answer`
+## `notification_targets.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
-| `mode` = `"choice"` | `mode` | 定数 `"choice"` | 必須 | — |
-| `mode` = `"choice"` | `choice_id` | 文字列 | 必須 | 1〜100 字 |
-| `mode` = `"choice"` | `reason` | 文字列 | 任意 | 1〜10000 字 |
-| `mode` = `"text"` | `mode` | 定数 `"text"` | 必須 | — |
-| `mode` = `"text"` | `text` | 文字列 | 必須 | 1〜10000 字 |
+| `kind` = `"web_push"` | `kind` | 定数 `"web_push"` | 必須 | — |
+| `kind` = `"web_push"` | `endpoint` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"web_push"` | `p256dh` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"web_push"` | `auth` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"web_push"` | `show_details` | 真偽 | 任意 | — |
+| `kind` = `"slack"` | `kind` | 定数 `"slack"` | 必須 | — |
+| `kind` = `"slack"` | `webhook_url` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"slack"` | `show_details` | 真偽 | 任意 | — |
 
 ## `delegations.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
-| — | `client_name` | 文字列 | 必須 | 1〜64 字 |
-| — | `kind` | 列挙（`"read"`・`"run"`・`"manage"`） | 必須 | — |
-| — | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 1〜100 件 |
-| — | `expires_at` | 文字列（date-time） | 必須 | — |
+| `scope_local_machines` = `true` | `client_name` | 文字列 | 必須 | 1〜64 字 |
+| `scope_local_machines` = `true` | `kind` | 列挙（`"read"`・`"run"`・`"manage"`） | 必須 | — |
+| `scope_local_machines` = `true` | `expires_at` | 文字列（date-time） | 必須 | — |
+| `scope_local_machines` = `true` | `scope_local_machines` | 定数 `true` | 必須 | — |
+| `scope_local_machines` = `true` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
+| `scope_local_machines` = `false` | `client_name` | 文字列 | 必須 | 1〜64 字 |
+| `scope_local_machines` = `false` | `kind` | 列挙（`"read"`・`"run"`・`"manage"`） | 必須 | — |
+| `scope_local_machines` = `false` | `expires_at` | 文字列（date-time） | 必須 | — |
+| `scope_local_machines` = `false` | `scope_local_machines` | 定数 `false` | 必須 | — |
+| `scope_local_machines` = `false` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 1〜100 件 |
 
 ## `delegations.revoke`
 
@@ -168,12 +180,60 @@
 | --- | --- | --- | --- | --- |
 | — | `reason` | 文字列 | 任意 | 1〜10000 字 |
 
+## `machines.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `fingerprint` | 文字列 | 必須 | 1〜128 字 |
+| — | `name` | 文字列 | 必須 | 1〜64 字 |
+
 ## `machines.delete`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `removal_kind` | 列挙（`"no_longer_used"`・`"compromised"`） | 必須 | — |
 | — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `machine_registrations.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `local_inputs.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `question_id` | 文字列（形の決まり） か null | 必須 | — |
+| — | `answers` | 配列（文字列） | 必須 | 1〜4 件 |
+
+## `local_inputs.withdraw`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `session_containers.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `machine_id` | 文字列（形の決まり） | 必須 | — |
+| — | `repository` | 文字列（形の決まり） | 必須 | — |
+| — | `branch` | 文字列（形の決まり） | 任意 | 200 字まで |
+
+## `session_containers.stop`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `session_containers.resume`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `session_containers.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `confirmed` | オブジェクト | 任意 | — |
 
 ## `spend_caps.update`
 

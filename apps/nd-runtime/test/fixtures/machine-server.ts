@@ -1,0 +1,165 @@
+import { approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type LaneInstruction, type LaneInstructionResult, laneInstructionResultsRequest, type MachineInput, type SessionInstruction, type SessionReport, sessionReportsRequest, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
+import type { ResponseSigner } from "@nd-factory/core/response-signature";
+import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
+
+// 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
+// DPoP の proof の照合は client.test.ts が受け持つので、ここでは見ない
+
+type ChunkOutcomeWire = ChunkResponse["results"][number];
+
+export type MachineServerOptions = {
+  /** 応答の `request_interval_seconds`（既定 2） */
+  interval?: 2 | 60;
+  socketUrl?: string;
+  /** ある要求を、この状態コードで拒む（要求の通し番号は 0 から） */
+  respondWith?: (kind: "heartbeat" | "chunks", index: number) => { status: number; headers?: Record<string, string>; body?: unknown } | undefined;
+  /** チャンクの結果を差し替える */
+  outcome?: (chunk: ChunkItem, index: number, requestIndex: number) => ChunkOutcomeWire | undefined;
+};
+
+export type MachineServer = {
+  http: FakeServer;
+  origin: string;
+  heartbeats: HeartbeatRequest[];
+  /** チャンクの要求（受けた順） */
+  chunkRequests: ReturnType<typeof chunkRequest.parse>[];
+  /** 受けたすべての要求の経路（受けた順） */
+  paths: string[];
+  /** 会話ごとに、受けて保存したバイト列を、受けた順につないだもの（キーは `container/session/agent`） */
+  streams: Map<string, Buffer>;
+  /** 手元の会話（`container/session/agent`）と会話ログの ID の組ごとの次のオフセット（本物のサーバーと同じく、ラッパーの ID ごとに分ける） */
+  offsets: Map<string, number>;
+  /** 画面からの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
+  inputs: MachineInput[];
+  /** 応答の `lanes`（進みを知らせてほしいレーン） */
+  lanes: WatchedLane[];
+  inputResults: InputResult[];
+  /** レーンの指示（本物のサーバーと同じく、結果を受けるまで返す）と、受けた結果 */
+  instructions: LaneInstruction[];
+  laneResults: LaneInstructionResult[];
+  /** セッションのコンテナの指示（終わりの知らせを受けるまで返す）と、受けた知らせ */
+  sessionInstructions: SessionInstruction[];
+  sessionReports: SessionReport[];
+  /** 受けた承認資料。受けた課題は、応答の `lanes` の `approvals_wanted` から外れる */
+  approvals: ApprovalRequest[];
+  /** 要求の本文の検査で落ちたものの数 */
+  invalid: number;
+  /** 応答に署名する関数。null なら署名しない（途中で替えられる） */
+  signer: ResponseSigner | null;
+  close(): Promise<void>;
+};
+
+export async function startMachineServer(opts: MachineServerOptions = {}): Promise<MachineServer> {
+  const server: MachineServer = {
+    http: undefined as unknown as FakeServer,
+    origin: "",
+    heartbeats: [],
+    chunkRequests: [],
+    paths: [],
+    streams: new Map(),
+    offsets: new Map(),
+    inputs: [],
+    lanes: [],
+    inputResults: [],
+    instructions: [],
+    laneResults: [],
+    sessionInstructions: [],
+    sessionReports: [],
+    approvals: [],
+    invalid: 0,
+    signer: null,
+    close: async () => undefined,
+  };
+  let heartbeatCount = 0;
+  let chunkCount = 0;
+  const handle = (req: Recorded, res: Parameters<typeof send>[0]): void => {
+    const reply: typeof send = (to, status, body, headers = {}) => {
+      if (server.signer === null) return send(to, status, body, headers);
+      const header = (name: string): string | null => Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1] ?? null;
+      const response = { url: `${server.origin}${req.path}`, requestNonce: String(req.headers["nd-request-nonce"]), status, body: new TextEncoder().encode(body === undefined ? "" : JSON.stringify(body)), header };
+      void server.signer(response).then((signed) => send(to, status, body, { ...headers, ...signed }));
+    };
+    server.paths.push(req.path);
+    const json = JSON.parse(req.body.toString("utf8")) as unknown;
+    if (req.path.endsWith("/heartbeats/create")) {
+      const index = heartbeatCount++;
+      const forced = opts.respondWith?.("heartbeat", index);
+      if (forced !== undefined) return reply(res, forced.status, forced.body, forced.headers);
+      const parsed = heartbeatRequest.safeParse(json);
+      if (!parsed.success) {
+        server.invalid += 1;
+        return reply(res, 400, { reason: "invalid" });
+      }
+      server.heartbeats.push(parsed.data);
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.lanes.length === 0 ? {} : { lanes: server.lanes }), ...(server.instructions.length === 0 ? {} : { has_lane_instructions: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/approvals/create")) {
+      const parsed = approvalRequest.safeParse(json);
+      if (!parsed.success) {
+        server.invalid += 1;
+        return reply(res, 400, { reason: "invalid" });
+      }
+      server.approvals.push(parsed.data);
+      server.lanes = server.lanes.map(({ approvals_wanted: _wanted, ...lane }) => lane);
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/lane_instructions/list")) return reply(res, 200, { instructions: server.instructions, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/lane_instruction_results/create")) {
+      const { results } = laneInstructionResultsRequest.parse(json);
+      server.laneResults.push(...results);
+      server.instructions = server.instructions.filter((i) => !results.some((r) => r.lane_id === i.lane_id));
+      return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/session_reports/create")) {
+      const { reports } = sessionReportsRequest.parse(json);
+      server.sessionReports.push(...reports);
+      server.sessionInstructions = server.sessionInstructions.filter((i) => !reports.some((r) => r.session_id === i.session_id && r.kind !== "step"));
+      return reply(res, 200, { results: reports.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/local_inputs/list")) {
+      if (!inputsRequest.safeParse(json).success) server.invalid += 1;
+      const owner = server.inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
+      return reply(res, 200, { inputs: server.inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/local_input_results/create")) {
+      const results = inputResultsRequest.parse(json).results.map((result) => {
+        const input = server.inputs.find((i) => i.input_id === result.input_id);
+        server.inputResults.push(result);
+        if (input === undefined) return "closed";
+        server.inputs = result.state === "claimed" || result.state === "pending" ? server.inputs.map((i): MachineInput => (i === input ? { ...i, state: result.state as MachineInput["state"] } : i)) : server.inputs.filter((i) => i !== input);
+        return "recorded";
+      });
+      return reply(res, 200, { results, request_interval_seconds: opts.interval ?? 2 });
+    }
+    const index = chunkCount++;
+    const forced = opts.respondWith?.("chunks", index);
+    if (forced !== undefined) return reply(res, forced.status, forced.body, forced.headers);
+    const parsed = chunkRequest.safeParse(json);
+    if (!parsed.success) {
+      server.invalid += 1;
+      return reply(res, 400, { reason: "invalid" });
+    }
+    server.chunkRequests.push(parsed.data);
+    const results = parsed.data.chunks.map((chunk, i): ChunkOutcomeWire => {
+      const forcedOutcome = opts.outcome?.(chunk, i, index);
+      if (forcedOutcome !== undefined) return forcedOutcome;
+      const key = `${chunk.container_id}/${chunk.session_id}/${chunk.agent_id ?? ""}`;
+      const offsetKey = `${key}${chunk.file_id}`;
+      const expected = server.offsets.get(offsetKey) ?? 0;
+      if (chunk.offset < expected) return { result: "duplicate", next_offset: expected };
+      if (chunk.offset > expected) return { result: "offset_gap", expected_offset: expected };
+      const next = chunk.offset + chunk.length;
+      server.offsets.set(offsetKey, next);
+      if ("body" in chunk) {
+        server.streams.set(key, Buffer.concat([server.streams.get(key) ?? Buffer.alloc(0), Buffer.from(chunk.body, "base64")]));
+      }
+      return { result: "stored", next_offset: next };
+    });
+    reply(res, 200, { results, inputs: [], request_interval_seconds: opts.interval ?? 2 }, { "DPoP-Nonce": `nonce-c${index}` });
+  };
+  server.http = await startServer((req, res) => handle(req, res));
+  server.origin = server.http.origin;
+  server.close = () => server.http.close();
+  return server;
+}

@@ -1,7 +1,7 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import { generatePath, Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { generatePath, Link, useHref, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -23,9 +23,9 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog, errorsOf, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
 
-// R9 チーム。チームの名前・席の一覧・招待の一覧・プロジェクトの一覧・受け入れ待ちの割り当て（screens.md の「設定の各画面」の R9 の行）。
+// R9 チーム。チームの名前・席の一覧・招待の一覧・プロジェクトの一覧・受け入れ待ちの割り当て（users-and-teams.md の「画面の決まり」）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
-// 表示したまま接続が切れたときだけ確定待ちに置ける（screens.md の「オフライン」）。メンバーには操作を出さず読むだけ（決定 120）。
+// 表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。メンバーには操作を出さず読むだけ（決定 120）。
 // 招待のリンク（クエリパラメータ invitation）から開いたときは、チームの中身を読まず、招待を受ける操作だけを出す（#28 の詳細設計の「R9 の招待のリンク」）
 
 type Team = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "teams.get" }>>, { ok: true }>["item"];
@@ -150,6 +150,8 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
   const [removing, setRemoving] = useState<Seat | null>(null);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
+  // 呼び名が無ければアカウントの表示（API が持ち主にだけ返す）、それも無ければ利用者の ID の末尾で見分ける
+  const nameOf = (seat: Seat) => seat.display_name || seat.account_label || t("screens.team.items.noName", { id: seat.user_id.slice(-6) });
   const ids = (seat: Seat) => ({ team_id: team.team_id, user_id: seat.user_id });
   const afterOwn = (seat: Seat) => (self !== null && seat.user_id === self ? () => frame.reloadPlaces?.() : undefined);
   const changeRole = (seat: Seat) => {
@@ -171,7 +173,8 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
       <ul className="nd-queue">
         {seats.map((s) => (
           <li key={s.user_id} className="nd-queue-row" data-seat={s.user_id}>
-            <span>{s.display_name === "" ? t("screens.team.items.noName") : s.display_name}</span>
+            <span>{nameOf(s)}</span>
+            {s.user_id === self ? <span className="nd-note">{t("screens.team.items.you")}</span> : null}
             <span className="nd-note">{t(ROLE_KEYS[s.role])}</span>
             <span className="nd-note">
               {t("screens.team.items.addedAt")} <TimeText iso={s.added_at} mode="absolute" />
@@ -192,7 +195,7 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
       <ConfirmDialog
         open={removing !== null}
         title={t("screens.team.remove.title")}
-        body={t("screens.team.remove.body", { name: removing === null || removing.display_name === "" ? t("screens.team.items.noName") : removing.display_name })}
+        body={t("screens.team.remove.body", { name: removing === null ? "" : nameOf(removing) })}
         confirmLabel={t("screens.team.actions.remove")}
         onConfirm={remove}
         onClose={() => setRemoving(null)}
@@ -203,9 +206,33 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
   );
 }
 
+// 持ち主が招いた人へ渡す招待のリンク。写せない環境でも手で選べるように、リンクの文字も出す
+function InvitationLink({ teamId, invitationId }: { teamId: string; invitationId: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const href = useHref({ pathname: teamPath(teamId), search: `?${new URLSearchParams({ invitation: invitationId })}` });
+  const link = new URL(href, window.location.origin).href;
+  const copy = () =>
+    void navigator.clipboard?.writeText(link).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  return (
+    <>
+      <code data-part="invitation-link">{link}</code>
+      <Button onClick={copy}>{t("screens.team.actions.copyLink")}</Button>
+      {copied ? (
+        <span className="nd-note" role="status">
+          {t("screens.team.states.linkCopied")}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 type InvitationsProps = { team: Team; invitations: Invitation[] | "loading" | "unread"; owner: boolean; action: SettingsAction; online: boolean };
 
-// 招待の一覧。持ち主にだけ、人を招く（ダイアログ）と、待っている招待の取り下げ（確認）を出す
+// 招待の一覧。持ち主にだけ、人を招く（ダイアログ）と、待っている招待のリンク・取り下げ（確認）を出す
 function InvitationsSection({ team, invitations, owner, action, online }: InvitationsProps) {
   const { t } = useI18n();
   const [inviting, setInviting] = useState(false);
@@ -249,9 +276,12 @@ function InvitationsSection({ team, invitations, owner, action, online }: Invita
                   {t("screens.team.items.expires")} <TimeText iso={i.expires_at} mode="absolute" />
                 </span>
                 {owner && i.state === "pending" ? (
-                  <Button needsConnection={!online} disabled={action.busy} onClick={() => setWithdrawing(i)}>
-                    {t("screens.team.actions.withdraw")}
-                  </Button>
+                  <>
+                    <InvitationLink teamId={team.team_id} invitationId={i.invitation_id} />
+                    <Button needsConnection={!online} disabled={action.busy} onClick={() => setWithdrawing(i)}>
+                      {t("screens.team.actions.withdraw")}
+                    </Button>
+                  </>
                 ) : null}
               </li>
             );
@@ -427,6 +457,19 @@ export function CreateTeam({ frame, action, online, defaultName, openAtFirst = f
         <TextField label={t("fields.teams_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
       </ConfirmDialog>
     </section>
+  );
+}
+
+// ヘッダーのチームの切り替えの末尾に出す「チームを作る」。結果の知らせも同じ面の中に出す
+export function CreateTeamEntry({ client, io, frame, online }: Pick<TeamBodyProps, "client" | "io" | "frame"> & { online: boolean }) {
+  const { pathname, search } = useLocation();
+  const action = useSettingsAction(client, io, { returnTo: `${pathname}${search}`, failed: "screens.team.states.failed", reload: () => {} });
+  return (
+    <>
+      <ActionNotes action={action} online={online} />
+      <CreateTeam frame={frame} action={action} online={online} defaultName="" />
+      <BlindDialog action={action} />
+    </>
   );
 }
 

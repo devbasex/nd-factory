@@ -1,26 +1,27 @@
 import type { AnyRowCodec } from "./row-codec.ts";
-import { answerCodec, approvalCodec, questionCodec } from "./rows/decisions.ts";
-import { assignmentCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
+import { answerCodec, approvalCodec, approvalRefCodec, materialPartCodec } from "./rows/decisions.ts";
+import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
 import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
-import { invitationCodec, machineCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { laneCodec, segmentCodec, sprintCodec } from "./rows/sprints.ts";
+import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
+import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, sessionContainerCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
 
-// サービスの 10 の表の仕様（docs/design/data.md の「表と鍵」、docs/specifications/contracts-and-core.md の「サービスのテーブル」）。
+// サービスの 11 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
 
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
 // 行の書き方。上書き（作った後に書き換える行の種類はどれも version を持ち、読んだ version と incarnation で照らす）・
 // 作った後に書き換えない（追記だけ・作ると消すだけ・期限で消える。version を持たず、書き直すのは表の移しだけ）。
-// docs/specifications/contracts-and-core.md の行の書き手の決定 2
+// docs/nd-factory/detail/core.md の行の書き手の決定 2
 export type RowWrites = "overwrite" | "append";
 
 // 索引。鍵は元の行の列そのもので、索引のための写しの列を持たない。どの索引も結果整合で、候補を出すだけに使う（決定 14）
@@ -120,25 +121,37 @@ export const TABLES = defineTables([
       { name: "team", skPattern: /^TEAM$/, codec: teamCodec, writes: "overwrite" },
       { name: "seat", skPattern: new RegExp(`^SEAT#${ID}$`), codec: seatCodec, writes: "overwrite" },
       { name: "invitation", skPattern: new RegExp(`^INVITE#${ID}$`), codec: invitationCodec, writes: "overwrite" },
-      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },
       { name: "usage_month", skPattern: /^USAGE#\d{4}-\d{2}$/, codec: usageMonthCodec, writes: "overwrite" },
     ],
   }),
   table("projects", {
     ttl: true,
     // チームに今割り当てたプロジェクトの候補（projectsOfTeams）。current_team_id のあるプロジェクトの行だけが載る
-    indexes: [{ name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] }],
+    // 割り当てを移す途中のプロジェクト（transfers）。移す先のチームの一覧は並びの鍵で絞り、定期の処理は区切りの全部を引く
+    indexes: [
+      { name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] },
+      { name: "transfers", partitionKey: "transfer_pending", sortKey: "transfer_to_team_id", projection: ["project_id", "transfer_in_progress"] },
+    ],
     rows: [
       { name: "project", skPattern: /^PROJECT$/, codec: projectCodec, writes: "overwrite" },
       { name: "repository", skPattern: new RegExp(`^REPO#${ID}$`), codec: repositoryCodec, writes: "overwrite" },
       { name: "assignment", skPattern: new RegExp(`^ASSIGN#${ID}#${ID}$`), codec: assignmentCodec, writes: "append" },
       { name: "github_token", skPattern: new RegExp(`^GHTOKEN#${ID}#${ID}#\\d+$`), codec: githubTokenCodec, writes: "append" },
+      { name: "github_flow", skPattern: new RegExp(`^GHFLOW#${ID}$`), codec: githubFlowCodec, writes: "overwrite" },
+      { name: "github_installation", skPattern: new RegExp(`^GHINST#${ID}#\\d+$`), codec: githubInstallationCodec, writes: "overwrite" },
     ],
   }),
   table("sprints", {
+    // 終わっていないレーンだけが載る（終わると open_ の列を外す）。マシンへの割り当ての候補と、チームの枠を持つレーン・人を待つ課題の数
+    indexes: [
+      { name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
+      { name: "team-lanes", partitionKey: "open_team_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id", "waiting_issues"] },
+    ],
     rows: [
-      { name: "segment", skPattern: new RegExp(`^SPRINT#${ID}#LANE#${ID}#SEG#\\d+$`), codec: segmentCodec, writes: "overwrite" },
-      { name: "lane", skPattern: new RegExp(`^SPRINT#${ID}#LANE#${ID}$`), codec: laneCodec, writes: "overwrite" },
+      { name: "lane", skPattern: new RegExp(`^LANE#${ID}#${ID}$`), codec: laneCodec, writes: "overwrite" },
+      { name: "lane_slots", skPattern: /^LANE_SLOTS$/, codec: laneSlotsCodec, writes: "overwrite" },
+      { name: "issue_run", skPattern: /^RUN$/, codec: issueRunCodec, writes: "append" },
+      { name: "sprint_ref", skPattern: /^REF$/, codec: sprintRefCodec, writes: "append" },
       { name: "sprint", skPattern: new RegExp(`^SPRINT#${ID}$`), codec: sprintCodec, writes: "overwrite" },
     ],
   }),
@@ -146,12 +159,13 @@ export const TABLES = defineTables([
     rows: [{ name: "progress_event", skPattern: /^SEQ#\d+$/, codec: progressEventCodec, writes: "append" }],
   }),
   table("decisions", {
-    // 見えるプロジェクトの待っているもの。古い順。waiting_since のある依頼と問いだけが載る（答えの行は持たない）
-    indexes: [{ name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["sprint_id", "lane_id", "gate", "category"] }],
+    // 見えるプロジェクトの待っている依頼。古い順。waiting_since のある依頼だけが載る
+    indexes: [{ name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["approval_id"] }],
     rows: [
-      { name: "answer", skPattern: new RegExp(`^(APPROVAL|QUESTION)#${ID}#ANSWER#${ID}$`), codec: answerCodec, writes: "overwrite" },
+      { name: "answer", skPattern: new RegExp(`^APPROVAL#${ID}#ANSWER#${ID}$`), codec: answerCodec, writes: "overwrite" },
       { name: "approval", skPattern: new RegExp(`^APPROVAL#${ID}$`), codec: approvalCodec, writes: "overwrite" },
-      { name: "question", skPattern: new RegExp(`^QUESTION#${ID}$`), codec: questionCodec, writes: "overwrite" },
+      { name: "approval_ref", skPattern: /^REF$/, codec: approvalRefCodec, writes: "append" },
+      { name: "approval_material", skPattern: /^MATERIAL#\d{2}$/, codec: materialPartCodec, writes: "append" },
     ],
   }),
   table("notices", {
@@ -161,7 +175,7 @@ export const TABLES = defineTables([
     ],
   }),
   table("usage", {
-    rows: [{ name: "cost_record", skPattern: /^COST#.+$/, codec: costRecordCodec, writes: "append" }],
+    rows: [{ name: "cost_record", skPattern: /^COST#.+$/, codec: costRecordCodec, writes: "overwrite" }],
   }),
   table("audit", {
     ttl: true,
@@ -171,6 +185,29 @@ export const TABLES = defineTables([
     sortKey: false,
     ttl: true,
     rows: [{ name: "idempotency", skPattern: null, codec: idempotencyCodec, writes: "overwrite" }],
+  }),
+  table("local", {
+    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・最終閲覧時刻・手元の会話・手元の入力）と消えない行（マシン・数・止めたキー・セッションのコンテナ・削除待ち）が同居する。
+    // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER で見分ける）
+    ttl: true,
+    indexes: [{ name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] }],
+    rows: [
+      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },
+      { name: "machine_count", skPattern: /^MACHINE_COUNT$/, codec: machineCountCodec, writes: "overwrite" },
+      { name: "registration", skPattern: new RegExp(`^REGISTRATION#${ID}$`), codec: registrationCodec, writes: "overwrite" },
+      { name: "retired_key", skPattern: /^RETIRED$/, codec: retiredKeyCodec, writes: "append" },
+      { name: "connection", skPattern: new RegExp(`^CONNECTION#${ID}$`), codec: connectionCodec, writes: "overwrite" },
+      { name: "read_mark", skPattern: /^LOCAL_READ$/, codec: readMarkCodec, writes: "overwrite" },
+      { name: "user_purge_mark", skPattern: /^PURGE_USER$/, codec: userPurgeMarkCodec, writes: "append" },
+      { name: "purge_mark", skPattern: /^PURGE$/, codec: purgeMarkCodec, writes: "append" },
+      { name: "status", skPattern: new RegExp(`^STATUS#${ID}#${ID}$`), codec: statusCodec, writes: "overwrite" },
+      { name: "runs", skPattern: /^RUNS$/, codec: runsCodec, writes: "overwrite" },
+      { name: "local_input", skPattern: new RegExp(`^INPUT#${ID}$`), codec: localInputCodec, writes: "overwrite" },
+      { name: "session_container", skPattern: new RegExp(`^CONTAINER#${ID}$`), codec: sessionContainerCodec, writes: "overwrite" },
+      { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },
+      { name: "chunk", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?#CHUNK#\\d{16}$`), codec: chunkCodec, writes: "append" },
+      { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionCodec, writes: "overwrite" },
+    ],
   }),
 ]);
 

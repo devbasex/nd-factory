@@ -8,7 +8,7 @@ export const at = z.iso.datetime();
 // 版の欄
 export const version = z.int().min(1);
 
-// 理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+// 理由は任意（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」）
 export const optionalReason = z.string().min(1).max(10_000).optional();
 
 // 任意の理由だけを持つ入力欄

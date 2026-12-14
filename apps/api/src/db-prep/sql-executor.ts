@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- #2 が横断の部品へ移す
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- DB の用意は SQL を Data API の SDK で直に打つ（横断の部品に Data API の呼び出しは無い）
 import {
   BeginTransactionCommand,
   type ColumnMetadata,
@@ -67,7 +67,7 @@ export const ADMIN_DATABASE = "postgres";
 // 文書は「A request was cancelled because the Aurora Serverless v2 DB instance was paused」と、一時停止のため要求が
 // 取り消されたことだけを言い、文が DB へ届いていないことまでは書いていない。止まった DB が文を受けられないことからの推測である。
 // 推測が外れて打たれた文を打ち直すと、CREATE DATABASE・CREATE ROLE のような繰り返せない文は「既にある」で落ちる。
-// 用意の手順は既にあれば作らない作りで何度打っても同じ結果になるため（docs/design/data.md の用意の手順）、外れたときに起きるのは
+// 用意の手順は既にあれば作らない作りで何度打っても同じ結果になるため（docs/nd-factory/detail/database.md の「用意で行うこと」）、外れたときに起きるのは
 // その回の sql_failed で、次の開始か呼び直しが同じ手順を打ち直して終える（2 重の作成や壊れた状態は残らない）。
 // 届いた後の失敗（通信の切れ・時間切れ・5xx）は打たれたかが分からないため、ここへ足さない。SDK の側の再試行も止める（createRdsDataClient）
 // https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_ExecuteStatement.html#API_ExecuteStatement_Errors

@@ -1,31 +1,53 @@
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App と通知先の秘密のクライアントを awsClient で作る（横断の部品に Secrets Manager の呼び出しは無い）
+import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
-import type { ScopeReader, Target } from "@nd-factory/core/authorize";
+import { visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
-import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpResponse } from "@nd-factory/core/dispatch";
+import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpEvent, type HttpResponse } from "@nd-factory/core/dispatch";
 import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
-import { callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
+import { createResponseSigner } from "@nd-factory/core/response-signature";
+import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
+import { createAuditHandlers } from "../modules/audit/index.ts";
+import { approvalTargetOf, createDecisionHandlers } from "../modules/decisions/index.ts";
+import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
+import { createConnectionApi } from "../modules/local/wake.ts";
+import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
+import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
+import { kmsResponseKey } from "../modules/machines/response-key.ts";
+import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/index.ts";
+import { createSecretStore } from "../modules/notices/secrets.ts";
+import { createSender, vapidOf } from "../modules/notices/send.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
+import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
+import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
+import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
+import { createSprintHandlers, laneMachineRoutes, type SprintModuleDeps, sprintTargetOf, stopTransferSprints } from "../modules/sprints/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
 
-// HTTP の振り分けの起点（docs/specifications/contracts-and-core.md の「API の起点と骨組みの関数」）。readHttpCall → dispatch → writeHttpResponse を通す。
-// ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）
+// HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
+// ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
+// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、割り当てを移す・閉じる 5 操作（#285）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、承認と止まった課題の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
 
 // 振り分けの依存。ログの書き手は要求ごとに文脈（要求の ID と受け口）を持って作るため、作り方を渡す
-export type ApiDeps = Omit<DispatchDeps, "log"> & { readonly log: (context: LogContext) => Logger };
+export type ApiDeps = Omit<DispatchDeps, "log"> & {
+  readonly log: (context: LogContext) => Logger;
+  // エンドポイント machine（/v1/machine/…）の要求の処理。dispatch を通さず、本文のバイト列と応答のヘッダを扱う。無ければ今の振り分けへ流す
+  readonly machine?: (event: HttpEvent) => Promise<HttpResponse>;
+};
 
 function unavailable(): HttpResponse {
   return writeHttpResponse({ kind: "problem", status: 503, reason: "unavailable" });
@@ -33,9 +55,12 @@ function unavailable(): HttpResponse {
 
 // 事前条件: deps.handlers の鍵は操作の表の名前。どの応答も Cache-Control: no-store を持ち、500 を返さない
 export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2> {
-  const { log: logOf, ...rest } = deps;
+  const { log: logOf, machine, ...rest } = deps;
   return async (event, context) => {
     try {
+      // エンドポイント machine の要求は、dispatch を通さずに手元のマシンのモジュールへ渡す（本文のバイト列・要求の nonce・DPoP-Nonce のヘッダが要るため）。
+      // 経路は形の正本の経路の登録から引く。表に無い経路は今の振り分けが 404 にする
+      if (machine !== undefined && operationByRoute(event.rawPath)?.endpoint === "machine") return await machine(event);
       const call = readHttpCall(event, () => context.getRemainingTimeInMillis());
       if ("kind" in call) return writeHttpResponse(call);
       const log = logOf({ request_id: call.requestId, fn: FN, endpoint: call.endpoint });
@@ -70,13 +95,20 @@ const closedReaders: AuthReaders = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 
-// 要素の対象。プロジェクトを指す要素は、プロジェクトの読み手の持ち主の子（#5）が書くまで「無い」（404）にする。
+// 要素の対象。プロジェクトを指す要素は、プロジェクトの行の今の割り当てで見えるかと役割を認可が照らす。
 // チームを指す要素は、そのチームの席で見えるかと役割を認可が照らす（持ち主だけの操作の判定を含む）。
 // 招待を受ける要素は、受ける人がまだ席を持たないため既にある対象を指さない要素とし、招待の宛先のメールとの照合はハンドラーが行う。
 // ほか（作る操作・自分の利用者・一覧）は既にある対象を指さない
-async function targetOf(op: OperationDef, item: unknown): Promise<Target | null> {
+// 手元のマシンと手元の会話の操作も対象を持たず、持ち主の照合はハンドラーが行う
+async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target | null> {
+  const local = machineTargetOf(op) ?? localTargetOf(op);
+  if (local !== null) return local;
   const fields = isRecord(item) ? item : {};
-  if ("project_id" in fields) return null;
+  if ("project_id" in fields) return projectTargetOf(db, fields["project_id"]);
+  // 1 つのスプリントを読む一覧は、プロジェクトを 1 つだけ指す。プロジェクトを 0 個以上指す一覧は、ハンドラーが見えるものに絞る
+  if ("sprint_id" in fields && Array.isArray(fields["project_ids"])) return projectTargetOf(db, fields["project_ids"][0]);
+  if ("sprint_id" in fields) return sprintTargetOf(db, fields["sprint_id"]);
+  if ("approval_id" in fields) return approvalTargetOf(db, fields["approval_id"]);
   if (op.name === "invitations.accept") return { kind: "none" };
   if ("team_id" in fields) {
     const teamId = typeof fields["team_id"] === "string" ? parseId("team", fields["team_id"]) : null;
@@ -85,15 +117,17 @@ async function targetOf(op: OperationDef, item: unknown): Promise<Target | null>
   return { kind: "none" };
 }
 
-// 認可の読み手。席（seatsOf）と要素の対象のほかは、持ち主の子が書くまで何も見せない
+// 認可の読み手。ホステッドのレーンは、持ち主の子（#372）が書くまで何も見せない。
+// 移す先の持ち主が受け入れの前に読むのは、チームを指す project_transfers.list だけで、プロジェクトを指す要素は無い
 export function createApiScope(db: Db): ScopeReader {
   return {
     seatsOf: createSeatsOf(db),
-    projectsOfTeams: async () => [],
-    projectOfTarget: targetOf,
+    projectsOfTeams: createProjectsOfTeams(db),
+    projectOfTarget: (op, item) => targetOf(db, op, item),
     laneOf: async () => [],
     transferTargetOf: async () => null,
-    isHumanOnlyItem: async () => true,
+    // 変えられるのが名前だけの projects.update に、人だけの要素は無い
+    isHumanOnlyItem: async (op) => op.name !== "projects.update",
   };
 }
 
@@ -269,13 +303,23 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作とチームの 11 操作のハンドラーの表。鍵は操作の表の名前
-export function createApiHandlers(deps: UserModuleDeps): Readonly<Record<string, Handler>> {
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 16 操作・スプリントと実行の場所の 11 操作・承認と止まった課題の 4 操作・通知と通知先の 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+export function createApiHandlers(
+  deps: UserModuleDeps,
+  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects"> & Pick<SprintModuleDeps, "connections">,
+  notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
+): Readonly<Record<string, Handler>> {
+  const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     ...createUserHandlers(deps),
+    ...createAuditHandlers(),
+    ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, stopSprints: stopTransferSprints, ...log }),
+    ...createSprintHandlers({ ...projects, ...log }),
+    ...createDecisionHandlers(projects),
+    ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createTeamHandlers({
       clock: deps.clock,
-      ...(deps.log === undefined ? {} : { log: deps.log }),
+      ...log,
     }),
   };
 }
@@ -284,15 +328,37 @@ export function createApiHandlers(deps: UserModuleDeps): Readonly<Record<string,
 export type ApiClients = {
   readonly cognitoAdmin?: CognitoAdmin;
   readonly fetch?: OutboundDeps["fetch"];
+  readonly secrets?: SecretsManagerClient;
 };
 
-// 既定の依存。時計・文書のクライアント・createDb・ログ・18 の操作のハンドラーの表を組む。
+// エンドポイント machine の依存（HTTP の関数と WebSocket の関数が同じ形で使う）。管理 API の端点の環境変数が無ければ、接続を切らず・起こさない
+export function machineEndpointDepsOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): MachineEndpointDeps {
+  const management = env["MACHINE_SOCKET_ENDPOINT"];
+  const socketUrl = env["MACHINE_SOCKET_URL"];
+  const responseKeyArn = env["RESPONSE_KEY_ARN"];
+  const machineDeps = machineDepsOf(env);
+  const { responseChain } = machineDeps;
+  const clock = createClock();
+  return {
+    ...machineDeps,
+    ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null ? {} : { signResponse: createResponseSigner({ chain: responseChain, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
+    ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
+    db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
+    clock,
+    logFor: (context) => createLogger(context),
+    socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
+  };
+}
+
+// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・プロジェクトの 16 の操作・通知と通知先の 7 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
 // 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・レーンの読み手は「無い」を返す
 export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient, clients: ApiClients = {}): ApiDeps {
   const clock: Clock = createClock();
   const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
+  const endpoint = machineEndpointDepsOf(env, client);
+  const localDeps = endpoint.connections === undefined ? {} : { connections: endpoint.connections };
   // 要求の外で組む部品のログ（要求ごとの行は振り分けが書く）
   const log: Logger = createLogger({
     request_id: "-",
@@ -326,6 +392,15 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     clock,
     ...(clients.fetch === undefined ? {} : { fetch: clients.fetch }),
   };
+  const secretsClient = clients.secrets ?? awsClient(SecretsManagerClient, "aws-control");
+  const secret = secretReader(secretsClient, clock);
+  const githubConfig = githubAppConfigOf(env);
+  const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
+  const notices = {
+    send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
+    secrets: createSecretStore(secretsClient),
+    secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
+  };
   const link: UserModuleDeps["link"] = {
     exchange:
       settings === null
@@ -343,13 +418,22 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   };
   return {
     operations: OPERATIONS,
-    handlers: createApiHandlers({
-      cognito: cognitoAdmin,
-      clock,
-      config: settings?.config ?? CLOSED_CONFIG,
-      link,
-      log,
-    }),
+    handlers: {
+      ...createApiHandlers(
+        {
+          cognito: cognitoAdmin,
+          clock,
+          config: settings?.config ?? CLOSED_CONFIG,
+          link,
+          log,
+        },
+        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...localDeps },
+        notices,
+      ),
+      ...createMachineHandlers(endpoint),
+      ...createLocalHandlers(localDeps),
+    },
+    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), laneMachineRoutes),
     scope,
     auth,
     db,

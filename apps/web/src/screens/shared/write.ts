@@ -3,7 +3,7 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts";
-import type { ApiReply } from "../../offline/api-transport.ts";
+import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 import { WITHDRAW } from "../../offline/conversation.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
@@ -157,12 +157,15 @@ const byState = (before: string, after: readonly string[]) => ({
   untouched: (value: unknown, sent: Row) => stateOf(value) === before && sameVersion(value, sent),
 });
 const ANSWERED = byState("waiting", ["answered"]);
-const CANCELED = byState("running", ["canceled", "cancelling"]);
+// 取り消しは、止まったスプリントにも打てる。動いているレーンが残れば状態は変わらないので、版が同じときだけ前のままとする
+const CANCELED = {
+  ...byState("running", ["canceled", "cancelling"]),
+  untouched: (value: unknown, sent: Row) => ["running", "stopped"].includes(stateOf(value) as string) && sameVersion(value, sent),
+};
 
 // 表に無い操作と sprints.create（同じ課題を含むスプリントを今回の送信に結び付けられない）は判断できない
 const REREAD: Readonly<Record<string, RereadRule>> = {
   "approvals.answer": { read: "approvals.get", via: "route", itemOf: pick("approval_id"), ...ANSWERED },
-  "questions.answer": { read: "questions.get", via: "route", itemOf: pick("question_id"), ...ANSWERED },
   "sprints.cancel": { read: "sprints.get", via: "route", itemOf: pick("sprint_id"), ...CANCELED },
   "project_transfers.create": {
     read: "projects.get",
@@ -244,9 +247,13 @@ export type UnconfirmedWrite = {
 // 端末のデータを使えるときの記録の置き場（#12 の保留の件として暗号化して置く）。同じ利用者・操作・対象の記録の
 // 確認と登録は、保留の件を書く排他ロックの中で 1 つのトランザクションで行う。anew は新しいキーで始め直す件で、
 // 残った件と並べて置く。session はこのタブのセッションが端末の持ち主に合わない。
+// denied は残った件のプロジェクトを今の権限で見られない（中身を返さない）。
 // 端末側の実装は offline/direct-records.ts で、画面は ScreenIo.device.records をそのまま渡す
 export type DirectRecords = {
-  claim(write: UnconfirmedWrite, anew: boolean): Promise<{ kind: "created" } | { kind: "existing"; write: UnconfirmedWrite } | { kind: "session" }>;
+  claim(
+    write: UnconfirmedWrite,
+    anew: boolean,
+  ): Promise<{ kind: "created" } | { kind: "existing"; write: UnconfirmedWrite } | { kind: "denied" } | { kind: "session" }>;
   update(write: UnconfirmedWrite): Promise<void>;
   remove(write: UnconfirmedWrite): Promise<void>;
 };
@@ -257,6 +264,7 @@ type ClaimResult =
   | { kind: "claimed"; claim: Claim }
   | { kind: "existing"; claim: Claim; pending: UnconfirmedWrite }
   | { kind: "busy" }
+  | { kind: "denied" }
   | { kind: "session" };
 
 export type UnconfirmedStore = {
@@ -378,9 +386,9 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
       const anew = options.anew === true;
       if (d.records !== null) {
         const got = await d.records.claim(write, anew);
-        if (got.kind === "session") {
+        if (got.kind === "session" || got.kind === "denied") {
           drop(lock);
-          return { kind: "session" };
+          return { kind: got.kind };
         }
         if (got.kind === "existing") {
           slot.writes.set(got.write.id, got.write);
@@ -426,7 +434,7 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
 // ---- 書き込み ----
 
 // 冪等キーを持たないが、繰り返し送っても結果が増えない操作。会話の項目の取り下げは、渡す前で取り下げ前の項目にだけ
-// 掛かる（docs/design/organizer.md の「会話の項目」）。結果が分からなくても記録を残さず、押し直せるようにする
+// 掛かる（docs/nd-factory/detail/organizer.md の「会話」）。結果が分からなくても記録を残さず、押し直せるようにする
 const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW]);
 
 export type WriteOutcome =
@@ -496,6 +504,9 @@ const idsOfTarget = (target: string): Record<string, string> => {
   }
 };
 
+// 残った件のプロジェクトを見られない。送らずに、サーバーが見られない対象に返すのと同じ理由を出す
+const DENIED: WriteOutcome = { kind: "rejected", status: 404, reason: "not_found", retryAfter: null };
+
 export function createWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: WriterOptions): Writer<R> {
   const ops = options.ops ?? (OPERATIONS as readonly OperationDef[]);
   const call = callerOf(client);
@@ -504,12 +515,23 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   const sleep = options.sleep ?? sleepFor;
   const { store, signal } = options;
   const left = () => signal?.aborted === true;
+  // 画面を離れたか、送った後にセッションが替わった。待ちと送り直しと読み直しを止める
+  const away = async (owner: SessionOwner) => left() || !(await io.auth.isCurrent(owner));
+
+  // 送り始めたセッションのままのときだけ、結果を画面へ渡す。替わっていれば、成功（token を含む）も失敗も渡さない
+  async function forSession(run: (owner: SessionOwner) => Promise<WriteOutcome>): Promise<WriteOutcome> {
+    const owner = io.auth.current();
+    if (owner === null) return { kind: "aborted" };
+    const outcome = await run(owner);
+    const answered = outcome.kind === "confirmed" || outcome.kind === "rejected" || outcome.kind === "unconfirmed";
+    return answered && !(await io.auth.isCurrent(owner)) ? { kind: "aborted" } : outcome;
+  }
 
   // 権限の喪失を示し得る拒否を失効の処理へ渡す。端末のデータを使えるときは送信を始めた時点の番号で deny、
   // 使えないときはメモリの保留
-  async function passDenied(def: OperationDef, item: Row, verdict: DirectVerdict, ticket: ReadTicket | null) {
+  async function passDenied(owner: SessionOwner, def: OperationDef, item: Row, verdict: DirectVerdict, ticket: ReadTicket | null) {
     const projectId = deniedProjectOf(def, item, verdict, options.routeProjectId ?? null);
-    if (projectId === null) return;
+    if (projectId === null || !(await io.auth.isCurrent(owner))) return;
     if (io.device !== null) {
       if (ticket !== null) await io.device.deny(ticket, projectId);
     } else await options.hold?.hold(projectId);
@@ -559,10 +581,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     return first.items ?? first.item;
   }
 
-  async function stopAndReread(claim: Claim, pending: UnconfirmedWrite, sent: Row): Promise<WriteOutcome> {
+  async function stopAndReread(owner: SessionOwner, claim: Claim, pending: UnconfirmedWrite, sent: Row): Promise<WriteOutcome> {
     const stopped: UnconfirmedWrite = { ...pending, phase: "stopped" };
     await store.update(claim, stopped);
-    const state = left() ? undefined : await reread(stopped, sent);
+    const state = (await away(owner)) ? undefined : await reread(stopped, sent);
     const row = judgeReread(stopped.operation, sent, stopped.lastReply, state);
     // 未適用の終了と分かった件は記録を消す。次の押下で新しいキーを作れる
     if (row === "not_confirmed") await store.settle(claim);
@@ -578,6 +600,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
 
   // 同じアイテムと同じキーで送り直す。上限・期限・送り直しをやめる応答で止め、読み直す
   async function resend(
+    owner: SessionOwner,
     def: OperationDef,
     claim: Claim,
     pending: UnconfirmedWrite,
@@ -591,7 +614,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     let lastReply = last;
     for (let attempt = 1; attempt <= limit; attempt++) {
       if (lastReply !== null && !(await sleep(resendWaitMs(attempt, lastReply, io.clock.epochMs()), signal))) break;
-      if (left()) break;
+      if (await away(owner)) break;
       const reply = await sendTimed(def.name, item, current);
       if (reply === "expired") break;
       // 送っていないか、サインインへ移った。結果は分からないまま記録を残す
@@ -599,7 +622,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
         await store.update(claim, { ...current, phase: "stopped" });
         return { kind: "aborted" };
       }
-      if (left()) break;
+      if (await away(owner)) break;
       lastReply = reply;
       const verdict = classifyDirect(reply, true);
       if (verdict.kind === "confirmed") {
@@ -608,22 +631,21 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       }
       current = { ...current, lastReply: verdict };
       await store.update(claim, current);
-      await passDenied(def, item, verdict, ticket);
+      await passDenied(owner, def, item, verdict, ticket);
       if (verdict.kind === "unknown" && verdict.next === "stop") break;
     }
-    return stopAndReread(claim, current, current.item ?? item);
+    return stopAndReread(owner, claim, current, current.item ?? item);
   }
 
   // 直に送る。初回の送信の前に記録を登録し、キーを持つ操作だけ初回の前に API の時刻を読む
   async function direct(
+    owner: SessionOwner,
     def: OperationDef,
     built: { item: Row; idempotencyKey: string | null; localId: string },
     input: unknown,
     ctx: SubmitContext,
     anew: boolean,
-  ) {
-    const owner = io.auth.current();
-    if (owner === null) return { kind: "aborted" } as const;
+  ): Promise<WriteOutcome> {
     const projectId = typeof built.item[PROJECT_FIELD] === "string" ? (built.item[PROJECT_FIELD] as string) : (options.routeProjectId ?? null);
     const withBody = built.idempotencyKey !== null && !def.secretInput;
     const pending: UnconfirmedWrite = {
@@ -644,6 +666,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const got = await store.claim(pending, { anew });
     if (got.kind === "busy") return { kind: "busy" } as const;
     if (got.kind === "session") return { kind: "aborted" } as const;
+    if (got.kind === "denied") return DENIED;
     if (got.kind === "existing") return { kind: "resume", pending: got.pending } as const;
     const { claim } = got;
 
@@ -669,7 +692,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     }
     if (verdict.kind === "rejected") {
       await store.settle(claim);
-      await passDenied(def, built.item, verdict, ticket);
+      await passDenied(owner, def, built.item, verdict, ticket);
       return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter } as const;
     }
     if (REPEATABLE.has(def.name)) {
@@ -677,10 +700,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       return { kind: "unconfirmed", row: "unknown", state: undefined, pending: current } as const;
     }
     await store.update(claim, current);
-    // キーを持たない操作は送り直さず、対象を読み直す
-    if (built.idempotencyKey === null) return stopAndReread(claim, current, built.item);
+    // キーを持たない操作は送り直さず、対象を読み直す。セッションが替わっていれば、記録だけを残して止める
+    if (built.idempotencyKey === null || (await away(owner))) return stopAndReread(owner, claim, current, built.item);
     ctx.onChecking?.();
-    return resend(def, claim, current, built.item, ticket, reply, RESEND_LIMIT);
+    return resend(owner, def, claim, current, built.item, ticket, reply, RESEND_LIMIT);
   }
 
   async function submitWith(name: string, values: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
@@ -718,7 +741,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       if (answerTag === null) return { kind: "failed" };
       return cls.class === "queued" ? { kind: "queued", answerTag } : { kind: "pending" };
     }
-    return direct(def, built, values, ctx, anew);
+    return forSession((owner) => direct(owner, def, built, values, ctx, anew));
   }
 
   return {
@@ -728,15 +751,18 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       const def = ops.find((o) => o.name === pending.operation);
       if (def === undefined) return { kind: "failed" };
       // このタブが記録のロックを持っていなければ取り直す（別のタブが持っていれば busy）
-      const got = await store.claim(pending);
-      if (got.kind === "busy") return { kind: "busy" };
-      if (got.kind === "session") return { kind: "aborted" };
-      const current = got.kind === "existing" ? got.pending : pending;
-      const ticket = io.device === null ? null : await io.device.begin();
-      if (current.resend === "with_body" && current.item !== null) {
-        return resend(def, got.claim, current, current.item, ticket, null, 1);
-      }
-      return stopAndReread(got.claim, current, current.item ?? {});
+      return forSession(async (owner) => {
+        const got = await store.claim(pending);
+        if (got.kind === "busy") return { kind: "busy" };
+        if (got.kind === "session") return { kind: "aborted" };
+        if (got.kind === "denied") return DENIED;
+        const current = got.kind === "existing" ? got.pending : pending;
+        const ticket = io.device === null ? null : await io.device.begin();
+        if (current.resend === "with_body" && current.item !== null) {
+          return resend(owner, def, got.claim, current, current.item, ticket, null, 1);
+        }
+        return stopAndReread(owner, got.claim, current, current.item ?? {});
+      });
     },
 
     async startAnew(from) {
@@ -748,7 +774,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       const ids = idsOfTarget(from.target);
       const built = buildItem({ operation: from.operation, fields, ids: {} }, { clock: io.clock, ops });
       if (!built.ok) return { kind: "failed" };
-      return direct(def, built, from.input, { ids }, true);
+      return forSession((owner) => direct(owner, def, built, from.input, { ids }, true));
     },
   };
 }

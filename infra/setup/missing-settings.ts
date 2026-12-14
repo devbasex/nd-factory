@@ -45,6 +45,30 @@ async function checkGithubClientId(ctx: MissingContext): Promise<MissingItem[]> 
   ];
 }
 
+// github_app があっても app が無い間は、スタックは秘密の器だけを作り、プロジェクトにリポジトリを登録できない
+async function checkGithubApp(ctx: MissingContext): Promise<MissingItem[]> {
+  const github = ctx.settings.github_app;
+  if (github?.app) return [];
+  const names = appResourceNames(ctx.settings);
+  const next = github
+    ? `${IDP_DOC} の「GitHub App」の順で App を作り、client secret を秘密の器 ${names.githubAppClientSecret} に、秘密鍵を ${names.githubAppPrivateKey} に入れ、設定のファイルの github_app.app を書いて diff と deploy を打ち直す`
+    : `設定のファイルに github_app: {} を書いて deploy し、できた秘密の器へ ${IDP_DOC} の「GitHub App」の順で値を入れる`;
+  return [{ key: "github_app", text: `リポジトリの GitHub App の設定が無い。プロジェクトを作れない。${next}` }];
+}
+
+// web_push があっても public_key が無い間は、スタックは秘密鍵の器だけを作り、画面はこの端末を通知先に足せない
+async function checkWebPush(ctx: MissingContext): Promise<MissingItem[]> {
+  const webPush = ctx.settings.web_push;
+  // 書いていなければ Web Push を使わない設置
+  if (!webPush || webPush.public_key) return [];
+  return [
+    {
+      key: "web_push",
+      text: `Web Push の公開鍵が無い。通知を端末へ送れない。docs/operations/settings.md の「Web Push」の順で VAPID の鍵の組を作り、秘密鍵を秘密の器 ${appResourceNames(ctx.settings).webPushPrivateKey} に入れ、設定のファイルの web_push.public_key に公開鍵を書いて diff と deploy を打ち直す`,
+    },
+  ];
+}
+
 // タグを有効にする先。組織のメンバーのアカウントでは有効にできないため、組織の管理のアカウントを示す
 function activationTarget(org: OrganizationManager): string {
   if (org === "unknown") return "組織に入っていなければこのアカウント、組織のメンバーなら組織の管理のアカウント";
@@ -148,6 +172,8 @@ async function checkGetAzs(ctx: MissingContext): Promise<MissingItem[]> {
 export const MISSING_CHECKS: readonly MissingCheck[] = [
   { label: "Google のクライアントの ID", run: checkGoogleClientId },
   { label: "GitHub の OAuth App の client ID", run: checkGithubClientId },
+  { label: "リポジトリの GitHub App", run: checkGithubApp },
+  { label: "Web Push", run: checkWebPush },
   { label: "コスト配分タグ", run: checkCostAllocationTags },
   { label: "運用の知らせの宛先", run: checkOpsNotifyEmails },
   { label: "Fn::GetAZs が返す AZ の数", run: checkGetAzs },

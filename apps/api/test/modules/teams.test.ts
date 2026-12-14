@@ -159,7 +159,43 @@ describe("席", () => {
     expect(out.result).toMatchObject({ ok: true, items: [{ user_id: usr(1), display_name: "acme", role: "owner" }, { user_id: usr(2), display_name: "", role: "member" }] });
   });
 
-  it("持ち主が 100 人でも書き込みは 3 件（dispatch の 4 件と合わせて 7 件）。持ち主にする変更は 2 件（同 6 件）", async () => {
+  describe("seats.list のアカウントの表示", () => {
+    // 1: 呼び名のある持ち主、2: 呼び名の無いメンバー、3: 呼び名もアカウントの表示も無いメンバー
+    const seeded = (): FakeTable => {
+      const table = fakeTable();
+      seedTeam(table);
+      seedSeat(table, usr(1), "owner");
+      seedSeat(table, usr(2), "member");
+      seedSeat(table, usr(3), "member");
+      table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: usr(1), login_count: 1, display_name: "acme", created_at: AT }));
+      seedLogin(table, usr(1), "ops@example.com", true);
+      seedLogin(table, usr(2), undefined, true);
+      seedLogin(table, usr(2), "guest@example.com", true, "s2");
+      seedLogin(table, usr(3), undefined, true);
+      return table;
+    };
+    const rowOf = (n: number, role: "owner" | "member", over: object = {}) => ({ user_id: usr(n), display_name: "", role, added_at: AT, version: 1, ...over });
+    const withoutLabels = { ok: true, items: [rowOf(1, "owner", { display_name: "acme" }), rowOf(2, "member"), rowOf(3, "member")], next_cursor: null };
+
+    it("持ち主には、呼び名の無い席にだけ返す。アカウントの表示が無い席には入れない", async () => {
+      expect((await call("seats.list", seeded(), usr(1), { team_id: TEAM })).result).toEqual({
+        ...withoutLabels,
+        items: [rowOf(1, "owner", { display_name: "acme" }), rowOf(2, "member", { account_label: "guest@example.com" }), rowOf(3, "member")],
+      });
+    });
+
+    it("メンバーの応答には入らない（自分の席でも）", async () => {
+      expect((await call("seats.list", seeded(), usr(2), { team_id: TEAM })).result).toEqual(withoutLabels);
+    });
+
+    it("持ち主の委任の応答には入らない", async () => {
+      const table = seeded();
+      const ctx = { ...ctxOf(table, usr(1)), principal: { kind: "delegation", userId: usr(1) } } as unknown as HandlerContext;
+      expect((await handlers["seats.list"]({ team_id: TEAM }, ctx)).result).toEqual(withoutLabels);
+    });
+  });
+
+  it("持ち主が 100 人でも書き込みは 3 件（dispatch の 4 件と合わせて 7 件）", async () => {
     const table = fakeTable();
     seedTeam(table);
     for (const o of owners(100)) seedSeat(table, o.id, "owner");
@@ -169,7 +205,7 @@ describe("席", () => {
     expect((await call("seats.delete", table, self, item(self))).writes).toHaveLength(3);
     expect((await call("seats.delete", table, self, item(other))).writes).toHaveLength(3);
     expect((await call("seats.update", table, self, item(other, 1, { role: "member" }))).writes).toHaveLength(3);
-    expect((await call("seats.update", table, self, item(usr(500), 1, { role: "owner" }))).writes).toHaveLength(2);
+    expect((await call("seats.update", table, self, item(usr(500), 1, { role: "owner" }))).writes).toHaveLength(3);
   });
 
   it("残る持ち主の席は、自分の席が対象でなければ自分の席、対象なら ID が最も小さいほかの持ち主の席", async () => {
@@ -193,8 +229,8 @@ describe("席", () => {
     const second = await commit(table, bRemovesA.writes);
     expect(second.ok).toBe(false);
     if (!second.ok) expect(second.failed.every((f) => f.onConflict === "rebuild")).toBe(true);
-    // 組み直し: 読み直すと持ち主は 1 人だけなので last_owner
-    expect((await call("seats.delete", table, usr(2), item(usr(1)))).result).toEqual({ ok: false, status: 409, reason: "last_owner" });
+    // 組み直し: 読み直すと、外された人の席はもう無いので 404
+    expect((await call("seats.delete", table, usr(2), item(usr(1)))).result).toEqual({ ok: false, status: 404, reason: "not_found" });
     const owning = table.rows("teams").filter((r) => String(r["sk"]).startsWith("SEAT#") && r["role"] === "owner");
     expect(owning).toHaveLength(1);
   });
@@ -250,8 +286,9 @@ describe("招待", () => {
 
   it("invitations.create: 期限は 7 日で、確定すると一覧に pending で載る", async () => {
     const table = fakeTable();
+    seedSeat(table, usr(1), "owner");
     const out = await call("invitations.create", table, usr(1), { team_id: TEAM, email: "guest@example.com", role: "member", idempotency_key: "k" });
-    expect(out.writes).toHaveLength(1);
+    expect(out.writes).toHaveLength(2);
     expect((await commit(table, out.writes)).ok).toBe(true);
     const listed = await call("invitations.list", table, usr(1), { team_id: TEAM });
     expect(listed.result).toMatchObject({ ok: true, items: [{ email: "guest@example.com", role: "member", state: "pending", expires_at: new Date(NOW + INVITATION_TTL_MS).toISOString() }] });
@@ -327,6 +364,7 @@ describe("招待", () => {
   it("invitations.delete: open と expired に取り下げの印を書き、受け済みと取り下げ済みは 409", async () => {
     for (const over of [{}, { expires_at: "2026-12-01T00:00:00.000Z" }]) {
       const table = fakeTable();
+      seedSeat(table, usr(1), "owner");
       seedInvitation(table, over);
       const out = await call("invitations.delete", table, usr(1), { team_id: TEAM, invitation_id: inv(1) });
       expect(out.result).toEqual({ ok: true, item: { invitation_id: inv(1) } });
@@ -335,10 +373,13 @@ describe("招待", () => {
     }
     for (const [over, reason] of [[{ accepted_at: AT }, "invitation_accepted"], [{ withdrawn_at: AT }, "invitation_withdrawn"]] as const) {
       const table = fakeTable();
+      seedSeat(table, usr(1), "owner");
       seedInvitation(table, over);
       expect((await call("invitations.delete", table, usr(1), { team_id: TEAM, invitation_id: inv(1) })).result).toEqual({ ok: false, status: 409, reason });
     }
-    expect((await call("invitations.delete", fakeTable(), usr(1), { team_id: TEAM, invitation_id: inv(1) })).result).toEqual({ ok: false, status: 404, reason: "not_found" });
+    const table = fakeTable();
+    seedSeat(table, usr(1), "owner");
+    expect((await call("invitations.delete", table, usr(1), { team_id: TEAM, invitation_id: inv(1) })).result).toEqual({ ok: false, status: 404, reason: "not_found" });
   });
 });
 

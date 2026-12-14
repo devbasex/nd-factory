@@ -12,17 +12,36 @@ body {
   color: var(--color-text);
   font-family: var(--font-family-base);
   font-size: var(--font-size-body);
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
+/* 見出しと段落の余白は、ブラウザーの既定に任せずここで決める。上を広く下を狭くし、見出しを続く中身に寄せる */
 h1 {
   font-size: var(--font-size-title);
+  margin-block: 0 var(--space-3);
 }
 h2 {
   font-size: var(--font-size-section);
+  margin-block: var(--space-6) var(--space-2);
+}
+h3,
+h4 {
+  font-size: var(--font-size-body);
+  margin-block: var(--space-4) var(--space-1);
+}
+p,
+ul,
+ol,
+dl {
+  margin-block: var(--space-2);
+}
+a {
+  color: var(--color-link);
 }
 code,
 pre {
   font-family: var(--font-family-mono);
+  font-size: inherit;
 }
 ul {
   padding-inline-start: var(--space-6);
@@ -58,6 +77,14 @@ textarea {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   padding-inline: var(--space-3);
+}
+/* iOS は 16px より小さい入力欄に触れると画面を拡大するので、スマートフォンの幅では入力欄だけを 16px に保つ */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: var(--font-size-input);
+  }
 }
 :focus-visible {
   outline: 2px solid var(--color-focus);
@@ -163,6 +190,13 @@ textarea {
   background: var(--color-tone-stopped-bg);
   color: var(--color-tone-stopped-text);
 }
+/* 会話の末尾まで送っていても見えるように、上端に留める。フォーカスした要素は帯の下に隠さない */
+.nd-update {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  align-items: center;
+}
 .nd-spinner {
   display: inline-block;
   inline-size: var(--space-6);
@@ -207,17 +241,30 @@ textarea {
 .nd-list-head {
   display: none;
 }
+/* 項目の名前と値の組を、入る数だけ横に並べる */
+.nd-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+}
 .nd-detail dt {
   color: var(--color-muted);
   font-size: var(--font-size-note);
 }
 .nd-detail dd {
-  margin: 0 0 var(--space-3);
+  margin: 0;
 }
+/* 入力欄は、読み書きしやすい幅で止める。続く欄とは、欄の中の名前との間より広く空ける */
 .nd-field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  max-inline-size: var(--size-field-max);
+}
+.nd-field + .nd-field,
+.nd-field + .nd-button-box,
+.nd-field + button {
+  margin-block-start: var(--space-3);
 }
 .nd-dialog {
   border: 1px solid var(--color-border);
@@ -240,100 +287,576 @@ textarea {
   padding: var(--space-1) var(--space-2);
 }
 
-/* スマートフォン: 行き先は画面の下の帯 */
+/* 手元の会話（R17）の表示単位。中身は信頼しない入力で、文字として出す（#399 の詳細設計の「描き方と守り」） */
+.nd-plain {
+  white-space: pre-wrap;
+  margin: 0;
+}
+.nd-unit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* 自分の発言は吹き出しにし、応答は枠の無い本文にする */
+.nd-unit-body {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.nd-unit[data-kind="human"],
+.nd-unit[data-kind="command"] {
+  align-items: flex-end;
+}
+.nd-unit:is([data-kind="human"], [data-kind="command"]) > .nd-unit-body {
+  max-inline-size: 85%;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--space-4);
+  background: var(--color-selected);
+  line-height: 1.6;
+}
+/* 時刻・コピー・元の行。発言より控えめにする */
+.nd-unit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  max-inline-size: 100%;
+}
+.nd-unit-foot > .nd-source {
+  display: contents;
+}
+.nd-unit-foot > .nd-source > :not(button) {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+.nd-unit-foot button,
+.nd-code-head button,
+.nd-unit .nd-disclosure-head button {
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  padding-inline: var(--space-2);
+}
+.nd-unit-foot button,
+.nd-code-head {
+  font-size: var(--font-size-note);
+}
+:is(.nd-unit-foot, .nd-code-head, .nd-unit .nd-disclosure-head) button:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+/* ツールの実行など、畳んだ 1 行だけの単位は、開くまで時刻と元の行を出さない */
+.nd-unit[data-quiet="true"]:not(:has([data-open="true"])) > .nd-unit-foot {
+  display: none;
+}
+.nd-code-block {
+  margin-block: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.nd-code-block pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+.nd-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: var(--space-3);
+  background: var(--color-side);
+  color: var(--color-muted);
+}
+.nd-unit[data-kind="gap"],
+.nd-unit[data-kind="file_switch"],
+.nd-unit[data-kind="system"],
+.nd-unit[data-kind="compact"] {
+  align-items: center;
+  text-align: center;
+}
+.nd-code pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  white-space: pre;
+}
+.nd-code[data-error="true"] pre {
+  border-color: var(--color-tone-failed-text);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-diff-line[data-kind="add"] {
+  background: var(--color-tone-waiting-bg);
+  color: var(--color-tone-waiting-text);
+}
+.nd-diff-line[data-kind="del"] {
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-diff-line[data-kind="hunk"] {
+  background: var(--color-tone-running-bg);
+  color: var(--color-tone-running-text);
+}
+.nd-disclosure-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* 開いた中身は、左の線で会話と分ける */
+.nd-disclosure[data-open="true"] > div:last-child {
+  margin-block: var(--space-1) var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border);
+}
+/* ツールの実行は、枠の無い控えめな 1 行にする */
+.nd-tool-card,
+.nd-unit .nd-disclosure {
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+}
+.nd-tool-card > .nd-disclosure > .nd-disclosure-head {
+  flex-wrap: nowrap;
+}
+.nd-tool-card > .nd-disclosure > .nd-disclosure-head > button {
+  margin-inline-start: calc(var(--space-2) * -1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-tool-card .nd-badge {
+  flex: none;
+}
+.nd-tool-card .nd-badge[data-tone="done"] {
+  background: none;
+  color: var(--color-muted);
+}
+.nd-question-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+.nd-image-button {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nd-image-button img {
+  display: block;
+  max-block-size: 320px;
+  max-inline-size: 100%;
+}
+.nd-image-button[data-full="true"] img {
+  max-block-size: none;
+}
+/* 文中の確認つきのリンクは、文字と同じ大きさにする（押せる要素の最小の大きさは文中のリンクを除く） */
+.nd-link-button {
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.nd-url {
+  user-select: all;
+}
+
 .nd-banner [data-notice] {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
+/* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧と画面を 1 つずつ出す */
+:root {
+  --nd-top-space: var(--size-header);
+  --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  scroll-padding-block-start: calc(var(--nd-top-space) + var(--space-2));
+}
+:root:has(.nd-update) {
+  --nd-top-space: calc(var(--size-header) + var(--size-target-min) * 2 + var(--space-8));
+}
+.nd-frame {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+}
+.nd-body {
+  flex: 1;
+  min-inline-size: 0;
+}
 .nd-body > main {
   padding: var(--space-4);
-  padding-block-end: calc(var(--size-target-min) + var(--space-8));
+  padding-block-end: var(--space-8);
 }
-.nd-place {
-  padding: var(--space-2) var(--space-4);
+.nd-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.nd-nav {
-  position: fixed;
-  inset-block-end: 0;
-  inset-inline: 0;
-  background: var(--color-surface);
-  border-block-start: 1px solid var(--color-border);
-  padding-block-end: env(safe-area-inset-bottom);
-}
-.nd-nav ul {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.nd-nav-item {
-  position: relative;
-  display: flex !important;
-  flex-direction: column;
-  justify-content: center;
+
+.nd-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  display: flex;
   align-items: center;
-  inline-size: 100%;
-  border: none !important;
+  gap: var(--space-1);
+  min-block-size: var(--size-header);
+  padding-inline: var(--space-1);
+  background: var(--color-header-bg);
+  color: var(--color-header-text);
+}
+/* 新しい版の知らせが上端に留まる間は、重ねずに本文と一緒に送る */
+:root:has(.nd-update) .nd-header {
+  position: static;
+}
+.nd-header > :focus-visible,
+.nd-header .nd-menu-button:focus-visible {
+  outline-color: var(--color-header-text);
+  outline-offset: -2px;
+}
+.nd-header-item,
+.nd-logo {
+  flex: none;
+  justify-content: center;
   color: inherit;
   text-decoration: none;
-  font-size: var(--font-size-note);
 }
-.nd-nav-item[aria-current="page"] {
+.nd-header-item {
+  position: relative;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-base);
+  padding: 0;
+}
+.nd-header-item[aria-current="page"] {
+  box-shadow: inset 0 0 0 1px var(--color-header-muted);
+}
+.nd-logo {
+  gap: var(--space-2);
   font-weight: 700;
-  background: var(--color-tone-running-bg);
-  color: var(--color-tone-running-text);
+}
+.nd-logo svg {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+}
+.nd-logo rect {
+  fill: var(--color-header-text);
+}
+.nd-logo path {
+  fill: var(--color-header-bg);
+}
+.nd-find {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  color: var(--color-header-muted);
+}
+.nd-logo > span,
+.nd-find > span {
+  display: none;
 }
 .nd-count {
   position: absolute;
   inset-block-start: 0;
-  inset-inline-end: var(--space-2);
+  inset-inline-end: 0;
   border-radius: var(--radius-base);
   padding-inline: var(--space-1);
+  font-size: var(--font-size-note);
   background: var(--color-tone-failed-bg);
   color: var(--color-tone-failed-text);
 }
 
-/* タブレット: 左の細い帯 */
+/* 押すと開く面（チームの切り替えとアカウント欄） */
+.nd-menu {
+  position: relative;
+  min-inline-size: 0;
+}
+.nd-menu-button {
+  inline-size: 100%;
+  text-align: start;
+}
+.nd-menu-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-menu-text > small {
+  display: block;
+}
+.nd-menu-panel {
+  position: absolute;
+  z-index: 3;
+  inline-size: min(20rem, 90vw);
+  max-block-size: 70vh;
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-menu-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-menu-panel li > button,
+.nd-menu-panel li > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  inline-size: 100%;
+  border: 0;
+  border-radius: var(--radius-base);
+  padding-inline: var(--space-3);
+  background: none;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+.nd-menu-panel li > :is([aria-pressed="true"], [aria-current="page"]) {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+.nd-menu-foot {
+  margin-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-teams {
+  flex: 0 1 15rem;
+}
+.nd-teams > .nd-menu-button {
+  background: none;
+  border-color: var(--color-header-border);
+  color: inherit;
+}
+.nd-teams > .nd-menu-panel {
+  position: fixed;
+  inset-block-start: var(--nd-top-space);
+  inset-inline-start: var(--space-2);
+}
+
+/* 左の列 */
+.nd-side {
+  background: var(--color-side);
+  padding: var(--space-3);
+}
+[data-view="main"] > .nd-side {
+  display: none;
+}
+.nd-sessions h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-body);
+  margin-block: var(--space-4) var(--space-1);
+  overflow-wrap: anywhere;
+}
+.nd-sessions > .nd-button-box,
+.nd-sessions > .nd-button-box > button {
+  inline-size: 100%;
+}
+.nd-sessions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-block-start: var(--space-2);
+}
+.nd-modes > button {
+  background: none;
+}
+.nd-modes > button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.nd-modes > button:last-child {
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.nd-modes > button[aria-pressed="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+.nd-sessions .nd-session {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-base);
+  color: inherit;
+  text-decoration: none;
+}
+.nd-sessions .nd-session:hover {
+  background: var(--color-hover);
+}
+.nd-sessions .nd-session[aria-current="page"] {
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-primary-bg);
+}
+.nd-session-name {
+  font-weight: 600;
+}
+.nd-session-name,
+.nd-session-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-session-time,
+.nd-session-last,
+.nd-session-meta {
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-session-last,
+.nd-session-meta {
+  grid-column: 1 / -1;
+}
+.nd-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+.nd-sessions-stopped {
+  margin-block-start: var(--space-3);
+}
+.nd-sessions-stopped > summary {
+  align-content: center;
+  cursor: pointer;
+  color: var(--color-muted);
+}
+.nd-sessions-others {
+  margin-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-account {
+  margin-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: var(--space-2);
+}
+.nd-account > .nd-menu-panel {
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+}
+
+/* 持ち主のチームの管理の画面の行き先 */
+.nd-team-links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-team-links a {
+  color: inherit;
+  text-decoration: none;
+}
+.nd-team-links a[aria-current="page"] {
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--color-primary-bg);
+}
+
+/* 下端の帯。スマートフォンでは出さない */
+.nd-bar {
+  display: none;
+}
+
+/* タブレットと PC: 左の列と画面を並べ、下端に帯を置く */
 @media (min-width: 640px) {
+  :root {
+    --nd-bar-height: var(--size-bar);
+    scroll-padding-block-end: calc(var(--nd-bar-height) + var(--space-2));
+  }
   .nd-frame {
     display: grid;
-    grid-template-columns: var(--size-nav-rail) minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-    min-block-size: 100vh;
+    grid-template-columns: var(--size-side) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
   }
-  .nd-place {
-    grid-column: 1;
-    grid-row: 1;
-    padding: var(--space-2) var(--space-1);
-    font-size: var(--font-size-note);
+  .nd-header,
+  .nd-bar {
+    grid-column: 1 / -1;
   }
-  .nd-place ul {
-    list-style: none;
-    padding: 0;
+  .nd-header {
+    gap: var(--space-3);
+    padding-inline: var(--space-3);
   }
-  .nd-place button {
-    inline-size: 100%;
-    padding-inline: var(--space-1);
+  .nd-header > .nd-to-list {
+    display: none;
   }
-  .nd-nav {
-    position: static;
-    grid-column: 1;
-    grid-row: 2;
-    border-block-start: none;
+  .nd-logo > span,
+  .nd-find > span {
+    display: inline;
+  }
+  .nd-find {
+    padding-inline: var(--space-3);
+  }
+  .nd-side,
+  [data-view="main"] > .nd-side {
+    position: sticky;
+    inset-block-start: var(--nd-top-space);
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height));
+    padding: var(--space-2);
     border-inline-end: 1px solid var(--color-border);
   }
-  .nd-nav ul {
-    grid-template-columns: 1fr;
+  .nd-sessions {
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: var(--space-1);
   }
-  .nd-body {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+  .nd-account {
+    margin-block-start: 0;
   }
   .nd-body > main {
-    padding: var(--space-6);
+    padding: var(--space-4) var(--space-6) var(--space-8);
+  }
+  .nd-bar {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    block-size: var(--size-bar);
+    padding-inline: var(--space-3);
+    overflow: hidden;
+    background: var(--color-side);
+    border-block-start: 1px solid var(--color-border);
+    color: var(--color-muted);
+    font-size: var(--font-size-note);
+    white-space: nowrap;
+  }
+  .nd-bar > [data-fact="merged"] {
+    margin-inline-start: auto;
   }
   .nd-list-head,
   .nd-list li a {
@@ -348,22 +871,16 @@ textarea {
     color: var(--color-muted);
   }
 }
-
-/* PC: 左の横の帯（アイコンと名前） */
+/* 指で触れるものが 1 つも無い、スマートフォンより広い端末だけを小さくする。タッチの付いた PC は 44px のまま */
+@media (min-width: 640px) and (not (any-pointer: coarse)) {
+  :root {
+    --size-target-min: var(--size-target-fine);
+  }
+}
 @media (min-width: 1024px) {
-  .nd-frame {
-    grid-template-columns: var(--size-nav-side) minmax(0, 1fr);
-  }
-  .nd-nav-item {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: var(--space-3);
-    padding-inline: var(--space-4);
-    font-size: var(--font-size-body);
-  }
   .nd-body > main {
     max-inline-size: var(--size-content-max);
-    padding: var(--space-8);
+    padding: var(--space-6) var(--space-8) var(--space-8);
   }
 }
 
@@ -382,19 +899,6 @@ textarea {
   padding: 0;
 }
 
-/* オーガナイザーの一覧と会話（R2・R15）。狭い幅では一覧だけを出し、会話は R15 で開く */
-.nd-organizer-list {
-  list-style: none;
-  padding: 0;
-}
-.nd-organizer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
-  border-block-end: 1px solid var(--color-border);
-}
 /* 承認待ちの一覧の行。行の全体を押せるリンクにする */
 .nd-queue {
   list-style: none;
@@ -407,156 +911,161 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.75rem;
-  min-block-size: 44px;
+  min-block-size: var(--size-target-min);
   padding-block: 0.5rem;
   color: inherit;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
-.nd-queue li + li {
-  border-block-start: 1px solid;
+/* 行の中身は、間を空けて横に並べる。行の全体を押せるリンクは幅いっぱいに広げる */
+.nd-queue > li:not(.nd-queue-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+.nd-queue > li > .nd-queue-row {
+  flex: 1 1 100%;
 }
 
-.nd-organizers-chat {
-  display: none;
+/* 行の中の入れ子の一覧（レーンの課題など）は、行の幅いっぱいに次の段へ送る */
+.nd-queue-row > ul {
+  flex-basis: 100%;
+  margin-block: 0;
 }
-/* スマートフォンの幅で最後に開いた会話があれば、一覧の代わりにその会話を出す */
-.nd-organizers[data-opened] .nd-organizers-list {
-  display: none;
+
+.nd-queue li + li {
+  border-block-start: 1px solid var(--color-border);
 }
-.nd-organizers[data-opened] .nd-organizers-chat {
-  display: block;
-}
+
 .nd-chat-flow {
   list-style: none;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-6);
+  margin-block: var(--space-4);
 }
-.nd-msg {
-  max-inline-size: 100%;
-}
-.nd-msg[data-kind="human"] {
-  align-self: flex-end;
-  text-align: end;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-inline-end-width: 4px;
-  border-radius: var(--radius-base);
-}
-.nd-msg[data-kind="answer"] {
-  align-self: flex-start;
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-base);
-}
-.nd-msg[data-kind="line"] {
+.nd-chat-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--font-size-note);
-  color: var(--color-muted);
 }
-.nd-msg[data-kind="boxed"] {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-base);
-}
-.nd-msg[data-kind="state"] {
-  align-self: center;
-  font-size: var(--font-size-note);
-  color: var(--color-muted);
-}
-.nd-msg-body {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.nd-msg-menu > summary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-size-note);
-  color: var(--color-muted);
-  cursor: pointer;
-}
-.nd-msg-menu > button {
-  display: block;
-  margin-inline-start: auto;
-}
-.nd-msg-state,
-.nd-chat-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-.nd-chat-head {
-  justify-content: flex-start;
-}
-/* 入力欄は会話の下端に固定する。スマートフォンの幅では、画面の下の帯の行き先の上に置く */
+/* 入力欄などは会話の下端に固定する。下端の帯がある幅では、その上に置く */
 .nd-chat {
-  --nd-chat-bottom: calc(var(--size-target-min) + var(--space-4) + env(safe-area-inset-bottom));
+  --nd-chat-bottom: var(--nd-bar-height);
 }
-.nd-composer {
+.nd-chat-dock {
   position: sticky;
   inset-block-end: var(--nd-chat-bottom);
-  background: var(--color-surface);
-  border-block-start: 1px solid var(--color-border);
-  padding-block: var(--space-2);
+  /* 会話が短くても、画面の下に置く */
+  margin-block-start: auto;
+  padding-block-end: var(--space-2);
+  background: var(--color-ground);
 }
 .nd-chat-end {
   scroll-margin-block-end: var(--nd-chat-bottom);
 }
+.nd-composer > p {
+  margin-block: var(--space-1) 0;
+}
+.nd-composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--space-4);
+}
+.nd-composer-box:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+/* 書いた分だけ伸びる。field-sizing を知らないブラウザーでは、2 行のまま中で送る */
 .nd-composer textarea {
-  min-block-size: calc(var(--size-target-min) * 2);
+  flex: 1;
+  min-inline-size: 0;
+  max-block-size: 30vh;
+  padding: var(--space-2);
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: var(--font-size-chat);
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
 }
-@media (min-width: 640px) {
-  .nd-organizers {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    gap: var(--space-4);
-  }
-  .nd-organizers-chat {
-    display: block;
-  }
-  .nd-organizers[data-opened] .nd-organizers-list {
-    display: block;
-  }
-  .nd-organizers-back {
-    display: none;
-  }
-  /* 左の帯の幅では下の帯が無い。右の段の会話は、一覧を画面の外へ送らないように流れの中だけをスクロールする */
-  .nd-chat {
-    --nd-chat-bottom: 0px;
-  }
-  .nd-organizers-chat .nd-chat-flow {
-    max-block-size: 50vh;
-    overflow-y: auto;
-  }
+.nd-composer textarea::placeholder {
+  color: var(--color-muted);
 }
-
+.nd-composer-box .nd-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
 /* 答えの欄は箱を作らない。固定の帯が動ける範囲（包む箱）を画面の本文の全体にし、
    答えの欄が画面の外にある間に帯が欄の頭まで引き上がって、課題や選択肢の上へ重ならないようにする */
 .nd-answers {
   display: contents;
 }
-/* 承認の詳細と問いの答え。スマートフォンの幅では、画面の下の帯の上に固定する */
+/* 承認の詳細と問いの答え。スマートフォンの幅では、画面の下端に固定する */
 .nd-answer-bar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   padding-block: var(--space-2);
 }
+/* スマートフォンの幅では、上の帯の主操作も下端の固定の帯に出す。
+   下の固定の帯の高さを送りの余白に入れ、フォーカスした要素を帯の下に隠さない（WCAG 2.4.11） */
 @media (max-width: 639px) {
+  :root {
+    --nd-bar-space: 0px;
+    scroll-padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-2));
+  }
+  :root:has(.nd-top-action, .nd-chat-dock) {
+    --nd-bar-space: calc(var(--size-target-min) + var(--space-8));
+  }
+  /* 答えの 3 つのボタンは狭い幅で 2 段に折り返すので、2 段分を空ける */
+  :root:has(.nd-answer-bar) {
+    --nd-bar-space: calc(var(--size-target-min) * 2 + var(--space-8));
+  }
+  :root:has(.nd-composer) {
+    --nd-bar-space: calc(var(--size-target-min) * 4 + var(--space-8));
+  }
   .nd-answer-bar {
     position: sticky;
-    inset-block-end: calc(var(--size-target-min) + var(--space-4) + env(safe-area-inset-bottom));
+    inset-block-end: var(--nd-bar-height);
     background: var(--color-ground);
+  }
+  .nd-top-action {
+    position: fixed;
+    inset-block-end: var(--nd-bar-height);
+    inset-inline: 0;
+    padding: var(--space-2) var(--space-4);
+    background: var(--color-ground);
+    border-block-start: 1px solid var(--color-border);
+  }
+  .nd-body > main:has(.nd-top-action) {
+    padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-4));
+  }
+}
+/* 横にしたスマートフォン。下端の固定の帯を本文の流れに戻して、本文の高さを残す */
+@media (max-width: 639px) and (max-height: 499px) {
+  :root:has(.nd-top-action, .nd-answer-bar, .nd-chat-dock, .nd-composer) {
+    --nd-bar-space: 0px;
+  }
+  .nd-answer-bar,
+  .nd-body .nd-chat-dock,
+  .nd-top-action {
+    position: static;
+  }
+  .nd-top-action {
+    padding: 0;
+    border-block-start: none;
   }
 }
 .nd-choices {
@@ -570,11 +1079,295 @@ textarea {
   gap: var(--space-2);
   min-block-size: var(--size-target-min);
 }
+/* 押せる範囲は決めた大きさのまま、見える印だけを文字に合わせた大きさにする */
 .nd-choice input {
+  appearance: none;
+  display: grid;
+  place-content: center;
   inline-size: var(--size-target-min);
   block-size: var(--size-target-min);
   flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nd-choice input::before {
+  content: "";
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 2px solid var(--color-muted);
+  border-radius: var(--space-1);
+  background: var(--color-surface);
+}
+.nd-choice input[type="radio"]::before {
+  border-radius: 50%;
+}
+.nd-choice input:checked::before {
+  border-color: var(--color-primary-bg);
+  background: var(--color-primary-bg);
+  box-shadow: inset 0 0 0 3px var(--color-surface);
+}
+.nd-choice input:disabled::before {
+  opacity: 0.5;
+}
+/* 色を OS が決める表示では、塗りが消えるので OS の部品に戻す */
+@media (forced-colors: active) {
+  .nd-choice input {
+    appearance: auto;
+  }
+  .nd-choice input::before {
+    content: none;
+  }
 }
 .nd-choice .nd-note {
   display: block;
+}
+
+.nd-local-rows {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-local-row {
+  border: 1px solid var(--color-border);
+  border-radius: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.nd-local-row > a {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-local-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+}
+.nd-run-reason {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.nd-machine-item {
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.nd-machine-item code {
+  margin-inline: var(--space-1);
+}
+.nd-command {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+/* R17 手元の会話 */
+.nd-body > main:has(> .nd-local-session) {
+  padding-block: 0;
+}
+.nd-local-main {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height));
+}
+.nd-local-main > .nd-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* 会話と入力欄は、読みやすい幅で止めて中央に置く */
+.nd-local-main > .nd-chat > :not(dialog) {
+  inline-size: 100%;
+  max-inline-size: var(--size-chat-max);
+  margin-inline: auto;
+}
+.nd-local-main .nd-chat-flow {
+  font-size: var(--font-size-chat);
+  line-height: 1.8;
+}
+.nd-local-main .nd-document h2 {
+  font-size: var(--font-size-title);
+}
+.nd-local-main .nd-document > :first-child {
+  margin-block-start: 0;
+}
+.nd-local-main .nd-document :not(pre) > code {
+  padding-inline: var(--space-1);
+  border-radius: var(--space-1);
+  background: var(--color-side);
+}
+.nd-local-main .nd-document code {
+  font-size: var(--font-size-body);
+}
+.nd-local-head {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  background: var(--color-ground);
+  overflow-wrap: anywhere;
+}
+.nd-local-head h1,
+.nd-local-head > p {
+  margin: 0;
+}
+.nd-local-head h1 {
+  min-inline-size: 0;
+}
+.nd-local-actions {
+  position: relative;
+  display: flex;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+.nd-local-actions > .nd-menu {
+  position: static;
+}
+.nd-local-actions .nd-menu-button {
+  border-color: transparent;
+  background: none;
+  color: var(--color-muted);
+}
+.nd-local-actions > .nd-menu > .nd-menu-panel {
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+}
+/* 補助パネル。1024 px 未満では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
+.nd-panel {
+  position: fixed;
+  inset-block: var(--nd-top-space) var(--nd-bar-height);
+  inset-inline: 0;
+  z-index: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-ground);
+}
+.nd-panel-head {
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-ground);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-panel-head h2 {
+  margin: 0;
+}
+.nd-panel-body {
+  padding: var(--space-3) var(--space-4);
+}
+@media (max-width: 1023px) {
+  .nd-local-session[data-paneled="true"] > .nd-local-main {
+    visibility: hidden;
+  }
+}
+@media (min-width: 640px) {
+  .nd-panel {
+    inset-inline-start: var(--size-side);
+  }
+  :root:has(.nd-composer) {
+    scroll-padding-block-end: calc(var(--nd-bar-height) + 12rem);
+  }
+}
+/* 高さに余裕のある画面では、見出しも上に留める */
+@media (min-width: 640px) and (min-height: 600px) {
+  .nd-local-head {
+    position: sticky;
+    inset-block-start: var(--nd-top-space);
+    z-index: 1;
+  }
+  :root:has(.nd-local-head) {
+    scroll-padding-block-start: calc(var(--nd-top-space) + 7rem);
+  }
+}
+@media (min-width: 1024px) {
+  .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
+    max-inline-size: none;
+    padding-inline-end: calc(var(--size-panel) + var(--space-4));
+  }
+  .nd-panel {
+    inset-inline-start: auto;
+    inline-size: var(--size-panel);
+    border-inline-start: 1px solid var(--color-border);
+  }
+}
+/* 手元の会話の status。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
+.nd-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--font-size-note);
+}
+.nd-status[data-stale="true"] {
+  color: var(--color-muted);
+}
+.nd-status summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  min-inline-size: var(--size-target-min);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.nd-usage {
+  display: inline-flex;
+  gap: var(--space-1);
+  border-radius: var(--radius-base);
+}
+.nd-usage[data-level="note"] {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-usage[data-level="warn"] {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+/* 画面の外の単位は、描画を省く（行の仮想化はしない。決定 19） */
+.nd-local-session .nd-chat-flow > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 5rem;
+}
+.nd-local-session .nd-chat-flow article {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+/* 下へ戻るボタンは、固定した領域のすぐ上に浮かべる */
+.nd-chat-jump {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  padding-block-end: var(--space-2);
+  pointer-events: none;
+}
+.nd-chat-jump button {
+  pointer-events: auto;
+}
+.nd-chat-newer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* 送った文が長くても、下端の固定の領域で会話を隠さない */
+.nd-sent-messages {
+  max-block-size: 25vh;
+  overflow-y: auto;
+}
+/* 固定した領域の中にフォーカスがある間は、その側の送りの余白を外す。余白を残すと、1 文字を打つたびに会話が動く */
+:root:root:has(.nd-chat-dock :focus) {
+  scroll-padding-block-end: 0;
+}
+:root:root:has(.nd-local-head :focus) {
+  scroll-padding-block-start: 0;
 }

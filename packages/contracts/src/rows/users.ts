@@ -14,7 +14,7 @@ export const emailLabel = z.string().trim().toLowerCase().min(1).max(254);
 
 // 利用者（USER#<利用者> / USER）。上書き。
 // login_count は結んだログインの数（1 以上）。初めてのサインインの sessions.create が 1 で書き、logins.create が 1 足し、
-// logins.delete が「2 以上」を条件に 1 引く（docs/design/data.md の「Cognito の主体の対応の行」の書き方の表）
+// logins.delete が「2 以上」を条件に 1 引く（docs/nd-factory/detail/signin.md の「ログインを外す」）
 export const userRow = overwriteRow(1, {
   user_id: idOf("usr"),
   login_count: z.int().min(1),
@@ -27,7 +27,7 @@ export type UserRow = z.infer<typeof userRow>;
 export const userKey = (row: UserRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "USER" });
 
 // ログインの組（USER#<利用者> / LOGIN#<IdP>#<主体>）。上書き（作ると消すのほかは、ログインの付け替えで cognito_sub と bound_auth_time を書き換えるため、
-// docs/specifications/contracts-and-core.md の行の書き手の決定 2 で version を持つ）。
+// docs/nd-factory/detail/core.md の行の書き手の決定 2 で version を持つ）。
 // cognito_sub は外すときに Cognito の主体の対応の行の鍵を組む値、bound_auth_time は対応の行の bound_auth_time を写した値
 // （結んだ時のサインインの時刻。users.get がログインごとに返し、logins.delete の要素が読んだ値として持って照らす）
 export const loginRow = overwriteRow(1, {
@@ -58,7 +58,7 @@ export const loginSubjectRow = overwriteRow(1, {
 export type LoginSubjectRow = z.infer<typeof loginSubjectRow>;
 export const loginSubjectKey = (row: LoginSubjectRow): RowKey => ({ pk: `LOGIN#${row.idp}#${row.subject}`, sk: "LOGIN" });
 
-// 解除の予約（USER#<利用者> / LOGIN_DELETE。docs/specifications/login-unlink-and-session-guards.md の「データ・設定」）。ログインの連携を解除する要求が、
+// 解除の予約（USER#<利用者> / LOGIN_DELETE。docs/nd-factory/detail/signin.md の「ログインを外す」）。ログインの連携を解除する要求が、
 // Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。上書き（実行のリースの引き継ぎと延長で書き換えるため、行の書き手の決定 2 で version を持つ）。
 // idp・subject・cognito_sub は解除するログインと、予約を取った時に照合した Cognito の利用者の sub。
 // attempt_id は実行のリースを持つ実行の ID、lease_key はリースを取得した要求の冪等キー、lease_until はリースの期限。
@@ -76,7 +76,7 @@ export const loginDeleteRow = overwriteRow(1, {
 export type LoginDeleteRow = z.infer<typeof loginDeleteRow>;
 export const loginDeleteKey = (row: LoginDeleteRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "LOGIN_DELETE" });
 
-// Cognito の主体の対応の行（COGNITO#<Cognito の sub> / COGNITO。docs/design/data.md の「Cognito の主体の対応の行」）。
+// Cognito の主体の対応の行（COGNITO#<Cognito の sub> / COGNITO。docs/nd-factory/detail/signin.md の「ログインの行」）。
 // Cognito の access token は IdP の主体でなく Cognito の利用者の sub を持つため、認証（userOfSubject）はこの行を強い整合で読んで利用者を引く。
 // Cognito は IdP のアカウントごとに別の利用者（別の sub）を作るため、ログインの組と 1 対 1 に当たる。
 // 行は状態を持たず、行があることがその sub を利用者へ結んでいることである。結ぶときに無いときだけ書き、外すときに消す（書き換えない）。
@@ -93,7 +93,7 @@ export const cognitoSubjectRow = overwriteRow(1, {
 export type CognitoSubjectRow = z.infer<typeof cognitoSubjectRow>;
 export const cognitoSubjectKey = (row: CognitoSubjectRow): RowKey => ({ pk: `COGNITO#${row.cognito_sub}`, sk: "COGNITO" });
 
-// セッションの取り消しの行（COGNITO#<Cognito の sub> / REVOKED#<origin_jti>。docs/design/data.md の「セッションの取り消しの行」）。
+// セッションの取り消しの行（COGNITO#<Cognito の sub> / REVOKED#<origin_jti>。docs/nd-factory/detail/signin.md の「サインアウトとセッションの取り消し」）。
 // sessions.delete が無いときだけ書き、TTL で消える（version を持たない）。session_id は取り消したセッションの origin_jti。
 // expire_at は revoked_at に SESSION_REVOKED_KEEP_MS を足した時刻を expireAtSeconds で秒にした値。認証は行があれば expire_at によらず断つ。
 // SESSION_REVOKED_KEEP_MS は packages/core/src/auth/authenticate.ts にあり、期限を過ぎた token の sessions.delete を受ける猶予を含む長さ
@@ -106,7 +106,7 @@ export const sessionRevocationRow = versionlessRow(1, {
 export type SessionRevocationRow = z.infer<typeof sessionRevocationRow>;
 export const sessionRevocationKey = (row: SessionRevocationRow): RowKey => ({ pk: `COGNITO#${row.cognito_sub}`, sk: `REVOKED#${row.session_id}` });
 
-// 使った認可コードの印の行（GHCODE#<認可コードの SHA-256> / GHCODE。docs/design/data.md の「使った認可コードの行」）。
+// 使った認可コードの印の行（GHCODE#<認可コードの SHA-256> / GHCODE。docs/nd-factory/detail/signin.md の「GitHub の仲介の端点」）。
 // GitHub のサインインの仲介が、GitHub との交換に成功した認可コードを無いときだけ書き、同じコードの 2 回目の交換を拒む。
 // TTL で消える（version を持たない）。認可コードの値そのものは持たず、SHA-256 の 16 進を持つ。
 // expire_at は used_at に GITHUB_CODE_KEEP_MS を足した時刻を expireAtSeconds で秒にした値
@@ -122,7 +122,7 @@ export const githubCodeKey = (row: GithubCodeRow): RowKey => ({ pk: `GHCODE#${ro
 // ログインをつなぐ流れの状態。open: 交換の前・verified: 交換して照らし、利用者の確かめを待つ・used: 結んだ
 export const loginLinkState = z.enum(["open", "verified", "used"]);
 
-// ログインをつなぐ流れの行（USER#<利用者> / LINK#<流れの ID>。docs/design/data.md の「ログインをつなぐ流れの行」）。
+// ログインをつなぐ流れの行（USER#<利用者> / LINK#<流れの ID>。docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
 // login_links.create が open で無いときだけ書き、logins.create の交換の要素が open を条件に verified へ、確定の要素が結ぶのと同じトランザクションで used へ書き換える。
 // 上書き（決定 2 で version を持つ。状態の遷移の条件はハンドラーが読んだ行で照らし、確定の条件は読んだ version にする）。列の有無の決まり（code_verifier は open の間だけ・candidate_* は verified の間だけ・
 // exchange_*・account_label は verified と used の間・used_idempotency_key・linked_* は used の間）は書き手（#4）が守る。
@@ -161,17 +161,22 @@ export const delegationRow = overwriteRow(1, {
   delegation_id: idOf("dlg"),
   user_id: idOf("usr"),
   client_name: z.string().min(1).max(64),
-  scope_project_ids: z.array(idOf("prj")).min(1),
+  scope_project_ids: z.array(idOf("prj")),
+  // 範囲に「自分の手元のマシン」を選んだ印。立つ委任だけ scope_project_ids が空でよい（下の refine）
+  scope_local_machines: z.boolean().optional(),
   scope_kind: z.enum(["read", "run", "manage"]),
   secret_sha256: sha256Hex,
   expires_at: utcDateTime,
   created_at: utcDateTime,
   revoked_at: utcDateTime.optional(),
+}).refine((row) => row.scope_project_ids.length >= 1 || row.scope_local_machines === true, {
+  message: "プロジェクトの並びは、範囲に自分の手元のマシンを選んだ委任のほかは 1 件以上",
+  path: ["scope_project_ids"],
 });
 export type DelegationRow = z.infer<typeof delegationRow>;
 export const delegationKey = (row: DelegationRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `DELEGATION#${row.delegation_id}` });
 
-// 委任の使った時刻（USER#<利用者> / DELEGATION_USED#<委任>。docs/specifications/contracts-and-core.md の行の書き手の決定 10）。上書き。
+// 委任の使った時刻（USER#<利用者> / DELEGATION_USED#<委任>。docs/nd-factory/detail/core.md の行の書き手の決定 10）。上書き。
 // authenticate が委任の認証に成功した後だけ、委任の行の version と incarnation の照らしと一緒に書く。委任の行と同じ長さ残り、表の期限を持たない
 export const delegationUsedRow = overwriteRow(1, {
   delegation_id: idOf("dlg"),

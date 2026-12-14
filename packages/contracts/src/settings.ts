@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ND_RUNTIME_MIN_VERSION } from "./operations/machine-endpoint.ts";
+import { vapidPublicKey } from "./web-config.ts";
 
 // 設定のファイルの形の正本。JSON Schema と見本はここから作る（scripts/generate.ts）。
 // 読む構成要素の無いキーは置かない。キーを足すのは、それを読む部品を足すときだけにする。
@@ -31,6 +33,44 @@ const SIGNING_KEY_SHAPE = /^[a-z0-9]{1,16}$/;
 
 const email = z.email("メールの形でない");
 
+// 手元のマシンの量の上限と最小の版の既定（docs/nd-factory/detail/machines.md の「異常系」）。
+// 保存の量はマシンごと・30 日の窓の中のチャンクの本文の合計、要求はマシンごと・1 分、マシンの台数は利用者ごと
+export const LOCAL_LIMIT_DEFAULTS = Object.freeze({
+  maxStoredBytes: 1_073_741_824,
+  maxRequestsPerMinute: 120,
+  maxMachinesPerUser: 10,
+});
+
+const MB = 1_048_576;
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+function semverParts(v: string): [number, number, number] {
+  const [a = "0", b = "0", c = "0"] = v.split(".");
+  return [Number(a), Number(b), Number(c)];
+}
+
+// a が b より古いか
+function olderThan(a: string, b: string): boolean {
+  const x = semverParts(a);
+  const y = semverParts(b);
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  }
+  return false;
+}
+
+// 最小の版は既定より下げられない（下げると、互換を外した古い nd ランタイムを受けてしまう）。範囲の外と既定より低い版は parseSettings が止める
+const localSettings = z.strictObject({
+  max_stored_mb_per_machine: z.int("整数にする").min(1, "1 以上にする").max(102_400, "102400 以下にする").optional(),
+  max_requests_per_minute: z.int("整数にする").min(30, "30 以上にする").max(6_000, "6000 以下にする").optional(),
+  max_machines_per_user: z.int("整数にする").min(1, "1 以上にする").max(100, "100 以下にする").optional(),
+  min_runtime_version: z
+    .string()
+    .regex(SEMVER, "<主>.<副>.<修正> の形にする（例 1.2.3）")
+    .refine((v) => !olderThan(v, ND_RUNTIME_MIN_VERSION), `既定の最小の版 ${ND_RUNTIME_MIN_VERSION} より低くできない`)
+    .optional(),
+});
+
 // 署名の鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
 // 枠の重なりと active_signing_key の所属は JSON Schema に出ず、parseSettings だけが照らす
 const githubLogin = z
@@ -49,6 +89,25 @@ const githubLogin = z
     message: "signing_keys のどれかにする",
   });
 
+// リポジトリを読み書きする GitHub App（docs/operations/idp-and-apps.md の「GitHub App」）。
+// 空の {} で秘密の器だけを作り、人が器へ秘密の値を入れた後に app を書く。app が無い間は導入を結べない
+const githubApp = z.strictObject({
+  app: z
+    .strictObject({
+      id: z.int("整数にする").min(1, "1 以上にする"),
+      client_id: z.string().min(1, "空にできない"),
+      // App の公開の URL（https://github.com/apps/<slug>）の最後の部分
+      slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/, "App の URL の最後の部分（小文字の英数字とハイフン）にする"),
+    })
+    .optional(),
+});
+
+// 端末への Web Push（docs/operations/settings.md の「Web Push」）。空の {} で秘密鍵の器だけを作り、人が器へ VAPID の秘密鍵を入れた後に
+// 対の公開鍵を書く。公開鍵が無い間は、画面が端末を通知先に足せない。Slack の通知先は設定が要らない
+const webPush = z.strictObject({
+  public_key: vapidPublicKey.optional(),
+});
+
 export const settingsSchema = z.strictObject({
   prefix: z
     .string()
@@ -63,6 +122,10 @@ export const settingsSchema = z.strictObject({
     // 無ければサインインの手段は Google だけになる
     github: githubLogin.optional(),
   }),
+  // 無ければ GitHub App を使わず、プロジェクトを作れない
+  github_app: githubApp.optional(),
+  // 無ければ Web Push を使わない
+  web_push: webPush.optional(),
   pipeline: z
     .strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),
@@ -100,6 +163,7 @@ export const settingsSchema = z.strictObject({
       notify_emails: z.array(email).max(MAX_OPS_EMAILS, `${MAX_OPS_EMAILS} 件までにする`).optional(),
     })
     .optional(),
+  local: localSettings.optional(),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -131,6 +195,23 @@ export function infraValues(s: Settings): InfraValues {
     budgetUsd: s.budget?.monthly_usd ?? INFRA_DEFAULTS.budgetUsd,
     budgetScope: s.budget?.scope ?? INFRA_DEFAULTS.budgetScope,
     opsEmails: [...(s.ops?.notify_emails ?? INFRA_DEFAULTS.opsEmails)],
+  };
+}
+
+// 手元のマシンの量の上限と最小の版。設置の設定の local に既定を入れた値
+export type LocalValues = {
+  maxStoredBytes: number;
+  maxRequestsPerMinute: number;
+  maxMachinesPerUser: number;
+  minRuntimeVersion: string;
+};
+
+export function localValues(s: Settings): LocalValues {
+  return {
+    maxStoredBytes: s.local?.max_stored_mb_per_machine === undefined ? LOCAL_LIMIT_DEFAULTS.maxStoredBytes : s.local.max_stored_mb_per_machine * MB,
+    maxRequestsPerMinute: s.local?.max_requests_per_minute ?? LOCAL_LIMIT_DEFAULTS.maxRequestsPerMinute,
+    maxMachinesPerUser: s.local?.max_machines_per_user ?? LOCAL_LIMIT_DEFAULTS.maxMachinesPerUser,
+    minRuntimeVersion: s.local?.min_runtime_version ?? ND_RUNTIME_MIN_VERSION,
   };
 }
 

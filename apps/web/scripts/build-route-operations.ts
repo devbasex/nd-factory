@@ -7,14 +7,15 @@ import { gfm } from "micromark-extension-gfm";
 
 // 画面の文書の「画面一覧」の表から、ルートごとの操作の名前の生成物を作る（正本は表の 1 か所）
 
-export const SCREENS_DOC = resolve(fileURLToPath(new URL("../../../docs/design/screens.md", import.meta.url)));
+export const SCREENS_DOC = resolve(fileURLToPath(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url)));
 const GENERATED = resolve(fileURLToPath(new URL("../src/routes/route-operations.generated.ts", import.meta.url)));
 
 const HEADING = "画面一覧";
 const ROUTE_COLUMN = "HTTP のルート";
 const OPERATION_COLUMN = "読む・書く API の操作";
 const OPERATION_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
-const ROUTE_IDS = Array.from({ length: 16 }, (_, i) => `R${i + 1}`);
+// R7（問い）と R15（オーガナイザーの会話）は欠番にする。ほかの画面の番号を変えない
+const ROUTE_IDS = Array.from({ length: 17 }, (_, i) => `R${i + 1}`).filter((id) => id !== "R7" && id !== "R15");
 
 type Node = { type: string; value?: string; depth?: number; children?: Node[] };
 
@@ -47,7 +48,7 @@ export function parseScreensTable(markdown: string): Map<string, string[]> {
   }
   const missing = ROUTE_IDS.filter((id) => !map.has(id));
   if (missing.length > 0 || map.size !== ROUTE_IDS.length) {
-    throw new Error(`表のルートが R1〜R16 とそろわない: ${missing.join(", ")}`);
+    throw new Error(`表のルートが R1〜R17（R7・R15 は欠番）とそろわない: ${missing.join(", ")}`);
   }
   return map;
 }

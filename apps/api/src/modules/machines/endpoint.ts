@@ -1,0 +1,225 @@
+import { approvalRequest, laneInstructionResultsRequest, laneInstructionsRequest, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
+import type { Logger } from "@nd-factory/core/log";
+import type { LocalMachineRoutes } from "../local/index.ts";
+import type { LaneMachineRoutes } from "../sprints/machine.ts";
+import { heartbeatsCreate, ownerNameOf } from "./heartbeats.ts";
+import { judgeRequestRate } from "./limits.ts";
+import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
+import { commitMachineRequest, readMachine } from "./rows.ts";
+import type { RatePatch } from "./limits.ts";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
+import { checkRuntimeVersion } from "./version.ts";
+import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
+import { operationByRoute } from "@nd-factory/contracts/operations";
+
+// エンドポイント machine の HTTP の要求の処理。利用者向けの振り分け（dispatch）を通さない（本文のバイト列と要求の nonce のヘッダと応答のヘッダが要るため）。
+// 順は 経路 → 版 → token と proof → 要求の数 → 本文の形 → 経路ごとの処理。拒んだ要求はマシンの行を書かない（持ち主へ結べる拒みは照合が持ち主の操作の記録へ残す）
+
+const FN = "machine-fn";
+const DPOP_NONCE_HEADER = "DPoP-Nonce";
+const REQUEST_NONCE_HEADER = "ND-Request-Nonce";
+
+// 受け付ける操作の名前。経路は形の正本の経路の登録から引く（I14）
+const HEARTBEAT_OPERATION = "machine.heartbeats.create";
+const CHUNK_OPERATION = "machine.local_messages.create";
+const INPUTS_OPERATION = "machine.local_inputs.list";
+const INPUT_RESULTS_OPERATION = "machine.local_input_results.create";
+const LANE_INSTRUCTIONS_OPERATION = "machine.lane_instructions.list";
+const LANE_RESULTS_OPERATION = "machine.lane_instruction_results.create";
+const APPROVALS_OPERATION = "machine.approvals.create";
+const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
+const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
+const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION, LANE_INSTRUCTIONS_OPERATION, LANE_RESULTS_OPERATION, APPROVALS_OPERATION, SESSION_INSTRUCTIONS_OPERATION, SESSION_REPORTS_OPERATION, REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION]);
+
+// ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
+export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(event.headers ?? {})) {
+    if (key.toLowerCase() === wanted && value !== undefined) return value;
+  }
+  return null;
+}
+
+function bearerOf(event: HttpEvent): string {
+  const value = header(event, "authorization");
+  return (value === null ? null : /^Bearer\s+(\S+)$/i.exec(value)?.[1]) ?? "";
+}
+
+function reply(status: number, body: unknown, extra: Readonly<Record<string, string>> = {}): HttpResponse {
+  const isProblem = status >= 400;
+  return { statusCode: status, headers: { "cache-control": "no-store", "content-type": isProblem ? "application/problem+json" : "application/json", ...extra }, body: JSON.stringify(body) };
+}
+
+const problem = (status: number, reason: string | null, extra: Readonly<Record<string, string>> = {}, more: Record<string, unknown> = {}): HttpResponse =>
+  reply(status, { type: "about:blank", status, ...(reason === null ? {} : { reason }), ...more }, extra);
+
+// 要求の URL（proof の htu）。API の URL が分かればそれを、無ければ Host ヘッダから組む
+function urlOf(event: HttpEvent, apiUrl: string | null): string {
+  if (apiUrl !== null) return `${apiUrl.replace(/\/+$/, "")}${event.rawPath}`;
+  return `https://${header(event, "host") ?? ""}${event.rawPath}`;
+}
+
+export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes): (event: HttpEvent) => Promise<HttpResponse> {
+  return async (event) => {
+    const requestId = event.requestContext.requestId;
+    const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
+    const response = await handle(event, deps, local, lanes, log).catch((error: unknown) => {
+      log.error("エンドポイント machine の処理が投げた", { error: error instanceof Error ? error.name : "unknown" });
+      return problem(503, "unavailable");
+    });
+    return await signed(event, response, deps, log);
+  };
+}
+
+// 拒む応答も含めて、応答に署名のヘッダを足す。署名できなければ、そのまま返す（検証する nd ランタイムは受けずに送り直し、検証を知らない版は動き続ける）
+async function signed(event: HttpEvent, response: HttpResponse, deps: MachineEndpointDeps, log: Logger): Promise<HttpResponse> {
+  const requestNonce = header(event, REQUEST_NONCE_HEADER);
+  if (deps.signResponse === undefined || requestNonce === null) return response;
+  try {
+    const added = await deps.signResponse({ url: urlOf(event, deps.apiUrl), requestNonce, status: response.statusCode, body: Buffer.from(response.body, "utf8"), header: (name) => header(response, name) });
+    return { ...response, headers: { ...response.headers, ...added } };
+  } catch (error) {
+    log.error("応答に署名できない", { error: error instanceof Error ? error.name : "unknown" });
+    return response;
+  }
+}
+
+async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes, log: Logger): Promise<HttpResponse> {
+  const requestId = event.requestContext.requestId;
+  const operation = operationByRoute(event.rawPath)?.name;
+  if (operation === undefined || !SUPPORTED_OPERATIONS.has(operation)) return problem(404, null);
+  if (event.requestContext.http.method.toUpperCase() !== "POST") return problem(405, null);
+
+  // 版は token と proof より先に見る。古い nd ランタイムの要求は読まずに 426 を返し、何も書かない
+  const version = checkRuntimeVersion(header(event, RUNTIME_VERSION_HEADER) ?? undefined, deps.limits.minRuntimeVersion);
+  if (!version.ok) {
+    log.warn("nd ランタイムの版が古い", { min_version: version.minVersion });
+    return problem(426, "runtime_outdated", { [RUNTIME_MIN_VERSION_HEADER]: version.minVersion }, { min_version: version.minVersion });
+  }
+
+  const body = event.body === undefined ? new Uint8Array() : event.isBase64Encoded ? Buffer.from(event.body, "base64") : Buffer.from(event.body, "utf8");
+  // コマンド 1 つの登録は token を持つ前の要求。登録コードと、それに結んだ proof で照合する（registrations.ts）
+  if (operation === REGISTRATION_CLAIM_OPERATION || operation === REGISTRATION_CONFIRM_OPERATION) {
+    const result = await registrationRequest({ operation, code: bearerOf(event), proof: header(event, "dpop"), url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, log }, deps);
+    return reply(result.status, result.body);
+  }
+  const auth = await authenticateMachine(
+    { token: bearerOf(event), proof: header(event, "dpop"), method: "POST", url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, operation, log },
+    deps,
+  );
+  if (!auth.ok) {
+    log.warn("手元のマシンの要求を拒んだ", { row: auth.row, reason: auth.reason, ...(auth.principal === null ? {} : { machine_id: auth.principal.machineId }) });
+    return problem(401, auth.reason, auth.nonce === undefined ? {} : { [DPOP_NONCE_HEADER]: auth.nonce }, auth.detail === undefined ? {} : { detail: auth.detail });
+  }
+
+  // 要求の数は、マシンの行を読んだ照合の後に見る。上限に達した要求は何も書かない（jti も記さない）
+  const nowMs = deps.clock.epochMs();
+  const rate = judgeRequestRate(auth.row, nowMs, deps.limits.maxRequestsPerMinute);
+  if (!rate.ok) {
+    log.warn("要求の数が上限に達した", { machine_id: auth.machineId, reason: "request_limit" });
+    return problem(429, "request_limit", { "retry-after": String(rate.retryAfterSeconds) });
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(Buffer.from(body).toString("utf8"));
+  } catch {
+    return problem(400, "body_not_json");
+  }
+
+  const audit = machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" });
+  if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  if (operation === LANE_INSTRUCTIONS_OPERATION || operation === LANE_RESULTS_OPERATION || operation === APPROVALS_OPERATION) return lanesExchange(operation, auth, json, deps, local, lanes, { rate: rate.patch, audit, log, nowMs });
+  if (operation === SESSION_INSTRUCTIONS_OPERATION || operation === SESSION_REPORTS_OPERATION) return sessionsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  const result = await heartbeatsCreate(auth, json, deps, local, lanes, { runtimeVersion: version.version, rate: rate.patch, audit, log });
+  if (result.kind === "invalid") return problem(400, "body_invalid");
+  if (result.kind === "ok") {
+    log.info("ハートビートを受けた", { machine_id: auth.machineId, status: 200 });
+    return reply(200, result.body, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+  }
+  return conflictResponse(deps, auth);
+}
+
+// チャンクの受け取り。local.messagesCreate が返した書き込みを、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる。
+// 保存の量の上限では何も書かずに 429 storage_limit（jti も記さない）。token は送った未使用の値を使ったときだけ使用中へ上げる
+async function chunksCreate(auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const result = await local.messagesCreate(deps.db, { machineId: auth.machineId, machine: auth.row, body: json, nowMs, maxStoredBytes: deps.limits.maxStoredBytes, log });
+  if (result.kind === "invalid") return problem(400, "body_invalid");
+  if (result.kind === "limited") return problem(429, "storage_limit", { "retry-after": String(result.retryAfterSeconds) });
+  const outcome = await commitMachineRequest(
+    deps.db,
+    auth.row,
+    auth.accept,
+    { nowMs, expectState: "online", set: { ...context.rate, ...result.machineSet }, rotation: "promote", advanceNonce: true },
+    [...result.writes, context.audit],
+    log,
+  );
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { results: result.results, inputs: [], request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
+async function inputsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  let body: Record<string, unknown>;
+  let writes: readonly TransactItem[] = [];
+  if (operation === INPUTS_OPERATION) {
+    const inputs = await local.inputsList(deps.db, auth.machineId, json, nowMs);
+    if (inputs === null) return problem(400, "body_invalid");
+    const ownerName = inputs.some((input) => input.question_id === null) ? await ownerNameOf(deps, auth) : null;
+    body = { inputs, ...(ownerName === null ? {} : { owner_name: ownerName }) };
+  } else {
+    const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
+    if (recorded === null) return problem(400, "body_invalid");
+    body = { results: recorded.results };
+    writes = recorded.writes;
+  }
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [...writes, context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// レーンの指示と承認資料の受け渡し。要求の照合と記録を先に確定させ、レーンはその後に 1 本ずつ別のトランザクションで書く
+// （1 回の要求が同じスプリントの複数のレーンを変えうるため）。途中で投げたら 503 にし、マシンが同じ要求を送り直す
+async function lanesExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const request = operation === LANE_INSTRUCTIONS_OPERATION ? laneInstructionsRequest : operation === APPROVALS_OPERATION ? approvalRequest : laneInstructionResultsRequest;
+  if (!request.safeParse(json).success) return problem(400, "body_invalid");
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  let body: Record<string, unknown>;
+  if (operation === LANE_INSTRUCTIONS_OPERATION) body = { instructions: await lanes.instructions(deps.db, auth.machineId, nowMs, log) };
+  else if (operation === APPROVALS_OPERATION) body = { result: await lanes.approval(deps.db, auth.machineId, approvalRequest.parse(json), deps.clock, log) };
+  else body = { results: await lanes.results(deps.db, auth.row, laneInstructionResultsRequest.parse(json).results, nowMs, log) };
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// セッションのコンテナの指示と知らせの受け渡し。レーンと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
+async function sessionsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const reports = operation === SESSION_REPORTS_OPERATION ? sessionReportsRequest.safeParse(json) : null;
+  if (!(reports ?? sessionInstructionsRequest.safeParse(json)).success) return problem(400, "body_invalid");
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const body = reports?.data === undefined ? { instructions: await local.sessionInstructions(deps.db, auth.machineId) } : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict
+async function conflictResponse(deps: MachineEndpointDeps, auth: MachineAuthOk): Promise<HttpResponse> {
+  const now = await readMachine(deps.db, auth.userId, auth.machineId);
+  if (now === null || now.state === "deleted") return problem(401, "machine_deleted");
+  if (now.state === "suspended") return problem(401, "machine_suspended");
+  return problem(409, "token_conflict", now.server_nonce === undefined ? {} : { [DPOP_NONCE_HEADER]: now.server_nonce });
+}

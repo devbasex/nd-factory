@@ -3,19 +3,19 @@ import { IDEMPOTENCY_TTL_SECONDS, type OperationDef, withoutOnceOnly } from "@nd
 import { readRow, rowReplaceOf, writeRow } from "@nd-factory/contracts/row-codec";
 import { idempotencyCodec, idempotencyKey, type IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import type { Clock } from "./clock.ts";
-import { deleteIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type TransactItem } from "./conditional-write.ts";
+import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type TransactItem } from "./conditional-write.ts";
 import type { Db, Row, RowKey, StoredRow } from "./db.ts";
 import type { Logger } from "./log.ts";
 
-// 冪等の鍵（docs/design/api.md の「冪等の鍵」）。主体・操作・鍵の組の 1 回目を借りの行で押さえ、
+// 冪等の鍵（docs/nd-factory/detail/core.md の「冪等キー」）。主体・操作・鍵の組の 1 回目を借りの行で押さえ、
 // 済みの行は状態の書き込みと同じトランザクションで書く（settleIdempotency の 1 件を dispatch が writeAtomically へ入れる）。
 // 冪等の鍵の行は version と incarnation を持ち、取り直し・確定・手放しは読んだ（書いた）行の version と incarnation を条件にした
-// 行全体の置き換えと消しで書く（docs/specifications/contracts-and-core.md の行の書き手の決定 7・8）
+// 行全体の置き換えと消しで書く（docs/nd-factory/detail/core.md の行の書き手の決定 7・8）
 
 // 借りの期限。API の関数の時間切れ（形の正本の API_FUNCTION_TIMING。スタックも同じ値で指定する）の 2 倍（借りた要求が落ちても、この後に取り直せる）
 export const IDEMPOTENCY_LEASE_MS = 2 * API_FUNCTION_TIMING.functionTimeoutSeconds * 1000;
 
-// ログインの連携の解除の実行のリースの長さ（docs/specifications/login-unlink-and-session-guards.md の不変条件 L4）。
+// ログインの連携の解除の実行のリースの長さ（docs/nd-factory/detail/signin.md の「ログインを外す」）。
 // API の関数のタイムアウト・署名の有効期間・処理の余裕・時計のずれの余裕の和（7 分 10 秒）。前のリースの保持者の Cognito の要求が、
 // 引き継いだ実行がリースの期限の後と判定する前に、AWS に届いて処理を終えるか拒まれるための長さ
 export const LOGIN_DELETE_LEASE_MS =
@@ -31,7 +31,7 @@ export type IdempotencyClaimInput = {
   readonly fingerprint: string;
   readonly requestId: string;
   // 確定しなかった借りを、借りの期限の後なら中身の違う送り直しでも取り直してよいか。呼び手が決める（dispatch は !op.syncOutbound）。
-  // 外へ働きかける操作（Cognito を呼ぶ logins.delete など）の借りは、働きかけ始めたかもしれないため偽にして、中身の違う送り直しを reused にする（#94 が扱いを決めるまで）
+  // 外へ働きかける操作（Cognito を呼ぶ logins.delete など）の借りは、働きかけ始めたかもしれないため偽にして、中身の違う送り直しを reused にする
   readonly retakeOnChange: boolean;
 };
 
@@ -186,6 +186,16 @@ export function settleIdempotency(leased: IdempotencyRow, result: ItemResult, op
     item: rowReplaceOf(idempotencyCodec, writeRow(idempotencyCodec, leased), settled) as Row,
     version: leased.version,
     incarnation: leased.incarnation,
+    expect: { version: { kind: "value", value: leased.version }, incarnation: { kind: "value", value: leased.incarnation } },
+    onConflict: "fail",
+  });
+}
+
+// 借りの行（claimIdempotency が fresh で返した行）を、ほかの要求に取り直されずにまだ持っているかの照らし
+export function checkLeaseHeld(leased: IdempotencyRow): TransactItem {
+  return checkIfVersion({
+    table: "idempotency",
+    key: idempotencyKey(leased),
     expect: { version: { kind: "value", value: leased.version }, incarnation: { kind: "value", value: leased.incarnation } },
     onConflict: "fail",
   });

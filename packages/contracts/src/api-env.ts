@@ -9,4 +9,15 @@ export const API_ENV_NAMES = Object.freeze({
   webOrigin: "WEB_ORIGIN",
   idpNames: "IDP_NAMES",
   enabledIdps: "ENABLED_IDPS",
+  // GitHub App（設定の github_app.app を書いた設置だけが持つ）。秘密の値は渡さず、器の ARN だけを渡す
+  githubAppId: "GITHUB_APP_ID",
+  githubAppClientId: "GITHUB_APP_CLIENT_ID",
+  githubAppSlug: "GITHUB_APP_SLUG",
+  githubAppClientSecretId: "GITHUB_APP_CLIENT_SECRET_ID",
+  githubAppPrivateKeyId: "GITHUB_APP_PRIVATE_KEY_ID",
+  // 通知先の宛先の値を置く秘密の器の名前の頭。通知を送る関数も読む
+  notifySecretPrefix: "NOTIFY_SECRET_PREFIX",
+  // VAPID の公開鍵と、秘密鍵の器の ARN（設定の web_push.public_key を書いた設置だけが持つ）。通知を送る関数も読む
+  vapidPublicKey: "VAPID_PUBLIC_KEY",
+  vapidPrivateKeyId: "VAPID_PRIVATE_KEY_ID",
 } as const);

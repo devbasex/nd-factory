@@ -26,7 +26,12 @@ async function load(network: (path: string) => Response | Error) {
     },
   );
   const fetched: string[] = [];
+  const calls: string[] = [];
+  const shown: object[] = [];
   vi.stubGlobal("self", {
+    skipWaiting: async () => void calls.push("skipWaiting"),
+    clients: { claim: async () => void calls.push("claim"), openWindow: async (url: string) => void calls.push(`open ${url}`) },
+    registration: { showNotification: async (title: string, options: NotificationOptions) => void shown.push({ title, ...options }) },
     location: new URL(ORIGIN),
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
     fetch: async (input: string | Request) => {
@@ -54,7 +59,7 @@ async function load(network: (path: string) => Response | Error) {
   };
   const config = async (name: string) =>
     ((await fake.stores.get(name)?.get("/config.json")?.clone().json()) as { client_id: string } | undefined)?.client_id;
-  return { ...fake, handlers, fetched, lifecycle, request, config };
+  return { ...fake, handlers, fetched, calls, shown, lifecycle, request, config };
 }
 
 const offline = () => new TypeError("offline");
@@ -110,6 +115,19 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("running");
   });
 
+  it("画面が切り替えを頼んだときだけ、待たずに有効になって、どのタブも受け持つ", async () => {
+    const quiet = await load(online("first"));
+    await quiet.lifecycle("install");
+    await quiet.lifecycle("activate");
+    expect(quiet.calls).toEqual([]);
+
+    const sw = await load(online("first"));
+    await sw.lifecycle("install");
+    await sw.lifecycle("message", { data: { type: "activate" }, ports: [] });
+    await sw.lifecycle("activate");
+    expect(sw.calls).toEqual(["skipWaiting", "claim"]);
+  });
+
   it("ページの値を保存してから応答する", async () => {
     const sw = await load((path) => (path === "/config.json" ? offline() : new Response(path)));
     await sw.lifecycle("install");
@@ -120,5 +138,27 @@ describe("Service Worker", () => {
     });
     expect(replies).toEqual(["saved"]);
     expect(await sw.config("nd-shell-v2")).toBe("page");
+  });
+
+  it("届いた通知を出し、押すと承認の画面を直に開く（S5-2）", async () => {
+    const sw = await load(online("first"));
+    const url = `${ORIGIN}/p/prj_x/approvals/apr_y?notice=ntc_z`;
+    await sw.lifecycle("push", { data: { json: () => ({ body: "スプリントが終わりました（#12）", url, tag: "ntc_z" }) } });
+    expect(sw.shown).toEqual([{ title: "nd-factory", body: "スプリントが終わりました（#12）", tag: "ntc_z", data: url, icon: "/icon.svg" }]);
+    const press = (data: unknown) => sw.lifecycle("notificationclick", { notification: { data, close: () => void sw.calls.push("close") } });
+    await press(url);
+    expect(sw.calls).toEqual(["close", `open ${url}`]);
+    // 画面の外の URL は開かない
+    await press("https://example.com/");
+    expect(sw.calls).toEqual(["close", `open ${url}`, "close"]);
+  });
+
+  it("承認の依頼の通知だけを、人が閉じるまで残す", async () => {
+    const sw = await load(online("first"));
+    for (const kind of ["approval", "sprint_stopped", "sprint_finished", "test", undefined]) {
+      await sw.lifecycle("push", { data: { json: () => ({ body: "b", url: ORIGIN, tag: String(kind), kind }) } });
+    }
+    expect(sw.shown.filter((n) => "requireInteraction" in n)).toEqual([expect.objectContaining({ tag: "approval", requireInteraction: true })]);
+    expect(sw.shown).toHaveLength(5);
   });
 });

@@ -5,17 +5,16 @@ import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../opera
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
-import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
 
-// F24・F25: オーガナイザーと会話、オーガナイザーのランナー・手元のマシン向けの HTTP のルート（受け持つ子 #10。
-// docs/design-process/issue-24/plan.md の L2）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
-// #10 が操作を中身ごと作るときに足す（docs/specifications/contracts-and-core.md の「対象範囲」）。
-// 画面 R2・R15 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
+// F24・F25: オーガナイザーと会話、オーガナイザーのランナー・手元のマシン向けの HTTP のルート（受け持つ子 #10）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
+// #10 が操作を中身ごと作るときに足す（docs/nd-factory/detail/contracts.md の「これから作るもの」）。
+// 画面 R2・R15 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human, self } = ownedBy("#10");
 
 // ---- 形 ----
 
-// オーガナイザーの状態と、stopped の理由のコード（docs/design/organizer.md の「単位と状態」）
+// オーガナイザーの状態と、stopped の理由のコード（docs/nd-factory/detail/organizer.md の「状態」）
 const organizerState = z.enum(["active", "paused", "stopped", "ended"]);
 const stopReason = z.enum([
   "delegation_ended",
@@ -27,7 +26,7 @@ const stopReason = z.enum([
   "machine_offline",
 ]);
 
-// オーガナイザーの行。data.md のオーガナイザーの列に、一覧の行の中身（screens.md の「オーガナイザー（一覧と会話）」）の
+// オーガナイザーの行。docs/nd-factory/detail/organizer.md の状態と理由に、一覧の行の中身（画面の「オーガナイザー（一覧と会話）」）の
 // 最後の項目の要約と時刻・承認待ちの数・終わった時刻を足す
 const organizerRow = z.strictObject({
   organizer_id: idOf("org"),
@@ -37,8 +36,8 @@ const organizerRow = z.strictObject({
   stop_reason: stopReason.nullable(),
   // 立てた人の利用者の ID。送る・取り下げる・終える・再開するを出すかを画面が照らす
   created_by: idOf("usr"),
-  // 実行の場所。立てた時（再開した時）のチームの既定を写した記録で、チームの設定を変えても書き換えない（data.md の「実行の設定」）。
-  // 会話の見出しが出す（screens.md の「オーガナイザー（一覧と会話）」）
+  // 実行の場所。立てた時（再開した時）のチームの既定を写した記録で、チームの設定を変えても書き換えない（docs/nd-factory/detail/users-and-teams.md の「チームの設定」）。
+  // 会話の見出しが出す（画面の「オーガナイザー（一覧と会話）」）
   place,
   // 処理中の項目。値があれば「応答中」、active で空なら「入力待ち」
   inflight_message_id: idOf("msg").nullable(),
@@ -51,7 +50,7 @@ const organizerRow = z.strictObject({
 });
 type OrganizerRow = z.infer<typeof organizerRow>;
 
-// 会話の項目の種類（docs/design/organizer.md の「会話の項目」）。人の項目は指示・質問・起票の依頼
+// 会話の項目の種類（docs/nd-factory/detail/organizer.md の「会話」）。人の項目は指示・質問・起票の依頼
 const humanKind = z.enum(["instruction", "question", "issue_request"]);
 const messageKind = z.enum([
   ...humanKind.options,
@@ -60,11 +59,10 @@ const messageKind = z.enum([
   "phase_report",
   "lane_event",
   "approval_waiting",
-  "question_waiting",
   "organizer_state",
 ]);
 
-// 人の項目の本文の上限（docs/design/organizer.md の「会話の項目」）
+// 人の項目の本文の上限（docs/nd-factory/detail/organizer.md の「会話」）
 const BODY_MAX = 8000;
 
 const messageRow = z.strictObject({
@@ -80,15 +78,14 @@ const messageRow = z.strictObject({
   // 人の項目をオーガナイザーへ渡した時刻と、取り下げた時刻。どちらも空なら渡す前（「キャッシュ中」）
   delivered_at: at.nullable(),
   withdrawn_at: at.nullable(),
-  // 承認待ちと問いの項目の、答えが確定した時刻。値があれば「答えた」を出す（docs/design/organizer.md の「会話の項目」）。
+  // 承認待ちの項目の、答えが確定した時刻。値があれば「答えた」を出す（docs/nd-factory/detail/organizer.md の「会話」）。
   // 答えを新しい項目としてどう記録するかは #10 が持ち、読み出しは元の項目にまとめて返す
   answered_at: at.nullable(),
   // 取り下げの項目が指す元の項目
   withdraws: idOf("msg").nullable(),
-  // フェーズの報告・レーンの動きのスプリント、承認待ちの依頼、問い
+  // フェーズの報告・レーンの動きのスプリント、承認待ちの依頼
   sprint_id: idOf("spr").nullable(),
   approval_id: idOf("apr").nullable(),
-  question_id: idOf("qst").nullable(),
   // オーガナイザーの状態の項目の、移った先の状態と止まった理由
   state_change: z.enum(["paused", "stopped", "resumed", "ended"]).nullable(),
   stop_reason: stopReason.nullable(),
@@ -99,17 +96,17 @@ type MessageRow = z.infer<typeof messageRow>;
 const MESSAGE_FIELDS = z.strictObject({ kind: humanKind, body: z.string().min(1).max(BODY_MAX) });
 // 立てる入力欄。プロジェクトと題
 const CREATE_FIELDS = z.strictObject({ project_id: idOf("prj"), title: z.string().min(1).max(200) });
-// 取り下げの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+// 取り下げの入力欄。理由は任意（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」）
 const WITHDRAW_FIELDS = z.strictObject({ reason: z.string().min(1).max(2000).optional() });
 
-// 終えるの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+// 終えるの入力欄。理由は任意（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」）
 const CLOSE_FIELDS = WITHDRAW_FIELDS;
-// 終える・再開するのアイテム。読んだ時のバージョンを条件に書く（docs/design/organizer.md の「単位と状態」）
+// 終える・再開するのアイテム。読んだ時のバージョンを条件に書く（docs/nd-factory/detail/organizer.md の「状態」）
 const STATE_ITEM = { organizer_id: idOf("org"), version, idempotency_key: uuidValue };
 // 終える・再開するの結果。移った先の状態とバージョン
 const STATE_RESULT = okItem(z.strictObject({ organizer_id: idOf("org"), state: organizerState, version }));
 
-// 送る・取り下げる・終える・再開するを、立てた人でない主体が呼んだときの理由（docs/design/organizer.md の「立てた人だけが動かす」）。
+// 送る・取り下げる・終える・再開するを、立てた人でない主体が呼んだときの理由（docs/nd-factory/detail/organizer.md の「呼べる主体」）。
 // プロジェクトは読めたままなので、権限の喪失を示さない印を付ける
 const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", keepsAccess: true } as const;
 
@@ -166,7 +163,6 @@ const message = (n: number, over: Partial<MessageRow>): MessageRow => ({
   withdraws: null,
   sprint_id: null,
   approval_id: null,
-  question_id: null,
   state_change: null,
   stop_reason: null,
   ...over,
@@ -193,8 +189,8 @@ const MESSAGES: MessageRow[] = [
   message(3, { kind: "phase_report", body: "設計から実装へ進みました", sprint_id: SPRINT_A }),
   message(4, { kind: "lane_event", body: "レーン 1 が始まりました", sprint_id: SPRINT_A }),
   message(5, { kind: "approval_waiting", body: "設計の承認", approval_id: APPROVAL_A }),
-  // 承認待ちは待っているまま、問いは答えた後
-  message(6, { kind: "question_waiting", body: "課題を分けますか", question_id: QUESTION_A, answered_at: "2026-01-02T02:42:00.000Z" }),
+  // 1 つ目の承認待ちは待っているまま、2 つ目は答えた後
+  message(6, { kind: "approval_waiting", body: "本番へのマージの承認", approval_id: APPROVAL_A, answered_at: "2026-01-02T02:42:00.000Z" }),
   message(7, { kind: "organizer_state", state_change: "paused" }),
   message(8, { kind: "question", body: "レビューの観点を教えてください", author_name: "acme" }),
 ];
@@ -282,7 +278,7 @@ export const ORGANIZER_OPERATIONS = [
     },
   }),
   // 戻せない ended へ移す。専用の委任を取り消し、レーンを止める（外へ働きかける）ので冪等キーを持つ。
-  // 始めたスプリントは止めない（docs/design/organizer.md の「単位と状態」）
+  // 始めたスプリントは止めない（docs/nd-factory/detail/organizer.md の「状態」）
   human("organizers.close", ["F24"], "organizers.get", IDEMPOTENT, {
     fields: CLOSE_FIELDS,
     item: itemWith(CLOSE_FIELDS, STATE_ITEM),
@@ -296,7 +292,7 @@ export const ORGANIZER_OPERATIONS = [
     examples: { normal: [one({ organizer_id: ORG_ACTIVE, state: "ended", version: 2 })], edge: [] },
   }),
   // stopped から active へ戻す。新しい専用の委任を作るので冪等キーを持つ。照合が外れたら止めずにエラーを返す
-  // （docs/design/organizer.md の「単位と状態」の照合の表）
+  // （docs/nd-factory/detail/organizer.md の「状態」）
   human("organizers.resume", ["F24"], "organizers.get", IDEMPOTENT, {
     item: z.strictObject(STATE_ITEM),
     sameTarget: ["organizer_id"],
@@ -343,7 +339,7 @@ export const ORGANIZER_OPERATIONS = [
     sameTarget: ["message_id"],
     result: okItem(z.strictObject({ message_id: idOf("msg"), organizer_id: idOf("org"), withdrawn_at: at })),
     after: [{ read: "organizer_messages.list", target: "item.organizer_id", appendedRef: "withdraws" }],
-    // 渡した後の項目は取り下げられない（docs/design/organizer.md の「渡し方と取り下げ」）
+    // 渡した後の項目は取り下げられない（docs/nd-factory/detail/organizer.md の「会話」）
     reasons: [{ code: "already_delivered", status: 409, when: "always" }, OWNER_ONLY],
     examples: {
       normal: [one({ message_id: MESSAGES[7]!.message_id, organizer_id: ORG_ACTIVE, withdrawn_at: "2026-01-02T03:10:00.000Z" })],

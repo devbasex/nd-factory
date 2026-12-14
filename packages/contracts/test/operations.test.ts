@@ -26,14 +26,15 @@ const SHAPED: readonly string[] = [
   "approvals.list",
   "approvals.get",
   "approvals.answer",
-  "questions.list",
-  "questions.get",
-  "questions.answer",
+  "stopped_issues.list",
   "sprints.list",
   "projects.get",
   "projects.create",
   "projects.update",
   "github_installations.list",
+  "github_installations.start",
+  "github_installations.verify",
+  "github_installations.link",
   "repositories.list",
   "repositories.add",
   "repositories.remove",
@@ -57,12 +58,18 @@ const SHAPED: readonly string[] = [
   "progress_events.list",
   "usage_records.list",
   "sprints.cancel",
+  "lanes.resume",
   "issue_candidates.list",
   "usage.get",
   "execution_settings.get",
   "sprints.create",
   "notices.list",
   "notices.mark_read",
+  "notification_targets.list",
+  "notification_targets.create",
+  "notification_targets.update",
+  "notification_targets.test",
+  "notification_targets.delete",
   "users.get",
   "logins.delete",
   "delegations.list",
@@ -73,20 +80,35 @@ const SHAPED: readonly string[] = [
   "model_keys.create",
   "model_keys.delete",
   "machines.list",
+  "machines.create",
   "machines.delete",
+  "machine_registrations.get",
+  "machine_registrations.create",
+  "machine_downloads.list",
+  "local_sessions.list",
+  "local_messages.list",
+  "local_runs.list",
+  "local_inputs.list",
+  "local_inputs.create",
+  "local_inputs.withdraw",
+  "session_containers.list",
+  "session_containers.create",
+  "session_containers.stop",
+  "session_containers.resume",
+  "session_containers.delete",
   "spend_caps.update",
   "audit_records.list",
 ];
 
-// 操作の表を docs/design/api.md の操作の一覧と照らす。一覧の写しをテストに持たず、文書の表を読む
+// 操作の表を、人が読める期待の表（fixtures/operations-table.md）と照らす
 
-const API_MD = readFileSync(new URL("../../../docs/design/api.md", import.meta.url), "utf8");
+const EXPECTED_MD = readFileSync(new URL("./fixtures/operations-table.md", import.meta.url), "utf8");
 
-function section(start: string, end: string): string[] {
-  const from = API_MD.indexOf(start);
-  const to = API_MD.indexOf(end, from);
-  if (from < 0 || to < 0) throw new Error(`api.md の区切りが見つからない: ${start}`);
-  return API_MD.slice(from, to).split("\n");
+// 見出しの次から、次の見出しまでの表の行（表の頭と区切りを除く）
+function section(heading: string): string[] {
+  const body = EXPECTED_MD.split(/^## /m).find((part) => part.startsWith(`${heading}\n`));
+  if (body === undefined) throw new Error(`operations-table.md の節が見つからない: ${heading}`);
+  return body.split("\n").filter((l) => l.startsWith("| ")).slice(2);
 }
 
 function cells(line: string): string[] {
@@ -108,9 +130,7 @@ type UserRow = {
   allOrNothing: boolean;
 };
 
-const USER_ROWS: UserRow[] = section("### 利用者向けの操作", "### `human_only` にした理由")
-  .filter((l) => l.startsWith("| `"))
-  .map((l) => {
+const USER_ROWS: UserRow[] = section("利用者向けの操作").map((l) => {
     const [name, route, features, mcp, human, rw] = cells(l);
     const mcpRead = /^依頼と材料の読み出しだけ（`([^`]+)`）/.exec(mcp ?? "")?.[1] ?? null;
     const kind = /^(?:読む|書く)（(read|run|manage)/.exec(rw ?? "")?.[1] ?? null;
@@ -126,14 +146,10 @@ const USER_ROWS: UserRow[] = section("### 利用者向けの操作", "### `human
     };
   });
 
-const SELF_ROUTES: string[] = section("### ランナー・手元のマシンの HTTP のルート", "### 入出力の変わり目")
-  .filter((l) => l.startsWith("| `/v1/"))
-  .map((l) => backticks(cells(l)[0] ?? "")[0] ?? "");
+const SELF_ROUTES: string[] = section("自分向けのルート").map((l) => backticks(cells(l)[0] ?? "")[0] ?? "");
 
 // 受け持つ子の表: エンティティ（`x.*`）・名前（`x.y`）・自分向けの受け口の語から子の番号を引く
-const OWNER_ROWS = section("スキーマの正本へは次の子の課題が書く。", "表の列の読み方")
-  .filter((l) => l.startsWith("| ") && !l.startsWith("| 操作と") && !l.startsWith("| ---"))
-  .map((l) => {
+const OWNER_ROWS = section("受け持つ課題").map((l) => {
     const [ops, owner] = cells(l);
     const endpoints = [
       ...(ops?.includes("ランナー向け") ? ["runner"] : []),
@@ -151,20 +167,18 @@ function expectedOwner(op: OperationDef): string | undefined {
   return row?.owner.split("（")[0];
 }
 
-const IDEMPOTENT_NAMED = backticks(section("### 冪等キー", "### ページ送り").find((l) => l.startsWith("| どこに置くか")) ?? "").filter(
-  (n) => n !== "idempotency_key",
-);
+const IDEMPOTENT_NAMED = section("冪等キーを持つ操作").flatMap(backticks);
 
 const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 77 と自分向けの 13 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(77);
-    expect(SELF_ROUTES).toHaveLength(13);
-    expect(userOps).toHaveLength(77);
-    expect(selfOps).toHaveLength(13);
-    expect(OPERATIONS).toHaveLength(90);
+  it("利用者向けの 92 と自分向けの 22 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(92);
+    expect(SELF_ROUTES).toHaveLength(22);
+    expect(userOps).toHaveLength(92);
+    expect(selfOps).toHaveLength(22);
+    expect(OPERATIONS).toHaveLength(114);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -205,11 +219,11 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/design/overview.md の機能一覧）。F21〜F23 は操作を持たない
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F33 はコマンド 1 つの登録の操作（#619）
   it("F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
     for (const n of [...Array.from({ length: 20 }, (_, i) => i + 1), 24, 25]) expect(features.has(`F${n}`)).toBe(true);
-    expect([...features].every((f) => /^F([1-9]|1\d|20|24|25)$/.test(f))).toBe(true);
+    expect([...features].every((f) => /^F([1-9]|1\d|20|24|25|27|28|30|33)$/.test(f))).toBe(true);
   });
 
   it("読み出しのツールは表にある、`human_only` でない読む操作を指す", () => {
@@ -252,11 +266,11 @@ describe("OPERATIONS", () => {
     expect([isPending(pending.item), isPending(pending.result)]).toEqual([true, true]);
   });
 
-  it("全部か無かは projects.create（6）と repositories.add（24）だけ", () => {
+  it("全部か無かは projects.create（6）と repositories.add（19）だけ", () => {
     const marked = OPERATIONS.filter((op) => op.allOrNothing !== null).map((op) => [op.name, op.allOrNothing?.maxItems]);
     expect(marked).toEqual([
       ["projects.create", 6],
-      ["repositories.add", 24],
+      ["repositories.add", 19],
     ]);
   });
 
@@ -279,6 +293,9 @@ describe("OPERATIONS", () => {
       "invitations.delete",
       "projects.create",
       "projects.update",
+      "github_installations.start",
+      "github_installations.verify",
+      "github_installations.link",
       "repositories.add",
       "repositories.remove",
       "project_transfers.create",
@@ -288,14 +305,12 @@ describe("OPERATIONS", () => {
       "execution_settings.update",
       "model_keys.create",
       "model_keys.delete",
-      "machines.create",
-      "machines.delete",
       "spend_caps.update",
     ]);
     expect(OPERATIONS.filter((op) => op.ownerOnly).every((op) => op.access === "write")).toBe(true);
   });
 
-  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す 2 操作だけが返す（docs/design/api.md の「持ち主を 0 人にしない」）
+  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す 2 操作だけが返す（docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）
   it("last_owner（409）は seats.update と seats.delete だけが持ち、既存の失敗も残る", () => {
     const LAST_OWNER_OPS = ["seats.update", "seats.delete"];
     const failuresOf = (op: OperationDef) => itemReasonsOf(op).map((r) => [r.code, r.status]);
@@ -316,19 +331,31 @@ describe("OPERATIONS", () => {
   });
 });
 
-// 形の決まった書く操作の同じ対象の決まり（決まりの考え方は docs/specifications/contracts-and-core.md の操作の表の sameTarget の行）
+// 形の決まった書く操作の同じ対象の決まり（決まりの考え方は docs/nd-factory/detail/contracts.md の「同じ対象の重なり」）
 const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "approvals.answer": ["approval_id"],
   "delegations.revoke": ["delegation_id"],
   "execution_settings.update": ["team_id"],
   "spend_caps.update": ["team_id"],
+  "local_inputs.create": "item",
+  "local_inputs.withdraw": ["input_id"],
+  "session_containers.create": "item",
+  "machine_registrations.create": "item",
+  "session_containers.stop": ["session_id"],
+  "session_containers.resume": ["session_id"],
+  "session_containers.delete": ["session_id"],
   "teams.update": ["team_id"],
   "invitations.accept": ["invitation_id"],
   "invitations.delete": ["invitation_id"],
   "logins.delete": ["idp", "subject"],
+  "machines.create": "item",
   "machines.delete": ["machine_id"],
   "model_keys.delete": ["model_key_id"],
   "notices.mark_read": ["notice_id"],
+  "notification_targets.create": "item",
+  "notification_targets.delete": ["destination_id"],
+  "notification_targets.test": ["destination_id"],
+  "notification_targets.update": ["destination_id"],
   "organizer_messages.withdraw": ["message_id"],
   "organizers.close": ["organizer_id"],
   "organizers.resume": ["organizer_id"],
@@ -337,11 +364,11 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "project_transfers.create": ["project_id"],
   "project_transfers.accept": ["transfer_id"],
   "project_transfers.delete": ["transfer_id"],
-  "questions.answer": ["question_id"],
   "repositories.remove": ["repo_id"],
   "seats.delete": ["team_id", "user_id"],
   "seats.update": ["team_id", "user_id"],
   "sprints.cancel": ["sprint_id"],
+  "lanes.resume": ["lane_id"],
   "delegations.create": "item",
   "sessions.create": "item",
   "sessions.delete": "item",
@@ -353,6 +380,9 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "organizer_messages.create": "item",
   "organizers.create": "item",
   "projects.create": "item",
+  "github_installations.start": "item",
+  "github_installations.verify": "item",
+  "github_installations.link": "item",
   "repositories.add": "item",
   "sprints.create": "item",
   "teams.create": "item",
@@ -375,9 +405,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 38 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 53 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(38);
+    expect(shapedWrites).toHaveLength(53);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

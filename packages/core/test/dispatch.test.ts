@@ -896,7 +896,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     const ok = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }]), { ...deps, handlers });
     expect(itemsOf(ok)).toEqual([{ ok: true, item: { cognito_sub: OTHER_SUB } }]);
     expect(called).toEqual(["cognito"]);
-    expect(shapeOf(table.transactions.find((t) => t.every((i) => i.op === "check")) ?? [])).toEqual(["users:check", "users:check"]);
+    expect(shapeOf(table.transactions.find((t) => t.every((i) => i.op === "check")) ?? [])).toEqual(["idempotency:check", "users:check", "users:check"]);
 
     revoke(table);
     // 照らしの後に外へ働きかけたつもりでも、照らしが外れた要素はハンドラーの戻り値によらず確定しない
@@ -1383,6 +1383,32 @@ function counting(table: FakeTable, raceOn: (call: number, name: string) => bool
   };
   return { calls, handler };
 }
+
+describe("dispatch: 確定の後の仕事（afterCommit）", () => {
+  it("確定した後に 1 回だけ呼び、失敗しても結果を変えない。組み直した回と、確定しなかった要素では呼ばない", async () => {
+    const { table, deps, lines } = setup();
+    table.seed("sprints", counterRow("a", 5, 1));
+    const { handler } = counting(table, (n) => n === 1);
+    const seen: unknown[] = [];
+    const after: Handler = async (item, ctx) => ({
+      ...(await handler(item, ctx)),
+      afterCommit: async () => {
+        seen.push(table.row("sprints", counterKey("a"))?.["count"]);
+        throw new Error("届かない");
+      },
+    });
+    const run = (handlers: Handler, key: string) => dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: key }]), { ...deps, handlers: withHandler("notes.create", handlers) });
+    expect(itemsOf(await run(after, IDEM_1))).toEqual([{ ok: true, item: { title: "a" } }]);
+    expect(seen).toEqual([7]);
+    expect(lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ level: "warn", operation: "notes.create", error: "Error" }));
+    const refused: Handler = async (item, ctx) => {
+      const output = await after(item, ctx);
+      return { ...output, writes: output.writes.map((w) => ({ ...w, condition: cond.notExists("pk"), onConflict: "state_mismatch" as const })) };
+    };
+    expect(itemsOf(await run(refused, IDEM_2))).toMatchObject([{ ok: false, reason: "state_mismatch" }]);
+    expect(seen).toEqual([7]);
+  });
+});
 
 describe("dispatch: 組み直し（rebuild）", () => {
   it("外れた件がどれも rebuild の件なら、ハンドラーを借りた冪等の鍵のまま呼び直し（行を読み直す）、組み直したトランザクションが確定する", async () => {

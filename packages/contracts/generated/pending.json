@@ -1,33 +1,5 @@
 [
   {
-    "operation": "github_installations.link",
-    "owner": "#5"
-  },
-  {
-    "operation": "notification_targets.list",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.authorize",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.create",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.test",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.delete",
-    "owner": "#8"
-  },
-  {
-    "operation": "machines.create",
-    "owner": "#7"
-  },
-  {
     "operation": "issue_requests.create",
     "owner": "#10"
   },
@@ -76,8 +48,44 @@
     "owner": "#7"
   },
   {
-    "operation": "machine.lane_claims.create",
-    "owner": "#7"
+    "operation": "machine.lane_instructions.list",
+    "owner": "#6"
+  },
+  {
+    "operation": "machine.lane_instruction_results.create",
+    "owner": "#6"
+  },
+  {
+    "operation": "machine.approvals.create",
+    "owner": "#8"
+  },
+  {
+    "operation": "machine.local_messages.create",
+    "owner": "#399"
+  },
+  {
+    "operation": "machine.local_inputs.list",
+    "owner": "#400"
+  },
+  {
+    "operation": "machine.local_input_results.create",
+    "owner": "#400"
+  },
+  {
+    "operation": "machine.session_instructions.list",
+    "owner": "#617"
+  },
+  {
+    "operation": "machine.session_reports.create",
+    "owner": "#617"
+  },
+  {
+    "operation": "machine.registrations.create",
+    "owner": "#619"
+  },
+  {
+    "operation": "machine.registration_confirmations.create",
+    "owner": "#619"
   },
   {
     "operation": "machine.organizer_wipes.create",

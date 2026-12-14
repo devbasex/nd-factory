@@ -1,0 +1,45 @@
+import { noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import type { LaneIssue } from "@nd-factory/contracts/rows/sprints";
+import { createClock } from "@nd-factory/core/clock";
+import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import { type Id, newId } from "@nd-factory/core/ids";
+import { loadProject } from "../projects/rows.ts";
+import { numberOf } from "../sprints/state.ts";
+import { readTeamSeats, seatOf } from "../teams/seats-of.ts";
+
+// 通知の行を作る書き込み（docs/nd-factory/detail/decisions.md の「通知」）。知らせる元の変わりと同じトランザクションに入れる。
+// 送るのは、行ができたことで起きる関数（deliver.ts）
+
+// 始めた人が席を失ったときに知らせる持ち主の数の上限。元の変わりのトランザクションを件数の上限で落とさない
+const OWNERS_MAX = 10;
+
+const teamOf = async (db: Db, projectId: string): Promise<Id<"team"> | undefined> => (await loadProject(db, projectId))?.row.current_team_id as Id<"team"> | undefined;
+
+// 利用者が今そのプロジェクトを見られるか。割り当てたチームに席がある人だけ（I2）
+export async function canSee(db: Db, userId: string, projectId: string): Promise<boolean> {
+  const teamId = await teamOf(db, projectId);
+  return teamId !== undefined && (await seatOf(db, teamId, userId as Id<"usr">)) !== null;
+}
+
+// 始めた人。始めた人がプロジェクトを見られなければ、今割り当てたチームの持ち主
+async function recipientsOf(db: Db, projectId: string, startedBy: string): Promise<string[]> {
+  const teamId = await teamOf(db, projectId);
+  if (teamId === undefined) return [];
+  if ((await seatOf(db, teamId, startedBy as Id<"usr">)) !== null) return [startedBy];
+  const owners = (await readTeamSeats(db, teamId)).filter((s) => s.row.role === "owner");
+  return owners.slice(0, OWNERS_MAX).map((s) => s.row.user_id);
+}
+
+type About = Pick<NoticeRow, "project_id" | "kind" | "target_id"> & { readonly started_by: string; readonly issues: readonly Pick<LaneIssue, "issue" | "title">[] };
+
+export async function noticeWrites(db: Db, about: About, now: string): Promise<TransactItem[]> {
+  const { started_by, issues, ...rest } = about;
+  const [first] = issues;
+  // 文に要る番号と 1 つ目の題だけを持つ。リポジトリの名前は入れない
+  const row = { ...rest, ...(first === undefined ? {} : { issue_numbers: issues.map((i) => numberOf(i.issue)), ...(first.title === undefined ? {} : { issue_title: first.title }) }) };
+  const clock = createClock(() => Date.parse(now));
+  return (await recipientsOf(db, about.project_id, started_by)).map((user_id) =>
+    putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, { ...row, version: 1, notice_id: newId("ntc", clock), user_id, occurred_at: now, deliveries: {} }), onConflict: "rebuild" }),
+  );
+}

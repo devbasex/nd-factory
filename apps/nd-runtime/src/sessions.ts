@@ -1,0 +1,310 @@
+import { constants } from "node:fs";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, sep } from "node:path";
+import { LOCAL_STATUS_MAX_BYTES } from "@nd-factory/contracts/local-session-status";
+import { agentId, localRole, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { utcDateTime } from "@nd-factory/contracts/values";
+import { z } from "zod";
+import type { SessionProcess } from "./processes.ts";
+import { exists } from "./questions.ts";
+import { isErrno } from "./state.ts";
+import { sha256Hex } from "./tail.ts";
+
+// 共有ディレクトリのセッションファイルと status のファイルを読み、会話ログのパスが読んでよい置き場の下かを確認する。
+// 共有ディレクトリにも会話ログにも書かない（読み取りだけで開く）
+
+const O_NOFOLLOW = constants.O_NOFOLLOW;
+const SESSION_FILE_MAX_BYTES = 65_536;
+const SUBAGENT_META_MAX_BYTES = 65_536;
+
+/** セッションファイルの 1 件。`skipped` があるものは読まない側に回す（理由の種類だけを持つ） */
+export type SessionNotice = {
+  containerId: string;
+  sessionId: string;
+  name: string;
+  role: z.infer<typeof localRole>;
+  startedAt: string;
+  ndfVersion?: string;
+  transcriptPath: string;
+  configDir?: string;
+  /** `relay: false`（環境変数 `ND_RUNTIME_NO_RELAY`）。会話ログと status のファイルを開かず、ハートビートにも載せない */
+  noRelay?: true;
+  /** この会話の Claude Code のプロセス。前の版の hook が書いたものと、hook が調べられなかったものには無い */
+  process?: SessionProcess;
+  /** 作業の途中（`UserPromptSubmit` から `Stop` まで） */
+  working?: true;
+  skipped?: SessionSkipReason;
+};
+
+type SessionSkipReason = "container_mismatch" | "read_error";
+
+/** 読めなかったセッションファイル（形の違い・読めない）。理由の種類とラッパーの ID だけを持つ */
+export type SkippedSession = { containerId: string; sessionId: string; skipped: SessionSkipReason };
+
+const sessionFileSchema = z.looseObject({
+  session_id: z.string().regex(WRAPPER_ID_PATTERN),
+  name: z.string().optional(),
+  role: localRole,
+  started_at: utcDateTime,
+  ndf_version: z.string().optional(),
+  container_id: z.string().optional(),
+  transcript_path: z.string().min(1),
+  config_dir: z.string().min(1).optional(),
+  relay: z.boolean().optional(),
+  // 形が違っても、会話は送る（状態が分からないものとして扱う）
+  process: z.object({ pid: z.int().min(1), started: z.string().min(1).max(64) }).optional().catch(undefined),
+  // ファイルには無い。収集コンテナが、印（`workingPath`）の有無を載せて返す
+  working: z.boolean().optional().catch(undefined),
+});
+
+/** 作業の途中の印（`UserPromptSubmit` の hook が置き、`Stop`・`Interrupt` の hook が消す）。中身は、作業を始めた時刻 */
+export const workingPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.working`);
+
+const NAME_MAX = 128;
+const VERSION_LABEL_MAX = 32;
+
+/**
+ * `sessions/*.json` のうち `*.status.json` を除くファイルを読み、形式の合うセッションファイルを、コンテナの ID を付けて返す。
+ * 役割は `organizer` と `conductor` のどちらも返す。`relay` が `false` のものは `noRelay` を付けて返す。
+ * ファイルに書かれたコンテナの ID が引数と違うものは、理由 `container_mismatch` を付けて読まない側に回す
+ */
+export async function listSessions(relayDir: string, containerId: string): Promise<readonly (SessionNotice | SkippedSession)[]> {
+  const dir = join(relayDir, "sessions");
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (error) {
+    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) return [];
+    throw error;
+  }
+  const result: (SessionNotice | SkippedSession)[] = [];
+  for (const name of names.sort()) {
+    if (!name.endsWith(".json") || name.endsWith(".status.json")) continue;
+    const idFromName = name.slice(0, -".json".length);
+    if (!WRAPPER_ID_PATTERN.test(idFromName)) continue;
+    const notice = await readSessionFile(join(dir, name), idFromName, containerId);
+    const working = !isSkipped(notice) && (await exists(workingPath(relayDir, idFromName)));
+    result.push(working ? { ...notice, working } : notice);
+  }
+  return result;
+}
+
+export function isSkipped(item: SessionNotice | SkippedSession): item is SkippedSession {
+  return !("transcriptPath" in item);
+}
+
+async function readSessionFile(path: string, idFromName: string, containerId: string): Promise<SessionNotice | SkippedSession> {
+  const unreadable: SkippedSession = { containerId, sessionId: idFromName, skipped: "read_error" };
+  const raw = await readSmallFile(path, SESSION_FILE_MAX_BYTES);
+  if (raw === null) return unreadable;
+  let json: unknown;
+  try {
+    json = JSON.parse(raw.toString("utf8"));
+  } catch {
+    return unreadable;
+  }
+  return parseSessionFile(json, idFromName, containerId);
+}
+
+/**
+ * セッションファイルの中身（JSON の値）を確かめて `SessionNotice` にする。形が違う・名前の ID と合わなければ `read_error`、
+ * 書かれたコンテナの ID が `containerId` と違えば `container_mismatch`。収集コンテナが返した中身もこの関数で確かめ直す
+ */
+export function parseSessionFile(json: unknown, idFromName: string, containerId: string): SessionNotice | SkippedSession {
+  const unreadable: SkippedSession = { containerId, sessionId: idFromName, skipped: "read_error" };
+  const parsed = sessionFileSchema.safeParse(json);
+  if (!parsed.success || parsed.data.session_id !== idFromName) return unreadable;
+  const file = parsed.data;
+  // ホストのセッションファイルのコンテナの ID は `host`。開発コンテナでは置かれたディレクトリの名前と合わなければ読まない
+  const declared = file.container_id;
+  if (declared !== undefined && declared !== containerId) return { containerId, sessionId: idFromName, skipped: "container_mismatch" };
+  return {
+    containerId,
+    sessionId: file.session_id,
+    name: (file.name ?? "").slice(0, NAME_MAX),
+    role: file.role,
+    startedAt: file.started_at,
+    ...(file.ndf_version !== undefined && file.ndf_version.length > 0 && file.ndf_version.length <= VERSION_LABEL_MAX ? { ndfVersion: file.ndf_version } : {}),
+    transcriptPath: file.transcript_path,
+    ...(file.config_dir === undefined ? {} : { configDir: file.config_dir }),
+    ...(file.relay === false ? { noRelay: true as const } : {}),
+    ...(file.process === undefined ? {} : { process: file.process }),
+    ...(file.working === true ? { working: true as const } : {}),
+  };
+}
+
+/** リンクをたどらずに開いて最大 `limit` バイトを読む。読めない・大きすぎるときは null */
+async function readSmallFile(path: string, limit: number): Promise<Buffer | null> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    const buffer = Buffer.alloc(limit + 1);
+    const { bytesRead } = await handle.read(buffer, 0, limit + 1, 0);
+    if (bytesRead > limit) return null;
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+export type StatusFileResult =
+  | { ok: true; value: unknown; sha256: string }
+  | { ok: false; reason: "missing" | "status_too_large" | "status_invalid" | "symlink" };
+
+/** `sessions/<ラッパーの ID>.status.json` を `O_NOFOLLOW` で開き、`LOCAL_STATUS_MAX_BYTES` までを読み、JSON の物なら値と SHA-256 を返す。値は加工しない */
+export async function readStatusFile(path: string): Promise<StatusFileResult> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | O_NOFOLLOW);
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return { ok: false, reason: "missing" };
+    if (isErrno(error, "ELOOP")) return { ok: false, reason: "symlink" };
+    return { ok: false, reason: "status_invalid" };
+  }
+  try {
+    const buffer = Buffer.alloc(LOCAL_STATUS_MAX_BYTES + 1);
+    const { bytesRead } = await handle.read(buffer, 0, LOCAL_STATUS_MAX_BYTES + 1, 0);
+    if (bytesRead > LOCAL_STATUS_MAX_BYTES) return { ok: false, reason: "status_too_large" };
+    const bytes = buffer.subarray(0, bytesRead);
+    let value: unknown;
+    try {
+      value = JSON.parse(bytes.toString("utf8"));
+    } catch {
+      return { ok: false, reason: "status_invalid" };
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return { ok: false, reason: "status_invalid" };
+    return { ok: true, value, sha256: sha256Hex(bytes) };
+  } finally {
+    await handle.close();
+  }
+}
+
+export type ProjectsRootResult = { ok: true; root: string } | { ok: false; reason: "config_dir_not_allowed" | "config_dir_missing" };
+
+/**
+ * セッションファイルの `config_dir`（無ければ `<home>/.claude`）の実パスが、許す設定のディレクトリ
+ * （`<home>/.claude`・`<home>/.claude/ndf/accounts/<アカウント>` のすぐ下の 1 段・`extra`）のどれかと等しいかを確認し、
+ * `<config_dir>/projects` の実パスを返す（決定 23）
+ */
+export async function hostProjectsRoot(configDir: string | undefined, home: string, extra: readonly string[]): Promise<ProjectsRootResult> {
+  const base = configDir ?? join(home, ".claude");
+  if (!isAbsolute(base) || base.split(/[\\/]/).includes("..")) return { ok: false, reason: "config_dir_not_allowed" };
+  const real = await realpathOrNull(base);
+  if (real === null) return { ok: false, reason: "config_dir_missing" };
+
+  const allowedExact = [join(home, ".claude"), ...extra];
+  let allowed = false;
+  for (const candidate of allowedExact) {
+    if ((await realpathOrNull(candidate)) === real) allowed = true;
+  }
+  if (!allowed) {
+    const accountsReal = await realpathOrNull(join(home, ".claude", "ndf", "accounts"));
+    if (accountsReal !== null && real.startsWith(accountsReal + sep) && !real.slice(accountsReal.length + 1).includes(sep)) allowed = true;
+  }
+  if (!allowed) return { ok: false, reason: "config_dir_not_allowed" };
+
+  const projects = await realpathOrNull(join(real, "projects"));
+  if (projects === null) return { ok: false, reason: "config_dir_missing" };
+  return { ok: true, root: projects };
+}
+
+/** ホストの会話ログの置き場の全体（`hostProjectsRoot` が許す設定のディレクトリの `projects` の実パス。重なりは除く） */
+export async function hostProjectsRoots(home: string, extra: readonly string[]): Promise<readonly string[]> {
+  const accounts = join(home, ".claude", "ndf", "accounts");
+  const names = await readdir(accounts).catch(() => []);
+  const roots = new Set<string>();
+  for (const configDir of [join(home, ".claude"), ...names.map((name) => join(accounts, name)), ...extra]) {
+    const result = await hostProjectsRoot(configDir, home, extra);
+    if (result.ok) roots.add(result.root);
+  }
+  return [...roots];
+}
+
+async function realpathOrNull(path: string): Promise<string | null> {
+  try {
+    return await realpath(path);
+  } catch {
+    return null;
+  }
+}
+
+export type TranscriptCheck =
+  | { ok: true; fileId: string; dev: number; ino: number; size: number; path: string }
+  | { ok: false; reason: "outside_projects" | "symlink" | "not_jsonl" | "missing" | "read_error" };
+
+/**
+ * 実パス（realpath）が `projectsRoots` のどれかの下の `.jsonl` で、リンクでない通常のファイルかを確認し、
+ * ファイルの ID の前半（実パスの SHA-256 の先頭 16 字）と同一性（device と inode）、実パスを返す。世代の番号をつなぐのは呼ぶ側
+ */
+export async function checkTranscriptPath(path: string, projectsRoots: readonly string[]): Promise<TranscriptCheck> {
+  if (!isAbsolute(path) || path.split(/[\\/]/).includes("..")) return { ok: false, reason: "outside_projects" };
+  if (extname(path) !== ".jsonl") return { ok: false, reason: "not_jsonl" };
+  let info;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return { ok: false, reason: "missing" };
+    return { ok: false, reason: "read_error" };
+  }
+  if (info.isSymbolicLink()) return { ok: false, reason: "symlink" };
+  const real = await realpathOrNull(path);
+  if (real === null) return { ok: false, reason: "missing" };
+  if (!projectsRoots.some((root) => real.startsWith(root + sep))) return { ok: false, reason: "outside_projects" };
+  const target = await lstat(real).catch(() => null);
+  if (target === null) return { ok: false, reason: "missing" };
+  if (target.isSymbolicLink() || !target.isFile()) return { ok: false, reason: target.isSymbolicLink() ? "symlink" : "not_jsonl" };
+  return { ok: true, fileId: sha256Hex(real).slice(0, 16), dev: target.dev, ino: target.ino, size: target.size, path: real };
+}
+
+/** 本体の会話ログに対応する、サブエージェントの会話ログの置き場（`<会話の ID>/subagents/`） */
+export const subagentsDir = (bodyPath: string): string => join(dirname(bodyPath), basename(bodyPath, ".jsonl"), "subagents");
+
+export type SubagentLog = {
+  agentId: string;
+  /** 本体の中の呼び出し（Agent の tool_use）の ID。まだ分からなければ無い */
+  toolUseId?: string;
+  check: TranscriptCheck & { ok: true };
+};
+
+const subagentMetaSchema = z.looseObject({ toolUseId: z.string().min(1).max(128) });
+
+/**
+ * 本体の会話ログ（確認した実パス）の隣の `agent-<エージェントの ID>.jsonl` を並べる。本体と同じ確認（`checkTranscriptPath`）に加えて、
+ * 途中のディレクトリがリンクのものも返さない。返さなかった理由の種類は `onRejected` に渡す
+ */
+export async function listSubagents(bodyPath: string, projectsRoots: readonly string[], onRejected: (reason: string) => void = () => undefined): Promise<SubagentLog[]> {
+  const dir = subagentsDir(bodyPath);
+  const logs: SubagentLog[] = [];
+  for (const name of (await readdir(dir).catch(() => [])).sort()) {
+    const id = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
+    if (id === undefined || !agentId.safeParse(id).success) continue;
+    const path = join(dir, name);
+    const check = await checkTranscriptPath(path, projectsRoots);
+    if (!check.ok) {
+      if (check.reason !== "missing") onRejected(check.reason);
+      continue;
+    }
+    if (check.path !== path) {
+      onRejected("symlink");
+      continue;
+    }
+    const toolUseId = await readToolUseId(join(dir, `agent-${id}.meta.json`));
+    logs.push({ agentId: id, check, ...(toolUseId === null ? {} : { toolUseId }) });
+  }
+  return logs;
+}
+
+/** 会話ログの隣の `agent-<エージェントの ID>.meta.json` の `toolUseId`。無い・読めない・形が違えば null */
+async function readToolUseId(path: string): Promise<string | null> {
+  const raw = await readSmallFile(path, SUBAGENT_META_MAX_BYTES).catch(() => null);
+  if (raw === null) return null;
+  try {
+    return subagentMetaSchema.parse(JSON.parse(raw.toString("utf8"))).toolUseId;
+  } catch {
+    return null;
+  }
+}

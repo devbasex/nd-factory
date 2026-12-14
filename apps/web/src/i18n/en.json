@@ -12,15 +12,40 @@
     "close": "Close"
   },
   "nav": {
-    "label": "Navigation",
-    "organizers": "Organizers",
-    "approvals": "Approvals",
-    "sprints": "Sprints",
-    "settings": "Settings",
-    "place": "Switch team or project",
-    "noPlaces": "Nothing to switch to",
+    "list": "Session list",
+    "waitingList": "Waiting for approval",
+    "searchSoon": "Search (coming soon)",
+    "team": "Manage team {{name}}",
     "waiting_one": "{{count}} item waiting",
     "waiting_other": "{{count}} items waiting"
+  },
+  "frame": {
+    "teams": {
+      "label": "Teams",
+      "all": "All teams",
+      "now": "Switch team. Current: {{team}}",
+      "attention_one": "{{count}} needs attention",
+      "attention_other": "{{count}} need attention",
+      "unread": "Teams are not loaded",
+      "createProject": "Create a project in {{team}}"
+    },
+    "account": {
+      "title": "Account",
+      "settings": "Settings",
+      "machines": "Machines",
+      "teams": "Your teams",
+      "teamCount_one": "Member of {{count}} team",
+      "teamCount_other": "Member of {{count}} teams"
+    },
+    "bar": {
+      "online": "Connected",
+      "offline": "Not connected",
+      "machine_one": "{{machine}}: {{count}} active",
+      "machine_other": "{{machine}}: {{count}} active",
+      "account": "Claude account",
+      "merged_one": "{{count}} merge today",
+      "merged_other": "{{count}} merges today"
+    }
   },
   "boot": {
     "configUnavailable": "Could not load the app configuration",
@@ -30,7 +55,7 @@
   },
   "signin": {
     "title": "Sign in",
-    "description": "Sign in to open organizers and approvals",
+    "description": "Sign in to open your sessions and approvals",
     "failed": "Could not finish signing in. Please sign in again",
     "idps": {
       "google": "Sign in with Google",
@@ -71,8 +96,8 @@
     "signin": {
       "title": "Sign in"
     },
-    "organizers": {
-      "title": "Organizers"
+    "home": {
+      "title": "Sessions"
     },
     "sprints": {
       "title": "Sprints"
@@ -85,9 +110,6 @@
     },
     "approvalDetail": {
       "title": "Approval"
-    },
-    "question": {
-      "title": "Question"
     },
     "projectSettings": {
       "title": "Project settings"
@@ -110,20 +132,25 @@
     "me": {
       "title": "My settings"
     },
-    "organizerChat": {
-      "title": "Organizer conversation"
-    },
     "approvals": {
       "title": "Waiting for approval"
+    },
+    "localSession": {
+      "title": "Local conversation"
     }
   },
   "state": {
     "empty": "Nothing here yet",
-    "emptyNext": "Go to organizers",
+    "emptyNext": "Go to the session list",
     "notFound": "Not found, or you do not have access",
-    "notFoundNext": "Go to organizers",
+    "notFoundNext": "Go to the session list",
     "offlineNotCached": "Available when you are online",
-    "offlineNotCachedNext": "Go to organizers"
+    "offlineNotCachedNext": "Go to the session list"
+  },
+  "update": {
+    "waiting": "A new version is available",
+    "apply": "Switch to the new version",
+    "writing": "Not switched because you have unsent text. In every tab, send it, clear it, or leave that screen, then try again"
   },
   "offline": {
     "banner": "You are offline",
@@ -147,7 +174,6 @@
   },
   "errors": {
     "reason": {
-      "unknown": "Something went wrong",
       "config_unavailable": "The app configuration is unavailable",
       "login_failed": "Sign-in failed",
       "unauthorized": "Could not verify your sign-in",
@@ -191,14 +217,66 @@
       "organizer_limit": "The limit of running organizers is reached",
       "start_failed": "Could not start",
       "machine_offline": "The local machine is offline",
-      "already_delivered": "It was already delivered to the organizer, so it cannot be withdrawn",
+      "already_withdrawn": "It had already been withdrawn",
+      "already_delivered": "It was already delivered, so it cannot be withdrawn",
       "organizer_owner_only": "Only the person who started this organizer can do this",
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
       "monthly_cap_reached": "The monthly spending cap is reached",
       "place_not_allowed": "This place to run is not allowed on the current plan",
       "inference_not_allowed": "This inference option is not available",
-      "currency_mismatch": "The spend and the cap are in different currencies"
+      "currency_mismatch": "The spend and the cap are in different currencies",
+      "local_readonly": "Lane sessions are read-only",
+      "question_closed": "This question was already answered in the terminal or has closed",
+      "input_closed": "This answer could not be delivered or was already withdrawn",
+      "primary_repository_missing": "Choose one primary repository",
+      "primary_repository_exists": "The project already has a primary repository",
+      "primary_repository": "The primary repository cannot be removed",
+      "repository_not_allowed": "This repository cannot be added. Connect the GitHub App again and choose this repository",
+      "repository_already_added": "This repository is already added",
+      "organizers_not_ended": "The project cannot be closed while organizers are active. End them first",
+      "sprints_not_finished": "The project cannot be closed while sprints are unfinished. Finish or cancel them first",
+      "github_app_unconfigured": "This service has no GitHub App configured. Ask the operator to set it up",
+      "github_flow_invalid": "Connecting the GitHub App is no longer valid. Start again",
+      "github_code_rejected": "The confirmation on GitHub has expired. Start again",
+      "github_installation_not_visible": "Your GitHub account cannot see any installation. Install the GitHub App and start again",
+      "github_repositories_too_many": "The GitHub App covers more than 1000 repositories. Narrow the selection on GitHub and start again",
+      "github_repository_not_readable": "You cannot read some of the chosen repositories. Start again",
+      "repo_not_in_project": "This repository is not in the project. Add it in the project settings",
+      "issues_unreadable": "The GitHub App cannot read issues in this repository. Approve its issue read permission on GitHub and include the repository",
+      "issue_not_open": "No open issue was found. Check the number",
+      "issue_in_progress": "Another sprint is already working on the same issue. Wait for it to finish or cancel it",
+      "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
+      "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
+      "ndf_unusable": "NDF or tmux is not usable on the machine. Install it there and wait for the machine to connect",
+      "lane_running": "Already canceling. Wait until it stops on the machine",
+      "launch_failed": "ndf run could not be started on the machine",
+      "run_stopped": "NDF stopped. Fix the cause and then resume",
+      "run_not_started": "It was launched on the machine, but no issue started. Check the Claude login on the machine, then resume",
+      "stopped_by_user": "Stopped with ndf run --stop. You can resume it",
+      "run_lost": "The ndf run process ended unexpectedly. Resume the lane",
+      "login_required": "Claude on the machine needs a login. Log in there and then resume",
+      "account_limit": "The Claude account reached its usage limit. Resume after it resets",
+      "input_wait": "A step is waiting for terminal input on the machine. Attach from a terminal there and answer",
+      "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
+      "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
+      "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
+      "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
+      "image_failed": "The image could not be prepared. Check the network and free disk space on the machine, then try again",
+      "github_login_required": "The machine needs a GitHub login. Set up the login, then try again",
+      "repo_not_writable": "The GitHub account on the machine cannot write to this repository. Set up an account that can, or get access, then try again",
+      "name_taken": "A container or volume with the same name already exists on the machine. Rename or remove it, then try again",
+      "container_failed": "The container could not be started. Read the output, fix Docker on the machine, then try again",
+      "container_missing": "The container is gone from the machine. Resume to rebuild it from the remaining volume",
+      "clone_failed": "The repository could not be cloned. Check the branch name and the network, then try again",
+      "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
+      "claude_failed": "Claude could not be started. Read the output, then resume",
+      "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
+      "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
+      "relaunch_limit": "ndf run kept ending unexpectedly and reached the relaunch limit. Fix the cause and then resume",
+      "machine_lost": "The machine was removed, so the lane cannot continue",
+      "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
+      "unknown": "Something went wrong"
     }
   },
   "held": {
@@ -231,7 +309,6 @@
     "organizer_messages_create": "Send to the organizer chat",
     "organizer_messages_withdraw": "Withdraw a chat item",
     "approvals_answer": "Answer an approval request",
-    "questions_answer": "Answer a question",
     "sprints_cancel": "Cancel a sprint",
     "project_transfers_create": "Move an assignment",
     "project_transfers_accept": "Accept an assignment",
@@ -248,109 +325,18 @@
     "checkMissing": "Not saved because the details read with the item are incomplete. Reopen the item and try again"
   },
   "screens": {
-    "organizers": {
-      "empty": {
-        "title": "No organizers yet",
-        "createProject": "Create a project before you start an organizer",
-        "createProjectIn": "Create a project in {{team}}",
-        "askOwner": "An organizer needs a project. Ask a team owner to create one"
-      },
-      "actions": {
-        "create": "Start an organizer",
-        "showList": "Show the list",
-        "createAnew": "Start a new one"
-      },
-      "items": {
-        "stopped": "Stopped",
-        "running": "Running",
-        "ended_one": "Ended ({{count}})",
-        "ended_other": "Ended ({{count}})",
-        "endedAt": "Ended",
-        "waiting_one": "{{count}} waiting for approval",
-        "waiting_other": "{{count}} waiting for approval"
-      },
-      "states": {
-        "stopped": "Stopped",
-        "paused": "Paused",
-        "ended": "Ended",
-        "waiting": "Waiting for input",
-        "responding": "Responding",
-        "createFailed": "Could not start the organizer",
-        "createUnconfirmed": "Could not confirm whether the organizer was started. The list was reloaded; if it is not there, start it again"
-      },
-      "unavailable": {
-        "title": "AI organizers are not available yet",
-        "next": "For now, you can use your teams and your settings",
-        "me": "Open your settings"
-      }
-    },
-    "organizerChat": {
-      "kinds": {
-        "instruction": "Instruction",
-        "question": "Question",
-        "issue_request": "Issue request"
-      },
-      "states": {
-        "unsent": "Not sent",
-        "cached": "Cached",
-        "delivered": "Delivered",
-        "creatorOnly": "Only the person who started this organizer can send",
-        "sendFailed": "Could not send",
-        "sendUnconfirmed": "Could not confirm whether it reached the organizer. The conversation was reloaded; if it is not there, send it again",
-        "withdrawFailed": "Could not withdraw",
-        "withdrawHeld": "Could not withdraw because sending had already started. Check whether it reached the organizer in \"Operations that were not sent\"",
-        "withdrawUnconfirmed": "It was just sent, so it cannot be withdrawn yet. Reload the conversation and try again",
-        "notFound": "Not found, or you do not have permission to view it",
-        "closed": "Ended",
-        "resumed": "Resumed",
-        "changeFailed": "Could not complete the operation"
-      },
-      "actions": {
-        "send": "Send",
-        "withdraw": "Withdraw",
-        "older": "Load older items",
-        "menu": "More actions",
-        "withdrawWithReason": "Withdraw with a reason",
-        "close": "End",
-        "resume": "Resume",
-        "execution": "Open execution settings",
-        "usage": "Open usage"
-      },
-      "items": {
-        "flow": "Conversation",
-        "sprint": "Open the sprint",
-        "approval": "Waiting for approval",
-        "question": "Question",
-        "answered": "Answered",
-        "openApproval": "Open the approval",
-        "openQuestion": "Open the question",
-        "approveElsewhere": "Approve with the buttons on the approval screen",
-        "waiting_one": "{{count}} waiting for approval",
-        "waiting_other": "{{count}} waiting for approval",
-        "place": "Runs on"
-      },
-      "withdrawDialog": {
-        "title": "Withdraw with a reason",
-        "body": "This item will be withdrawn. The reason is optional"
-      },
-      "close": {
-        "title": "End the organizer",
-        "body": "This organizer will end. Sprints it started keep running. You cannot undo this; the conversation stays readable but you cannot send to it"
-      },
-      "stateChanges": {
-        "paused": "Paused",
-        "stopped": "Stopped",
-        "resumed": "Resumed",
-        "ended": "Ended"
-      }
+    "home": {
+      "choose": "Choose a session from the list",
+      "start": "No sessions yet. Start Claude Code on a registered machine and it appears here",
+      "register": "No machines yet. Register a machine to see its Claude Code conversations here",
+      "openMachines": "Register a machine"
     },
     "approvals": {
       "kinds": {
         "design": "Design approval",
-        "release": "Release approval",
-        "redline": "Red line",
-        "issueRequest": "Issue request",
-        "question": "Question"
+        "merge": "Production merge approval",
+        "other": "Approval",
+        "issueRequest": "Issue request"
       },
       "actions": {
         "filter": "Filter by project"
@@ -358,6 +344,7 @@
       "items": {
         "stopped": "Stopped organizers",
         "waiting": "Waiting for a person",
+        "stoppedIssues": "Stopped issues",
         "sprints": "Active sprints",
         "allProjects": "All",
         "unread": "Unread",
@@ -383,7 +370,6 @@
         "waitingSince": "Waiting since",
         "source": "Raised by",
         "openSprint": "Sprint details",
-        "openOrganizer": "Organizer conversation",
         "answer": "Answer",
         "answeredBy": "Answered by",
         "answeredAt": "Answered at",
@@ -415,27 +401,38 @@
         "comparedVisibility": "Compared visibility",
         "issueTitle": "Title",
         "issueBody": "Body",
-        "labels": "Labels"
+        "labels": "Labels",
+        "summary": "Design summary",
+        "designReview": "Design review",
+        "reviewSkipped": "The review was skipped: {{reason}}",
+        "reviewed": "Rounds of review: {{rounds}}. Open findings: {{count}}",
+        "documentDiff": "Design document diff",
+        "pulls": "Pull requests included",
+        "head": "Head commit",
+        "into": "Merge target",
+        "deploysChecked": "Staging results",
+        "risks": "Unverified risks",
+        "reask": "Why approval was requested again",
+        "noPullRequest": "None",
+        "githubUnread": "The size of the change and the CI result could not be read from GitHub.",
+        "unknownFields": "Fields this screen does not know: {{names}}",
+        "truncated": "Fields cut because they are long: {{names}}",
+        "ownerOnly": "Only the owner of the machine that runs this lane can answer."
       },
       "words": {
         "approved": "Approve",
         "request_changes": "Request changes",
-        "rejected": "Reject",
-        "retry": "Retry",
-        "finish": "Finish",
-        "cancel": "Cancel the lane"
+        "drop": "Drop this issue",
+        "rejected": "Reject"
       },
       "actions": {
         "confirmRequestChanges": "Confirm the request for changes",
-        "others": "Other answers",
         "createIssue": "Create the issue",
         "skipIssue": "Do not create the issue"
       },
       "effects": {
-        "rejected": "The lane is canceled and stops.",
-        "retry": "The lane does not stop and does the same work again.",
-        "finish": "The lane ends without running the rest.",
-        "cancel": "The lane is canceled and stops."
+        "drop": "Only this issue is canceled, and the other issues continue. The pull request and the working copy remain.",
+        "mergeRequestChanges": "If you request changes to a production merge, this issue stops there."
       },
       "ci": {
         "success": "CI passed.",
@@ -446,25 +443,12 @@
       "outcomes": {
         "destination_unregistered": "The issue was not created. The destination is not registered in the project",
         "visibility_widened": "The issue was not created. The destination became more visible"
-      }
-    },
-    "question": {
-      "items": {
-        "question": "Question",
-        "background": "Background",
-        "sprint": "Sprint",
-        "lane": "Lane",
-        "humanOnly": "Only a person can answer",
-        "recommended": "Recommended"
       },
-      "categories": {
-        "irreversible": "Irreversible operation",
-        "cost": "Cost",
-        "legal": "Legal",
-        "humanAction": "Waiting for a human action"
-      },
-      "actions": {
-        "answer": "Answer"
+      "delivery": {
+        "failed": "The answer did not reach NDF. The issue moved on, or was canceled",
+        "answer_unavailable": "The answer was not handed over because NDF on the machine is too old or its version could not be read. With an older version, a restart could approve the next step too. Update NDF to 12.2.4 or later and answer again, or in a terminal on the machine, move to the repository and run this",
+        "approval_changed": "The answer was not handed over because the request changed after you read it",
+        "launch_failed": "The answer could not be handed over on the machine. You can answer again"
       }
     },
     "sprints": {
@@ -477,6 +461,9 @@
         "stopped": "Stopped",
         "finished": "Finished",
         "canceled": "Canceled"
+      },
+      "items": {
+        "failed": "{{count}} failed"
       }
     },
     "sprintDetail": {
@@ -493,7 +480,18 @@
         "costUnread": "Could not be read",
         "noCost": "Nothing spent yet",
         "after": "Waiting for {{repos}}",
-        "stopNext": "Check what to do next in the approvals list"
+        "stopNext": "Check what to do next in the approvals list",
+        "estimate": "Estimated cost",
+        "unreadable": "NDF returned an unknown status ({{value}}). Showing the last known state",
+        "statusUnreadable": "The progress format of NDF on the machine is newer than this service. Showing the last known state",
+        "unmet": "Remaining acceptance criteria",
+        "offlineSince": "The machine is not connected. Last seen",
+        "resumeByOwner": "The owner of the machine can resume this lane",
+        "attach": "Command to attach to the running screen from a terminal on the machine",
+        "configDir": "Claude config directory in use",
+        "resetsAt": "Resets at",
+        "canceling": "Canceling. Waiting for it to stop on the machine",
+        "pr": "PR #{{pr}}"
       },
       "places": {
         "hosted": "Hosted runtime",
@@ -508,18 +506,20 @@
         "assigned": "Assigned",
         "running": "Running",
         "waitingHuman": "Waiting for a person",
-        "paused": "Paused",
-        "waitingCap": "Waiting for the spending cap",
         "finished": "Finished",
         "failed": "Failed",
-        "canceled": "Canceled"
+        "canceled": "Canceled",
+        "stopped": "Stopped"
       },
       "issueStates": {
         "waiting": "Waiting",
         "running": "In progress",
         "done": "Done",
         "failed": "Failed",
-        "dropped": "Dropped"
+        "dropped": "Dropped",
+        "waitingHuman": "Waiting for a person",
+        "stopped": "Stopped",
+        "partial": "Done with remaining criteria"
       },
       "empty": {
         "lanes": "No lanes yet",
@@ -527,19 +527,36 @@
       },
       "actions": {
         "cancel": "Cancel",
-        "older": "Load older events"
+        "older": "Load older events",
+        "resume": "Resume"
       },
       "cancel": {
         "title": "Cancel the sprint",
-        "body_one": "{{count}} lane will stop. You cannot undo the cancellation",
-        "body_other": "{{count}} lanes will stop. You cannot undo the cancellation"
+        "body_one": "{{count}} lane will be canceled. You cannot undo the cancellation",
+        "body_other": "{{count}} lanes will be canceled. You cannot undo the cancellation",
+        "keepsRunning": "Running lanes are canceled after they stop on the machine. Issues finished before that stay done"
       },
       "states": {
-        "canceled": "Canceled",
+        "canceled": "Cancellation accepted",
         "ended": "This sprint has already ended. The current state was reloaded",
         "changed": "The sprint has changed. The current state was reloaded",
         "failed": "Could not cancel",
-        "started": "Sprint started"
+        "started": "Sprint started",
+        "resumed": "Resuming. The lane starts when the machine connects",
+        "resumeFailed": "Could not resume the lane"
+      },
+      "eventKinds": {
+        "assigned": "Assigned to the machine",
+        "resumed": "Resumed",
+        "canceling": "Cancellation requested",
+        "canceled": "Canceled",
+        "failed": "Failed",
+        "running": "Running",
+        "waitingHuman": "Waiting for a person",
+        "stopped": "Stopped",
+        "done": "Done",
+        "partial": "Done with remaining criteria",
+        "unreadable": "Status could not be read"
       }
     },
     "sprintStart": {
@@ -553,19 +570,26 @@
         "parallel": "None (runs in parallel)",
         "usage": "Spent this month / monthly cap",
         "noCap": "No cap",
-        "unread": "Could not be read"
+        "unread": "Could not be read",
+        "all": "All",
+        "chooseMachine": "Choose a machine",
+        "machineOffline": "{{name}} (offline; lanes wait until it connects)",
+        "machinesUnread": "Your machines could not be loaded"
       },
       "empty": {
         "candidates": "This project has no open issues",
         "filtered": "No issues match the filter",
-        "lanes": "Lanes for each repository appear here once you select issues"
+        "lanes": "Lanes for each repository appear here once you select issues",
+        "machines": "You have no machine that can run lanes. Register one first"
       },
       "actions": {
         "start": "Start",
         "openIssues": "Open GitHub issues",
         "openUsage": "Open usage and costs",
         "openSprints": "Check the sprint list",
-        "anew": "Start as a separate sprint"
+        "anew": "Start as a separate sprint",
+        "openMachines": "Open your machines",
+        "addIssue": "Add issue"
       },
       "anew": {
         "title": "Start as a separate sprint?",
@@ -652,6 +676,165 @@
       "locales": {
         "ja": "Japanese",
         "en": "English"
+      },
+      "targets": {
+        "title": "Notification destinations",
+        "help": "We notify you when a request needs your approval, when a sprint finishes, and when an issue stops",
+        "empty": "No destinations yet. Nothing is sent until you add one",
+        "kinds": {
+          "web_push": "Device notification",
+          "slack": "Slack"
+        },
+        "states": {
+          "active": "Ready",
+          "invalid": "Stopped",
+          "failed": "Delivery failed"
+        },
+        "here": "This device",
+        "fixPush": "The subscription has expired. Remove it, then add it again on that device",
+        "fixSlack": "Slack rejected the destination. To change the URL, remove it and add it again",
+        "addDevice": "Add this device",
+        "addDeviceBody": "Add only a device that nobody else uses. Notifications can appear on the lock screen. To prevent that, turn off lock screen notifications in the device settings. Even though the text contains no names, the arrival of a notification can itself reveal project activity to anyone who sees the screen",
+        "addSlack": "Add Slack",
+        "addSlackBody": "Create an Incoming Webhook in Slack and paste its URL. Choose a direct message to yourself as the destination. If you choose a channel, every member sees the notifications. Even in a direct message, and even though the text contains no names, the arrival of a notification can itself reveal project activity to anyone who sees the screen",
+        "add": "Add",
+        "added": "Destination added",
+        "test": "Test",
+        "tested": "Test notification sent",
+        "testFailed": "The test notification could not be sent",
+        "testUnknown": "We can't tell whether the test notification arrived. Check the destination. If you test again, you may receive it twice",
+        "withDetails": "Details shown",
+        "withoutDetails": "Details hidden",
+        "showDetails": "Show details",
+        "hideDetails": "Hide details",
+        "showDetailsTitle": "Show details?",
+        "detailsRisk": "With details on, notifications include the project name and the issue title. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get the kind and the issue number",
+        "detailsShown": "Details will appear from the next notification",
+        "detailsHidden": "Details will be hidden from the next notification",
+        "remove": "Remove",
+        "removeTitle": "Remove this destination?",
+        "removeBody": "Nothing will be sent here any more. Notifications stay in the approvals list",
+        "removed": "Destination removed",
+        "denied": "Notifications are not allowed. Allow notifications for this site in your browser settings",
+        "unsupported": "This browser's notifications are not supported",
+        "subscribeFailed": "This device could not be added. Try again",
+        "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there"
+      },
+      "machines": {
+        "title": "Local machines",
+        "register": "Register a machine",
+        "remove": "Unregister",
+        "empty": "No local machine registered yet",
+        "removed": "Unregistered",
+        "places": "Places being collected",
+        "keyStorage": {
+          "secure_enclave": "Key storage: Secure Enclave",
+          "tpm": "Key storage: TPM",
+          "file": "Key storage: file"
+        },
+        "keyInFile": "This machine keeps its key in a file (the key store could not be used). Possible reasons: Intel Mac, WSL2, or no TPM",
+        "collector": {
+          "running": "Collector container: running",
+          "not_running": "Collector container: not running",
+          "docker_unavailable": "Collector container: Docker is unavailable",
+          "not_used": "Collector container: not used"
+        },
+        "suspendedReasons": {
+          "token_reused": "Suspended because there are signs that the registration token was stolen",
+          "owner_reported": "Removed as stolen, lost, or suspicious"
+        },
+        "suspendedHelp": "To keep using it, unregister it, run `node nd-runtime.mjs init --new-key` on the machine to create a new key, and register again",
+        "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
+        "removeTitle": "Unregister this local machine?",
+        "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
+        "removalKinds": {
+          "unselected": "Select",
+          "no_longer_used": "No longer used",
+          "compromised": "Stolen, lost, or suspicious"
+        },
+        "laneRepos": "Repositories allowed to be developed from the screen",
+        "laneConcurrency": "Issues at a time: {{count}}",
+        "laneConcurrencyUnset": "Issues at a time: as set in NDF",
+        "maxLanes": "Lanes at a time: {{count}}"
+      },
+      "register": {
+        "title": "Register a local machine",
+        "updateTitle": "Update nd runtime",
+        "notReady": "The nd runtime file is not ready",
+        "step": "Step {{step}} of 3",
+        "download": "Download the nd runtime file (nd-runtime.mjs) and check that its SHA-256 matches the value below",
+        "verifyMac": "macOS",
+        "verifyLinux": "Linux / WSL2",
+        "update": "After checking, run the following. Do not run `init` or `register`",
+        "next": "Next",
+        "init": "As your own OS user (without sudo), run the following and enter the fingerprint it prints and a machine name",
+        "issue": "Issue a registration token",
+        "token": "Registration token (it cannot be shown again after you close this dialog)",
+        "tokenLost": "The token could not be received. Unregister this machine in the list and register it again",
+        "register": "Run the following and paste the token when asked",
+        "install": "Then install it as a background service",
+        "hook": "Install the Claude Code hook. Claude Code conversations you start after this appear on the screen. Run `hook-uninstall` to remove it",
+        "noRelay": "To keep a conversation from being sent, start it with",
+        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
+        "containerTitle": "For development container users",
+        "collector": "Start the collector container (once per computer)",
+        "collectorCompose": "To start it with compose, write",
+        "devcontainer": "Lines to add to the development container definition (devcontainer.json)",
+        "devCompose": "Lines to add to the development container definition (compose)",
+        "script": "Setup script (save it as nd-relay-container-setup.sh next to the container definition)",
+        "logsScript": "Script that backs up and restores conversation logs (save it as nd-relay-logs.sh in the same directory as the setup script)",
+        "stopFirst": "Adding these lines recreates the development container, and conversation logs kept only inside the container are deleted. Before you recreate it, stop every Claude Code running in that container and back up the logs to your computer as follows",
+        "devcontainerSetup": "With devcontainer.json, back up, rebuild, then restore. Run the commands on your computer, in the directory that has the two scripts. Replace dev with the name of your development container shown by `docker ps`, and vscode with the user that runs Claude Code",
+        "devcontainerSave": "1. Before rebuilding, back up the conversation logs. A new development container does not need the backup or the restore",
+        "devcontainerRestore": "2. After the backup finishes, rebuild the development container. The setup script runs automatically. Then restore the logs before you start Claude Code. If the container name has changed, replace dev with the new name",
+        "devComposeSetup": "With compose, run the following on your computer, in the directory that has the compose file and the two scripts. It backs up the logs, recreates the container, restores the logs and runs the setup, and stops if any step fails. Replace dev with the service name of your development container. At the end, a new shell opens inside the container",
+        "backupHelp": "The backup stays in your home directory as nd-relay-logs-dev.tar. Delete it after you confirm that you can read your earlier conversations on the screen",
+        "containerHook": "In either case, after the setup, run the following on your computer to install the hook for Claude Code in the development container. Run it again whenever you recreate the container. Replace dev with the name of your development container shown by `docker ps`, and vscode with the user that runs Claude Code"
+      },
+      "setup": {
+        "title": "Register a machine",
+        "osLabel": "Operating system of the machine",
+        "os": {
+          "macos": "macOS",
+          "linux": "Linux",
+          "wsl": "Windows (WSL2)"
+        },
+        "osHint": {
+          "macos": "Run it in the terminal you usually use.",
+          "linux": "Run it in a terminal on the machine to register (an SSH session works too).",
+          "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
+        },
+        "prereq": {
+          "macos": "Node.js 24 or later and tmux are required. If missing, install them with brew install node tmux. No administrator rights (sudo) are used.",
+          "linux": "Node.js 24 or later and tmux are required. If missing, install Node.js following https://nodejs.org/ and tmux with sudo apt install tmux or similar.",
+          "wsl": "Node.js 24 or later and tmux are required inside WSL. If missing, install Node.js following https://nodejs.org/ and tmux with sudo apt install tmux."
+        },
+        "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service and the Claude Code hook",
+        "expires": "This command can be used once within 10 minutes.",
+        "waiting": "Waiting for the machine to connect. This view updates by itself.",
+        "reissue": "Create a new code",
+        "legacy": "Use the previous steps",
+        "lost": "The code could not be received. Create a new one",
+        "found": "Found {{name}} ({{os}}).",
+        "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service and the Claude Code hook are installed.",
+        "grants": "Once registered, this account's screen can start containers and run commands on this machine. The hook sends Claude Code conversations you start from now on to the screen.",
+        "notYours": "If you did not run the command yourself, do not share the confirmation code with anyone and close this screen.",
+        "installing": "Installing the background service and the hook.",
+        "environment": "Checking the environment. Once you fix what is missing, this view moves on by itself.",
+        "dockerMissing": "is not running.",
+        "dockerTooOld": "is too old (26 or later is required).",
+        "dockerFix": {
+          "macos": "Install and start Docker Desktop.",
+          "linux": "Install Docker Engine and make docker usable by your OS user (run sudo usermod -aG docker $USER, then sign in again).",
+          "wsl": "Install Docker Desktop on Windows and turn on this distribution under Settings → Resources → WSL integration."
+        },
+        "runtimeName": "nd runtime",
+        "runtimeOutdated": "is out of date. Close this dialog and run the command from Register a machine again.",
+        "done": "Registered {{name}}. It connects by itself while the machine is awake.",
+        "updated": "Updated {{name}}.",
+        "expired": "The code has expired. Create a new one.",
+        "declined": "Cancelled in the terminal. Nothing was registered.",
+        "failed": "The confirmation code was wrong 3 times, so this code can no longer be used. Create a new one."
       }
     },
     "projectSettings": {
@@ -689,8 +872,8 @@
       },
       "transfer": {
         "title": "Move the assignment?",
-        "body_one": "{{count}} unfinished sprint will be canceled. Canceled sprints do not come back",
-        "body_other": "{{count}} unfinished sprints will be canceled. Canceled sprints do not come back"
+        "body_one": "{{count}} unfinished sprint will be canceled. Running lanes are canceled once they stop on the machine. Canceled sprints do not come back",
+        "body_other": "{{count}} unfinished sprints will be canceled. Running lanes are canceled once they stop on the machine. Canceled sprints do not come back"
       },
       "withdraw": {
         "title": "Withdraw the move?",
@@ -698,8 +881,8 @@
       },
       "close": {
         "title": "Close the project?",
-        "body_one": "{{count}} unfinished sprint will be canceled. After closing, no team can see the project, and you cannot undo it",
-        "body_other": "{{count}} unfinished sprints will be canceled. After closing, no team can see the project, and you cannot undo it"
+        "body_one": "After closing, no team can see the project, and you cannot undo it. A project with unfinished sprints cannot be closed (now {{count}})",
+        "body_other": "After closing, no team can see the project, and you cannot undo it. A project with unfinished sprints cannot be closed (now {{count}})"
       },
       "states": {
         "renamed": "Renamed",
@@ -735,6 +918,20 @@
       },
       "states": {
         "failed": "Could not create"
+      },
+      "github": {
+        "title": "Connect the GitHub App",
+        "lead": "Install the GitHub App on an account or organization, then choose the repositories this team uses",
+        "install": "Install the GitHub App",
+        "connect": "Connect an installed App",
+        "leaving": "Opening GitHub",
+        "choose": "Choose the repositories this team uses",
+        "allow": "Repositories of {{account}}",
+        "link": "Connect the chosen repositories",
+        "linked": "GitHub App connected",
+        "cancelled": "The confirmation on GitHub was not completed. Start again",
+        "requested": "An organization admin has been asked to approve the GitHub App. After approval, choose “Connect an installed App”",
+        "failed": "The GitHub App could not be connected"
       }
     },
     "team": {
@@ -747,7 +944,8 @@
         "create": "Create a team"
       },
       "items": {
-        "noName": "No display name",
+        "noName": "No display name (ID ending in {{id}})",
+        "you": "You",
         "addedAt": "Added",
         "expires": "Expires",
         "from": "From: {{team}}",
@@ -784,7 +982,8 @@
         "createTeam": "Create a team",
         "create": "Create",
         "createProject": "Create a project",
-        "acceptInvitation": "Accept the invitation"
+        "acceptInvitation": "Accept the invitation",
+        "copyLink": "Copy link"
       },
       "remove": {
         "title": "Remove this seat?",
@@ -820,6 +1019,7 @@
         "accepted": "Accepted the assignment",
         "created": "Created the team",
         "joined": "Joined the team",
+        "linkCopied": "Link copied",
         "failed": "Could not process"
       },
       "defaults": {
@@ -829,42 +1029,20 @@
     "execution": {
       "sections": {
         "settings": "Default place and inference",
-        "keys": "Your own keys",
-        "machines": "Your machines"
+        "keys": "Your own keys"
       },
       "actions": {
         "change": "Change",
         "addKey": "Add a key",
         "add": "Add",
         "remove": "Remove",
-        "register": "Register a machine"
+        "machines": "Open your settings"
       },
       "items": {
         "addedAt": "Added",
         "lastUsed": "Last used",
         "neverUsed": "Not used yet",
-        "lastHeartbeat": "Last heartbeat",
-        "noHeartbeat": "No heartbeat yet",
-        "maxLanes": "{{count}} lanes at once",
-        "keyInHardware": "Key stored in: TPM",
-        "keyInFile": "Key stored in: a file (no TPM; the key is kept in a file)",
-        "runtime": "nd runtime {{version}}",
-        "clockSkew": "Clock skew {{seconds}} s"
-      },
-      "machineStates": {
-        "pending": "Waiting to register",
-        "online": "Running",
-        "offline": "Not connected",
-        "suspended": "Stopped"
-      },
-      "suspendedReasons": {
-        "token_reused": "Stopped because the registration token looked stolen",
-        "owner_reported": "Removed as stolen, lost, or suspicious"
-      },
-      "removalKinds": {
-        "unselected": "Choose one",
-        "no_longer_used": "No longer used",
-        "compromised": "Stolen, lost, or suspicious"
+        "machineOnly": "Only your own machines can run lanes for now. The hosted environment is not available yet"
       },
       "addKey": {
         "title": "Add your own key",
@@ -874,25 +1052,17 @@
         "title": "Remove this key?",
         "body": "The {{provider}} key will be removed and can no longer be used"
       },
-      "removeMachine": {
-        "title": "Remove this machine?",
-        "body": "{{name}} will be removed and can no longer run sprints"
-      },
-      "register": {
-        "title": "Register a machine",
-        "notReady": "The nd runtime download is not available yet, so you cannot register. When it is ready, its URL and SHA-256 appear here"
-      },
       "empty": {
-        "keys": "No keys yet",
-        "machines": "No machines registered yet"
+        "keys": "No keys yet"
       },
       "states": {
         "changed": "Changed the place and inference",
         "keyAdded": "Added the key",
         "keyRemoved": "Removed the key",
-        "machineRemoved": "Removed the machine",
-        "failed": "Could not save"
-      }
+        "failed": "Could not save",
+        "keysUnread": "Your keys could not be loaded"
+      },
+      "machinesNote": "Local machines are registered to you, not to the team. Register them, or remove a suspended machine, in your settings"
     },
     "usage": {
       "sections": {
@@ -901,6 +1071,7 @@
         "records": "Cost records"
       },
       "items": {
+        "plan": "Plan",
         "month": "Month (UTC)",
         "used": "Spent this month",
         "cap": "Current cap",
@@ -1022,40 +1193,6 @@
         "required": "Write why you request changes",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
-      },
-      "drop_issues": {
-        "label": "Issues to drop",
-        "required": "Choose the issues to drop",
-        "tooLong": "Too many issues to drop",
-        "invalid": "Choose the issues again",
-        "tooMany": "Too many issues to drop",
-        "tooFew": "Choose the issues to drop"
-      }
-    },
-    "questions_answer": {
-      "mode": {
-        "label": "Answer type",
-        "required": "Choose how to answer",
-        "tooLong": "The answer type is too long",
-        "invalid": "Choose the answer type again"
-      },
-      "choice_id": {
-        "label": "Option",
-        "required": "Choose an option",
-        "tooLong": "The option is too long",
-        "invalid": "Choose the option again"
-      },
-      "reason": {
-        "label": "Note",
-        "required": "Write a note",
-        "tooLong": "The note is too long",
-        "invalid": "Rewrite the note"
-      },
-      "text": {
-        "label": "Note",
-        "required": "Write your answer",
-        "tooLong": "The answer is too long",
-        "invalid": "Rewrite your answer"
       }
     },
     "sprints_cancel": {
@@ -1072,6 +1209,22 @@
         "required": "Enter text to filter by",
         "tooLong": "The filter text is too long",
         "invalid": "Rewrite the filter text"
+      },
+      "repository": {
+        "label": "Filter by repository",
+        "required": "Choose a repository",
+        "invalid": "Choose a repository again"
+      },
+      "milestone": {
+        "label": "Filter by milestone",
+        "required": "Choose a milestone",
+        "tooLong": "The milestone name is too long",
+        "invalid": "Choose a milestone again"
+      },
+      "issue": {
+        "label": "Add by number (repository#number)",
+        "required": "Enter an issue like acme/web#12",
+        "invalid": "Enter an issue like acme/web#12"
       }
     },
     "sprints_create": {
@@ -1087,6 +1240,17 @@
         "required": "Choose the lane order",
         "tooMany": "Too many lanes",
         "invalid": "Choose the lane order again"
+      },
+      "machine_id": {
+        "label": "Machine that runs the lanes",
+        "required": "Choose a machine",
+        "invalid": "Choose a machine again"
+      },
+      "title": {
+        "label": "Sprint title (optional)",
+        "required": "Enter a title",
+        "tooLong": "The title is too long",
+        "invalid": "Enter the title again"
       }
     },
     "delegations_create": {
@@ -1332,12 +1496,49 @@
         "tooLong": "The time zone name is too long",
         "invalid": "Choose the time zone again"
       }
+    },
+    "machines_create": {
+      "fingerprint": {
+        "label": "Fingerprint",
+        "required": "Enter the fingerprint",
+        "tooLong": "The fingerprint is too long",
+        "invalid": "Enter the fingerprint again"
+      },
+      "name": {
+        "label": "Machine name",
+        "required": "Enter a machine name",
+        "tooLong": "The machine name is too long",
+        "invalid": "Enter the machine name again"
+      }
+    },
+    "local_inputs_create": {
+      "question_id": {
+        "label": "Question",
+        "required": "Choose a question",
+        "invalid": "This question cannot be answered"
+      },
+      "answers": {
+        "label": "Answer",
+        "required": "Answer every question",
+        "tooShort": "Answer every question",
+        "tooLong": "The answer is too long",
+        "tooMany": "There are too many answers",
+        "tooFew": "Answer every question",
+        "invalid": "Rewrite the answer"
+      }
+    },
+    "notification_targets_create": {
+      "webhook_url": {
+        "label": "Slack Incoming Webhook URL",
+        "required": "Enter the URL",
+        "invalid": "Enter a URL that starts with https://hooks.slack.com/services/"
+      }
     }
   },
   "write": {
     "blind": {
-      "title": "The result of an earlier operation is not confirmed",
-      "body": "This device cannot confirm the result of an earlier operation, so sending again may deliver it twice. Send it as new?",
+      "title": "Without this device's data, we cannot check for duplicates",
+      "body": "This device's data is unavailable, or an operation sent while it was unavailable is still unconfirmed. If you have not sent this operation before, you can safely send it. If you have, it may be delivered twice. Send it as new?",
       "action": "Send as new"
     },
     "busy": "Another tab is checking the result of the same operation. Try again in a moment",
@@ -1348,5 +1549,229 @@
       "title": "The earlier operation may have arrived",
       "body": "If the earlier operation reached the server, sending it as new will apply it twice. Send it as new?"
     }
+  },
+  "local": {
+    "render": {
+      "thinking": "Thinking",
+      "thinkingEmpty": "Thinking (the content was not recorded)",
+      "showRest": "Show {{count}} more lines",
+      "toolOk": "Succeeded",
+      "toolError": "Error",
+      "toolWaiting": "Waiting for the result",
+      "toolInput": "Input",
+      "toolResult": "Result",
+      "editBefore": "Before",
+      "editAfter": "After",
+      "subagent": "Subagent: {{description}}",
+      "subagentThread": "Subagent conversation",
+      "subagentCount": "{{messages}} messages, {{tools}} tool calls",
+      "subagentMissing": "The subagent conversation was not found on the machine",
+      "fromScreen": "Sent from the app",
+      "command": "Command /{{name}} {{args}}",
+      "commandOutput": "Output",
+      "compact": "The conversation up to here was summarized",
+      "compactSummary": "Summary",
+      "systemError": "Error",
+      "systemWarning": "Warning",
+      "internal": "{{count}} internal lines",
+      "sidechain": "Subagent conversation ({{agentId}})",
+      "rawBlock": "Block in an unknown shape",
+      "rawUnreadable": "Unreadable line",
+      "rawUnknown": "Line in an unknown shape (type: {{type}})",
+      "fileSwitch": "The conversation log file was switched",
+      "fileRewritten": "The conversation log file was rewritten",
+      "gapMissing": "The conversation in this span is no longer on the machine",
+      "gapPaused": "Sending was paused during this span",
+      "sourceShow": "Show the source line",
+      "sourceMissing": "This line is not held. Load older lines to show it",
+      "image": "Image ({{type}}, {{size}})",
+      "imageSkipped": "Image ({{type}}; not drawn on this screen)",
+      "imageShow": "Show image",
+      "imageFailed": "The image could not be drawn",
+      "imageAlt": "Image in the conversation",
+      "question": "Question",
+      "questionWaiting": "Waiting for an answer",
+      "questionAnswered": "Answered"
+    },
+    "answer": {
+      "text": "Write another answer",
+      "send": "Send answer",
+      "withdraw": "Withdraw",
+      "pending": "Not delivered yet",
+      "claimed": "Delivering to your machine",
+      "delivered": "Your local Claude Code received it",
+      "failed": "Not delivered. The question was answered in the terminal first or has closed",
+      "sent": "Answer sent",
+      "withdrawn": "Answer withdrawn",
+      "actionFailed": "Could not send"
+    },
+    "session": {
+      "flow": "Local conversation",
+      "roleConductor": "Lane",
+      "placeHost": "Host",
+      "place": "{{machine}} › {{place}}",
+      "lastReceived": "Last received",
+      "lastRead": "Last read",
+      "readOnly": "A lane conversation is read-only",
+      "empty": "No messages yet",
+      "older": "Read older messages",
+      "olderFailed": "Could not read older messages",
+      "olderOffline": "Anything before this can be read once you are connected",
+      "newer": "Read newer messages",
+      "latest": "Back to the latest",
+      "unseen": "{{count}} new messages",
+      "reloading": "Loading",
+      "unit": {
+        "human": "Human message",
+        "assistant": "AI response",
+        "tool": "Tool result",
+        "system": "System",
+        "other": "Other"
+      },
+      "unitAria": "{{kind}} {{at}}",
+      "stateAsOf": "State as of",
+      "toEnd": "Go to the latest message",
+      "past": "Past conversations",
+      "pastEmpty": "There are no ended conversations in the same place",
+      "pastFailed": "Could not load past conversations",
+      "terminal": "Terminal",
+      "terminalAttach": "Run this command in a terminal on the machine to attach to this session. To detach, press Ctrl+B and then D",
+      "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
+      "stopped": "Stopped"
+    },
+    "notices": {
+      "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
+      "offlineNever": "Not connected to the machine. Claude Code on the machine has not necessarily stopped",
+      "paused": "Paused. Run `nd-runtime resume` on the machine to start sending again",
+      "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
+      "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
+      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running). Host conversations are arriving",
+      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
+      "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
+      "updateSteps": "How to update",
+      "tmuxMissing": "This machine cannot take lanes (tmux was not found). Install tmux on it and run `install` again",
+      "ndfMissing": "This machine cannot take lanes (ndf was not found). Install NDF on it and run `install` again",
+      "ndfTooOld": "This machine cannot take lanes (its NDF does not know `--detach` or `--stop` of `ndf run`). Update NDF to a version that has both",
+      "ndfFailed": "This machine cannot take lanes (ndf does not run). Run `ndf run --help` in a terminal on it to see why"
+    },
+    "list": {
+      "title": "Sessions",
+      "state": {
+        "attention": "Needs attention",
+        "running": "Running",
+        "idle": "Idle",
+        "unknown": "Unknown state",
+        "stopped": "Stopped"
+      },
+      "mode": {
+        "label": "Arrange the list",
+        "state": "By state",
+        "machine": "By machine"
+      },
+      "new": {
+        "action": "New session",
+        "body": "Start Claude Code on a registered machine and the session appears in the list. Starting one from this screen is coming soon",
+        "machines": "Open machines"
+      },
+      "empty": "No sessions",
+      "emptyTeam": "No sessions for this team",
+      "failed": "Could not load the session list",
+      "stopped_one": "{{count}} stopped",
+      "stopped_other": "{{count}} stopped",
+      "runs_one": "{{count}} issue in ndf run",
+      "runs_other": "{{count}} issues in ndf run",
+      "activeOf": "{{active}} active / {{total}} total",
+      "containerStopped": "Container stopped",
+      "ended": "Conversation ended",
+      "readableUntil": "(readable until {{date}})",
+      "unknownNote": "The nd runtime does not report a state. Update it, then send the next message to see the state",
+      "otherAttention_one": "{{count}} other session needs attention",
+      "otherAttention_other": "{{count}} other sessions need attention",
+      "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
+      "unassigned_other": "{{count}} sessions with no known team are listed under \"All teams\"",
+      "showAll": "Show all teams"
+    },
+    "machines": {
+      "title": "Local machines",
+      "state": {
+        "online": "Online",
+        "offline": "Not connected",
+        "paused": "Paused",
+        "pending": "Waiting for registration",
+        "suspended": "Suspended"
+      },
+      "noHeartbeat": "Nothing received yet",
+      "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
+      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
+    },
+    "runs": {
+      "title": "Issues in ndf run",
+      "running": "Running",
+      "stopped": "Stopped",
+      "done": "Done",
+      "step": "Step: {{step}}",
+      "stoppedStep": "Stopped at step: {{step}}",
+      "pr": "PR #{{pr}}",
+      "noPr": "No PR yet",
+      "cost": "Cost",
+      "updated": "Last change",
+      "reason": "Reason: {{reason}}"
+    },
+    "status": {
+      "label": "Session status",
+      "effort": "effort {{effort}}",
+      "context": "Context {{used}}%",
+      "limit5h": "5 hours {{used}}%",
+      "limit7d": "7 days {{used}}%",
+      "note": " (caution)",
+      "warn": " (warning)",
+      "updatedAt": "Updated {{at}}",
+      "staleAt": "Value from {{at}}",
+      "stale": "(old value)",
+      "details": "Details",
+      "version": "Claude Code {{version}}",
+      "account": "Account {{account}}"
+    },
+    "message": {
+      "label": "Message to your local Claude Code",
+      "send": "Send",
+      "withdraw": "Withdraw",
+      "note": "You cannot grant permission or approval here. Answer on the question card or in your terminal",
+      "pending": "Waiting",
+      "claimed": "Delivering to your machine",
+      "delivered": "Delivered to your local Claude Code",
+      "failed": "Not delivered. The conversation has ended, or it was started in a way that cannot receive messages",
+      "required": "Write a message",
+      "tooLong": "The message is too long",
+      "sent": "Message sent",
+      "withdrawn": "Message withdrawn",
+      "placeholder": "Reply to Claude",
+      "keys": "Press Enter to send and Shift+Enter for a new line.",
+      "queued": "Your message is delivered when the current work ends.",
+      "stopped": "This session is stopped. Resume it to continue the conversation"
+    },
+    "panel": {
+      "queue": "Queue",
+      "run": "Run details",
+      "approval": "Approval material",
+      "question": "Decision material",
+      "soon": "This content is not ready yet"
+    }
+  },
+  "externalLink": {
+    "title": "Open an external site",
+    "body": "This opens the following URL in a new tab.",
+    "open": "Open"
+  },
+  "plans": {
+    "unlimited": "Unlimited"
+  },
+  "copy": {
+    "action": "Copy",
+    "done": "Copied",
+    "failed": "Could not copy",
+    "message": "Copy message",
+    "code": "Copy code",
+    "command": "Copy command"
   }
 }

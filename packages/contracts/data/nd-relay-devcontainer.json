@@ -1,0 +1,4 @@
+{
+  "mounts": ["source=nd-relay,target=/nd-relay,type=volume"],
+  "postCreateCommand": "sh .devcontainer/nd-relay-container-setup.sh"
+}

@@ -154,7 +154,10 @@ export function fakeTable() {
     async query(table, keyCond, opts) {
       const items = [...tableOf(table).values()].filter((row) => matchesKey(row, keyCond)).sort(bySortKey(keyCond.sort?.column ?? "sk"));
       if (opts.descending === true) items.reverse();
-      return { items: structuredClone(items.slice(0, opts.limit ?? items.length)), lastKey: null };
+      const start = opts.startKey == null ? 0 : items.findIndex((row) => row["sk"] === opts.startKey?.["sk"]) + 1;
+      const page = items.slice(start, start + (opts.limit ?? items.length));
+      const last = page.at(-1);
+      return { items: structuredClone(page), lastKey: last !== undefined && start + page.length < items.length ? { pk: last["pk"], sk: last["sk"] } : null };
     },
     async queryIndex(table, index, keyCond, opts) {
       const items = (indexes.get(`${table}/${index}`) ?? []).filter((row) => matchesKey(row, keyCond));

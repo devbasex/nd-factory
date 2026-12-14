@@ -1,11 +1,18 @@
 /* tokens.json と tokens.dark.json から scripts/build-tokens.ts が作る。手で直さない */
 :root {
-  --color-ground: #f6f7f9;
+  --color-ground: #faf9f5;
   --color-surface: #ffffff;
-  --color-text: #1c1e26;
-  --color-muted: #555b6b;
-  --color-border: #d5d8e0;
-  --color-primary-bg: #3730a3;
+  --color-side: #f3f1ea;
+  --color-selected: #ebe7db;
+  --color-hover: #efece3;
+  --color-text: #1f1e1c;
+  --color-muted: #5f5c54;
+  --color-border: #e2dfd4;
+  --color-header-bg: #2b2a27;
+  --color-header-text: #f9fafb;
+  --color-header-muted: #d6d3cb;
+  --color-header-border: #55534d;
+  --color-primary-bg: #b04f2c;
   --color-primary-text: #ffffff;
   --color-focus: #2563eb;
   --color-tone-waiting-bg: #dcfce7;
@@ -18,16 +25,19 @@
   --color-tone-stopped-text: #713f12;
   --color-tone-failed-bg: #fee2e2;
   --color-tone-failed-text: #7f1d1d;
-  --color-tone-neutral-bg: #eceef2;
-  --color-tone-neutral-text: #30343f;
-  --color-tone-pending-bg: #eceef2;
-  --color-tone-pending-text: #30343f;
+  --color-tone-neutral-bg: #ebe7db;
+  --color-tone-neutral-text: #3a3833;
+  --color-tone-pending-bg: #ebe7db;
+  --color-tone-pending-text: #3a3833;
   --color-tone-approve-bg: #166534;
   --color-tone-approve-text: #ffffff;
-  --font-size-body: 1rem;
-  --font-size-note: 0.875rem;
-  --font-size-section: 1.125rem;
-  --font-size-title: 1.375rem;
+  --color-link: #9c4424;
+  --font-size-body: 0.875rem;
+  --font-size-note: 0.75rem;
+  --font-size-section: 1rem;
+  --font-size-title: 1.125rem;
+  --font-size-input: 1rem;
+  --font-size-chat: 1rem;
   --font-family-base: system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   --font-family-mono: ui-monospace, monospace;
   --space-1: 0.25rem;
@@ -38,21 +48,33 @@
   --space-8: 2rem;
   --radius-base: 0.5rem;
   --size-target-min: 44px;
-  --size-nav-rail: 80px;
-  --size-nav-side: 240px;
+  --size-target-fine: 32px;
+  --size-header: 48px;
+  --size-bar: 28px;
+  --size-side: 270px;
   --size-content-max: 1200px;
+  --size-field-max: 32rem;
+  --size-chat-max: 720px;
+  --size-panel: 360px;
   --motion-color: 120ms;
   --motion-dialog: 180ms;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-ground: #14161c;
-    --color-surface: #1d2029;
-    --color-text: #eceef4;
-    --color-muted: #a9afbf;
-    --color-border: #363a48;
-    --color-primary-bg: #a5b4fc;
-    --color-primary-text: #14161c;
+    --color-ground: #262624;
+    --color-surface: #30302d;
+    --color-side: #1f1e1d;
+    --color-selected: #383733;
+    --color-hover: #30302d;
+    --color-text: #f2f0e8;
+    --color-muted: #b3afa3;
+    --color-border: #3f3e3a;
+    --color-header-bg: #2b2a27;
+    --color-header-text: #f9fafb;
+    --color-header-muted: #d6d3cb;
+    --color-header-border: #55534d;
+    --color-primary-bg: #eb9a7b;
+    --color-primary-text: #262624;
     --color-focus: #93c5fd;
     --color-tone-waiting-bg: #14532d;
     --color-tone-waiting-text: #dcfce7;
@@ -64,11 +86,12 @@
     --color-tone-stopped-text: #fef9c3;
     --color-tone-failed-bg: #7f1d1d;
     --color-tone-failed-text: #fee2e2;
-    --color-tone-neutral-bg: #30343f;
-    --color-tone-neutral-text: #eceef2;
-    --color-tone-pending-bg: #30343f;
-    --color-tone-pending-text: #eceef2;
+    --color-tone-neutral-bg: #3f3e3a;
+    --color-tone-neutral-text: #ebe7db;
+    --color-tone-pending-bg: #3f3e3a;
+    --color-tone-pending-text: #ebe7db;
     --color-tone-approve-bg: #86efac;
     --color-tone-approve-text: #14161c;
+    --color-link: #eb9a7b;
   }
 }

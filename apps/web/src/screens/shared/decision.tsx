@@ -8,14 +8,13 @@ import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
+import { useDraft } from "../../ui/draft.ts";
 import { PendingBadge } from "../../ui/pending-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
 import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
 
-// 承認の詳細（R6）と問い（R7）が共有する、答えの確定と状態の出し方（screens.md の承認の詳細の状態の表）
-
-type DecisionRoute = "R6" | "R7";
+// 承認の詳細（R6）の、答えの確定と状態の出し方（web-screens.md の「承認の流れ」）
 
 export type PendingEntry = { answerTag: string; deadline: string };
 
@@ -59,10 +58,10 @@ export function withdrawEntry(device: NonNullable<ScreenIo["device"]>, entry: Pe
   void device.withdraw(entry.answerTag).then((result) => (result === "removed" ? undefined : unknown()), unknown);
 }
 
-type DecisionOptions<R extends DecisionRoute> = {
-  client: RouteClient<R>;
+type DecisionOptions = {
+  client: RouteClient<"R6">;
   io: ScreenIo;
-  op: Parameters<Writer<R>["submit"]>[0];
+  op: Parameters<Writer<"R6">["submit"]>[0];
   // 対象の ID の項目と値（アイテムのルートの ID）
   ids: Record<string, string>;
   targetId: string;
@@ -107,7 +106,7 @@ export type Decision = {
   withdraw(): void;
 };
 
-export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Decision {
+export function useDecision(o: DecisionOptions): Decision {
   const { client, io, op, ids, targetId, projectId, returnTo, reload } = o;
   const writer = useWriter(client, io, { returnTo, routeProjectId: projectId });
   const [busy, setBusy] = useState(false);
@@ -218,7 +217,7 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
           {t(note)}
         </p>
       )}
-      {state === "answered" && delivery !== null && delivery !== "delivered" ? (
+      {state === "answered" && (delivery === "pending" || delivery === "delivering") ? (
         <p className="nd-note" role="status">
           {t("screens.decision.states.delivering")}
         </p>
@@ -284,6 +283,7 @@ type ReasonFieldProps = { id: string; label: string; value: string; onChange: (v
 
 export function ReasonField({ id, label, value, onChange, errorKey }: ReasonFieldProps) {
   const { t } = useI18n();
+  useDraft(value);
   return (
     <div className="nd-field">
       <label htmlFor={id}>{label}</label>

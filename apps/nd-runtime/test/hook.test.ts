@@ -1,0 +1,420 @@
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hookCommand } from "../src/hook.ts";
+import { listMessages, putMessage } from "../src/messages.ts";
+import { main } from "../src/main.ts";
+import { listQuestions, putAnswer } from "../src/questions.ts";
+import { listSessions } from "../src/sessions.ts";
+import { processStart } from "../src/processes.ts";
+import { writeState } from "../src/state.ts";
+import { fakeIo, homebrewNode, type FakeIo } from "./support.ts";
+
+const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
+
+let home: string;
+let state: string;
+let relayRoot: string;
+let settings: string;
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "nd-runtime-hook-")));
+  state = join(home, ".local", "state", "nd-runtime");
+  relayRoot = join(home, "nd-relay");
+  settings = join(home, ".claude", "settings.json");
+  await mkdir(join(home, ".claude", "projects"), { recursive: true });
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+/** 配布物の代わりのファイルから、コマンドを 1 回打つ */
+async function run(
+  command: string,
+  over: { args?: string[]; stdin?: string; env?: NodeJS.ProcessEnv; script?: string; uid?: number; execPath?: string } = {},
+): Promise<FakeIo & { code: number }> {
+  const fake = fakeIo({ home, env: over.env ?? {}, ...(over.stdin === undefined ? {} : { stdin: over.stdin }) });
+  fake.io.scriptPath = over.script ?? join(state, "nd-runtime.mjs");
+  if (over.execPath !== undefined) fake.io.execPath = over.execPath;
+  const code = await main([command, ...(over.args ?? [])], fake.io.env, { io: fake.io, uid: over.uid ?? 1000, relayRoot });
+  return { ...fake, code };
+}
+
+const transcript = (): string => join(home, ".claude", "projects", "-work-app", `${SESSION}.jsonl`);
+const input = (over: Record<string, unknown> = {}): string =>
+  JSON.stringify({ session_id: SESSION, transcript_path: transcript(), cwd: "/work/app", hook_event_name: "SessionStart", source: "startup", ...over });
+
+describe("hook", () => {
+  it("SessionStart の入力から listSessions が読めるセッションファイルを書き、SessionEnd で消す。標準出力には何も出さない", async () => {
+    const started = await run("hook", { stdin: input() });
+    expect([started.code, started.out, started.err]).toEqual([0, [], []]);
+    const relay = join(state, "relay");
+    expect(await listSessions(relay, "host")).toEqual([
+      { containerId: "host", sessionId: SESSION, name: "app", role: "organizer", startedAt: expect.any(String), transcriptPath: transcript() },
+    ]);
+    expect((await run("hook", { stdin: input({ hook_event_name: "SessionEnd", reason: "other" }) })).code).toBe(0);
+    expect(await listSessions(relay, "host")).toEqual([]);
+  });
+
+  it("ND_RUNTIME_NO_RELAY を付けて起動した会話は、送らない印（relay: false）を持つ", async () => {
+    await run("hook", { stdin: input(), env: { ND_RUNTIME_NO_RELAY: "1" } });
+    expect(await listSessions(join(state, "relay"), "host")).toMatchObject([{ sessionId: SESSION, noRelay: true }]);
+  });
+
+  it("CLAUDE_CONFIG_DIR を設定のディレクトリとして書き、会話の圧縮では書き直さない", async () => {
+    const env = { CLAUDE_CONFIG_DIR: "/example/claude" };
+    await run("hook", { stdin: input(), env });
+    const [first] = await listSessions(join(state, "relay"), "host");
+    expect(first).toMatchObject({ configDir: "/example/claude" });
+    await run("hook", { stdin: input({ source: "compact", cwd: "/other" }), env });
+    expect(await listSessions(join(state, "relay"), "host")).toEqual([first]);
+  });
+
+  it("開発コンテナの中では、コンテナの共有ディレクトリへ、ボリュームの中の実パスで書く（会話ログがまだ無くても、root でも）", async () => {
+    const dir = join(relayRoot, "dev-1");
+    await mkdir(join(dir, "projects"), { recursive: true });
+    await rm(join(home, ".claude", "projects"), { recursive: true });
+    await symlink(join(dir, "projects"), join(home, ".claude", "projects"));
+    await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
+    await writeFile(join(home, ".config", "nd-relay", "container-id"), "dev-1\n");
+    expect((await run("hook", { stdin: input(), uid: 0 })).code).toBe(0);
+    expect(await listSessions(dir, "dev-1")).toMatchObject([
+      { containerId: "dev-1", sessionId: SESSION, transcriptPath: join(dir, "projects", "-work-app", `${SESSION}.jsonl`) },
+    ]);
+  });
+
+  it("壊れた入力・置き場の外を指す ID・書けない場所でも 0 で終わり、入力の中身を出さない", async () => {
+    for (const stdin of ["", "{ひみつ", "[]", input({ session_id: "../ひみつ" }), input({ transcript_path: 1 })]) {
+      const result = await run("hook", { stdin });
+      expect([result.code, result.out]).toEqual([0, []]);
+      expect(result.err.join("\n")).not.toContain("ひみつ");
+    }
+    expect(await readdir(home)).not.toContain(".local");
+    // 共有ディレクトリの場所にファイルがあり、ディレクトリを作れない
+    await mkdir(state, { recursive: true });
+    await writeFile(join(state, "relay"), "");
+    expect((await run("hook", { stdin: input() })).code).toBe(0);
+    expect((await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }) })).code).toBe(0);
+  });
+});
+
+describe("hook: 会話の状態", () => {
+  const relay = (): string => join(state, "relay");
+  const env = { CLAUDE_PID: String(process.pid), CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
+  const prompt = (): string => input({ hook_event_name: "UserPromptSubmit" });
+  const event = (name: string): string => input({ hook_event_name: name, background_tasks: [{}] });
+  const read = async () => (await listSessions(relay(), "host"))[0];
+
+  it("Claude Code のプロセスをセッションファイルに残し、UserPromptSubmit から Stop・Interrupt までを作業の途中にする（対話でない起動でも）", async () => {
+    const own = { pid: process.pid, started: await processStart(process.pid) };
+    await run("hook", { stdin: input(), env });
+    expect(await read()).toMatchObject({ process: own });
+    for (const end of ["Stop", "Interrupt"]) {
+      await run("hook", { stdin: prompt(), env });
+      expect(await read()).toMatchObject({ process: own, working: true });
+      // 会話の圧縮は、作業の途中でも起きる
+      await run("hook", { stdin: input({ source: "compact" }), env });
+      expect(await read()).toMatchObject({ working: true });
+      expect((await run("hook", { args: ["wait"], stdin: event(end), env })).code).toBe(0);
+      expect(await read()).not.toHaveProperty("working");
+    }
+  });
+
+  it("作業の途中で落ちた会話を続けると、前の作業の印を残さない。会話が終わると、印も消える", async () => {
+    await run("hook", { stdin: input(), env });
+    await run("hook", { stdin: prompt(), env });
+    await run("hook", { stdin: input({ source: "resume" }), env });
+    expect(await read()).not.toHaveProperty("working");
+    await run("hook", { stdin: prompt(), env });
+    await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }), env });
+    expect(await readdir(join(relay(), "sessions"))).toEqual([]);
+  });
+
+  it("起動の遅れた Stop の hook は、次の作業の印を消さない", async () => {
+    await run("hook", { stdin: input(), env });
+    const before = Date.now() - 1_000;
+    await run("hook", { stdin: prompt(), env });
+    const fake = fakeIo({ home, env, stdin: event("Stop") });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    await hookCommand(fake.io, relayRoot, undefined, { wait: true, startedMs: before });
+    expect(await read()).toMatchObject({ working: true });
+  });
+
+  it("前の版の hook が書いたセッションファイルには、次の指示のときにプロセスを足す。送らない会話には印を置かない", async () => {
+    await run("hook", { stdin: input() });
+    expect(await read()).not.toHaveProperty("process");
+    await run("hook", { stdin: prompt(), env });
+    expect(await read()).toMatchObject({ name: "app", process: { pid: process.pid }, working: true });
+    const quiet = { ...env, ND_RUNTIME_NO_RELAY: "1" };
+    await run("hook", { stdin: input(), env: quiet });
+    await run("hook", { stdin: prompt(), env: quiet });
+    expect(await read()).not.toHaveProperty("working");
+  });
+});
+
+describe("hook: Claude Code の問い", () => {
+  const QUESTION = {
+    questions: [
+      { question: "進めますか", header: "確認", multiSelect: false, options: [{ label: "はい", description: "進める" }, { label: "いいえ", description: "止める" }] },
+      { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "A" }, { label: "B" }] },
+    ],
+  };
+  const ANSWER = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000a1", answers: ["はい", "A, B"] };
+  const answersOf = (answers: readonly string[]): Record<string, string | undefined> => ({ 進めますか: answers[0], 対象は: answers[1] });
+  const relay = (): string => join(state, "relay");
+  const ask = (over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: QUESTION, ...over });
+  const answered = (answers: readonly string[]): string => ask({ hook_event_name: "PostToolUse", tool_response: { ...QUESTION, answers: answersOf(answers) } });
+  const opened = async (): Promise<string> => await vi.waitFor(async () => {
+    const [question] = await listQuestions(relay());
+    if (question?.open !== true) throw new Error("問いが開かない");
+    return question.question_id;
+  }, { timeout: 4_000 });
+
+  it("問いが開いている間は印を置いて待ち、画面の答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    const questionId = await opened();
+    await putAnswer(relay(), SESSION, questionId, ANSWER);
+    const result = await waiting;
+    expect([result.code, result.err]).toEqual([0, []]);
+    expect(JSON.parse(result.out.join(""))).toEqual({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { ...QUESTION, answers: answersOf(ANSWER.answers) } } } });
+    const closing = await run("hook", { stdin: answered(ANSWER.answers) });
+    expect([closing.code, closing.out, closing.err]).toEqual([0, [], []]);
+    expect(await listQuestions(relay())).toEqual([{ session_id: SESSION, question_id: questionId, open: false, answer: null, result: { input_id: ANSWER.input_id, delivered: true } }]);
+    await putAnswer(relay(), SESSION, questionId, null);
+    expect(await readdir(join(relay(), "questions"))).toEqual([]);
+  });
+
+  it("端末で先に答えると、待っている hook が何も出さずに終わり、その後の画面の答えは置けない", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    const questionId = await opened();
+    await run("hook", { stdin: answered(["いいえ", "A"]) });
+    const result = await waiting;
+    expect([result.code, result.out, result.err]).toEqual([0, [], []]);
+    await putAnswer(relay(), SESSION, questionId, ANSWER);
+    expect(await listQuestions(relay())).toEqual([]);
+  });
+
+  it("画面の答えと同時に端末で違う答えが通ったときは、通らなかった結果が残る", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    await putAnswer(relay(), SESSION, await opened(), ANSWER);
+    await waiting;
+    await run("hook", { stdin: answered(["いいえ", "A"]) });
+    expect(await listQuestions(relay())).toMatchObject([{ open: false, result: { input_id: ANSWER.input_id, delivered: false } }]);
+  });
+
+  it("答えの数が問いの数と違えば、通らなかった結果を残して待ち続ける", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    await putAnswer(relay(), SESSION, await opened(), { ...ANSWER, answers: ["はい"] });
+    await vi.waitFor(async () => expect(await listQuestions(relay())).toMatchObject([{ open: true, answer: null, result: { delivered: false } }]));
+    await run("hook", { stdin: answered(["はい", "A"]) });
+    expect((await waiting).out).toEqual([]);
+  });
+
+  it("止められると（端末で問いを閉じた・会話を終えた）問いを閉じて 0 で終わる", async () => {
+    const abort = new AbortController();
+    const fake = fakeIo({ home, env: {}, stdin: ask() });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    const waiting = hookCommand(fake.io, relayRoot, abort.signal);
+    await opened();
+    abort.abort();
+    expect(await waiting).toBe(0);
+    expect([fake.out, fake.err, await listQuestions(relay())]).toEqual([[], [], []]);
+  });
+
+  it("SessionEnd は、その会話の開いている問いを閉じる", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    await opened();
+    await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }) });
+    expect((await waiting).out).toEqual([]);
+    expect(await listQuestions(relay())).toEqual([]);
+  });
+
+  it("送らない会話・ほかのツール・問いの無い入力では、印を置かずに終わる", async () => {
+    await run("hook", { stdin: ask(), env: { ND_RUNTIME_NO_RELAY: "1" } });
+    await run("hook", { stdin: ask({ tool_name: "Bash" }) });
+    await run("hook", { stdin: ask({ tool_input: { questions: [] } }) });
+    expect(await listQuestions(relay())).toEqual([]);
+  });
+});
+
+describe("hook: 画面から会話へ送る文", () => {
+  const CLI = { CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory の画面から ops が送った）\nテストも足して" };
+  const relay = (): string => join(state, "relay");
+  const event = (name: string, over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, transcript_path: transcript(), hook_event_name: name, ...over });
+  const waitHook = (stdin = event("Stop", { background_tasks: [] }), env: NodeJS.ProcessEnv = CLI) => run("hook", { args: ["wait"], stdin, env });
+  const idleFile = (): string => join(relay(), "messages", `${SESSION}.idle`);
+  const idle = async (other?: string): Promise<string> => await vi.waitFor(async () => {
+    const token = await readFile(idleFile(), "utf8");
+    if (token === other) throw new Error("次の hook が待ち始めない");
+    return token;
+  }, { timeout: 4_000 });
+  const put = (message: typeof MESSAGE | null = MESSAGE) => putMessage(relay(), SESSION, message);
+
+  it("起動・作業の終わり・Esc の後に待ち、置いた文を標準エラーに出して終了コード 2 で終わる。同じ文をもう一度置いても渡らない", async () => {
+    for (const stdin of [event("SessionStart", { source: "startup" }), event("Stop", { background_tasks: [] }), event("Interrupt")]) {
+      const waiting = waitHook(stdin);
+      await idle();
+      expect(await put()).toMatchObject({ handed: null, message: MESSAGE.input_id });
+      const result = await waiting;
+      expect([result.code, result.out, result.err]).toEqual([2, [], [MESSAGE.text]]);
+      expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: MESSAGE.input_id }]);
+      const again = waitHook();
+      await idle();
+      expect(await put()).toMatchObject({ phase: "idle", message: null, handed: MESSAGE.input_id });
+      await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
+      expect((await again).code).toBe(0);
+      await put(null);
+      expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+    }
+  });
+
+  it("端末で作業が始まると待つのをやめ、作業中は文を置けない。まだ渡っていない文は引き取る", async () => {
+    const waiting = waitHook();
+    await idle();
+    await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
+    expect([(await waiting).code, (await waiting).err]).toEqual([0, []]);
+    expect(await put()).toEqual({ session_id: SESSION, phase: "busy", message: null, handed: null });
+    // hook が受け取る前に作業が始まった
+    await writeFile(idleFile(), "gone");
+    expect(await put()).toMatchObject({ message: MESSAGE.input_id });
+    await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
+    expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+  });
+
+  it("次の hook が待ち始めると前の hook は終わり、文は 1 回だけ渡る", async () => {
+    const first = waitHook();
+    const token = await idle();
+    const second = waitHook();
+    await idle(token);
+    expect((await first).code).toBe(0);
+    await put();
+    expect((await second).code).toBe(2);
+  });
+
+  it("起動が遅れ、その間に次の作業が始まっていた hook は待たない", async () => {
+    const late = (name: string, startedMs: number, wait: boolean) => {
+      const fake = fakeIo({ home, env: CLI, stdin: event(name) });
+      fake.io.scriptPath = join(state, "nd-runtime.mjs");
+      return hookCommand(fake.io, relayRoot, undefined, { wait, startedMs });
+    };
+    expect(await late("UserPromptSubmit", 2_000, false)).toBe(0);
+    expect(await late("Stop", 1_000, true)).toBe(0);
+    expect(await listMessages(relay())).toMatchObject([{ phase: "busy" }]);
+  });
+
+  it("会話が終わると、文を受け取れない状態になる", async () => {
+    const waiting = waitHook();
+    await idle();
+    await run("hook", { stdin: event("SessionEnd"), env: CLI });
+    expect((await waiting).code).toBe(0);
+    expect(await put()).toMatchObject({ phase: "closed", message: null });
+    expect(await listMessages(relay())).toEqual([]);
+  });
+
+  it("対話でない起動（claude -p）・送らない会話・裏の作業が残る終わり・会話の圧縮では、待たずに終わる", async () => {
+    for (const env of [{}, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, { ...CLI, ND_RUNTIME_NO_RELAY: "1" }]) {
+      expect((await waitHook(undefined, env)).code).toBe(0);
+      await run("hook", { stdin: event("UserPromptSubmit"), env });
+    }
+    expect((await waitHook(event("Stop", { background_tasks: [{ id: "b1" }] }))).code).toBe(0);
+    expect((await waitHook(event("SessionStart", { source: "compact" }))).code).toBe(0);
+    expect(await listMessages(relay())).toEqual([]);
+  });
+});
+
+describe("hook-install・hook-uninstall", () => {
+  let script: string;
+  beforeEach(async () => {
+    script = join(home, "nd-runtime.mjs");
+    await writeFile(script, "// bundle\n");
+  });
+  const read = async (): Promise<string> => await readFile(settings, "utf8");
+
+  it("入れて外すと settings.json が元の文字列に戻り、入れている間もほかの hook と設定は変わらない。2 回入れても 1 つだけ", async () => {
+    const other = { type: "command", command: "echo other" };
+    const value = { model: "opus", hooks: { PreToolUse: [{ matcher: "Bash", hooks: [other] }], SessionStart: [{ hooks: [other] }] }, env: { A: "1" } };
+    for (const before of [JSON.stringify(value, null, 2) + "\n", JSON.stringify(value, null, "\t"), JSON.stringify({ model: "opus" }, null, 4)]) {
+      await writeFile(settings, before);
+      await chmod(settings, 0o640);
+      expect((await run("hook-install", { script })).code).toBe(0);
+      const once = await read();
+      expect((await run("hook-install", { script })).code).toBe(0);
+      expect(await read()).toBe(once);
+      const own = { hooks: [{ type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} hook`, timeout: 10 }] };
+      const question = { matcher: "AskUserQuestion", ...own };
+      const wait = { hooks: [{ type: "command", command: `${own.hooks[0]!.command} wait`, timeout: 86_400, asyncRewake: true }] };
+      const original = JSON.parse(before) as { hooks?: typeof value.hooks };
+      expect(JSON.parse(once)).toEqual({
+        ...original,
+        hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
+          UserPromptSubmit: [own], Stop: [wait], Interrupt: [wait] },
+      });
+      expect((await run("hook-uninstall", { script })).code).toBe(0);
+      expect(await read()).toBe(before);
+      expect((await lstat(settings)).mode & 0o777).toBe(0o640);
+    }
+  });
+
+  it("Homebrew の形ではリンクの側のパスを書き、古いパスの hook がある settings.json で打ち直すと hook が 1 つだけになる", async () => {
+    const { cellarNode, bin, link } = await homebrewNode(home);
+    expect((await run("hook-install", { script, execPath: cellarNode })).out.join("\n")).toContain("打ち直してください");
+    expect(await read()).toContain(cellarNode);
+    const again = await run("hook-install", { script, execPath: cellarNode, env: { PATH: bin } });
+    expect(again.code).toBe(0);
+    expect(again.out.join("\n")).not.toContain("打ち直してください");
+    const hook = { type: "command", command: `${link} ${join(state, "nd-runtime.mjs")} hook`, timeout: 10 };
+    const own = [{ hooks: [hook] }];
+    const wait = [{ hooks: [{ ...hook, command: `${hook.command} wait`, timeout: 86_400, asyncRewake: true }] }];
+    const matcher = "AskUserQuestion";
+    expect(JSON.parse(await read())).toEqual({
+      hooks: {
+        SessionStart: [...own, ...wait],
+        SessionEnd: own,
+        PermissionRequest: [{ matcher, hooks: [{ ...hook, timeout: 86_400 }] }],
+        PostToolUse: [{ matcher, hooks: [hook] }],
+        UserPromptSubmit: own,
+        Stop: wait,
+        Interrupt: wait,
+      },
+    });
+  });
+
+  it("settings.json が無ければ作り、外すと無い状態に戻る。hook が呼ぶ配布物を状態ディレクトリへ写す", async () => {
+    expect((await run("hook-install", { script })).code).toBe(0);
+    expect(await readFile(join(state, "nd-runtime.mjs"), "utf8")).toBe("// bundle\n");
+    expect((await run("hook-uninstall", { script })).code).toBe(0);
+    await expect(lstat(settings)).rejects.toThrow();
+  });
+
+  it("settings.json がリンクなら、リンクを残して指す先を書き換える", async () => {
+    const target = join(home, "dotfiles.json");
+    await writeFile(target, "{}\n");
+    await symlink(target, settings);
+    expect((await run("hook-install", { script })).code).toBe(0);
+    expect((await lstat(settings)).isSymbolicLink()).toBe(true);
+    expect(await readFile(target, "utf8")).toContain("SessionStart");
+  });
+
+  it("読めない形の settings.json は変えずに終了コード 1", async () => {
+    for (const broken of ["{", "[]", '{"hooks":[]}', '{"hooks":{"SessionStart":{}}}']) {
+      await writeFile(settings, broken);
+      expect((await run("hook-install", { script })).code).toBe(1);
+      expect((await run("hook-uninstall", { script })).code).toBe(1);
+      expect(await read()).toBe(broken);
+    }
+  });
+
+  it("登録済みで、常駐サービスの写しと違う配布物から打つと、写しも設定も変えずに install を案内する", async () => {
+    await writeState(state, { extra_config_dirs: [], machine_id: "mch_example", token: "example" });
+    const result = await run("hook-install", { script });
+    expect(result.code).toBe(1);
+    expect(result.err.join("\n")).toContain("install");
+    expect(await readdir(state)).toEqual(["state.json"]);
+    await expect(lstat(settings)).rejects.toThrow();
+  });
+
+  it("開発コンテナの外で root なら止める", async () => {
+    expect((await run("hook-install", { script, uid: 0 })).code).toBe(2);
+  });
+});

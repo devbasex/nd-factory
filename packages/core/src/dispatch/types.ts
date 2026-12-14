@@ -10,7 +10,7 @@ import type { ItemResult } from "../idempotency.ts";
 import type { Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
 
-// 操作の振り分けの型（docs/design/detail.md の「内部のデータと定数」、docs/specifications/contracts-and-core.md の項目の並び）。
+// 操作の振り分けの型（docs/nd-factory/detail/api.md の「流れ」）。
 // MCP の型（McpCall ほか）は #11 が mcp.ts に置く（決定 7）
 
 export type { ItemResult };
@@ -56,12 +56,12 @@ export type RequesterVerdict =
   | { readonly kind: "write_failed"; readonly failed: readonly number[] };
 
 // 要求の中で同期に外へ働きかける操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）が、働きかける直前に呼ぶ要求元の照合
-// （docs/design/data.md の「人の書き込みの要求元の照らし」の「要求の中で同期に外へ働きかける操作」）。
-// 引数なし: 要求元の件（人は 2 件、まだ結んでいない人の sessions.create は取り消しの行の 1 件）だけのトランザクションを打ち、条件を満たさなければ false を返す。照合の要らない主体と操作では打たずに true。
+// （docs/nd-factory/detail/api.md の「認証と主体」）。
+// 引数なし: 要求元の件（人は 2 件、まだ結んでいない人の sessions.create は取り消しの行の 1 件）と、冪等キーの借りをまだ持っているかの 1 件だけのトランザクションを打ち、条件を満たさなければ false を返す。照らす件が無ければ打たずに true。
 // 件を渡す: 渡した件を要求元の件と同じトランザクションで打つ。logins.delete は、最後のログインを残す条件と解除の対象を押さえる
 // 解除の予約の件を渡し、committed を受けた実行だけが Cognito を呼ぶ。予約はこの照合と同じトランザクションで確定するため、2 つは食い違わない。
 // 渡す件どうしは同じ行を指さない（指すと要求全体の 503）。要求元の対応の行と同じ行を指す件は、要求元の条件と 1 件にまとめる。
-// 要求元の照合に失敗したとき（false・requester_failed）ハンドラーは外へ働きかけずに返し、dispatch は戻り値によらず要素を 409 state_mismatch にして何も確定しない。
+// 要求元の照合に失敗したとき（false・requester_failed）ハンドラーは外へ働きかけずに返し、dispatch は戻り値によらず要素を 409 state_mismatch（外れたのが借りだけなら 409 in_progress）にして何も確定しない。
 // write_failed の要素の結果はハンドラーが決める。
 // 表に届かなければ要求全体の 503 unavailable。このとき件が確定したかどうかは分からない（確定していることがある）。
 // 呼べるのは操作の定義が外へ働きかける印（syncOutbound）を持つ操作のハンドラーだけで、印を持たない操作から呼ぶと照合を打たずに要求全体の 503 unavailable
@@ -80,8 +80,11 @@ export type HandlerContext = {
   // 外へ働きかける直前の要求元の照合（CheckRequester）
   readonly checkRequester: CheckRequester;
   // 実行の ID（UUID）。dispatch がアイテムごとに 1 つ作る。同じアイテムの確定の組み直しの呼び直しでは同じ値、
-  // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（docs/specifications/login-unlink-and-session-guards.md の「実行の ID と、結果を確定しない戻り値」）
+  // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（docs/nd-factory/detail/signin.md の「ログインを外す」）
   readonly attemptId: string;
+  // 1 つの要求の中の要素どうしで共有する値。dispatch が要求ごとに 1 つ作り、要素と呼び直しをまたいで同じものを渡す。
+  // 鍵はモジュールが自分の symbol で持つ（応答の全体で共有する上限の残りなど）。要求をまたいでは残らない
+  readonly requestScope: Map<symbol, unknown>;
 };
 
 // 書き込みの件が外れたときの要素の結果。result は操作の契約にある失敗の結果（logins.delete の最後のログイン・logins.create の already_linked など）。
@@ -95,12 +98,15 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // createdUserId は sessions.create の初回で利用者を作った要素だけが返し、記録の主体をその利用者の人にする（audit の actorOfCreatedUser）。
 // unsettled はハンドラーが結果を確定できないとき（同じ冪等キーの前の実行がリースを持つ logins.delete）に立てる。dispatch は要素を 409 in_progress にし、
 // result・writes・conflicts を読まず、状態の書き込み・要素の記録の行・冪等キーの済みの行を書かず、冪等キーのリースも解放しない
+// afterCommit は、書き込みが確定した後に 1 回だけ呼ぶ続きの仕事。失敗しても要素の結果を変えず、呼ばれないこともあるので、
+// ほかの契機（定期の処理など）が同じ所から続けられる仕事だけを置く。全部か無かの操作では呼ばない
 export type HandlerOutput = {
   readonly result: ItemResult;
   readonly writes: readonly TransactItem[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
   readonly createdUserId?: Id<"usr">;
   readonly unsettled?: true;
+  readonly afterCommit?: () => Promise<void>;
 };
 
 // 要素は操作の形の正本で検証した後の値

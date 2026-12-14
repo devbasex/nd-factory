@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { generatePath, RouterProvider, useParams } from "react-router";
+import { generatePath, RouterProvider, useLocation, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
@@ -7,30 +7,41 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
+import { type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
-import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
-import { OrganizersScreen } from "../screens/organizers.tsx";
-import { QuestionScreen } from "../screens/question.tsx";
+import { LocalSessionScreen } from "../screens/local/local-session.tsx";
+import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
+import { teamChoices } from "../screens/local/session-list.ts";
+import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
+import { AccountMenu } from "../screens/frame/account-menu.tsx";
+import { HomeScreen } from "../screens/frame/home.tsx";
+import { useSelectedTeam } from "../screens/frame/selected-team.ts";
+import { StatusLine } from "../screens/frame/status-line.tsx";
+import { TeamSwitch } from "../screens/frame/team-switch.tsx";
+import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
 import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
 import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
+import { CreateTeamEntry } from "../screens/team.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
-import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
+import { AppFrame, type FrameCounts, type TeamLinks } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
-import type { ApiSource, BootState } from "./boot.ts";
+import { UpdateNotice } from "../ui/update-notice.tsx";
+import type { AppUpdate } from "../sw/update.ts";
+import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
-import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
+import { type DeviceView, EMPTY_DEVICE, withoutStored } from "./device-view.ts";
 import { runSignout, runUnlinkCurrent, type SignoutNotice, type SignoutPort, type SignoutUi } from "./signout.ts";
 import {
   createScreenIo,
@@ -63,10 +74,10 @@ export type AppDeps = {
   reload: () => void;
   // 共通の部品の一覧。機能の画面（#28）がまだ使わない部品も、起動の組み立てから届くようにする
   components: typeof CATALOG;
-  // 端末のデータの部品。ログインの切り替えと、#4 のサインインとサインアウトが呼ぶ
+  // 端末のデータの部品
   device: typeof DEVICE_PARTS;
-  // 端末のデータを開く入口。ログインの切り替えまで、本番の組み立ては渡さない
-  offlineData?: { open: () => Promise<DeviceView> };
+  // 起動が返した API の出所のセッションの、端末のデータを開く入口。開けなければ投げる
+  offlineData?: { open: (api: ApiSource) => Promise<DeviceView> };
   // 画面の読み書きが使う認証の扱い。無ければ起動が返した API の出所のセッションで照合する
   screenAuth?: (state: ReadyState) => ScreenAuth;
   // 画面の時計。無ければ端末の時計
@@ -82,6 +93,8 @@ export type AppDeps = {
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
   // 自分の設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
   saveLocale?: (locale: Locale) => void;
+  // 新しい版の知らせと切り替え。本番の配信でだけ渡す
+  appUpdate?: AppUpdate;
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
@@ -95,6 +108,8 @@ function useOnline(connectivity: Connectivity): boolean {
 
 // ルーターは 1 度だけ作るので、後から開く端末のデータは文脈で渡す
 const DeviceContext = createContext<DeviceView | undefined>(undefined);
+// 端末のデータを開いている途中か。開けなかった後は false
+const DeviceOpeningContext = createContext(false);
 // R14 が保存した言語と時刻帯を、画面全体へ反映する口
 const SettingsContext = createContext<((settings: DisplaySettings) => void) | undefined>(undefined);
 // R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
@@ -218,24 +233,41 @@ export function useFrameData(client: RouteClient<"frame">, skip: boolean, online
   return useMemo(() => ({ counts, teams, projects, reloadPlaces: reload }), [counts, teams, projects, reload]);
 }
 
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
-// 枠の操作の読み出しと今のルートから、件数・場所の一覧・スプリントの行き先・対象のチームの役割を作る。
-// 場所の一覧は API が返す順のまま、チームの行の後にプロジェクトの行を並べる（並べ替えと「チームを作る」は #196）
+function placesOf(teams: TeamRows, projects: ProjectRows): NonNullable<FrameState["places"]> {
+  const projectsOf = (rows: ProjectRows, nested: boolean) =>
+    rows.toSorted(byName).map((p) => ({ to: generatePath(routePath("R3"), { projectId: p.project_id }), name: p.name, ...(nested ? { nested } : {}) }));
+  const held = new Set(teams.map((t) => t.team_id));
+  return [
+    ...teams.toSorted(byName).flatMap((t) => [
+      { to: generatePath(routePath("R9"), { teamId: t.team_id }), name: t.name },
+      ...projectsOf(projects.filter((p) => p.team_id === t.team_id), true),
+    ]),
+    ...projectsOf(projects.filter((p) => !held.has(p.team_id)), false),
+  ];
+}
+
+// 持ち主のチームの、管理の画面の行き先。設定の画面を 1 つにまとめるまで（#621）、チームの画面（R9〜R13）の上に出す
+const TEAM_LINKS = ["R9", "R11", "R12", "R13"] as const;
+
+const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
+
+/** 開いているチームの画面の、ほかの管理の画面への行き先。持ち主でなければ null @internal */
+export function teamLinksOf({ teams }: Pick<FrameSource, "teams">, route: RouteId, params: RouteParams): TeamLinks | null {
+  const team = teams?.find((t) => t.team_id === params["teamId"]);
+  if (team?.my_role !== "owner") return null;
+  return { name: team.name, links: TEAM_LINKS.map((id) => ({ to: generatePath(routePath(id), { teamId: team.team_id }), title: titleKeyOf(id), current: route === id })) };
+}
+
+// 枠の操作の読み出しと今のルートから、場所の一覧と対象のチームの役割を作る。
+// 場所の一覧は、チームを名前順に、その下にチームのプロジェクトを名前順に並べる。チームの行の無いプロジェクトは最後に置く
 /** @internal */
 export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
-  const { counts, teams, projects, reloadPlaces } = source;
-  const places =
-    teams === null && projects === null
-      ? null
-      : [
-          ...(teams ?? []).map((t) => ({ to: generatePath(routePath("R9"), { teamId: t.team_id }), name: t.name })),
-          ...(projects ?? []).map((p) => ({ to: generatePath(routePath("R3"), { projectId: p.project_id }), name: p.name })),
-        ];
-  const projectId = params["projectId"];
+  const { teams, projects, reloadPlaces } = source;
+  const places = teams === null && projects === null ? null : placesOf(teams ?? [], projects ?? []);
   return {
-    counts,
     places,
-    sprintsPath: projectId === undefined ? null : generatePath(routePath("R3"), { projectId }),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name })),
     ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
@@ -248,26 +280,30 @@ const FrameSourceContext = createContext<FrameSource>(NO_FRAME_SOURCE);
 
 type ScreenProps = { route: RouteDef; deps: AppDeps; state: ReadyState; frame: FrameState; online: boolean; io: ScreenIo; params: RouteParams };
 
-// 起動が返した API の出所のセッションで照合する、画面の認証の扱い。token の取り直しは #196 が持つので、取り直さずにサインインをやり直す
+// 起動が返した API の出所のセッションで照合する、画面の認証の扱い。token を取り直せなければサインインをやり直す
 function readyAuth(state: ReadyState): ScreenAuth {
   const { opened } = state.api;
   return {
     current: () => (opened.userId === "" ? null : opened),
     isCurrent: async (owner) => {
-      const now = await state.api.session();
+      const now = await state.api.session().catch(() => null);
       return now !== null && sameSession(now, owner) && sameSession(owner, opened);
     },
-    refresh: async () => false,
+    refresh: () => state.api.refresh(),
     signin: () => state.relogin(),
     sessionEnded: () => state.relogin(),
   };
 }
 
+// 自分の利用者の ID。起動が読めなければ、画面を開いたセッションの持ち主で決める
+const selfIdOf = (state: ReadyState): string | null =>
+  state.self.kind === "ok" ? state.self.user.id : state.api.opened.userId || null;
+
 // ルートごとのクライアントと役割を組み、機能の画面へ渡す
 function routed<R extends RouteId>(id: R, Body: (p: RouteScreenProps<R>) => ReactNode) {
   return function Routed({ deps, state, frame, io, params }: ScreenProps) {
     const [client] = useState(() => routeClientOf(id, deps.sender(state.api)));
-    const self = state.self.kind === "ok" ? state.self.user.id : null;
+    const self = selfIdOf(state);
     return <Body client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} />;
   };
 }
@@ -279,24 +315,21 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
     const frameClient = frameClientOf(deps.sender(state.api));
     return () => readAllPages(frameClient, "projects.list");
   });
-  const self = state.self.kind === "ok" ? state.self.user.id : null;
+  const self = selfIdOf(state);
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
 
-// オーガナイザーの一覧（R2）。席を持つチームが 0 件のときに開くチームの作成（teams.create）は R2 の操作の表に無いので、
-// R9 の操作の表のクライアントも渡す（#4 の決定 10）
-function OrganizersRoute({ deps, state, frame, io, params }: ScreenProps) {
-  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+// 最初の画面（R2）。一覧は枠が読む。席を持つチームが 0 件のときに開くチームの作成（teams.create）は、R9 のクライアントで送る
+function HomeRoute({ deps, state, frame, io, online }: ScreenProps) {
   const [teamClient] = useState(() => routeClientOf("R9", deps.sender(state.api)));
-  const self = state.self.kind === "ok" ? state.self.user.id : null;
-  return <OrganizersScreen client={client} teamClient={teamClient} io={io} role={frame.role(null)} frame={frame} self={self} params={params} />;
+  return <HomeScreen teamClient={teamClient} io={io} frame={frame} online={online} />;
 }
 
 // チーム。招待の受け入れの確定を、本人の所属だけを返す枠の操作（teams.list）で確かめる口も渡す
 function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
   const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
-  const self = state.self.kind === "ok" ? state.self.user.id : null;
+  const self = selfIdOf(state);
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
@@ -307,7 +340,9 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const entry = useContext(SignoutContext);
   const linkLogin = useContext(LinkContext);
   const onSettings = useContext(SettingsContext);
-  const self: SelfSource = deps.selfFrom === "read" ? { kind: "read" } : { kind: "boot", self: state.self };
+  // つながらないまま始めたときは、起動が利用者を読めていないので、端末の写しから出す
+  const unread = state.self.kind === "error" && state.self.reason === SELF_OFFLINE;
+  const self: SelfSource = deps.selfFrom === "read" || unread ? { kind: "read" } : { kind: "boot", self: state.self };
   return (
     <>
       <MeScreen
@@ -318,6 +353,7 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
         self={self}
         params={params}
         idps={state.idps}
+        webPushPublicKey={state.webPushPublicKey}
         linkLogin={linkLogin}
         unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
         onSettings={onSettings}
@@ -329,14 +365,13 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   );
 }
 
-/** ルートごとの機能の画面。R1 のほかの 15 本のルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
+/** ルートごとの機能の画面。R1 のほかのルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
 export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
-  R2: (p) => <OrganizersRoute {...p} />,
+  R2: (p) => <HomeRoute {...p} />,
   R3: routed("R3", SprintsScreen),
   R4: routed("R4", SprintStartScreen),
   R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
-  R7: routed("R7", QuestionScreen),
   R8: routed("R8", ProjectSettingsScreen),
   R9: (p) => <TeamRoute {...p} />,
   R10: routed("R10", ProjectNewScreen),
@@ -344,9 +379,15 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R12: routed("R12", UsageScreen),
   R13: routed("R13", AuditScreen),
   R14: (p) => <MeRoute {...p} />,
-  R15: routed("R15", OrganizerChatScreen),
   R16: (p) => <ApprovalsRoute {...p} />,
+  R17: routed("R17", LocalSessionScreen),
 };
+
+// チームの切り替えの「チームを作る」。teams.create は枠の操作の表に無いので、R9 のクライアントで送る（R2 と同じ）
+function FrameCreateTeam({ deps, state, frame, online, io }: Pick<ScreenProps, "deps" | "state" | "frame" | "online" | "io">) {
+  const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
+  return <CreateTeamEntry client={client} io={io} frame={frame} online={online} />;
+}
 
 // 画面の読み書きが使う口。端末のデータを開いたら作り直す
 function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
@@ -367,24 +408,111 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
   );
 }
 
+// 画面を描けなかったら、枠を残して読み直しの操作を出す。1 回目は端末の写しを使わずに描き直し、それでも描けなければ
+// ページを読み込み直す
+function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: ScreenIo; reload: () => void; children: (io: ScreenIo) => ReactNode }) {
+  const { t } = useI18n();
+  const { pathname } = useLocation();
+  const [retried, setRetried] = useState<string | null>(null);
+  const again = retried === pathname;
+  const used = useMemo(() => (again && io.device !== null ? { ...io, device: withoutStored(io.device) } : io), [again, io]);
+  return (
+    <ErrorBoundary
+      resetKeys={[pathname]}
+      fallback={(reset) => (
+        <>
+          <TopBar title={t(route.titleKey)} />
+          <ErrorNotice
+            code="unavailable"
+            onRetry={() => {
+              if (again) return reload();
+              setRetried(pathname);
+              reset();
+            }}
+          />
+        </>
+      )}
+    >
+      {children(used)}
+    </ErrorBoundary>
+  );
+}
+
+// 移っても残す、枠の選び方（一覧の並べ方と、選んだチーム）
+type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void };
+const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {} });
+
+// 枠の一覧と帯の読み出し。サインイン画面を開いている間は置かず、読まない
+function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; onFeed: (feed: SessionFeed) => void }) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects });
+  useEffect(() => onFeed(feed), [feed, onFeed]);
+  return null;
+}
+
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const frame = frameStateOf(useContext(FrameSourceContext), route.id, params);
+  const source = useContext(FrameSourceContext);
+  const feed = useContext(SessionFeedContext);
+  const choice = useContext(FrameChoiceContext);
+  const signout = useContext(SignoutContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
+  // 席を失ったチームを選んだままなら「すべてのチーム」にする
+  const teamId = feed.teams?.some((team) => team.team_id === choice.teamId) === true ? choice.teamId : null;
+  const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   return (
-    <AppFrame current={route.nav} places={frame.places} counts={frame.counts} sprintsPath={frame.sprintsPath} banner={<Banner online={online} />}>
-      <Suspense fallback={<Loading />}>
-        <Body key={route.id} route={route} deps={deps} state={state} frame={frame} online={online} io={io} params={params} />
-      </Suspense>
+    <AppFrame
+      view={route.id === "R2" ? "list" : "main"}
+      teams={
+        <TeamSwitch
+          teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
+          selected={teamId}
+          onSelect={choice.setTeam}
+          owned={owned}
+          createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
+        />
+      }
+      waiting={source.counts?.waiting ?? null}
+      atWaiting={route.id === "R16"}
+      side={
+        <SessionNav
+          feed={feed}
+          teamId={teamId}
+          onAllTeams={() => choice.setTeam(null)}
+          mode={choice.mode}
+          onMode={choice.setMode}
+          account={
+            <AccountMenu
+              name={(state.self.kind === "ok" && state.self.user.display_name) || null}
+              teams={feed.teams}
+              signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
+            />
+          }
+        />
+      }
+      bar={<StatusLine online={online} facts={online ? feed.facts : null} />}
+      teamLinks={teamLinksOf(source, route.id, params)}
+      banner={<Banner online={online} />}
+    >
+      <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
+        {(used) => (
+          <Suspense fallback={<Loading />}>
+            <Body route={route} deps={deps} state={state} frame={frame} online={online} io={used} params={params} />
+          </Suspense>
+        )}
+      </GuardedScreen>
     </AppFrame>
   );
 }
 
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
-  const [router] = useState(() => createAppRouter((route) => <Screen route={route} deps={deps} state={state} />));
+  const [router] = useState(() => createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <ErrorNotice code="unavailable" onRetry={deps.reload} />));
   const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
   const online = useOnline(deps.connectivity);
   const routeId = useSyncExternalStore(
@@ -393,33 +521,48 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
   const [device, setDevice] = useState<DeviceView>();
+  const [feed, setFeed] = useState(NO_FEED);
+  const [mode, setMode] = useState<ListMode>("state");
+  const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
+  const choice = useMemo(() => ({ mode, setMode, teamId, setTeam }), [mode, teamId, setTeam]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
+  const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);
   useEffect(() => {
     if (offlineData === undefined) return;
     let stop: (() => void) | undefined;
     let closed = false;
     // 開けない端末では、端末のデータを使わずに続ける
-    void offlineData.open().then(
+    void offlineData.open(state.api).then(
       (view) => {
         if (closed) return;
         stop = view.start();
         setDevice(view);
+        setDeviceOpening(false);
       },
-      () => {},
+      () => {
+        if (!closed) setDeviceOpening(false);
+      },
     );
     return () => {
       closed = true;
       stop?.();
     };
-  }, [offlineData]);
+  }, [offlineData, state.api]);
   return (
     <DeviceContext value={device}>
-      <FrameSourceContext value={frameSource}>
-        <LinkContext value={linkLogin}>
-          <RouterProvider router={router} />
-        </LinkContext>
-      </FrameSourceContext>
+      <DeviceOpeningContext value={deviceOpening}>
+        <FrameSourceContext value={frameSource}>
+          <LinkContext value={linkLogin}>
+            {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} onFeed={setFeed} />}
+            <SessionFeedContext value={feed}>
+              <FrameChoiceContext value={choice}>
+                <RouterProvider router={router} />
+              </FrameChoiceContext>
+            </SessionFeedContext>
+          </LinkContext>
+        </FrameSourceContext>
+      </DeviceOpeningContext>
     </DeviceContext>
   );
 }
@@ -598,7 +741,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   }
 }
 
-// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（画面の文書の「言語の決め方」）。
+// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（web-foundation.md の「国際化」）。
 // ブラウザーが知らない時刻帯の名前は使わない
 function withSettings(base: I18n, locale: DisplaySettings["locale"] | undefined, timeZone: string | undefined): I18n {
   const known = (zone: string) => {
@@ -637,6 +780,7 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
   return (
     <I18nContext value={i18n}>
       <SettingsContext value={apply}>
+        {deps.appUpdate === undefined ? null : <UpdateNotice update={deps.appUpdate} />}
         <Content deps={deps} state={state} />
       </SettingsContext>
     </I18nContext>

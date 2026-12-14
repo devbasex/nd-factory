@@ -1,18 +1,19 @@
+import { createLogger } from "@nd-factory/core/log";
 import { type ApiSender, createApiSender } from "../offline/api-transport.ts";
 import { conversationIdOf } from "../offline/conversation.ts";
 import { addDenied, judgeVisibility, nextAuthz, withAuthzLock } from "../offline/authz.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import { createHeldStore, visibleFieldsOf } from "../offline/held-store.ts";
-import { deleteDeviceData, forgetDeviceMemory, recordDiscardConfirmation, settleForSignout } from "../offline/erase.ts";
+import { deleteDeviceData, forgetDeviceMemory, onForgetDeviceMemory, recordDiscardConfirmation, settleForSignout } from "../offline/erase.ts";
 import { createOwner, deleteDeviceDb, nextSeq, openDeviceDb, readOwner } from "../offline/db.ts";
-import { commitGuarded, prepareGuard } from "../offline/guarded-commit.ts";
+import { commitGuarded, prepareGuard, sessionMatches } from "../offline/guarded-commit.ts";
 import { runMigrations } from "../offline/migrate.ts";
-import { createDeviceView } from "./device-view.ts";
+import { createDeviceView, type DeviceViewDeps } from "./device-view.ts";
 import { operationClassOf } from "../offline/operation-classes.ts";
 import { createLoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { createOutbox } from "../offline/outbox.ts";
 import { createPendingStore } from "../offline/pending-store.ts";
-import { rollbackQuarantine, SIGNIN_LOCK, unreadableQuarantine } from "../offline/quarantine.ts";
+import { rollbackQuarantine, SIGNIN_LOCK, unreadableQuarantine, withSigninLock } from "../offline/quarantine.ts";
 import { createSender } from "../offline/send.ts";
 import { createSendWait } from "../offline/send-wait.ts";
 import { snapshotKindOf } from "../offline/snapshot-kinds.ts";
@@ -20,7 +21,25 @@ import { createSync, type SyncReaders } from "../offline/sync.ts";
 import { frameClientOf, readAllPages } from "./operations.ts";
 import { runSignout, runUnlinkCurrent } from "./signout.ts";
 
-// 端末のデータの部品。本番の起動が呼ぶのはログインのキャッシュだけで、写し・送る列・そろえ方は #196 の切り替えまで呼ばない
+// 端末のデータの部品。本番の組み立て（compose.ts）とダミーの組み立て（dummy/device.ts）が使う
+
+/** 端末のデータの画面が使う、ブラウザーの部品。タブをまたぐ知らせは 1 本の通り道で送る */
+export function deviceBrowser(): Pick<DeviceViewDeps, "perfNow" | "document" | "timers" | "channel" | "log"> {
+  const channel = new BroadcastChannel("nd-device");
+  return {
+    perfNow: () => performance.now(),
+    document,
+    timers: { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },
+    channel: {
+      post: () => channel.postMessage("changed"),
+      subscribe(listener) {
+        channel.addEventListener("message", listener);
+        return () => channel.removeEventListener("message", listener);
+      },
+    },
+    log: createLogger({ request_id: "-", fn: "web", endpoint: "web" }),
+  };
+}
 
 // 操作の形が未定の読み出しは一時の失敗にする。何も消さない
 const temporary = async () => ({ kind: "temporary" as const });
@@ -77,6 +96,7 @@ export const DEVICE_PARTS = {
   withAuthzLock,
   prepareGuard,
   commitGuarded,
+  sessionMatches,
   createCacheStore,
   operationClassOf,
   createOutbox,
@@ -88,10 +108,12 @@ export const DEVICE_PARTS = {
   settleForSignout,
   deleteDeviceData,
   forgetDeviceMemory,
+  onForgetDeviceMemory,
   createLoginStore,
   sessionFingerprint,
   createPendingStore,
   runSignout,
   runUnlinkCurrent,
   signinLock: SIGNIN_LOCK,
+  withSigninLock,
 };

@@ -19,14 +19,25 @@ import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.l
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
 import executionSettingsUpdate from "@nd-factory/contracts/generated/dummy/execution_settings.update.json";
+import githubInstallationsLink from "@nd-factory/contracts/generated/dummy/github_installations.link.json";
 import githubInstallationsList from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
+import githubInstallationsStart from "@nd-factory/contracts/generated/dummy/github_installations.start.json";
+import githubInstallationsVerify from "@nd-factory/contracts/generated/dummy/github_installations.verify.json";
 import invitationsAccept from "@nd-factory/contracts/generated/dummy/invitations.accept.json";
 import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations.create.json";
 import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations.delete.json";
 import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
+import lanesResume from "@nd-factory/contracts/generated/dummy/lanes.resume.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
+import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messages.list.json";
+import localRunsList from "@nd-factory/contracts/generated/dummy/local_runs.list.json";
+import localSessionsList from "@nd-factory/contracts/generated/dummy/local_sessions.list.json";
+import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_downloads.list.json";
+import machineRegistrationsCreate from "@nd-factory/contracts/generated/dummy/machine_registrations.create.json";
+import machineRegistrationsGet from "@nd-factory/contracts/generated/dummy/machine_registrations.get.json";
+import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machinesList from "@nd-factory/contracts/generated/dummy/machines.list.json";
 import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.create.json";
@@ -34,6 +45,11 @@ import modelKeysDelete from "@nd-factory/contracts/generated/dummy/model_keys.de
 import modelKeysList from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
+import notificationTargetsCreate from "@nd-factory/contracts/generated/dummy/notification_targets.create.json";
+import notificationTargetsDelete from "@nd-factory/contracts/generated/dummy/notification_targets.delete.json";
+import notificationTargetsList from "@nd-factory/contracts/generated/dummy/notification_targets.list.json";
+import notificationTargetsTest from "@nd-factory/contracts/generated/dummy/notification_targets.test.json";
+import notificationTargetsUpdate from "@nd-factory/contracts/generated/dummy/notification_targets.update.json";
 import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
 import organizerMessagesList from "@nd-factory/contracts/generated/dummy/organizer_messages.list.json";
 import organizerMessagesWithdraw from "@nd-factory/contracts/generated/dummy/organizer_messages.withdraw.json";
@@ -52,9 +68,6 @@ import projectsCreate from "@nd-factory/contracts/generated/dummy/projects.creat
 import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.update.json";
-import questionsAnswer from "@nd-factory/contracts/generated/dummy/questions.answer.json";
-import questionsGet from "@nd-factory/contracts/generated/dummy/questions.get.json";
-import questionsList from "@nd-factory/contracts/generated/dummy/questions.list.json";
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
@@ -66,6 +79,7 @@ import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.
 import sprintsCreate from "@nd-factory/contracts/generated/dummy/sprints.create.json";
 import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
 import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json";
+import stoppedIssuesList from "@nd-factory/contracts/generated/dummy/stopped_issues.list.json";
 import teamsCreate from "@nd-factory/contracts/generated/dummy/teams.create.json";
 import teamsGet from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
@@ -133,6 +147,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "projects.update": projectsUpdate as DummyDoc,
   "projects.close": projectsClose as DummyDoc,
   "github_installations.list": githubInstallationsList as DummyDoc,
+  "github_installations.start": githubInstallationsStart as DummyDoc,
+  "github_installations.verify": githubInstallationsVerify as DummyDoc,
+  "github_installations.link": githubInstallationsLink as DummyDoc,
   "repositories.list": repositoriesList as DummyDoc,
   "repositories.add": repositoriesAdd as DummyDoc,
   "repositories.remove": repositoriesRemove as DummyDoc,
@@ -150,12 +167,11 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "approvals.list": approvalsList as DummyDoc,
   "approvals.get": approvalsGet as DummyDoc,
   "approvals.answer": approvalsAnswer as DummyDoc,
-  "questions.list": questionsList as DummyDoc,
-  "questions.get": questionsGet as DummyDoc,
-  "questions.answer": questionsAnswer as DummyDoc,
+  "stopped_issues.list": stoppedIssuesList as DummyDoc,
   "sprints.list": sprintsList as DummyDoc,
   "sprints.get": sprintsGet as DummyDoc,
   "lanes.list": lanesList as DummyDoc,
+  "lanes.resume": lanesResume as DummyDoc,
   "progress_events.list": progressEventsList as DummyDoc,
   "sprints.cancel": sprintsCancel as DummyDoc,
   "usage_records.list": usageRecordsList as DummyDoc,
@@ -172,12 +188,24 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "model_keys.create": modelKeysCreate as DummyDoc,
   "model_keys.delete": modelKeysDelete as DummyDoc,
   "machines.list": machinesList as DummyDoc,
+  "local_sessions.list": localSessionsList as DummyDoc,
+  "local_messages.list": localMessagesList as DummyDoc,
+  "local_runs.list": localRunsList as DummyDoc,
+  "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
+  "machine_downloads.list": machineDownloadsList as DummyDoc,
+  "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
+  "machine_registrations.get": machineRegistrationsGet as DummyDoc,
   "spend_caps.update": spendCapsUpdate as DummyDoc,
   "audit_records.list": auditRecordsList as DummyDoc,
   "sprints.create": sprintsCreate as DummyDoc,
   "notices.list": noticesList as DummyDoc,
   "notices.mark_read": noticesMarkRead as DummyDoc,
+  "notification_targets.list": notificationTargetsList as DummyDoc,
+  "notification_targets.create": notificationTargetsCreate as DummyDoc,
+  "notification_targets.update": notificationTargetsUpdate as DummyDoc,
+  "notification_targets.test": notificationTargetsTest as DummyDoc,
+  "notification_targets.delete": notificationTargetsDelete as DummyDoc,
 };
 
 const SCENARIO_VALUES: readonly DummyScenario[] = ["normal", "empty", "error", "slow", "notFound"];

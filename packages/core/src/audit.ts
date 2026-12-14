@@ -12,7 +12,7 @@ import type { Id } from "./ids.ts";
 import { redact } from "./redact.ts";
 import { classifyFailure } from "./retry.ts";
 
-// 操作の記録（docs/design/api.md の「操作の記録」、I9）。追記だけで、許した鍵の ID だけを写し、本文・秘密・個人情報を持たない。
+// 操作の記録（docs/nd-factory/detail/api.md の「操作の記録」、I9）。追記だけで、許した鍵の ID だけを写し、本文・秘密・個人情報を持たない。
 // 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する
 
 // 入口
@@ -88,7 +88,7 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
     case "runner":
       return { kind: p.kind, lane_id: p.laneId, project_id: p.projectId, generation: p.generation, ...mcp };
     case "machine":
-      return { kind: p.kind, team_id: p.teamId, machine_id: p.machineId, ...mcp };
+      return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...mcp };
     case "db_prep":
       return { kind: p.kind, project_id: p.projectId, prep_id: p.prepId, ...mcp };
     // まだ利用者へ結んでいない人は種類だけ（Cognito の sub・username・IdP の主体は写さない。作った利用者は actorOfCreatedUser で人の主体にする）

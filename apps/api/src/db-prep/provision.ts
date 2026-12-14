@@ -47,6 +47,10 @@ export const CATALOG_READS: readonly string[] = [
   "pg_prepared_xacts",
 ];
 
+// 手順の 1 の取り消しの鎖。どの用意も同じ 2 つのデータベースの行を書き換えるため、別のプロジェクトの用意が重なると、
+// PostgreSQL は後の方を tuple concurrently updated で落とす
+const SYSTEM_DATABASES_LOCK = "SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtext('nd-prep:system-databases'))";
+
 const ADMIN = { database: ADMIN_DATABASE };
 
 // 名前は形を照らしてから SQL に載せる。例外の文に名前を入れない（ログへ流れうるため）
@@ -358,7 +362,7 @@ async function revokeCatalogReads(sql: SqlExecutor, inProject: { database: strin
   }
 }
 
-// docs/design/data.md の用意の手順の 1〜6。何度打っても、最後に渡したパスワードで同じ結果になる。
+// docs/nd-factory/detail/database.md の「用意で行うこと」の 1〜6。何度打っても、最後に渡したパスワードで同じ結果になる。
 // パスワードの平文は SQL の文にも引数にも載せず、SCRAM-SHA-256 の検証子も文の本文に載せない（失敗した文は DB の側のログに
 // 書かれうるため。role-password.ts）。
 // 取り消した権限は読み直して照らし、残っていれば役割に接続を与える前に投げる。
@@ -380,9 +384,12 @@ export async function provisionProject(
   const roleParam = [{ name: "role_name", value: project.role }];
 
   // 1. クラスタに初めからあるデータベースへの接続と一時表を PUBLIC から外す（何度打っても同じ結果）
-  for (const name of SYSTEM_DATABASES) {
-    await sql.execute(REVOKE_PUBLIC_DATABASE(name), undefined, ADMIN);
-  }
+  await inTransaction(sql, ADMIN_DATABASE, async (opts) => {
+    await sql.execute(SYSTEM_DATABASES_LOCK, undefined, opts);
+    for (const name of SYSTEM_DATABASES) {
+      await sql.execute(REVOKE_PUBLIC_DATABASE(name), undefined, opts);
+    }
+  });
   await assertPublicDatabaseRevoked(sql, SYSTEM_DATABASES, ADMIN);
   // ほかのデータベースで PUBLIC の CONNECT が戻っていれば外す。続けて、postgres・template1 を含むすべてのデータベースで
   // 今の権限の無い接続を切り、消えたことを読む。戻っていたときは何も作らずに止める。

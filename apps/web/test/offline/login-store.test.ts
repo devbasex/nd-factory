@@ -59,6 +59,7 @@ describe("ログインのキャッシュ", () => {
     expect(body).toEqual({
       refresh_token: "refresh-example",
       userId: USER,
+      fingerprint: await sessionFingerprint("sub-example", "jti-1"),
       profile: { sub: "sub-example" },
       scope: "openid",
       token_type: "Bearer",
@@ -68,7 +69,11 @@ describe("ログインのキャッシュ", () => {
     expect(JSON.stringify(login) + new TextDecoder().decode(login!.data)).not.toMatch(/refresh-example|usr_|jti-1/);
     await expect(store.get(KEY)).resolves.toBe(exchange());
     await expect(store.getAllKeys()).resolves.toEqual([KEY]);
-    await expect(store.readSession()).resolves.toEqual({ userId: USER, refreshExpiresAt: AUTH_TIME * 1000 + REFRESH_TTL_MS });
+    await expect(store.readSession()).resolves.toEqual({
+      userId: USER,
+      fingerprint: await sessionFingerprint("sub-example", "jti-1"),
+      refreshExpiresAt: AUTH_TIME * 1000 + REFRESH_TTL_MS,
+    });
   });
 
   it("再読み込みの後の get は、access token と ID token の無い値を返す", async () => {

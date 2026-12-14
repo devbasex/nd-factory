@@ -1,10 +1,12 @@
-// 写しにする種類の表（#12 の設計書の「写しにする種類の表」）。表に無いレスポンスは端末に置かない。
+// 写しにする種類の表（docs/nd-factory/detail/web-data.md の「端末に保存するもの」）。表に無いレスポンスは端末に置かない。
 // 操作のレスポンスの形は #28 が決めるまで未定なので、プロジェクトの ID は中身の `project_id` の項目から集める
 
 type KindDef = {
   operations: readonly string[];
-  // 1 件の写しに残す項目の数の上限（画面の文書の「端末に保存するもの」）
+  // 1 件の写しに残す項目の数の上限（web-data.md の「端末に保存するもの」）
   limit?: number;
+  // 項目の本文（body）の長さの合計の上限。あるときは時系列の昇順の写しとして、古い方から落とし、新しい方を残す（手元の会話のチャンク）
+  maxBytes?: number;
   // 対象が入る一覧の種類。一覧の記録より古い詳細は採らない
   list?: string;
 };
@@ -12,19 +14,24 @@ type KindDef = {
 const SNAPSHOT_KINDS = {
   organizers: { operations: ["organizers.list", "organizers.get"] },
   "organizer-messages": { operations: ["organizer_messages.list"], limit: 200 },
-  "approvals-list": { operations: ["approvals.list", "questions.list"] },
+  "approvals-list": { operations: ["approvals.list", "stopped_issues.list"] },
   "waiting-counts": { operations: ["waiting_counts.get"] },
   "sprint-list": { operations: ["sprints.list"], limit: 50 },
   sprint: { operations: ["sprints.get", "lanes.list", "progress_events.list"], list: "sprint-list" },
   approval: { operations: ["approvals.get"] },
-  question: { operations: ["questions.get"] },
   notices: { operations: ["notices.list"], limit: 100 },
+  // 手元の会話（R17）。チャンクは古い順で、新しい方の 200 チャンクかつ本文の合計 4 MB を残す
+  "local-messages": { operations: ["local_messages.list"], limit: 200, maxBytes: 4 * 1024 * 1024 },
+  "local-sessions": { operations: ["machines.list", "local_sessions.list", "local_runs.list"] },
   // teams.list と projects.list から段 1 が作る
   places: { operations: [] },
   self: { operations: ["users.get"] },
   // ここから下は画面の状態
   "last-project": { operations: [] },
   "last-conversation": { operations: [] },
+  // ヘッダーで選んだチームと、会話をチームに結び付けるのに使うチーム・プロジェクト・リポジトリ
+  "selected-team": { operations: [] },
+  "team-places": { operations: [] },
   section: { operations: [] },
 } satisfies Record<string, KindDef>;
 

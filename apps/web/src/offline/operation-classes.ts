@@ -1,4 +1,4 @@
-// 書き込みの操作の、つながっていないときの扱いの 3 つの区分（画面の文書の「操作の 3 つの区分」。#12 の決定 5）。
+// 書き込みの操作の、つながっていないときの扱いの 3 つの区分（web-data.md の「操作の 3 つの扱い」。#12 の決定 5）。
 // 冪等キーを受けるかは操作の表が正で、ここには写さない
 
 export type OperationClass =
@@ -22,7 +22,6 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "organizer_messages.withdraw": queued(true, false),
 
   "approvals.answer": { class: "confirm", check: ["version", "material_digest"] },
-  "questions.answer": CONFIRM,
   "sprints.cancel": CONFIRM,
   "project_transfers.create": CONFIRM,
   "project_transfers.accept": CONFIRM,
@@ -43,12 +42,15 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "invitations.delete": ONLINE,
   "projects.create": ONLINE,
   "projects.update": ONLINE,
+  "github_installations.start": ONLINE,
+  "github_installations.verify": ONLINE,
   "github_installations.link": ONLINE,
   "repositories.add": ONLINE,
   "repositories.remove": ONLINE,
   "sprints.create": ONLINE,
-  "notification_targets.authorize": ONLINE,
+  "lanes.resume": ONLINE,
   "notification_targets.create": ONLINE,
+  "notification_targets.update": ONLINE,
   "notification_targets.test": ONLINE,
   "notification_targets.delete": ONLINE,
   "delegations.create": ONLINE,
@@ -58,6 +60,13 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "model_keys.delete": ONLINE,
   "machines.create": ONLINE,
   "machines.delete": ONLINE,
+  "machine_registrations.create": ONLINE,
+  "local_inputs.create": ONLINE,
+  "local_inputs.withdraw": ONLINE,
+  "session_containers.create": ONLINE,
+  "session_containers.stop": ONLINE,
+  "session_containers.resume": ONLINE,
+  "session_containers.delete": ONLINE,
   "spend_caps.update": ONLINE,
   "organizers.create": ONLINE,
   "organizers.close": ONLINE,

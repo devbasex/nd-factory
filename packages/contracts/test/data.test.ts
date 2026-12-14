@@ -1,8 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  NDF_CONTRACTS,
   PLANS,
-  readNdfContracts,
   readPlans,
   readRetryPolicies,
   readSecretShapes,
@@ -14,24 +12,6 @@ import {
   SECRET_SHAPES,
   type TransactionRetryPolicy,
 } from "../src/data.ts";
-
-const SHA = "c50ef840a72ab71a15023a46a37d050c36ec3aae6d1be6092b7f9dc7f3c0a726";
-const OTHER_SHA = "f".repeat(64);
-
-describe("NDF_CONTRACTS", () => {
-  it("受ける組は版 16 と sha256 の対 1 つ", () => {
-    expect(NDF_CONTRACTS).toEqual({ accepted: [{ version: 16, sha256: SHA }] });
-  });
-
-  it.each([
-    ["空", { accepted: [] }],
-    ["同じ版の重なり", { accepted: [{ version: 8, sha256: SHA }, { version: 8, sha256: OTHER_SHA }] }],
-    ["同じ sha256 の重なり", { accepted: [{ version: 8, sha256: SHA }, { version: 9, sha256: SHA }] }],
-    ["版と sha256 の対でない形", { accepted: [{ version: 8, sha256: SHA.slice(1) }] }],
-  ])("%s で読み込みが投げる", (_why, raw) => {
-    expect(() => readNdfContracts(raw)).toThrow();
-  });
-});
 
 describe("RETRY_POLICIES", () => {
   it("7 つの方針が種類ごとの形と値を持つ", () => {

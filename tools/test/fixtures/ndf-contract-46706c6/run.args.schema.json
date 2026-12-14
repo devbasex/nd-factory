@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schemas/io/run.args.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-ndf-positional": true
+        },
+        "--concurrency": {
+          "type": "integer"
+        },
+        "--account": {
+          "type": "string"
+        },
+        "--release": {
+          "type": "string",
+          "enum": [
+            "patch",
+            "minor",
+            "major"
+          ]
+        },
+        "--approve": {
+          "type": "boolean"
+        },
+        "--reject": {
+          "type": "string"
+        },
+        "--report": {
+          "type": "boolean"
+        },
+        "--status": {
+          "type": "boolean"
+        },
+        "--stop": {
+          "type": "boolean"
+        },
+        "--detach": {
+          "type": "boolean"
+        },
+        "--detached": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}

@@ -1,10 +1,14 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
-import type { Settings } from "@nd-factory/contracts/settings";
+import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
+import { localValues, type Settings } from "@nd-factory/contracts/settings";
 import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack, SIGNIN_TEAM_OPERATIONS } from "../lib/app-stack.ts";
+import { AppStack, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, SPRINT_OPERATIONS } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -16,6 +20,8 @@ import {
   nameViolations,
   resources,
   stackRuleViolations,
+  newApp,
+  tempNdRuntimeBundle,
   tempWebDist,
   untaggedResources,
   withClientId,
@@ -27,8 +33,8 @@ const LOGIN_DOMAIN = "acme-test-login";
 type Built = { stack: AppStack; template: Template; missing: unknown[] };
 
 function build(s: Settings): Built {
-  const app = new App();
-  const stack = new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist() });
+  const app = newApp();
+  const stack = new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
   const template = Template.fromStack(stack);
   // 合成が求めた context の値（lookup）。1 つでもあれば CLI が cdk.context.json を作る
   const missing = app.synth().manifest.missing ?? [];
@@ -172,11 +178,12 @@ describe("AppStack（client_id なし）", () => {
     expect(JSON.stringify(built.template.toJSON())).not.toContain("UsersFunction");
   });
 
-  it("api-fn は 4 つの表の名前と Cognito・画面の値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
+  it("api-fn は表の名前と Cognito・画面の値と、表 local と手元のマシンの値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
     const fn = apiFunction(built.template);
     const vars = (fn.props.Environment as { Variables: Record<string, unknown> }).Variables;
     expect(Object.keys(vars).sort()).toEqual(
       [
+        "API_URL",
         "AUDIT_TABLE",
         "COGNITO_APP_CLIENT_ID",
         "COGNITO_AUTHORIZE_URL",
@@ -185,6 +192,20 @@ describe("AppStack（client_id なし）", () => {
         "ENABLED_IDPS",
         "IDEMPOTENCY_TABLE",
         "IDP_NAMES",
+        "LOCAL_MAX_MACHINES_PER_USER",
+        "LOCAL_MAX_REQUESTS_PER_MINUTE",
+        "LOCAL_MAX_STORED_BYTES",
+        "LOCAL_TABLE",
+        "MACHINE_SOCKET_ENDPOINT",
+        "ND_RUNTIME_DOWNLOAD_URL",
+        "ND_RUNTIME_MIN_VERSION",
+        "ND_RUNTIME_SHA256",
+        "NOTICES_TABLE",
+        "NOTIFY_SECRET_PREFIX",
+        "PROJECTS_TABLE",
+        "SPRINTS_TABLE",
+        "EVENTS_TABLE",
+        "DECISIONS_TABLE",
         "TEAMS_TABLE",
         "USERS_TABLE",
         "WEB_ORIGIN",
@@ -193,8 +214,14 @@ describe("AppStack（client_id なし）", () => {
     for (const [env, name] of [
       ["USERS_TABLE", "acme-test-db-users"],
       ["TEAMS_TABLE", "acme-test-db-teams"],
+      ["PROJECTS_TABLE", "acme-test-db-projects"],
+      ["SPRINTS_TABLE", "acme-test-db-sprints"],
+      ["EVENTS_TABLE", "acme-test-db-events"],
+      ["DECISIONS_TABLE", "acme-test-db-decisions"],
+      ["NOTICES_TABLE", "acme-test-db-notices"],
       ["AUDIT_TABLE", "acme-test-db-audit"],
       ["IDEMPOTENCY_TABLE", "acme-test-db-idempotency"],
+      ["LOCAL_TABLE", "acme-test-db-local"],
     ] as const) {
       expect(vars[env], env).toEqual({ Ref: tableNamed(built.template, name).id });
     }
@@ -215,9 +242,9 @@ describe("AppStack（client_id なし）", () => {
     expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
   });
 
-  it("api-fn の権限は 4 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
+  it("api-fn の権限は 9 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
     const statements = apiStatements(built.template);
-    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-audit", "acme-test-db-idempotency"].map(
+    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-decisions", "acme-test-db-notices", "acme-test-db-audit", "acme-test-db-idempotency"].map(
       (name) => tableNamed(built.template, name).id,
     );
     const dynamo = JSON.stringify(statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("dynamodb:"))));
@@ -237,17 +264,28 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は古い accounts と db-users・db-teams・db-audit・db-idempotency の 5 つで、db-teams などは残る", () => {
+  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local の 11 で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
       "acme-test-accounts",
       "acme-test-db-audit",
+      "acme-test-db-decisions",
+      "acme-test-db-events",
       "acme-test-db-idempotency",
+      "acme-test-db-local",
+      "acme-test-db-notices",
+      "acme-test-db-projects",
+      "acme-test-db-sprints",
       "acme-test-db-teams",
       "acme-test-db-users",
     ]);
     for (const [name, construct] of [
       ["acme-test-db-teams", "DbTeams"],
+      ["acme-test-db-projects", "DbProjects"],
+      ["acme-test-db-sprints", "DbSprints"],
+      ["acme-test-db-events", "DbEvents"],
+      ["acme-test-db-decisions", "DbDecisions"],
+      ["acme-test-db-notices", "DbNotices"],
       ["acme-test-db-audit", "DbAudit"],
       ["acme-test-db-idempotency", "DbIdempotency"],
     ] as const) {
@@ -293,7 +331,7 @@ describe("AppStack（client_id なし）", () => {
   });
 
   // 画面のサインアウト（apps/web の signout.ts）は /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に
-  // /signed-out を渡す。設計（docs/design/platform.md）は戻り先に 3 つを、ログアウト先に /signed-out だけを登録する
+  // /signed-out を渡す。設計（docs/nd-factory/detail/app-stack.md）は戻り先に 3 つを、ログアウト先に /signed-out だけを登録する
   it("戻り先は配信の頁の根・ログインをつなぐ戻り先・サインアウトの戻り先、ログアウト先はサインアウトの戻り先だけ", () => {
     const { props } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
     const callbacks = (props.CallbackURLs as unknown[]).map((url) => JSON.stringify(url));
@@ -308,7 +346,7 @@ describe("AppStack（client_id なし）", () => {
     expect(props.LogoutURLs).toEqual([(props.CallbackURLs as unknown[])[2]]);
   });
 
-  // サインアウトの確認（prompt=none）と連携の prompt は managed login でだけ効く。設計（docs/design/platform.md）は
+  // サインアウトの確認（prompt=none）と連携の prompt は managed login でだけ効く。設計（docs/nd-factory/detail/app-stack.md）は
   // ドメインの版を 2 にし、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶと決めている
   it("利用者プールのドメインは managed login（版 2）で、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶ", () => {
     built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN, ManagedLoginVersion: 2 });
@@ -325,17 +363,21 @@ describe("AppStack（client_id なし）", () => {
     expect(cfg.authority).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com`);
     expect(JSON.stringify(cfg.api_url)).toContain("ApiEndpoint");
     expect(JSON.stringify(cfg.client_id)).toContain("Ref");
-    const deploy = onlyResource(built.template, "Custom::CDKBucketDeployment");
+    // 画面の配信の置き換え（SourceMarkers に config.json を持つもの）。nd ランタイムの配布物の置き換えは別に 1 つある
+    const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined);
     expect(deploy.props.SourceMarkers).toBeDefined();
     expect(deploy.props.DistributionPaths).toEqual(["/*"]);
     // 開いたままのページが前の版のチャンクを取れるように、旧いファイルを消さない（#12 の決定 2）
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("経路は利用者とチームの 18 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
-    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route");
-    const expected = routesData.filter((r) => SIGNIN_TEAM_OPERATIONS.includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(18);
+  it("人が呼ぶ経路は利用者とチームの 18 の操作と、手元のマシンと手元の会話とセッションのコンテナとコマンド 1 つの登録の 17 の操作と、プロジェクトの 16 の操作と、スプリントと実行の場所の 11 の操作と、承認の 4 の操作と、通知の 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+    const routes = Object.values(resources(built.template)).filter(
+      // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
+      (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
+    );
+    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(18 + 17 + 16 + 11 + 4 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -353,13 +395,13 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("CORS は配信の頁の元だけで、POST を許す", () => {
-    const api = onlyResource(built.template, "AWS::ApiGatewayV2::Api");
+    const api = soleResource(built.template, "HTTP API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.ProtocolType === "HTTP");
     const cors = api.props.CorsConfiguration as { AllowOrigins: unknown[]; AllowMethods: string[]; ExposeHeaders: string[] };
     expect(cors.AllowOrigins).toHaveLength(1);
     expect(JSON.stringify(cors.AllowOrigins)).toContain("DomainName");
     expect(cors.AllowMethods).toEqual(["POST"]);
-    // 画面が API の時刻を読めるよう Date を公開する。Retry-After は #196 で足す
-    expect(cors.ExposeHeaders).toEqual(["date"]);
+    // 画面が API の時刻と、呼びすぎのときに待つ長さを読む
+    expect(cors.ExposeHeaders).toEqual(["date", "retry-after"]);
   });
 
   it("画面の置き場は公開せず、配信は OAC で読む", () => {
@@ -543,6 +585,147 @@ describe("AppStack（インフラのキーあり）", () => {
   });
 });
 
+// api-fn が読める秘密の器のうち、通知先の値の器（名前の頭で許す）を除くもの
+const secretReads = (b: Built): unknown[] =>
+  apiStatements(b.template)
+    .filter((s) => [s.Action].flat().includes("secretsmanager:GetSecretValue"))
+    .flatMap((s) => [s.Resource].flat())
+    .filter((r) => !JSON.stringify(r).includes("secret:acme/test/notify/*"));
+
+describe("AppStack のリポジトリの GitHub App（#259）", () => {
+  const SECRETS = ["acme/test/github-app-client-secret", "acme/test/github-app-private-key"];
+  const variables = (b: Built) => (apiFunction(b.template).props.Environment as { Variables: Record<string, unknown> }).Variables;
+
+  it("github_app: {} では秘密の器だけを作り、api-fn に値も読み取りの権限も渡さない", () => {
+    const b = build({ ...BASE_SETTINGS, github_app: {} });
+    for (const name of SECRETS) secretNamed(b.template, name);
+    expect(Object.keys(variables(b)).filter((k) => k.startsWith("GITHUB_APP_"))).toEqual([]);
+    expect(secretReads(b)).toEqual([]);
+  });
+
+  it("github_app.app を書くと、api-fn が App の値と器の ARN を受け、2 つの器だけを読める", () => {
+    const b = build({ ...BASE_SETTINGS, github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } } });
+    const [clientSecret, privateKey] = SECRETS.map((name) => ({ Ref: secretNamed(b.template, name).id }));
+    expect(variables(b)).toMatchObject({
+      GITHUB_APP_ID: "1234",
+      GITHUB_APP_CLIENT_ID: "example-app-client",
+      GITHUB_APP_SLUG: "acme-app",
+      GITHUB_APP_CLIENT_SECRET_ID: clientSecret,
+      GITHUB_APP_PRIVATE_KEY_ID: privateKey,
+    });
+    expect(secretReads(b)).toEqual([clientSecret, privateKey]);
+  });
+});
+
+describe("AppStack の通知（#286）", () => {
+  const PRIVATE_KEY = "acme/test/web-push-private-key";
+  const PUBLIC_KEY = `B${"a".repeat(86)}`;
+  const notifyFunction = (b: Built) => soleResource(b.template, "NotifyFunction", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-notify-fn");
+  let built: Built;
+  beforeAll(() => {
+    built = build(BASE_SETTINGS);
+  });
+  const variablesOf = (props: Record<string, unknown>) => (props["Environment"] as { Variables: Record<string, unknown> }).Variables;
+
+  it("通知の表のストリームが、通知の行ができたときだけ送る関数を呼ぶ", () => {
+    const table = tableNamed(built.template, "acme-test-db-notices");
+    expect(table.resource.Properties?.StreamSpecification).toEqual({ StreamViewType: "KEYS_ONLY" });
+    const mapping = onlyResource(built.template, "AWS::Lambda::EventSourceMapping").props;
+    expect(mapping).toMatchObject({ FunctionName: { Ref: notifyFunction(built).id }, EventSourceArn: { "Fn::GetAtt": [table.id, "StreamArn"] }, MaximumRetryAttempts: 3, MaximumRecordAgeInSeconds: 3600 });
+    expect(JSON.parse((mapping["FilterCriteria"] as { Filters: { Pattern: string }[] }).Filters[0]!.Pattern)).toEqual({ eventName: ["INSERT"], dynamodb: { Keys: { sk: { S: [{ prefix: "NOTICE#" }] } } } });
+  });
+
+  it("api-fn は通知先の値の器を作り・読み・消せるが、名前の頭がこの設置の notify の器だけで、送る関数は読むだけ", () => {
+    const ofNotify = (s: PolicyStatementJson) => JSON.stringify(s.Resource ?? "").includes("secret:acme/test/notify/*");
+    const policies = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::IAM::Policy").flatMap((r) => (r.Properties?.PolicyDocument as { Statement: PolicyStatementJson[] }).Statement);
+    expect(policies.filter(ofNotify).map((s) => [s.Action].flat().sort()).sort((a, b) => b.length - a.length)).toEqual([
+      ["secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+      ["secretsmanager:GetSecretValue"],
+    ]);
+  });
+
+  it("web_push: {} では秘密鍵の器だけを作り、公開鍵を書くと送る 2 つの関数と画面の設定へ渡す", () => {
+    const empty = build({ ...BASE_SETTINGS, web_push: {} });
+    secretNamed(empty.template, PRIVATE_KEY);
+    expect(variablesOf(notifyFunction(empty).props)).not.toHaveProperty("VAPID_PUBLIC_KEY");
+    expect(empty.stack.webConfig).not.toHaveProperty("web_push_public_key");
+    const full = build({ ...BASE_SETTINGS, web_push: { public_key: PUBLIC_KEY } });
+    const vapid = { VAPID_PUBLIC_KEY: PUBLIC_KEY, VAPID_PRIVATE_KEY_ID: { Ref: secretNamed(full.template, PRIVATE_KEY).id } };
+    expect(variablesOf(notifyFunction(full).props)).toMatchObject(vapid);
+    expect(variablesOf(apiFunction(full.template).props)).toMatchObject(vapid);
+    expect(full.stack.webConfig.web_push_public_key).toBe(PUBLIC_KEY);
+    expect(secretReads(full)).toEqual([vapid.VAPID_PRIVATE_KEY_ID]);
+  });
+});
+
+// アプリ専用の実行のロールは管理ポリシーを作れない（app-bootstrap-template.ts が iam:CreatePolicy を拒む）。
+// CDK はインラインの方針が 10,000 字を超えると、あふれた文を管理ポリシーに分けるので、反映が失敗する（#590）
+describe("AppStack のロールの方針の大きさ（#590）", () => {
+  // 参照の長さの見積もりは、CDK があふれを決めるときの値（150 字）に合わせる
+  const sizeOf = (document: unknown) =>
+    JSON.stringify(document, (_key, v: unknown) =>
+      v !== null && typeof v === "object" && ["Ref", "Fn::GetAtt", "Fn::Join"].some((k) => k in v) ? "x".repeat(150) : v,
+    ).length;
+  // 次の機能の許可を足す余裕を残す上限
+  const ROOMY_POLICY_SIZE = 7_500;
+  const TABLE_ACTIONS = ["ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"];
+  let built: Built;
+  let policies: { id: string; document: { Statement: PolicyStatementJson[] } }[];
+  beforeAll(() => {
+    // 許可の文がいちばん多くなる、使える設定をすべて書いた設置
+    built = build({
+      ...INFRA_SETTINGS,
+      login: { google: { client_id: GOOGLE_CLIENT_ID }, github: { client_id: "example-github-client", signing_keys: ["k1"], active_signing_key: "k1" } },
+      github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } },
+      web_push: { public_key: `B${"a".repeat(86)}` },
+    });
+    policies = Object.entries(resources(built.template))
+      .filter(([, r]) => r.Type === "AWS::IAM::Policy")
+      .map(([id, r]) => ({ id, document: r.Properties?.PolicyDocument as { Statement: PolicyStatementJson[] } }));
+  });
+
+  // 関数が表に対して持つ操作。索引の ARN だけの許可は数えない
+  const tableActions = (fn: string, table: string): string[] => {
+    const arn = JSON.stringify({ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] });
+    const all = [...TABLE_ACTIONS, "BatchGetItem", "BatchWriteItem", "DescribeTable", "GetRecords", "GetShardIterator", "Scan"];
+    return all.filter((action) =>
+      statementsFor(built.template, functionNamed(built.template, fn), `dynamodb:${action}`).some((s) => [s["Resource"]].flat().some((r) => JSON.stringify(r) === arn)),
+    );
+  };
+
+  it("管理ポリシーを 1 つも作らず、どのロールの方針も上限に余裕を持つ", () => {
+    built.template.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
+    expect(policies.length).toBeGreaterThan(0);
+    expect(policies.map((p) => ({ id: p.id, size: sizeOf(p.document) })).filter((p) => p.size > ROOMY_POLICY_SIZE)).toEqual([]);
+  });
+
+  it("api-fn は表ごとに使う操作だけを持ち、索引を引け、操作の記録は追記と一覧だけ", () => {
+    for (const table of ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "idempotency", "local"]) {
+      expect(tableActions("acme-test-api-fn", table), table).toEqual(TABLE_ACTIONS);
+    }
+    expect(tableActions("acme-test-api-fn", "audit")).toEqual(["PutItem", "Query"]);
+    const queries = JSON.stringify(statementsFor(built.template, functionNamed(built.template, "acme-test-api-fn"), "dynamodb:Query"));
+    for (const table of ["teams", "projects", "sprints", "decisions", "local"]) {
+      const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] }, "/index/*"]] };
+      expect(queries, table).toContain(JSON.stringify(index));
+    }
+  });
+
+  it("手元のマシンの 3 つの関数も、表 local に同じ操作だけを持ち、鍵を使える", () => {
+    for (const fn of ["acme-test-machine-api", "acme-test-machine-socket", "acme-test-local-purge", "acme-test-api-fn"]) {
+      expect(tableActions(fn, "local"), fn).toEqual(TABLE_ACTIONS);
+      const keys = statementsFor(built.template, functionNamed(built.template, fn), "kms:Decrypt");
+      expect(keys.map((s) => s["Action"]), fn).toEqual([["kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]]);
+      expect(JSON.stringify(keys[0]!["Resource"]), fn).toContain("LocalKey");
+    }
+  });
+
+  it("ストリームを読む許可は、通知を送る関数だけが持つ", () => {
+    const readers = policies.filter((p) => JSON.stringify(p.document).includes("dynamodb:GetRecords")).map((p) => p.id);
+    expect(readers).toEqual([expect.stringMatching(/^NotifyFunction/)]);
+  });
+});
+
 describe("AppStack の秘密の器", () => {
   it("器の論理 ID・名前・生成の設定は、接頭辞と環境のほかの設定の値で変わらない", () => {
     const variants: Settings[] = [
@@ -562,4 +745,213 @@ describe("AppStack の秘密の器", () => {
       expect(new Set(seen).size, name).toBe(1);
     }
   }, 30_000);
+});
+
+// 手元のマシンと手元の会話（#399 の Task 15）
+type Variables = Record<string, unknown>;
+
+function functionNamed(template: Template, name: string): FoundResource {
+  return soleResource(template, name, (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === name);
+}
+
+function variablesOf(fn: FoundResource): Variables {
+  return ((fn.props["Environment"] as { Variables: Variables }).Variables) ?? {};
+}
+
+// 関数のロールに付く IAM の方針の文のうち、Action に action を含むもの
+function statementsFor(template: Template, fn: FoundResource, action: string): Record<string, unknown>[] {
+  const role = (fn.props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+  const out: Record<string, unknown>[] = [];
+  for (const r of Object.values(resources(template))) {
+    if (r.Type !== "AWS::IAM::Policy") continue;
+    const roles = (r.Properties?.["Roles"] ?? []) as { Ref?: string }[];
+    if (!roles.some((x) => x.Ref === role)) continue;
+    const doc = r.Properties?.["PolicyDocument"] as { Statement: { Action: string | string[] }[] };
+    for (const st of doc.Statement) {
+      if ([st.Action].flat().includes(action)) out.push(st as unknown as Record<string, unknown>);
+    }
+  }
+  return out;
+}
+
+function buildLocal(s: Settings = BASE_SETTINGS, bundle: string = tempNdRuntimeBundle()): Built {
+  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: bundle });
+  return { stack, template: Template.fromStack(stack), missing: [] };
+}
+
+describe("AppStack の手元のマシンと手元の会話の資源", () => {
+  const built = buildLocal();
+
+  it("表 local は TTL と索引 purge-pending を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
+    const { id, resource } = tableNamed(built.template, "acme-test-db-local");
+    expect(id.startsWith("DbLocal")).toBe(true);
+    expect(resource.DeletionPolicy).toBe("Retain");
+    const props = resource.Properties as Record<string, unknown>;
+    expect(props["TimeToLiveSpecification"]).toEqual({ AttributeName: "expire_at", Enabled: true });
+    const indexes = props["GlobalSecondaryIndexes"] as { IndexName: string }[];
+    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending"]);
+    const replica = (props["Replicas"] as { SSESpecification?: { KMSMasterKeyId: unknown } }[])[0]!;
+    expect(JSON.stringify(replica.SSESpecification?.KMSMasterKeyId)).toContain("LocalKey");
+    expect(props["SSESpecification"]).toEqual({ SSEEnabled: true, SSEType: "KMS" });
+  });
+
+  it("キーは自動の入れ替えを有効にし、スタックを消しても残る。ほかの表は暗号化のキーを持たない", () => {
+    const key = soleResource(built.template, "LocalKey", (r) => r.Type === "AWS::KMS::Key" && JSON.stringify(r.Properties).includes("手元のマシン"));
+    expect(key.props["EnableKeyRotation"]).toBe(true);
+    const r = Object.values(resources(built.template)).find((x) => x.Type === "AWS::KMS::Key" && JSON.stringify(x.Properties).includes("手元のマシン"))!;
+    expect(r.DeletionPolicy).toBe("Retain");
+    expect(r.UpdateReplacePolicy).toBe("Retain");
+    const users = tableNamed(built.template, "acme-test-db-users").resource.Properties as Record<string, unknown>;
+    expect(JSON.stringify(users["Replicas"])).not.toContain("KMSMasterKeyId");
+  });
+
+  it("API の関数と WebSocket の関数は、照合と同じトランザクションで書く操作の記録の行を、表 audit へ追加できる（定期ジョブの関数は記録を書かない）", () => {
+    const { id } = tableNamed(built.template, "acme-test-db-audit");
+    expect(id.startsWith("DbAudit")).toBe(true);
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
+      const puts = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:PutItem");
+      expect(puts.some((st) => JSON.stringify(st["Resource"]).includes(id)), name).toBe(true);
+    }
+    const purge = statementsFor(built.template, functionNamed(built.template, "acme-test-local-purge"), "dynamodb:PutItem");
+    expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
+  });
+
+  it("API の関数と定期ジョブの関数は、レーンの表・事象の表・承認の表を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）", () => {
+    for (const name of ["acme-test-machine-api", "acme-test-local-purge"]) {
+      const can = (action: string, table: string) =>
+        statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
+      for (const table of ["sprints", "events", "decisions"]) for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, table), `${name} ${action} ${table}`).toBe(true);
+      expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, false]);
+      expect(["GetItem", "UpdateItem", "ConditionCheckItem", "PutItem", "DeleteItem"].map((a) => can(a, "projects"))).toEqual([true, true, true, name.endsWith("local-purge"), false]);
+      const queries = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:Query").some((st) => JSON.stringify(st["Resource"]).includes("/index/transfers"));
+      expect(queries, name).toBe(name.endsWith("local-purge"));
+    }
+  });
+
+  it("本文の S3 の保存先を作らない（置き場は画面の配信のものだけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 1);
+  });
+
+  it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
+    const api = soleResource(built.template, "WebSocket API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.ProtocolType === "WEBSOCKET");
+    expect(api.props["Name"]).toBe("acme-test-machine-socket");
+    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route" && String(r.Properties?.["RouteKey"]).startsWith("$"));
+    expect(routes.map((r) => r.Properties?.["RouteKey"]).sort()).toEqual(["$connect", "$default"]);
+    for (const route of routes) expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
+    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && r.Properties?.["StageName"] === "acme-test-ws");
+    expect(stage?.Properties?.["AutoDeploy"]).toBe(true);
+  });
+
+  it("エンドポイント machine の経路は JWT の認可を持たず、api-fn でなく machine の関数へつながる", () => {
+    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route");
+    const machine = routes.filter((r) => String(r.Properties?.["RouteKey"]).startsWith("POST /v1/machine/"));
+    expect(machine.length).toBeGreaterThan(0);
+    for (const route of machine) {
+      expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
+      expect(route.Properties?.["AuthorizerId"]).toBeUndefined();
+      const integrationId = JSON.stringify(route.Properties?.["Target"]).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
+      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.["IntegrationUri"])).toContain("MachineApiFunction");
+    }
+  });
+
+  it("人が呼ぶ操作を受ける api-fn は、表 local の読み書き・キーの使用・接続の管理の権限を持つ", () => {
+    const fn = functionNamed(built.template, "acme-test-api-fn");
+    const { id } = tableNamed(built.template, "acme-test-db-local");
+    expect(statementsFor(built.template, fn, "dynamodb:PutItem").some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(true);
+    expect(JSON.stringify(statementsFor(built.template, fn, "kms:Decrypt"))).toContain("LocalKey");
+    expect(JSON.stringify(statementsFor(built.template, fn, "execute-api:ManageConnections")[0]?.["Resource"])).toContain("MachineSocketApi");
+  });
+
+  it("API の関数は接続を管理する権限と、表・WebSocket・配布物の環境変数を持つ", () => {
+    const fn = functionNamed(built.template, "acme-test-machine-api");
+    const variables = variablesOf(fn);
+    expect(Object.keys(variables)).toEqual(
+      expect.arrayContaining(["LOCAL_TABLE", "MACHINE_SOCKET_URL", "MACHINE_SOCKET_ENDPOINT", "ND_RUNTIME_DOWNLOAD_URL", "ND_RUNTIME_SHA256", "API_URL"]),
+    );
+    expect(variables["LOCAL_TABLE"]).toBe("acme-test-db-local");
+    const manage = statementsFor(built.template, fn, "execute-api:ManageConnections");
+    expect(manage).toHaveLength(1);
+    expect(JSON.stringify(manage[0]!["Resource"])).toContain("MachineSocketApi");
+  });
+
+  it("WebSocket の関数は表 local を読み書きでき、表の名前の環境変数を持つ（URL は循環を避けて持たない）", () => {
+    const fn = functionNamed(built.template, "acme-test-machine-socket");
+    const variables = variablesOf(fn);
+    expect(variables["LOCAL_TABLE"]).toBe("acme-test-db-local");
+    expect(variables["MACHINE_SOCKET_URL"]).toBeUndefined();
+    expect(statementsFor(built.template, fn, "dynamodb:PutItem").length).toBeGreaterThan(0);
+    expect(statementsFor(built.template, fn, "kms:Decrypt").length).toBeGreaterThan(0);
+  });
+
+  it("配布物は /downloads/ に、名前へ SHA-256 の先頭 12 字を入れて置き、URL と値を API の関数へ渡す", () => {
+    const content = "export const main = () => 7;\n";
+    const sha = createHash("sha256").update(content).digest("hex");
+    const withBundle = buildLocal(BASE_SETTINGS, tempNdRuntimeBundle(content));
+    const variables = variablesOf(functionNamed(withBundle.template, "acme-test-machine-api"));
+    expect(variables["ND_RUNTIME_SHA256"]).toBe(sha);
+    expect(JSON.stringify(variables["ND_RUNTIME_DOWNLOAD_URL"])).toContain(`/downloads/nd-runtime-${sha.slice(0, 12)}.mjs`);
+    // 置く名前は、アセットのディレクトリの中の相対パスに現れる（テンプレートにはアセットの ID だけが入る）。
+    // アセットの写しを見るので、写しを飛ばす newApp は使わない
+    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
+    new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle(content) });
+    const out = app.synth().directory;
+    const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
+    expect(readFileSync(file, "utf8")).toBe(content);
+    const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
+    expect(deployments).toHaveLength(2);
+    // 古い版のファイルを消さない
+    expect(deployments.every((d) => d.Properties?.["Prune"] === false)).toBe(true);
+  });
+
+  it("束ねた nd ランタイムが無いと合成で投げる", () => {
+    expect(() => buildLocal(BASE_SETTINGS, "/nonexistent-dir/nd-runtime.mjs")).toThrow(/npm run build:web/);
+  });
+
+  it("名前・タグ・費用・スタックの決まりを守る", () => {
+    expect(nameViolations(built.template, BASE_SETTINGS)).toEqual([]);
+    expect(untaggedResources(built.stack, BASE_SETTINGS)).toEqual([]);
+    expect(hourlyCostResources(built.template)).toEqual([]);
+    expect(stackRuleViolations(built.template)).toEqual([]);
+  });
+});
+
+describe("AppStack の量の上限と最小の版", () => {
+  const FIELDS = ["LOCAL_MAX_STORED_BYTES", "LOCAL_MAX_REQUESTS_PER_MINUTE", "LOCAL_MAX_MACHINES_PER_USER", "ND_RUNTIME_MIN_VERSION"] as const;
+
+  it("設置の設定に local が無ければ、API の関数と WebSocket の関数の環境変数が既定の値になる", () => {
+    const built = buildLocal();
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
+      const variables = variablesOf(functionNamed(built.template, name));
+      expect(variables["LOCAL_MAX_STORED_BYTES"], name).toBe(String(localValues(BASE_SETTINGS).maxStoredBytes));
+      expect(variables["LOCAL_MAX_REQUESTS_PER_MINUTE"], name).toBe(String(localValues(BASE_SETTINGS).maxRequestsPerMinute));
+      expect(variables["LOCAL_MAX_MACHINES_PER_USER"], name).toBe(String(localValues(BASE_SETTINGS).maxMachinesPerUser));
+      expect(variables["ND_RUNTIME_MIN_VERSION"], name).toBe(ND_RUNTIME_MIN_VERSION);
+    }
+  });
+
+  it.each([
+    { max_stored_mb_per_machine: 1, max_requests_per_minute: 30, max_machines_per_user: 1 },
+    { max_stored_mb_per_machine: 102_400, max_requests_per_minute: 6_000, max_machines_per_user: 100, min_runtime_version: "9.9.9" },
+  ])("local の値（%j）を 2 つの関数の環境変数へ入れる", (local) => {
+    const settings: Settings = { ...BASE_SETTINGS, local };
+    const expected = localValues(settings);
+    const built = buildLocal(settings);
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
+      const variables = variablesOf(functionNamed(built.template, name));
+      expect(FIELDS.map((f) => variables[f]), name).toEqual([
+        String(expected.maxStoredBytes),
+        String(expected.maxRequestsPerMinute),
+        String(expected.maxMachinesPerUser),
+        expected.minRuntimeVersion,
+      ]);
+    }
+  });
+
+  it("束ねた nd ランタイムの版は、サーバーが受ける最小の版以上である", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../../apps/nd-runtime/package.json", import.meta.url), "utf8")) as { version: string };
+    const parse = (v: string): number[] => v.split(".").map(Number);
+    const [a, b] = [parse(pkg.version), parse(ND_RUNTIME_MIN_VERSION)];
+    const cmp = a.reduce((acc, x, i) => (acc !== 0 ? acc : x - (b[i] ?? 0)), 0);
+    expect(cmp).toBeGreaterThanOrEqual(0);
+  });
 });

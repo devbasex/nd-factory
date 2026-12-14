@@ -27,7 +27,7 @@ import {
 
 export { createCognitoCheck, RUNNER_AUDIENCE, type CognitoCheck, type CognitoCheckOptions, type CognitoClaims, type CognitoConfig } from "./tokens.ts";
 
-// 要求の主体を 1 つに決める（docs/design/api.md の「認証と主体」）。受け口の種類と token の種類だけで決め、外から届く頭書きで変えない。
+// 要求の主体を 1 つに決める（docs/nd-factory/detail/api.md の「認証と主体」）。受け口の種類と token の種類だけで決め、外から届く頭書きで変えない。
 // 認可の判定（authorize）と操作の記録（audit）が主体を読む
 
 // 検証した Cognito の主体と、それに当たる IdP の主体。IdP の主体は要求の本文から採らず、検証した token の username で
@@ -69,6 +69,10 @@ export type CognitoAdmin = {
   deleteUser(username: string): Promise<void>;
 };
 
+// 委任の範囲。localMachines は範囲に「自分の手元のマシン」を選んだ印（委任の行の列 scope_local_machines を写した値）。
+// 印のある委任はプロジェクトの並びが空でよく、空の委任は手元の会話を読む操作（LOCAL_READ_OPERATIONS）だけを呼べる（requestReject）
+export type DelegationScope = { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind; readonly localMachines?: boolean };
+
 export type Principal =
   // sessionId は検証した token の origin_jti（そのサインインのセッションの識別子）、boundAuthTime は対応の行の bound_auth_time
   // （結んだ時のサインインの時刻。UTC の ISO 8601）、authTime は要求の token の auth_time（エポックの秒。既にある利用者がサインインし直した
@@ -89,20 +93,20 @@ export type Principal =
       readonly kind: "delegation";
       readonly userId: Id<"usr">;
       readonly delegationId: Id<"dlg">;
-      readonly scope: { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind };
+      readonly scope: DelegationScope;
       readonly clientName: string;
     }
   | { readonly kind: "runner"; readonly laneId: Id<"lane">; readonly projectId: Id<"prj">; readonly generation: number }
-  | { readonly kind: "machine"; readonly teamId: Id<"team">; readonly machineId: Id<"mch"> }
+  | { readonly kind: "machine"; readonly userId: Id<"usr">; readonly machineId: Id<"mch"> }
   | { readonly kind: "github" }
   // DB セットアップ関数（HTTP のルートも token も持たず、API と定期ジョブが非同期で呼ぶ。#13）。authenticate は作らず、
-  // 関数が呼び出しで渡されたプロジェクトと用意の ID で作り、関数の中の処理の認可の判定と操作の記録の主体にする（docs/design/api.md）
+  // 関数が呼び出しで渡されたプロジェクトと用意の ID で作り、関数の中の処理の認可の判定と操作の記録の主体にする（docs/nd-factory/detail/api.md の「認証と主体」）
   | { readonly kind: "db_prep"; readonly projectId: Id<"prj">; readonly prepId: string }
   | { readonly kind: "patrol" };
 
 // sessionRevokedAt は、operation が sessions.delete で要求のセッションの取り消しの行があったときだけその revoked_at、ほかは null。
 // session_ended は、署名・claim・期限を通した人の token のセッションが既に断たれているときだけ（取り消しの行がある（sessions.delete を除く）・
-// 対応の行が無い（sessions.create を除く）・auth_time が対応の行の bound_auth_time より前。docs/design/api.md の「誤りの形」の 401 の本文）
+// 対応の行が無い（sessions.create を除く）・auth_time が対応の行の bound_auth_time より前。docs/nd-factory/detail/contracts.md の「エラーの形」の 401 の本文）
 export type AuthResult =
   | { readonly ok: true; readonly principal: Principal; readonly sessionRevokedAt: string | null }
   | { readonly ok: false; readonly reason: "unauthorized" | "session_ended" | "unavailable" };
@@ -128,12 +132,12 @@ export const DELEGATION_TOUCH_MS = 3_600_000;
 // 委任の行の読んだ値（中身は委任の持ち主の子 #11 が apps/api/src/modules/ で読む）。
 // stored は読んだ委任の行に保存してあった version と incarnation（readRow の stored）。委任の使った時刻の行を書くトランザクションが、
 // 認証の読みの後に委任の行が変わっていない（delegations.revoke が確定していない）ことをこの値で照らす。
-// 最後に使った時刻は委任の行に無く、authenticate が委任の使った時刻の行（DELEGATION_USED#<委任>）を読む（docs/specifications/contracts-and-core.md の行の書き手の決定 10）
+// 最後に使った時刻は委任の行に無く、authenticate が委任の使った時刻の行（DELEGATION_USED#<委任>）を読む（docs/nd-factory/detail/core.md の行の書き手の決定 10）
 export type DelegationRecord = {
   readonly secretSha256: string;
   readonly expiresAt: string;
   readonly revokedAt: string | null;
-  readonly scope: { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind };
+  readonly scope: DelegationScope;
   readonly clientName: string;
   readonly stored: StoredVersion;
 };
@@ -153,11 +157,11 @@ export type LaneRecord = { readonly projectId: Id<"prj">; readonly generation: n
 // 条件に外れたら、authenticate の外れと同じ 401 unauthorized を返し、値を返さない
 
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
-// Cognito の主体の対応の行の読んだ値（docs/design/data.md の「Cognito の主体の対応の行」）。行は状態を持たず、行があることが結んでいることである。
+// Cognito の主体の対応の行の読んだ値（docs/nd-factory/detail/signin.md の「ログインの行」）。行は状態を持たず、行があることが結んでいることである。
 // boundAuthTime は結んだときに使った token の auth_time（UTC の ISO 8601）で、これより前にサインインした token を断つ
 export type CognitoBinding = { readonly userId: Id<"usr">; readonly boundAuthTime: string };
 
-// セッションの取り消しの行の読んだ値（docs/design/data.md の「セッションの取り消しの行」）。revokedAt は UTC の ISO 8601
+// セッションの取り消しの行の読んだ値（docs/nd-factory/detail/signin.md の「サインアウトとセッションの取り消し」）。revokedAt は UTC の ISO 8601
 export type SessionRevocation = { readonly revokedAt: string };
 
 export type CognitoIdentity = {
@@ -170,7 +174,7 @@ export type CognitoIdentity = {
 
 export type AuthReaders = {
   // Cognito の access token の sub から利用者を引く。読むのは db-users の Cognito の主体の対応の行
-  // （COGNITO#<sub> / COGNITO。docs/design/data.md の「Cognito の主体の対応の行」）で、LOGIN#<IdP>#<主体> の行は読まない
+  // （COGNITO#<sub> / COGNITO。docs/nd-factory/detail/signin.md の「ログインの行」）で、LOGIN#<IdP>#<主体> の行は読まない
   // （sub は Cognito の利用者の ID で、IdP の主体ではない）。行が無ければ null（一度も結んでいない）
   userOfSubject(cognitoSub: string): Promise<CognitoBinding | null>;
   // セッションの取り消しの行（COGNITO#<sub> / REVOKED#<origin_jti>）を読む。無ければ null。TTL の削除は遅れるため、行があれば expire_at によらず返す
@@ -183,7 +187,7 @@ export type AuthReaders = {
   // 使わない（U3b で、委任の使った時刻の行は authenticate が Db で読み書きするようにした）。
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
-  machine(teamId: Id<"team">, machineId: Id<"mch">): Promise<MachineRecord | null>;
+  machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
   lane(laneId: Id<"lane">): Promise<LaneRecord | null>;
 };
 
@@ -297,7 +301,7 @@ async function human(token: string, operation: string, deps: AuthDeps): Promise<
   return login.ok ? ok({ kind: "newcomer", login: login.value }) : login;
 }
 
-// 冪等の鍵の主体の部分（docs/design/detail.md の idempotencyPrincipalKey。docs/design/api.md の「冪等の鍵」）。
+// 冪等の鍵の主体の部分（docs/nd-factory/detail/core.md の「冪等キー」）。
 // 主体の種類ごとに頭を変え、種類の違う主体の鍵が重ならないようにする（利用者の ID は usr_ の頭を持つ）
 export function idempotencyPrincipalKey(principal: Principal, operation: string): string {
   // sessions.create だけは、対応の行を作る前（newcomer）と後（human）で同じ鍵になるよう、検証した Cognito の sub と要求の token の auth_time の組で区切る。
@@ -319,7 +323,7 @@ export function idempotencyPrincipalKey(principal: Principal, operation: string)
     case "runner":
       return `LANE#${principal.laneId}#${principal.generation}`;
     case "machine":
-      return `MACHINE#${principal.teamId}#${principal.machineId}`;
+      return `MACHINE#${principal.userId}#${principal.machineId}`;
     case "db_prep":
       return `DBPREP#${principal.projectId}#${principal.prepId}`;
     case "github":
@@ -403,14 +407,15 @@ async function touch(userId: Id<"usr">, delegationId: Id<"dlg">, row: Delegation
 
 async function machine(token: string, deps: AuthDeps): Promise<Outcome> {
   const parsed = parseMachineToken(token);
-  const teamId = parsed === null ? null : parseId("team", parsed.first);
+  // マシンは持ち主の利用者に登録する。token の頭の ID は持ち主の利用者の ID
+  const userId = parsed === null ? null : parseId("usr", parsed.first);
   const machineId = parsed === null ? null : parseId("mch", parsed.second);
-  if (parsed === null || teamId === null || machineId === null) return unauthorized("shape");
-  const row = await deps.readers.machine(teamId, machineId);
+  if (parsed === null || userId === null || machineId === null) return unauthorized("shape");
+  const row = await deps.readers.machine(userId, machineId);
   if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
   if (row.revokedAt !== null) return unauthorized("revoked");
   if (isExpired(row.expiresAt, deps.clock.epochMs())) return unauthorized("expired");
-  return ok({ kind: "machine", teamId, machineId });
+  return ok({ kind: "machine", userId, machineId });
 }
 
 function signedClaims(token: string, audience: string, deps: AuthDeps): CheckResult<SignedClaims> {

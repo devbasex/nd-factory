@@ -58,8 +58,8 @@ describe("スプリントの詳細の読み出しのアイテム", () => {
     expect(accepts("usage_records.list", { project_ids: [PROJECT] })).toBe(true);
   });
 
-  it("承認の依頼と問いの一覧は、1 つのスプリントで絞れる", () => {
-    for (const name of ["approvals.list", "questions.list"]) expect(accepts(name, { state: "waiting", sprint_id: SPRINT })).toBe(true);
+  it("承認の依頼の一覧は、1 つのスプリントで絞れる", () => {
+    expect(accepts("approvals.list", { state: "waiting", sprint_id: SPRINT })).toBe(true);
   });
 });
 
@@ -75,7 +75,7 @@ describe("見本", () => {
   it("レーンの normal は、after で待つレーンと PR を持つレーンを含む", () => {
     const lanes = firstItems("lanes.list").items;
     expect(lanes.some((l) => (l["after"] as unknown[]).length > 0)).toBe(true);
-    expect(lanes.some((l) => l["pull_request"] !== null)).toBe(true);
+    expect(lanes.some((l) => (l["issues"] as Row[]).some((i) => i["pull_request"] !== null))).toBe(true);
   });
 
   it("sprints.get の normal は、一覧の見本の先頭と同じスプリントを動いている状態で返す", () => {
@@ -88,7 +88,8 @@ describe("見本", () => {
 // スプリントを始める（R4）の操作の形（#28 の受け入れ条件 10）
 describe("sprints.create のアイテム", () => {
   const issues = (n: number) => Array.from({ length: n }, (_, i) => `acme/web#${i + 1}`);
-  const base = { project_id: PROJECT, idempotency_key: UUID };
+  const MACHINE = `mch_${UUID}`;
+  const base = { project_id: PROJECT, machine_id: MACHINE, idempotency_key: UUID };
 
   it("課題は 1〜20 件で、0 件と 21 件は受けない", () => {
     expect(accepts("sprints.create", { ...base, issues: issues(1) })).toBe(true);
@@ -99,7 +100,7 @@ describe("sprints.create のアイテム", () => {
 
   it("入力欄の形も 0 件を足りない、21 件を多すぎるとして外す", () => {
     const fields = op("sprints.create").fields!;
-    const codeOf = (n: number) => fields.safeParse({ issues: issues(n) }).error?.issues[0]?.code;
+    const codeOf = (n: number) => fields.safeParse({ machine_id: MACHINE, issues: issues(n) }).error?.issues[0]?.code;
     expect(codeOf(0)).toBe("too_small");
     expect(codeOf(21)).toBe("too_big");
   });
@@ -107,13 +108,23 @@ describe("sprints.create のアイテム", () => {
   it("レーンの順は任意で、プロジェクトと冪等キーの無いアイテムは受けない", () => {
     const lanes = [{ repository: "acme/ui", after: ["acme/web"] }];
     expect(accepts("sprints.create", { ...base, issues: ["acme/web#1", "acme/ui#2"], lanes })).toBe(true);
-    expect(accepts("sprints.create", { issues: issues(1), idempotency_key: UUID })).toBe(false);
-    expect(accepts("sprints.create", { issues: issues(1), project_id: PROJECT })).toBe(false);
+    expect(accepts("sprints.create", { machine_id: MACHINE, issues: issues(1), idempotency_key: UUID })).toBe(false);
+    expect(accepts("sprints.create", { machine_id: MACHINE, issues: issues(1), project_id: PROJECT })).toBe(false);
+    expect(accepts("sprints.create", { issues: issues(1), project_id: PROJECT, idempotency_key: UUID })).toBe(false);
   });
 
   it("使える量の上限と、割り当ての移し・資格情報の差し替えの 409 を理由に持つ", () => {
     const codes = op("sprints.create").reasons.map((r) => r.code);
     expect(codes).toEqual(expect.arrayContaining(["monthly_cap_reached", "credential_rotation_in_progress", "project_transfer_in_progress"]));
+  });
+
+  it("始められない理由を、要るものごとに分けて持つ", () => {
+    const codes = op("sprints.create").reasons.map((r) => r.code);
+    expect(codes).toEqual(expect.arrayContaining(["not_machine_owner", "repo_not_allowed", "ndf_unusable", "issue_in_progress", "repo_not_in_project"]));
+  });
+
+  it("課題を指せない理由を、プロジェクトに無いリポジトリ・App が読めない・開いていないに分ける（#255）", () => {
+    expect(op("issue_candidates.list").reasons.map((r) => r.code)).toEqual(["repo_not_in_project", "issues_unreadable", "issue_not_open"]);
   });
 
   it("始めた後の sprints.list と sprints.get の見本は、成功の結果と同じ ID のスプリントを持つ", () => {

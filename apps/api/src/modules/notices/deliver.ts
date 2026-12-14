@@ -1,0 +1,63 @@
+import { destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { userCodec } from "@nd-factory/contracts/rows/users";
+import type { Clock } from "@nd-factory/core/clock";
+import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db, RowKey } from "@nd-factory/core/db";
+import type { Logger } from "@nd-factory/core/log";
+import { load, loadAll, type Loaded, loadProject } from "../projects/rows.ts";
+import { canSee } from "./create.ts";
+import { NOTICE_TTL_MS, noticeUrl, type Sender, type SendResult } from "./send.ts";
+
+// 通知の行 1 つを、受け取る人の通知先へ送り、送達の状態を行に残す
+
+export type DeliverDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger; readonly send: Sender; readonly webOrigin: string };
+
+const ATTEMPTS = 3;
+
+export const userPk = (userId: string): string => `USER#${userId}`;
+
+export const destinationsOf = (db: Db, userId: string): Promise<Loaded<DestinationRow>[]> => loadAll(db, destinationCodec, userPk(userId), "DEST#", "notices");
+
+export const languageOf = async (db: Db, userId: string): Promise<string | undefined> => (await load(db, userCodec, { pk: userPk(userId), sk: "USER" }, "users"))?.row.language;
+
+// 送った結果から決まる通知先の状態。今は送れなかっただけか、届いたか分からないだけなら変えない
+export const stateAfter = (before: DestinationRow["state"], result: SendResult): DestinationRow["state"] => (result === "sent" ? "active" : result === "unreachable" || result === "unknown" ? before : result);
+
+// 送達の状態を書く。並んだ既読の書き込みに外れたら、読み直して重ねる
+async function record(deps: DeliverDeps, key: RowKey, deliveries: NoticeRow["deliveries"]): Promise<void> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const read = await load(deps.db, noticeCodec, key, "notices");
+    if (read === null) return;
+    if ((await writeAtomically(deps.db, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, deliveries }, onConflict: "rebuild" })], deps.log)).ok) return;
+  }
+  deps.log.warn("送達の状態を書けない", {});
+}
+
+export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<void> {
+  const { db, clock, log } = deps;
+  const notice = (await load(db, noticeCodec, key, "notices"))?.row;
+  // 送達の状態がある行は、前の回が送り終えている
+  if (notice === undefined || Object.keys(notice.deliveries).length > 0) return;
+  // 行ができた後に席を失った人には送らない（I2）
+  if (!(await canSee(db, notice.user_id, notice.project_id))) return;
+  const destinations = (await destinationsOf(db, notice.user_id)).filter((d) => d.row.state === "active");
+  if (destinations.length === 0) return;
+  const expired = clock.epochMs() - Date.parse(notice.occurred_at) > NOTICE_TTL_MS;
+  const language = await languageOf(db, notice.user_id);
+  // 名前を読むのは、詳しい内容を出す通知先があるときだけ
+  const project = destinations.some((d) => d.row.show_details === true) ? (await loadProject(db, notice.project_id))?.row.name : undefined;
+  const message = { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.notice_id, issues: notice.issue_numbers, details: { project, title: notice.issue_title } };
+  const sent = await Promise.all(
+    destinations.map(async (read): Promise<[string, NoticeRow["deliveries"][string]]> => {
+      if (expired) return [read.row.destination_id, { state: "skipped", attempts: 0 }];
+      const result = await deps.send(read.row, message, language);
+      const state = stateAfter(read.row.state, result);
+      if (state !== read.row.state) {
+        // 並んだ試し・外すに外れたら、そちらの書いた状態を残す
+        await writeAtomically(db, [replaceRead({ table: "notices", codec: destinationCodec, read, next: { ...read.row, state }, onConflict: "state_mismatch" })], log);
+      }
+      return [read.row.destination_id, { state: result === "sent" ? "sent" : "failed", attempts: 1 }];
+    }),
+  );
+  await record(deps, key, Object.fromEntries(sent));
+}

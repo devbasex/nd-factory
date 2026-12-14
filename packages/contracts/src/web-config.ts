@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { idp } from "./rows/users.ts";
 
+// Web Push の VAPID の公開鍵（P-256 の点の 65 バイトの base64url）
+export const vapidPublicKey = z.string().regex(/^B[A-Za-z0-9_-]{86}$/, "VAPID の公開鍵（B で始まる 87 文字の base64url）にする");
+
 // 画面の設定の値（配信の置き場の /config.json）の形。反映のときにスタックが書き、画面が起動時に読む。
 // authority は利用者プールのドメインの URL（例 https://<prefix>-<environment>-login.auth.<region>.amazoncognito.com）で、
 // 画面はここから認可と token の端点を作る
@@ -16,6 +19,8 @@ export const webConfigSchema = z.strictObject({
     .array(idp)
     .min(1)
     .refine((names) => new Set(names).size === names.length, { message: "idps は重複しない" }),
+  // この端末を通知先に足すときに使う。web_push を設定した設置だけが持つ
+  web_push_public_key: vapidPublicKey.optional(),
 });
 
 export type WebConfig = z.infer<typeof webConfigSchema>;

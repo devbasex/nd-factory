@@ -1,0 +1,155 @@
+import { createHash } from "node:crypto";
+import { destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
+import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { newId } from "@nd-factory/core/ids";
+import type { ProjectModuleDeps } from "../projects/index.ts";
+import { load, type Loaded, parsed, personOf } from "../projects/rows.ts";
+import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
+import { destinationsOf, languageOf, stateAfter, userPk } from "./deliver.ts";
+import type { SecretStore } from "./secrets.ts";
+import type { Sender } from "./send.ts";
+
+// 通知と通知先の操作（F14・F15）のハンドラー。どれも自分の行だけを読み書きする
+
+export type NoticeModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & {
+  readonly webOrigin: string;
+  readonly send: Sender;
+  readonly secrets: SecretStore;
+  // 通知先の秘密の名前の頭
+  readonly secretPrefix: string;
+};
+
+type Page = { readonly limit?: number; readonly cursor?: string };
+
+const NOT_FOUND: HandlerOutput = { result: failed(404, "not_found"), writes: [] };
+const done = (item: object, writes: HandlerOutput["writes"] = []): HandlerOutput => ({ result: { ok: true, item } as HandlerOutput["result"], writes });
+
+// 自分の通知を新しい順に、accept を通る行が limit 件になるまで読む
+async function newestNotices(db: Db, userId: string, accept: (row: NoticeRow) => boolean, limit: number, cursor?: string): Promise<Loaded<NoticeRow>[]> {
+  const out: Loaded<NoticeRow>[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const sort = cursor === undefined ? ({ op: "begins_with", value: "NOTICE#" } as const) : ({ op: "between", low: "NOTICE#", high: `NOTICE#${cursor}` } as const);
+    const page = await db.query("notices", { partition: { column: "pk", value: userPk(userId) }, sort: { column: "sk", ...sort } }, { consistent: true, descending: true, startKey });
+    out.push(...page.items.filter((raw) => raw["sk"] !== `NOTICE#${cursor}`).map((raw) => parsed(noticeCodec, raw)).filter((n) => accept(n.row)));
+    startKey = page.lastKey;
+  } while (startKey !== null && out.length < limit);
+  return out.slice(0, limit);
+}
+
+const listHandler =
+  (deps: NoticeModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as Page;
+    const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
+    const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
+    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row);
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      result: {
+        ok: true,
+        items: items.map(({ notice_id, project_id, kind, target_id, occurred_at, read_at }) => ({ notice_id, project_id, kind, target_id, occurred_at, read_at: read_at ?? null })),
+        next_cursor: rows.length > limit && last !== undefined ? `${last.occurred_at}#${last.notice_id}` : null,
+      },
+      writes: [],
+    };
+  };
+
+const markReadHandler =
+  (deps: NoticeModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { notice_id } = raw as { readonly notice_id: string };
+    const [read] = await newestNotices(ctx.db, personOf(ctx), (row) => row.notice_id === notice_id, 1);
+    if (read === undefined || !(await deps.visibleProjects(ctx.principal)).some((id) => id === read.row.project_id)) return NOT_FOUND;
+    if (read.row.read_at !== undefined) return done({ notice_id, read_at: read.row.read_at });
+    const read_at = ctx.clock.iso();
+    return done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
+  };
+
+const targetView = ({ destination_id, kind, last4, fingerprint, state, show_details, created_at }: DestinationRow) => ({ destination_id, kind, last4, fingerprint, state, show_details: show_details ?? false, created_at });
+
+const targetsListHandler: Handler = async (raw, ctx) => {
+  const page = pageOf((await destinationsOf(ctx.db, personOf(ctx))).map((d) => d.row), (r) => r.destination_id, raw as Page);
+  return { result: { ok: true, items: page.items.map(targetView), next_cursor: page.next_cursor }, writes: [] };
+};
+
+type CreateItem = { readonly idempotency_key: string; readonly show_details?: boolean } & (
+  | { readonly kind: "web_push"; readonly endpoint: string; readonly p256dh: string; readonly auth: string }
+  | { readonly kind: "slack"; readonly webhook_url: string }
+);
+
+const withDetails = (read: Loaded<DestinationRow>, show_details: boolean): HandlerOutput => {
+  const next = { ...read.row, show_details };
+  return done(targetView(next), [replaceRead({ table: "notices", codec: destinationCodec, read, next, onConflict: "rebuild" })]);
+};
+
+// 値を秘密の器に置いてから行を書く。器の名前は冪等キーから決まるので、行を書けずに送り直しても器は増えない
+const createHandler =
+  (deps: NoticeModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { idempotency_key, kind, show_details, ...value } = raw as CreateItem;
+    const user_id = personOf(ctx);
+    const address = "endpoint" in value ? value.endpoint : value.webhook_url;
+    const fingerprint = createHash("sha256").update(address).digest("hex");
+    const destination_id = newId("dst", ctx.clock);
+    // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかは、後から選んだ方に従う
+    const known = (await destinationsOf(ctx.db, user_id)).find((d) => d.row.fingerprint === fingerprint);
+    if (known !== undefined) return show_details === undefined ? done(targetView(known.row)) : withDetails(known, show_details);
+    const secret_name = `${deps.secretPrefix}/${user_id}/${idempotency_key}`;
+    await deps.secrets.put(secret_name, JSON.stringify(value));
+    const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
+    return done(targetView(row as unknown as DestinationRow), [putIfAbsent({ table: "notices", item: rowToCreate(destinationCodec, row), onConflict: "rebuild" })]);
+  };
+
+const loadDestination = (db: Db, userId: string, destinationId: string): Promise<Loaded<DestinationRow> | null> =>
+  load(db, destinationCodec, { pk: userPk(userId), sk: `DEST#${destinationId}` }, "notices");
+
+const updateHandler: Handler = async (raw, ctx) => {
+  const { destination_id, show_details } = raw as { readonly destination_id: string; readonly show_details: boolean };
+  const read = await loadDestination(ctx.db, personOf(ctx), destination_id);
+  return read === null ? NOT_FOUND : withDetails(read, show_details);
+};
+
+// 止まった通知先にも送る。届けば送れる状態へ戻す
+const testHandler =
+  (deps: NoticeModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { destination_id } = raw as { readonly destination_id: string };
+    const user = personOf(ctx);
+    const read = await loadDestination(ctx.db, user, destination_id);
+    if (read === null) return NOT_FOUND;
+    const language = await languageOf(ctx.db, user);
+    if (!(await ctx.checkRequester())) return { result: failed(409, "state_mismatch"), writes: [] };
+    const result = await deps.send(read.row, { kind: "test", url: `${deps.webOrigin}/me`, tag: destination_id }, language);
+    const state = stateAfter(read.row.state, result);
+    return done(
+      { destination_id, sent: result === "unknown" ? null : result === "sent", state },
+      state === read.row.state ? [] : [replaceRead({ table: "notices", codec: destinationCodec, read, next: { ...read.row, state }, onConflict: "state_mismatch" })],
+    );
+  };
+
+// 値を先に消す。行を消せずに終わっても、外すをもう一度打てば続きから済む
+const deleteHandler =
+  (deps: NoticeModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { destination_id } = raw as { readonly destination_id: string };
+    const read = await loadDestination(ctx.db, personOf(ctx), destination_id);
+    if (read === null) return NOT_FOUND;
+    await deps.secrets.remove(read.row.secret_name);
+    return done({ destination_id }, [deleteIfVersion({ table: "notices", key: { pk: String(read.raw["pk"]), sk: String(read.raw["sk"]) }, expect: read.stored, onConflict: "rebuild" })]);
+  };
+
+export function createNoticeHandlers(deps: NoticeModuleDeps): Readonly<Record<string, Handler>> {
+  return {
+    "notices.list": listHandler(deps),
+    "notices.mark_read": markReadHandler(deps),
+    "notification_targets.list": targetsListHandler,
+    "notification_targets.create": createHandler(deps),
+    "notification_targets.update": updateHandler,
+    "notification_targets.test": testHandler(deps),
+    "notification_targets.delete": deleteHandler(deps),
+  };
+}

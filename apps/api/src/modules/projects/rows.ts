@@ -1,0 +1,99 @@
+import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
+import { projectCodec, type ProjectRow } from "@nd-factory/contracts/rows/projects";
+import type { ScopeReader, Target, TeamId } from "@nd-factory/core/authorize";
+import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
+import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, parseId } from "@nd-factory/core/ids";
+import { failed } from "../teams/rules.ts";
+import { ownerSeatUnchanged, requireOwner, seatOf } from "../teams/seats-of.ts";
+
+// プロジェクトの表の行の読みと、認可の読み手
+
+export type Loaded<L> = ReadForReplace<L>;
+
+// 形が合わない行は投げる（要求全体の 503）
+export function parsed<L>(codec: RowCodec<L>, raw: StoredRow): Loaded<L> {
+  const read = readRow(codec as unknown as AnyRowCodec, raw) as ReturnType<typeof readRow<L>>;
+  if (!read.ok) throw new Error(`行の形が合わない: ${read.reason}`);
+  return { row: read.row, raw, stored: read.stored };
+}
+
+// 強い整合で 1 行を読む。無ければ null
+export async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey, table: TableName = "projects"): Promise<Loaded<L> | null> {
+  const raw = await db.get(table, key, true);
+  return raw === null ? null : parsed(codec, raw);
+}
+
+// 区切りの下の、頭がそろう行を、強い整合で最後のページまで読む
+export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefix: string, table: TableName = "projects"): Promise<Loaded<L>[]> {
+  const out: Loaded<L>[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page = await db.query(table, { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: skPrefix } }, { consistent: true, startKey });
+    out.push(...page.items.map((raw) => parsed(codec, raw)));
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return out;
+}
+
+export const projectPk = (projectId: string): string => `PROJECT#${projectId}`;
+
+export const loadProject = (db: Db, projectId: string): Promise<Loaded<ProjectRow> | null> => load(db, projectCodec, { pk: projectPk(projectId), sk: "PROJECT" });
+
+// 索引は候補を出すだけで、今の割り当ては本体を強い整合で読んで確かめる（決定 14）
+export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {
+  return async (teamIds) => {
+    const found: { projectId: Id<"prj">; teamId: TeamId }[] = [];
+    for (const teamId of teamIds) {
+      let startKey: StoredRow | null = null;
+      do {
+        const page = await db.queryIndex("projects", "team-projects", { partition: { column: "current_team_id", value: teamId } }, { startKey });
+        const projects = await Promise.all(page.items.map((candidate) => loadProject(db, String(candidate["project_id"]))));
+        for (const project of projects) {
+          if (project?.row.current_team_id === teamId) found.push({ projectId: project.row.project_id as Id<"prj">, teamId });
+        }
+        startKey = page.lastKey;
+      } while (startKey !== null);
+    }
+    return found;
+  };
+}
+
+// プロジェクトを指す要素の対象。ID の形が違うか、行が無ければ null
+export async function projectTargetOf(db: Db, value: unknown): Promise<Target | null> {
+  const projectId = typeof value === "string" ? parseId("prj", value) : null;
+  const project = projectId === null ? null : await loadProject(db, projectId);
+  if (projectId === null || project === null) return null;
+  return { kind: "project", projectId, teamId: (project.row.current_team_id as TeamId | undefined) ?? null };
+}
+
+// 操作した人。委任なら委任した人
+export function personOf(ctx: HandlerContext): Id<"usr"> {
+  if (ctx.principal.kind !== "human" && ctx.principal.kind !== "delegation") throw new Error("人か委任の主体だけが呼べる操作");
+  return ctx.principal.userId;
+}
+
+type Refused = { readonly ok: false; readonly refused: HandlerOutput };
+// seatCheck は、確定のときも持ち主のままであることの照らし
+type OwnedTeam = { readonly ok: true; readonly person: Id<"usr">; readonly seatCheck: TransactItem };
+
+// 組み直しの呼び直しでは認可が判定し直されないため、持ち主だけの操作は呼ばれるたびに席を読み直す
+export async function ownedTeam(ctx: HandlerContext, teamId: Id<"team">): Promise<OwnedTeam | Refused> {
+  const person = personOf(ctx);
+  const owner = requireOwner(await seatOf(ctx.db, teamId, person));
+  return owner.ok ? { ok: true, person, seatCheck: ownerSeatUnchanged(owner.seat) } : owner;
+}
+
+export async function ownedProject(ctx: HandlerContext, projectId: string): Promise<(OwnedTeam & { readonly project: Loaded<ProjectRow>; readonly teamId: Id<"team"> }) | Refused> {
+  const project = await loadProject(ctx.db, projectId);
+  const teamId = project?.row.current_team_id as Id<"team"> | undefined;
+  if (project === null || teamId === undefined) return { ok: false, refused: { result: failed(404, "not_found"), writes: [] } };
+  const owned = await ownedTeam(ctx, teamId);
+  return owned.ok ? { ...owned, project, teamId } : owned;
+}
+
+// プロジェクトの行が読んだときのまま（今の割り当てを含む）であることの書かない照らし。外れたら組み直す
+export function projectUnchanged(project: Loaded<ProjectRow>): TransactItem {
+  return checkIfVersion({ table: "projects", key: { pk: projectPk(project.row.project_id), sk: "PROJECT" }, expect: project.stored, onConflict: "rebuild" });
+}

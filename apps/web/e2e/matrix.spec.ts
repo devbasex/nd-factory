@@ -9,8 +9,7 @@ type Combo = { scenario: Scenario; connection: Connection };
 const COMBOS: readonly Combo[] = SCENARIOS.flatMap((scenario) => CONNECTIONS.map((connection) => ({ scenario, connection })));
 
 // 画面に出る主な表示。signin は R1 のサインインの画面
-// unavailable は区画を読まない R2 の「まだ使えません」の空の状態
-type View = "rows" | "empty" | "unset" | "error" | "notFound" | "offlineNotCached" | "signin" | "unavailable";
+type View = "rows" | "empty" | "unset" | "error" | "notFound" | "offlineNotCached" | "signin";
 
 type Expectation = {
   // 写しが無い slow は、読み込み中を出してから view を出す
@@ -24,61 +23,57 @@ type Expectation = {
 };
 
 // 設計の「オンラインの空と見つからないの出し方」の表のルートの種類
-// unavailable は、区画の印で機能の操作を読まず、どの組でも空の状態を出すルート（#4 の決定 10。R2 は #10・#399 が区画を読むに替えるまで）
-type ReadKind = "none" | "list" | "target" | "setting" | "unavailable";
+// feed は、枠のセッションの一覧を使う R2。一覧に「見つからない」は無いので、読めなかったときの表示になる
+type ReadKind = "none" | "list" | "target" | "setting" | "feed";
 
 const READ_KIND: Record<RouteId, ReadKind> = {
   R1: "none",
-  R2: "unavailable",
+  R2: "feed",
   R4: "list",
   R10: "list",
   R13: "list",
   R16: "list",
+  R17: "target",
   R3: "target",
   R5: "target",
   R6: "target",
-  R7: "target",
   R8: "target",
   R9: "target",
-  R15: "target",
   R11: "setting",
   R12: "setting",
   R14: "setting",
 };
 
-const EMPTY_VIEW: Record<Exclude<ReadKind, "none" | "unavailable">, View> = { list: "empty", target: "notFound", setting: "unset" };
+const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset" };
 
 // 機能の画面の出し方。オフラインでは読み直さず、「読める」ルートは組の準備で作った写しを、「読めない」ルートは「つながると読めます」を出す
 function viewFor(route: RouteDef, { scenario, connection }: Combo): View {
   const kind = READ_KIND[route.id];
   if (kind === "none") return "signin";
-  if (kind === "unavailable") return "unavailable";
   if (connection === "offline") return route.offline ? "rows" : "offlineNotCached";
   if (scenario === "normal" || scenario === "slow") return "rows";
   if (scenario === "empty") return EMPTY_VIEW[kind];
-  return scenario;
+  return kind === "feed" ? "error" : scenario;
 }
 
 function expectedFor(route: RouteDef, combo: Combo): Expectation {
   const base = { pending: combo.connection === "pending" ? 1 : 0, framed: route.id !== "R1", offline: combo.connection === "offline" };
   const view = viewFor(route, combo);
   // 読み出しが無いときは待たない。機能の画面はオフラインでは読み直さない
-  const reads = view !== "signin" && view !== "unavailable" && combo.connection !== "offline";
+  const reads = view !== "signin" && combo.connection !== "offline";
   return { ...base, loadingFirst: combo.scenario === "slow" && reads, view };
 }
 
 // 「読める」ルートが、オフラインで出すのに要る写しの種類（src/offline/snapshot-kinds.ts）
 const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
-  // R2 は区画を読まないので写しを置かない（#10・#399 が区画を読むに替えたら ["organizers"] に戻す）
-  R2: [],
+  R2: ["local-sessions"],
   R3: ["sprint-list"],
   R5: ["sprint", "approvals-list"],
   R6: ["approval"],
-  R7: ["question"],
   R14: ["self"],
-  R15: ["organizers", "organizer-messages"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
   R16: ["places", "approvals-list", "sprint-list", "organizers", "notices"],
+  R17: ["local-sessions", "local-messages"],
 };
 
 // 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空

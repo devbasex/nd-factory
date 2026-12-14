@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { INFRA_DEFAULTS, infraValues, parseSettings } from "../src/settings.ts";
+import { ND_RUNTIME_MIN_VERSION } from "../src/operations/machine-endpoint.ts";
+import { INFRA_DEFAULTS, infraValues, LOCAL_LIMIT_DEFAULTS, localValues, parseSettings, type Settings } from "../src/settings.ts";
 
 const example = JSON.parse(readFileSync(new URL("../../../infra/settings.example.json", import.meta.url), "utf8")) as unknown;
 const schema = JSON.parse(readFileSync(new URL("../schema/settings.schema.json", import.meta.url), "utf8")) as {
@@ -178,6 +179,40 @@ describe("parseSettings の login.github", () => {
       maxItems: 2,
       items: { type: "string", pattern: "^[a-z0-9]{1,16}$" },
     });
+  });
+});
+
+describe("parseSettings の web_push（#286）", () => {
+  const accepts = (web_push: unknown) => parseSettings({ ...base(), web_push }).ok;
+
+  it("空（秘密鍵の器だけを作る段）と公開鍵を受け、形の違う鍵・秘密鍵・知らないキーを拒む", () => {
+    const public_key = `B${"a".repeat(86)}`;
+    expect(accepts({})).toBe(true);
+    expect(accepts({ public_key })).toBe(true);
+    for (const bad of [{ public_key: "a".repeat(43) }, { public_key: "" }, { public_key, private_key: "example" }]) expect(accepts(bad)).toBe(false);
+  });
+});
+
+describe("parseSettings の github_app", () => {
+  const APP = { id: 12345, client_id: "example-github-app-client-id", slug: "example-app" };
+  const issuesOf = (github_app: unknown): string[] => {
+    const r = parseSettings({ ...base(), github_app });
+    return r.ok ? [] : r.issues;
+  };
+
+  it("器だけを作る空の設定と、3 つの値がそろう app を受ける", () => {
+    expect(issuesOf({})).toEqual([]);
+    expect(issuesOf({ app: APP })).toEqual([]);
+  });
+
+  it.each(["id", "client_id", "slug"] as const)("app に %s が無いと、必須の誤りにする", (key) => {
+    const { [key]: _dropped, ...rest } = APP;
+    expect(issuesOf({ app: rest })).toEqual([`github_app.app.${key}: 必須のキーが無い`]);
+  });
+
+  it("秘密の値を書くキーと、URL の形の slug を拒む", () => {
+    expect(issuesOf({ app: { ...APP, client_secret: "x" } })).toEqual(["github_app.app.client_secret: 知らないキー"]);
+    expect(issuesOf({ app: { ...APP, slug: "https://github.com/apps/example-app" } })).toHaveLength(1);
   });
 });
 
@@ -392,5 +427,49 @@ describe("pipeline.branch の形", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.issues[0]).toMatch(/^pipeline\.branch: /);
     expect(schemaBranch.test(branch)).toBe(false);
+  });
+});
+
+describe("local（手元のマシンの量の上限と最小の版）", () => {
+  const values = (local?: unknown) => {
+    const r = parseSettings({ ...base(), ...(local === undefined ? {} : { local }) });
+    if (!r.ok) throw new Error(r.issues.join("\n"));
+    return localValues(r.value as Settings);
+  };
+
+  it("local を省いた設定で既定が入る", () => {
+    expect(values()).toEqual({
+      maxStoredBytes: LOCAL_LIMIT_DEFAULTS.maxStoredBytes,
+      maxRequestsPerMinute: 120,
+      maxMachinesPerUser: 10,
+      minRuntimeVersion: ND_RUNTIME_MIN_VERSION,
+    });
+    expect(LOCAL_LIMIT_DEFAULTS.maxStoredBytes).toBe(1_073_741_824);
+  });
+
+  it("範囲の両端が通り、値が入る", () => {
+    expect(values({ max_stored_mb_per_machine: 1, max_requests_per_minute: 30, max_machines_per_user: 1 })).toMatchObject({ maxStoredBytes: 1_048_576, maxRequestsPerMinute: 30, maxMachinesPerUser: 1 });
+    expect(values({ max_stored_mb_per_machine: 102_400, max_requests_per_minute: 6000, max_machines_per_user: 100 })).toMatchObject({
+      maxStoredBytes: 102_400 * 1_048_576,
+      maxRequestsPerMinute: 6000,
+      maxMachinesPerUser: 100,
+    });
+    expect(values({ min_runtime_version: "99.0.1" }).minRuntimeVersion).toBe("99.0.1");
+    expect(values({ min_runtime_version: ND_RUNTIME_MIN_VERSION }).minRuntimeVersion).toBe(ND_RUNTIME_MIN_VERSION);
+  });
+
+  it.each([
+    [{ max_stored_mb_per_machine: 0 }],
+    [{ max_stored_mb_per_machine: 102_401 }],
+    [{ max_requests_per_minute: 29 }],
+    [{ max_requests_per_minute: 6001 }],
+    [{ max_machines_per_user: 0 }],
+    [{ max_machines_per_user: 101 }],
+    [{ max_machines_per_user: 1.5 }],
+    [{ min_runtime_version: "1.0" }],
+    [{ min_runtime_version: "0.0.1" }],
+    [{ unknown_key: 1 }],
+  ])("範囲の外・形の外・既定より低い最小の版は落ちる: %j", (local) => {
+    expect(parseSettings({ ...base(), local }).ok).toBe(false);
   });
 });

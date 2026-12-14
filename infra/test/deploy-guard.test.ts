@@ -15,8 +15,8 @@ import {
   checkTrigger,
   checkUsersTableEmpty,
   main as guardMain,
+  recreatedUsersTables,
   runDeployGuard,
-  usersTableRecreated,
 } from "../lib/deploy-guard.ts";
 import { BUCKET, GUARD, type Manifest, QUALIFIER, mutated, realAssembly, stackProps } from "./guard-support.ts";
 import { TEST_ENV, matches, standardBootstrapTemplate } from "./support.ts";
@@ -59,8 +59,15 @@ const BOOTSTRAP = JSON.parse(
 const DEPLOY_ROLE_STATEMENTS = (
   BOOTSTRAP.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: { Statement: Statement[] } }>
 )[0]!.PolicyDocument.Statement;
-const EXECUTION_STATEMENTS = (BOOTSTRAP.Resources.NdExecutionPolicy!.Properties.PolicyDocument as { Statement: Statement[] })
-  .Statement;
+// 実行のロールには 2 つの実行の管理ポリシーが付く。実効の権限は両方の文で評価する
+const EXECUTION_STATEMENTS = ["NdExecutionPolicy", "NdLocalExecutionPolicy"].flatMap(
+  (id) => (BOOTSTRAP.Resources[id]!.Properties.PolicyDocument as { Statement: Statement[] }).Statement,
+);
+const POLICY_RESOURCES: Record<string, string> = {
+  [GUARD.appArns.executionPolicy]: "NdExecutionPolicy",
+  [GUARD.appArns.localExecutionPolicy]: "NdLocalExecutionPolicy",
+  [GUARD.appArns.boundaryPolicy]: "NdAppBoundary",
+};
 
 const SETTINGS_VALUE = '{\n  "prefix": "acme",\n  "environment": "test"\n}\n';
 const SETTINGS_SHA = createHash("sha256").update(SETTINGS_VALUE, "utf8").digest("hex");
@@ -111,15 +118,18 @@ function fakeAws(world: World = {}) {
         return world.settings ?? ok({ Parameter: { Value: world.value ?? SETTINGS_VALUE, Version: world.version ?? 3 } });
       }
       case "iam list-attached-role-policies":
-        return ok({ AttachedPolicies: (world.attached ?? [GUARD.appArns.executionPolicy]).map((PolicyArn) => ({ PolicyArn })) });
+        return ok({
+          AttachedPolicies: (world.attached ?? [GUARD.appArns.executionPolicy, GUARD.appArns.localExecutionPolicy]).map((PolicyArn) => ({
+            PolicyArn,
+          })),
+        });
       case "iam list-role-policies":
         return ok({ PolicyNames: world.inline ?? [] });
       case "iam get-policy":
         return ok({ Policy: { DefaultVersionId: "v1" } });
       case "iam get-policy-version": {
         const arn = option(args, "--policy-arn")!;
-        const resource = arn === GUARD.appArns.executionPolicy ? "NdExecutionPolicy" : "NdAppBoundary";
-        const Document = world.documents?.[arn] ?? BOOTSTRAP.Resources[resource]!.Properties.PolicyDocument;
+        const Document = world.documents?.[arn] ?? BOOTSTRAP.Resources[POLICY_RESOURCES[arn]!]!.Properties.PolicyDocument;
         return ok({ PolicyVersion: { Document } });
       }
       case "iam simulate-principal-policy": {
@@ -273,6 +283,27 @@ describe("runDeployGuard", () => {
     expect(fake.commands()).toContain("dynamodb scan");
   });
 
+  it("論理 ID と名前を両方変える反映は、置き換える前の表を反映済みの名前で数え、行があれば止まる（#367）", async () => {
+    const template = JSON.parse(templateText()) as { Resources: Record<string, { Properties: Record<string, unknown> }> };
+    const { [GUARD.usersTable.logicalId]: table, ...rest } = template.Resources;
+    const old = { ...table!, Properties: { ...table!.Properties, TableName: "acme-test-db-users-old" } };
+    const deployed = ok({ TemplateBody: { ...template, Resources: { ...rest, OldDbUsersTable: old } } });
+    const fake = fakeAws({ object: templateText(), deployed, scan: ok({ Count: 2, ScannedCount: 5 }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(/db-users（acme-test-db-users-old）に利用者の行がある/);
+    const scan = fake.calls.find((c) => c.args[0] === "dynamodb")!;
+    expect(option(scan.args, "--table-name")).toBe("acme-test-db-users-old");
+  });
+
+  it("反映済みの db-users の名前がこの設置の接頭辞で始まらなければ、数えずに理由を出して止まる（#595）", async () => {
+    const template = JSON.parse(templateText()) as { Resources: Record<string, { Properties: Record<string, unknown> }> };
+    template.Resources[GUARD.usersTable.logicalId]!.Properties.TableName = "acme-test2-db-users";
+    const fake = fakeAws({ object: templateText(), deployed: ok({ TemplateBody: template }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(
+      /db-users（acme-test2-db-users）の名前がこの設置の接頭辞 acme-test- で始まらず/,
+    );
+    expect(fake.commands()).not.toContain("dynamodb scan");
+  });
+
   it("db-users を作り直す反映でも、行が無ければ通り、通ったことを記録に出す", async () => {
     const fake = fakeAws({ object: templateText(), deployed: movedUsersTable(), scan: ok({ Count: 0, ScannedCount: 2 }) });
     await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).resolves.toBeUndefined();
@@ -314,46 +345,61 @@ const usersTable = (props: Record<string, unknown> = {}, type = "AWS::DynamoDB::
 const templateOf = (resources: Record<string, unknown>) => ({ Resources: { Bucket: { Type: "AWS::S3::Bucket" }, ...resources } });
 const DEPLOYED = templateOf({ [USERS.logicalId]: usersTable() });
 
-describe("usersTableRecreated", () => {
-  it("同じ論理 ID・名前・鍵・索引の表が次のテンプレートにあれば偽", () => {
-    expect(usersTableRecreated(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({ Tags: [] }) }), USERS)).toBe(false);
+describe("recreatedUsersTables", () => {
+  const OLD = [USERS.tableName];
+
+  it("同じ論理 ID・名前・鍵・索引の表が次のテンプレートにあれば空", () => {
+    expect(recreatedUsersTables(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({ Tags: [] }) }), USERS)).toEqual([]);
   });
 
-  it("論理 ID だけを変えると真（次の側の論理 ID でなく、名前で反映済みの表を見つける）", () => {
+  it("論理 ID だけを変えると、名前で見つけた反映済みの表を返す", () => {
     const next = templateOf({ DbUsersTableNEW00000: usersTable() });
-    expect(usersTableRecreated(DEPLOYED, next, { ...USERS, logicalId: "DbUsersTableNEW00000" })).toBe(true);
+    expect(recreatedUsersTables(DEPLOYED, next, { ...USERS, logicalId: "DbUsersTableNEW00000" })).toEqual(OLD);
   });
 
-  it("名前だけを変えると真（次の側の名前でなく、論理 ID で反映済みの表を見つける）", () => {
+  it("名前だけを変えると、論理 ID で見つけた反映済みの表を、新しい名前でなく反映済みの名前で返す", () => {
     const next = templateOf({ [USERS.logicalId]: usersTable({ TableName: "acme-test-db-users2" }) });
-    expect(usersTableRecreated(DEPLOYED, next, { ...USERS, tableName: "acme-test-db-users2" })).toBe(true);
+    expect(recreatedUsersTables(DEPLOYED, next, { ...USERS, tableName: "acme-test-db-users2" })).toEqual(OLD);
   });
 
-  it("鍵か索引の定義が変わると真", () => {
+  it("論理 ID と名前を両方変えると、型と鍵が同じ反映済みの表を、反映済みの名前で返す（#367）", () => {
+    const moved = { logicalId: "DbUsersTableNEW00000", tableName: "acme-test-db-users2" };
+    const other = { OtherTable: usersTable({ TableName: "acme-test-db-other", KeySchema: [KEYS[0]] }) };
+    const deployed = templateOf({ [USERS.logicalId]: usersTable(), ...other });
+    const next = templateOf({ [moved.logicalId]: usersTable({ TableName: moved.tableName }), ...other });
+    expect(recreatedUsersTables(deployed, next, moved)).toEqual(OLD);
+    // 型が違う表は db-users としない
+    const table = templateOf({ [USERS.logicalId]: usersTable({}, "AWS::DynamoDB::Table") });
+    expect(recreatedUsersTables(table, next, moved)).toEqual([]);
+  });
+
+  it("鍵か索引の定義が変わると返す", () => {
     const keys = templateOf({ [USERS.logicalId]: usersTable({ KeySchema: [KEYS[0]] }) });
-    expect(usersTableRecreated(DEPLOYED, keys, USERS)).toBe(true);
+    expect(recreatedUsersTables(DEPLOYED, keys, USERS)).toEqual(OLD);
     const lsi = [{ IndexName: "by-time", KeySchema: KEYS, Projection: { ProjectionType: "KEYS_ONLY" } }];
     const indexed = templateOf({ [USERS.logicalId]: usersTable({ LocalSecondaryIndexes: lsi }) });
-    expect(usersTableRecreated(DEPLOYED, indexed, USERS)).toBe(true);
-    expect(usersTableRecreated(indexed, indexed, USERS)).toBe(false);
+    expect(recreatedUsersTables(DEPLOYED, indexed, USERS)).toEqual(OLD);
+    expect(recreatedUsersTables(indexed, indexed, USERS)).toEqual([]);
   });
 
-  it("表を消すか、表の種類を変えると真", () => {
-    expect(usersTableRecreated(DEPLOYED, templateOf({}), USERS)).toBe(true);
-    expect(usersTableRecreated(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({}, "AWS::DynamoDB::Table") }), USERS)).toBe(true);
+  it("表を消すか、表の種類を変えると返す", () => {
+    expect(recreatedUsersTables(DEPLOYED, templateOf({}), USERS)).toEqual(OLD);
+    expect(recreatedUsersTables(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({}, "AWS::DynamoDB::Table") }), USERS)).toEqual(OLD);
   });
 
-  it("反映済みのテンプレートに論理 ID の表も名前の表も無ければ偽（失う行が無い）", () => {
+  it("反映済みのテンプレートに論理 ID の表も名前の表も無く、次に db-users も無ければ空（失う行が無い）", () => {
     const other = templateOf({ UsersTable9725E9C8: usersTable({ TableName: "acme-test-accounts" }) });
-    expect(usersTableRecreated(other, templateOf({}), USERS)).toBe(false);
+    expect(recreatedUsersTables(other, templateOf({}), USERS)).toEqual([]);
     // 論理 ID が同じでも表でない資源は db-users でない
-    expect(usersTableRecreated(templateOf({ [USERS.logicalId]: { Type: "AWS::S3::Bucket" } }), templateOf({}), USERS)).toBe(false);
+    expect(recreatedUsersTables(templateOf({ [USERS.logicalId]: { Type: "AWS::S3::Bucket" } }), templateOf({}), USERS)).toEqual([]);
   });
 
-  it("形の違うテンプレートは、安全側で偽にせず投げる", () => {
-    expect(() => usersTableRecreated("{}", DEPLOYED, USERS)).toThrow(/テンプレート/);
-    expect(() => usersTableRecreated(DEPLOYED, { Resources: [] }, USERS)).toThrow(/テンプレート/);
-    expect(() => usersTableRecreated(templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable" } }), DEPLOYED, USERS)).toThrow(/テンプレート/);
+  it("形の違うテンプレートか、名前の無い反映済みの表は、安全側で空にせず投げる", () => {
+    expect(() => recreatedUsersTables("{}", DEPLOYED, USERS)).toThrow(/テンプレート/);
+    expect(() => recreatedUsersTables(DEPLOYED, { Resources: [] }, USERS)).toThrow(/テンプレート/);
+    expect(() => recreatedUsersTables(templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable" } }), DEPLOYED, USERS)).toThrow(/テンプレート/);
+    const unnamed = templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable", Properties: { KeySchema: KEYS } } });
+    expect(() => recreatedUsersTables(unnamed, templateOf({}), USERS)).toThrow(/名前が無い/);
   });
 });
 
@@ -363,7 +409,7 @@ describe("checkUsersTableEmpty", () => {
 
   it("IdP の主体の一意の行だけを数え、0 行なら通り、表の名前と件数だけを記録に出す", async () => {
     const fake = fakeAws({ scan: ok({ Count: 0, ScannedCount: 7, Items: [{ pk: { S: "LOGIN#x" } }] }) });
-    await expect(checkUsersTableEmpty(GUARD, fake.aws)).resolves.toBeUndefined();
+    await expect(checkUsersTableEmpty(GUARD, "acme-test-db-users", fake.aws)).resolves.toBeUndefined();
     const [call] = fake.calls;
     expect(call!.args.slice(0, 2)).toEqual(["dynamodb", "scan"]);
     expect(option(call!.args, "--table-name")).toBe("acme-test-db-users");
@@ -378,20 +424,20 @@ describe("checkUsersTableEmpty", () => {
   });
 
   it("表が無ければ 0 行として通る", async () => {
-    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: fail("ResourceNotFoundException") }).aws)).resolves.toBeUndefined();
+    await expect(checkUsersTableEmpty(GUARD, "acme-test-db-users", fakeAws({ scan: fail("ResourceNotFoundException") }).aws)).resolves.toBeUndefined();
   });
 
   it("1 行でもあれば止める", async () => {
-    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: ok({ Count: 1, ScannedCount: 1 }) }).aws)).rejects.toThrow(
+    await expect(checkUsersTableEmpty(GUARD, "acme-test-db-users", fakeAws({ scan: ok({ Count: 1, ScannedCount: 1 }) }).aws)).rejects.toThrow(
       /db-users（acme-test-db-users）に利用者の行がある（1 行）/,
     );
   });
 
   it("読めないか件数の無い応答なら止め、エラーの種類だけを出す", async () => {
-    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: fail("AccessDeniedException") }).aws)).rejects.toThrow(
+    await expect(checkUsersTableEmpty(GUARD, "acme-test-db-users", fakeAws({ scan: fail("AccessDeniedException") }).aws)).rejects.toThrow(
       /dynamodb scan に失敗した（AccessDeniedException）/,
     );
-    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: ok({}) }).aws)).rejects.toThrow(/件数/);
+    await expect(checkUsersTableEmpty(GUARD, "acme-test-db-users", fakeAws({ scan: ok({}) }).aws)).rejects.toThrow(/件数/);
   });
 });
 
@@ -432,12 +478,17 @@ describe("checkSettings", () => {
 describe("checkExecutionRole", () => {
   const admin = "arn:aws:iam::aws:policy/AdministratorAccess";
 
-  it("アプリ専用の管理ポリシー 1 つだけなら通る", async () => {
+  it("アプリ専用の 2 つの実行の管理ポリシーだけなら、順によらず通る", async () => {
     await expect(checkExecutionRole(GUARD, fakeAws().aws)).resolves.toBeUndefined();
+    const reversed = { attached: [GUARD.appArns.localExecutionPolicy, GUARD.appArns.executionPolicy] };
+    await expect(checkExecutionRole(GUARD, fakeAws(reversed).aws)).resolves.toBeUndefined();
   });
 
   it.each([
-    ["AdministratorAccess の追加", { attached: [GUARD.appArns.executionPolicy, admin] }],
+    ["AdministratorAccess の追加", { attached: [GUARD.appArns.executionPolicy, GUARD.appArns.localExecutionPolicy, admin] }],
+    ["2 つ目の実行の管理ポリシーの AdministratorAccess への置き換え", { attached: [GUARD.appArns.executionPolicy, admin] }],
+    ["実行の管理ポリシーの片方だけ", { attached: [GUARD.appArns.executionPolicy] }],
+    ["同じ実行の管理ポリシーの重複", { attached: [GUARD.appArns.executionPolicy, GUARD.appArns.executionPolicy] }],
     ["AdministratorAccess への置き換え", { attached: [admin] }],
     ["インラインポリシー", { inline: ["extra"] }],
   ] as Array<[string, World]>)("%sは拒む", async (_name, world) => {
@@ -453,6 +504,7 @@ describe("checkPolicyDocuments", () => {
   const widened = { Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "*", Resource: "*" }] };
   it.each([
     ["実行の管理ポリシー", GUARD.appArns.executionPolicy],
+    ["2 つ目の実行の管理ポリシー", GUARD.appArns.localExecutionPolicy],
     ["権限の境界", GUARD.appArns.boundaryPolicy],
   ])("%sの本文が違えば、ARN を出さずに拒む", async (what, arn) => {
     const error = await checkPolicyDocuments(GUARD, fakeAws({ documents: { [arn]: widened } }).aws).catch((e: Error) => e);
@@ -514,7 +566,7 @@ describe("checkSimulations", () => {
 type Row = [role: string, action: string, resource: string, roleArn: string | undefined, label: string, want: "許可" | "拒否"];
 
 function expectedTable(config: GuardConfig, otherQualifier: string): Row[] {
-  const { executionRole, deployRole, boundaryPolicy, executionPolicy } = config.appArns;
+  const { executionRole, deployRole, boundaryPolicy, executionPolicy, localExecutionPolicy } = config.appArns;
   const at = (service: string, resource: string, region = "us-west-2") => `arn:aws:${service}:${region}:123456789012:${resource}`;
   const iam = (resource: string) => at("iam", resource, "");
   const stack = (name: string) => at("cloudformation", `stack/${name}/nd-guard`);
@@ -574,6 +626,7 @@ function expectedTable(config: GuardConfig, otherQualifier: string): Row[] {
     ["iam:DeleteRolePermissionsBoundary", appRole, "アプリのロール"],
     ["iam:CreatePolicyVersion", boundaryPolicy, "権限の境界"],
     ["iam:CreatePolicyVersion", executionPolicy, "実行の管理ポリシー"],
+    ["iam:CreatePolicyVersion", localExecutionPolicy, "2 つ目の実行の管理ポリシー"],
   ];
 
   return [
@@ -622,7 +675,7 @@ describe("checkSimulations の期待の表", () => {
     const table = expectedTable(config, otherQualifier);
     const fake = answering(table);
     await expect(checkSimulations({ ...config, qualifier }, fake.aws)).resolves.toBeUndefined();
-    expect(table).toHaveLength(45);
+    expect(table).toHaveLength(46);
     expect(fake.calls).toEqual(table.map(argsOf));
   });
 

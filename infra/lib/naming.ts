@@ -77,7 +77,23 @@ export function appResourceNames(s: Naming) {
     api: resourceName(s, "api"),
     googleSecret: secretName(s, "google-oauth"),
     githubSecret: secretName(s, "github-oauth"),
+    // リポジトリの GitHub App の client secret と秘密鍵の器
+    githubAppClientSecret: secretName(s, "github-app-client-secret"),
+    githubAppPrivateKey: secretName(s, "github-app-private-key"),
     githubIdpFunction: resourceName(s, "github-idp"),
+    // 通知を送る関数・Web Push の VAPID の秘密鍵の器・通知先の値を置く器の名前の頭（器は api-fn が通知先ごとに作る）
+    notifyFunction: resourceName(s, "notify-fn"),
+    webPushPrivateKey: secretName(s, "web-push-private-key"),
+    notifySecretPrefix: secretName(s, "notify"),
+    // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
+    machineApiFunction: resourceName(s, "machine-api"),
+    machineSocketApi: resourceName(s, "machine-socket"),
+    machineSocketFunction: resourceName(s, "machine-socket"),
+    // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
+    // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
+    machineSocketStage: resourceName(s, "ws"),
+    localPurgeFunction: resourceName(s, "local-purge"),
+    localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),
     taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
@@ -97,7 +113,7 @@ export function appResourceNames(s: Naming) {
 // db-users の表の構成の ID。#86 が作った。変えると表が作り直され、利用者のログインの結び付けを失う
 export const USERS_TABLE_CONSTRUCT_ID = "DbUsers";
 
-// db-users の表の論理 ID と名前。反映の前の検査（deploy-guard.ts の usersTableRecreated）が、反映済みのテンプレートの
+// db-users の表の論理 ID と名前。反映の前の検査（deploy-guard.ts の recreatedUsersTables）が、反映済みのテンプレートの
 // db-users を探すのに使う。論理 ID は、アプリのスタックの直下の DbUsers（サービスの表の部品）の中の Table/Resource の
 // 位置から、CDK と同じ作り方で作る。部品と食い違えば naming.test.ts が落とす。
 // 合成の最中（CDK_OUTDIR がある）に App を作ると、終わりに同じ出力先へこのスタックだけを合成し直し、
@@ -133,6 +149,8 @@ export function appBootstrapNames(s: Naming) {
   return {
     stack: resourceName(s, "bootstrap"),
     executionPolicy: resourceName(s, "app-cfn-exec"),
+    // 2 つ目の実行の管理ポリシー（手元のオーガナイザーの資源）。1 つでは管理ポリシーの上限に収まらない
+    localExecutionPolicy: resourceName(s, "app-cfn-exec-local"),
     boundaryPolicy: resourceName(s, "app-boundary"),
   };
 }
@@ -144,6 +162,7 @@ export function appBootstrapArns(t: { partition: string; account: string; region
   return {
     assetsBucket: `arn:${t.partition}:s3:::cdk-${appQualifier(s)}-assets-${t.account}-${t.region}`,
     executionPolicy: policy(names.executionPolicy),
+    localExecutionPolicy: policy(names.localExecutionPolicy),
     boundaryPolicy: policy(names.boundaryPolicy),
   };
 }
@@ -160,6 +179,13 @@ export function cdkRoleArn(
   kind: string,
 ): string {
   return `arn:${t.partition}:iam::${t.account}:role/cdk-${qualifier}-${kind}-role-${t.account}-${t.region}`;
+}
+
+// nd ランタイムの配布物の置き場の名前（画面の配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
+// 事前条件: sha256Hex は 12 字以上の 16 進
+export function ndRuntimeDownloadName(sha256Hex: string): string {
+  if (!/^[0-9a-f]{12,}$/.test(sha256Hex)) throw new Error("SHA-256 は 16 進の文字列にする");
+  return `downloads/nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
 }
 
 // 利用者プールのドメインの URL。画面の設定の値の authority と、Google に登録する戻り先の元になる

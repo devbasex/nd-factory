@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import collectorCompose from "@nd-factory/contracts/data/nd-relay-collector.compose.yaml?raw";
+import collectorRun from "@nd-factory/contracts/data/nd-relay-collector-run.sh?raw";
+import setupScript from "@nd-factory/contracts/data/nd-relay-container-setup.sh?raw";
+import devCompose from "@nd-factory/contracts/data/nd-relay-dev.compose.yaml?raw";
+import devComposeSetup from "@nd-factory/contracts/data/nd-relay-dev-compose-setup.sh?raw";
+import devcontainerRestore from "@nd-factory/contracts/data/nd-relay-devcontainer-restore.sh?raw";
+import devcontainerSave from "@nd-factory/contracts/data/nd-relay-devcontainer-save.sh?raw";
+import devcontainerJson from "@nd-factory/contracts/data/nd-relay-devcontainer.json?raw";
+import logsScript from "@nd-factory/contracts/data/nd-relay-logs.sh?raw";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import type { ListRow, RouteScreenProps } from "../app/operations.ts";
+import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import type { SelfResult } from "../app/session-client.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -15,15 +24,22 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { projectNameOf } from "./shared/decision.tsx";
+import { collectedPlaces, type PlacementData, placementLabel } from "./local/group-sessions.ts";
+import { machineNotices } from "./local/machine-notices.ts";
+import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
+import { useForgetRemovedMachines } from "./local/session-cache.ts";
+import { Command, SetupMachineDialog } from "./me-machine-setup.tsx";
+import { NotificationTargets } from "./me-notifications.tsx";
+import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
-import { useSettingsAction } from "./shared/settings-action.ts";
+import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useWriter } from "./shared/use-writer.ts";
+import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
 
-// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任（screens.md の「設定の各画面」の R14 の行）。
+// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任・通知先・手元のマシン（users-and-teams.md の「画面の決まり」）。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 
@@ -65,6 +81,8 @@ export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & {
   self: SelfSource;
   // 画面の設定の値の、サインインに出す IdP の一覧。つなぐ候補はこの中のまだ結んでいない IdP
   idps: readonly Idp[];
+  // Web Push の公開鍵。設定していない設置では無く、この端末を通知先に足せない
+  webPushPublicKey?: string;
   unlinkCurrent?: UnlinkCurrent;
   linkLogin?: LinkLogin;
   // 保存した言語と時刻帯を、画面全体へ反映する
@@ -104,7 +122,7 @@ const KIND_KEYS: Record<(typeof KINDS)[number], MessageKey> = {
   manage: "screens.me.delegations.kinds.manage",
 };
 
-// 期限の選択肢（1 時間〜30 日。既定は 7 日。docs/design/api.md の「委任」）
+// 期限の選択肢（1 時間〜30 日。既定は 7 日。docs/nd-factory/detail/api.md の「委任」）
 const HOUR_MS = 3_600_000;
 const EXPIRES = [
   { value: "1h", ms: HOUR_MS, key: "screens.me.delegations.expiresIn.1h" },
@@ -146,7 +164,7 @@ function noteOf(outcome: WriteOutcome): MessageKey | null {
   }
 }
 
-export function MeScreen({ client, io, frame, self, idps, unlinkCurrent, linkLogin, onSettings, ownStorage = false }: MeProps) {
+export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage = false }: MeProps) {
   const { t } = useI18n();
   const location = useLocation();
   const returnTo = `${location.pathname}${location.search}`;
@@ -164,7 +182,7 @@ export function MeScreen({ client, io, frame, self, idps, unlinkCurrent, linkLog
   const user = useScreenRead(userSpec, client, io);
   const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
 
-  const settings = { client, io, frame, returnTo, idps, unlinkCurrent, linkLogin, onSettings, ownStorage, reload: user.reload };
+  const settings = { client, io, frame, returnTo, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage, reload: user.reload };
   let body;
   if (self.kind === "boot") {
     body = (
@@ -226,19 +244,21 @@ export function BootIdentity({ self }: { self: SelfResult }) {
   );
 }
 
-type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
+type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPushPublicKey" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
   ownStorage: boolean;
   row: SelfRow;
   returnTo: string;
   reload: () => void;
 };
 
-function Settings({ row, client, io, frame, returnTo, idps, unlinkCurrent, linkLogin, onSettings, ownStorage, reload }: SettingsProps) {
+function Settings({ row, client, io, frame, returnTo, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage, reload }: SettingsProps) {
   return (
     <>
       <Profile {...{ row, client, io, returnTo, onSettings, reload }} />
       <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />
       <Delegations {...{ client, io, frame, returnTo }} />
+      <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} />
+      <LocalMachinesSettings {...{ client, io }} />
     </>
   );
 }
@@ -321,7 +341,9 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   const writer = useWriter(client, io, { returnTo });
   const online = io.online();
   const [removing, setRemoving] = useState<Login | null>(null);
-  const [note, setNote] = useState<MessageKey | null>(null);
+  // 外す側とつなぐ側の知らせ。最後の操作の 1 つだけを出すため、1 つの state で持つ
+  const [shown, setShown] = useState<{ part: "unlink" | "link"; key: MessageKey } | null>(null);
+  const setNote = (key: MessageKey | null) => setShown(key === null ? null : { part: "unlink", key });
   // 今のログインの外しが、サインインのまま止まったときの案内
   const [kept, setKept] = useState<readonly MessageKey[]>([]);
   const [busy, setBusy] = useState(false);
@@ -332,6 +354,11 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   // 最後の 1 つは外せない
   const removable = logins.length > 1;
   const stored = ownStorage || io.device !== null;
+  const setLinkNote = useCallback((key: MessageKey | null) => {
+    setShown(key === null ? null : { part: "link", key });
+    setKept([]);
+    setBlocked(null);
+  }, []);
   const waiting = blocked === null || blocked.before === logins ? null : blockedMessage(logins, blocked.idp);
 
   const remove = async (login: Login) => {
@@ -346,6 +373,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         const result = unlinkCurrent === undefined ? { kind: "unavailable" as const } : await unlinkCurrent(login);
         if (result.kind === "unavailable") setNote("screens.me.logins.unavailable");
         if (result.kind === "kept") {
+          setNote(null);
           setKept(result.messages.filter((key) => key !== BLOCKED_REASON));
           if (result.messages.includes(BLOCKED_REASON)) setBlocked({ idp: login.idp, before: logins });
           reload();
@@ -366,8 +394,10 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
       setBlind({ login, ctx });
       return;
     }
-    if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") setBlocked({ idp: login.idp, before: logins });
-    else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
+    if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") {
+      setNote(null);
+      setBlocked({ idp: login.idp, before: logins });
+    } else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
     if (outcome.kind === "confirmed" || outcome.kind === "rejected") reload();
   };
 
@@ -389,9 +419,9 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   return (
     <section data-part="logins">
       <h2>{t("screens.me.logins.title")}</h2>
-      {note === null ? null : (
+      {shown?.part !== "unlink" ? null : (
         <p className="nd-note" role="status">
-          {t(note)}
+          {t(shown.key)}
         </p>
       )}
       {kept.map((key) => (
@@ -425,7 +455,15 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
       </ul>
       {removable ? null : <p className="nd-note">{t("errors.reason.last_login")}</p>}
       {linkLogin === undefined ? null : (
-        <LinkSection idps={idps.filter((idp) => !linked.has(idp))} linkLogin={linkLogin} online={online} stored={stored} onLinked={reload} />
+        <LinkSection
+          idps={idps.filter((idp) => !linked.has(idp))}
+          linkLogin={linkLogin}
+          online={online}
+          stored={stored}
+          note={shown?.part === "link" ? shown.key : null}
+          setNote={setLinkNote}
+          onLinked={reload}
+        />
       )}
       <ConfirmDialog
         open={removing !== null}
@@ -449,13 +487,20 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   );
 }
 
-type LinkProps = { idps: readonly Idp[]; linkLogin: LinkLogin; online: boolean; stored: boolean; onLinked: () => void };
+type LinkProps = {
+  idps: readonly Idp[];
+  linkLogin: LinkLogin;
+  online: boolean;
+  stored: boolean;
+  note: MessageKey | null;
+  setNote: (key: MessageKey | null) => void;
+  onLinked: () => void;
+};
 
 // つなぐ流れ。戻った後に画面を読み込み直しても、入口が返す段から確認のダイアログを出し直す
-function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
+function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked }: LinkProps) {
   const { t } = useI18n();
   const [flow, setFlow] = useState<LinkFlow | null>(null);
-  const [note, setNote] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
   // 結果の分からない送信が残っている。「もう一度」で同じ冪等キーのまま送り直す
   const [unsettled, setUnsettled] = useState(false);
@@ -472,7 +517,7 @@ function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
       else if (next.stage === "confirm_ready") setNote(next.accountLabel === "" ? FAILED_KEYS.account_unidentifiable : null);
       else setNote("screens.me.link.checking");
     },
-    [onLinked],
+    [onLinked, setNote],
   );
 
   useEffect(() => {
@@ -484,7 +529,7 @@ function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
     return () => {
       alive = false;
     };
-  }, [linkLogin, settle]);
+  }, [linkLogin, settle, setNote]);
 
   const run = async (send: () => Promise<void>) => {
     setBusy(true);
@@ -501,15 +546,17 @@ function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
       setNote(null);
       if ((await linkLogin.start(idp)) === "unavailable") setNote("screens.me.link.unavailable");
     });
+  // 外す操作で知らせが消えても、結果の分からない送信が残る間は「もう一度」の理由を出す
+  const message = note ?? (unsettled ? "screens.me.link.checking" : null);
   const ready = flow?.stage === "confirm_ready" ? flow : null;
   // 表示の名前が空なら、利用者がアカウントを見分けられないので確定の操作を出さない
   const confirmable = ready !== null && ready.accountLabel !== "";
 
   return (
     <div data-part="link">
-      {note === null ? null : (
+      {message === null ? null : (
         <p className="nd-note" role="status" data-part="link-note">
-          {t(note)}
+          {t(message)}
         </p>
       )}
       {unsettled ? (
@@ -681,7 +728,7 @@ function Delegations({ client, io, frame, returnTo }: DelegationsProps) {
   );
 }
 
-type IssueValues = { client_name: string; kind: (typeof KINDS)[number]; project_ids: string[]; expires_at: string };
+type IssueValues = { client_name: string; kind: (typeof KINDS)[number]; project_ids: string[]; scope_local_machines: false; expires_at: string };
 
 function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]; now: number; onIssue: (v: IssueValues) => void; onClose: () => void }) {
   const { t } = useI18n();
@@ -695,7 +742,7 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
 
   const confirm = () => {
     const ms = EXPIRES.find((e) => e.value === expires)!.ms;
-    const values = { client_name: name, kind, project_ids: [...chosen], expires_at: new Date(now + ms).toISOString() };
+    const values = { client_name: name, kind, project_ids: [...chosen], scope_local_machines: false as const, expires_at: new Date(now + ms).toISOString() };
     const invalid = fieldErrorsOf(checkFields("delegations.create", values));
     if (invalid !== null) {
       setErrors(invalid);
@@ -824,5 +871,502 @@ function RevokeDialog({ target, onRevoke, onClose }: { target: Delegation; onRev
     >
       <TextField label={t("fields.delegations_revoke.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
     </ConfirmDialog>
+  );
+}
+
+// ---- 手元のマシン ----
+
+type Machine = ListRow<"machines.list">;
+type LocalSessionRow = ListRow<"local_sessions.list">;
+type Download = ListRow<"machine_downloads.list">;
+type Machines = { machines: Machine[]; sessions: LocalSessionRow[]; downloads: Download[] };
+type RemovalKind = "no_longer_used" | "compromised";
+
+const KEY_STORAGE_KEYS: Record<NonNullable<Machine["key_storage"]>, MessageKey> = {
+  secure_enclave: "screens.me.machines.keyStorage.secure_enclave",
+  tpm: "screens.me.machines.keyStorage.tpm",
+  file: "screens.me.machines.keyStorage.file",
+};
+const COLLECTOR_KEYS: Record<NonNullable<Machine["collector_state"]>, MessageKey> = {
+  running: "screens.me.machines.collector.running",
+  not_running: "screens.me.machines.collector.not_running",
+  docker_unavailable: "screens.me.machines.collector.docker_unavailable",
+  not_used: "screens.me.machines.collector.not_used",
+};
+const SUSPENDED_KEYS: Record<NonNullable<Machine["suspended_reason"]>, MessageKey> = {
+  token_reused: "screens.me.machines.suspendedReasons.token_reused",
+  owner_reported: "screens.me.machines.suspendedReasons.owner_reported",
+};
+const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
+  no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
+  compromised: "screens.me.machines.removalKinds.compromised",
+};
+
+// 書き込みの結果の文言と、結果の分からない件が残ったときの「確かめ直す」「新しく送る」
+function MachineWriteNotes({ action, online, onAnew }: { action: SettingsAction; online: boolean; onAnew: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <ActionNotes action={action} online={online} />
+      {action.left === null ? null : (
+        <p>
+          <Button needsConnection={!online} disabled={action.busy} onClick={onAnew}>
+            {t("write.resume.anew")}
+          </Button>
+        </p>
+      )}
+    </>
+  );
+}
+
+// 新しいキーで送る前の確認。照合できない間の印で止めた押下と、残った件があるときの「新しく送る」
+function MachineWriteDialogs({ action, anew, onAnew, onClose }: { action: SettingsAction; anew: boolean; onAnew: () => void; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <BlindDialog action={action} />
+      <ConfirmDialog
+        open={anew}
+        title={t("write.resume.title")}
+        body={t("write.resume.body")}
+        confirmLabel={t("write.resume.anew")}
+        onConfirm={() => {
+          onClose();
+          onAnew();
+        }}
+        onClose={onClose}
+      />
+    </>
+  );
+}
+
+// 一覧はつながっているときだけ読む（R14 のオフラインは自分の設定だけ）。登録の後に状態が変わるので、間隔ごとに読み直す
+function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
+  const { t } = useI18n();
+  const spec = useMemo(
+    (): ReadSpec<"R14", Machines> => ({
+      reads: [
+        { op: "machines.list", item: {}, pages: "all" },
+        { op: "local_sessions.list", item: {}, pages: "all" },
+        { op: "machine_downloads.list", item: {}, pages: "all" },
+      ],
+      offline: "unreadable",
+      returnTo: "/me",
+      select: (parts) => ({
+        machines: rowsOf<Machine>(parts["machines.list"]),
+        sessions: rowsOf<LocalSessionRow>(parts["local_sessions.list"]),
+        downloads: rowsOf<Download>(parts["machine_downloads.list"]),
+      }),
+    }),
+    [],
+  );
+  const read = useScreenRead(spec, client, io);
+  useVisibleReload(read.reload, io);
+  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
+  const online = io.online();
+  // setup はコマンド 1 つの登録、register は前の手順（init・register・install）の登録
+  const [dialog, setDialog] = useState<"setup" | "register" | "update" | null>(null);
+  const [removing, setRemoving] = useState<Machine | null>(null);
+  const [kind, setKind] = useState("");
+  const [reason, setReason] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  // 最後に押した登録解除。残った件があるときの「新しく送る」は、この押下の値を送る
+  const [pressed, setPressed] = useState<{ machineId: string; values: Record<string, unknown> } | null>(null);
+  const [anew, setAnew] = useState(false);
+  const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  useForgetRemovedMachines(io.device, value);
+
+  const close = () => {
+    setRemoving(null);
+    setKind("");
+    setReason("");
+    setErrors({});
+  };
+  const remove = () => {
+    if (removing === null) return;
+    const values = { ...(kind === "" ? {} : { removal_kind: kind }), ...(reason === "" ? {} : { reason }) };
+    const invalid = fieldErrorsOf(checkFields("machines.delete", values));
+    if (invalid !== null) {
+      setErrors(invalid);
+      return;
+    }
+    const machineId = removing.machine_id;
+    close();
+    setPressed({ machineId, values });
+    action.run("machines.delete", values, { ids: { machine_id: machineId } }, "screens.me.machines.removed");
+  };
+  const removeAnew = () => {
+    if (pressed !== null) action.runAnew("machines.delete", pressed.values, { ids: { machine_id: pressed.machineId } }, "screens.me.machines.removed");
+  };
+
+  let list;
+  if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
+  else if (read.kind === "offline") list = <p className="nd-note">{t("state.offlineNotCached")}</p>;
+  else if (value === null) {
+    list = (
+      <div role="alert">
+        <p>{t(reasonKey("unavailable"))}</p>
+        <Button onClick={read.reload}>{t("common.retry")}</Button>
+      </div>
+    );
+  } else if (value.machines.length === 0) list = <p className="nd-note">{t("screens.me.machines.empty")}</p>;
+  else {
+    list = (
+      <ul className="nd-queue">
+        {value.machines.map((m) => (
+          <MachineItem
+            key={m.machine_id}
+            machine={m}
+            places={collectedPlaces(m, value.sessions)}
+            online={online}
+            busy={action.busy}
+            onRemove={() => setRemoving(m)}
+            onUpdate={() => setDialog("update")}
+          />
+        ))}
+      </ul>
+    );
+  }
+
+  // アカウント欄の「マシン」から来たら、この節を見せる
+  const section = useRef<HTMLElement>(null);
+  const { hash } = useLocation();
+  const loaded = read.kind !== "loading";
+  useEffect(() => {
+    if (loaded && hash === "#machines") section.current?.scrollIntoView?.();
+  }, [hash, loaded]);
+
+  return (
+    <section ref={section} id="machines" data-part="local-machines">
+      <h2>{t("screens.me.machines.title")}</h2>
+      <MachineWriteNotes
+        action={{ ...action, recheck: () => action.recheckAs("screens.me.machines.removed") }}
+        online={online}
+        onAnew={() => setAnew(true)}
+      />
+      <Button needsConnection={!online} disabled={value === null} onClick={() => setDialog("setup")}>
+        {t("screens.me.machines.register")}
+      </Button>
+      {list}
+      <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+      {dialog === "setup" ? (
+        <SetupMachineDialog
+          client={client}
+          io={io}
+          onLegacy={() => setDialog("register")}
+          onClose={() => {
+            setDialog(null);
+            read.reload();
+          }}
+        />
+      ) : null}
+      {dialog === null || dialog === "setup" || value === null ? null : (
+        <RegisterMachineDialog
+          client={client}
+          io={io}
+          downloads={value.downloads}
+          update={dialog === "update"}
+          onClose={() => {
+            setDialog(null);
+            read.reload();
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={removing !== null}
+        title={t("screens.me.machines.removeTitle")}
+        body={t("screens.me.machines.removeBody", { name: removing?.name ?? "" })}
+        confirmLabel={t("screens.me.machines.remove")}
+        onConfirm={remove}
+        onClose={close}
+      >
+        <SelectField
+          label={t("fields.machines_delete.removal_kind.label")}
+          value={kind}
+          options={[
+            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
+            ...(["no_longer_used", "compromised"] as const).map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) })),
+          ]}
+          onChange={setKind}
+        />
+        {errors["removal_kind"] === undefined ? null : (
+          <p className="nd-error" role="alert">
+            {t(errors["removal_kind"])}
+          </p>
+        )}
+        <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
+      </ConfirmDialog>
+      <MachineWriteDialogs action={action} anew={anew} onAnew={removeAnew} onClose={() => setAnew(false)} />
+    </section>
+  );
+}
+
+type MachineItemProps = {
+  machine: Machine;
+  places: readonly PlacementData[];
+  online: boolean;
+  busy: boolean;
+  onRemove: () => void;
+  onUpdate: () => void;
+};
+
+function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: MachineItemProps) {
+  const { t } = useI18n();
+  return (
+    <li className="nd-machine-item" data-machine={machine.machine_id}>
+      <p>
+        <MachineDot machine={machine} /> <strong>{machine.name}</strong>
+      </p>
+      <p className="nd-note">
+        {machine.last_heartbeat_at === null ? (
+          t("local.machines.noHeartbeat")
+        ) : (
+          <>
+            {t("local.session.lastReceived")} <TimeText iso={machine.last_heartbeat_at} mode="relative" />
+          </>
+        )}
+      </p>
+      {machine.key_storage === null ? null : <p className="nd-note">{t(KEY_STORAGE_KEYS[machine.key_storage])}</p>}
+      {machine.key_storage === "file" ? <p className="nd-note">{t("screens.me.machines.keyInFile")}</p> : null}
+      {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}
+      {machine.suspended_reason === null ? null : <p className="nd-note">{t(SUSPENDED_KEYS[machine.suspended_reason])}</p>}
+      {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
+      <MachineNotices
+        notices={machineNotices(machine)}
+        action={(notice) =>
+          notice.kind === "outdated" ? (
+            <Button needsConnection={!online} onClick={onUpdate}>
+              {t("local.notices.updateSteps")}
+            </Button>
+          ) : null
+        }
+      />
+      <LaneRepos lanes={machine.lanes} />
+      {places.length === 0 ? null : (
+        <>
+          <p>{t("screens.me.machines.places")}</p>
+          <ul>
+            {places.map((place) => (
+              <PlaceItem key={place.containerId} place={place} />
+            ))}
+          </ul>
+        </>
+      )}
+      <Button needsConnection={!online} disabled={busy} onClick={onRemove}>
+        {t("screens.me.machines.remove")}
+      </Button>
+    </li>
+  );
+}
+
+// 持ち主が install --lane-repo で許したリポジトリ
+function LaneRepos({ lanes }: { lanes: Machine["lanes"] }) {
+  const { t } = useI18n();
+  // 反映の途中で、前の版の API の応答に項目が無いときも出さない
+  if (!lanes || lanes.repos.length === 0) return null;
+  return (
+    <div data-part="lane-repos">
+      <p>{t("screens.me.machines.laneRepos")}</p>
+      <ul>
+        {lanes.repos.map(({ repo, concurrency }) => (
+          <li key={repo}>
+            {repo} <span className="nd-note">{concurrency === null ? t("screens.me.machines.laneConcurrencyUnset") : t("screens.me.machines.laneConcurrency", { count: concurrency })}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="nd-note">{t("screens.me.machines.maxLanes", { count: lanes.max_lanes })}</p>
+    </div>
+  );
+}
+
+function PlaceItem({ place }: { place: PlacementData }) {
+  const { t } = useI18n();
+  const label = placementLabel(place.kind === "host" ? { kind: "host" } : { kind: "container", id: place.containerId, name: place.name });
+  return (
+    <li data-place={place.containerId}>
+      <span>{label.text ?? t("local.session.placeHost")}</span>
+      {place.kind === "host" ? null : <code>{place.containerId}</code>}
+      {place.stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
+      {place.lastReceivedAt === null ? null : (
+        <span className="nd-note">
+          {t("local.session.lastReceived")} <TimeText iso={place.lastReceivedAt} mode="relative" />
+        </span>
+      )}
+    </li>
+  );
+}
+
+// 登録の手順で打つコマンド。開発コンテナの分は contracts の data から読む（docs/operations/nd-runtime-setup.md の 2 との一致は contracts のテストが見る）
+const VERIFY_COMMANDS = [
+  { os: "screens.me.register.verifyMac", command: "shasum -a 256 nd-runtime.mjs" },
+  { os: "screens.me.register.verifyLinux", command: "sha256sum nd-runtime.mjs" },
+] as const;
+const INIT_COMMAND = "node nd-runtime.mjs init";
+const INSTALL_COMMAND = "node nd-runtime.mjs install";
+const HOOK_COMMAND = "node nd-runtime.mjs hook-install";
+const CONTAINER_HOOK_COMMANDS = `docker cp nd-runtime.mjs dev:/tmp/nd-runtime.mjs
+docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install`;
+
+/** 発行の結果。token は閉じるまでこのダイアログの状態だけが持つ */
+type Registered = { token: string | null; command: string };
+
+type RegisterProps = {
+  client: RouteClient<"R14">;
+  io: ScreenIo;
+  downloads: readonly Download[];
+  // 更新の手順として開いた（手順 (1) と install だけを出す）
+  update: boolean;
+  onClose: () => void;
+};
+
+// 登録の 3 ステップ。(1) 配布物と照合 (2) init とフィンガープリント (3) token と register・install と起動の仕方。
+// ダイアログを閉じると部品ごと消えるので、token はどこにも残らない
+function RegisterMachineDialog({ client, io, downloads, update, onClose }: RegisterProps) {
+  const { t } = useI18n();
+  // 一覧は閉じるときに呼び出し元が読み直す
+  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: () => {} });
+  const ref = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [step, setStep] = useState<1 | 2>(1);
+  const [fingerprint, setFingerprint] = useState("");
+  const [name, setName] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [anew, setAnew] = useState(false);
+  const [registered, setRegistered] = useState<Registered | null>(null);
+  const download = downloads[0];
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }, []);
+
+  // 送り直しの成功は token を null で返す。登録を解除してからやり直す案内を出す
+  const onIssued = (item: Record<string, unknown>) =>
+    setRegistered({ token: typeof item["token"] === "string" ? item["token"] : null, command: String(item["register_command"] ?? "") });
+  const issue = (send: SettingsAction["run"]) => {
+    const values = { fingerprint: fingerprint.trim(), name: name.trim() };
+    const invalid = fieldErrorsOf(checkFields("machines.create", values));
+    setErrors(invalid ?? {});
+    if (invalid === null) send("machines.create", values, { ids: {} }, "result.confirmed", onIssued);
+  };
+
+  const stepNumber = registered === null ? step : 3;
+  let body: ReactNode;
+  let next: ReactNode = null;
+  if (download === undefined) body = <p role="alert">{t("screens.me.register.notReady")}</p>;
+  else if (registered !== null) body = <RegisterResult registered={registered} />;
+  else if (step === 1) {
+    body = (
+      <>
+        <p>{t("screens.me.register.download")}</p>
+        <p>
+          <a className="nd-link-block" href={download.url} download>
+            {download.url}
+          </a>
+        </p>
+        <p>
+          SHA-256: <code>{download.sha256}</code>
+        </p>
+        {VERIFY_COMMANDS.map((v) => (
+          <Command key={v.os} label={t(v.os)} text={v.command} />
+        ))}
+        {update ? <Command label={t("screens.me.register.update")} text={INSTALL_COMMAND} /> : null}
+      </>
+    );
+    if (!update) {
+      next = (
+        <Button variant="primary" onClick={() => setStep(2)}>
+          {t("screens.me.register.next")}
+        </Button>
+      );
+    }
+  } else {
+    body = (
+      <>
+        <Command label={t("screens.me.register.init")} text={INIT_COMMAND} />
+        <TextField label={t("fields.machines_create.fingerprint.label")} value={fingerprint} onChange={setFingerprint} errorKey={errors["fingerprint"]} />
+        <TextField label={t("fields.machines_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
+        <MachineWriteNotes
+          action={{ ...action, recheck: () => action.recheckAs("result.confirmed", onIssued) }}
+          online={io.online()}
+          onAnew={() => setAnew(true)}
+        />
+      </>
+    );
+    // 結果の分からない件が残っている間は、「確かめ直す」を主の操作にする
+    if (action.left === null) {
+      next = (
+        <Button variant="primary" needsConnection={!io.online()} disabled={action.busy} onClick={() => issue(action.run)}>
+          {t("screens.me.register.issue")}
+        </Button>
+      );
+    }
+  }
+
+  return (
+    <>
+      <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onCancel={onClose}>
+        <h2 id={heading}>{t(update ? "screens.me.register.updateTitle" : "screens.me.register.title")}</h2>
+        {download === undefined ? (
+          body
+        ) : (
+          <div data-step={stepNumber}>
+            {update ? null : <p className="nd-note">{t("screens.me.register.step", { step: stepNumber })}</p>}
+            {body}
+          </div>
+        )}
+        <div className="nd-dialog-actions">
+          <Button onClick={onClose}>{t("common.close")}</Button>
+          {next}
+        </div>
+      </dialog>
+      <MachineWriteDialogs action={action} anew={anew} onAnew={() => issue(action.runAnew)} onClose={() => setAnew(false)} />
+    </>
+  );
+}
+
+function RegisterResult({ registered }: { registered: Registered }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const { token, command } = registered;
+  if (token === null) return <p role="alert">{t("screens.me.register.tokenLost")}</p>;
+  const copy = () =>
+    void navigator.clipboard?.writeText(token).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  return (
+    <>
+      <p>{t("screens.me.register.token")}</p>
+      <p>
+        <code data-part="token">{token}</code>
+      </p>
+      <Button onClick={copy}>{t("screens.me.delegations.copy")}</Button>
+      {copied ? (
+        <p className="nd-note" role="status">
+          {t("screens.me.delegations.copied")}
+        </p>
+      ) : null}
+      <Command label={t("screens.me.register.register")} text={command} />
+      <Command label={t("screens.me.register.install")} text={INSTALL_COMMAND} />
+      <Command label={t("screens.me.register.hook")} text={HOOK_COMMAND} />
+      <Command label={t("screens.me.register.noRelay")} text={t("screens.me.register.noRelayCommand")} />
+      <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+      <h3>{t("screens.me.register.containerTitle")}</h3>
+      <Command label={t("screens.me.register.collector")} text={collectorRun} />
+      <Command label={t("screens.me.register.collectorCompose")} text={collectorCompose} />
+      <Command label={t("screens.me.register.devcontainer")} text={devcontainerJson} />
+      <Command label={t("screens.me.register.devCompose")} text={devCompose} />
+      <Command label={t("screens.me.register.script")} text={setupScript} />
+      <Command label={t("screens.me.register.logsScript")} text={logsScript} />
+      <p>{t("screens.me.register.stopFirst")}</p>
+      <p>{t("screens.me.register.devcontainerSetup")}</p>
+      <Command label={t("screens.me.register.devcontainerSave")} text={devcontainerSave} />
+      <Command label={t("screens.me.register.devcontainerRestore")} text={devcontainerRestore} />
+      <Command label={t("screens.me.register.devComposeSetup")} text={devComposeSetup} />
+      <p>{t("screens.me.register.backupHelp")}</p>
+      <Command label={t("screens.me.register.containerHook")} text={CONTAINER_HOOK_COMMANDS} />
+    </>
   );
 }

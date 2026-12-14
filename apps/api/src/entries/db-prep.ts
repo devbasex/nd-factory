@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- #2 が横断の部品へ移す
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 版の読みとラベルの移しへ渡す Secrets Manager のクライアントを作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { DB_PREP_ENV } from "@nd-factory/contracts/db-prep";
 import { type PrepCompletionPort, createDbPrepHandler, createPrepLogger } from "../db-prep/handler.ts";

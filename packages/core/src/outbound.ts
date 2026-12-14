@@ -25,7 +25,7 @@ export type OutboundRequest = {
   method: HttpMethod;
   url: string;
   headers?: Record<string, string>;
-  // 文字列はそのまま、ほかの値は JSON にして送る
+  // 文字列とバイト列はそのまま、ほかの値は JSON にして送る
   body?: unknown;
   // 冪等かは方法でなく呼び手が決める
   idempotent: boolean;
@@ -84,7 +84,7 @@ function retryWhenNotDelivered({ error }: { error: Error }): boolean {
   return isNetworkError(error) && isConnectionRefused(error);
 }
 
-// detail.md の callHttp の手順 (1)(2)。テストが方針のデータの写りを照らせるよう出す
+// callHttp の手順 (1)(2)。テストが方針のデータの写りを照らせるよう出す
 export function kyOptionsOf(req: OutboundRequest, policy: HttpRetryPolicy): Options {
   return {
     method: req.method,
@@ -173,7 +173,7 @@ async function readBodyWithin(response: Response, expired: Promise<typeof BODY_T
   return out;
 }
 
-// detail.md の callHttp の手順 (3)。2xx の本文を ky の再試行の中（afterResponse）で、その試行の期限（方針の timeout_ms から頭書きまでの時間を引いた残り。全体の期限は ky が掛ける）の中で読み切る。
+// callHttp の手順 (3)。2xx の本文を ky の再試行の中（afterResponse）で、その試行の期限（方針の timeout_ms から頭書きまでの時間を引いた残り。全体の期限は ky が掛ける）の中で読み切る。
 // 本文の時間切れと読み取りの誤りは、冪等な要求なら ky.retry で残りの回数を使って繰り返し、冪等でない要求なら（2xx を受けたため届いている）繰り返さずに TimeoutError・NetworkError で返す
 function readBodyInRetry(req: OutboundRequest, attemptDeadline: () => AttemptDeadline): AfterResponseHook {
   return async ({ request, response }) => {
@@ -200,7 +200,7 @@ function unwrapForced(error: unknown): unknown {
 
 function bodyOptions(body: unknown): Options {
   if (body === undefined) return {};
-  return typeof body === "string" ? { body } : { json: body };
+  return typeof body === "string" || body instanceof Uint8Array ? { body: body as string | Uint8Array<ArrayBuffer> } : { json: body };
 }
 
 export async function callHttp(req: OutboundRequest, policyName: HttpPolicyName, deps: OutboundDeps): Promise<OutboundResult> {
@@ -271,7 +271,7 @@ export async function callHttp(req: OutboundRequest, policyName: HttpPolicyName,
   return result;
 }
 
-// detail.md の callHttp の手順 (4)。使い切った 429・5xx と繰り返さない 4xx・時間切れ・ネットワークの誤りは例外にしない
+// callHttp の手順 (4)。使い切った 429・5xx と繰り返さない 4xx・時間切れ・ネットワークの誤りは例外にしない
 function failureResult(error: unknown): OutboundResult {
   if (error instanceof HTTPError) {
     return { status: error.response.status, headers: pickHeaders(error.response.headers), body: error.data ?? null, class: classifyFailure(error) };

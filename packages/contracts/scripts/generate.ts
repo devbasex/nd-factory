@@ -37,8 +37,24 @@ export { GenerateError };
 
 type Mode = "write" | "check";
 
-function json(value: unknown): string {
-  return `${JSON.stringify(value, null, 2)}\n`;
+// これを超えるオブジェクトと配列は、要素の間に空行を入れる。gitleaks はファイルを約 100 KB ごとに、近くの空行（25 KB 先まで）で区切って読み、
+// 空行が無いと数の途中で切って、その後ろの 12 桁を AWS のアカウント ID と誤って当てる（#557）
+const SPACED_BYTES = 16_000;
+
+/** 2 字下げの JSON。値の大きさだけで空行の場所を決め、ほかの所の変更で空行が動かないようにする */
+function spaced(value: unknown, indent: string): string {
+  const text = JSON.stringify(value, null, 2).replaceAll("\n", `\n${indent}`);
+  if (typeof value !== "object" || value === null || Buffer.byteLength(text) <= SPACED_BYTES) return text;
+  const inner = `${indent}  `;
+  const items = Array.isArray(value)
+    ? value.map((v) => spaced(v, inner))
+    : Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}: ${spaced(v, inner)}`);
+  return `${text[0]}\n${inner}${items.join(`,\n\n${inner}`)}\n${indent}${text.at(-1)}`;
+}
+
+/** 生成物の JSON の文字列。読み直した値を渡し、undefined の項目などを JSON.stringify と同じに扱う */
+export function json(value: unknown): string {
+  return `${spaced(JSON.parse(JSON.stringify(value)), "")}\n`;
 }
 
 function schemaText(): string {

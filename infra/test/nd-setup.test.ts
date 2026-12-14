@@ -233,9 +233,9 @@ describe("runDiff", () => {
     await runDiff(diffOpts(), f.deps);
     const head = f.out.indexOf("足りない設定:");
     expect(head).toBeGreaterThan(f.out.findIndex((l) => l.startsWith(CONFIRM_PREFIX)));
-    // 作り物の設定は Google のクライアントの ID と運用の知らせの宛先を持たない
+    // 作り物の設定は Google のクライアントの ID と GitHub App と運用の知らせの宛先を持たない
     const rows = f.out.slice(head + 1);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows.every((l) => l.startsWith("  - "))).toBe(true);
     expect(rows.join("\n")).toContain("Google のクライアントの ID が無い");
     expect(rows.join("\n")).toContain("ops.notify_emails");

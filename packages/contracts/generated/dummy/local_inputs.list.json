@@ -1,0 +1,71 @@
+{
+  "operation": "local_inputs.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "input_id": "inp_01935b4e-7c2a-7d10-8f3e-00000000e301",
+          "question_id": "0123456789abcdef0123456789abcdef-1767398280000",
+          "answers": [
+            "進める"
+          ],
+          "state": "failed",
+          "created_at": "2026-01-02T23:59:00.000Z"
+        },
+        {
+          "input_id": "inp_01935b4e-7c2a-7d10-8f3e-00000000e302",
+          "question_id": "0123456789abcdef0123456789abcdef-1767398280000",
+          "answers": [
+            "進める"
+          ],
+          "state": "pending",
+          "created_at": "2026-01-02T23:59:00.000Z"
+        },
+        {
+          "input_id": "inp_01935b4e-7c2a-7d10-8f3e-00000000e303",
+          "question_id": null,
+          "answers": [
+            "テストも足して"
+          ],
+          "state": "pending",
+          "created_at": "2026-01-02T23:59:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

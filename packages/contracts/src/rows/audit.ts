@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
-// db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計（docs/design/data.md の「テーブル定義」）のとおりで、
+// db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計のとおりで、
 // 鍵を列から組むための audit_id・project_id・item_index と、要求の ID（request_id）は横断の部品の audit の書き手の列に合わせた
 
 // 主体。人・委任・ランナー・手元のマシン・GitHub・見回り・DB セットアップ関数で項目が違うため、知らない項目を落とさない。
@@ -41,12 +41,11 @@ export const auditRow = auditRecordRow(1, {
 });
 export type AuditRow = z.infer<typeof auditRow>;
 
-// 区切りの鍵: 見られたプロジェクト → 主体の利用者 → 主体のチーム・結んだプロジェクト → 主体の決まらない日ごとの区切り
+// 区切りの鍵: 見られたプロジェクト → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
 function auditPartition(row: AuditRow): string {
   if (row.project_id !== undefined) return `PROJECT#${row.project_id}`;
   const { actor } = row;
-  if ((actor.kind === "human" || actor.kind === "delegation") && actor.user_id !== undefined) return `USER#${actor.user_id}`;
-  if (actor.kind === "machine" && actor.team_id !== undefined) return `TEAM#${actor.team_id}`;
+  if ((actor.kind === "human" || actor.kind === "delegation" || actor.kind === "machine") && actor.user_id !== undefined) return `USER#${actor.user_id}`;
   if ((actor.kind === "runner" || actor.kind === "db_prep") && actor.project_id !== undefined) return `PROJECT#${actor.project_id}`;
   return `ANON#${row.at.slice(0, 10)}`;
 }

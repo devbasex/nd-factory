@@ -3,11 +3,14 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { overwriteRow, type RowKey, sha256Hex } from "./common.ts";
+import { ISSUE_TITLE_MAX, SPRINT_ISSUES_MAX } from "./sprints.ts";
 
 // db-notices の行（知らせ・通知先）
 
-export const noticeKind = z.enum(["approval", "question", "sprint_finished", "sprint_stopped", "cap_reached"]);
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached"]);
 export const destinationKind = z.enum(["web_push", "slack"]);
+// 送れる・購読が切れた（Web Push）・相手が宛先の誤りを返した（Slack）
+export const destinationState = z.enum(["active", "invalid", "failed"]);
 
 // 通知先ごとの送達の状態
 export const noticeDelivery = z.strictObject({
@@ -21,8 +24,11 @@ export const noticeRow = overwriteRow(1, {
   user_id: idOf("usr"),
   project_id: idOf("prj"),
   kind: noticeKind,
-  // 依頼・問い・スプリントの ID
-  target_id: z.union([idOf("apr"), idOf("qst"), idOf("spr")]),
+  // 依頼・スプリントの ID
+  target_id: z.union([idOf("apr"), idOf("spr")]),
+  // 知らせる課題の番号と、その 1 つ目の題。前の版の書き手が作った行には無い
+  issue_numbers: z.array(z.int().min(1)).min(1).max(SPRINT_ISSUES_MAX).optional(),
+  issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),
   occurred_at: utcDateTime,
   read_at: utcDateTime.optional(),
   // 通知先の ID から送達の状態への地図
@@ -36,13 +42,13 @@ export const destinationRow = overwriteRow(1, {
   destination_id: idOf("dst"),
   user_id: idOf("usr"),
   kind: destinationKind,
-  // slack だけ
-  team_id: idOf("team").optional(),
   secret_name: z.string().min(1),
   // 宛先の値の SHA-256
   fingerprint: sha256Hex,
   last4: z.string().min(1).max(4),
-  state: z.enum(["active", "invalid", "failed"]),
+  state: destinationState,
+  // 詳しい内容（プロジェクトの名前と課題の題）を文に出すか。無ければ出さない
+  show_details: z.boolean().optional(),
   created_at: utcDateTime,
 });
 export type DestinationRow = z.infer<typeof destinationRow>;

@@ -12,15 +12,40 @@
     "close": "閉じる"
   },
   "nav": {
-    "label": "ナビゲーション",
-    "organizers": "オーガナイザー",
-    "approvals": "承認待ち",
-    "sprints": "スプリント",
-    "settings": "設定",
-    "place": "チームとプロジェクトの切り替え",
-    "noPlaces": "切り替える先がありません",
+    "list": "セッションの一覧",
+    "waitingList": "承認待ちの一覧",
+    "searchSoon": "検索（準備中）",
+    "team": "チーム {{name}} の管理",
     "waiting_one": "待っているもの {{count}} 件",
     "waiting_other": "待っているもの {{count}} 件"
+  },
+  "frame": {
+    "teams": {
+      "label": "チーム",
+      "all": "すべてのチーム",
+      "now": "チームを切り替える。今: {{team}}",
+      "attention_one": "要対応 {{count}} 件",
+      "attention_other": "要対応 {{count}} 件",
+      "unread": "チームを読み込めていません",
+      "createProject": "{{team}} にプロジェクトを作成"
+    },
+    "account": {
+      "title": "アカウント",
+      "settings": "設定",
+      "machines": "マシン",
+      "teams": "所属チーム",
+      "teamCount_one": "{{count}} チームに所属",
+      "teamCount_other": "{{count}} チームに所属"
+    },
+    "bar": {
+      "online": "接続中",
+      "offline": "つながっていません",
+      "machine_one": "{{machine}} 起動中 {{count}}",
+      "machine_other": "{{machine}} 起動中 {{count}}",
+      "account": "Claude アカウント",
+      "merged_one": "本日のマージ {{count}} 件",
+      "merged_other": "本日のマージ {{count}} 件"
+    }
   },
   "boot": {
     "configUnavailable": "画面の設定を読み込めませんでした",
@@ -30,7 +55,7 @@
   },
   "signin": {
     "title": "サインイン",
-    "description": "サインインすると、オーガナイザーと承認待ちを開けます",
+    "description": "サインインすると、セッションと承認待ちを開けます",
     "failed": "サインインを終えられませんでした。もう一度サインインしてください",
     "idps": {
       "google": "Google でサインイン",
@@ -71,8 +96,8 @@
     "signin": {
       "title": "サインイン"
     },
-    "organizers": {
-      "title": "オーガナイザー"
+    "home": {
+      "title": "セッション"
     },
     "sprints": {
       "title": "スプリントの一覧"
@@ -85,9 +110,6 @@
     },
     "approvalDetail": {
       "title": "承認の詳細"
-    },
-    "question": {
-      "title": "問い"
     },
     "projectSettings": {
       "title": "プロジェクトの設定"
@@ -110,20 +132,25 @@
     "me": {
       "title": "自分の設定"
     },
-    "organizerChat": {
-      "title": "オーガナイザーの会話"
-    },
     "approvals": {
       "title": "承認待ちの一覧"
+    },
+    "localSession": {
+      "title": "手元の会話"
     }
   },
   "state": {
     "empty": "まだ何もありません",
-    "emptyNext": "オーガナイザーの一覧へ移る",
+    "emptyNext": "セッションの一覧へ移る",
     "notFound": "見つからないか、見る権限がありません",
-    "notFoundNext": "オーガナイザーの一覧へ移る",
+    "notFoundNext": "セッションの一覧へ移る",
     "offlineNotCached": "つながると読めます",
-    "offlineNotCachedNext": "オーガナイザーの一覧へ移る"
+    "offlineNotCachedNext": "セッションの一覧へ移る"
+  },
+  "update": {
+    "waiting": "新しい版があります",
+    "apply": "新しい版に切り替える",
+    "writing": "書きかけの文があるので切り替えていません。どのタブの文も、送るか消すか、その画面を離れてから、もう一度押してください"
   },
   "offline": {
     "banner": "つながっていません",
@@ -147,7 +174,6 @@
   },
   "errors": {
     "reason": {
-      "unknown": "処理できませんでした",
       "config_unavailable": "画面の設定を読み込めません",
       "login_failed": "ログインできませんでした",
       "unauthorized": "サインインを確認できませんでした",
@@ -191,14 +217,66 @@
       "organizer_limit": "動かせるオーガナイザーの数の上限です",
       "start_failed": "起動できませんでした",
       "machine_offline": "手元のマシンが止まっています",
-      "already_delivered": "オーガナイザーへ渡した後なので取り下げられません",
+      "already_withdrawn": "先に取り下げられています",
+      "already_delivered": "もう渡した後なので取り下げられません",
       "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
       "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
       "monthly_cap_reached": "今月の上限額に達しています",
       "place_not_allowed": "この実行の場所は今の料金プランで使えません",
       "inference_not_allowed": "この推論の手段は使えません",
-      "currency_mismatch": "使った額と上限額の通貨が違います"
+      "currency_mismatch": "使った額と上限額の通貨が違います",
+      "local_readonly": "レーンの会話は読むだけです",
+      "question_closed": "この問いは、手元の端末で先に答えたか、閉じられています",
+      "input_closed": "この答えは、もう渡せなかったか取り下げた後です",
+      "primary_repository_missing": "主のリポジトリを 1 つ選んでください",
+      "primary_repository_exists": "主のリポジトリは既にあります",
+      "primary_repository": "主のリポジトリは外せません",
+      "repository_not_allowed": "このリポジトリは登録できません。GitHub App を結び直し、このリポジトリを選んでください",
+      "repository_already_added": "このリポジトリは既に登録されています",
+      "organizers_not_ended": "終わっていないオーガナイザーがあるため、閉じられません。先に終えてください",
+      "sprints_not_finished": "終わっていないスプリントがあるため、閉じられません。先に終えるか取り消してください",
+      "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用の担当者に頼んでください",
+      "github_flow_invalid": "GitHub App を結ぶ操作が無効になりました。始め直してください",
+      "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
+      "github_installation_not_visible": "あなたの GitHub アカウントから見える導入がありません。GitHub App を入れてから始め直してください",
+      "github_repositories_too_many": "GitHub App の対象のリポジトリが 1000 件を超えています。GitHub の設定で対象を絞ってから始め直してください",
+      "github_repository_not_readable": "選んだリポジトリの中に、あなたが読めないものがあります。始め直してください",
+      "repo_not_in_project": "このプロジェクトに登録していないリポジトリです。プロジェクトの設定でリポジトリを足してください",
+      "issues_unreadable": "GitHub App がこのリポジトリの課題を読めません。GitHub で App の課題の読み取りの権限を承認し、対象のリポジトリに入れてください",
+      "issue_not_open": "開いている課題が見つかりません。番号を確かめてください",
+      "issue_in_progress": "同じ課題を進めているスプリントがあります。終わるのを待つか、そのスプリントを取り消してください",
+      "not_machine_owner": "自分のマシンでないか、登録を解除したマシンです。自分のマシンを選んでください",
+      "repo_not_allowed": "選んだマシンは、このリポジトリを流すことを許していません。マシンでリポジトリを許してください",
+      "ndf_unusable": "選んだマシンで NDF か tmux を使えません。マシンで入れてから、つながるのを待ってください",
+      "lane_running": "もう取り消しています。マシンで止まるまで待ってください",
+      "launch_failed": "マシンで ndf run を起動できませんでした",
+      "run_stopped": "NDF が止まりました。理由を直してから、続きから流してください",
+      "run_not_started": "マシンで起動しましたが、課題が動き出しませんでした。マシンで Claude のログインを確かめてから、続きから流してください",
+      "stopped_by_user": "ndf run --stop で止めました。続きから流せます",
+      "run_lost": "ndf run のプロセスが途中で終わりました。続きから流してください",
+      "login_required": "マシンの Claude のログインが要ります。マシンでログインしてから、続きから流してください",
+      "account_limit": "Claude のアカウントの利用の上限に当たりました。枠が戻ってから、続きから流してください",
+      "input_wait": "工程がマシンの端末の入力を待っています。マシンの端末でつないで答えてください",
+      "containers_unavailable": "選んだマシンとつながっていないか、マシンで Docker を使えません。マシンの Docker（26 以降）を起動し、nd ランタイムを新しくしてから、つながるのを待ってください",
+      "session_containers_full": "このマシンのコンテナが上限の 64 個に達しています。要らないセッションを削除してください",
+      "docker_unavailable": "マシンで Docker を使えません。Docker を起動してから、やり直してください",
+      "docker_too_old": "マシンの Docker が古いです。26 以降に上げてから、やり直してください",
+      "image_failed": "イメージを用意できませんでした。マシンのネットワークとディスクの空きを確かめてから、やり直してください",
+      "github_login_required": "マシンの GitHub のログインが要ります。認証を設定してから、やり直してください",
+      "repo_not_writable": "マシンの GitHub のアカウントに、このリポジトリへの書き込みの権限がありません。権限のあるアカウントを設定するか、権限をもらってから、やり直してください",
+      "name_taken": "同じ名前のコンテナかボリュームが、マシンに既にあります。マシンで名前を変えるか消してから、やり直してください",
+      "container_failed": "コンテナを起動できませんでした。出力を読み、マシンの Docker を直してから、やり直してください",
+      "container_missing": "コンテナがマシンから消えています。再開すると、残っているボリュームから作り直します",
+      "clone_failed": "リポジトリを取得できませんでした。ブランチの名前とネットワークを確かめてから、やり直してください",
+      "claude_login_required": "マシンの Claude のログインが要ります。認証を設定してから、やり直してください",
+      "claude_failed": "Claude を起動できませんでした。出力を読んでから、再開してください",
+      "stop_failed": "コンテナを停止できませんでした。マシンの Docker を確かめてから、もう一度停止してください",
+      "delete_failed": "コンテナを削除できませんでした。マシンの Docker を確かめてから、もう一度削除してください",
+      "relaunch_limit": "ndf run が途中で落ち続け、起動し直しの回数の上限に達しました。理由を直してから、続きから流してください",
+      "machine_lost": "マシンの登録が解除されたため、続けられません",
+      "machine_key_retired": "このキーは止めたキーなので登録できません。手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、新しいフィンガープリントを入れてください",
+      "unknown": "処理できませんでした"
     }
   },
   "held": {
@@ -231,7 +309,6 @@
     "organizer_messages_create": "オーガナイザーの会話へ送る",
     "organizer_messages_withdraw": "会話の項目を取り下げる",
     "approvals_answer": "承認の依頼に答える",
-    "questions_answer": "問いに答える",
     "sprints_cancel": "スプリントを取り消す",
     "project_transfers_create": "割り当てを移す",
     "project_transfers_accept": "割り当てを受け入れる",
@@ -248,109 +325,18 @@
     "checkMissing": "読んだときの内容がそろっていないため、保存しませんでした。対象を開き直してから、もう一度操作してください"
   },
   "screens": {
-    "organizers": {
-      "empty": {
-        "title": "オーガナイザーがありません",
-        "createProject": "オーガナイザーを立てるには、先にプロジェクトを作ってください",
-        "createProjectIn": "{{team}} にプロジェクトを作る",
-        "askOwner": "オーガナイザーを立てるにはプロジェクトが要ります。チームの持ち主にプロジェクトの作成を頼んでください"
-      },
-      "actions": {
-        "create": "オーガナイザーを立てる",
-        "showList": "一覧を出す",
-        "createAnew": "新しく立てる"
-      },
-      "items": {
-        "stopped": "止まったもの",
-        "running": "動いているもの",
-        "ended_one": "終わったもの（{{count}} 件）",
-        "ended_other": "終わったもの（{{count}} 件）",
-        "endedAt": "終わった時刻",
-        "waiting_one": "承認待ち {{count}} 件",
-        "waiting_other": "承認待ち {{count}} 件"
-      },
-      "states": {
-        "stopped": "止まった",
-        "paused": "休止中",
-        "ended": "終わった",
-        "waiting": "入力待ち",
-        "responding": "応答中",
-        "createFailed": "オーガナイザーを立てられませんでした",
-        "createUnconfirmed": "オーガナイザーを立てられたかどうかを確かめられませんでした。一覧を読み直したので、立っていなければもう一度立ててください"
-      },
-      "unavailable": {
-        "title": "AI のオーガナイザーは、まだ使えません",
-        "next": "今はチームと自分の設定を使えます",
-        "me": "自分の設定を開く"
-      }
-    },
-    "organizerChat": {
-      "kinds": {
-        "instruction": "指示",
-        "question": "質問",
-        "issue_request": "起票の依頼"
-      },
-      "states": {
-        "unsent": "未送信",
-        "cached": "キャッシュ中",
-        "delivered": "渡した",
-        "creatorOnly": "立てた人だけが送れます",
-        "sendFailed": "送れませんでした",
-        "sendUnconfirmed": "オーガナイザーへ届いたかどうかを確かめられませんでした。会話を読み直したので、届いていなければもう一度送ってください",
-        "withdrawFailed": "取り下げられませんでした",
-        "withdrawHeld": "送信が始まっていたため取り下げられませんでした。オーガナイザーへ届いたかどうかを「送れなかった操作」の一覧で確かめてください",
-        "withdrawUnconfirmed": "送り終えた直後のため、まだ取り下げられません。会話を読み直してから、もう一度取り下げてください",
-        "notFound": "見つからないか、見る権限がありません",
-        "closed": "終えました",
-        "resumed": "再開しました",
-        "changeFailed": "操作できませんでした"
-      },
-      "actions": {
-        "send": "送る",
-        "withdraw": "取り下げる",
-        "older": "古い項目を読む",
-        "menu": "その他の操作",
-        "withdrawWithReason": "理由を添えて取り下げる",
-        "close": "終える",
-        "resume": "再開する",
-        "execution": "実行の場所の設定を開く",
-        "usage": "使える量を開く"
-      },
-      "items": {
-        "flow": "会話",
-        "sprint": "スプリントの詳細を開く",
-        "approval": "承認待ち",
-        "question": "問い",
-        "answered": "答えた",
-        "openApproval": "承認の画面を開く",
-        "openQuestion": "問いの画面を開く",
-        "approveElsewhere": "承認は承認の画面のボタンで行います",
-        "waiting_one": "承認待ち {{count}} 件",
-        "waiting_other": "承認待ち {{count}} 件",
-        "place": "実行の場所"
-      },
-      "withdrawDialog": {
-        "title": "理由を添えて取り下げる",
-        "body": "この項目を取り下げます。理由は書かなくても取り下げられます"
-      },
-      "close": {
-        "title": "オーガナイザーを終える",
-        "body": "このオーガナイザーを終えます。始めたスプリントは止まりません。終えた後は元に戻せません。会話は読めますが、送れません"
-      },
-      "stateChanges": {
-        "paused": "休止しました",
-        "stopped": "止まりました",
-        "resumed": "再開しました",
-        "ended": "終わりました"
-      }
+    "home": {
+      "choose": "一覧からセッションを選んでください",
+      "start": "まだセッションがありません。登録したマシンで Claude Code を始めると、ここに出ます",
+      "register": "まだマシンがありません。マシンを登録すると、そのマシンの Claude Code の会話がここに出ます",
+      "openMachines": "マシンを登録する"
     },
     "approvals": {
       "kinds": {
-        "design": "設計承認",
-        "release": "リリース承認",
-        "redline": "レッドライン",
-        "issueRequest": "起票の依頼",
-        "question": "問い"
+        "design": "設計の承認",
+        "merge": "本番へのマージの承認",
+        "other": "承認",
+        "issueRequest": "起票の依頼"
       },
       "actions": {
         "filter": "プロジェクトで絞る"
@@ -358,6 +344,7 @@
       "items": {
         "stopped": "止まったオーガナイザー",
         "waiting": "人を待つもの",
+        "stoppedIssues": "止まった課題",
         "sprints": "動いているスプリント",
         "allProjects": "すべて",
         "unread": "未読",
@@ -383,7 +370,6 @@
         "waitingSince": "待ち始め",
         "source": "出した元",
         "openSprint": "スプリントの詳細",
-        "openOrganizer": "オーガナイザーの会話",
         "answer": "答え",
         "answeredBy": "答えた人",
         "answeredAt": "答えた時刻",
@@ -415,27 +401,38 @@
         "comparedVisibility": "比べた公開範囲",
         "issueTitle": "題",
         "issueBody": "本文",
-        "labels": "ラベル"
+        "labels": "ラベル",
+        "summary": "設計の要約",
+        "designReview": "設計のレビュー",
+        "reviewSkipped": "レビューを省きました: {{reason}}",
+        "reviewed": "{{rounds}} 回レビューしました。残った指摘: {{count}} 件",
+        "documentDiff": "設計の文書の差分",
+        "pulls": "含む Pull Request",
+        "head": "先頭のコミット",
+        "into": "マージ先",
+        "deploysChecked": "検証環境の結果",
+        "risks": "未検証の危険",
+        "reask": "もう一度承認を求めた理由",
+        "noPullRequest": "無し",
+        "githubUnread": "変更の量と CI の結果は、GitHub から読めませんでした。",
+        "unknownFields": "この画面が知らない項目: {{names}}",
+        "truncated": "長いため途中で切った項目: {{names}}",
+        "ownerOnly": "答えられるのは、このレーンを動かしているマシンの持ち主だけです。"
       },
       "words": {
         "approved": "承認する",
         "request_changes": "差し戻す",
-        "rejected": "承認しない",
-        "retry": "やり直す",
-        "finish": "終える",
-        "cancel": "取り消す"
+        "drop": "この課題を外す",
+        "rejected": "承認しない"
       },
       "actions": {
         "confirmRequestChanges": "差し戻しを確定する",
-        "others": "ほかの答え",
         "createIssue": "起票する",
         "skipIssue": "起票しない"
       },
       "effects": {
-        "rejected": "レーンは取り消され、止まります。",
-        "retry": "レーンは止めず、同じ作業をやり直します。",
-        "finish": "残りを実行せずに終えます。",
-        "cancel": "レーンは取り消され、止まります。"
+        "drop": "この課題だけを取り消し、ほかの課題は続けます。Pull Request と作業場所は残ります。",
+        "mergeRequestChanges": "本番へのマージの承認を差し戻すと、この課題はそこで止まります。"
       },
       "ci": {
         "success": "CI は成功しました。",
@@ -446,25 +443,12 @@
       "outcomes": {
         "destination_unregistered": "起票しませんでした。送信先がプロジェクトに登録されていません",
         "visibility_widened": "起票しませんでした。送信先の公開範囲が広くなりました"
-      }
-    },
-    "question": {
-      "items": {
-        "question": "問い",
-        "background": "背景",
-        "sprint": "スプリント",
-        "lane": "レーン",
-        "humanOnly": "人だけが答えられる",
-        "recommended": "推し"
       },
-      "categories": {
-        "irreversible": "取り消せない操作",
-        "cost": "費用",
-        "legal": "法務",
-        "humanAction": "人の操作の待ち"
-      },
-      "actions": {
-        "answer": "答える"
+      "delivery": {
+        "failed": "答えは NDF へ渡りませんでした。課題が先に進んだか、取り消されています",
+        "answer_unavailable": "マシンの NDF が古いか、版を確かめられないため、画面からの答えを渡せませんでした。古い版は、起動し直したときに次の承認まで通すおそれがあります。NDF を 12.2.4 以降にしてからもう一度答えるか、マシンの端末で、リポジトリへ移って次を打ってください",
+        "approval_changed": "読んだ後に承認の中身が変わったため、答えを渡しませんでした",
+        "launch_failed": "マシンで答えを渡せませんでした。もう一度答えられます"
       }
     },
     "sprints": {
@@ -477,6 +461,9 @@
         "stopped": "止まった",
         "finished": "終わった",
         "canceled": "取り消した"
+      },
+      "items": {
+        "failed": "失敗 {{count}} 本"
       }
     },
     "sprintDetail": {
@@ -493,7 +480,18 @@
         "costUnread": "読めませんでした",
         "noCost": "まだかかっていません",
         "after": "{{repos}} を待っています",
-        "stopNext": "承認待ちの一覧で、次にすることを確かめる"
+        "stopNext": "承認待ちの一覧で、次にすることを確かめる",
+        "estimate": "費用の参考",
+        "unreadable": "NDF が知らない状態を返しました（{{value}}）。最後に読めた状態を出しています",
+        "statusUnreadable": "マシンの NDF の進みの形が新しく、読めません。最後に読めた状態を出しています",
+        "unmet": "残った受け入れ条件",
+        "offlineSince": "マシンとつながりません。最後に届いた時刻",
+        "resumeByOwner": "マシンの持ち主が、続きから流せます",
+        "attach": "動いている画面へ、マシンの端末からつなぐコマンド",
+        "configDir": "見ているディレクトリ",
+        "resetsAt": "戻る時刻",
+        "canceling": "取り消しています。マシンで止まるのを待っています",
+        "pr": "PR #{{pr}}"
       },
       "places": {
         "hosted": "サービスの実行環境",
@@ -508,18 +506,20 @@
         "assigned": "割り当て済み",
         "running": "動いている",
         "waitingHuman": "人を待つ",
-        "paused": "休止",
-        "waitingCap": "上限の待ち",
         "finished": "完了",
         "failed": "失敗",
-        "canceled": "取り消した"
+        "canceled": "取り消した",
+        "stopped": "止まった"
       },
       "issueStates": {
         "waiting": "待っている",
         "running": "進めている",
         "done": "終わった",
         "failed": "失敗した",
-        "dropped": "外した"
+        "dropped": "外した",
+        "waitingHuman": "人を待っている",
+        "stopped": "止まった",
+        "partial": "終わった（条件が残る）"
       },
       "empty": {
         "lanes": "レーンはまだありません",
@@ -527,19 +527,36 @@
       },
       "actions": {
         "cancel": "取り消す",
-        "older": "古い事象を読む"
+        "older": "古い事象を読む",
+        "resume": "続きから流す"
       },
       "cancel": {
         "title": "スプリントを取り消す",
-        "body_one": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません",
-        "body_other": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません"
+        "body_one": "{{count}} 本のレーンを取り消します。取り消した後は元に戻せません",
+        "body_other": "{{count}} 本のレーンを取り消します。取り消した後は元に戻せません",
+        "keepsRunning": "動いているレーンは、マシンで止まってから取り消しになります。止まる前に済んだ課題は、終わったままです"
       },
       "states": {
-        "canceled": "取り消しました",
+        "canceled": "取り消しを受け付けました",
         "ended": "このスプリントはもう終わっています。今の状態を読み直しました",
         "changed": "スプリントが変わりました。今の状態を読み直しました",
         "failed": "取り消せませんでした",
-        "started": "始めました"
+        "started": "始めました",
+        "resumed": "続きから流します。マシンとつながると動き始めます",
+        "resumeFailed": "続きから流せませんでした"
+      },
+      "eventKinds": {
+        "assigned": "マシンに割り当てた",
+        "resumed": "続きから流した",
+        "canceling": "取り消しを求めた",
+        "canceled": "取り消した",
+        "failed": "失敗した",
+        "running": "動いている",
+        "waitingHuman": "人を待っている",
+        "stopped": "止まった",
+        "done": "終わった",
+        "partial": "終わった（条件が残る）",
+        "unreadable": "状態を読めなかった"
       }
     },
     "sprintStart": {
@@ -553,19 +570,26 @@
         "parallel": "なし（並列に動く）",
         "usage": "今月の使った額 / 上限額",
         "noCap": "上限額なし",
-        "unread": "読めませんでした"
+        "unread": "読めませんでした",
+        "all": "すべて",
+        "chooseMachine": "マシンを選ぶ",
+        "machineOffline": "{{name}}（つながっていない。つながるまで待ちになる）",
+        "machinesUnread": "自分のマシンを読めませんでした"
       },
       "empty": {
         "candidates": "このプロジェクトに開いている課題がありません",
         "filtered": "絞り込みに合う課題がありません",
-        "lanes": "課題を選ぶと、リポジトリごとのレーンがここに出ます"
+        "lanes": "課題を選ぶと、リポジトリごとのレーンがここに出ます",
+        "machines": "レーンを流せるマシンがありません。先に自分のマシンを登録してください"
       },
       "actions": {
         "start": "始める",
         "openIssues": "GitHub の課題を開く",
         "openUsage": "使える量と費用を開く",
         "openSprints": "スプリントの一覧で確かめる",
-        "anew": "別のスプリントとして始める"
+        "anew": "別のスプリントとして始める",
+        "openMachines": "自分のマシンを開く",
+        "addIssue": "課題を足す"
       },
       "anew": {
         "title": "別のスプリントとして始めますか",
@@ -652,6 +676,165 @@
       "locales": {
         "ja": "日本語",
         "en": "English"
+      },
+      "targets": {
+        "title": "通知先",
+        "help": "承認を待つ依頼ができたとき、スプリントが終わったとき、課題が止まったときに知らせます",
+        "empty": "通知先はまだありません。足すまで、どこにも知らせません",
+        "kinds": {
+          "web_push": "端末の通知",
+          "slack": "Slack"
+        },
+        "states": {
+          "active": "送れます",
+          "invalid": "止まっています",
+          "failed": "送れませんでした"
+        },
+        "here": "この端末",
+        "fixPush": "購読が切れています。外してから、その端末で足し直してください",
+        "fixSlack": "Slack が宛先を受け付けませんでした。URL を直すには、外してから足し直してください",
+        "addDevice": "この端末を足す",
+        "addDeviceBody": "自分だけが使う端末で足してください。通知はロック画面に出ることがあります。出したくなければ、端末の設定でロック画面の通知を切ってください。文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
+        "addSlack": "Slack を足す",
+        "addSlackBody": "Slack で Incoming Webhook を作り、その URL を貼ってください。送り先には自分だけの DM を選んでください。チャンネルを選ぶと、参加者の全員に通知が見えます。DM でも、文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
+        "add": "足す",
+        "added": "通知先を足しました",
+        "test": "試す",
+        "tested": "試しの通知を送りました",
+        "testFailed": "試しの通知を送れませんでした",
+        "testUnknown": "試しの通知が届いたか分かりません。通知先で確かめてください。もう一度試すと、2 通届くことがあります",
+        "withDetails": "詳しい内容を出す",
+        "withoutDetails": "詳しい内容を出さない",
+        "showDetails": "詳しい内容を出す",
+        "hideDetails": "詳しい内容を出さない",
+        "showDetailsTitle": "詳しい内容を出しますか",
+        "detailsRisk": "詳しい内容を出すと、プロジェクトの名前と課題の題が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます。出さなければ、種類と課題の番号だけを知らせます",
+        "detailsShown": "次の通知から、詳しい内容を出します",
+        "detailsHidden": "次の通知から、詳しい内容を出しません",
+        "remove": "外す",
+        "removeTitle": "通知先を外しますか",
+        "removeBody": "この通知先へ送らなくなります。通知は承認待ちの一覧に残ります",
+        "removed": "通知先を外しました",
+        "denied": "通知が許可されていません。ブラウザーの設定で、このサイトの通知を許可してください",
+        "unsupported": "このブラウザーの通知には対応していません",
+        "subscribeFailed": "この端末を足せませんでした。もう一度試してください",
+        "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて足してください"
+      },
+      "machines": {
+        "title": "手元のマシン",
+        "register": "マシンを登録",
+        "remove": "登録を解除",
+        "empty": "手元のマシンはまだ登録していません",
+        "removed": "登録を解除しました",
+        "places": "集めている置き場",
+        "keyStorage": {
+          "secure_enclave": "キーの保存先: Secure Enclave",
+          "tpm": "キーの保存先: TPM",
+          "file": "キーの保存先: ファイル"
+        },
+        "keyInFile": "このマシンのキーはファイルに置いています（鍵の保管庫を使えませんでした）。理由の候補: Intel の Mac・WSL2・TPM が無い",
+        "collector": {
+          "running": "収集コンテナ: 動いています",
+          "not_running": "収集コンテナ: 動いていません",
+          "docker_unavailable": "収集コンテナ: Docker を使えません",
+          "not_used": "収集コンテナ: 使っていません"
+        },
+        "suspendedReasons": {
+          "token_reused": "登録の token が盗まれた兆候があり、止めました",
+          "owner_reported": "盗まれた・なくした・疑わしいとして外しました"
+        },
+        "suspendedHelp": "使い続けるには、登録を解除してから、手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、登録し直してください",
+        "statusHelp": "会話が出ないときは、手元で `nd-runtime status` を打つと、見えているセッションと読めないセッションの理由が出ます",
+        "removeTitle": "手元のマシンの登録を解除しますか",
+        "removeBody": "{{name}} の登録を解除します。このマシンの会話は読めなくなります",
+        "removalKinds": {
+          "unselected": "選んでください",
+          "no_longer_used": "使わなくなった",
+          "compromised": "盗まれた・なくした・疑わしい"
+        },
+        "laneRepos": "画面から開発を流すことを許したリポジトリ",
+        "laneConcurrency": "同時に進める課題 {{count}} 件",
+        "laneConcurrencyUnset": "同時に進める課題の数は NDF の設定のまま",
+        "maxLanes": "同時に受けるレーン {{count}} 本"
+      },
+      "register": {
+        "title": "手元のマシンを登録する",
+        "updateTitle": "nd ランタイムを更新する",
+        "notReady": "nd ランタイムのファイルを用意できていません",
+        "step": "手順 {{step}} / 3",
+        "download": "nd ランタイムのファイル（nd-runtime.mjs）を取り、SHA-256 が次の値と同じことを照合します",
+        "verifyMac": "macOS",
+        "verifyLinux": "Linux・WSL2",
+        "update": "照合の後に次を打ちます。`init` と `register` は打ちません",
+        "next": "次へ",
+        "init": "自分の OS ユーザーのまま（sudo を付けずに）次を打ち、出たフィンガープリントとマシンの名前を入れます",
+        "issue": "登録の token を発行",
+        "token": "登録の token（この画面を閉じると、もう出せません）",
+        "tokenLost": "token を受け取れませんでした。一覧でこのマシンの登録を解除して、もう一度登録してください",
+        "register": "次を打ち、聞かれたら token を貼ります",
+        "install": "続けて、常駐サービスとして入れます",
+        "hook": "Claude Code の hook を入れます。この後に始めた Claude Code の会話が画面に出ます。外すには `hook-uninstall` を打ちます",
+        "noRelay": "送りたくない会話は、次のように起動すれば送りません",
+        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
+        "containerTitle": "開発コンテナを使う人向け",
+        "collector": "収集コンテナを起こします（PC で 1 回）",
+        "collectorCompose": "compose で起こすときは、次のように書きます",
+        "devcontainer": "開発コンテナの定義に足す行（devcontainer.json の場合）",
+        "devCompose": "開発コンテナの定義に足す行（compose の場合）",
+        "script": "設置の手順（nd-relay-container-setup.sh として、開発コンテナの定義の隣に置きます）",
+        "logsScript": "会話ログを退避して戻す手順（nd-relay-logs.sh として、設置の手順と同じディレクトリに置きます）",
+        "stopFirst": "定義に行を足すと、開発コンテナが作り直され、コンテナの中だけにある会話ログは消えます。作り直す前に、その開発コンテナで動いている Claude Code をすべて止め、次の手順で会話ログを PC に退避します",
+        "devcontainerSetup": "devcontainer.json の場合は、退避、作り直し、復元の順に進めます。コマンドは、2 つの手順のファイルを置いたディレクトリで、PC から打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます",
+        "devcontainerSave": "1. 作り直す前に、会話ログを退避します。初めて作る開発コンテナでは、退避と復元は要りません",
+        "devcontainerRestore": "2. 退避が終わったら、開発コンテナを作り直します。設置の手順は自動で動きます。作り直した後、Claude Code を起動する前に、会話ログを戻します。コンテナの名前が変わっていれば、dev を新しい名前にします",
+        "devComposeSetup": "compose の場合は、compose のファイルと 2 つの手順のファイルを置いたディレクトリで、PC から次を打ちます。会話ログの退避、作り直し、復元、設置を続けて行い、途中で失敗すればそこで止まります。dev は開発コンテナのサービスの名前に置き換えます。最後に、開発コンテナの中に新しいシェルが開きます",
+        "backupHelp": "退避した会話ログは、PC のホームの nd-relay-logs-dev.tar に残ります。以前の会話を画面で読めることを確かめてから消してください",
+        "containerHook": "どちらの場合も、設置の後に PC から次を打ち、開発コンテナの Claude Code に hook を入れます。コンテナを作り直したときも打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます"
+      },
+      "setup": {
+        "title": "マシンを登録",
+        "osLabel": "登録するマシンの OS",
+        "os": {
+          "macos": "macOS",
+          "linux": "Linux",
+          "wsl": "Windows（WSL2）"
+        },
+        "osHint": {
+          "macos": "普段使っているターミナルで打ってください。",
+          "linux": "登録するマシンのターミナルで打ってください（SSH でつないでも打てます）。",
+          "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで打ってください。"
+        },
+        "prereq": {
+          "macos": "Node.js 24 以上と tmux が要ります。無ければ brew install node tmux で入れてください。管理者の権限（sudo）は使いません。",
+          "linux": "Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux などで入れてください。",
+          "wsl": "WSL の中に Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux で入れてください。"
+        },
+        "command": "このコマンドを 1 つ打つと、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
+        "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
+        "waiting": "マシンからの接続を待っています。つながると、この表示は自分で変わります。",
+        "reissue": "コードを作り直す",
+        "legacy": "前の手順で登録する",
+        "lost": "コードを受け取れませんでした。作り直してください",
+        "found": "{{name}}（{{os}}）が見つかりました。",
+        "typeCode": "ターミナルに、次の確認コードを打ってください。打つと登録が終わり、常駐サービスと Claude Code の hook が入ります。",
+        "grants": "登録すると、このアカウントの画面から、このマシンでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
+        "notYours": "自分で打ったコマンドでなければ、確認コードを人に伝えず、この画面を閉じてください。",
+        "installing": "常駐サービスと hook を入れています。",
+        "environment": "動作環境を確かめています。足りないものを直すと、この表示は自分で進みます。",
+        "dockerMissing": "が動いていません。",
+        "dockerTooOld": "の版が古すぎます（26 以上が要ります）。",
+        "dockerFix": {
+          "macos": "Docker Desktop を入れて起動してください。",
+          "linux": "Docker Engine を入れ、自分の OS ユーザーで docker を打てるようにしてください（sudo usermod -aG docker $USER の後に入り直す）。",
+          "wsl": "Windows に Docker Desktop を入れ、設定の Resources → WSL integration でこのディストリビューションをオンにしてください。"
+        },
+        "runtimeName": "nd ランタイム",
+        "runtimeOutdated": "が古い版です。このダイアログを閉じて、もう一度「マシンを登録」からコマンドを打ってください。",
+        "done": "{{name}} を登録しました。マシンが起きている間は、自分でつながります。",
+        "updated": "{{name}} を更新しました。",
+        "expired": "コードの期限が切れました。作り直してください。",
+        "declined": "ターミナルで取りやめました。何も登録していません。",
+        "failed": "確認コードを 3 回違えたので、このコードは使えなくなりました。作り直してください。"
       }
     },
     "projectSettings": {
@@ -689,8 +872,8 @@
       },
       "transfer": {
         "title": "割り当てを移しますか",
-        "body_one": "終わっていないスプリント {{count}} 件を取り消します。取り消したスプリントは戻りません",
-        "body_other": "終わっていないスプリント {{count}} 件を取り消します。取り消したスプリントは戻りません"
+        "body_one": "終わっていないスプリント {{count}} 件を取り消します。動いているレーンは、マシンで止まるのを待ちます。取り消したスプリントは戻りません",
+        "body_other": "終わっていないスプリント {{count}} 件を取り消します。動いているレーンは、マシンで止まるのを待ちます。取り消したスプリントは戻りません"
       },
       "withdraw": {
         "title": "割り当ての移行を取り下げますか",
@@ -698,8 +881,8 @@
       },
       "close": {
         "title": "プロジェクトを閉じますか",
-        "body_one": "終わっていないスプリント {{count}} 件を取り消します。閉じた後はどのチームからも見えなくなり、元に戻せません",
-        "body_other": "終わっていないスプリント {{count}} 件を取り消します。閉じた後はどのチームからも見えなくなり、元に戻せません"
+        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{count}} 件）",
+        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{count}} 件）"
       },
       "states": {
         "renamed": "名前を変えました",
@@ -735,6 +918,20 @@
       },
       "states": {
         "failed": "作れませんでした"
+      },
+      "github": {
+        "title": "GitHub App を結ぶ",
+        "lead": "GitHub App をアカウントか組織に入れ、このチームで使うリポジトリを選びます",
+        "install": "GitHub App を入れる",
+        "connect": "入れてある App を結ぶ",
+        "leaving": "GitHub へ移ります",
+        "choose": "このチームで使うリポジトリを選んでください",
+        "allow": "{{account}} のリポジトリ",
+        "link": "選んだリポジトリを結ぶ",
+        "linked": "GitHub App を結びました",
+        "cancelled": "GitHub での確認が済んでいません。始め直してください",
+        "requested": "組織の管理者に GitHub App の承認を頼みました。承認の後に「入れてある App を結ぶ」を押してください",
+        "failed": "GitHub App を結べませんでした"
       }
     },
     "team": {
@@ -747,7 +944,8 @@
         "create": "チームを作る"
       },
       "items": {
-        "noName": "呼び名がありません",
+        "noName": "呼び名がありません（ID の末尾: {{id}}）",
+        "you": "あなた",
         "addedAt": "加えた時刻",
         "expires": "期限",
         "from": "移す元: {{team}}",
@@ -784,7 +982,8 @@
         "createTeam": "チームを作る",
         "create": "作る",
         "createProject": "プロジェクトを作る",
-        "acceptInvitation": "招待を受ける"
+        "acceptInvitation": "招待を受ける",
+        "copyLink": "リンクを写す"
       },
       "remove": {
         "title": "席を外しますか",
@@ -820,6 +1019,7 @@
         "accepted": "割り当てを受け入れました",
         "created": "チームを作りました",
         "joined": "チームに加わりました",
+        "linkCopied": "リンクを写しました",
         "failed": "処理できませんでした"
       },
       "defaults": {
@@ -829,42 +1029,20 @@
     "execution": {
       "sections": {
         "settings": "既定の実行の場所と推論の手段",
-        "keys": "持ち込みのキー",
-        "machines": "手元のマシン"
+        "keys": "持ち込みのキー"
       },
       "actions": {
         "change": "変える",
         "addKey": "キーを足す",
         "add": "足す",
         "remove": "外す",
-        "register": "手元のマシンを登録する"
+        "machines": "自分の設定を開く"
       },
       "items": {
         "addedAt": "足した時刻",
         "lastUsed": "最後に使った時刻",
         "neverUsed": "まだ使っていません",
-        "lastHeartbeat": "最後のハートビート",
-        "noHeartbeat": "まだハートビートがありません",
-        "maxLanes": "同時に {{count}} レーン",
-        "keyInHardware": "鍵の保存先: TPM",
-        "keyInFile": "鍵の保存先: ファイル（TPM が無く、鍵をファイルに置いています）",
-        "runtime": "nd ランタイム {{version}}",
-        "clockSkew": "時計のずれ {{seconds}} 秒"
-      },
-      "machineStates": {
-        "pending": "登録待ち",
-        "online": "動いている",
-        "offline": "つながっていない",
-        "suspended": "止めた"
-      },
-      "suspendedReasons": {
-        "token_reused": "登録の token が盗まれた兆候があり、止めました",
-        "owner_reported": "盗まれた・なくした・疑わしいとして外しました"
-      },
-      "removalKinds": {
-        "unselected": "選んでください",
-        "no_longer_used": "使わなくなった",
-        "compromised": "盗まれた・なくした・疑わしい"
+        "machineOnly": "今流せるのは手元のマシンだけです。サービスの実行環境はまだ選べません"
       },
       "addKey": {
         "title": "持ち込みのキーを足す",
@@ -874,25 +1052,17 @@
         "title": "キーを外しますか",
         "body": "{{provider}} のキーを外します。外したキーは使えなくなります"
       },
-      "removeMachine": {
-        "title": "手元のマシンを外しますか",
-        "body": "{{name}} を外します。外したマシンではスプリントを動かせなくなります"
-      },
-      "register": {
-        "title": "手元のマシンを登録する",
-        "notReady": "nd ランタイムの配布物の情報をまだ出せないため、登録へ進めません。配布物が用意されると、ここに配布物の URL と SHA-256 を出します"
-      },
       "empty": {
-        "keys": "持ち込みのキーはまだありません",
-        "machines": "手元のマシンはまだ登録していません"
+        "keys": "持ち込みのキーはまだありません"
       },
       "states": {
         "changed": "実行の場所と推論の手段を変えました",
         "keyAdded": "キーを足しました",
         "keyRemoved": "キーを外しました",
-        "machineRemoved": "手元のマシンを外しました",
-        "failed": "保存できませんでした"
-      }
+        "failed": "保存できませんでした",
+        "keysUnread": "持ち込みのキーを読めませんでした"
+      },
+      "machinesNote": "手元のマシンは、チームでなく自分に登録します。登録と、止めたマシンの登録の解除は「自分の設定」で行います"
     },
     "usage": {
       "sections": {
@@ -901,6 +1071,7 @@
         "records": "費用の記録"
       },
       "items": {
+        "plan": "料金プラン",
         "month": "月（UTC）",
         "used": "今月の使った額",
         "cap": "今の上限額",
@@ -1022,40 +1193,6 @@
         "required": "差し戻す理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
-      },
-      "drop_issues": {
-        "label": "外す課題",
-        "required": "外す課題を選んでください",
-        "tooLong": "外す課題が多すぎます",
-        "invalid": "外す課題を選び直してください",
-        "tooMany": "外す課題が多すぎます",
-        "tooFew": "外す課題を選んでください"
-      }
-    },
-    "questions_answer": {
-      "mode": {
-        "label": "答え方",
-        "required": "答え方を選んでください",
-        "tooLong": "答え方が長すぎます",
-        "invalid": "答え方を選び直してください"
-      },
-      "choice_id": {
-        "label": "選択肢",
-        "required": "選択肢を選んでください",
-        "tooLong": "選択肢が長すぎます",
-        "invalid": "選択肢を選び直してください"
-      },
-      "reason": {
-        "label": "添える文",
-        "required": "添える文を書いてください",
-        "tooLong": "添える文が長すぎます",
-        "invalid": "添える文を書き直してください"
-      },
-      "text": {
-        "label": "添える文",
-        "required": "答えを書いてください",
-        "tooLong": "答えが長すぎます",
-        "invalid": "答えを書き直してください"
       }
     },
     "sprints_cancel": {
@@ -1072,6 +1209,22 @@
         "required": "絞り込む文字を書いてください",
         "tooLong": "絞り込む文字が長すぎます",
         "invalid": "絞り込む文字を書き直してください"
+      },
+      "repository": {
+        "label": "絞り込み（リポジトリ）",
+        "required": "リポジトリを選んでください",
+        "invalid": "リポジトリを選び直してください"
+      },
+      "milestone": {
+        "label": "絞り込み（マイルストーン）",
+        "required": "マイルストーンを選んでください",
+        "tooLong": "マイルストーンの名前が長すぎます",
+        "invalid": "マイルストーンを選び直してください"
+      },
+      "issue": {
+        "label": "番号で足す（リポジトリ#番号）",
+        "required": "課題を acme/web#12 の形で書いてください",
+        "invalid": "課題を acme/web#12 の形で書いてください"
       }
     },
     "sprints_create": {
@@ -1087,6 +1240,17 @@
         "required": "レーンの順を選んでください",
         "tooMany": "レーンが多すぎます",
         "invalid": "レーンの順を選び直してください"
+      },
+      "machine_id": {
+        "label": "レーンを流すマシン",
+        "required": "マシンを選んでください",
+        "invalid": "マシンを選び直してください"
+      },
+      "title": {
+        "label": "スプリントの題（任意）",
+        "required": "題を書いてください",
+        "tooLong": "題が長すぎます",
+        "invalid": "題を書き直してください"
       }
     },
     "delegations_create": {
@@ -1332,12 +1496,49 @@
         "tooLong": "時刻帯の名前が長すぎます",
         "invalid": "時刻帯を選び直してください"
       }
+    },
+    "machines_create": {
+      "fingerprint": {
+        "label": "フィンガープリント",
+        "required": "フィンガープリントを入れてください",
+        "tooLong": "フィンガープリントが長すぎます",
+        "invalid": "フィンガープリントを入れ直してください"
+      },
+      "name": {
+        "label": "マシンの名前",
+        "required": "マシンの名前を入れてください",
+        "tooLong": "マシンの名前が長すぎます",
+        "invalid": "マシンの名前を入れ直してください"
+      }
+    },
+    "local_inputs_create": {
+      "question_id": {
+        "label": "問い",
+        "required": "問いを選んでください",
+        "invalid": "この問いには答えられません"
+      },
+      "answers": {
+        "label": "答え",
+        "required": "どの問いにも答えてください",
+        "tooShort": "どの問いにも答えてください",
+        "tooLong": "答えが長すぎます",
+        "tooMany": "答えの数が多すぎます",
+        "tooFew": "どの問いにも答えてください",
+        "invalid": "答えを書き直してください"
+      }
+    },
+    "notification_targets_create": {
+      "webhook_url": {
+        "label": "Slack の Incoming Webhook の URL",
+        "required": "URL を入れてください",
+        "invalid": "https://hooks.slack.com/services/ で始まる URL を入れてください"
+      }
     }
   },
   "write": {
     "blind": {
-      "title": "前の操作の結果を確かめられていません",
-      "body": "この端末では前に送った操作の結果を確かめられないため、新しく送ると二重に届くことがあります。新しく送りますか",
+      "title": "端末のデータを使えず、二重に届かないかを確かめられません",
+      "body": "端末のデータを使えないか、使えない間に送った操作が残っています。同じ操作を前に送っていなければ、そのまま送れます。前に送っていると、二重に届くことがあります。新しく送りますか",
       "action": "新しく送る"
     },
     "busy": "別のタブで、同じ操作の結果を確かめています。しばらくしてから、もう一度操作してください",
@@ -1348,5 +1549,229 @@
       "title": "前の操作が届いているかもしれません",
       "body": "前に送った操作がサーバーへ届いていると、新しく送った分と合わせて二重になります。新しく送りますか"
     }
+  },
+  "local": {
+    "render": {
+      "thinking": "思考",
+      "thinkingEmpty": "思考（中身は記録されていません）",
+      "showRest": "残り {{count}} 行を表示",
+      "toolOk": "成功",
+      "toolError": "エラー",
+      "toolWaiting": "結果を待っています",
+      "toolInput": "入力",
+      "toolResult": "結果",
+      "editBefore": "変更前",
+      "editAfter": "変更後",
+      "subagent": "サブエージェント: {{description}}",
+      "subagentThread": "サブエージェントの会話",
+      "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
+      "subagentMissing": "サブエージェントの会話は手元に見つかりません",
+      "fromScreen": "画面から送った文",
+      "command": "コマンド /{{name}} {{args}}",
+      "commandOutput": "出力",
+      "compact": "ここまでの会話を要約しました",
+      "compactSummary": "要約",
+      "systemError": "エラー",
+      "systemWarning": "注意",
+      "internal": "内部の行 {{count}} 件",
+      "sidechain": "サブエージェントの会話（{{agentId}}）",
+      "rawBlock": "知らない形のブロック",
+      "rawUnreadable": "読めない行",
+      "rawUnknown": "知らない形の行（type: {{type}}）",
+      "fileSwitch": "会話ログのファイルが切り替わりました",
+      "fileRewritten": "会話ログのファイルが書き直されました",
+      "gapMissing": "この間の会話は手元に残っていません",
+      "gapPaused": "この間は送るのを止めていました",
+      "sourceShow": "元の行を出す",
+      "sourceMissing": "この行は持っていません。古い分を読むと出せます",
+      "image": "画像（{{type}}・{{size}}）",
+      "imageSkipped": "画像（{{type}}。この画面では描きません）",
+      "imageShow": "画像を表示",
+      "imageFailed": "画像を描けませんでした",
+      "imageAlt": "会話の画像",
+      "question": "問い",
+      "questionWaiting": "答えを待っています",
+      "questionAnswered": "答えた"
+    },
+    "answer": {
+      "text": "ほかの答えを書く",
+      "send": "答えを送る",
+      "withdraw": "取り下げる",
+      "pending": "手元へ渡す前",
+      "claimed": "手元へ渡しています",
+      "delivered": "手元の Claude Code が受け取りました",
+      "failed": "渡せませんでした。手元の端末で先に答えたか、問いが閉じています",
+      "sent": "答えを送りました",
+      "withdrawn": "答えを取り下げました",
+      "actionFailed": "送れませんでした"
+    },
+    "session": {
+      "flow": "手元の会話",
+      "roleConductor": "レーン",
+      "placeHost": "ホスト",
+      "place": "{{machine}} › {{place}}",
+      "lastReceived": "最後に受けた時刻",
+      "lastRead": "最後に読んだ時刻",
+      "readOnly": "レーンの会話は読むだけです",
+      "empty": "まだ発言がありません",
+      "older": "古い分を読む",
+      "olderFailed": "古い分を読めませんでした",
+      "olderOffline": "これより前は、つながると読めます",
+      "newer": "新しい分を読む",
+      "latest": "最新へ戻る",
+      "unseen": "新しい発言 {{count}} 件",
+      "reloading": "読み込んでいます",
+      "unit": {
+        "human": "人の発言",
+        "assistant": "AI の応答",
+        "tool": "ツールの結果",
+        "system": "システム",
+        "other": "そのほか"
+      },
+      "unitAria": "{{kind}} {{at}}",
+      "stateAsOf": "状態を確かめた時刻",
+      "toEnd": "最新の発言へ",
+      "past": "過去の会話",
+      "pastEmpty": "同じ場所の終わった会話はありません",
+      "pastFailed": "過去の会話を読み込めませんでした",
+      "terminal": "ターミナル",
+      "terminalAttach": "マシンのターミナルで次のコマンドを実行すると、このセッションの端末につながります。抜けるときは Ctrl+B の後に D を押します",
+      "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。手元の端末で動いている間は、実行せずにその端末を使ってください",
+      "stopped": "停止中"
+    },
+    "notices": {
+      "offline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
+      "offlineNever": "マシンとつながっていません。手元の Claude Code が止まったとは限りません",
+      "paused": "一時停止中です。手元で `nd-runtime resume` を打つと送り始めます",
+      "quota": "送る量の上限に達しています。手元の会話ログは残っているので、上限が戻ると続きから届きます",
+      "outdated": "nd ランタイムを更新してください（{{version}} 以上が要ります）。更新するまで会話は届きません",
+      "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）。ホストの会話は届いています",
+      "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
+      "responseUnverified": "{{at}} に、マシンが署名を検証できない応答を受け、使わずに捨てました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
+      "updateSteps": "更新の手順",
+      "tmuxMissing": "レーンを受けられません（tmux が見つかりません）。マシンに tmux を入れ、`install` をもう一度打ってください",
+      "ndfMissing": "レーンを受けられません（ndf が見つかりません）。マシンに NDF を入れ、`install` をもう一度打ってください",
+      "ndfTooOld": "レーンを受けられません（NDF が `ndf run` の `--detach` か `--stop` を知らない版です）。両方を持つ版に上げてください",
+      "ndfFailed": "レーンを受けられません（ndf が動きません）。マシンの端末で `ndf run --help` を打つと理由が出ます"
+    },
+    "list": {
+      "title": "セッション",
+      "state": {
+        "attention": "要対応",
+        "running": "実行中",
+        "idle": "アイドル",
+        "unknown": "状態が分からない",
+        "stopped": "停止中"
+      },
+      "mode": {
+        "label": "一覧の並べ方",
+        "state": "状態別",
+        "machine": "マシン別"
+      },
+      "new": {
+        "action": "新しいセッション",
+        "body": "登録したマシンで Claude Code を始めると、そのセッションが一覧に出ます。画面から始める操作は準備中です",
+        "machines": "マシンを開く"
+      },
+      "empty": "セッションがありません",
+      "emptyTeam": "このチームのセッションはありません",
+      "failed": "セッションの一覧を読み込めませんでした",
+      "stopped_one": "停止中 {{count}} 件",
+      "stopped_other": "停止中 {{count}} 件",
+      "runs_one": "ndf run の Issue {{count}} 件",
+      "runs_other": "ndf run の Issue {{count}} 件",
+      "activeOf": "起動中 {{active}} / 全体 {{total}}",
+      "containerStopped": "コンテナが停止中",
+      "ended": "会話は終了",
+      "readableUntil": "（{{date}} まで読めます）",
+      "unknownNote": "nd ランタイムが状態を知らせていません。更新してから次の指示を送ると、状態が分かるようになります",
+      "otherAttention_one": "ほかに要対応のセッションが {{count}} 件あります",
+      "otherAttention_other": "ほかに要対応のセッションが {{count}} 件あります",
+      "unassigned_one": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
+      "unassigned_other": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
+      "showAll": "すべてのチームを出す"
+    },
+    "machines": {
+      "title": "手元のマシン",
+      "state": {
+        "online": "オンライン",
+        "offline": "つながっていません",
+        "paused": "一時停止中",
+        "pending": "登録待ち",
+        "suspended": "止めた"
+      },
+      "noHeartbeat": "まだ受けていません",
+      "containerNote": "コンテナの区別は表示のためのものです。このマシンの会話を読めるのは、マシンを登録した人だけです",
+      "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
+    },
+    "runs": {
+      "title": "ndf run で流している Issue",
+      "running": "進行中",
+      "stopped": "止まった",
+      "done": "終わった",
+      "step": "工程: {{step}}",
+      "stoppedStep": "止まった工程: {{step}}",
+      "pr": "PR #{{pr}}",
+      "noPr": "PR はまだ無い",
+      "cost": "費用",
+      "updated": "最後の変化",
+      "reason": "理由: {{reason}}"
+    },
+    "status": {
+      "label": "セッションの状態",
+      "effort": "effort {{effort}}",
+      "context": "コンテキスト {{used}}%",
+      "limit5h": "5 時間 {{used}}%",
+      "limit7d": "7 日 {{used}}%",
+      "note": "（注意）",
+      "warn": "（警告）",
+      "updatedAt": "{{at}}に更新",
+      "staleAt": "{{at}}の値",
+      "stale": "（古い値）",
+      "details": "詳しく",
+      "version": "Claude Code {{version}}",
+      "account": "アカウント {{account}}"
+    },
+    "message": {
+      "label": "手元の Claude Code へ送る文",
+      "send": "送る",
+      "withdraw": "取り下げる",
+      "note": "ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
+      "pending": "待っています",
+      "claimed": "手元へ渡しています",
+      "delivered": "手元の Claude Code へ渡しました",
+      "failed": "渡せませんでした。会話が終わったか、文を受け取れない起動のしかたです",
+      "required": "文を書いてください",
+      "tooLong": "文が長すぎます",
+      "sent": "文を送りました",
+      "withdrawn": "文を取り下げました",
+      "placeholder": "Claude に返信",
+      "keys": "Enter で送信、Shift+Enter で改行します。",
+      "queued": "送った文は、現在の処理が終わると渡されます。",
+      "stopped": "停止中のセッションです。再開すると会話を続けられます"
+    },
+    "panel": {
+      "queue": "キュー",
+      "run": "実行の詳細",
+      "approval": "承認資料",
+      "question": "判断資料",
+      "soon": "この内容は準備中です"
+    }
+  },
+  "externalLink": {
+    "title": "外のサイトを開きます",
+    "body": "次の URL を新しいタブで開きます。",
+    "open": "開く"
+  },
+  "plans": {
+    "unlimited": "上限なし"
+  },
+  "copy": {
+    "action": "コピー",
+    "done": "コピーしました",
+    "failed": "コピーできませんでした",
+    "message": "発言をコピー",
+    "code": "コードをコピー",
+    "command": "コマンドをコピー"
   }
 }

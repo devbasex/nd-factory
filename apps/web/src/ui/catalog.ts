@@ -3,12 +3,15 @@ import { AppFrame } from "./app-frame.tsx";
 import { Button } from "./button.tsx";
 import { Collapsible } from "./collapsible.tsx";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
+import { CopyButton } from "./copy-button.tsx";
 import { DataList } from "./data-list.tsx";
 import { DetailList } from "./detail-list.tsx";
 import { DocumentBody } from "./document-body.tsx";
 import { EmptyState } from "./empty-state.tsx";
 import { ErrorNotice } from "./error-notice.tsx";
+import { ExternalLinkDialog } from "./external-link-dialog.tsx";
 import { Loading } from "./loading.tsx";
+import { Menu } from "./menu.tsx";
 import { MoneyText } from "./money-text.tsx";
 import { OfflineBanner } from "./offline-banner.tsx";
 import { PendingBadge } from "./pending-badge.tsx";
@@ -17,11 +20,13 @@ import { StatusBadge } from "./status-badge.tsx";
 import { TextField } from "./text-field.tsx";
 import { TimeText } from "./time-text.tsx";
 import { TopBar } from "./top-bar.tsx";
+import { UpdateNotice } from "./update-notice.tsx";
 
 // 部品のカタログ。このディレクトリの *.tsx と両方向で一致することを単体テストが照合する
 
 export const CATALOG = [
   { name: "AppFrame", file: "app-frame.tsx", component: AppFrame },
+  { name: "Menu", file: "menu.tsx", component: Menu },
   { name: "TopBar", file: "top-bar.tsx", component: TopBar },
   { name: "DataList", file: "data-list.tsx", component: DataList },
   { name: "DetailList", file: "detail-list.tsx", component: DetailList },
@@ -31,13 +36,16 @@ export const CATALOG = [
   { name: "Loading", file: "loading.tsx", component: Loading },
   { name: "ErrorNotice", file: "error-notice.tsx", component: ErrorNotice },
   { name: "ConfirmDialog", file: "confirm-dialog.tsx", component: ConfirmDialog },
+  { name: "ExternalLinkDialog", file: "external-link-dialog.tsx", component: ExternalLinkDialog },
   { name: "OfflineBanner", file: "offline-banner.tsx", component: OfflineBanner },
   { name: "PendingBadge", file: "pending-badge.tsx", component: PendingBadge },
   { name: "ActionResult", file: "action-result.tsx", component: ActionResult },
   { name: "TimeText", file: "time-text.tsx", component: TimeText },
   { name: "MoneyText", file: "money-text.tsx", component: MoneyText },
   { name: "DocumentBody", file: "document-body.tsx", component: DocumentBody },
+  { name: "CopyButton", file: "copy-button.tsx", component: CopyButton },
   { name: "Button", file: "button.tsx", component: Button },
   { name: "TextField", file: "text-field.tsx", component: TextField },
   { name: "SelectField", file: "select-field.tsx", component: SelectField },
+  { name: "UpdateNotice", file: "update-notice.tsx", component: UpdateNotice },
 ] as const;

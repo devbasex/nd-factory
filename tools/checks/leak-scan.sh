@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# gitleaks の 1 回の探し（#1 の決定 3。中身は docs/design-process/issue-1/design-detail.md の「gitleaks の設定と leak-check のジョブ」）。
+# gitleaks の 1 回の探し（#1 の決定 3。設計は docs/nd-factory/detail/leak-scan.md）。
 # gitleaks のすべての実行はこのスクリプトを通す（leak-check のジョブと tools/test/leak-scan.integration.test.ts）。
 # 引数と前提を確かめて、本体（leak_scan/main.py。Python の標準ライブラリだけ）へ渡す（#98）。
 # gitleaks の除外（値の行の gitleaks:allow・.gitleaksignore・前の報告）を効かなくし、当たりを規則・ファイル・行・コミットだけで出す。
 # 当たった行の残り・コミットの本文・作者は出さない（同じ行の別の秘密や、伏せた値の前後が記録に残るため）。
 # ファイルの名前も秘密の値を含み得るので、--paths を渡さなければ file-<番号>（名前の順の通し番号）に替えて出す。
 # gitleaks が中身を読まずに飛ばすファイル・名前で外すファイル・アーカイブと圧縮ファイルの中は、一時の写しで探し直し、
-# 探し終えたことを確かめられなければ、当たりが無くても 1 で終える（仕様は docs/specifications/leak-check.md）。
+# 探し終えたことを確かめられなければ、当たりが無くても 1 で終える（設計は docs/nd-factory/detail/leak-scan.md）。
 # 今のディレクトリを探す木の根として打つ。
 #
 # 使い方: leak-scan.sh <dir|git> <設定> [--range <範囲>] [--report <報告のファイル>] [--paths]
@@ -14,7 +14,7 @@
 #   設定: 必ず渡す。省くと gitleaks は探す木の根の .gitleaks.toml を読み、既定の規則が抜けるため
 #   --report: 当たりを JSON で書く先（探す木の外に置く）。項目は RuleID・File・StartLine・EndLine・Commit だけ
 #   --paths: File に実際のファイルの名前を出し、gitleaks の生の出力も標準エラーへ出す。手元で当たりの場所を引くときだけ渡す（CI のジョブは渡さない）
-# 終了コード: 0 当たり無し、1 当たりがある・gitleaks が失敗した・読めずに飛ばした対象か探し終えたことを確かめられない対象がある・python3 か git が無いか版が古い、2 引数の誤り・除外のファイルがある
+# 終了コード: 0 当たり無し、1 当たりがある・gitleaks が失敗した・読めずに飛ばした対象か探し終えたことを確かめられない対象がある・使える Python か git が無いか版が古い、2 引数の誤り・除外のファイルがある
 set -euo pipefail
 
 usage() {
@@ -71,9 +71,10 @@ cannot_scan() {
   exit 1
 }
 
-command -v python3 >/dev/null 2>&1 || cannot_scan "python3 が無い"
-# 本体は tomllib（Python 3.11 以降）を読み込む
-python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1 || cannot_scan "python3 が 3.11 より古い"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=leak_scan/find-python.sh
+source "$script_dir/leak_scan/find-python.sh"
+python="$(find_python)" || cannot_scan "$NO_PYTHON_MESSAGE"$'\n'"$(python_hint)"
 # 履歴の探しは git check-attr --source（Git 2.40 以降）を使う
 if [[ "$mode" == git ]]; then
   if [[ ! "$(git --version 2>/dev/null)" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] ||
@@ -89,5 +90,4 @@ if [[ "$mode" == git ]] && ! git rev-list --quiet "${range:-HEAD}" -- >/dev/null
 fi
 
 # -B: 探す木の中に __pycache__ を作らない
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-exec python3 -I -B "$script_dir/leak_scan/main.py" "$mode" "$config" "$range" "$report" "$paths"
+exec "$python" -I -B "$script_dir/leak_scan/main.py" "$mode" "$config" "$range" "$report" "$paths"

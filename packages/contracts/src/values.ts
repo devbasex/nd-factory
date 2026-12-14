@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// 国や地域で読み違えない値の形（docs/design/api.md の「値の形」、I15）。
+// 国や地域で読み違えない値の形（docs/nd-factory/detail/contracts.md の「値の形」、I15）。
 // どれも JSON Schema へそのまま写る正規表現・長さ・列挙・整数だけで書き、refine と transform を使わない（決定 4・5）
 
 // 要求の本文の要素の数の上限（操作の規約の値。operation.ts が同じ値を出す）

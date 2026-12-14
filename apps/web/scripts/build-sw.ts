@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, rm, stat } from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Rollup } from "vite";
@@ -18,6 +18,10 @@ export async function precacheList(distDir: string): Promise<string[]> {
   const paths = new Set(["/index.html", "/manifest.webmanifest"]);
   for (const entry of Object.values(manifest)) {
     for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) paths.add(`/${file}`);
+  }
+  // Web Worker の束ね（会話の解析。assets/<名前>.worker-<ハッシュ>.js）。ビルドの一覧に載らない版でも、オフラインの会話の読み出しに要るので保存する
+  for (const name of await readdir(join(distDir, "assets")).catch(() => [] as string[])) {
+    if (/\.worker-[^/]*\.js$/.test(name)) paths.add(`/assets/${name}`);
   }
   // 名前の決まったファイルが直に参照する、公開のファイル
   const html = await readFile(join(distDir, "index.html"), "utf8");

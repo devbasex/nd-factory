@@ -1,7 +1,6 @@
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import lanesListDoc from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import progressEventsDoc from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
-import questionsListDoc from "@nd-factory/contracts/generated/dummy/questions.list.json";
 import sprintsGetDoc from "@nd-factory/contracts/generated/dummy/sprints.get.json";
 import sprintsListDoc from "@nd-factory/contracts/generated/dummy/sprints.list.json";
 import usageRecordsDoc from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
@@ -10,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
+import { ApprovalsScreen } from "../src/screens/approvals.tsx";
 import { SprintDetailScreen } from "../src/screens/sprint-detail.tsx";
 import { SprintsScreen } from "../src/screens/sprints.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
@@ -24,7 +24,6 @@ const SPRINT = (sprintsGetDoc as { normal: { item: Row }[] }).normal[0]!.item;
 const LANES = pageOf(lanesListDoc).items;
 const EVENTS = pageOf(progressEventsDoc);
 const APPROVALS = pageOf(approvalsListDoc).items;
-const QUESTIONS = pageOf(questionsListDoc).items;
 const USAGE = pageOf(usageRecordsDoc).items;
 const PROJECT = SPRINT["project_id"] as string;
 const SPRINT_ID = SPRINT["sprint_id"] as string;
@@ -88,8 +87,6 @@ const detailHandler =
         return EVENTS;
       case "approvals.list":
         return list(APPROVALS);
-      case "questions.list":
-        return list(QUESTIONS);
       case "usage_records.list":
         return list(USAGE);
       default:
@@ -142,6 +139,19 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
+// 端末のデータを使える口。送信中の記録を置けるので、確認のダイアログを通さずに送れる
+const deviceFor = () =>
+  ({
+    takeRejection: () => null,
+    begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+    apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
+    readSnapshot: async () => ({ kind: "none" }),
+    pendingOf: async () => null,
+    watch: () => () => {},
+    records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
+    subscribe: () => () => {},
+  }) as unknown as ScreenDevice;
+
 const rowsReady = (host: HTMLElement) => until(() => expect(host.querySelector('[data-state="rows"]')).not.toBeNull());
 
 describe("スプリントの一覧（R3）", () => {
@@ -178,7 +188,7 @@ describe("スプリントの一覧（R3）", () => {
 });
 
 describe("スプリントの詳細（R5）", () => {
-  it("見出しに題・状態・プロジェクト・始めた人・実行の場所・推論の手段・通貨つきの費用を出す", async () => {
+  it("見出しに題・状態・プロジェクト・始めた人・実行の場所・通貨つきの費用を出す", async () => {
     const { host } = detailScreen(detailHandler());
     await rowsReady(host);
     const heading = host.querySelector<HTMLElement>("[data-heading]")!;
@@ -186,24 +196,24 @@ describe("スプリントの詳細（R5）", () => {
     expect(heading.textContent).toContain("動いている");
     expect(heading.textContent).toContain("acme-web");
     expect(heading.textContent).toContain(SPRINT["started_by_name"] as string);
-    expect(heading.textContent).toContain("サービスの実行環境");
-    expect(heading.textContent).toContain("サービスの推論");
+    expect(heading.textContent).toContain("手元のマシン");
+    expect(heading.textContent).not.toContain("推論の手段");
     await until(() => expect(heading.textContent).toContain("$3.05"));
   });
 
-  it("人を待つものは、このスプリントの承認の依頼と問いだけを待ち始めた古い順に出す", async () => {
+  it("人を待つものは、このスプリントの承認の依頼だけを待ち始めた古い順に出す", async () => {
     const { host, calls } = detailScreen(detailHandler());
     await rowsReady(host);
-    const own = [...APPROVALS, ...QUESTIONS]
+    const own = APPROVALS
       .filter((r) => r["sprint_id"] === SPRINT_ID && r["state"] === "waiting")
       .sort((a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string));
     await until(() => expect(host.querySelectorAll('[data-section="waiting"] [data-row]')).toHaveLength(own.length));
     const ids = [...host.querySelectorAll<HTMLElement>('[data-section="waiting"] [data-row]')].map((r) => r.dataset["row"]);
-    expect(ids).toEqual(own.map((r) => r["approval_id"] ?? r["question_id"]));
+    expect(ids).toEqual(own.map((r) => r["approval_id"]));
     expect(calls.find((c) => c.name === "approvals.list")?.item).toEqual({ state: "waiting", project_ids: [PROJECT], sprint_id: SPRINT_ID });
   });
 
-  it("レーンはリポジトリごとに状態・待つレーン・課題ごとの状態・PR と CI を出す", async () => {
+  it("レーンはリポジトリごとに状態・待つレーン・課題ごとの状態・PR・残った条件・止まった理由を出す", async () => {
     const { host } = detailScreen(detailHandler());
     await rowsReady(host);
     const lanes = [...host.querySelectorAll<HTMLElement>("[data-lane]")];
@@ -212,9 +222,39 @@ describe("スプリントの詳細（R5）", () => {
     const shown = host.querySelector<HTMLElement>(`[data-lane="${waiting["lane_id"] as string}"]`)!;
     const awaited = LANES.find((l) => l["lane_id"] === (waiting["after"] as string[])[0])!;
     expect(shown.querySelector("[data-after]")?.textContent).toContain(awaited["repository"] as string);
-    const withPr = LANES.find((l) => l["pull_request"] !== null)!;
-    const prLane = host.querySelector<HTMLElement>(`[data-lane="${withPr["lane_id"] as string}"]`)!;
-    expect(prLane.querySelector("a")?.getAttribute("href")).toBe((withPr["pull_request"] as Row)["url"]);
+    const issue = (ref: string) => host.querySelector<HTMLElement>(`[data-issue="${ref}"]`)!;
+    expect(issue("acme/web#12").querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/web/pull/14");
+    expect(issue("acme/web#12").textContent).toContain("費用の参考 $1.25");
+    expect(issue("acme/docs#3").querySelector("[data-unmet]")?.textContent).toContain("実機で確かめる");
+    expect(issue("acme/api#9").textContent).toContain("NDF が止まりました");
+    expect(issue("acme/api#9").querySelector("[data-stop-text]")?.textContent).toBe("レビューの指摘が残った");
+  });
+
+  it("マシンとつながらない・読めない進みは、状態を変えずに添える", async () => {
+    const odd = { ...LANES[0]!, offline_since: "2026-01-02T01:00:00.000Z", status_unreadable: true, issues: [{ ...(LANES[0]!["issues"] as Row[])[0]!, unreadable: "paused_by_moon" }] };
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list([odd]) }));
+    await rowsReady(host);
+    const lane = host.querySelector<HTMLElement>("[data-lane]")!;
+    expect(lane.querySelector(".nd-badge")?.textContent).toContain("動いている");
+    expect(lane.querySelector("[data-offline] time")?.getAttribute("datetime")).toBe("2026-01-02T01:00:00.000Z");
+    expect(lane.textContent).toContain("最後に読めた状態を出しています");
+    expect(lane.textContent).toContain("paused_by_moon");
+  });
+
+  it("止まったレーンの「続きから流す」は、レーンの版を添えて 1 回送る。持ち主でなければ出さない", async () => {
+    const stopped = LANES.find((l) => l["state"] === "stopped")!;
+    const { host, calls } = detailScreen(detailHandler({ "lanes.resume": () => ({ ok: true, item: { lane_id: stopped["lane_id"], state: "waiting", version: 2 } }) }), deviceFor());
+    await rowsReady(host);
+    click(buttonNamed(host, "続きから流す"));
+    await until(() => expect(host.textContent).toContain("続きから流します"));
+    const sent = calls.filter((c) => c.name === "lanes.resume");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.item).toMatchObject({ project_id: PROJECT, sprint_id: SPRINT_ID, lane_id: stopped["lane_id"], version: stopped["version"] });
+    unmountAll();
+    const other = detailScreen(detailHandler({ "lanes.list": () => list([{ ...stopped, can_resume: false }]) }));
+    await rowsReady(other.host);
+    expect(buttonNamed(other.host, "続きから流す")).toBeUndefined();
+    expect(other.host.textContent).toContain("マシンの持ち主が、続きから流せます");
   });
 
   it("進捗の事象は新しい順の 50 件を出し、「古い事象を読む」で続きを末尾に足す", async () => {
@@ -231,14 +271,15 @@ describe("スプリントの詳細（R5）", () => {
     expect(buttonNamed(host, "古い事象を読む")).toBeUndefined();
   });
 
-  it("「取り消す」は止まるレーンの数と取り消せないことを確認のダイアログで出し、確定するまで送らない", async () => {
+  it("「取り消す」は取り消すレーンの数と取り消せないことを確認のダイアログで出し、確定するまで送らない", async () => {
     const { host, calls } = detailScreen(detailHandler());
     await rowsReady(host);
     const cancels = () => calls.filter((c) => c.name === "sprints.cancel");
     click(buttonNamed(host, "取り消す"));
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
-    const stopping = LANES.filter((l) => ["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap"].includes(l["state"] as string)).length;
-    expect(dialog.textContent).toContain(`${stopping} 本のレーンが止まります`);
+    const stopping = LANES.filter((l) => !["finished", "failed", "canceled"].includes(l["state"] as string)).length;
+    expect(dialog.textContent).toContain(`${stopping} 本のレーンを取り消します`);
+    expect(dialog.textContent).toContain("動いているレーンは、マシンで止まってから取り消しになります");
     expect(dialog.textContent).toContain("元に戻せません");
     expect(cancels()).toHaveLength(0);
     click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "やめる"));
@@ -249,7 +290,36 @@ describe("スプリントの詳細（R5）", () => {
     await until(() => expect(cancels()).toHaveLength(1));
     expect(cancels()[0]!.item).toMatchObject({ sprint_id: SPRINT_ID, version: SPRINT["version"] });
     expect(cancels()[0]!.item["idempotency_key"]).toEqual(expect.any(String));
-    await until(() => expect(host.textContent).toContain("取り消しました"));
+    await until(() => expect(host.textContent).toContain("取り消しを受け付けました"));
+  });
+
+  it("動いているレーンの取り消しを待つ間は「取り消しています」と示し、もう一度は押せない。つなぐコマンドは動いている課題に出す（#576）", async () => {
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list([{ ...LANES[0]!, canceling: true }]) }));
+    await rowsReady(host);
+    expect(host.querySelector("[data-canceling]")?.textContent).toBe("取り消しています。マシンで止まるのを待っています");
+    expect(buttonNamed(host, "取り消す")?.disabled).toBe(true);
+    expect(host.querySelector("[data-attach] code")?.textContent).toBe("tmux -L ndf attach -t acme-web");
+  });
+
+  it.each([
+    { over: { stop_reason: "login_required", stop_config_dir: "/home/acme/.claude" }, guide: "マシンでログインしてから", selector: "[data-config-dir] code", value: "/home/acme/.claude" },
+    { over: { stop_reason: "account_limit", stop_resets_at: "2026-01-02T05:00:00.000Z" }, guide: "枠が戻ってから", selector: "[data-resets-at] time", value: null },
+    { over: { stop_reason: "input_wait", attach: "tmux -L acme attach" }, guide: "マシンの端末でつないで答えてください", selector: "[data-attach] code", value: "tmux -L acme attach" },
+    { over: { stop_reason: "relaunch_limit" }, guide: "起動し直しの回数の上限に達しました", selector: "[data-stop-text]", value: "NDF の理由の文" },
+    // 知らない種類
+    { over: { stop_reason: "run_stopped" }, guide: "NDF が止まりました", selector: "[data-stop-text]", value: "NDF の理由の文" },
+  ])("止まった理由 $over.stop_reason ごとに、次にすることを案内する（#605）", async ({ over, guide, selector, value }) => {
+    const stopped = LANES.find((l) => l["state"] === "stopped")!;
+    const issue = { ...(stopped["issues"] as Record<string, unknown>[])[0], stop_text: "NDF の理由の文", ...over };
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list([{ ...stopped, stop_reason: over.stop_reason, issues: [issue] }]) }));
+    await rowsReady(host);
+    const row = host.querySelector("[data-issue]");
+    expect(row?.textContent).toContain(guide);
+    const shown = row?.querySelector(selector);
+    expect(shown).not.toBeNull();
+    if (value !== null) expect(shown?.textContent).toBe(value);
+    expect(row?.querySelectorAll("[data-config-dir], [data-resets-at], [data-attach]")).toHaveLength(selector === "[data-stop-text]" ? 0 : 1);
+    expect(row?.querySelector("[data-stop-text]")?.textContent).toBe("NDF の理由の文");
   });
 
   it("もう終わっていた（409 state_mismatch）ら、その旨を出して読み直す", async () => {
@@ -433,6 +503,107 @@ describe("スプリントの詳細（R5）の読み出しの状態の出し分�
     const rows = stateOf(host, "rows")!;
     expect(notice.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(stateOf(host, "error")).toBeNull();
+  });
+});
+
+describe("スプリントの詳細（R5）と、端末に残った写しの形", () => {
+  const WAITING = APPROVALS.filter((r) => r["sprint_id"] === SPRINT_ID && r["state"] === "waiting");
+  const DETAIL = { "sprints.get": SPRINT, "lanes.list": LANES, "progress_events.list": EVENTS.items };
+  // 読み直しの結果を置ける端末のデータ。stored は「種類/対象の ID」ごとの写しの値
+  const storing = (stored: Map<string, unknown>) =>
+    ({
+      ...deviceFor(),
+      pending: async () => [],
+      apply: async (_t: unknown, read: { snapshots: { kind: string; targetId: string; value: unknown }[] }, _p: unknown, show: () => void) => {
+        for (const s of read.snapshots) stored.set(`${s.kind}/${s.targetId}`, s.value);
+        show();
+        return "shown";
+      },
+      readSnapshot: async (kind: string, targetId: string) => {
+        const key = `${kind}/${targetId}`;
+        return stored.has(key) ? { kind: "value", value: stored.get(key), receivedAt: NOW, generation: 0 } : { kind: "none" };
+      },
+    }) as unknown as ScreenDevice;
+  const waitingRows = (host: HTMLElement) => host.querySelectorAll('[data-section="waiting"] [data-row]');
+  const WAITING_KEY = `approvals-list/sprint:${SPRINT_ID}`;
+
+  it("待ちの写しが #8 より前の組の形（approvals.list と questions.list）で残っていても、使わずに読み直す（#584）", async () => {
+    const stored = new Map<string, unknown>([
+      [`sprint/${SPRINT_ID}`, DETAIL],
+      [WAITING_KEY, { "approvals.list": WAITING, "questions.list": [] }],
+    ]);
+    const { host } = detailScreen(detailHandler(), storing(stored));
+    await rowsReady(host);
+    await until(() => expect(waitingRows(host)).toHaveLength(WAITING.length));
+    // 写しは今の形に置き換わる
+    expect(Array.isArray(stored.get(WAITING_KEY))).toBe(true);
+  });
+
+  it("形の違う写しは、つながっていないときも、読み直しに失敗したときも使わない", async () => {
+    const old = () =>
+      new Map<string, unknown>([
+        [`sprint/${SPRINT_ID}`, DETAIL],
+        [WAITING_KEY, { "approvals.list": WAITING }],
+      ]);
+    for (const [handler, online] of [[detailHandler(), false], [detailHandler({ "approvals.list": () => UNAVAILABLE }), true]] as const) {
+      const { host } = detailScreen(handler, storing(old()), online);
+      await rowsReady(host);
+      await until(() => expect(host.querySelector('[data-section="waiting"]')).not.toBeNull());
+      expect(waitingRows(host)).toHaveLength(0);
+      expect(host.querySelectorAll("[data-lane]")).toHaveLength(LANES.length);
+    }
+  });
+
+  it("始めた後の詳細を開き直しても、自分が置いた写しから出して落ちない", async () => {
+    const stored = new Map<string, unknown>();
+    const lanes = LANES.map((l) => ({ ...l, state: "assigned" }));
+    const handler = detailHandler({ "lanes.list": () => list(lanes) });
+    for (let i = 0; i < 2; i++) {
+      const { host } = detailScreen(handler, storing(stored));
+      await rowsReady(host);
+      await until(() => expect(waitingRows(host)).toHaveLength(WAITING.length));
+      expect(host.querySelectorAll("[data-lane]")).toHaveLength(LANES.length);
+    }
+    expect([...stored.keys()].sort()).toEqual([WAITING_KEY, `sprint/${SPRINT_ID}`].sort());
+  });
+
+  it("先に承認待ちの一覧（R16）を開いて写しを置いた後でも、正しく出す", async () => {
+    const stored = new Map<string, unknown>();
+    const { client } = clientOf((name) =>
+      name === "approvals.list" ? list(APPROVALS.filter((r) => r["project_id"] === PROJECT)) : list([]),
+    );
+    const first = render(
+      <ApprovalsScreen
+        client={client as RouteClient<"R16">}
+        io={ioOf(storing(stored))}
+        role="unknown"
+        frame={FRAME}
+        self={null}
+        params={{}}
+        projects={async () => ({ kind: "ok", items: [{ project_id: PROJECT, name: "acme-web" }] }) as never}
+      />,
+    );
+    await until(() => expect(first.host.querySelector("[data-row]")).not.toBeNull());
+    expect(stored.get(`approvals-list/waiting:${PROJECT}`)).toMatchObject({ "stopped_issues.list": [] });
+    const { host } = detailScreen(detailHandler(), storing(stored));
+    await rowsReady(host);
+    await until(() => expect(waitingRows(host)).toHaveLength(WAITING.length));
+  });
+
+  it("1 つの欄を描けなくても、ほかの欄は出し、その欄の「もう一度」で読み直せば戻る", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    let broken = true;
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list(broken ? LANES.map((l) => ({ ...l, issues: undefined })) : LANES) }));
+    await rowsReady(host);
+    expect(host.querySelector("[data-heading] h2")?.textContent).toBe(SPRINT["title"]);
+    expect(host.querySelectorAll("[data-event]").length).toBeGreaterThan(0);
+    const failed = host.querySelector('[data-state="error"]');
+    expect(failed).not.toBeNull();
+    broken = false;
+    click(failed?.querySelector("button"));
+    await until(() => expect(host.querySelectorAll("[data-lane]")).toHaveLength(LANES.length));
+    expect(host.querySelector('[data-state="error"]')).toBeNull();
+    quiet.mockRestore();
   });
 });
 

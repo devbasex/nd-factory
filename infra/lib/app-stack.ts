@@ -1,16 +1,20 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
-import { infraValues, type Settings } from "@nd-factory/contracts/settings";
+import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
+import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
-import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
-import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
-import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import { ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
+import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import {
   Function as CloudFrontFunction,
   Distribution,
+  type IDistribution,
   FunctionCode,
   FunctionEventType,
   FunctionRuntime,
@@ -33,14 +37,17 @@ import {
 } from "aws-cdk-lib/aws-cognito";
 import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
-import { Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
-import { Architecture, Runtime } from "aws-cdk-lib/aws-lambda";
+import { type IKey, Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
+import { Architecture, FilterCriteria, FilterRule, type IFunction, Runtime, StartingPosition } from "aws-cdk-lib/aws-lambda";
+import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
-import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
-import { BucketDeployment, Source } from "aws-cdk-lib/aws-s3-deployment";
+import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from "aws-cdk-lib/aws-s3";
+import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
+import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
+import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
-import { loadRoutes } from "./api-routes.ts";
+import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import {
@@ -50,11 +57,14 @@ import {
   applyTags,
   idpResponseUrl,
   loginDomainUrl,
+  ndRuntimeDownloadName,
+  resourceName as resourceNameOf,
   secretName,
 } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
-import { ServiceTable } from "./service-table.ts";
+import { addResponseKeys } from "./response-keys.ts";
+import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
 
@@ -67,6 +77,13 @@ const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const LOCK_FILE = fileURLToPath(new URL("../../package-lock.json", import.meta.url));
+// 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
+const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
+const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
+const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
+const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
+// 定期ジョブを呼ぶ間隔
+const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 
 // 利用者プールに登録する GitHub の IdP の名前。ログインの行の idp の値（github）に当たる
 const GITHUB_IDP_NAME = IDP_PROVIDER_NAMES.github;
@@ -105,13 +122,100 @@ export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、コマンド 1 つの登録（#619）
+export const LOCAL_USER_OPERATIONS: readonly string[] = [
+  "machines.list",
+  "machines.create",
+  "machines.delete",
+  "machine_downloads.list",
+  "machine_registrations.create",
+  "machine_registrations.get",
+  "local_sessions.list",
+  "local_messages.list",
+  "local_runs.list",
+  "local_inputs.list",
+  "local_inputs.create",
+  "local_inputs.withdraw",
+  "session_containers.list",
+  "session_containers.create",
+  "session_containers.stop",
+  "session_containers.resume",
+  "session_containers.delete",
+];
+
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）
+export const PROJECT_OPERATIONS: readonly string[] = [
+  "projects.list",
+  "projects.get",
+  "projects.create",
+  "projects.update",
+  "github_installations.list",
+  "github_installations.start",
+  "github_installations.verify",
+  "github_installations.link",
+  "repositories.list",
+  "repositories.add",
+  "repositories.remove",
+  "project_transfers.list",
+  "project_transfers.create",
+  "project_transfers.accept",
+  "project_transfers.delete",
+  "projects.close",
+];
+// 同じく api-fn へ経路をつなぐ、スプリント・レーン・課題の候補・実行の場所の操作（#6）
+export const SPRINT_OPERATIONS: readonly string[] = [
+  "waiting_counts.get",
+  "issue_candidates.list",
+  "sprints.create",
+  "sprints.list",
+  "sprints.get",
+  "sprints.cancel",
+  "lanes.list",
+  "lanes.resume",
+  "progress_events.list",
+  "execution_settings.get",
+  "execution_settings.update",
+];
+// 同じく api-fn へ経路をつなぐ、承認の依頼と止まった課題の操作（#8）
+export const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
+// 同じく api-fn へ経路をつなぐ、通知と通知先の操作（#286）
+export const NOTICE_OPERATIONS: readonly string[] = [
+  "notices.list",
+  "notices.mark_read",
+  "notification_targets.list",
+  "notification_targets.create",
+  "notification_targets.update",
+  "notification_targets.test",
+  "notification_targets.delete",
+];
+const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];
+
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
+
+// 表を読み書きする関数が使う操作。core の createDb が要求の処理で送る読みと、トランザクションと更新の書きに当たる。
+// CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
+const TABLE_ACTIONS = ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
+// 表 local を読み書きする関数に要る鍵の操作（DynamoDB が関数の権限で鍵を使う）
+const LOCAL_KEY_ACTIONS = ["Decrypt", "DescribeKey", "Encrypt", "ReEncrypt*", "GenerateDataKey*"].map((a) => `kms:${a}`);
+
+// 表と索引の読み書きの許可を、表の数によらず 1 文で与える
+function grantTables(fn: NodejsFunction, tables: readonly ServiceTable[]): void {
+  const resources = tables.flatMap(({ spec, table }) => [table.tableArn, ...(spec.indexes.length === 0 ? [] : [`${table.tableArn}/index/*`])]);
+  fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources }));
+}
+
+// 人が値を入れた秘密の器の読み取りの許可を、1 文で与える
+function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: secrets.map((s) => s.secretArn) }));
+}
 
 export type AppStackProps = StackProps & {
   settings: Settings;
   // 画面のビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す
   webDistPath: string;
+  // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
+  ndRuntimeBundlePath?: string;
 };
 
 export class AppStack extends Stack {
@@ -148,6 +252,15 @@ export class AppStack extends Stack {
     const users = new ServiceTable(this, USERS_TABLE_CONSTRUCT_ID, { purpose: "users", names: s });
     // チーム・席・招待、操作の記録、冪等の記録の表（#4）
     const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
+    // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
+    const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
+    // スプリント・レーン・枠の表と、進捗の事象の表（#6）
+    const sprints = new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
+    const events = new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
+    // 承認の依頼・資料・答えの表（#8）
+    const decisions = new ServiceTable(this, "DbDecisions", { purpose: "decisions", names: s });
+    // 通知と通知先の表（#286）。通知の行ができたことをストリームで送る関数へ伝える
+    const notices = new ServiceTable(this, "DbNotices", { purpose: "notices", names: s, stream: true });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
 
@@ -162,13 +275,18 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, audit, idempotency],
+      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
       webOrigin,
       idps,
     });
+
+    this.addGithubApp(names, s.github_app, fn);
+    const notify = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users } });
+    this.addNotificationTargets(names, fn, notify);
+    this.addWebPush(names, s.web_push, [fn, notify]);
 
     // API。認証は api-fn の中の 1 か所で行い、HTTP API の JWT の認可を持たない（API の決定 48）
     const api = new HttpApi(this, "Api", {
@@ -177,9 +295,8 @@ export class AppStack extends Stack {
         allowOrigins: [webOrigin],
         allowMethods: [CorsHttpMethod.POST],
         allowHeaders: ["authorization", "content-type"],
-        // 画面が API の時刻を読めるよう Date を公開する（プラットフォームの文書の HTTP API の行）。
-        // Retry-After の公開は設計の変更を待つ（#196）
-        exposeHeaders: ["date"],
+        // 画面が API の時刻と、呼びすぎのときに待つ長さを読めるように公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）
+        exposeHeaders: ["date", "retry-after"],
         maxAge: Duration.hours(1),
       },
     });
@@ -198,6 +315,8 @@ export class AppStack extends Stack {
       });
     }
 
+    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, lanes: { sprints, events, decisions, notices, teams, projects }, userFunction: fn });
+
     this.webConfig = {
       api_url: api.apiEndpoint,
       authority: loginDomainUrl(s, this.region),
@@ -205,6 +324,7 @@ export class AppStack extends Stack {
       // Google か GitHub のクライアントの ID が入るまでは、画面はログインへ送らずに設定の待ちを示す
       login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
       idps,
+      ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
     };
 
     new BucketDeployment(this, "WebDeployment", {
@@ -275,20 +395,292 @@ export class AppStack extends Stack {
       // SDK も束ねる。実行環境に入っている SDK の版に頼らず、package-lock.json の版で動かす
       bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
-    for (const t of tables) t.table.grantReadWriteData(fn);
+    const audit = tables.filter((t) => t.spec.purpose === "audit");
+    grantTables(fn, tables.filter((t) => !audit.includes(t)));
+    // 操作の記録は追記と一覧だけ（core の createDb も、書き換えと消しを断る）
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:PutItem"], resources: audit.map((t) => t.table.tableArn) }));
     fn.addToRolePolicy(new PolicyStatement({ actions: COGNITO_ADMIN_ACTIONS, resources: [userPool.userPoolArn] }));
     return fn;
   }
 
-  // 利用者とチームの 18 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // リポジトリの GitHub App の秘密の器を 2 つ作る。app（App の ID など）は、人が器へ本物の値を入れた後に書く。
+  // 書いた設置でだけ、api-fn に App の値と器の名前を渡し、2 つの器の読み取りを許す
+  private addGithubApp(names: AppResourceNames, settings: Settings["github_app"], fn: NodejsFunction): void {
+    if (!settings) return;
+    const secret = (id: string, name: string, description: string) =>
+      new Secret(this, id, { secretName: name, description, generateSecretString: { passwordLength: 32, excludePunctuation: true } });
+    const clientSecret = secret("GithubAppClientSecret", names.githubAppClientSecret, "GitHub App の client secret。人が本物の値を入れる");
+    const privateKey = secret("GithubAppPrivateKey", names.githubAppPrivateKey, "GitHub App の秘密鍵（PEM）。人が本物の値を入れる");
+    const { app } = settings;
+    if (!app) return;
+    const environment = {
+      [API_ENV_NAMES.githubAppId]: String(app.id),
+      [API_ENV_NAMES.githubAppClientId]: app.client_id,
+      [API_ENV_NAMES.githubAppSlug]: app.slug,
+      [API_ENV_NAMES.githubAppClientSecretId]: clientSecret.secretArn,
+      [API_ENV_NAMES.githubAppPrivateKeyId]: privateKey.secretArn,
+    };
+    for (const [name, value] of Object.entries(environment)) fn.addEnvironment(name, value);
+    grantSecrets(fn, [clientSecret, privateKey]);
+  }
+
+  // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者の表だけ
+  private addNotifyFunction(props: { names: AppResourceNames; webOrigin: string; tables: Readonly<Record<"notices" | "projects" | "teams" | "users", ServiceTable>> }): NodejsFunction {
+    const { names, tables } = props;
+    const fn = new NodejsFunction(this, "NotifyFunction", {
+      functionName: names.notifyFunction,
+      entry: NOTIFY_ENTRY,
+      handler: "handler",
+      projectRoot: REPO_ROOT,
+      depsLockFilePath: LOCK_FILE,
+      runtime: Runtime.NODEJS_24_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      // 通知先へは並べて送る。1 件の期限（方針 http-notify の 15 秒）と表の読み書きを収める
+      timeout: Duration.seconds(60),
+      environment: {
+        ...Object.fromEntries(Object.values(tables).map((t) => [t.envName, t.table.tableName])),
+        [API_ENV_NAMES.webOrigin]: props.webOrigin,
+      },
+      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
+    });
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [tables.projects, tables.teams, tables.users].map((t) => t.table.tableArn) }));
+    fn.addEventSource(
+      new DynamoEventSource(tables.notices.table, {
+        startingPosition: StartingPosition.TRIM_HORIZON,
+        batchSize: 10,
+        retryAttempts: 3,
+        // できてから 60 分を過ぎた通知は送らない（apps/api/src/modules/notices/send.ts の NOTICE_TTL_MS）
+        maxRecordAge: Duration.minutes(60),
+        filters: [FilterCriteria.filter({ eventName: FilterRule.isEqual("INSERT"), dynamodb: { Keys: { sk: { S: FilterRule.beginsWith("NOTICE#") } } } })],
+      }),
+    );
+    return fn;
+  }
+
+  // 通知先の値の秘密の器。器は利用者が通知先を足すたびに api-fn が作り、外すと消す。送る関数は読むだけ
+  private addNotificationTargets(names: AppResourceNames, fn: NodejsFunction, notify: NodejsFunction): void {
+    const resources = [this.formatArn({ service: "secretsmanager", resource: "secret", resourceName: `${names.notifySecretPrefix}/*`, arnFormat: ArnFormat.COLON_RESOURCE_NAME })];
+    fn.addEnvironment(API_ENV_NAMES.notifySecretPrefix, names.notifySecretPrefix);
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["CreateSecret", "PutSecretValue", "GetSecretValue", "DeleteSecret"].map((a) => `secretsmanager:${a}`), resources }));
+    notify.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources }));
+  }
+
+  // Web Push の VAPID の秘密鍵の器を作る。public_key は、人が対になる秘密鍵を器へ入れた後に書く。
+  // 書いた設置でだけ、送る関数に公開鍵と器の名前を渡し、器の読み取りを許す
+  private addWebPush(names: AppResourceNames, settings: Settings["web_push"], senders: readonly NodejsFunction[]): void {
+    if (!settings) return;
+    const privateKey = new Secret(this, "WebPushPrivateKey", {
+      secretName: names.webPushPrivateKey,
+      description: "Web Push の VAPID の秘密鍵。人が本物の値を入れる",
+      generateSecretString: { passwordLength: 32, excludePunctuation: true },
+    });
+    if (!settings.public_key) return;
+    for (const fn of senders) {
+      fn.addEnvironment(API_ENV_NAMES.vapidPublicKey, settings.public_key);
+      fn.addEnvironment(API_ENV_NAMES.vapidPrivateKeyId, privateKey.secretArn);
+      grantSecrets(fn, [privateKey]);
+    }
+  }
+
+  // 利用者とチームの 18 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作・承認と止まった課題の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
-    const routes = loadRoutes(routesData).filter((route) => SIGNIN_TEAM_OPERATIONS.includes(route.operation));
-    if (routes.length !== SIGNIN_TEAM_OPERATIONS.length) {
-      throw new Error(`routes.json に経路の無い操作がある（${routes.length} / ${SIGNIN_TEAM_OPERATIONS.length}）`);
+    const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
+    if (routes.length !== API_FN_OPERATIONS.length) {
+      throw new Error(`routes.json に経路の無い操作がある（${routes.length} / ${API_FN_OPERATIONS.length}）`);
     }
     const integration = new HttpLambdaIntegration("ApiIntegration", fn, { scopePermissionToRoute: false });
     for (const route of routes) api.addRoutes({ path: route.path, methods: [HttpMethod.POST], integration });
+  }
+
+  // 手元のマシンと手元の会話（#399）の資源: 表 local（専用の KMS のキー）・エンドポイント machine の経路（JWT の認可なし）・
+  // WebSocket API・定期ジョブ・nd ランタイムの配布物。量の上限と最小の版は、設置の設定から既定を入れた値を関数の環境変数へ入れる
+  private addLocalMachines(props: {
+    names: AppResourceNames;
+    settings: Settings;
+    api: HttpApi;
+    webBucket: IBucket;
+    distribution: IDistribution;
+    ndRuntimeBundlePath: string;
+    audit: ServiceTable;
+    // レーンの割り当てと進みが読み書きする表（#6）
+    lanes: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
+    userFunction: NodejsFunction;
+  }): void {
+    // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
+    // （apps/api/src/modules/machines の machineAuditItem）
+    const { names, settings: s, api, audit, userFunction } = props;
+    const key = this.addLocalKey();
+    const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
+    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
+    const values = localValues(s);
+    // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
+    // 権限は表 local・記録を書く関数への表 audit の行の追加・レーンを書く関数への grantLanes の分にしか与えない
+    const limits = {
+      LOCAL_MAX_STORED_BYTES: String(values.maxStoredBytes),
+      LOCAL_MAX_REQUESTS_PER_MINUTE: String(values.maxRequestsPerMinute),
+      LOCAL_MAX_MACHINES_PER_USER: String(values.maxMachinesPerUser),
+      ND_RUNTIME_MIN_VERSION: values.minRuntimeVersion,
+    };
+    const environment = {
+      ...Object.fromEntries(TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(s, TABLES[purpose].suffix)])),
+      ...limits,
+    };
+    const endpoint = { API_URL: api.apiEndpoint, ND_RUNTIME_DOWNLOAD_URL: download.url, ND_RUNTIME_SHA256: download.sha256 };
+    const apiFunction = this.addLocalFunction("MachineApiFunction", {
+      functionName: names.machineApiFunction,
+      entry: API_ENTRY,
+      environment: { ...environment, ...endpoint },
+      table: local,
+      key,
+      audit,
+    });
+    // エンドポイント machine は認可を持たない。トークンと証明は関数が照合する
+    new ApiRoutes(this, "MachineRoutes", { api, fn: apiFunction, endpoints: ["machine"] });
+    const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
+    apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
+    apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
+    // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない
+    addResponseKeys(this, s, { machine: apiFunction, user: userFunction });
+    // 人が呼ぶ手元のマシンと手元の会話の操作は、人の token を照らす api-fn が受ける。表 local と接続の管理の権限を足す
+    const userEnvironment = { [local.envName]: local.table.tableName, ...limits, ...endpoint, MACHINE_SOCKET_ENDPOINT: socket.managementEndpoint };
+    for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
+    grantTables(userFunction, [local]);
+    key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
+    socket.stage.grantManagementApiAccess(userFunction);
+    const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
+    for (const fn of [apiFunction, purgeFunction]) this.grantLanes(fn, props.lanes);
+    // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
+    const projects = props.lanes.projects.table;
+    purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
+    purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
+    new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
+  }
+
+  // レーンの割り当て・進み・マシンを失ったときの書き込みの権限（apps/api/src/modules/sprints の machine.ts）。
+  // 承認の依頼は、待ちが解けたときの取り消しを同じトランザクションで書く。通知は行を足すだけ、チームは料金プランと席を読むだけ、プロジェクトは割り当ての照らしと動いているスプリントの数だけ
+  private grantLanes(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
+    grantTables(fn, [tables.sprints, tables.events, tables.decisions]);
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [tables.teams.table.tableArn] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [tables.projects.table.tableArn] }));
+  }
+
+  // 手元のマシンの Lambda を 1 つ作り、表 local への読み書きとキーの使用を与える。audit を渡すと、操作の記録の行の追加も与える
+  private addLocalFunction(
+    id: string,
+    props: { functionName: string; entry: string; environment: Record<string, string>; table: ServiceTable; key: IKey; audit?: ServiceTable; timeout?: Duration },
+  ): NodejsFunction {
+    const fn = new NodejsFunction(this, id, {
+      functionName: props.functionName,
+      entry: props.entry,
+      handler: "handler",
+      projectRoot: REPO_ROOT,
+      depsLockFilePath: LOCK_FILE,
+      runtime: Runtime.NODEJS_24_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      timeout: props.timeout ?? Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      environment: props.environment,
+      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
+    });
+    grantTables(fn, [props.table]);
+    props.key.grant(fn, ...LOCAL_KEY_ACTIONS);
+    // 記録は追記だけ（putIfAbsent）なので、行の追加だけを許す
+    if (props.audit) fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.audit.table.tableArn] }));
+    return fn;
+  }
+
+  // 表 local を暗号化する KMS のキー。自動の入れ替えを有効にし、スタックを消してもキーを残す（残さないと表を読めなくなる）。
+  // 鍵の方針は既定のまま（アカウントの IAM に委ねる）で、使う権限は表を読み書きする関数のロールにだけ与える
+  private addLocalKey(): IKey {
+    return new Key(this, "LocalKey", {
+      description: "手元のマシンと手元の会話の表（local）の暗号化",
+      enableKeyRotation: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+  }
+
+  // WebSocket API とステージを作り、$connect と $default を machine-socket-fn の関数へつなぐ。API の関数に接続を管理する権限を与える。
+  // 関数の環境変数に WebSocket の URL を入れると、関数と API が互いを参照して合成が循環するので、この関数は URL を持たない
+  // （関数は、要求のドメインとステージから同じ URL を組む）
+  private addMachineSocket(props: {
+    names: AppResourceNames;
+    table: ServiceTable;
+    apiFunction: IFunction;
+    environment: Record<string, string>;
+    key: IKey;
+    audit: ServiceTable;
+  }): { url: string; managementEndpoint: string; stage: WebSocketStage } {
+    const fn = this.addLocalFunction("MachineSocketFunction", {
+      functionName: props.names.machineSocketFunction,
+      entry: MACHINE_SOCKET_ENTRY,
+      environment: props.environment,
+      table: props.table,
+      key: props.key,
+      audit: props.audit,
+    });
+    const integration = new WebSocketLambdaIntegration("MachineSocketIntegration", fn);
+    const socket = new WebSocketApi(this, "MachineSocketApi", {
+      apiName: props.names.machineSocketApi,
+      // 認可は関数が行う（トークンと証明の照合）。API Gateway の認可は付けない
+      connectRouteOptions: { integration },
+      defaultRouteOptions: { integration },
+    });
+    const stage = new WebSocketStage(this, "MachineSocketStage", { webSocketApi: socket, stageName: props.names.machineSocketStage, autoDeploy: true });
+    stage.grantManagementApiAccess(props.apiFunction);
+    return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
+  }
+
+  // 定期ジョブの関数と、10 分ごとのスケジュール。利用者を消したときに接続を切るため、関数に接続を管理する権限と MACHINE_SOCKET_ENDPOINT を与える
+  private addLocalPurgeSchedule(props: {
+    table: ServiceTable;
+    names: AppResourceNames;
+    socketEndpoint: string;
+    environment: Record<string, string>;
+    key: IKey;
+    stage: WebSocketStage;
+  }): NodejsFunction {
+    const fn = this.addLocalFunction("LocalPurgeFunction", {
+      functionName: props.names.localPurgeFunction,
+      entry: LOCAL_PURGE_ENTRY,
+      environment: { ...props.environment, MACHINE_SOCKET_ENDPOINT: props.socketEndpoint },
+      table: props.table,
+      key: props.key,
+      // 1 回の呼び出しは残り時間を見て止まる（scheduled-fn の RESERVE_MS）。間隔より短くし、回が重ならないようにする
+      timeout: Duration.minutes(5),
+    });
+    props.stage.grantManagementApiAccess(fn);
+    new Schedule(this, "LocalPurgeSchedule", {
+      scheduleName: props.names.localPurgeSchedule,
+      schedule: ScheduleExpression.rate(LOCAL_PURGE_INTERVAL),
+      target: new LambdaInvoke(fn),
+    });
+    return fn;
+  }
+
+  // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
+  // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない
+  private addNdRuntimeDownload(props: { bucket: IBucket; distribution: IDistribution; bundlePath: string }): { url: string; sha256: string } {
+    let content: Buffer;
+    try {
+      content = readFileSync(props.bundlePath);
+    } catch {
+      throw new Error(`束ねた nd ランタイムが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
+    }
+    const sha256 = createHash("sha256").update(content).digest("hex");
+    const name = ndRuntimeDownloadName(sha256);
+    new BucketDeployment(this, "NdRuntimeDeployment", {
+      sources: [Source.data(name, content.toString("utf8"))],
+      destinationBucket: props.bucket,
+      prune: false,
+      contentType: "text/javascript; charset=utf-8",
+      cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
+    });
+    return { url: `https://${props.distribution.distributionDomainName}/${name}`, sha256 };
   }
 
   // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る

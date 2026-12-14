@@ -41,6 +41,53 @@ describe("写しにする種類の表", () => {
   });
 });
 
+describe("写しの大きさの上限（limited）", () => {
+  const chunk = (seq: number, size: number) => ({ seq, body: "a".repeat(size) });
+  const read = async (replace: Awaited<ReturnType<typeof setup>>["replace"], store: Awaited<ReturnType<typeof setup>>["store"], items: unknown[]) => {
+    await replace("local-messages", "t-1", { ok: true, items, next_cursor: null }, 1);
+    return ((await store.read("local-messages", "t-1"))!.value as { items: { seq: number }[] }).items.map((i) => i.seq);
+  };
+
+  it("maxBytes の無い種類は、今のまま後ろから件数の上限で落とす", async () => {
+    const { db, store, replace } = await setup();
+    const items = Array.from({ length: 201 }, (_, i) => ({ id: i }));
+    await replace("organizer-messages", "o-1", { items }, 1);
+    const kept = ((await store.read("organizer-messages", "o-1"))!.value as { items: { id: number }[] }).items;
+    expect(kept).toHaveLength(200);
+    expect(kept[0]!.id).toBe(0);
+    db.close();
+  });
+
+  it("本文の合計がちょうど上限なら落とさない", async () => {
+    const { db, store, replace } = await setup();
+    const half = 2 * 1024 * 1024;
+    await expect(read(replace, store, [chunk(1, half), chunk(2, half)])).resolves.toEqual([1, 2]);
+    db.close();
+  });
+
+  it("1 バイト超えると、最も古い 1 件を落とす", async () => {
+    const { db, store, replace } = await setup();
+    const half = 2 * 1024 * 1024;
+    await expect(read(replace, store, [chunk(1, half), chunk(2, half), chunk(3, 1)])).resolves.toEqual([2, 3]);
+    db.close();
+  });
+
+  it("件数は新しい方の 200 件を残す", async () => {
+    const { db, store, replace } = await setup();
+    const seqs = await read(replace, store, Array.from({ length: 205 }, (_, i) => chunk(i, 1)));
+    expect(seqs).toHaveLength(200);
+    expect(seqs[0]).toBe(5);
+    expect(seqs.at(-1)).toBe(204);
+    db.close();
+  });
+
+  it("1 件が上限を超えていても、新しい 1 件は残す", async () => {
+    const { db, store, replace } = await setup();
+    await expect(read(replace, store, [chunk(1, 1), chunk(2, 5 * 1024 * 1024)])).resolves.toEqual([2]);
+    db.close();
+  });
+});
+
 describe("端末のキャッシュ", () => {
   it("置いた写しを読め、IndexedDB の中身に平文の ID と中身が無い", async () => {
     const { db, store, replace } = await setup();

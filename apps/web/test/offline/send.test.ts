@@ -29,7 +29,7 @@ const reply = (status: number, item?: { status: number; reason: string }) => ({
       ? { ok: false as const, status: 0, reason: "response_invalid" }
       : { ok: true as const, results: [item === undefined ? { ok: true, item: { id: "x" } } : { ok: false, ...item }] as never },
 });
-const confirm = operationClassOf("questions.answer");
+const confirm = operationClassOf("sprints.cancel");
 const classify = (over: Partial<Parameters<typeof classifyResult>[0]>) =>
   classifyResult({ cls: confirm, resent: false, idempotent: true, hasInput: true, reply: reply(200), ...over }).kind;
 
@@ -264,7 +264,7 @@ describe("送る列を送る", () => {
   it("押した順に送り、冪等キーは受ける操作にだけ入れ、成功した件を消す", async () => {
     const t = await setup();
     await t.enqueue("users.update", "first");
-    await t.enqueue("questions.answer", "second");
+    await t.enqueue("sprints.cancel", "second");
     expect(await t.run()).toBe("done");
     expect(t.sent()).toEqual(["first", "second"]);
     expect(t.writes()[0]!.items[0]).not.toHaveProperty("idempotency_key");
@@ -276,7 +276,7 @@ describe("送る列を送る", () => {
 
   it("照合の値の無い確定待ちは送らず、保留へ移す", async () => {
     const t = await setup();
-    const item = await t.enqueue("questions.answer", "bare");
+    const item = await t.enqueue("sprints.cancel", "bare");
     // 照合の値を持たずに保存された件
     const row = (await t.db.get("outbox", item.answerTag))!;
     const { check: _check, ...body } = await unseal<Record<string, unknown>>(t.keys.key, row);
@@ -289,8 +289,8 @@ describe("送る列を送る", () => {
 
   it("確定待ちは、依頼の状態や資料が変わっていれば拒まれ、保留の件に入力を残す", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "state");
-    await t.enqueue("questions.answer", "version", { check: { version: 3 } });
+    await t.enqueue("sprints.cancel", "state");
+    await t.enqueue("sprints.cancel", "version", { check: { version: 3 } });
     t.replies.push(
       () => denied(409, "state_mismatch"),
       () => denied(409, "version_mismatch"),
@@ -304,8 +304,8 @@ describe("送る列を送る", () => {
 
   it("一時の失敗で後続を止め、次の回で同じ冪等キーで送り直す", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "first");
-    await t.enqueue("questions.answer", "second");
+    await t.enqueue("sprints.cancel", "first");
+    await t.enqueue("sprints.cancel", "second");
     t.replies.push(() => new TypeError("offline"));
     expect(await t.run()).toBe("stopped");
     expect(t.sent()).toEqual(["first"]);
@@ -376,7 +376,7 @@ describe("送る列を送る", () => {
 
   it("401 は件を残して認証の回復へ渡す", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     t.replies.push(() => json({}, { status: 401 }));
     expect(await t.run()).toBe("stopped");
     expect(t.counts.auth).toBe(1);
@@ -386,8 +386,8 @@ describe("送る列を送る", () => {
 
   it("期限切れの確定待ちは送らず保留にして後続へ進む", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "old", { pressedFloor: NOW - 24 * HOUR });
-    await t.enqueue("questions.answer", "new");
+    await t.enqueue("sprints.cancel", "old", { pressedFloor: NOW - 24 * HOUR });
+    await t.enqueue("sprints.cancel", "new");
     expect(await t.run()).toBe("done");
     expect(t.sent()).toEqual(["new"]);
     expect(await t.held()).toEqual(["expired"]);
@@ -396,7 +396,7 @@ describe("送る列を送る", () => {
 
   it("時刻の読み出しが一時の失敗なら、件を残して止める", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     t.setTime(() => new TypeError("offline"));
     expect(await t.run()).toBe("stopped");
     expect(t.writes()).toEqual([]);
@@ -406,7 +406,7 @@ describe("送る列を送る", () => {
 
   it("時刻の読み出しに 60 秒かかれば 1 回だけ読み直し、まだ合わなければ印を戻して止める", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     t.setTime(() => {
       t.state.perf += 60_000;
       return json([{ ok: true, items: [], next_cursor: null }]);
@@ -429,8 +429,8 @@ describe("送る列を送る", () => {
 
   it("所属の食い違いのプロジェクトの件に達したら、後続も残して止める", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "mix", { projectId: "p-mix" });
-    await t.enqueue("questions.answer", "other");
+    await t.enqueue("sprints.cancel", "mix", { projectId: "p-mix" });
+    await t.enqueue("sprints.cancel", "other");
     t.round.mismatchProjectIds = new Set(["p-mix"]);
     expect(await t.run()).toBe("stopped");
     expect(t.writes()).toEqual([]);
@@ -440,8 +440,8 @@ describe("送る列を送る", () => {
 
   it("403 は対象の表示を保留して確かめ直し、後続へ進む", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "first");
-    await t.enqueue("questions.answer", "second");
+    await t.enqueue("sprints.cancel", "first");
+    await t.enqueue("sprints.cancel", "second");
     // 要求全体の理由（scope_insufficient など）は要素の結果に出ないので、操作が宣言した印の無い 403 を使う
     t.replies.push(() => denied(403, ACCESS_LOST));
     expect(await t.run()).toBe("done");
@@ -454,7 +454,7 @@ describe("送る列を送る", () => {
 
   it("権限の喪失を示さない印のある 403 は、対象の表示を保留せず、確かめ直さない", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "first");
+    await t.enqueue("sprints.cancel", "first");
     t.replies.push(() => denied(403, "role_insufficient"));
     expect(await t.run()).toBe("done");
     expect(t.counts.reconfirm).toBe(0);
@@ -476,7 +476,7 @@ describe("送る列を送る", () => {
 
   it("応答の前にフラグが立てば、レスポンスを捨てて件を残す", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     t.replies.push(() => {
       t.state.flagged = true;
       return ok();
@@ -488,11 +488,25 @@ describe("送る列を送る", () => {
 });
 
 describe("取り下げ", () => {
+  it.each([
+    ["already_withdrawn", "先に取り下げられていた", [{ message_id: "msg-1", withdrawn_at: "2026-01-02T03:10:00.000Z" }]],
+    ["already_delivered", "オーガナイザーへ渡った", [{ message_id: "msg-1", withdrawn_at: null }]],
+    ["already_delivered", "読み直せず、どちらか分からない", null],
+  ])("もう渡したと拒まれた取り下げは、読み直した行で分けて %s で知らせる（%s）", async (reason, _label, rows) => {
+    const t = await setup();
+    t.round.revert = async () => rows;
+    await t.enqueue("organizer_messages.withdraw", "msg-1");
+    t.replies.push(() => denied(409, "already_delivered"));
+    await t.run();
+    expect(t.events).toMatchObject([{ kind: "rejected", operation: "organizer_messages.withdraw", reason }]);
+    t.db.close();
+  });
+
   it("未送信の件は消え、送り始めた件は保留になる", async () => {
     const t = await setup();
     const unsent = await t.enqueue("organizer_messages.create", "a");
     expect(await t.sender.withdraw(t.owner, unsent.answerTag)).toBe("removed");
-    const started = await t.enqueue("questions.answer", "b");
+    const started = await t.enqueue("sprints.cancel", "b");
     await t.outbox.markSendStarted(started, NOW);
     expect(await t.sender.withdraw(t.owner, started.answerTag)).toBe("held");
     expect(await t.held()).toEqual(["unknown-result"]);
@@ -850,10 +864,10 @@ describe("件のアイテム", () => {
   const strictWrite = (name: string, idempotencyKey: boolean, item: z.ZodType, sameTarget: SameTarget = "item"): OperationDef =>
     testWrite(name, { idempotencyKey, item, sameTarget });
   const ANSWER = strictWrite(
-    "questions.answer",
+    "sprints.cancel",
     true,
-    z.strictObject({ question_id: z.string(), text: z.string(), version: z.number(), idempotency_key: z.string() }),
-    ["question_id"],
+    z.strictObject({ sprint_id: z.string(), text: z.string(), version: z.number(), idempotency_key: z.string() }),
+    ["sprint_id"],
   );
   const WITHDRAW = strictWrite(
     "organizer_messages.withdraw",
@@ -873,7 +887,7 @@ describe("件のアイテム", () => {
     // #28 より前に置いた、item と localId を持たない件
     const legacy = async (over: Partial<OutboxBody> = {}) => {
       const body: OutboxBody = {
-        operation: "questions.answer",
+        operation: "sprints.cancel",
         targetId: "q-1",
         projectId: "p-example",
         input: { text: "旧い件" },
@@ -893,10 +907,10 @@ describe("件のアイテム", () => {
 
   it("確定待ちに置いた承認は、つながった後に確定のときに組んだアイテムとキーのまま送り、id などを足さない", async () => {
     const t = await strict();
-    const draft = { operation: "questions.answer", targetId: "q-1", projectId: "p-example", input: { text: "はい" }, check: { version: 2 }, pressedFloor: NOW };
+    const draft = { operation: "sprints.cancel", targetId: "q-1", projectId: "p-example", input: { text: "はい" }, check: { version: 2 }, pressedFloor: NOW };
     // 確定のときに、ルートの ID・照合の値・入力欄の値から共通の組み立てで組んだアイテム
     const built = buildItem(
-      { operation: "questions.answer", fields: { text: "はい" }, ids: { question_id: "q-1" }, check: { version: 2 } },
+      { operation: "sprints.cancel", fields: { text: "はい" }, ids: { sprint_id: "q-1" }, check: { version: 2 } },
       { clock: createClock(), ops: t.ops },
     );
     if (!built.ok) throw new Error("組めない");
@@ -922,7 +936,7 @@ describe("件のアイテム", () => {
     const t = await strict();
     await t.legacy();
     expect(await t.run()).toBe("done");
-    expect(t.writes().map((r) => r.items[0])).toEqual([{ question_id: "q-1", text: "旧い件", version: 1, idempotency_key: "key-legacy" }]);
+    expect(t.writes().map((r) => r.items[0])).toEqual([{ sprint_id: "q-1", text: "旧い件", version: 1, idempotency_key: "key-legacy" }]);
     expect(await t.db.count("outbox")).toBe(0);
     expect(t.logs).toContain("旧形式の送る列の件を扱った");
     t.db.close();

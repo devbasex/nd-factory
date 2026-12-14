@@ -8,7 +8,7 @@ import { createClock } from "../src/clock.ts";
 import { createLogger } from "../src/log.ts";
 import { fakeTable } from "./fakes/table.ts";
 
-// つなぐログインの access token の照合（docs/design/detail.md の「認証」の verifyLoginToLink）。
+// つなぐログインの access token の照合（docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
 // IdP と表には触れない。Cognito の公開鍵は差し替えた取り手が返し、鍵と token はテストの中で作った作り物にする
 
 const NOW = Date.parse("2026-11-21T03:04:05.000Z");

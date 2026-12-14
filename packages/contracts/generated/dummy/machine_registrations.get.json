@@ -1,0 +1,162 @@
+{
+  "operation": "machine_registrations.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e601",
+        "step": "waiting",
+        "name": null,
+        "os": null,
+        "update": false,
+        "attempts_left": 3,
+        "containers": null,
+        "runtime_outdated": false,
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e602",
+        "step": "found",
+        "name": "acme-pc",
+        "os": "linux",
+        "update": false,
+        "attempts_left": 3,
+        "containers": null,
+        "runtime_outdated": false,
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e603",
+        "step": "ready",
+        "name": "acme-mac",
+        "os": "macos",
+        "update": false,
+        "attempts_left": 3,
+        "containers": "docker_unavailable",
+        "runtime_outdated": false,
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e604",
+        "step": "failed",
+        "name": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "os": "wsl",
+        "update": true,
+        "attempts_left": 0,
+        "containers": null,
+        "runtime_outdated": false,
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {
+    "machine_registrations.create": [
+      {
+        "ok": true,
+        "item": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e610",
+          "step": "waiting",
+          "name": null,
+          "os": null,
+          "update": false,
+          "attempts_left": 3,
+          "containers": null,
+          "runtime_outdated": false,
+          "expires_at": "2026-01-03T00:10:00.000Z"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e611",
+          "step": "waiting",
+          "name": null,
+          "os": null,
+          "update": false,
+          "attempts_left": 3,
+          "containers": null,
+          "runtime_outdated": false,
+          "expires_at": "2026-01-03T00:10:00.000Z"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e612",
+          "step": "waiting",
+          "name": null,
+          "os": null,
+          "update": false,
+          "attempts_left": 3,
+          "containers": null,
+          "runtime_outdated": false,
+          "expires_at": "2026-01-03T00:10:00.000Z"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e613",
+          "step": "waiting",
+          "name": null,
+          "os": null,
+          "update": false,
+          "attempts_left": 3,
+          "containers": null,
+          "runtime_outdated": false,
+          "expires_at": "2026-01-03T00:10:00.000Z"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e614",
+          "step": "waiting",
+          "name": null,
+          "os": null,
+          "update": false,
+          "attempts_left": 3,
+          "containers": null,
+          "runtime_outdated": false,
+          "expires_at": "2026-01-03T00:10:00.000Z"
+        }
+      }
+    ]
+  },
+  "byProject": null,
+  "refusals": null
+}

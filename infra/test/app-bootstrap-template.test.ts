@@ -1,19 +1,20 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { App } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { buildApp } from "../bin/app.ts";
 import {
   type BootstrapInput,
   EXECUTION_ALLOW,
+  LOCAL_EXECUTION_ALLOW,
   appExecutionPolicy,
+  appLocalExecutionPolicy,
   appPermissionsBoundary,
   restrictBootstrapTemplate,
 } from "../lib/app-bootstrap-template.ts";
 import { ACCOUNT_ARN, BOUNDARY_ARN, QUALIFIER, cdkRole } from "./guard-support.ts";
-import { matches, standardBootstrapTemplate, tempWebDist } from "./support.ts";
+import { matches, newApp, standardBootstrapTemplate, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 // 漏れの検査が ARN の直書きを当てるので、作り物のアカウントは定数から組み立てる
 const FAKE_ACCOUNT = "123456789012";
@@ -58,7 +59,7 @@ type Statement = {
   Principal?: unknown;
 };
 type Doc = { Version?: string; Statement: Statement[] };
-type Resource = { Type: string; Properties: Record<string, unknown>; DependsOn?: string };
+type Resource = { Type: string; Properties: Record<string, unknown>; DependsOn?: string | string[] };
 type BootstrapTemplate = { Parameters: Record<string, { Default?: string }>; Resources: Record<string, Resource> };
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : v === undefined ? [] : [v as string]);
@@ -88,13 +89,14 @@ const APP_SETTINGS_FILES = [
 ] as const;
 
 function appTemplate(settingsFile: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
-  const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
+  const app = newApp();
   buildApp(app, {
     ND_SETTINGS: settingsFile,
     ND_STACKS: "app",
     CDK_DEFAULT_ACCOUNT: "123456789012",
     CDK_DEFAULT_REGION: "us-west-2",
     ND_WEB_DIST: tempWebDist(),
+    ND_RUNTIME_BUNDLE: tempNdRuntimeBundle(),
   });
   return app.synth().getStackByName("acme-test-app").template.Resources as Record<string, { Type: string }>;
 }
@@ -125,6 +127,7 @@ describe("アセットのバケットと管理ポリシーの ARN", () => {
     const matches = (name: string) => new RegExp(`^${arn!.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(policy(name));
     expect(matches("acme-test-app-boundary")).toBe(true);
     expect(matches("acme-test-app-cfn-exec")).toBe(true);
+    expect(matches("acme-test-app-cfn-exec-local")).toBe(true);
     expect(matches("other-test-app-boundary")).toBe(false);
   });
 });
@@ -135,7 +138,7 @@ function allows(doc: Doc, action: string, resource: string, tags: Record<string,
     Object.entries(condition).every(([operator, entries]) =>
       Object.entries(entries).every(([key, expected]) => {
         if (operator === "Null") return String(tags[key] === undefined) === expected;
-        if (operator === "StringEquals") return tags[key] === expected;
+        if (operator === "StringEquals" || operator === "Bool") return tags[key] === expected;
         if (operator === "StringNotEquals") return tags[key] !== expected;
         return false;
       }),
@@ -154,12 +157,20 @@ const OWN_FUNCTION = cfFunction("acme-test-web-rewrite");
 const OTHER_FUNCTION = cfFunction("other-test-web-rewrite");
 const KEY = `arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/EXAMPLE`;
 
-describe("appExecutionPolicy", () => {
-  const doc = appExecutionPolicy(INPUT) as Doc;
+// 実行のロールには 2 つの実行の管理ポリシーが付く。許可と拒否は両方の文を合わせて評価する
+describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
+  const main = appExecutionPolicy(INPUT) as Doc;
+  const local = appLocalExecutionPolicy(INPUT) as Doc;
+  const doc: Doc = { Statement: [...main.Statement, ...local.Statement] };
 
-  it.each(APP_SETTINGS_FILES)("合成したアプリのスタック（%s）の資源の型が、すべて EXECUTION_ALLOW にある", (_name, file) => {
+  it.each(APP_SETTINGS_FILES)("合成したアプリのスタック（%s）の資源の型が、すべて EXECUTION_ALLOW か LOCAL_EXECUTION_ALLOW にある", (_name, file) => {
     const types = [...new Set(Object.values(appTemplate(file())).map((r) => r.Type))];
-    expect(types.filter((t) => !(t in EXECUTION_ALLOW))).toEqual([]);
+    expect(types.filter((t) => !(t in EXECUTION_ALLOW) && !(t in LOCAL_EXECUTION_ALLOW))).toEqual([]);
+  });
+
+  it("拒否の文は 1 つ目の実行の管理ポリシーだけが持ち、2 つ目は許可だけを持つ", () => {
+    expect(main.Statement.some((s) => s.Effect === "Deny")).toBe(true);
+    expect(local.Statement.filter((s) => s.Effect !== "Allow")).toEqual([]);
   });
 
   it("*:* の許可が無く、Resource が * の許可は資源を指定できない操作だけ", () => {
@@ -170,7 +181,10 @@ describe("appExecutionPolicy", () => {
     // サービスの操作をまとめて許すのは、名前でこの設置に限れる資源だけ
     const whole = allowed.flatMap((s) => list(s.Action)).filter((a) => a.endsWith(":*"));
     expect(whole.filter((a) => /^(iam|cloudformation|ssm|codepipeline|codebuild|sts|ec2|cognito-idp|cloudfront):/.test(a))).toEqual([]);
-    const anywhere = allowed.filter((s) => list(s.Resource).includes("*")).flatMap((s) => list(s.Action));
+    // ストリームと関数の結びは名前で限れないので、呼ぶ関数の名前を条件で限る
+    const eventSource = allowed.filter((s) => list(s.Action).includes("lambda:*EventSourceMapping"));
+    expect(eventSource.map((s) => s.Condition)).toEqual([{ ArnLike: { "lambda:FunctionArn": [`arn:aws:lambda:us-west-2:${FAKE_ACCOUNT}:function:acme-test-*`] } }]);
+    const anywhere = allowed.filter((s) => list(s.Resource).includes("*") && !eventSource.includes(s)).flatMap((s) => list(s.Action));
     expect(anywhere.filter((a) => /^(iam|cloudformation|ssm|codepipeline|codebuild|sts|s3|lambda):/.test(a))).toEqual([]);
     expect(anywhere.filter((a) => a.endsWith(":*"))).toEqual([]);
   });
@@ -189,6 +203,7 @@ describe("appExecutionPolicy", () => {
     ["宣言の記録の削除", "ssm:DeleteParameter", RECORD_PARAM],
     ["境界の版", "iam:CreatePolicyVersion", BOUNDARY_ARN],
     ["実行の方針の版", "iam:CreatePolicyVersion", `${ACCOUNT_ARN}:policy/acme-test-app-cfn-exec`],
+    ["2 つ目の実行の方針の版", "iam:CreatePolicyVersion", `${ACCOUNT_ARN}:policy/acme-test-app-cfn-exec-local`],
     ["境界の削除", "iam:DeletePolicy", BOUNDARY_ARN],
     ["境界を外す", "iam:DeleteRolePermissionsBoundary", `${ACCOUNT_ARN}:role/acme-test-app-UsersFunctionRole-EXAMPLE`],
   ])("%sを拒否する", (_name, action, resource) => {
@@ -215,12 +230,23 @@ describe("appExecutionPolicy", () => {
   });
 
   it("iam:PassRole はアプリのスタックのロールを、使うサービスへ渡すときだけ", () => {
+    // スケジューラーへの渡しは、上限に収めるため 2 つ目の実行の管理ポリシーが持つ
     const allowed = statements(doc, "Allow", "iam:PassRole");
-    expect(allowed).toHaveLength(1);
-    expect(allowed[0]!.Resource).toEqual([`${ACCOUNT_ARN}:role/acme-test-app-*`]);
-    expect(allowed[0]!.Condition).toEqual({
-      StringEquals: { "iam:PassedToService": ["lambda.amazonaws.com", "ecs-tasks.amazonaws.com"] },
-    });
+    expect(allowed).toHaveLength(2);
+    for (const s of allowed) expect(s.Resource).toEqual([`${ACCOUNT_ARN}:role/acme-test-app-*`]);
+    expect(allowed.map((s) => s.Condition)).toEqual([
+      { StringEquals: { "iam:PassedToService": ["lambda.amazonaws.com", "ecs-tasks.amazonaws.com"] } },
+      { StringEquals: { "iam:PassedToService": ["scheduler.amazonaws.com"] } },
+    ]);
+  });
+
+  it("スケジュールの操作は、この設置の名前のスケジュールだけに許す", () => {
+    const schedule = (name: string) => `arn:aws:scheduler:us-west-2:${FAKE_ACCOUNT}:schedule/default/${name}`;
+    for (const action of ["scheduler:CreateSchedule", "scheduler:UpdateSchedule", "scheduler:DeleteSchedule", "scheduler:GetSchedule"]) {
+      expect(statements(doc, "Allow", action, schedule("acme-test-local-purge"))).not.toEqual([]);
+      expect(statements(doc, "Allow", action, schedule("other-test-local-purge"))).toEqual([]);
+      expect(statements(doc, "Allow", action, "*")).toEqual([]);
+    }
   });
 
   it("利用者の表を作る権限: ListTables は全体に、サービスリンクロールの作成は DynamoDB のものに許す", () => {
@@ -374,8 +400,36 @@ describe("appExecutionPolicy", () => {
     expect(allowedWithTags("kms:TagResource", KEY, { ...tags, ...tagsOf("ResourceTag", "acme", "test") })).toBe(true);
   });
 
-  it.each(["kms:Sign", "kms:Decrypt", "kms:CreateGrant"])("%s を許さない", (action) => {
-    expect(statements(doc, "Allow", action)).toEqual([]);
+  // 実行のロールは鍵で署名しない
+  it("kms:Sign を許さない", () => {
+    expect(statements(doc, "Allow", "kms:Sign")).toEqual([]);
+  });
+
+  // DynamoDB は表 local を作るとき、呼んだ主体（実行のロール）が鍵で暗号化と復号をできるかを確かめる。
+  // 直に呼ぶ使用と、設置の外の鍵は許さない
+  it.each(["kms:Decrypt", "kms:Encrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo"])(
+    "%s は、この設置のタグの鍵を DynamoDB を通して使うときだけ許す",
+    (action) => {
+      const viaDynamoDb = { "kms:ViaService": "dynamodb.us-west-2.amazonaws.com" };
+      expect(allowedWithTags(action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), ...viaDynamoDb })).toBe(true);
+      expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(false);
+      expect(allowedWithTags(action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:ViaService": "s3.us-west-2.amazonaws.com" })).toBe(false);
+      expect(allowedWithTags(action, KEY, { ...tagsOf("ResourceTag", "other", "test"), ...viaDynamoDb })).toBe(false);
+      expect(allowedWithTags(action, KEY, viaDynamoDb)).toBe(false);
+    },
+  );
+
+  // 表 local の鍵の利用の許可は DynamoDB が作る。設置の外の鍵と、人やサービスでない主体のための許可は作れない
+  it("kms:CreateGrant は、この設置のタグの鍵に、AWS のサービスが資源のために作るときだけ許す", () => {
+    const forResource = { "kms:GrantIsForAWSResource": "true" };
+    expect(allowedWithTags("kms:CreateGrant", KEY, { ...tagsOf("ResourceTag", "acme", "test"), ...forResource })).toBe(true);
+    expect(allowedWithTags("kms:CreateGrant", KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(false);
+    expect(allowedWithTags("kms:CreateGrant", KEY, { ...tagsOf("ResourceTag", "other", "test"), ...forResource })).toBe(false);
+    expect(allowedWithTags("kms:CreateGrant", KEY, { ...tagsOf("ResourceTag", "acme", "prod"), ...forResource })).toBe(false);
+    expect(allowedWithTags("kms:CreateGrant", KEY, forResource)).toBe(false);
+    expect(statements(doc, "Allow", "kms:CreateGrant").flatMap((s) => list(s.Resource))).toEqual([
+      `arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/*`,
+    ]);
   });
 
   it.each(["sns:Unsubscribe", "sns:GetSubscriptionAttributes", "sns:SetSubscriptionAttributes"])(
@@ -393,8 +447,10 @@ describe("appExecutionPolicy", () => {
     expect(statements(doc, "Allow", action)).toEqual([]);
   });
 
-  it.each(LONGEST_INPUTS)("$region で prefix と environment が最長でも、管理ポリシーの上限の 6144 文字に収まる", (input) => {
+  // パーティション（aws・aws-cn・aws-us-gov）ごとに、ARN が最も長くなるリージョンで照らす
+  it.each(LONGEST_INPUTS)("$region で prefix と environment が最長でも、2 つとも管理ポリシーの上限の 6144 文字に収まる", (input) => {
     expect(JSON.stringify(appExecutionPolicy(input)).length).toBeLessThanOrEqual(6144);
+    expect(JSON.stringify(appLocalExecutionPolicy(input)).length).toBeLessThanOrEqual(6144);
   });
 });
 
@@ -459,8 +515,48 @@ describe("appPermissionsBoundary", () => {
     expect(statements(doc, "Allow", action)).toEqual([]);
   });
 
-  it.each(["kms:CreateKey", "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:Decrypt"])("鍵の %s を許さない", (action) => {
+  it.each(["kms:CreateKey", "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:CreateGrant"])("鍵の %s を許さない", (action) => {
     expect(statements(doc, "Allow", action)).toEqual([]);
+  });
+
+  // 表 local の鍵は、関数が DynamoDB を通して使う。設置の外の鍵と、DynamoDB を通さない直の使用は許さない
+  it.each(["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:ReEncryptFrom", "kms:DescribeKey"])(
+    "%s は、この設置のタグの鍵を DynamoDB を通して使うときだけ許す",
+    (action) => {
+      const viaDynamoDb = { "kms:ViaService": "dynamodb.us-west-2.amazonaws.com" };
+      expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), ...viaDynamoDb })).toBe(true);
+      expect(allows(doc, action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(false);
+      expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:ViaService": "s3.us-west-2.amazonaws.com" })).toBe(false);
+      expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "other", "test"), ...viaDynamoDb })).toBe(false);
+      expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "prod"), ...viaDynamoDb })).toBe(false);
+      expect(allows(doc, action, KEY, viaDynamoDb)).toBe(false);
+    },
+  );
+
+  // API の ID は CloudFormation が付けるので名前で限れない。この設置のアカウントとリージョンの、この設置の名前のステージの接続の経路に限る。
+  // ステージの名前を設置で分けるので、同じアカウントの別の設置の接続は境界の外になる
+  it("execute-api:ManageConnections は、この設置の名前のステージの接続の経路だけに許す", () => {
+    const connection = (stage: string) => `arn:aws:execute-api:us-west-2:${FAKE_ACCOUNT}:a1b2c3d4e5/${stage}/POST/@connections/EXAMPLE=`;
+    expect(statements(doc, "Allow", "execute-api:ManageConnections", connection("acme-test-ws"))).not.toEqual([]);
+    for (const other of ["ws", "acme-prod-ws", "other-test-ws", "prod"]) {
+      expect(statements(doc, "Allow", "execute-api:ManageConnections", connection(other)), other).toEqual([]);
+    }
+    expect(statements(doc, "Allow", "execute-api:Invoke")).toEqual([]);
+    expect(statements(doc, "Allow", "execute-api:ManageConnections").flatMap((s) => list(s.Resource))).toEqual([
+      `arn:aws:execute-api:us-west-2:${FAKE_ACCOUNT}:*/acme-test-ws/*/@connections/*`,
+    ]);
+  });
+
+  it.each(["CreateSecret", "PutSecretValue", "GetSecretValue", "DeleteSecret"])("通知先の値の器の secretsmanager:%s は、この設置の名前の器だけに許す（#286）", (action) => {
+    const secret = (name: string) => `arn:aws:secretsmanager:us-west-2:${FAKE_ACCOUNT}:secret:${name}`;
+    expect(statements(doc, "Allow", `secretsmanager:${action}`, secret("acme/test/notify/usr_1/key"))).not.toEqual([]);
+    expect(statements(doc, "Allow", `secretsmanager:${action}`, secret("other/test/notify/usr_1/key"))).toEqual([]);
+  });
+
+  it("lambda:InvokeFunction は、この設置の名前の関数だけに許す", () => {
+    const fn = (name: string) => `arn:aws:lambda:us-west-2:${FAKE_ACCOUNT}:function:${name}`;
+    expect(statements(doc, "Allow", "lambda:InvokeFunction", fn("acme-test-local-purge"))).not.toEqual([]);
+    expect(statements(doc, "Allow", "lambda:InvokeFunction", fn("other-test-local-purge"))).toEqual([]);
   });
 
   it.each(["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"])(
@@ -554,16 +650,20 @@ describe("restrictBootstrapTemplate", () => {
     expect(pass[0]!.Resource).toEqual({ "Fn::Sub": "${CloudFormationExecutionRole.Arn}" });
   });
 
-  it("実行の方針と境界を足し、実行のロールは方針の後に作る", () => {
+  it("2 つの実行の方針と境界を足し、実行のロールは 2 つの方針の後に作る", () => {
     expect(r("NdExecutionPolicy")).toMatchObject({
       Type: "AWS::IAM::ManagedPolicy",
       Properties: { ManagedPolicyName: "acme-test-app-cfn-exec", PolicyDocument: appExecutionPolicy(INPUT) },
+    });
+    expect(r("NdLocalExecutionPolicy")).toMatchObject({
+      Type: "AWS::IAM::ManagedPolicy",
+      Properties: { ManagedPolicyName: "acme-test-app-cfn-exec-local", PolicyDocument: appLocalExecutionPolicy(INPUT) },
     });
     expect(r("NdAppBoundary")).toMatchObject({
       Type: "AWS::IAM::ManagedPolicy",
       Properties: { ManagedPolicyName: "acme-test-app-boundary", PolicyDocument: appPermissionsBoundary(INPUT) },
     });
-    expect(r("CloudFormationExecutionRole").DependsOn).toBe("NdExecutionPolicy");
+    expect(r("CloudFormationExecutionRole").DependsOn).toEqual(["NdExecutionPolicy", "NdLocalExecutionPolicy"]);
   });
 
   it("lookup のロールは ReadOnlyAccess を持たず、アプリのスタックと bootstrap の版だけを読む", () => {

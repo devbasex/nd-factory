@@ -62,6 +62,46 @@
       ],
       "additionalProperties": false
     },
+    "github_app": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "client_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "slug": {
+              "type": "string",
+              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$"
+            }
+          },
+          "required": [
+            "id",
+            "client_id",
+            "slug"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "web_push": {
+      "type": "object",
+      "properties": {
+        "public_key": {
+          "type": "string",
+          "pattern": "^B[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "additionalProperties": false
+    },
     "pipeline": {
       "type": "object",
       "properties": {
@@ -139,6 +179,31 @@
             "format": "email",
             "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "local": {
+      "type": "object",
+      "properties": {
+        "max_stored_mb_per_machine": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 102400
+        },
+        "max_requests_per_minute": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 6000
+        },
+        "max_machines_per_user": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "min_runtime_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
         }
       },
       "additionalProperties": false

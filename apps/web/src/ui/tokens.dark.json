@@ -1,32 +1,62 @@
 {
   "color": {
     "ground": {
-      "$value": "#14161c",
+      "$value": "#262624",
       "$type": "color"
     },
     "surface": {
-      "$value": "#1d2029",
+      "$value": "#30302d",
+      "$type": "color"
+    },
+    "side": {
+      "$value": "#1f1e1d",
+      "$type": "color"
+    },
+    "selected": {
+      "$value": "#383733",
+      "$type": "color"
+    },
+    "hover": {
+      "$value": "#30302d",
       "$type": "color"
     },
     "text": {
-      "$value": "#eceef4",
+      "$value": "#f2f0e8",
       "$type": "color"
     },
     "muted": {
-      "$value": "#a9afbf",
+      "$value": "#b3afa3",
       "$type": "color"
     },
     "border": {
-      "$value": "#363a48",
+      "$value": "#3f3e3a",
       "$type": "color"
     },
-    "primary": {
+    "header": {
       "bg": {
-        "$value": "#a5b4fc",
+        "$value": "#2b2a27",
         "$type": "color"
       },
       "text": {
-        "$value": "#14161c",
+        "$value": "#f9fafb",
+        "$type": "color"
+      },
+      "muted": {
+        "$value": "#d6d3cb",
+        "$type": "color"
+      },
+      "border": {
+        "$value": "#55534d",
+        "$type": "color"
+      }
+    },
+    "primary": {
+      "bg": {
+        "$value": "#eb9a7b",
+        "$type": "color"
+      },
+      "text": {
+        "$value": "#262624",
         "$type": "color"
       }
     },
@@ -87,21 +117,21 @@
       },
       "neutral": {
         "bg": {
-          "$value": "#30343f",
+          "$value": "#3f3e3a",
           "$type": "color"
         },
         "text": {
-          "$value": "#eceef2",
+          "$value": "#ebe7db",
           "$type": "color"
         }
       },
       "pending": {
         "bg": {
-          "$value": "#30343f",
+          "$value": "#3f3e3a",
           "$type": "color"
         },
         "text": {
-          "$value": "#eceef2",
+          "$value": "#ebe7db",
           "$type": "color"
         }
       },
@@ -115,6 +145,10 @@
           "$type": "color"
         }
       }
+    },
+    "link": {
+      "$value": "#eb9a7b",
+      "$type": "color"
     }
   }
 }

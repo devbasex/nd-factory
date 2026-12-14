@@ -33,6 +33,11 @@ export function reasonKey(code: string): MessageKey {
   return (Object.hasOwn(ja.errors.reason, code) ? `errors.reason.${code}` : "errors.reason.unknown") as MessageKey;
 }
 
+// 料金プランの名前の文のキー。表に無ければ null
+export function planKey(plan: string): MessageKey | null {
+  return Object.hasOwn(ja.plans, plan) ? (`plans.${plan}` as MessageKey) : null;
+}
+
 // 送る列に入る操作の名前の文のキー。表に無い操作は汎用の文にし、操作の名前をそのまま出さない
 export function operationKey(operation: string): MessageKey {
   const name = operation.replaceAll(".", "_");

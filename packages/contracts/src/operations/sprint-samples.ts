@@ -1,4 +1,9 @@
+import type { z } from "zod";
+import type { laneIssueState, stopReason } from "../rows/sprints.ts";
 import { PROJECT_A, SPRINT_A, uuid } from "./samples.ts";
+
+type LaneIssueState = z.infer<typeof laneIssueState>;
+type StopReason = z.infer<typeof stopReason>;
 
 // スプリントの詳細（R5）の見本。sprints.list の見本の先頭のスプリント（3 本のうち 1 本が終わった）のレーンと進捗の事象
 
@@ -9,52 +14,96 @@ const LANE_DOCS = `lane_${uuid(0xd006)}`;
 
 const lane = { project_id: PROJECT_A, sprint_id: SPRINT_A };
 
+type IssueSample = {
+  issue: string;
+  state: LaneIssueState;
+  step: string | null;
+  pull_request: string | null;
+  stop_reason: StopReason | null;
+  stop_text: string | null;
+  stop_config_dir: string | null;
+  stop_resets_at: string | null;
+  unmet: string[];
+  unreadable: string | null;
+  attach: string | null;
+  usd: { amount_minor: number; currency: string } | null;
+};
+
+export const laneIssueSample = (issue: string, state: LaneIssueState, over: Partial<IssueSample> = {}): IssueSample => ({
+  issue,
+  state,
+  step: null,
+  pull_request: null,
+  stop_reason: null,
+  stop_text: null,
+  stop_config_dir: null,
+  stop_resets_at: null,
+  unmet: [],
+  unreadable: null,
+  attach: null,
+  usd: null,
+  ...over,
+});
+
+const usd = (amount_minor: number) => ({ amount_minor, currency: "USD" });
+const still = { stop_reason: null, status_unreadable: false, offline_since: null, canceling: false, can_resume: false, version: 1 };
+
 export const LANES = [
   {
     lane_id: LANE_WEB,
     ...lane,
+    ...still,
     repository: "acme/web",
     state: "running" as const,
-    phase: "実装",
+    phase: "implement",
     after: [],
     issues: [
-      { issue: "acme/web#12", state: "running" as const },
-      { issue: "acme/web#13", state: "waiting" as const },
+      laneIssueSample("acme/web#12", "running", { step: "implement", pull_request: "https://github.com/acme/web/pull/14", attach: "tmux -L ndf attach -t acme-web", usd: usd(125) }),
+      laneIssueSample("acme/web#13", "waiting"),
     ],
-    pull_request: { url: "https://github.com/acme/web/pull/14", ci: "pending" as const },
     updated_at: "2026-01-02T02:55:00.000Z",
   },
   {
     lane_id: LANE_UI,
     ...lane,
+    ...still,
     repository: "acme/ui",
     state: "waiting" as const,
     phase: null,
     after: [LANE_WEB],
-    issues: [{ issue: "acme/ui#7", state: "waiting" as const }],
-    pull_request: null,
+    issues: [laneIssueSample("acme/ui#7", "waiting")],
     updated_at: "2026-01-02T00:00:00.000Z",
   },
   {
     lane_id: LANE_DOCS,
     ...lane,
+    ...still,
     repository: "acme/docs",
     state: "finished" as const,
     phase: null,
     after: [],
-    issues: [{ issue: "acme/docs#3", state: "done" as const }],
-    pull_request: { url: "https://github.com/acme/docs/pull/5", ci: "success" as const },
+    issues: [laneIssueSample("acme/docs#3", "partial", { pull_request: "https://github.com/acme/docs/pull/5", unmet: ["実機で確かめる"], usd: usd(180) })],
     updated_at: "2026-01-02T01:40:00.000Z",
+  },
+  {
+    lane_id: `lane_${uuid(0xd007)}`,
+    ...lane,
+    ...still,
+    repository: "acme/api",
+    state: "stopped" as const,
+    phase: "review",
+    after: [],
+    issues: [laneIssueSample("acme/api#9", "stopped", { step: "review", stop_reason: "run_stopped", stop_text: "レビューの指摘が残った", usd: usd(90) })],
+    stop_reason: "run_stopped" as const,
+    can_resume: true,
+    updated_at: "2026-01-02T01:20:00.000Z",
   },
 ];
 
-const KINDS = ["phase_started", "phase_finished", "segment_started", "segment_finished"] as const;
-const SUMMARIES: Record<(typeof KINDS)[number], string> = {
-  phase_started: "工程を始めました",
-  phase_finished: "工程を終えました",
-  segment_started: "区間を始めました",
-  segment_finished: "区間を終えました",
-};
+// 続きから流した後のレーン
+export const RESUMED_LANE = { ...LANES[3]!, state: "waiting" as const, issues: [laneIssueSample("acme/api#9", "waiting", { step: "review", usd: usd(90) })], stop_reason: null, can_resume: false, version: 2 };
+
+const KINDS = ["running", "assigned", "waiting_human", "done"] as const;
 const START = Date.parse("2026-01-02T02:55:00.000Z");
 const LANE_ORDER = [LANE_WEB, LANE_DOCS] as const;
 
@@ -67,7 +116,7 @@ export const PROGRESS_EVENTS = Array.from({ length: 50 }, (_, i) => {
     seq: 100 - i,
     kind,
     occurred_at: new Date(START - i * 3 * 60_000).toISOString(),
-    summary: SUMMARIES[kind],
+    ...(kind === "assigned" ? { issue: null, step: null, pr: null } : { issue: i % 2 === 0 ? "acme/web#12" : "acme/docs#3", step: "implement", pr: 14 }),
   };
 });
 
@@ -100,6 +149,8 @@ export const CANDIDATES = Array.from({ length: 22 }, (_, i) => {
     number,
     title: CANDIDATE_TITLES[i % CANDIDATE_TITLES.length]!,
     url: `https://github.com/${repository}/issues/${number}`,
+    author: "acme-dev",
+    milestone: i % 4 === 3 ? null : `0${(i % 4) + 1}. 作り物の段階`,
     // 棚卸しの順位は先頭の 5 件だけが持つ
     rank: i < 5 ? i + 1 : null,
     updated_at: new Date(Date.UTC(2026, 0, 2, 3, 0) - i * 3_600_000).toISOString(),

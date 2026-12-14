@@ -3,7 +3,7 @@ import { bodyFaultOf, itemFingerprintOf } from "@nd-factory/contracts/request-bo
 import type { AuditChannel } from "../audit.ts";
 import type { CallEndpoint, DispatchResult, HttpEvent, HttpResponse, OperationCall, Problem, RequestFault } from "./types.ts";
 
-// HTTP の要求を共通の呼び出しへ読み、振り分けの結果を HTTP の応答へ書く（docs/design/api.md の「呼び出しの規約」）
+// HTTP の要求を共通の呼び出しへ読み、振り分けの結果を HTTP の応答へ書く（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）
 
 export function problem(status: number, reason: string | null): Problem {
   return { kind: "problem", status, reason };

@@ -1,5 +1,5 @@
 import candidatesDoc from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
-import settingsDoc from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
+import machinesDoc from "@nd-factory/contracts/generated/dummy/machines.list.json";
 import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import { act } from "react";
 import { useLocation } from "react-router";
@@ -16,7 +16,8 @@ type Row = Record<string, unknown>;
 const CANDIDATES = (candidatesDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
 const USAGE = (usageDoc as { normal: { item: Row }[] }).normal[0]!.item;
 const CAPPED = (usageDoc as { edge: { item: Row }[] }).edge.find((r) => r.item["start_blocked"] !== null)!.item;
-const SETTINGS = (settingsDoc as { normal: { item: Row }[] }).normal[0]!.item;
+// つながっている・つながっていない・止めた、の 3 台
+const MACHINES = (machinesDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
 const PROJECT = CANDIDATES[0]!["project_id"] as string;
 const CREATED = "spr_01935b4e-7c2a-7d10-8f3e-00000000d101";
 
@@ -74,8 +75,8 @@ const handlerOf =
         return list(CANDIDATES);
       case "usage.get":
         return { ok: true, item: USAGE };
-      case "execution_settings.get":
-        return { ok: true, item: SETTINGS };
+      case "machines.list":
+        return list(MACHINES);
       default:
         return { ok: true, item: { sprint_id: CREATED, project_id: PROJECT } };
     }
@@ -124,6 +125,15 @@ const checkboxes = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputEle
 const pick = (host: HTMLElement, n: number) => {
   for (const box of checkboxes(host).slice(0, n)) click(box);
 };
+const inputLabeled = (host: HTMLElement, label: string) => {
+  const found = [...host.querySelectorAll("label")].find((l) => l.textContent === label);
+  return host.querySelector<HTMLInputElement>(`[id="${found?.htmlFor}"]`);
+};
+const choose = (select: HTMLElement | null, value: string) =>
+  act(() => {
+    (select as HTMLSelectElement).value = value;
+    select?.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 const startButton = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>("[data-start] button")].find((b) => b.textContent === "始める");
 const dialogButton = (host: HTMLElement, name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name);
 
@@ -190,7 +200,7 @@ describe("スプリントを始める（R4）", () => {
     await rowsReady(host);
     click(startButton(host));
     await until(() => expect(host.querySelector('[data-field-error="issues"]')).not.toBeNull());
-    const input = host.querySelector<HTMLInputElement>('input:not([type="checkbox"]):not([type="radio"])');
+    const input = inputLabeled(host, "絞り込み（題と番号）");
     typeInto(input, "x".repeat(101));
     expect(host.textContent).toContain("絞り込む文字が長すぎます");
     expect(host.querySelector('[data-field-error="issues"]')).not.toBeNull();
@@ -206,7 +216,7 @@ describe("スプリントを始める（R4）", () => {
     click(startButton(host));
     await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/p/${PROJECT}/sprints/${CREATED}`));
     expect(host.querySelector("[data-path]")?.getAttribute("data-started")).toBe("true");
-    expect(starts()[0]!.item).toMatchObject({ project_id: PROJECT, issues: [CANDIDATES[0]!["issue"]] });
+    expect(starts()[0]!.item).toMatchObject({ project_id: PROJECT, machine_id: MACHINES[0]!["machine_id"], issues: [CANDIDATES[0]!["issue"]] });
     expect(starts()[0]!.item["idempotency_key"]).toEqual(expect.any(String));
     expect(starts()[0]!.item["lanes"]).toBeUndefined();
   });
@@ -235,17 +245,16 @@ describe("スプリントを始める（R4）", () => {
     expect(starts()[0]!.item["lanes"]).toEqual([{ repository: "acme/ui", after: ["acme/web"] }]);
   });
 
-  it("実行の場所と推論の手段はチームの既定を読むだけで出し、使える量は使った額と上限額を通貨つきで出す", async () => {
+  it("実行の場所は手元のマシンで、使える量は使った額と上限額を通貨つきで出す", async () => {
     const { host, calls } = startScreen(handlerOf());
     await rowsReady(host);
     const usage = host.querySelector('[data-section="usage"]')!;
-    await until(() => expect(usage.textContent).toContain("サービスの実行環境"));
-    expect(usage.textContent).toContain("$123.45");
+    await until(() => expect(usage.textContent).toContain("$123.45"));
+    expect(usage.textContent).toContain("手元のマシン");
     expect(usage.textContent).toContain("$500.00");
     expect(usage.querySelector("select, input")).toBeNull();
     // チームの読み出しはチームの ID で指し、サーバーはチームの席で判定する（プロジェクトの ID では指さない）
     expect(calls.find((c) => c.name === "usage.get")?.item).toEqual({ team_id: TEAM });
-    expect(calls.find((c) => c.name === "execution_settings.get")?.item).toEqual({ team_id: TEAM });
   });
 
   it("枠の projects.list にこのプロジェクトが無ければ、チームの読み出しを送らずに読めないと出す", async () => {
@@ -253,7 +262,7 @@ describe("スプリントを始める（R4）", () => {
     await rowsReady(host);
     const usage = host.querySelector('[data-section="usage"]')!;
     await until(() => expect(usage.textContent).toContain("読めません"));
-    expect(calls.some((c) => c.name === "usage.get" || c.name === "execution_settings.get")).toBe(false);
+    expect(calls.some((c) => c.name === "usage.get")).toBe(false);
   });
 
   it("使える量が上限に当たっていると、判定の理由と R12 へのリンクを出して「始める」を押せなくする", async () => {
@@ -354,5 +363,94 @@ describe("スプリントを始める（R4）", () => {
     await rowsReady(host);
     expect(checkboxes(host)).toHaveLength(1);
     await until(() => expect(host.querySelector('[data-section="usage"]')?.textContent).toContain("上限額なし"));
+  });
+
+  it("止めたマシンは選べず、題と選んだマシンを送る。流せるマシンが無ければ登録の画面へのリンクを出す", async () => {
+    const { host, starts } = startScreen(handlerOf());
+    await rowsReady(host);
+    await until(() => expect(inputLabeled(host, "レーンを流すマシン")).not.toBeNull());
+    const select = inputLabeled(host, "レーンを流すマシン") as unknown as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(MACHINES.slice(0, 2).map((m) => m["machine_id"]));
+    choose(select, MACHINES[1]!["machine_id"] as string);
+    typeInto(inputLabeled(host, "スプリントの題（任意）"), "段階 1 を進める");
+    pick(host, 1);
+    click(startButton(host));
+    await until(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0]!.item).toMatchObject({ machine_id: MACHINES[1]!["machine_id"], title: "段階 1 を進める" });
+    unmountAll();
+
+    const none = startScreen(handlerOf({ "machines.list": () => list([MACHINES[2]!]) }));
+    await rowsReady(none.host);
+    await until(() => expect(none.host.querySelector('[data-section="machine"] a')?.getAttribute("href")).toBe("/me"));
+    pick(none.host, 1);
+    click(startButton(none.host));
+    await until(() => expect(none.host.querySelector('[data-field-error="machine_id"]')?.textContent).toBe("マシンを選んでください"));
+    expect(none.starts()).toHaveLength(0);
+  });
+
+  it("リポジトリとマイルストーンで絞り、絞っても選んだ課題は残る", async () => {
+    const { host } = startScreen(handlerOf());
+    await rowsReady(host);
+    pick(host, 1);
+    choose(inputLabeled(host, "絞り込み（リポジトリ）"), "acme/ui");
+    expect([...host.querySelectorAll<HTMLElement>("[data-repository]")].map((g) => g.dataset["repository"])).toEqual(["acme/ui"]);
+    const milestone = CANDIDATES.find((c) => c["repository"] === "acme/ui" && c["milestone"] !== null)!["milestone"];
+    choose(inputLabeled(host, "絞り込み（マイルストーン）"), milestone as string);
+    expect(checkboxes(host).map((b) => b.value).sort()).toEqual(
+      CANDIDATES.filter((c) => c["repository"] === "acme/ui" && c["milestone"] === milestone)
+        .map((c) => c["issue"])
+        .sort(),
+    );
+    expect(host.querySelector("[data-selected]")?.getAttribute("data-selected")).toBe("1");
+  });
+
+  it("課題を「<リポジトリ>#<番号>」で足すと選んだ状態で出し、足せない理由を分けて出す（#255）", async () => {
+    const extra = { ...CANDIDATES[0]!, issue: "acme/web#900", number: 900, title: "古い課題" };
+    const answers: Record<string, unknown> = {
+      "acme/web#900": list([extra]),
+      "acme/elsewhere#1": { ok: false, status: 409, reason: "repo_not_in_project" },
+      "acme/docs#1": { ok: false, status: 409, reason: "issues_unreadable" },
+      "acme/web#1": { ok: false, status: 409, reason: "issue_not_open" },
+    };
+    const { host } = startScreen(handlerOf({ "issue_candidates.list": (item) => (item["issue"] === undefined ? list(CANDIDATES) : answers[item["issue"] as string]) }));
+    await rowsReady(host);
+    const box = () => host.querySelector<HTMLElement>("[data-add-issue]")!;
+    const add = (ref: string) => {
+      typeInto(box().querySelector("input"), ref);
+      click(buttonNamed(host, "課題を足す"));
+    };
+    add("900");
+    await until(() => expect(box().textContent).toContain("acme/web#12 の形で書いてください"));
+    for (const [ref, text] of [
+      ["acme/elsewhere#1", "このプロジェクトに登録していないリポジトリです"],
+      ["acme/docs#1", "GitHub App がこのリポジトリの課題を読めません"],
+      ["acme/web#1", "開いている課題が見つかりません"],
+    ] as const) {
+      add(ref);
+      await until(() => expect(box().textContent).toContain(text));
+    }
+    add("acme/Web#900");
+    await until(() => expect(box().textContent).toContain("今は利用できません"));
+    add("acme/web#900");
+    await until(() => expect(host.querySelector<HTMLInputElement>('[data-candidate="acme/web#900"] input')?.checked).toBe(true));
+  });
+
+  it("候補を 1 つも読めなければ、GitHub App の権限を案内する", async () => {
+    const { host } = startScreen(handlerOf({ "issue_candidates.list": () => ({ ok: false, status: 409, reason: "issues_unreadable" }) }));
+    await until(() => expect(host.querySelector('[data-reason="issues_unreadable"]')?.textContent).toContain("GitHub App がこのリポジトリの課題を読めません"));
+  });
+
+  it.each([
+    ["not_machine_owner", 403, "/me"],
+    ["repo_not_allowed", 409, "/me"],
+    ["ndf_unusable", 409, "/me"],
+    ["issue_in_progress", 409, `/p/${PROJECT}`],
+  ])("始められない理由 %s は、文と次に開く画面を出す", async (reason, status, href) => {
+    const { host } = startScreen(handlerOf({ "sprints.create": () => ({ ok: false, status, reason }) }));
+    await rowsReady(host);
+    pick(host, 1);
+    click(startButton(host));
+    await until(() => expect(host.querySelector("[data-start] a")?.getAttribute("href")).toBe(href));
+    expect(host.querySelector('[data-start] [role="alert"]')?.textContent).not.toBe("処理できませんでした");
   });
 });

@@ -13,15 +13,15 @@ import { Loading } from "../ui/loading.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { GithubConnect } from "./project-new-github.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 
 // R10 プロジェクトを作る。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・リポジトリの候補（主を 1 つ、サブを 0 以上）
-// （screens.md の「設定の各画面」の R10 の行）。作るはつながってから押す操作で、確定すると作ったプロジェクトの設定（R8）へ移る。
+// （web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、確定すると作ったプロジェクトの設定（R8）へ移る。
 // メンバーには画面への導線を出さず、直に開いたら持ち主に頼むよう案内する。
-// GitHub App を入れる（GitHub へ移り R10 へ戻る）と、戻りの github_installations.link は、画面の設定に App の導入の URL が無く、
-// 結ぶ操作の入力の形も設計に無いため、この画面にはまだ置かない
+// GitHub App を入れて結ぶ欄（project-new-github.tsx）は、登録できるリポジトリの有無によらず出す
 
 type Installation = ListRow<"github_installations.list">;
 
@@ -182,6 +182,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   return (
     <>
       <TopBar title={t("routes.projectNew.title")} description={teamName} />
+      {role === "member" ? null : <GithubConnect client={client} io={io} teamId={teamId} returnTo={returnTo} ready={frame.deviceOpening !== true} onLinked={read.reload} />}
       {body}
       <ConfirmDialog
         open={action.blind}

@@ -4,14 +4,14 @@ import { z } from "zod";
 import { expireAtSeconds, type RowKey, SEQ_DIGITS, seqKey } from "../src/rows/common.ts";
 import { decisionState, deliveryState } from "../src/rows/decisions.ts";
 import { destinationKind, noticeKind } from "../src/rows/notices.ts";
-import { segmentResult, sprintState } from "../src/rows/sprints.ts";
+import { laneIssueState, laneState, sprintState } from "../src/rows/sprints.ts";
 import { invitationRow, seatRole } from "../src/rows/teams.ts";
 import { usageKind } from "../src/rows/usage.ts";
 import { emailLabel, GITHUB_CODE_KEEP_MS, idp, loginLinkState, loginRow } from "../src/rows/users.ts";
 import { defineTables, type RowSpec, TABLE_PURPOSES, TABLES, type TableSpec, TableSpecError } from "../src/tables.ts";
-import { AT, id, LANE, PRJ, ROW_CASES, USR } from "./fixtures/rows.ts";
+import { AT, id, PRJ, ROW_CASES, USR } from "./fixtures/rows.ts";
 
-// 19 の行と、全体の設計が列を決めた 6 つの行（IdP の主体の一意の行・プロジェクト・割り当て・レーン・承認の依頼・操作の記録）
+// 詳細設計の行と、全体の設計が列を決めた 6 つの行（IdP の主体の一意の行・プロジェクト・割り当て・レーン・承認の依頼・操作の記録）
 const DETAIL_ROWS = [
   "user",
   "login",
@@ -24,9 +24,7 @@ const DETAIL_ROWS = [
   "repository",
   "github_token",
   "sprint",
-  "segment",
   "progress_event",
-  "question",
   "answer",
   "notice",
   "destination",
@@ -34,16 +32,27 @@ const DETAIL_ROWS = [
   "idempotency",
 ];
 const OVERALL_ROWS = ["login_subject", "project", "assignment", "lane", "approval", "audit"];
-// 認証（Cognito の sub から利用者を引く読み手・サインアウトしたセッションを断つ・ログインをつなぐ流れ・GitHub のサインインの仲介が使った認可コードの印）のために足した行。19 の行に数えない
+// 認証（Cognito の sub から利用者を引く読み手・サインアウトしたセッションを断つ・ログインをつなぐ流れ・GitHub のサインインの仲介が使った認可コードの印）のために足した行
 const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link", "github_code"];
-// 行の書き手の設計（#109）の決定 10 で足した行（委任の使った時刻）。19 の行に数えない
+// 行の書き手の設計（#109）の決定 10 で足した行（委任の使った時刻）
 const WRITER_ROWS = ["delegation_used"];
-// ログインの連携の解除（#106）で足した行（解除の予約）。19 の行に数えない
+// GitHub App の導入を結ぶ流れ（#5）で足した行（取引・結んだ導入）
+const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
+// ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
+// 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
+const LOCAL_ROWS = ["machine_count", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container"];
+// 手元のマシンでスプリントを動かす（#6）ために足した行（枠・進めている課題の印・スプリントの ID の引き当て）
+const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
+// 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
+const DECISION_ROWS = ["approval_ref", "approval_material"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
 const ajv = new Ajv2020({ strict: true, validateFormats: false });
+
+// バイナリの列（Uint8Array）は JSON Schema に写せないので、その列は何でも通す形にする
+const jsonSchemaOf = (schema: z.ZodType) => z.toJSONSchema(schema, { unrepresentable: "any" });
 
 function without(row: Readonly<Record<string, unknown>>, column: string): Record<string, unknown> {
   const { [column]: _dropped, ...rest } = row;
@@ -65,33 +74,32 @@ function tableOfRow(name: string): TableSpec {
 const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
-  it("19 の行と全体の設計の 6 つの行と認証の行と委任の使った時刻の行と解除の予約の行がそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(DETAIL_ROWS).toHaveLength(19);
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS].sort());
+  it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
 
   it.each(cases)("%s: 作り物の行が通り、JSON Schema の検証と結果が合う", (_name, c) => {
     expect(c.schema.safeParse(c.sample).success).toBe(true);
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     expect(validate(c.sample)).toBe(true);
   });
 
   it.each(cases)("%s: schema_version の無い行が落ちる", (_name, c) => {
     const row = without(c.sample, "schema_version");
     expect(c.schema.safeParse(row).success).toBe(false);
-    expect(ajv.compile(z.toJSONSchema(c.schema))(row)).toBe(false);
+    expect(ajv.compile(jsonSchemaOf(c.schema))(row)).toBe(false);
   });
 
   it.each(cases.filter(([, c]) => c.overwrite))("%s: 上書きの行で version の無い行が落ちる", (_name, c) => {
     const row = without(c.sample, "version");
     expect(c.schema.safeParse(row).success).toBe(false);
-    expect(ajv.compile(z.toJSONSchema(c.schema))(row)).toBe(false);
+    expect(ajv.compile(jsonSchemaOf(c.schema))(row)).toBe(false);
   });
 
   it.each(cases.filter(([name]) => name !== "audit"))("%s: 記録の表のほかの行は行の世代 incarnation を UUID の形で必須にする", (_name, c) => {
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     for (const row of [without(c.sample, "incarnation"), { ...c.sample, incarnation: "not-a-uuid" }, { ...c.sample, incarnation: 1 }]) {
       expect(c.schema.safeParse(row).success).toBe(false);
       expect(validate(row)).toBe(false);
@@ -143,15 +151,6 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(ROW_CASES["delegation"]?.schema.safeParse(full).success).toBe(true);
     const team = { ...ROW_CASES["team"]?.sample, monthly_cap: { amount_minor: 10000, currency: "JPY" } };
     expect(ROW_CASES["team"]?.schema.safeParse(team).success).toBe(true);
-    const question = {
-      ...ROW_CASES["question"]?.sample,
-      options: [{ key: "done", label: "済んだ", description: "" }],
-      recommended: "done",
-      answer_id: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
-      delivery: "pending",
-      waiting_since: AT,
-    };
-    expect(ROW_CASES["question"]?.schema.safeParse(question).success).toBe(true);
   });
 
   it.each([
@@ -180,7 +179,7 @@ describe("行の形（受け入れ条件 8）", () => {
   it("Cognito の主体の対応の行は状態を持たず、結んだ利用者と結んだ時のサインインの時刻を必須にする", () => {
     const c = ROW_CASES["cognito_subject"];
     if (c === undefined) throw new Error("cognito_subject が無い");
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     expect(c.schema.safeParse(c.sample).success).toBe(true);
     expect(validate(c.sample)).toBe(true);
     const rejected = ["cognito_sub", "cognito_username", "idp", "subject", "user_id", "bound_auth_time", "version"].map((column) => without(c.sample, column));
@@ -194,7 +193,7 @@ describe("行の形（受け入れ条件 8）", () => {
   it.each(["login", "login_subject"])("%s: Cognito の主体の対応の行の鍵と結んだ時のサインインの時刻を必須にする", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     const rejected = [without(c.sample, "cognito_sub"), without(c.sample, "bound_auth_time"), { ...c.sample, cognito_sub: "" }, { ...c.sample, bound_auth_time: "2026-11-21T12:04:05+09:00" }];
     for (const row of rejected) {
       expect(c.schema.safeParse(row).success).toBe(false);
@@ -205,7 +204,7 @@ describe("行の形（受け入れ条件 8）", () => {
   it("利用者の行は結んだログインの数を 1 以上の整数で必須にし、読み戻しで落とさない", () => {
     const c = ROW_CASES["user"];
     if (c === undefined) throw new Error("user が無い");
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     expect((c.schema.parse({ ...c.sample, login_count: 2 }) as Record<string, unknown>)["login_count"]).toBe(2);
     const rejected = [without(c.sample, "login_count"), { ...c.sample, login_count: 0 }, { ...c.sample, login_count: 1.5 }, { ...c.sample, login_count: "1" }];
     for (const row of rejected) {
@@ -218,7 +217,7 @@ describe("行の形（受け入れ条件 8）", () => {
     const c = ROW_CASES["session_revocation"];
     if (c === undefined) throw new Error("session_revocation が無い");
     expect(keyOf("session_revocation", c.sample)).toEqual({ pk: `COGNITO#${String(c.sample["cognito_sub"])}`, sk: "REVOKED#session-1" });
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     const rejected = ["cognito_sub", "session_id", "revoked_at", "expire_at"].map((column) => without(c.sample, column));
     for (const row of rejected) {
       expect(c.schema.safeParse(row).success).toBe(false);
@@ -231,7 +230,7 @@ describe("行の形（受け入れ条件 8）", () => {
     if (c === undefined) throw new Error("login_link が無い");
     expect(keyOf("login_link", c.sample)).toEqual({ pk: `USER#${USR}`, sk: `LINK#${String(c.sample["link_id"])}` });
     expect(loginLinkState.options).toEqual(["open", "verified", "used"]);
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     const open = { ...c.sample, code_verifier: "verifier-acme" };
     const verified = {
       ...c.sample,
@@ -278,7 +277,7 @@ describe("行の形（受け入れ条件 8）", () => {
     if (c === undefined) throw new Error("github_code が無い");
     expect(keyOf("github_code", c.sample)).toEqual({ pk: `GHCODE#${String(c.sample["code_sha256"])}`, sk: "GHCODE" });
     expect(TABLES.users.rows.find((r) => r.name === "github_code")?.writes).toBe("append");
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     const rejected = ["code_sha256", "used_at", "expire_at"].map((column) => without(c.sample, column));
     // 64 桁の 16 進でない値（認可コードそのもの・桁の違い・大文字）
     rejected.push(...["code-acme", "a".repeat(63), "a".repeat(65), "A".repeat(64), "g".repeat(64)].map((code_sha256) => ({ ...c.sample, code_sha256 })));
@@ -329,7 +328,7 @@ describe("行の形（受け入れ条件 8）", () => {
       ["attempt_id", "cognito_sub", "idp", "incarnation", "lease_key", "lease_until", "reserved_at", "schema_version", "subject", "user_id", "version"].sort(),
     );
     expect(columns).not.toContain("expire_at");
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     const required = ["user_id", "idp", "subject", "cognito_sub", "reserved_at", "attempt_id", "lease_key", "lease_until"];
     const rejected = required.map((column) => without(c.sample, column));
     rejected.push(
@@ -345,10 +344,10 @@ describe("行の形（受け入れ条件 8）", () => {
     }
   });
 
-  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
+  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code", "github_flow"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
-    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const validate = ajv.compile(jsonSchemaOf(c.schema));
     for (const v of [9_999_999_999, 1_000_000_000]) {
       expect(c.schema.safeParse({ ...c.sample, expire_at: v }).success).toBe(true);
       expect(validate({ ...c.sample, expire_at: v })).toBe(true);
@@ -378,20 +377,21 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(sprintState.options).toEqual(["running", "finished", "stopped", "canceled"]);
     expect(decisionState.options).toEqual(["waiting", "answered", "canceled"]);
     expect(deliveryState.options).toEqual(["pending", "delivering", "delivered", "failed"]);
-    expect(segmentResult.options).toEqual(["done", "needs_decision", "failed"]);
+    expect(laneState.options).toEqual(["waiting", "assigned", "running", "waiting_human", "stopped", "finished", "failed", "canceled"]);
+    expect(laneIssueState.options).toEqual(["waiting", "running", "waiting_human", "stopped", "done", "partial", "failed", "dropped"]);
     expect(seatRole.options).toEqual(["owner", "member"]);
     expect(idp.options).toEqual(["google", "github"]);
     expect(destinationKind.options).toEqual(["web_push", "slack"]);
     expect(usageKind.options).toEqual(["compute", "inference", "byok_inference", "machine_time"]);
-    expect(noticeKind.options).toEqual(["approval", "question", "sprint_finished", "sprint_stopped", "cap_reached"]);
+    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached"]);
     const lane = ROW_CASES["lane"];
     expect(lane?.schema.safeParse({ ...lane.sample, state: "動いている" }).success).toBe(false);
   });
 
   it("鍵は行の列から組む", () => {
     expect(keyOf("seat", ROW_CASES["seat"]?.sample)).toEqual({ pk: `TEAM#${id("team", 2)}`, sk: `SEAT#${USR}` });
-    expect(keyOf("progress_event", { ...ROW_CASES["progress_event"]?.sample, seq: 12 })).toEqual({ pk: `PROJECT#${PRJ}#LANE#${LANE}`, sk: `SEQ#${"12".padStart(SEQ_DIGITS, "0")}` });
-    expect(keyOf("answer", { ...ROW_CASES["answer"]?.sample, parent_id: id("qst", 11) }).sk).toMatch(/^QUESTION#qst_.+#ANSWER#/);
+    expect(keyOf("progress_event", { ...ROW_CASES["progress_event"]?.sample, seq: 12 })).toEqual({ pk: `PROJECT#${PRJ}#SPRINT#${id("spr", 4)}`, sk: `SEQ#${"12".padStart(SEQ_DIGITS, "0")}` });
+    expect(keyOf("answer", ROW_CASES["answer"]?.sample).sk).toMatch(/^APPROVAL#apr_.+#ANSWER#/);
     expect(keyOf("idempotency", ROW_CASES["idempotency"]?.sample).sk).toBeNull();
     expect(keyOf("audit", { ...ROW_CASES["audit"]?.sample, actor: { kind: null } }).pk).toBe("ANON#2026-11-17");
     expect(keyOf("audit", { ...ROW_CASES["audit"]?.sample, project_id: PRJ }).pk).toBe(`PROJECT#${PRJ}`);
@@ -406,7 +406,7 @@ describe("行の形（受け入れ条件 8）", () => {
 });
 
 describe("TABLES", () => {
-  it("10 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
+  it("11 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
     expect(Object.keys(TABLES)).toEqual([...TABLE_PURPOSES]);
     for (const spec of Object.values(TABLES)) {
       expect(spec.suffix).toBe(`db-${spec.purpose}`);
@@ -414,15 +414,19 @@ describe("TABLES", () => {
       expect(spec.sortKey).toBe(spec.purpose === "idempotency" ? null : "sk");
     }
     const ttl = Object.values(TABLES).filter((t) => t.ttlAttribute === "expire_at").map((t) => t.purpose);
-    expect(ttl.sort()).toEqual(["audit", "idempotency", "projects", "users"]);
+    expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "users"]);
   });
 
-  it("3 つの索引の鍵と写す列が詳細設計と一致する", () => {
+  it("7 つの索引の鍵と写す列が詳細設計と一致する", () => {
     const indexes = Object.values(TABLES).flatMap((t) => t.indexes.map((i) => ({ table: t.purpose, ...i })));
     expect(indexes).toEqual([
       { table: "teams", name: "user-seats", partitionKey: "user_id", sortKey: "team_id", projection: ["role"] },
       { table: "projects", name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] },
-      { table: "decisions", name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["sprint_id", "lane_id", "gate", "category"] },
+      { table: "projects", name: "transfers", partitionKey: "transfer_pending", sortKey: "transfer_to_team_id", projection: ["project_id", "transfer_in_progress"] },
+      { table: "sprints", name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
+      { table: "sprints", name: "team-lanes", partitionKey: "open_team_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id", "waiting_issues"] },
+      { table: "decisions", name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["approval_id"] },
+      { table: "local", name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
     ]);
   });
 
@@ -430,7 +434,8 @@ describe("TABLES", () => {
     for (const spec of Object.values(TABLES)) {
       for (const index of spec.indexes) {
         const columns = spec.rows.flatMap((r) => Object.keys((ROW_CASES[r.name]?.schema as z.ZodObject).shape));
-        for (const column of [index.partitionKey, index.sortKey, ...index.projection]) expect(columns).toContain(column);
+        // 表の鍵の列（pk・sk）は行の形に持たない（行の種類ごとの keyOf が組む）
+        for (const column of [index.partitionKey, index.sortKey, ...index.projection]) if (column !== "sk") expect(columns).toContain(column);
       }
     }
   });
@@ -442,7 +447,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "github_code", "github_token", "idempotency", "login_link", "session_revocation"]);
+    expect(holders.sort()).toEqual(["audit", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "read_mark", "registration", "runs", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

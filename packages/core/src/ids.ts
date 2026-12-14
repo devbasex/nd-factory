@@ -49,6 +49,21 @@ export function newCodeVerifier(): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
+// 登録の token の秘密の部分（32 バイトの乱数の base64url、43 字）。画面でも動くよう node: の組み込みを読まず、Web の乱数を使う
+export function newTokenSecret(): string {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+// 画面に出し、人が打つ 6 桁の確認コード（コマンド 1 つの登録）。偏りが出ないよう、10^6 の倍数に収まる値だけを使う
+export function newConfirmCode(): string {
+  const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
+  for (;;) {
+    const value = globalThis.crypto.getRandomValues(new Uint32Array(1))[0] ?? limit;
+    if (value < limit) return String(value % 1_000_000).padStart(6, "0");
+  }
+}
+
 const schemas = new Map<IdKind, ReturnType<typeof idOf>>();
 
 // 形が合わなければ null（呼び手は 404 と同じに扱う）

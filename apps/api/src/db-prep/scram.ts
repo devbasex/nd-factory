@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- #2 が横断の部品へ移す
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- SCRAM の塩は ID でも冪等の鍵でもない乱数のため、横断の部品を通さない
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 
 // PostgreSQL の既定と同じ回数と塩の長さ

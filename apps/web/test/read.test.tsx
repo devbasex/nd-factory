@@ -397,8 +397,8 @@ describe("useScreenRead（写しの値から組む行ありの状態）", () => 
 
   const LIST_SPEC: ReadSpec<"R5", string> = {
     ...SPRINT_SPEC,
-    reads: [{ op: "sprints.get", item: { id: "spr_1" }, pages: "first" }],
-    select: (parts) => ((parts["sprints.get"] ?? []) as { name: string }[]).map((r) => r.name).join(","),
+    reads: [{ op: "approvals.list", item: { sprint_id: "spr_1" }, pages: "first" }],
+    select: (parts) => ((parts["approvals.list"] ?? []) as { name: string }[]).map((r) => r.name).join(","),
   };
   const row = (name: string, project_id = "prj_1") => ({ project_id, name });
 
@@ -587,18 +587,18 @@ describe("useScreenRead（端末のデータ無し）", () => {
   ])("%s", async (_name, revoked, expected) => {
     const g = generationOf();
     let down = false;
-    const { client } = clientOf<"R2">((name) => {
+    const { client } = clientOf<"R16">((name) => {
       if (name === "organizers.list") return ok([list([{ project_id: "prj_1" }])]);
       return down ? { kind: "network", owner: OWNER } : ok([list([{ project_id: "prj_2", name: "acme の画面" }])]);
     });
-    const spec: ReadSpec<"R2", string> = {
+    const spec: ReadSpec<"R16", string> = {
       reads: [
         { op: "organizers.list", item: {}, pages: "all" },
-        { op: "projects.list", item: {}, pages: "all" },
+        { op: "sprints.list", item: {}, pages: "all" },
       ],
       snapshot: { kind: "organizers", targetId: "list" },
       returnTo: "/",
-      select: (parts) => ((parts["projects.list"] ?? []) as { name: string }[]).map((p) => p.name).join(),
+      select: (parts) => ((parts["sprints.list"] ?? []) as { name: string }[]).map((p) => p.name).join(),
     };
     let reload = () => {};
     function Reloadable({ io }: { io: ScreenIo }) {

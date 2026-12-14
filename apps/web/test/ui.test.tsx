@@ -14,6 +14,7 @@ import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { EmptyState } from "../src/ui/empty-state.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
 import { Loading } from "../src/ui/loading.tsx";
+import { Menu } from "../src/ui/menu.tsx";
 import { MoneyText } from "../src/ui/money-text.tsx";
 import { OfflineBanner } from "../src/ui/offline-banner.tsx";
 import { PendingBadge } from "../src/ui/pending-badge.tsx";
@@ -36,65 +37,76 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(19);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(19);
+    expect(CATALOG).toHaveLength(23);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(23);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
   });
 });
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame current="approvals" places={[]} counts={{ waiting: 0, stopped: 0 }} sprintsPath={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} waiting={0} atWaiting={false} side={<p>一覧</p>} bar={<p>帯</p>} teamLinks={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
-  const items = (host: HTMLElement) => [...host.querySelectorAll("nav [data-nav]")];
 
-  it("4 つの行き先を同じ順で出し、今の行き先に aria-current を付け、本文へ飛ぶリンクを先頭に置く", () => {
+  it("本文へ飛ぶリンク・ヘッダー・左の列・本文・下端の帯の順に置く。中身の無い検索は押せない", () => {
     const { host } = render(frame());
-    expect(items(host).map((e) => e.getAttribute("data-nav"))).toEqual(["organizers", "approvals", "sprints", "settings"]);
-    expect(host.querySelector('[aria-current="page"]')?.getAttribute("data-nav")).toBe("approvals");
     expect(host.querySelector("a")?.getAttribute("href")).toBe("#main");
+    expect([...host.querySelector(".nd-frame")!.children].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
+    expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
+      ["list", "/"],
+      ["home", "/"],
+      ["search", null],
+      ["approvals", "/approvals"],
+    ]);
+    expect(host.querySelector<HTMLButtonElement>('[data-nav="search"]')!.disabled).toBe(true);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
+    expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
   });
 
-  it("待ちの数は 0 なら出さず、99 を超えると 99+ にする", () => {
-    expect(render(frame()).host.querySelector("[data-count]")).toBeNull();
-    const { host } = render(frame({ counts: { waiting: 100, stopped: 1 } }));
-    expect(host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("99+");
-    expect(host.querySelector('[data-nav="organizers"] [data-count]')?.textContent).toBe("1");
-    expect(render(frame({ counts: null })).host.querySelector("[data-count]")).toBeNull();
+  it("ベルの件数は 0 と読めないときは出さず、99 を超えると 99+ にし、読み上げは説明に出す", () => {
+    const bell = (waiting: number | null) => render(frame({ waiting })).host.querySelector('[data-nav="approvals"]')!;
+    expect(bell(0).querySelector("[data-count]")).toBeNull();
+    expect(bell(null).querySelector("[data-count]")).toBeNull();
+    expect(bell(100).querySelector("[data-count]")?.textContent).toBe("99+");
+    const three = bell(3);
+    expect(three.querySelector(".nd-visually-hidden")?.textContent).toBe("承認待ちの一覧");
+    expect(document.getElementById(three.getAttribute("aria-describedby") ?? "")?.textContent).toBe("待っているもの 3 件");
   });
 
-  it("行き先の名前は見える文字から取り（aria-label で見える数と食い違わせない）、待ちの数は説明に出す", () => {
-    const { host } = render(frame({ counts: { waiting: 3, stopped: 0 } }));
-    const approvals = host.querySelector('[data-nav="approvals"]');
-    expect(items(host).filter((e) => e.hasAttribute("aria-label"))).toEqual([]);
-    expect(document.getElementById(approvals?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("待っているもの 3 件");
+  it("持ち主のチームの行き先は、渡したときだけ本文の上に出す", () => {
+    expect(render(frame()).host.querySelector(".nd-team-links")).toBeNull();
+    const links = [{ to: "/t/team_1", title: "routes.team.title" as const, current: true }, { to: "/t/team_1/usage", title: "routes.usage.title" as const, current: false }];
+    const { host } = render(frame({ teamLinks: { name: "acme", links } }));
+    const nav = host.querySelector(".nd-team-links")!;
+    expect(nav.getAttribute("aria-label")).toBe("チーム acme の管理");
+    expect([...nav.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([["/t/team_1", "page"], ["/t/team_1/usage", null]]);
   });
+});
 
-  it("プロジェクトを選んでいなければ、スプリントは場所の一覧を開く", () => {
-    const { host } = render(frame({ places: [{ to: "/t/team_1", name: "acme" }] }));
-    const sprints = host.querySelector('[data-nav="sprints"]');
-    expect(sprints?.tagName).toBe("BUTTON");
-    expect(host.querySelector('a[href="/t/team_1"]')).toBeNull();
-    click(sprints);
-    expect(host.querySelector('a[href="/t/team_1"]')?.textContent).toBe("acme");
-  });
-
-  it("場所の一覧を読めていない（null）ときは、開いても一覧も「切り替える先がありません」も出さない", () => {
-    const { host } = render(frame({ places: null }));
-    click(host.querySelector(".nd-place button"));
-    expect(host.querySelector(".nd-place li")).toBeNull();
-    expect(host.textContent).not.toContain("切り替える先がありません");
-    const empty = render(frame({ places: [] })).host;
-    click(empty.querySelector(".nd-place button"));
-    expect(empty.textContent).toContain("切り替える先がありません");
-  });
-
-  it("プロジェクトを選んでいれば、スプリントはその一覧へのリンク", () => {
-    const { host } = render(frame({ sprintsPath: "/p/prj_1" }));
-    expect(host.querySelector('a[data-nav="sprints"]')?.getAttribute("href")).toBe("/p/prj_1");
+describe("押すと開く面", () => {
+  it("開くまで中身を置かず、Escape と、選んだ後の close で閉じてボタンへフォーカスを戻す", () => {
+    const { host } = render(
+      <Menu label="開く">
+        {(close) => (
+          <button type="button" onClick={close}>
+            選ぶ
+          </button>
+        )}
+      </Menu>,
+    );
+    const button = buttonNamed(host, "開く")!;
+    const open = () => button.getAttribute("aria-expanded");
+    expect([open(), buttonNamed(host, "選ぶ")]).toEqual(["false", undefined]);
+    click(button);
+    expect(open()).toBe("true");
+    click(buttonNamed(host, "選ぶ"));
+    expect([open(), document.activeElement === button]).toEqual(["false", true]);
+    click(button);
+    buttonNamed(host, "選ぶ")!.focus();
+    act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    expect([open(), document.activeElement === button]).toEqual(["false", true]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { ID_KINDS } from "@nd-factory/contracts/ids";
 import { describe, expect, it } from "vitest";
 import { createClock } from "../src/clock.ts";
-import { newCodeVerifier, newId, newIdempotencyKey, parseId } from "../src/ids.ts";
+import { newCodeVerifier, newConfirmCode, newId, newIdempotencyKey, newTokenSecret, parseId } from "../src/ids.ts";
 
 // 単調性の状態はモジュールに 1 つあるため、このファイルの時計は前のテストより先の時刻から始める
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -96,5 +96,22 @@ describe("PKCE の code_verifier", () => {
     const verifiers = Array.from({ length: 100 }, () => newCodeVerifier());
     for (const v of verifiers) expect(v).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(new Set(verifiers).size).toBe(100);
+  });
+});
+
+describe("newTokenSecret", () => {
+  it("登録の token の秘密の部分の形（32 バイトの base64url、43 字）を作る", () => {
+    expect(newTokenSecret()).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it("呼ぶたびに違う値を作る", () => {
+    const secrets = new Set(Array.from({ length: 20 }, () => newTokenSecret()));
+    expect(secrets.size).toBe(20);
+  });
+});
+
+describe("newConfirmCode", () => {
+  it("6 桁の数字を返す", () => {
+    for (let i = 0; i < 50; i += 1) expect(newConfirmCode()).toMatch(/^\d{6}$/);
   });
 });

@@ -18,13 +18,14 @@
         "end_reason": null,
         "lanes": {
           "finished": 1,
+          "failed": 0,
           "total": 3
         },
         "phase": "実装",
         "updated_at": "2026-01-02T02:55:00.000Z",
         "version": 1,
-        "place": "hosted",
-        "inference": "managed",
+        "place": "machine",
+        "inference": null,
         "started_by_name": "acme"
       }
     }
@@ -71,13 +72,14 @@
         "end_reason": null,
         "lanes": {
           "finished": 1,
+          "failed": 0,
           "total": 3
         },
         "phase": null,
         "updated_at": "2026-01-02T02:55:00.000Z",
         "version": 1,
-        "place": "hosted",
-        "inference": "managed",
+        "place": "machine",
+        "inference": null,
         "started_by_name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
       }
     }
@@ -119,13 +121,14 @@
           "end_reason": null,
           "lanes": {
             "finished": 0,
+            "failed": 0,
             "total": 1
           },
           "phase": null,
           "updated_at": "2026-01-02T03:00:00.000Z",
           "version": 1,
-          "place": "hosted",
-          "inference": "managed",
+          "place": "machine",
+          "inference": null,
           "started_by_name": "acme"
         }
       },
@@ -146,13 +149,14 @@
           "end_reason": null,
           "lanes": {
             "finished": 0,
+            "failed": 0,
             "total": 1
           },
           "phase": null,
           "updated_at": "2026-01-02T03:00:00.000Z",
           "version": 1,
-          "place": "hosted",
-          "inference": "managed",
+          "place": "machine",
+          "inference": null,
           "started_by_name": "acme"
         }
       },
@@ -173,13 +177,14 @@
           "end_reason": null,
           "lanes": {
             "finished": 0,
+            "failed": 0,
             "total": 1
           },
           "phase": null,
           "updated_at": "2026-01-02T03:00:00.000Z",
           "version": 1,
-          "place": "hosted",
-          "inference": "managed",
+          "place": "machine",
+          "inference": null,
           "started_by_name": "acme"
         }
       },
@@ -200,13 +205,14 @@
           "end_reason": null,
           "lanes": {
             "finished": 0,
+            "failed": 0,
             "total": 1
           },
           "phase": null,
           "updated_at": "2026-01-02T03:00:00.000Z",
           "version": 1,
-          "place": "hosted",
-          "inference": "managed",
+          "place": "machine",
+          "inference": null,
           "started_by_name": "acme"
         }
       },
@@ -227,13 +233,14 @@
           "end_reason": null,
           "lanes": {
             "finished": 0,
+            "failed": 0,
             "total": 1
           },
           "phase": null,
           "updated_at": "2026-01-02T03:00:00.000Z",
           "version": 1,
-          "place": "hosted",
-          "inference": "managed",
+          "place": "machine",
+          "inference": null,
           "started_by_name": "acme"
         }
       }
@@ -256,13 +263,14 @@
           "end_reason": "canceled",
           "lanes": {
             "finished": 1,
+            "failed": 0,
             "total": 3
           },
           "phase": "実装",
           "updated_at": "2026-01-02T02:55:00.000Z",
           "version": 2,
-          "place": "hosted",
-          "inference": "managed",
+          "place": "machine",
+          "inference": null,
           "started_by_name": "acme"
         }
       }

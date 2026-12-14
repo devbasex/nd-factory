@@ -1,5 +1,6 @@
 {
   "operation": "organizers.list",
+
   "normal": [
     {
       "ok": true,
@@ -110,11 +111,13 @@
       "next_cursor": null
     }
   ],
+
   "empty": {
     "ok": true,
     "items": [],
     "next_cursor": null
   },
+
   "edge": [
     {
       "ok": true,
@@ -141,6 +144,7 @@
       "next_cursor": null
     }
   ],
+
   "failures": [
     {
       "ok": false,
@@ -158,7 +162,9 @@
       "reason": "role_insufficient"
     }
   ],
+
   "byRole": null,
+
   "after": {
     "organizers.create": [
       {
@@ -237,6 +243,7 @@
         "version": 1
       }
     ],
+
     "organizers.close": {
       "org_01935b4e-7c2a-7d10-8f3e-00000000c001": {
         "row": {
@@ -438,6 +445,7 @@
         }
       }
     },
+
     "organizers.resume": {
       "org_01935b4e-7c2a-7d10-8f3e-00000000c001": {
         "row": {
@@ -640,6 +648,7 @@
       }
     }
   },
+
   "byProject": {
     "prj_01935b4e-7c2a-7d10-8f3e-00000000a011": [
       {
@@ -760,5 +769,6 @@
       }
     ]
   },
+
   "refusals": null
 }

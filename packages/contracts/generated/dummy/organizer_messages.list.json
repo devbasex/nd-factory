@@ -1,5 +1,6 @@
 {
   "operation": "organizer_messages.list",
+
   "normal": [
     {
       "ok": true,
@@ -18,7 +19,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -36,7 +36,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -54,7 +53,6 @@
           "withdraws": null,
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -72,7 +70,6 @@
           "withdraws": null,
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -90,7 +87,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -98,8 +94,8 @@
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e006",
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "kind": "question_waiting",
-          "body": "課題を分けますか",
+          "kind": "approval_waiting",
+          "body": "本番へのマージの承認",
           "author_name": null,
           "created_at": "2026-01-02T02:40:00.000Z",
           "delivered_at": null,
@@ -107,8 +103,7 @@
           "answered_at": "2026-01-02T02:42:00.000Z",
           "withdraws": null,
           "sprint_id": null,
-          "approval_id": null,
-          "question_id": "qst_01935b4e-7c2a-7d10-8f3e-00000000d003",
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "state_change": null,
           "stop_reason": null
         },
@@ -126,7 +121,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": "paused",
           "stop_reason": null
         },
@@ -144,7 +138,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
@@ -152,11 +145,13 @@
       "next_cursor": null
     }
   ],
+
   "empty": {
     "ok": true,
     "items": [],
     "next_cursor": null
   },
+
   "edge": [
     {
       "ok": true,
@@ -175,7 +170,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
@@ -183,6 +177,7 @@
       "next_cursor": null
     }
   ],
+
   "failures": [
     {
       "ok": false,
@@ -200,7 +195,9 @@
       "reason": "role_insufficient"
     }
   ],
+
   "byRole": null,
+
   "after": {
     "organizer_messages.create": [
       {
@@ -217,7 +214,6 @@
         "withdraws": null,
         "sprint_id": null,
         "approval_id": null,
-        "question_id": null,
         "state_change": null,
         "stop_reason": null
       },
@@ -235,7 +231,6 @@
         "withdraws": null,
         "sprint_id": null,
         "approval_id": null,
-        "question_id": null,
         "state_change": null,
         "stop_reason": null
       },
@@ -253,7 +248,6 @@
         "withdraws": null,
         "sprint_id": null,
         "approval_id": null,
-        "question_id": null,
         "state_change": null,
         "stop_reason": null
       },
@@ -271,7 +265,6 @@
         "withdraws": null,
         "sprint_id": null,
         "approval_id": null,
-        "question_id": null,
         "state_change": null,
         "stop_reason": null
       },
@@ -289,11 +282,11 @@
         "withdraws": null,
         "sprint_id": null,
         "approval_id": null,
-        "question_id": null,
         "state_change": null,
         "stop_reason": null
       }
     ],
+
     "organizer_messages.withdraw": {
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e001": {
         "row": {
@@ -310,7 +303,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -328,11 +320,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e001",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e002": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e002",
@@ -348,7 +340,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -366,11 +357,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e002",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e003": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e003",
@@ -386,7 +377,6 @@
           "withdraws": null,
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -404,11 +394,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e003",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e004": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e004",
@@ -424,7 +414,6 @@
           "withdraws": null,
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -442,11 +431,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e004",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e005": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e005",
@@ -462,7 +451,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -480,18 +468,18 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e005",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e006": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e006",
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "kind": "question_waiting",
-          "body": "課題を分けますか",
+          "kind": "approval_waiting",
+          "body": "本番へのマージの承認",
           "author_name": null,
           "created_at": "2026-01-02T02:40:00.000Z",
           "delivered_at": null,
@@ -499,8 +487,7 @@
           "answered_at": "2026-01-02T02:42:00.000Z",
           "withdraws": null,
           "sprint_id": null,
-          "approval_id": null,
-          "question_id": "qst_01935b4e-7c2a-7d10-8f3e-00000000d003",
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "state_change": null,
           "stop_reason": null
         },
@@ -518,11 +505,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e006",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e007": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e007",
@@ -538,7 +525,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": "paused",
           "stop_reason": null
         },
@@ -556,11 +542,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e007",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e008": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e008",
@@ -576,7 +562,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -594,11 +579,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e008",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e020": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e020",
@@ -614,7 +599,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -632,11 +616,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e020",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e021": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e021",
@@ -652,7 +636,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -670,11 +653,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e021",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e022": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e022",
@@ -690,7 +673,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -708,11 +690,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e022",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e023": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e023",
@@ -728,7 +710,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -746,11 +727,11 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e023",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e024": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e024",
@@ -766,7 +747,6 @@
           "withdraws": null,
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         },
@@ -784,13 +764,14 @@
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e024",
           "sprint_id": null,
           "approval_id": null,
-          "question_id": null,
           "state_change": null,
           "stop_reason": null
         }
       }
     }
   },
+
   "byProject": null,
+
   "refusals": null
 }

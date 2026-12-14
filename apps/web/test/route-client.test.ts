@@ -21,14 +21,14 @@ function dummySender(): ApiSender {
 }
 
 describe("frameClientOf", () => {
-  it("枠の 4 つの操作は送信の口へ渡す", async () => {
+  it("枠の 3 つの操作は送信の口へ渡す", async () => {
     const send = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
     const client = frameClientOf(send);
-    for (const name of ["waiting_counts.get", "organizers.list", "teams.list", "projects.list"] as const) {
+    for (const name of ["waiting_counts.get", "teams.list", "projects.list"] as const) {
       // 形の未定の操作の要素は型が never なので、ここでは名前の受け渡しだけを見る
       await client.call(name, [{} as never]);
     }
-    expect(send.mock.calls.map(([call]) => call.name)).toEqual(["waiting_counts.get", "organizers.list", "teams.list", "projects.list"]);
+    expect(send.mock.calls.map(([call]) => call.name)).toEqual(["waiting_counts.get", "teams.list", "projects.list"]);
   });
 
   it("waiting_counts.get を送信の口へ渡し、生成したサンプルの件数を型つきで返す", async () => {
@@ -73,8 +73,8 @@ describe("routeClientOf", () => {
   it("ほかのルートの操作の名前は型が拒み、実行の時も送らずに投げる", async () => {
     const send = vi.fn<ApiSender>();
     const client = routeClientOf("R6", send);
-    // @ts-expect-error R6 の表に無い（R7 の操作）
-    await expect(client.call("questions.answer", [{}])).rejects.toThrow(TypeError);
+    // @ts-expect-error R6 の表に無い（R5 の操作）
+    await expect(client.call("sprints.cancel", [{}])).rejects.toThrow(TypeError);
     // @ts-expect-error スキーマの正本に無い名前
     await expect(client.call("nowhere.get", [{}])).rejects.toThrow(TypeError);
     expect(send).not.toHaveBeenCalled();
@@ -92,8 +92,8 @@ describe("routeClientOf", () => {
   });
 });
 
-// 全体の設計の機能一覧のうち、画面が受け持つ機能（screens.md の冒頭）
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F25"];
+// 全体の設計の機能一覧のうち、画面が受け持つ機能（web-routes.md の画面一覧。F27 は R17 の手元の会話）
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F27"];
 
 // ルートの操作の表のどの操作の機能（スキーマの正本の features）にも現れない機能
 function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, features: readonly string[]): string[] {
@@ -103,7 +103,7 @@ function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, f
 }
 
 describe("受け入れ条件 26: 画面の機能と、ルートの操作の対応", () => {
-  it("F1〜F20・F24・F25 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
+  it("F1〜F20・F24・F27 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
     expect(uncoveredFeatures(ROUTE_OPERATIONS, SCREEN_FEATURES)).toEqual([]);
   });
 
@@ -155,7 +155,7 @@ describe("roleFor", () => {
   });
 
   it("ほかのルートは役割で出し分けず unknown", () => {
-    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R14", "R15", "R16"] as const) {
+    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R14", "R16"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
   });

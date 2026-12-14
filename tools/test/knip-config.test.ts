@@ -91,6 +91,7 @@ function buildTree({ config, manifest = (_d, m) => m, files = {} }: Tree): strin
   const root = mkdtempSync(join(tmpdir(), "knip-config-"));
   trees.push(root);
   write(root, "package.json", JSON.stringify({ name: "acme-root", private: true, type: "module", workspaces: ["packages/*", "apps/*", "infra", "tools"], scripts: ROOT_SCRIPTS }));
+  for (const entry of config.workspaces["."]?.entry ?? []) write(root, entryPath(entry), 'console.log("entry");\n');
   for (const ws of WORKSPACES) {
     const wsConfig = config.workspaces[ws.dir] ?? {};
     write(root, join(ws.dir, "package.json"), JSON.stringify(manifest(ws.dir, workspaceManifest(ws, wsConfig))));

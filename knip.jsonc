@@ -1,4 +1,4 @@
-// 使っていないファイル・書き出し・依存を落とす（#1 の決定 4・8）。中身は docs/design-process/issue-1/design-detail.md の「knip の設定」にある。
+// 使っていないファイル・書き出し・依存を落とす（#1 の決定 4・8）。設計は docs/nd-factory/detail/ci.md の「設計の決まりを縛る検査」にある。
 // 入口は、ワークスペースごとに knip の標準の手掛かり（package.json のスクリプトと exports・ツールの設定のファイル）が
 // 拾わないものだけを書く。拾うものを重ねて書くと、設定の手掛かりが誤りになる
 {
@@ -6,12 +6,15 @@
   // 使われない除外・当たらない入口などの設定の手掛かりを誤りにする
   "treatConfigHintsAsErrors": true,
   "workspaces": {
-    ".": {},
+    ".": {
+      // 画面のモックの確認のスクリプト。手で打つので import では辿れない（docs/nd-factory/mock/README.md）
+      "entry": ["docs/nd-factory/mock/ui-v12/audit.mjs", "docs/nd-factory/mock/ui-v12/flow.mjs", "docs/nd-factory/mock/ui-v12/setup-shot.mjs"]
+    },
     "packages/*": {},
     "apps/api": {
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。
       // entries/api-fn.ts は HTTP の振り分けの Lambda の起点（書き出し handler。#2 の詳細設計）
-      "entry": ["src/entries/api-fn.ts"]
+      "entry": ["src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts", "src/entries/local-purge-fn.ts", "src/entries/notify-fn.ts"]
     },
     // 画面の起点（index.html の script）は knip が vite の設定から拾う。生成するのはルートごとに呼べる操作の一覧
     // （src/routes/route-operations.generated.ts）だけで、ルートごとのクライアント（src/app/operations.ts）が読む。

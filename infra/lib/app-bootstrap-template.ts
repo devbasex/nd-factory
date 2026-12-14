@@ -56,6 +56,10 @@ function arnShapes(input: BootstrapInput) {
   const distribution = arn("cloudfront", "distribution/*", "");
   return {
     function: [arn("lambda", `function:${prefix}-*`)],
+    // ストリームが関数を呼ぶ結び（イベントソースマッピング）。ID は Lambda が付けて名前で限れないので、許可の条件で呼ぶ関数を限る
+    eventSource: ["*"],
+    // 結びのタグの操作は関数の条件を使えない。別の設置の結びは otherInstallationDenies の拒否が守る
+    eventSourceTags: [arn("lambda", "event-source-mapping:*")],
     // Lambda のレイヤーの名前は CloudFormation が論理 ID から付け、接頭辞を持たない
     layer: [arn("lambda", "layer:*")],
     logGroup: [arn("logs", `log-group:/aws/lambda/${prefix}-*`), arn("logs", `log-group:${prefix}-*`)],
@@ -71,6 +75,12 @@ function arnShapes(input: BootstrapInput) {
     key: [arn("kms", "key/*")],
     // api-fn が管理の操作を送る利用者プール。権限の境界がタグで限る
     userPool: [arn("cognito-idp", "userpool/*")],
+    // 表 local を暗号化する KMS の鍵。名前で限れないので、許可の条件でこの設置のタグと使い方を限る（署名の鍵と条件が違うので別の形にする）
+    localKey: [arn("kms", "key/*")],
+    // 定期ジョブのスケジュール（スケジュールのグループによらず、この設置の名前のもの）
+    schedule: [arn("scheduler", `schedule/*/${prefix}-*`)],
+    // WebSocket API の接続の管理。API の ID は CloudFormation が付けるので名前で限れず、この設置の名前のステージと経路の形で限る
+    socketConnections: [arn("execute-api", `*/${appResourceNames(s).machineSocketStage}/*/@connections/*`)],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
     ec2: [arn("ec2", "*")],
@@ -90,6 +100,7 @@ function arnShapes(input: BootstrapInput) {
     appRole: [iam(`role/${resourceName(s, "app")}-*`)],
     boundary: bootstrap.boundaryPolicy,
     executionPolicy: bootstrap.executionPolicy,
+    localExecutionPolicy: bootstrap.localExecutionPolicy,
     // 権限の境界と実行の管理ポリシー（<prefix>-<environment>-app-boundary・-app-cfn-exec）
     appPolicies: iam(`policy/${resourceName(s, "app")}-*`),
     appStack: arn("cloudformation", `stack/${stackName(s, "app")}/*`),
@@ -224,8 +235,22 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "Custom::VpcRestrictDefaultSG": CUSTOM_RESOURCE,
 };
 
+// 手元のオーガナイザー（#399）の資源の型ごとの許可。実行の管理ポリシーの上限の 6,144 文字に収まらないので、
+// 2 つ目の実行の管理ポリシー（appLocalExecutionPolicy）が持つ。実行のロールには両方が付くので、資源の型の許可は
+// 2 つの表の行を合わせたものになる（表 local の鍵の利用の許可の作成は、DynamoDB の行に足す）
+export const LOCAL_EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
+  // 表 local を、この設置の鍵で暗号化する。DynamoDB が表のために鍵の利用の許可（grant）を作るので、その作成だけを足す。
+  // 鍵の読み取り（DescribeKey）は EXECUTION_ALLOW の鍵の行が持つ
+  "AWS::DynamoDB::GlobalTable": [grant("localKey", "kms", "CreateGrant")],
+  // 通知の表のストリームが、通知を送る関数を呼ぶ（#286）
+  "AWS::Lambda::EventSourceMapping": [grant("eventSource", "lambda", "*EventSourceMapping"), grant("eventSourceTags", "lambda", "ListTags TagResource UntagResource")],
+  "AWS::Scheduler::Schedule": [own("schedule", "scheduler")],
+};
+
 // アプリのスタックが渡すロールの渡し先
 const PASSED_TO_SERVICES = ["lambda.amazonaws.com", "ecs-tasks.amazonaws.com"];
+// 2 つ目の実行の管理ポリシーが持つ渡し先。スケジューラーは定期ジョブの関数を呼ぶロールを受ける
+const LOCAL_PASSED_TO_SERVICES = ["scheduler.amazonaws.com"];
 
 // 境界を指定した場合だけ許す、ロールの権限を変える操作
 const BOUNDED_ROLE_ACTIONS = [
@@ -343,14 +368,46 @@ export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
   };
 }
 
+// 2 つ目の実行の管理ポリシー。手元のオーガナイザーの資源の許可だけを持ち、拒否の文は実行の管理ポリシー（appExecutionPolicy）に
+// 任せる（同じロールに付くので、拒否はどちらの許可にも当たる）。鍵の利用の許可の作成は、この設置のタグの鍵に、
+// AWS のサービス（DynamoDB）が資源のために作る場合だけ許す。DynamoDB は表を作るとき、呼んだ主体が鍵で暗号化と復号を
+// できるかも確かめるので、この設置のタグの鍵を DynamoDB を通して使うことも許す（直に呼ぶ使用は許さない）
+export function appLocalExecutionPolicy(input: BootstrapInput): PolicyDocument {
+  const shapes = arnShapes(input);
+  const tagged = ownTags(input.settings, "aws:ResourceTag");
+  return {
+    Version: "2012-10-17",
+    Statement: [
+      ...allowStatements(Object.values(LOCAL_EXECUTION_ALLOW).flat(), shapes, {
+        localKey: { ...tagged, Bool: { "kms:GrantIsForAWSResource": "true" } },
+        eventSource: { ArnLike: { "lambda:FunctionArn": shapes.function } },
+      }),
+      {
+        Effect: "Allow",
+        Action: ["kms:Decrypt", "kms:Encrypt", "kms:ReEncrypt*"],
+        Resource: shapes.localKey,
+        Condition: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
+      },
+      {
+        Effect: "Allow",
+        Action: "iam:PassRole",
+        Resource: shapes.appRole,
+        Condition: { StringEquals: { "iam:PassedToService": LOCAL_PASSED_TO_SERVICES } },
+      },
+    ],
+  };
+}
+
 // アプリのロールが使う操作と、この設置の資源の形
 const APP_BOUNDARY: readonly Grant[] = [
   grant("logGroup", "logs", "CreateLogGroup CreateLogStream PutLogEvents"),
   grant(
     "table",
     "dynamodb",
-    "BatchGetItem BatchWriteItem ConditionCheckItem DeleteItem DescribeTable GetItem GetRecords GetShardIterator PutItem Query Scan UpdateItem",
+    "BatchGetItem BatchWriteItem ConditionCheckItem DeleteItem DescribeStream DescribeTable GetItem GetRecords GetShardIterator PutItem Query Scan UpdateItem",
   ),
+  // 通知を送る関数: 通知の表のストリームの読み（#286）。一覧は資源を指定できない
+  grant("any", "dynamodb", "ListStreams"),
   // 画面の配置の関数: アセットを読み、画面のバケットへ書く
   grant("assetsBucket", "s3", "GetObject* GetBucket* List*"),
   grant("assets", "s3", "GetObject* GetBucket* List*"),
@@ -369,9 +426,15 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant("key", "kms", "Sign GetPublicKey"),
   // API の起点の関数（api-fn）: 利用者の照合・サインアウト・連携の解除で消す Cognito の利用者（#4）
   grant("userPool", "cognito-idp", "AdminGetUser AdminUserGlobalSignOut AdminDeleteUser"),
-  // DB の用意の関数
+  // 手元のオーガナイザーの関数: 表 local の読み書き（DynamoDB が鍵を使う）
+  grant("localKey", "kms", "Decrypt DescribeKey Encrypt GenerateDataKey* ReEncrypt*"),
+  // 手元のオーガナイザーの関数: WebSocket の接続へ送る・切る
+  grant("socketConnections", "execute-api", "ManageConnections"),
+  // 定期ジョブを呼ぶスケジューラーのロール
+  grant("function", "lambda", "InvokeFunction"),
+  // DB の用意の関数と、通知先の値の器を作り・消す api-fn（#286）
   grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),
-  grant("secret", "secretsmanager", "GetSecretValue DescribeSecret UpdateSecretVersionStage"),
+  grant("secret", "secretsmanager", "CreateSecret DeleteSecret DescribeSecret GetSecretValue PutSecretValue UpdateSecretVersionStage"),
 ];
 
 export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
@@ -380,8 +443,14 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
   return {
     Version: "2012-10-17",
     Statement: [
-      // ディストリビューション・鍵・利用者プールは名前で限れないので、この設置のタグが付いたものだけを許す
-      ...allowStatements(APP_BOUNDARY, shapes, { distribution: tagged, key: tagged, userPool: tagged }),
+      // ディストリビューション・鍵・利用者プールは名前で限れないので、この設置のタグが付いたものだけを許す。表 local の鍵は、
+      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る
+      ...allowStatements(APP_BOUNDARY, shapes, {
+        distribution: tagged,
+        key: tagged,
+        userPool: tagged,
+        localKey: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
+      }),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },
       // SG の規則は名前で限れないので、別の設置の分をタグで拒む
       ...otherInstallationDenies(input.settings),
@@ -389,7 +458,7 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
   };
 }
 
-type Resource = { Type: string; Properties: Record<string, unknown>; DependsOn?: string };
+type Resource = { Type: string; Properties: Record<string, unknown>; DependsOn?: string | string[] };
 type Template = { Parameters: Record<string, { Default?: string }>; Resources: Record<string, Resource> };
 
 function unexpected(what: string): never {
@@ -550,8 +619,9 @@ export function restrictBootstrapTemplate(templateYaml: string, input: Bootstrap
   });
 
   template.Resources.NdExecutionPolicy = managedPolicy(names.executionPolicy, appExecutionPolicy(input));
+  template.Resources.NdLocalExecutionPolicy = managedPolicy(names.localExecutionPolicy, appLocalExecutionPolicy(input));
   template.Resources.NdAppBoundary = managedPolicy(names.boundaryPolicy, appPermissionsBoundary(input));
-  resource(template, "CloudFormationExecutionRole").DependsOn = "NdExecutionPolicy";
+  resource(template, "CloudFormationExecutionRole").DependsOn = ["NdExecutionPolicy", "NdLocalExecutionPolicy"];
 
   const result = JSON.stringify(template);
   if (Buffer.byteLength(result) > MAX_TEMPLATE_BYTES) {

@@ -91,9 +91,6 @@ const VIOLATIONS: Violation[] = [
     { file: "packages/contracts/src/bad-core-type.ts", code: 'import type { Now } from "@nd-factory/core/clock";\nexport type N = Now;\n', note: "型だけの import" },
     { file: "packages/contracts/src/bad-package.ts", code: 'import pad from "left-pad";\nexport const p = pad;\n', note: "zod の外のパッケージ" },
   ]),
-  ...forRule("contracts-ndf-contract-use-depends-on-parser-only", [
-    { file: "packages/contracts/src/ndf-contract-use.ts", code: 'import pad from "left-pad";\nexport const p = pad;\n', note: "解析器の外のパッケージ" },
-  ]),
   ...forRule("core-depends-on-contracts-only", [
     { file: "packages/core/src/bad-app-name.ts", code: 'import { handler } from "@nd-factory/api/handler";\nexport const h = handler;\n', note: "名前の import" },
     { file: "packages/core/src/bad-app-relative.ts", code: 'import { handler } from "../../../apps/api/src/handler.ts";\nexport const h = handler;\n', note: "相対のパスの import" },

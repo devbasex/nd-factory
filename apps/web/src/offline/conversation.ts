@@ -35,7 +35,7 @@ type Projection = {
  * その行に答えの ID を付け、どちらも無ければ端末だけの行を末尾に足す
  * @internal
  */
-export function overlayConversation(rows: readonly ConversationRow[], p: Projection): ConversationRow[] {
+function overlayConversation(rows: readonly ConversationRow[], p: Projection): ConversationRow[] {
   if (rows.some((r) => r.answer_tag === p.answerTag)) return [...rows];
   if (p.sentItemId !== undefined && rows.some((r) => r.message_id === p.sentItemId)) {
     return rows.map((r) => (r.message_id === p.sentItemId ? { ...r, answer_tag: p.answerTag } : r));
@@ -61,6 +61,12 @@ export function overlayConversation(rows: readonly ConversationRow[], p: Project
 export function overlayWithdrawal(rows: readonly ConversationRow[], messageId: string, pressedAt: number): ConversationRow[] {
   const at = new Date(pressedAt).toISOString();
   return rows.map((r) => (r.message_id === messageId && (r["withdrawn_at"] ?? null) === null ? { ...r, withdrawn_at: at } : r));
+}
+
+/** 会話の行の並びで、その項目が取り下げ済みか */
+export function withdrawnRow(value: unknown, messageId: string): boolean {
+  const row = conversationRows(value)?.find((r) => r.message_id === messageId);
+  return (row?.["withdrawn_at"] ?? null) !== null;
 }
 
 // 送る列の件のうち、会話の写しへの先映しに使う項目

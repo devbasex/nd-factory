@@ -318,12 +318,10 @@ describe("isUnappliedEnd と judgeReread", () => {
   it("待っていて version が同じなら、未適用の終了のときだけ確定していない、ほかは処理中か分からない", () => {
     expect(judgeReread("approvals.answer", sent, unapplied, waiting)).toBe("not_confirmed");
     for (const v of notEnded) expect(judgeReread("approvals.answer", sent, v, waiting)).toBe("in_progress");
-    expect(judgeReread("questions.answer", { question_id: "q", version: 3 }, unapplied, waiting)).toBe("not_confirmed");
   });
 
   it("答え済みの依頼は changed で、確定とは扱わない", () => {
     expect(judgeReread("approvals.answer", sent, unapplied, { state: "answered", version: 4 })).toBe("changed");
-    expect(judgeReread("questions.answer", { version: 3 }, null, { state: "answered", version: 4 })).toBe("changed");
   });
 
   it("取り消し・移行・招待の行", () => {
@@ -447,6 +445,15 @@ describe("Writer.submit の直の送信", () => {
     const again = await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx);
     expect(again).toMatchObject({ kind: "confirmed" });
     expect(store.blinded()).toBe(false);
+  });
+
+  it("版の照合の無い初めての操作は、端末のデータを使えればそのまま送り、使えなければ送る前に確認を求める", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf(() => itemOk({ id: "s-1" }));
+    expect(await createSprint(writerOf(client, io, { store: storeOf({ records: null }) }).writer)).toEqual({ kind: "confirm-first" });
+    expect(calls).toHaveLength(0);
+    expect(await createSprint(writerOf(client, io, { store: storeOf({ records: recordsOf() }) }).writer)).toMatchObject({ kind: "confirmed" });
+    expect(calls).toHaveLength(1);
   });
 
   it("送り直しは、直前に読んだ時刻の読み出しを始めた時点を timed で送信の口へ渡す。初回は渡さない", async () => {
@@ -661,7 +668,84 @@ describe("冪等キーを持たず、2 回実行すると結果が変わり得�
   });
 });
 
+describe("送った後にセッションが替わったとき（#290）", () => {
+  const issue = (writer: ReturnType<typeof writerOf>["writer"]) => writer.submit("delegations.create", { label: "ci" }, { ids: {} });
+
+  // 最後の応答が着く直前に、別の利用者へ切り替わる
+  function switching(replies: ApiReply[]) {
+    let current = true;
+    const { io } = ioOf({ auth: { ...ioOf().io.auth, isCurrent: async () => current } });
+    const { client, calls } = clientOf((_op, _items, n) => {
+      if (n >= replies.length) current = false;
+      return replies[n - 1] ?? itemOk({ id: "x", token: "tok" });
+    });
+    const records = recordsOf();
+    const hold = { hold: vi.fn(async () => {}) };
+    return { ...writerOf(client, io, { store: storeOf({ records }), hold }), calls, records, hold };
+  }
+
+  it.each<[string, ApiReply[]]>([
+    ["初回の成功", [itemOk({ id: "dlg-1", token: "tok" })]],
+    ["初回の拒否", [itemFail(409, "version_mismatch")]],
+    ["送り直しの成功", [NETWORK, itemOk({ id: "dlg-1", token: "tok" })]],
+    ["送り直しの拒否", [NETWORK, itemFail(409, "version_mismatch")]],
+  ])("%sは画面へ渡さず、token も渡らない", async (_name, replies) => {
+    const { writer, calls } = switching(replies);
+    expect(await issue(writer)).toEqual({ kind: "aborted" });
+    expect(calls).toHaveLength(replies.length);
+  });
+
+  it("結果の分からない応答では、確かめていることも出さず、送り直しも読み直しもせずに記録を残す", async () => {
+    const { writer, calls, waits, records } = switching([NETWORK]);
+    const onChecking = vi.fn();
+    expect(await writer.submit("approvals.answer", APPROVE.values, { ...APPROVE.ctx, onChecking })).toEqual({ kind: "aborted" });
+    expect(onChecking).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+    expect([...records.rows.values()]).toMatchObject([{ phase: "stopped" }]);
+  });
+
+  it("権限の喪失を示す拒否でも、今のセッションのプロジェクトを保留しない", async () => {
+    const { writer, hold } = switching([itemFail(404, "not_found")]);
+    expect(await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx)).toEqual({ kind: "aborted" });
+    expect(hold.hold).not.toHaveBeenCalled();
+  });
+
+  it("残った件の確かめ直しの結果も渡さない", async () => {
+    const { writer, records } = switching([itemOk({ id: "dlg-1", token: null })]);
+    const left: UnconfirmedWrite = {
+      id: "w-1",
+      operation: "delegations.create",
+      userId: OWNER.userId,
+      target: "[]",
+      projectId: null,
+      item: { label: "ci", idempotency_key: "k-1" },
+      input: { label: "ci" },
+      idempotencyKey: "k-1",
+      resend: "with_body",
+      phase: "stopped",
+      sentAt: 1_700_000_000_000,
+      sentPerf: 0,
+      lastReply: null,
+    };
+    records.rows.set(left.id, left);
+    expect(await writer.recheck(left)).toEqual({ kind: "aborted" });
+  });
+});
+
 describe("Writer.recheck と startAnew", () => {
+  it("残った件のプロジェクトを見られなければ、送らずに見つからないときの理由を返し、ロックを放す", async () => {
+    const { io } = ioOf();
+    const shared = locksOf();
+    const { client, calls } = clientOf(() => itemOk({ id: "s-1" }));
+    const records: DirectRecords = { ...recordsOf(), claim: async () => ({ kind: "denied" }) };
+    const { writer } = writerOf(client, io, { store: storeOf({ records, locks: shared.locks }) });
+    expect(await createSprint(writer)).toEqual({ kind: "rejected", status: 404, reason: "not_found", retryAfter: null });
+    expect(calls).toEqual([]);
+    await flush();
+    expect(shared.held.size).toBe(0);
+  });
+
   it("残った件があれば新しく組まずに残った件を返し、確かめ直すは同じキーで 1 回だけ送る", async () => {
     const { io } = ioOf();
     const records = recordsOf();

@@ -744,10 +744,10 @@ describe("claimBinding のトランザクションの境（作り物の SqlExecu
 });
 
 describe("provisionProject のトランザクションの境（作り物の SqlExecutor）", () => {
-  // 3 の PUBLIC の取り消しと接続の許し、6 の役割の作成か書き直し
+  // 1 の postgres・template1 の PUBLIC の取り消し、3 の PUBLIC の取り消しと接続の許し、6 の役割の作成か書き直し
   for (const state of [{}, { roleExists: true, databaseExists: true }]) {
     describe(state.roleExists ? "作り直し" : "初めて", () => {
-      itKeepsTransactionBoundary((fake) => provisionProject(fake, { ...PROJECT, password: PASSWORD }), () => fakeDb(state), 2);
+      itKeepsTransactionBoundary((fake) => provisionProject(fake, { ...PROJECT, password: PASSWORD }), () => fakeDb(state), 3);
     });
   }
 });
@@ -769,6 +769,19 @@ describePgDisposable("provisionProject（PostgreSQL）", () => {
       expect(await canConnect(db, a.database, b)).toBe(false);
       // ほかの役割の CONNECT は無い
       expect(await connectGrantees(db, a.database)).toEqual([a.role]);
+    });
+  });
+
+  it("別のプロジェクトの用意を同時に打っても、postgres・template1 の権限の取り消しが重ならず、どれも終える", async () => {
+    await withTestDatabase(async (db) => {
+      const projects = Array.from({ length: 6 }, () => newProject(db, "p"));
+      // 用意ごとに別の接続で打つ（関数の別々の実行に当たる）
+      const executors = projects.map(() => db.executor());
+      // 接続を先に結び、取り消しを同じ時に始める
+      await Promise.all(executors.map((sql) => sql.execute("SELECT 1::int AS ok", undefined, { database: ADMIN_DATABASE })));
+      const results = await Promise.allSettled(projects.map((p, i) => provisionProject(executors[i] as SqlExecutor, p)));
+      expect(results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []))).toEqual([]);
+      for (const p of projects) expect(await canConnect(db, p.database, p)).toBe(true);
     });
   });
 

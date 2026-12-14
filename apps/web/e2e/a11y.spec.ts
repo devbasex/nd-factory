@@ -13,8 +13,8 @@ const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 test.describe.configure({ mode: "parallel" });
 
 for (const route of ROUTES) {
-  test(`${route.id} ${route.path} は scenario の 5 値で WCAG 2.2 AA の当たりが無く、押せる要素は 44 px 以上`, async ({ page }) => {
-    test.setTimeout(60_000);
+  test(`${route.id} ${route.path} は scenario の 5 値と明暗で WCAG 2.2 AA の当たりが無く、押せる要素は下限の大きさ以上`, async ({ page }) => {
+    test.setTimeout(90_000);
     // slow の描画の遅れを releaseSlow で進める
     await page.clock.install();
     for (const scenario of SCENARIOS) {
@@ -25,11 +25,16 @@ for (const route of ROUTES) {
         await expect(page.getByRole("heading", { level: 1 }), url).toBeVisible();
         if (scenario === "slow") await releaseSlow(page, `読み込み中を終える ${url}`);
         await settled(page, url);
-        const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
-        expect(
-          violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
-          url,
-        ).toEqual([]);
+        // 文字と背景の対比は、明暗の両方で見る（#616 の受け入れ条件 4）
+        for (const colorScheme of ["light", "dark"] as const) {
+          // 配色を替えた直後の、色が移る途中の値を測らない
+          await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+          const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
+          expect(
+            violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
+            `${colorScheme} ${url}`,
+          ).toEqual([]);
+        }
         expect(await smallTargets(page), url).toEqual([]);
       });
     }

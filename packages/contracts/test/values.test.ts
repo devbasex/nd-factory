@@ -224,7 +224,7 @@ describe("idOf", () => {
 
   it("どの頭も同じ形で作れる", () => {
     for (const kind of ID_KINDS) expect(passes(idOf(kind), `${kind}_${UUID_V7}`)).toBe(true);
-    expect(ID_KINDS).toHaveLength(18);
+    expect(ID_KINDS).toHaveLength(19);
   });
 
   it.each([
@@ -257,9 +257,10 @@ describe("delegationToken・machineToken", () => {
   });
 
   it("登録の token の形", () => {
-    expect(passes(machineToken, `ndfm_${team}.${mch}.${secret}`)).toBe(true);
-    expect(passes(machineToken, `ndfm_${usr}.${mch}.${secret}`)).toBe(false);
-    expect(passes(machineToken, `ndfd_${team}.${mch}.${secret}`)).toBe(false);
+    // マシンは持ち主の利用者に登録する。利用者とマシンの ID を持ち、チームの ID を持つ token は通らない
+    expect(passes(machineToken, `ndfm_${usr}.${mch}.${secret}`)).toBe(true);
+    expect(passes(machineToken, `ndfm_${team}.${mch}.${secret}`)).toBe(false);
+    expect(passes(machineToken, `ndfd_${usr}.${mch}.${secret}`)).toBe(false);
   });
 });
 

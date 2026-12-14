@@ -178,7 +178,7 @@ describe("PipelineStack", () => {
     const documents = JSON.parse(rolePolicyFor(built.template, "acme-test-deploy")) as Array<{
       Statement: Array<{ Effect: string; Action: string | string[]; Resource: unknown }>;
     }>;
-    const statements = documents.flatMap((d) => d.Statement);
+    const statements = documents.flatMap((d) => d.Statement).filter((s) => s.Effect === "Allow");
     const actions = statements.flatMap((s) => [s.Action].flat());
     // CDK が付ける成果物とログの権限
     const own = actions.filter((a) => !/^(s3:(GetObject|GetBucket|List|Abort|DeleteObject|PutObject)|logs:|codebuild:(CreateReport|UpdateReport|BatchPut))/.test(a));
@@ -349,6 +349,17 @@ describe("deployBuildSpec", () => {
     expect(commands.at(-1)).toContain("--no-previous-parameters");
   });
 
+  it("検査と要約値の照合の後に応答キーの証明を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
+    expect(commands.at(-2)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
+    expect(indexOf("RESPONSE_KEY_CHAIN=")).toBeGreaterThan(indexOf("exit 1"));
+    const args = (chain: string) =>
+      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain } })
+        .trim()
+        .split("\n");
+    expect(args("a.b-c,d_e").slice(-3)).toEqual(["acme-test-app", "--parameters", "acme-test-app:ResponseKeyChain=a.b-c,d_e"]);
+    expect(args("").at(-1)).toBe("acme-test-app");
+  });
+
   it("合成を含まない", () => {
     expect(spec).not.toMatch(/synth/);
   });
@@ -506,11 +517,16 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
       ),
       allow(
         ["iam:GetPolicy", "iam:GetPolicyVersion"],
-        [iam("policy/acme-test-app-cfn-exec"), iam("policy/acme-test-app-boundary")],
+        [iam("policy/acme-test-app-cfn-exec"), iam("policy/acme-test-app-cfn-exec-local"), iam("policy/acme-test-app-boundary")],
       ),
       // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのテンプレートと、db-users の行の数を読む
       allow("cloudformation:GetTemplate", arn("cloudformation:us-west-2:123456789012:stack/acme-test-app/*")),
-      allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-db-users")),
+      // 反映済みの名前の表を数えるので、この設置の名前の頭の表と、件数だけの Scan に絞り、索引は拒む（#367 #595）
+      {
+        ...allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-*")),
+        Condition: { StringEquals: { "dynamodb:Select": "COUNT" } },
+      },
+      { ...allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-*/index/*")), Effect: "Deny" },
     ]);
   });
 });

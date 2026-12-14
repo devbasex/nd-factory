@@ -1,7 +1,9 @@
 import type { Clock } from "@nd-factory/core/clock";
+import { withAuthzLock } from "./authz.ts";
 import { tagOf, unseal } from "./crypto.ts";
 import { type DeviceDb, type HeldRow, nextSeq } from "./db.ts";
 import { commitGuarded, type Guard, type Owner, prepareGuard, sameBytes } from "./guarded-commit.ts";
+import { readable, readHeldAuthz } from "./held-store.ts";
 import { locked, type OutboxBody, outboxRowOf } from "./outbox.ts";
 
 // 画面から直に送る書き込みの「送信中」の記録の、端末のデータを使えるときの置き場（#28 の設計書の「画面を離れた後の引き継ぎ」）。
@@ -23,7 +25,8 @@ export type DirectWrite = {
   sentAt: number | null;
 };
 
-type DirectClaim<W> = { kind: "created" } | { kind: "existing"; write: W } | { kind: "session" };
+// denied は残った記録のプロジェクトを今の権限で見られると確かめられない。中身は返さず、新しい件も置かない
+type DirectClaim<W> = { kind: "created" } | { kind: "denied" } | { kind: "existing"; write: W } | { kind: "session" };
 
 // 画面の側の型（UnconfirmedWrite）をこのモジュールが知らずに済むよう、メソッドを記録の型で総称にする
 export type DirectRecordStore = {
@@ -87,7 +90,13 @@ export function createDirectRecords(d: { db: DeviceDb; owner: Owner; clock: Cloc
             // 新しく始め直した件ほど後に登録したので、番号（タブをまたいで重ならない）の大きい件を返す
             const bodies = await Promise.all(seen.map((r) => unseal<DirectBody<W>>(guard.keys.key, r).catch(() => null)));
             const found = bodies.filter((b) => b?.direct !== undefined).sort((a, b) => b!.seq - a!.seq)[0];
-            if (found != null) return { kind: "existing", write: found.direct };
+            if (found != null) {
+              // 保留の件の一覧と同じ照合。プロジェクトに属さない記録は、持ち主の照合だけで返す
+              const visible =
+                found.projectId === null ||
+                (await withAuthzLock("shared", async () => readable(found, await readHeldAuthz(db, guard.keys))));
+              return visible ? { kind: "existing", write: found.direct } : { kind: "denied" };
+            }
           }
           const committed = await commitGuarded(guard, async (tx) => {
             const held = tx.objectStore("held");

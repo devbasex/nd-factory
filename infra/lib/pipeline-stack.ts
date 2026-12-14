@@ -18,7 +18,7 @@ import {
 } from "aws-cdk-lib/aws-codepipeline-actions";
 import { CfnConnection } from "aws-cdk-lib/aws-codestarconnections";
 import { SnsTopic } from "aws-cdk-lib/aws-events-targets";
-import { PolicyStatement, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
+import { Effect, PolicyStatement, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
 import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
 import { Topic } from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
@@ -26,7 +26,7 @@ import { ParameterTier, StringParameter } from "aws-cdk-lib/aws-ssm";
 import { RegionInfo } from "aws-cdk-lib/region-info";
 import type { Construct } from "constructs";
 import { buildSync } from "esbuild";
-import { appExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
+import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "./assembly-check.ts";
 import { ASSEMBLY_DIGEST_SHELL } from "./assembly-digest.ts";
 import {
@@ -35,12 +35,14 @@ import {
   applyTags,
   cdkRoleArn,
   deployRoleName,
+  installationPrefixes,
   launchDeclaredParameterName,
   pipelineResourceNames,
   settingsParameterName,
   stackName,
   usersTableIdentity,
 } from "./naming.ts";
+import { CHAIN_PARAMETER } from "./response-key-chain.ts";
 
 // 反映のパイプラインのスタック。取る → 準備 → 反映 を CodePipeline で直に組む。人の承認の段は持たない（持ち主の決定、2026-11-25、#164）。
 // 反映するのと同じ合成の結果の差分を準備の記録に残すため、差分と要約値は準備のアクションが作り、
@@ -135,12 +137,18 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
   });
 }
 
-// 反映の直前の検査を 1 つの ESM に束ね、gzip と base64 にする。反映の段は起点のブランチのソースを受けないので、
-// 手順へ埋め込む。S3 のアセットにすると、反映のプロジェクトのロールに読み取りの権限が要る
+// 反映の直前の検査と、応答キーの証明（response-key-chain.ts）を 1 つの ESM に束ね、gzip と base64 にする。
+// 反映の段は起点のブランチのソースを受けないので、手順へ埋め込む。S3 のアセットにすると、反映のプロジェクトのロールに読み取りの権限が要る
 export function bundleDeployGuard(): string {
   const result = buildSync({
     stdin: {
-      contents: 'import { main } from "./deploy-guard.ts";\nawait main();\n',
+      // 応答キーの証明の部品は core の 1 か所に置く。infra は core を import しないので、起点の文字列の中で渡す
+      contents: `import { main } from "./deploy-guard.ts";
+import { mainChain } from "./response-key-chain.ts";
+import { certifyKey } from "../../packages/core/src/auth/response-signature.ts";
+import { derToRaw } from "../../packages/core/src/auth/dpop.ts";
+await (process.argv[3] === "response-key-chain" ? mainChain({ certifyKey, derToRaw }) : main());
+`,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
       loader: "ts",
     },
@@ -174,8 +182,11 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
           `ACTUAL_DIGEST="$(cd cdk.out && ${ASSEMBLY_DIGEST_SHELL})"`,
           'echo "準備が作った要約値 $EXPECTED_DIGEST / 数え直した要約値 $ACTUAL_DIGEST"',
           'if [ -z "$EXPECTED_DIGEST" ] || [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]; then echo "合成の結果が準備したものと違うため反映しない"; exit 1; fi',
-          // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ
-          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack}`,
+          // 代入だけの命令にして、失敗を終了コードに残す。今の証明を読めないときだけ失敗する
+          'RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"',
+          // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ。
+          // 空の証明は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
+          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"}`,
         ],
       },
     },
@@ -214,6 +225,7 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
     },
     policyDigests: {
       execution: policyDigest(appExecutionPolicy(input)),
+      localExecution: policyDigest(appLocalExecutionPolicy(input)),
       boundary: policyDigest(appPermissionsBoundary(input)),
     },
     usersTable: usersTableIdentity(s),
@@ -387,15 +399,25 @@ export class PipelineStack extends Stack {
     deployProject.addToRolePolicy(
       new PolicyStatement({
         actions: ["iam:GetPolicy", "iam:GetPolicyVersion"],
-        resources: [guard.appArns.executionPolicy, guard.appArns.boundaryPolicy],
+        resources: [guard.appArns.executionPolicy, guard.appArns.localExecutionPolicy, guard.appArns.boundaryPolicy],
       }),
     );
-    // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのアプリのスタックのテンプレートと、db-users の行の数だけを読む
+    // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのアプリのスタックのテンプレートと、db-users の行の数だけを読む。
+    // 数えるのは反映済みの名前の表で、名前を変える反映では次の名前と違い、合成のときに分からない。
+    // この設置の表の名前の頭で絞り、件数だけの Scan に絞る。資源の * は / にも当たるので、索引は拒む文で外す（#595）
+    const installationTables = arn("dynamodb", `table/${installationPrefixes(s).resource}-*`);
     deployProject.addToRolePolicy(
       new PolicyStatement({ actions: ["cloudformation:GetTemplate"], resources: [arn("cloudformation", `stack/${appStack}/*`)] }),
     );
     deployProject.addToRolePolicy(
-      new PolicyStatement({ actions: ["dynamodb:Scan"], resources: [arn("dynamodb", `table/${guard.usersTable.tableName}`)] }),
+      new PolicyStatement({
+        actions: ["dynamodb:Scan"],
+        resources: [installationTables],
+        conditions: { StringEquals: { "dynamodb:Select": "COUNT" } },
+      }),
+    );
+    deployProject.addToRolePolicy(
+      new PolicyStatement({ effect: Effect.DENY, actions: ["dynamodb:Scan"], resources: [`${installationTables}/index/*`] }),
     );
     return deployProject;
   }

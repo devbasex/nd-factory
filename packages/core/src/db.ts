@@ -5,8 +5,8 @@ import { awsClient } from "./outbound.ts";
 
 // Db のポートと、DynamoDB の文書のクライアントで満たす実装。条件式は conditional-write の expressionsOf だけが書き出す
 
-// 表の用途（docs/design/data.md の「表と鍵」の 10 の表）。実際の名前は起点が環境変数から TableNames で渡す
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency"] as const;
+// 表の用途（docs/nd-factory/detail/database.md の「サービスのテーブル」の 10 の表と、手元のマシンの表 local）。実際の名前は起点が環境変数から TableNames で渡す
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local"] as const;
 
 export type TableName = (typeof TABLE_PURPOSES)[number];
 
@@ -30,7 +30,7 @@ function tableNameOf(names: TableNames, table: TableName): string {
 // 行の鍵。区切りの鍵だけの表（冪等の鍵）は sk が null
 export type RowKey = { readonly pk: string; readonly sk: string | null };
 
-// 書く行。どの行も区切りの鍵と形の版を持つ（docs/design/data.md の「共通の列」）
+// 書く行。どの行も区切りの鍵と形の版を持つ（docs/nd-factory/detail/database.md の「サービスのテーブル」）
 export type Row = { readonly pk: string; readonly sk?: string; readonly schema_version: number; readonly [column: string]: unknown };
 
 // 読んだ行

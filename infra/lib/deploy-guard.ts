@@ -35,11 +35,11 @@ const STACK_SIMULATION_CASES: ReadonlyArray<{ actions: string[]; withRole: boole
 ];
 
 // AWS CLI の失敗はエラーの種類だけを出す。応答の全文は記録へ出さない
-function errorCode(stderr: string): string {
+export function errorCode(stderr: string): string {
   return /\(([A-Za-z0-9.]+)\)/.exec(stderr)?.[1] ?? "不明なエラー";
 }
 
-async function awsJson<T>(aws: AwsCli, args: string[], env?: Record<string, string>): Promise<T> {
+export async function awsJson<T>(aws: AwsCli, args: string[], env?: Record<string, string>): Promise<T> {
   const result = await aws([...args, "--output", "json"], env);
   const command = args.slice(0, 2).join(" ");
   if (result.status !== 0) throw new Error(`aws ${command} に失敗した（${errorCode(result.stderr)}）`);
@@ -108,9 +108,11 @@ export async function checkExecutionRole(config: GuardConfig, aws: AwsCli): Prom
     "list-attached-role-policies",
     ...role,
   ]);
-  const arns = (attached.AttachedPolicies ?? []).map((p) => p.PolicyArn);
-  if (arns.length !== 1 || arns[0] !== config.appArns.executionPolicy) {
-    throw new Error("実行のロールの管理ポリシーがアプリ専用の 1 つだけでない");
+  // 実行の管理ポリシーは上限に収めるため 2 つに分けてある。順は問わず、ちょうどこの 2 つであることを確かめる
+  const arns = (attached.AttachedPolicies ?? []).map((p) => p.PolicyArn).sort();
+  const expected = [config.appArns.executionPolicy, config.appArns.localExecutionPolicy].sort();
+  if (arns.length !== expected.length || arns.some((arn, i) => arn !== expected[i])) {
+    throw new Error("実行のロールの管理ポリシーがアプリ専用の 2 つだけでない");
   }
   const inline = await awsJson<{ PolicyNames?: string[] }>(aws, ["iam", "list-role-policies", ...role]);
   if (inline.PolicyNames?.length !== 0) throw new Error("実行のロールにインラインポリシーがある");
@@ -120,6 +122,7 @@ export async function checkExecutionRole(config: GuardConfig, aws: AwsCli): Prom
 export async function checkPolicyDocuments(config: GuardConfig, aws: AwsCli): Promise<void> {
   const policies = [
     { what: "実行の管理ポリシー", arn: config.appArns.executionPolicy, digest: config.policyDigests.execution },
+    { what: "2 つ目の実行の管理ポリシー", arn: config.appArns.localExecutionPolicy, digest: config.policyDigests.localExecution },
     { what: "権限の境界", arn: config.appArns.boundaryPolicy, digest: config.policyDigests.boundary },
   ];
   for (const { what, arn, digest } of policies) {
@@ -145,11 +148,14 @@ const arnOf = ({ partition, account }: GuardConfig, service: string, resource: s
 const iamArn = (config: GuardConfig, resource: string) => arnOf(config, "iam", resource, "");
 const stackArn = (config: GuardConfig, name: string) => arnOf(config, "cloudformation", `stack/${name}/nd-guard`, config.region);
 
+// この設置の資源の名前の頭（<prefix>-<environment>）。アプリのスタックの名前は <prefix>-<environment>-app
+const installationPrefix = (config: GuardConfig) => config.appStack.slice(0, -"-app".length);
+
 // 反映のロールの CloudFormation の書き込み。自分のアプリのスタックと、ほかのスタックを照らす
 function deployRoleSimulations(config: GuardConfig): Simulation[] {
   const { appStack, appArns } = config;
-  // アプリのスタックの名前は <prefix>-<environment>-app で、environment はハイフンを持たない
-  const base = appStack.slice(0, -"-app".length);
+  // environment はハイフンを持たない
+  const base = installationPrefix(config);
   const prefix = base.slice(0, base.lastIndexOf("-"));
   const environment = base.slice(base.lastIndexOf("-") + 1);
   const stacks = [
@@ -214,6 +220,7 @@ function executionRoleSimulations(config: GuardConfig): Simulation[] {
     ["iam:DeleteRolePermissionsBoundary", appRole, "アプリのロール"],
     ["iam:CreatePolicyVersion", appArns.boundaryPolicy, "権限の境界"],
     ["iam:CreatePolicyVersion", appArns.executionPolicy, "実行の管理ポリシー"],
+    ["iam:CreatePolicyVersion", appArns.localExecutionPolicy, "2 つ目の実行の管理ポリシー"],
   ];
   return denied.map(([action, resource, label]): Simulation => ({
     role: appArns.executionRole,
@@ -257,7 +264,7 @@ export async function checkSimulations(config: GuardConfig, aws: AwsCli): Promis
 }
 
 // 引き受けた資格情報は、子プロセスの環境変数にだけ渡す
-async function assume(config: GuardConfig, roleArn: string, what: string, aws: AwsCli): Promise<Record<string, string>> {
+export async function assume(config: GuardConfig, roleArn: string, what: string, aws: AwsCli): Promise<Record<string, string>> {
   const response = await awsJson<{ Credentials?: { AccessKeyId?: string; SecretAccessKey?: string; SessionToken?: string } }>(aws, [
     "sts",
     "assume-role",
@@ -341,32 +348,63 @@ function tablesOf(template: unknown, what: string): Map<string, { type: string; 
 // 置き換えになる定義を比べる。キーの順の違いは同じとする
 const sameValue = (a: unknown, b: unknown) => policyDigest(a ?? null) === policyDigest(b ?? null);
 
-// 反映済み（今 AWS にある）のテンプレートの db-users が、次のテンプレートで置き換えか削除になるか。
-// 論理 ID か名前を変える反映では、usersTable の値は次のテンプレートの側の新しい値なので、どちらか一方で見つかれば db-users とする
-export function usersTableRecreated(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): boolean {
+// 表の置き換えになる定義（種類・名前・鍵・ローカルの索引）が次のテンプレートで変わるか、表が消えるか
+function replaced(before: { type: string; props: Json }, after: { type: string; props: Json } | undefined): boolean {
+  return (
+    after === undefined ||
+    after.type !== before.type ||
+    !sameValue(after.props.TableName, before.props.TableName) ||
+    !sameValue(after.props.KeySchema, before.props.KeySchema) ||
+    !sameValue(after.props.LocalSecondaryIndexes, before.props.LocalSecondaryIndexes)
+  );
+}
+
+// 表の型と鍵（鍵の列・列の型・索引の名前と鍵）。論理 ID と名前を両方変える反映で、反映済みの db-users を見分けるのに使う
+function tableShape(table: { type: string; props: Json }): string {
+  const indexes = Array.isArray(table.props.GlobalSecondaryIndexes) ? table.props.GlobalSecondaryIndexes : [];
+  return policyDigest({
+    type: table.type,
+    keys: table.props.KeySchema ?? null,
+    attributes: table.props.AttributeDefinitions ?? null,
+    indexes: indexes.map((index) => (isJson(index) ? { name: index.IndexName ?? null, keys: index.KeySchema ?? null } : null)),
+  });
+}
+
+// 反映済み（今 AWS にある）のテンプレートの db-users のうち、次のテンプレートで置き換えか削除になる表の、反映済みの名前。
+// usersTable の値は次のテンプレートの側の新しい値なので、論理 ID か名前のどちらか一方で反映済みの表を探す。
+// 両方を変える反映ではどちらでも見つからないので、次のテンプレートの db-users と型と鍵が同じで、置き換えか削除になる表を db-users とする。
+// 数えるのは新しい名前でなく、反映済みの名前の表（置き換える前の、利用者の行がある表）
+export function recreatedUsersTables(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): string[] {
   const before = tablesOf(deployed, "反映済み");
   const after = tablesOf(next, "次の反映");
-  const found = [...before].filter(([id, t]) => id === usersTable.logicalId || t.props.TableName === usersTable.tableName);
-  return found.some(([id, t]) => {
-    const kept = after.get(id);
-    return (
-      kept === undefined ||
-      kept.type !== t.type ||
-      !sameValue(kept.props.TableName, t.props.TableName) ||
-      !sameValue(kept.props.KeySchema, t.props.KeySchema) ||
-      !sameValue(kept.props.LocalSecondaryIndexes, t.props.LocalSecondaryIndexes)
-    );
-  });
+  let found = [...before].filter(([id, t]) => id === usersTable.logicalId || t.props.TableName === usersTable.tableName);
+  const nextUsers = after.get(usersTable.logicalId);
+  if (found.length === 0 && nextUsers !== undefined) {
+    const shape = tableShape(nextUsers);
+    found = [...before].filter(([, t]) => tableShape(t) === shape);
+  }
+  return found
+    .filter(([id, t]) => replaced(t, after.get(id)))
+    .map(([id, t]) => {
+      if (typeof t.props.TableName !== "string" || t.props.TableName === "") {
+        throw new Error(`反映済みのテンプレートの表 ${id} に名前が無い`);
+      }
+      return t.props.TableName;
+    });
 }
 
 // IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）。利用者が初めてサインインしたときに書かれる
 const LOGIN_SUBJECT_FILTER = "sk = :sk AND begins_with(pk, :pk)";
 const LOGIN_SUBJECT_VALUES = JSON.stringify({ ":sk": { S: "LOGIN" }, ":pk": { S: "LOGIN#" } });
 
-// db-users の IdP の主体の一意の行を数え、1 行でもあれば止める（表を作り直すと、利用者のログインの結び付けを失う）。
+// 反映済みの db-users（tableName）の IdP の主体の一意の行を数え、1 行でもあれば止める（表を作り直すと、利用者のログインの結び付けを失う）。
+// 反映のプロジェクトのロールが数えられるのはこの設置の名前の頭の表だけなので、ほかの名前の表は数えずに止める。
 // 表が無ければ 0 行として通す。記録へは表の名前と件数だけを出し、行の値は出さない
-export async function checkUsersTableEmpty(config: GuardConfig, aws: AwsCli): Promise<void> {
-  const { tableName } = config.usersTable;
+export async function checkUsersTableEmpty(config: GuardConfig, tableName: string, aws: AwsCli): Promise<void> {
+  const prefix = `${installationPrefix(config)}-`;
+  if (!tableName.startsWith(prefix)) {
+    throw new Error(`反映済みの db-users（${tableName}）の名前がこの設置の接頭辞 ${prefix} で始まらず、利用者の行を数えられないため反映しない`);
+  }
   const args = [
     "dynamodb",
     "scan",
@@ -423,13 +461,13 @@ async function deployedTemplate(config: GuardConfig, aws: AwsCli): Promise<unkno
   }
 }
 
-function required(env: Record<string, string | undefined>, name: string): string {
+export function required(env: Record<string, string | undefined>, name: string): string {
   const value = env[name];
   if (!value) throw new Error(`環境変数 ${name} が無い`);
   return value;
 }
 
-function guardConfigFrom(text: string): GuardConfig {
+export function guardConfigFrom(text: string): GuardConfig {
   try {
     return JSON.parse(text) as GuardConfig;
   } catch {
@@ -475,15 +513,13 @@ export async function runDeployGuard(dir: string, env: Record<string, string | u
 
   // db-users を作り直す反映だけを、利用者の行で止める。作り直さない通常の反映は止めない
   const deployed = await deployedTemplate(config, aws);
-  if (deployed !== null && usersTableRecreated(deployed, template, config.usersTable)) {
-    await checkUsersTableEmpty(config, aws);
-  } else {
-    passed("db-users を作り直さない");
-  }
+  const recreated = deployed === null ? [] : recreatedUsersTables(deployed, template, config.usersTable);
+  for (const tableName of recreated) await checkUsersTableEmpty(config, tableName, aws);
+  if (recreated.length === 0) passed("db-users を作り直さない");
 }
 
 // シェルを通さずに打つ
-const awsCli: AwsCli = (args, env) =>
+export const awsCli: AwsCli = (args, env) =>
   new Promise((done) => {
     execFile("aws", args, { env: { ...process.env, ...env }, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
       const status = error ? (typeof error.code === "number" ? error.code : 1) : 0;

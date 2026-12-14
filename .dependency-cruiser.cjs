@@ -1,4 +1,4 @@
-// 置き場の間の依存の向き（#1 の決定 2）。規則の表は docs/design-process/issue-1/design-detail.md の「dependency-cruiser の設定」にある。
+// 置き場の間の依存の向き（#1 の決定 2）。設計は docs/nd-factory/detail/ci.md の「設計の決まりを縛る検査」にある。
 // 依存は解決した先のファイルの置き場で照らす。workspaces の名前（`@nd-factory/*`）も相対のパスも、型だけの import も同じに数える
 
 /** このリポジトリの置き場のファイル（`node_modules` の外） */
@@ -22,22 +22,8 @@ module.exports = {
       name: "contracts-depends-on-zod-only",
       comment: "形の正本は zod だけに依存する（全体の設計の依存の表）",
       severity: "error",
-      from: { path: "^packages/contracts/src/", pathNot: "^packages/contracts/src/ndf-contract-use\\.ts$" },
+      from: { path: "^packages/contracts/src/" },
       to: { pathNot: ["^packages/contracts/", "^node_modules/zod/"] },
-    },
-    {
-      name: "contracts-ndf-contract-use-depends-on-parser-only",
-      comment:
-        "NDF の契約の使い方は、zod と、区間の報告の見出しを決める GFM の解析器（確定仕様 docs/specifications/ndf-contract-use.md）だけに依存する（全体の設計の依存の表）",
-      severity: "error",
-      from: { path: "^packages/contracts/src/ndf-contract-use\\.ts$" },
-      to: {
-        pathNot: [
-          "^packages/contracts/",
-          "^node_modules/zod/",
-          "^node_modules/(mdast-util-from-markdown|mdast-util-gfm|micromark-extension-gfm)/",
-        ],
-      },
     },
     {
       name: "core-depends-on-contracts-only",
@@ -83,7 +69,7 @@ module.exports = {
     },
     {
       name: "react-only-in-web",
-      comment: "React は画面（apps/web）の外で使わない（プラットフォームの決定 140）",
+      comment: "React は画面（apps/web）の外で使わない（決定 140）",
       severity: "error",
       from: { pathNot: "^apps/web/" },
       to: { path: [`(^|/)node_modules/${REACT_PACKAGES}/`, `^${REACT_PACKAGES}(/|$)`] },

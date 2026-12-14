@@ -7,17 +7,13 @@
 | 置き場 | 中身 |
 | --- | --- |
 | `packages/contracts/` | 形の正本。設定のファイル・API の経路・画面の設定の値・設置のコマンドの終了コードの形を zod で持ち、JSON Schema と見本と文書の表を作る |
-| `packages/core/` | 横断の部品（時計・ID・伏せ字・ログなど）。`packages/contracts/` だけに依存し、`apps/*` が使う。画面が使うモジュールは `node:` の組み込みを読まない。中身は [詳細設計](docs/design/detail.md) |
+| `packages/core/` | 横断の部品（時計・ID・伏せ字・ログなど）。`packages/contracts/` だけに依存し、`apps/*` が使う。画面が使うモジュールは `node:` の組み込みを読まない。中身は [詳細設計](docs/nd-factory/detail/core.md) |
 | `apps/api/` | API の経路（Lambda） |
 | `apps/web/` | 画面（React と TypeScript、Vite で束ねる）と e2e |
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
 | `tools/` | 参照の検査と CI の定義のテスト |
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方 |
-| `docs/requirements.md` | nd-factory の全体の要求仕様書（利用の場面・受け入れ条件・提供の段階） |
-| `docs/development-plan.md` | 全体の開発計画（提供の段階ごとの課題の順と依存。並列開発計画はこの文書から作り、直すときはこの文書を先に直す） |
-| `docs/design/` | nd-factory の承認済みの設計。入口は `overview.md` で、主題ごとの文書は [文書マップ](docs/design/overview.md#文書マップ) から辿る。子の課題はここを引いて詳細設計を書く |
-| `docs/design-process/` | 設計を作った経緯・作り方（設計そのものは持たない） |
-| `docs/specifications/` | 実装した機能の確定仕様（今のコードと一致する仕様。課題の設計と実装計画を、実装の後にここへ書き直す） |
+| `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は [README.md](docs/nd-factory/README.md) で、要求定義書・設計書・機能ごとの詳細設計書と、何をどの順で作るかの [実装計画](docs/nd-factory/plan.md)・用語集（`glossary.json`）を持つ。まだ作っていない部分の設計も、詳細設計書の「これから作るもの」にある（入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)）。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす） |
 | `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）。このキーはこのファイルの 1 か所だけに置く |
 
 ## 開発の指針
@@ -26,7 +22,7 @@
 
 ## コードの決まり
 
-- 言語・画面の組み方・TypeScript の書き方・テストの置き方・NDF の版の扱いの細則は、[プラットフォームの文書の言語と書き方の決まり](docs/design/platform.md#言語と書き方の決まり) に従う
+- 言語・画面の組み方・TypeScript の書き方・テストの置き方・NDF の版の扱いの細則は、[CI と手元の検査の言語と書き方の決まり](docs/nd-factory/detail/ci.md#言語と書き方の決まり) に従う
 - 形を変えるときは `packages/contracts/` を直し、`npm run generate` で生成物を作り直してコミットする。CI の `check` が生成物の古さを落とす
 - 手元の確かめは `npm run check`（lint・型検査・生成物の差・単体テスト）と `npm run e2e`
 
@@ -45,7 +41,7 @@
 - 秘密の値（client secret・token・鍵）をリポジトリ・合成の出力・CI の記録・課題に置かない。秘密は秘密の器（Secrets Manager）に置き、スタックは動的な参照で読む
 - インフラの実際の値（アカウント ID・資源の ID・ARN・端点）・実在の profile の名前・運用する環境の名前をリポジトリに置かない。AWS のアカウントとリージョンは profile から、ほかの環境の値はリポジトリの外の設定のファイルから受ける（[docs/operations/settings.md](docs/operations/settings.md)）
 - 例・テスト・見本には作り物の値だけを使う（アカウント `123456789012`・リージョン `us-west-2`・接頭辞 `acme`・メール `ops@example.com`）
-- S3 の置き場の名前と端点の例には `acme` を使わず（実在の名前になり得る）、`amzn-s3-demo-bucket` の形か置き換え記号（`<名前>`・`${名前}`）を使う。ARN の例は、資源の欄を置き換え記号にするか、`.gitleaks.toml` の一覧にあるものを使う。理由と許す形は [漏れの検査の仕様](docs/specifications/leak-check.md) にある
+- S3 の置き場の名前と端点の例には `acme` を使わず（実在の名前になり得る）、`amzn-s3-demo-bucket` の形か置き換え記号（`<名前>`・`${名前}`）を使う。ARN の例は、資源の欄を置き換え記号にするか、`.gitleaks.toml` の一覧にあるものを使う。理由と許す形は [漏れの検査](docs/nd-factory/detail/leak-check.md) にある
 - CI は AWS の資格情報を持たない。ワークフローに資格情報を足さない（`tools/test/ci-definition.test.ts` が落とす）
 - 照合の語（参照の検査が探す旧い側の名前）はリポジトリに書かない。CI の秘密 `REF_CHECK_TERMS` から受ける
 - 実際の値（アカウント・profile・環境の名前）を探す正規表現はリポジトリに書かない。秘密 `LEAK_CHECK_PATTERN` から受け、Pull Request は NDF のマージの直前に検査用の非公開リポジトリで、main への push は環境 `leak-scan` を持つ `leak-check-push` で、`.gitleaks.toml` に重ねて探す（[docs/operations/ci-checks.md](docs/operations/ci-checks.md)）。gitleaks の当たりは値の行の `gitleaks:allow` と `.gitleaksignore` では外せない。正当な当たりは当てた規則の `[[rules.allowlists]]`（`.gitleaks.toml` か `tools/checks/gitleaks-default.toml`）に理由を添えて足す。許可は、対象を含む Pull Request より先に、許可の変更だけの Pull Request で main へ入れる（[docs/operations/ci-checks.md](docs/operations/ci-checks.md) の「正当な当たりを規則単位で外す」）

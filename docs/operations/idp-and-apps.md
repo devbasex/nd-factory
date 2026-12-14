@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Google の OAuth クライアント | アプリのスタックのログイン（利用者プールの外部の IdP） | アプリのスタックを初めて反映した後 |
 | GitHub の OAuth App | アプリのスタックのログイン（GitHub でのサインイン。仲介の OIDC の IdP を通す） | GitHub でのサインインを使う設置で、`login.github` を書いて反映した後 |
-| GitHub App | リポジトリの読み書き | GitHub の連携を足す変更が入ったとき |
+| GitHub App | プロジェクトへリポジトリを登録する | プロジェクトを作る前 |
 | GitHub との接続（AWS CodeConnections） | 反映のパイプラインがリポジトリを取る | 反映のパイプラインのスタックを設置した後 |
 
 ## Google の OAuth クライアント
@@ -65,7 +65,7 @@ aws cloudformation describe-stack-events --profile <profile> \
 
 ## GitHub の OAuth App
 
-GitHub でのサインインは任意である。設定のファイルに `login.github` を書かなければ、ログインの資源は Google だけになる。GitHub は利用者向けの OAuth で ID token を出さないため、アプリのスタックが GitHub と利用者プールの間に仲介の OIDC の IdP（関数と 5 つの経路）と、ID token の署名の鍵（KMS の非対称の鍵）を作る。設計は [プラットフォームの設計の「GitHub のサインインの仲介」](../design/platform.md#github-のサインインの仲介) にある。
+GitHub でのサインインは任意である。設定のファイルに `login.github` を書かなければ、ログインの資源は Google だけになる。GitHub は利用者向けの OAuth で ID token を出さないため、アプリのスタックが GitHub と利用者プールの間に仲介の OIDC の IdP（関数と 5 つの経路）と、ID token の署名の鍵（KMS の非対称の鍵）を作る。設計は [GitHub のサインインの仲介](../nd-factory/detail/signin.md#github-のサインインの仲介) にある。
 
 秘密の器はアプリのスタックが作る。器ができる前に client ID を設定のファイルへ書かない。値の無い器で client ID を設定すると、GitHub でのサインインは失敗する。
 
@@ -148,19 +148,46 @@ aws cloudformation describe-stack-events --profile <profile> \
 | 順 | 設定のファイルの変更 | 反映の前に待つこと | 公開する公開鍵 | 署名に使う鍵 |
 | --- | --- | --- | --- | --- |
 | 1 | `signing_keys` に新しい枠を足す（`["k1", "k2"]`） | — | 旧と新 | 旧 |
-| 2 | `active_signing_key` を新しい枠にする（`"k2"`） | 1 の反映が終わってから 1 時間以上（利用者プールが新しい公開鍵を読み直すのを待つ。この長さで足りるかは未確認） | 旧と新 | 新 |
+| 2 | `active_signing_key` を新しい枠にする（`"k2"`） | 1 の反映が終わってから 1 時間以上（利用者プールが新しい公開鍵を読み直すのを待つ。2026-12-13 に検証環境で約 1 時間 19 分あけて反映し、直後に GitHub のサインインが通った） | 旧と新 | 新 |
 | 3 | 古い枠を `signing_keys` から外す（`["k2"]`）。古い鍵は KMS の削除の予約に入る | 2 の反映が終わってから、ID token の寿命（5 分）より長く | 新 | 新 |
 
 - 差し替えの間もサインインが通り続けるのは、利用者プールが受ける ID token の `kid` の公開鍵が、どの段でも公開されているためである。新しい鍵は署名に使う前から公開し（1 と 2 の間）、古い鍵は、その鍵で署名した ID token の寿命が切れてから外す（2 と 3 の間）。待ち時間を縮めない
-- 各段の反映の後に、GitHub でサインインできることを確かめてから次の段へ進む
+- 各段の反映の後に、次の 2 つを確かめてから次の段へ進む
+  - 仲介の公開鍵の一覧（API の `GET /idp/github/jwks`）の `keys` の本数が、1 と 2 の後は 2 本、3 の後は 1 本である
+  - GitHub でサインインできる
 - 途中で止めたときは、`active_signing_key` の鍵で署名を続ける。止めた段の設定のファイルのまま置いてよい
 - 枠は 2 個までなので、次の差し替えは 3 を終えてから始める
 
 ## GitHub App
 
-1. GitHub の組織の設定の「Developer settings > GitHub Apps」で新しい App を作る。権限は、それを使う変更の文書が示す最小のものだけにする
-2. 秘密鍵を作り、その変更の文書が示す秘密の器へ入れる。手元に落とした鍵のファイルは入れた後に消す
-3. App を組織へ入れ、対象のリポジトリだけを選ぶ
+プロジェクトへリポジトリを登録するための App である。無い間は、プロジェクトを作れない。
+
+1. 設定のファイルに `"github_app": {}` を書き、アプリのスタックを反映する。秘密の器が 2 つ、自動で作った値で作られる
+2. GitHub の組織の設定の「Developer settings > GitHub Apps」で新しい App を作る
+
+   | 項目 | 値 |
+   | --- | --- |
+   | Callback URL | `<画面の URL>/github/return` |
+   | Request user authorization (OAuth) during installation | 有効。入れた後の戻りに、本人を確かめる `code` が付く |
+   | Webhook の Active | 無効 |
+   | 権限 | Repository permissions の Metadata・Issues・Pull requests・Checks・Commit statuses の読み取りだけ。前の版で作った App には足りないものを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、Issues が無ければスプリントを始める画面に課題が出ず、ほかの 3 つが無ければ承認の詳細に変更の量と CI の結果が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |
+   | Where can this GitHub App be installed? | 自分の組織だけで使うなら「Only on this account」。ほかの組織のリポジトリも使うなら「Any account」 |
+
+3. client secret と秘密鍵を作り、器へ入れる。手元に落とした 2 つのファイルは、入れた後に消す
+
+   ```bash
+   aws secretsmanager put-secret-value --profile <profile> \
+     --secret-id <prefix>/<environment>/github-app-client-secret \
+     --secret-string file://<client secret を書いた一時のファイル>
+   aws secretsmanager put-secret-value --profile <profile> \
+     --secret-id <prefix>/<environment>/github-app-private-key \
+     --secret-string file://<秘密鍵のファイル（.pem）>
+   ```
+
+4. 設定のファイルへ `"github_app": { "app": { "id": <App ID>, "client_id": "<client ID>", "slug": "<App の URL の最後の部分>" } }` を書き、アプリのスタックを反映し直す
+5. 画面の「プロジェクトを作る」から App を組織へ入れ、対象のリポジトリだけを選ぶ。GitHub から画面へ戻り、チームに許すリポジトリを選んで結ぶ
+
+秘密を作り直したら、3 と同じ形で器の値を入れ替える。API は 5 分まで前の値を使うので、古い秘密はその後に GitHub から消す。
 
 ## GitHub との接続（反映のパイプライン）
 

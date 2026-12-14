@@ -1,0 +1,42 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// セッションのコンテナのイメージの中身（docs/nd-factory/detail/machines.md の「イメージ」）。
+// 土台（版の決まった道具）と、その上に重ねる層（Claude Code・NDF・コンテナの中の手順）の 2 段で、どちらもタグに中身の要約値を入れる
+
+/** イメージの組み立てに使うファイル（`session/` と、開発コンテナの設置の手順）。束ねるときに文字列として埋める */
+const SESSION_FILES = {
+  "base.Dockerfile": "session/base.Dockerfile",
+  Dockerfile: "session/Dockerfile",
+  "session.sh": "session/session.sh",
+  "nd-relay-container-setup.sh": "../../packages/contracts/data/nd-relay-container-setup.sh",
+} as const;
+export type SessionFiles = Readonly<Record<keyof typeof SESSION_FILES, string>>;
+
+/** 重ねる Claude Code の版と、NDF のコミット（devbasex/ai-plugins の 12.2.8） */
+export const SESSION_VERSIONS = { CLAUDE_CODE_VERSION: "2.1.346", NDF_COMMIT: "ae18628cc26f97e427efcc7d2225534eaf47a1d5" } as const;
+/** Docker のサイドカー（特権の無い Docker） */
+export const SIDECAR_IMAGE = "docker:29-dind-rootless@sha256:050be9f76fef6484506bdafa3ff56fe4632d37dbc0c6ae961cf85be06a89da1a";
+/** 収集コンテナ（docs/operations/nd-runtime-setup.md の 2.1 と同じもの） */
+export const COLLECTOR_IMAGE = "node:24-alpine";
+
+declare const __ND_SESSION_FILES__: SessionFiles | undefined;
+
+export async function readSessionFiles(): Promise<SessionFiles> {
+  if (typeof __ND_SESSION_FILES__ === "object") return __ND_SESSION_FILES__;
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  return Object.fromEntries(await Promise.all(Object.entries(SESSION_FILES).map(async ([name, path]) => [name, await readFile(join(root, path), "utf8")]))) as SessionFiles;
+}
+
+/** 土台と層のタグ。`runtime` は、コンテナの中の hook が使う配布物 */
+export function sessionImageTags(files: SessionFiles, runtime: Uint8Array): { base: string; session: string } {
+  const digest = (parts: readonly (string | Uint8Array)[]): string => {
+    const hash = createHash("sha256");
+    for (const part of parts) hash.update(part).update("\0");
+    return hash.digest("hex").slice(0, 12);
+  };
+  const base = `nd-session-base:${digest([files["base.Dockerfile"]])}`;
+  return { base, session: `nd-session:${digest([base, files.Dockerfile, files["session.sh"], files["nd-relay-container-setup.sh"], ...Object.values(SESSION_VERSIONS), runtime])}` };
+}

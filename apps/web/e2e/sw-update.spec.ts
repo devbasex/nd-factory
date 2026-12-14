@@ -76,12 +76,87 @@ test("旧い版のタブは新しい版を反映した後も自分の版のチ�
   const page = await openControlled(context);
   await update(page, b);
 
-  const status = (path: string) => page.evaluate(async (url) => (await fetch(url)).status, path);
-  expect(await status(a.lazyChunk)).toBe(200);
+  expect(await status(page, a.lazyChunk)).toBe(200);
   expect(await cacheNames(page)).toEqual([nameOf(a), nameOf(b)].sort());
 
   const next = await reopen(context, b);
-  expect(await next.evaluate(async (url) => (await fetch(url)).status, b.lazyChunk)).toBe(200);
+  expect(await status(next, b.lazyChunk)).toBe(200);
+});
+
+const switchButton = (page: Page) => page.getByRole("button", { name: "新しい版に切り替える" });
+const status = (page: Page, path: string) => page.evaluate(async (url) => (await fetch(url)).status, path);
+// 読み直すと消える印
+const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { ndMark: true }));
+const marked = (page: Page) => page.evaluate(() => "ndMark" in window);
+
+// 読み直されて、Service Worker の受け持ちも部品も next だけになるまで
+async function expectSwitched(page: Page, old: Release, next: Release): Promise<void> {
+  // 読み直しの途中は評価が失敗する
+  await expect.poll(() => marked(page).catch(() => true)).toBe(false);
+  await expect(page.getByText(WAITING)).toBeVisible();
+  await expect(switchButton(page)).toBeHidden();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  expect(await cacheNames(page)).toEqual([nameOf(next)]);
+  expect(await status(page, next.lazyChunk)).toBe(200);
+  expect(await status(page, old.lazyChunk)).toBe(404);
+}
+
+test("新しい版が待つと知らせが出て、押すまでは読み直しても切り替わらず、押すと新しい版で開き直す", async ({ context }) => {
+  const [a, b] = versions as [Release, Release];
+  const page = await openControlled(context);
+  await expect(switchButton(page)).toBeHidden();
+  await update(page, b);
+  await expect(switchButton(page)).toBeVisible();
+
+  await page.reload();
+  await expect(switchButton(page)).toBeVisible();
+  expect(await cacheNames(page)).toEqual([nameOf(a), nameOf(b)].sort());
+  expect(await status(page, a.lazyChunk)).toBe(200);
+
+  await mark(page);
+  await switchButton(page).click();
+  await expectSwitched(page, a, b);
+});
+
+test("開いているタブの 1 つで切り替えると、受け持ちの無いタブも含めて、どのタブも新しい版で開き直す", async ({ context }) => {
+  const [a, b] = versions as [Release, Release];
+  // 初回の訪問のまま、Service Worker の受け持ちを持たないタブ
+  const uncontrolled = await context.newPage();
+  await uncontrolled.goto(delivery.url);
+  const first = await openControlled(context);
+  const second = await openControlled(context);
+  expect(await uncontrolled.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+  await update(first, b);
+  const pages = [first, second, uncontrolled];
+  for (const page of pages) {
+    await expect(switchButton(page)).toBeVisible();
+    await mark(page);
+  }
+
+  await first.bringToFront();
+  await switchButton(first).click();
+  for (const page of pages) await expectSwitched(page, a, b);
+});
+
+test("ほかのタブに書きかけの文がある間は、押しても切り替えず、どのタブも読み直さない", async ({ context }) => {
+  const [a, b] = versions as [Release, Release];
+  const first = await openControlled(context);
+  const second = await openControlled(context);
+  // 入力欄が書きかけの間に持つロック（src/ui/draft.ts）
+  await second.evaluate(
+    () => new Promise<void>((ready) => void navigator.locks.request("nd-draft", { mode: "shared" }, () => (ready(), new Promise(() => {})))),
+  );
+  await update(first, b);
+  for (const page of [first, second]) await mark(page);
+
+  await switchButton(first).click();
+  await expect(first.getByText("書きかけの文があるので切り替えていません")).toBeVisible();
+  expect(await cacheNames(first)).toEqual([nameOf(a), nameOf(b)].sort());
+  expect(await Promise.all([first, second].map(marked))).toEqual([true, true]);
+
+  await second.close();
+  await switchButton(first).click();
+  await expectSwitched(first, a, b);
 });
 
 test("新しい版の install の後も旧い版のタブは旧い設定の値を読み、開き直すと新しい値になる", async ({ context }) => {

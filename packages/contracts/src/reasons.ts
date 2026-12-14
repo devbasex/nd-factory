@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { readTolerant } from "./tolerant.ts";
 
-// 理由のコードの共通の集まり。操作ごとのコードは操作の定義の reasons に足す（docs/design/api.md の「誤りの形」）
+// 理由のコードの共通の集まり。操作ごとのコードは操作の定義の reasons に足す（docs/nd-factory/detail/contracts.md の「エラーの形」）
 
 export type ReasonStatus = 400 | 401 | 403 | 404 | 409 | 422 | 429 | 503;
 
@@ -27,7 +28,7 @@ export const REQUEST_REASONS = [
   { code: "duplicate_item", status: 400, when: "always" },
   { code: "cursor_invalid", status: 400, when: "always" },
   { code: "unauthorized", status: 401, when: "always" },
-  // 署名・claim・期限を通した人の token のセッションが既に断たれている。セッションの取り消しの行がある・Cognito の主体の対応の行が無い・対応の行を結んだ時より前のサインイン（docs/design/api.md の「401 の本文」）
+  // 署名・claim・期限を通した人の token のセッションが既に断たれている。セッションの取り消しの行がある・Cognito の主体の対応の行が無い・対応の行を結んだ時より前のサインイン（docs/nd-factory/detail/contracts.md の「エラーの形」）
   { code: "session_ended", status: 401, when: "always" },
   { code: "human_only", status: 403, when: "always" },
   { code: "scope_insufficient", status: 403, when: "always" },
@@ -61,10 +62,10 @@ export type RequestReasonCode = (typeof REQUEST_REASONS)[number]["code"];
 
 const REQUEST_REASON_STATUS = new Map<string, ReasonStatus>(REQUEST_REASONS.map((r) => [r.code, r.status]));
 
-// 本文の理由が正本に登録した状態と合い、本文の status が HTTP の状態と同じとき、その本文を返す。合わなければ null
+// 本文の理由が正本に登録した状態と合い、本文の status が HTTP の状態と同じとき、その本文を返す。合わなければ null。知らない項目は落として読む
 // （中継が返した 502 の本文などは API が返した正規の失敗とみなさない）
 export function requestProblemOf(httpStatus: number, body: unknown): z.infer<typeof problemBody> | null {
-  const parsed = problemBody.safeParse(body);
+  const parsed = readTolerant(problemBody, body);
   if (!parsed.success) return null;
   const { status, reason } = parsed.data;
   return status === httpStatus && REQUEST_REASON_STATUS.get(reason) === status ? parsed.data : null;

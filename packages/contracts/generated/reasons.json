@@ -53,6 +53,7 @@
       "status": 429
     }
   ],
+
   "item": [
     {
       "code": "item_invalid",
@@ -91,6 +92,7 @@
       "status": 409
     }
   ],
+
   "operations": {
     "sessions.create": [
       {
@@ -122,6 +124,7 @@
         "status": 409
       }
     ],
+
     "sessions.delete": [
       {
         "code": "item_invalid",
@@ -144,6 +147,7 @@
         "status": 409
       }
     ],
+
     "users.get": [
       {
         "code": "item_invalid",
@@ -158,6 +162,7 @@
         "status": 403
       }
     ],
+
     "users.update": [
       {
         "code": "item_invalid",
@@ -180,6 +185,7 @@
         "status": 409
       }
     ],
+
     "login_links.create": [
       {
         "code": "item_invalid",
@@ -214,6 +220,7 @@
         "status": 409
       }
     ],
+
     "logins.create": [
       {
         "code": "item_invalid",
@@ -256,6 +263,7 @@
         "status": 409
       }
     ],
+
     "logins.delete": [
       {
         "code": "item_invalid",
@@ -298,6 +306,7 @@
         "status": 409
       }
     ],
+
     "teams.list": [
       {
         "code": "item_invalid",
@@ -312,6 +321,7 @@
         "status": 403
       }
     ],
+
     "teams.get": [
       {
         "code": "item_invalid",
@@ -326,6 +336,7 @@
         "status": 403
       }
     ],
+
     "teams.create": [
       {
         "code": "item_invalid",
@@ -356,6 +367,7 @@
         "status": 409
       }
     ],
+
     "teams.update": [
       {
         "code": "item_invalid",
@@ -378,6 +390,7 @@
         "status": 409
       }
     ],
+
     "seats.list": [
       {
         "code": "item_invalid",
@@ -392,6 +405,7 @@
         "status": 403
       }
     ],
+
     "seats.update": [
       {
         "code": "item_invalid",
@@ -418,6 +432,7 @@
         "status": 409
       }
     ],
+
     "seats.delete": [
       {
         "code": "item_invalid",
@@ -444,6 +459,7 @@
         "status": 409
       }
     ],
+
     "invitations.list": [
       {
         "code": "item_invalid",
@@ -458,6 +474,7 @@
         "status": 403
       }
     ],
+
     "invitations.create": [
       {
         "code": "item_invalid",
@@ -488,6 +505,7 @@
         "status": 409
       }
     ],
+
     "invitations.accept": [
       {
         "code": "item_invalid",
@@ -530,6 +548,7 @@
         "status": 409
       }
     ],
+
     "invitations.delete": [
       {
         "code": "item_invalid",
@@ -560,6 +579,7 @@
         "status": 409
       }
     ],
+
     "projects.list": [
       {
         "code": "item_invalid",
@@ -574,6 +594,7 @@
         "status": 403
       }
     ],
+
     "projects.get": [
       {
         "code": "item_invalid",
@@ -588,6 +609,7 @@
         "status": 403
       }
     ],
+
     "projects.create": [
       {
         "code": "item_invalid",
@@ -620,8 +642,21 @@
       {
         "code": "not_applied",
         "status": 409
+      },
+      {
+        "code": "primary_repository_missing",
+        "status": 409
+      },
+      {
+        "code": "repository_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "repository_already_added",
+        "status": 409
       }
     ],
+
     "projects.update": [
       {
         "code": "item_invalid",
@@ -648,6 +683,7 @@
         "status": 409
       }
     ],
+
     "github_installations.list": [
       {
         "code": "item_invalid",
@@ -662,6 +698,93 @@
         "status": 403
       }
     ],
+
+    "github_installations.start": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "github_app_unconfigured",
+        "status": 409
+      }
+    ],
+
+    "github_installations.verify": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "github_app_unconfigured",
+        "status": 409
+      },
+      {
+        "code": "github_flow_invalid",
+        "status": 409
+      },
+      {
+        "code": "github_code_rejected",
+        "status": 409
+      },
+      {
+        "code": "github_installation_not_visible",
+        "status": 409
+      },
+      {
+        "code": "github_repositories_too_many",
+        "status": 409
+      }
+    ],
+
     "github_installations.link": [
       {
         "code": "item_invalid",
@@ -682,8 +805,25 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "github_flow_invalid",
+        "status": 409
+      },
+      {
+        "code": "github_repository_not_readable",
+        "status": 409
       }
     ],
+
     "repositories.list": [
       {
         "code": "item_invalid",
@@ -698,6 +838,7 @@
         "status": 403
       }
     ],
+
     "repositories.add": [
       {
         "code": "item_invalid",
@@ -730,8 +871,21 @@
       {
         "code": "not_applied",
         "status": 409
+      },
+      {
+        "code": "primary_repository_exists",
+        "status": 409
+      },
+      {
+        "code": "repository_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "repository_already_added",
+        "status": 409
       }
     ],
+
     "repositories.remove": [
       {
         "code": "item_invalid",
@@ -752,8 +906,13 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "primary_repository",
+        "status": 409
       }
     ],
+
     "project_transfers.list": [
       {
         "code": "item_invalid",
@@ -768,6 +927,7 @@
         "status": 403
       }
     ],
+
     "project_transfers.create": [
       {
         "code": "item_invalid",
@@ -806,6 +966,7 @@
         "status": 409
       }
     ],
+
     "project_transfers.accept": [
       {
         "code": "item_invalid",
@@ -828,6 +989,7 @@
         "status": 409
       }
     ],
+
     "project_transfers.delete": [
       {
         "code": "item_invalid",
@@ -850,6 +1012,7 @@
         "status": 409
       }
     ],
+
     "projects.close": [
       {
         "code": "item_invalid",
@@ -870,8 +1033,25 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "organizers_not_ended",
+        "status": 409
+      },
+      {
+        "code": "sprints_not_finished",
+        "status": 409
       }
     ],
+
     "waiting_counts.get": [
       {
         "code": "item_invalid",
@@ -886,7 +1066,114 @@
         "status": 403
       }
     ],
+
     "issue_candidates.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "issues_unreadable",
+        "status": 409
+      },
+      {
+        "code": "issue_not_open",
+        "status": 409
+      }
+    ],
+
+    "sprints.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "human_only",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "monthly_cap_reached",
+        "status": 403
+      },
+      {
+        "code": "place_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "currency_mismatch",
+        "status": 403
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "not_machine_owner",
+        "status": 403
+      },
+      {
+        "code": "repo_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "ndf_unusable",
+        "status": 409
+      },
+      {
+        "code": "inference_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "issue_in_progress",
+        "status": 409
+      }
+    ],
+
+    "sprints.list": [
       {
         "code": "item_invalid",
         "status": 400
@@ -900,7 +1187,53 @@
         "status": 403
       }
     ],
-    "sprints.create": [
+
+    "sprints.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "lanes.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "progress_events.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "lanes.resume": [
       {
         "code": "item_invalid",
         "status": 400
@@ -938,10 +1271,6 @@
         "status": 403
       },
       {
-        "code": "inference_not_allowed",
-        "status": 403
-      },
-      {
         "code": "currency_mismatch",
         "status": 403
       },
@@ -952,64 +1281,21 @@
       {
         "code": "credential_rotation_in_progress",
         "status": 409
-      }
-    ],
-    "sprints.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
       },
       {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
+        "code": "not_machine_owner",
         "status": 403
+      },
+      {
+        "code": "repo_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "ndf_unusable",
+        "status": 409
       }
     ],
-    "sprints.get": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      }
-    ],
-    "lanes.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      }
-    ],
-    "progress_events.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      }
-    ],
+
     "sprints.cancel": [
       {
         "code": "item_invalid",
@@ -1038,8 +1324,13 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "lane_running",
+        "status": 409
       }
     ],
+
     "approvals.list": [
       {
         "code": "item_invalid",
@@ -1054,6 +1345,7 @@
         "status": 403
       }
     ],
+
     "approvals.get": [
       {
         "code": "item_invalid",
@@ -1068,6 +1360,7 @@
         "status": 403
       }
     ],
+
     "approvals.answer": [
       {
         "code": "item_invalid",
@@ -1096,9 +1389,14 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "not_machine_owner",
+        "status": 403
       }
     ],
-    "questions.list": [
+
+    "stopped_issues.list": [
       {
         "code": "item_invalid",
         "status": 400
@@ -1112,54 +1410,7 @@
         "status": 403
       }
     ],
-    "questions.get": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      }
-    ],
-    "questions.answer": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "human_only",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      },
-      {
-        "code": "idempotency_key_reused",
-        "status": 422
-      },
-      {
-        "code": "in_progress",
-        "status": 409
-      }
-    ],
+
     "notices.list": [
       {
         "code": "item_invalid",
@@ -1174,6 +1425,7 @@
         "status": 403
       }
     ],
+
     "notices.mark_read": [
       {
         "code": "item_invalid",
@@ -1196,6 +1448,7 @@
         "status": 409
       }
     ],
+
     "notification_targets.list": [
       {
         "code": "item_invalid",
@@ -1210,28 +1463,7 @@
         "status": 403
       }
     ],
-    "notification_targets.authorize": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
+
     "notification_targets.create": [
       {
         "code": "item_invalid",
@@ -1262,6 +1494,30 @@
         "status": 409
       }
     ],
+
+    "notification_targets.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "notification_targets.test": [
       {
         "code": "item_invalid",
@@ -1292,6 +1548,7 @@
         "status": 409
       }
     ],
+
     "notification_targets.delete": [
       {
         "code": "item_invalid",
@@ -1314,6 +1571,7 @@
         "status": 409
       }
     ],
+
     "delegations.list": [
       {
         "code": "item_invalid",
@@ -1328,6 +1586,7 @@
         "status": 403
       }
     ],
+
     "delegations.create": [
       {
         "code": "item_invalid",
@@ -1358,6 +1617,7 @@
         "status": 409
       }
     ],
+
     "delegations.revoke": [
       {
         "code": "item_invalid",
@@ -1380,6 +1640,7 @@
         "status": 409
       }
     ],
+
     "execution_settings.get": [
       {
         "code": "item_invalid",
@@ -1394,6 +1655,7 @@
         "status": 403
       }
     ],
+
     "execution_settings.update": [
       {
         "code": "item_invalid",
@@ -1414,8 +1676,13 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "place_not_allowed",
+        "status": 403
       }
     ],
+
     "model_keys.list": [
       {
         "code": "item_invalid",
@@ -1430,6 +1697,7 @@
         "status": 403
       }
     ],
+
     "model_keys.create": [
       {
         "code": "item_invalid",
@@ -1460,6 +1728,7 @@
         "status": 409
       }
     ],
+
     "model_keys.delete": [
       {
         "code": "item_invalid",
@@ -1482,6 +1751,7 @@
         "status": 409
       }
     ],
+
     "machines.list": [
       {
         "code": "item_invalid",
@@ -1496,7 +1766,47 @@
         "status": 403
       }
     ],
+
     "machines.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "machine_limit_reached",
+        "status": 409
+      },
+      {
+        "code": "machine_key_retired",
+        "status": 409
+      }
+    ],
+
+    "machines.delete": [
       {
         "code": "item_invalid",
         "status": 400
@@ -1526,7 +1836,265 @@
         "status": 409
       }
     ],
-    "machines.delete": [
+
+    "machine_registrations.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "machine_registrations.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "machine_limit_reached",
+        "status": 409
+      }
+    ],
+
+    "machine_downloads.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "local_sessions.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "local_messages.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "local_runs.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "local_inputs.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "local_inputs.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "local_readonly",
+        "status": 403
+      },
+      {
+        "code": "question_closed",
+        "status": 409
+      }
+    ],
+
+    "local_inputs.withdraw": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "already_delivered",
+        "status": 409
+      },
+      {
+        "code": "input_closed",
+        "status": 409
+      }
+    ],
+
+    "session_containers.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "session_containers.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "session_containers_full",
+        "status": 409
+      }
+    ],
+
+    "session_containers.stop": [
       {
         "code": "item_invalid",
         "status": 400
@@ -1548,6 +2116,65 @@
         "status": 409
       }
     ],
+
+    "session_containers.resume": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      }
+    ],
+
+    "session_containers.delete": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "usage.get": [
       {
         "code": "item_invalid",
@@ -1562,6 +2189,7 @@
         "status": 403
       }
     ],
+
     "usage_records.list": [
       {
         "code": "item_invalid",
@@ -1576,6 +2204,7 @@
         "status": 403
       }
     ],
+
     "spend_caps.update": [
       {
         "code": "item_invalid",
@@ -1598,6 +2227,7 @@
         "status": 409
       }
     ],
+
     "audit_records.list": [
       {
         "code": "item_invalid",
@@ -1612,6 +2242,7 @@
         "status": 403
       }
     ],
+
     "organizers.list": [
       {
         "code": "item_invalid",
@@ -1626,6 +2257,7 @@
         "status": 403
       }
     ],
+
     "organizers.get": [
       {
         "code": "item_invalid",
@@ -1640,6 +2272,7 @@
         "status": 403
       }
     ],
+
     "organizers.create": [
       {
         "code": "item_invalid",
@@ -1686,6 +2319,7 @@
         "status": 403
       }
     ],
+
     "organizers.close": [
       {
         "code": "item_invalid",
@@ -1720,6 +2354,7 @@
         "status": 403
       }
     ],
+
     "organizers.resume": [
       {
         "code": "item_invalid",
@@ -1770,6 +2405,7 @@
         "status": 403
       }
     ],
+
     "organizer_messages.list": [
       {
         "code": "item_invalid",
@@ -1784,6 +2420,7 @@
         "status": 403
       }
     ],
+
     "organizer_messages.create": [
       {
         "code": "item_invalid",
@@ -1818,6 +2455,7 @@
         "status": 403
       }
     ],
+
     "organizer_messages.withdraw": [
       {
         "code": "item_invalid",
@@ -1848,6 +2486,7 @@
         "status": 403
       }
     ],
+
     "issue_requests.create": [
       {
         "code": "item_invalid",
@@ -1878,6 +2517,7 @@
         "status": 409
       }
     ],
+
     "runner.exchanges.create": [
       {
         "code": "item_invalid",
@@ -1900,6 +2540,7 @@
         "status": 409
       }
     ],
+
     "runner.events.create": [
       {
         "code": "item_invalid",
@@ -1922,6 +2563,7 @@
         "status": 409
       }
     ],
+
     "runner.heartbeats.create": [
       {
         "code": "item_invalid",
@@ -1944,6 +2586,7 @@
         "status": 409
       }
     ],
+
     "runner.state_urls.create": [
       {
         "code": "item_invalid",
@@ -1966,6 +2609,7 @@
         "status": 409
       }
     ],
+
     "runner.answers.list": [
       {
         "code": "item_invalid",
@@ -1988,6 +2632,7 @@
         "status": 409
       }
     ],
+
     "runner.answer_deliveries.create": [
       {
         "code": "item_invalid",
@@ -2010,6 +2655,7 @@
         "status": 409
       }
     ],
+
     "runner.organizer_inputs.list": [
       {
         "code": "item_invalid",
@@ -2032,6 +2678,7 @@
         "status": 409
       }
     ],
+
     "runner.organizer_replies.create": [
       {
         "code": "item_invalid",
@@ -2054,6 +2701,7 @@
         "status": 409
       }
     ],
+
     "runner.organizer_receipts.create": [
       {
         "code": "item_invalid",
@@ -2076,6 +2724,7 @@
         "status": 409
       }
     ],
+
     "runner.organizer_transcripts.create": [
       {
         "code": "item_invalid",
@@ -2098,6 +2747,7 @@
         "status": 409
       }
     ],
+
     "machine.heartbeats.create": [
       {
         "code": "item_invalid",
@@ -2120,7 +2770,8 @@
         "status": 409
       }
     ],
-    "machine.lane_claims.create": [
+
+    "machine.lane_instructions.list": [
       {
         "code": "item_invalid",
         "status": 400
@@ -2142,6 +2793,214 @@
         "status": 409
       }
     ],
+
+    "machine.lane_instruction_results.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.approvals.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.local_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.local_inputs.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.local_input_results.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_instructions.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_reports.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.registrations.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.registration_confirmations.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "machine.organizer_wipes.create": [
       {
         "code": "item_invalid",

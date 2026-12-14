@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 手元の検査の本体（#474。中身は issues/474/design-detail.md の「手元の検査の本体」）。
+# 手元の検査の本体（#474。設計は docs/nd-factory/detail/leak-check.md の「手元の検査」）。
 # フックの起点（.githooks/pre-commit）が git commit のたびに起動する。
 # ステージした変更のうち追加・変更・型の変更のファイルを、index の内容のまま一時の木へ書き出し、
 # Pull Request の leak-check と同じ 2 つの規則で leak-scan.sh dir に探させる。
 # 規則のファイルも index の内容を使う（ステージした規則の変更が効く）。秘密 LEAK_CHECK_PATTERN は読まず、渡さない。
 # leak-scan.sh の行は加工せずに標準エラーへ出す（--paths を渡しても、当たった値と行の残りは出ない）。
-# 検査の道具（gitleaks・隣の gitleaks.default.toml・tomllib を読める python3）が足りなければ、入れ方を出して止める。
+# 検査の道具（gitleaks・隣の gitleaks.default.toml・tomllib を読める Python）が足りなければ、入れ方を出して止める。
 # 終了コード: 0 当たり無し（commit を続ける）、1 当たりがある・探し終えられない・ステージした内容を読めない（commit を止める）
 set -uo pipefail
 
@@ -17,6 +17,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LEAK_SCAN="$SCRIPT_DIR/leak-scan.sh"
 
 INSTALL_SCRIPT="$SCRIPT_DIR/install-gitleaks.sh"
+
+# shellcheck source=leak_scan/find-python.sh
+source "$SCRIPT_DIR/leak_scan/find-python.sh" || exit 1
 
 # ステージした対象（同じ添字が 1 つのファイル。blob とパスの組）。bash 3.2 で動かすため連想配列と mapfile を使わない
 T_SHA=()
@@ -67,15 +70,6 @@ gitleaks_hint() {
   echo "  gitleaks の入れ方: GitHub の gitleaks のリリース v${version} から gitleaks_${version}_${asset}.tar.gz と gitleaks_${version}_checksums.txt を取り、チェックサムを照合してから gitleaks を取り出す。同じタグの config/gitleaks.toml を gitleaks.default.toml の名前で同じディレクトリに置き、そのディレクトリを PATH に足す" >&2
 }
 
-# python3 の入れ方の案内を出す。引数: uname -s
-python_hint() {
-  if [[ "$1" == Darwin ]]; then
-    echo "  python3 の入れ方: Homebrew か python.org の配布で 3.11 以上を入れ、python3 の名前で起動できるようにする" >&2
-  else
-    echo "  python3 の入れ方: 配布のパッケージか pyenv で 3.11 以上を入れ、python3 の名前で起動できるようにする" >&2
-  fi
-}
-
 # 検査の道具がそろっているかを調べる。足りないものをすべて入れ方とともに出し終えてから 1 を返す
 check_tools() {
   local missing=0 gitleaks_path gitleaks_problem="" os arch
@@ -92,9 +86,9 @@ check_tools() {
     gitleaks_hint "$os" "$arch" "$(pinned_version)"
     missing=1
   fi
-  if ! python3 -I -c 'import tomllib' >/dev/null 2>&1; then
-    echo "staged-leak-scan: tomllib を読み込める python3（3.11 以上）が無い" >&2
-    python_hint "$os"
+  if ! find_python >/dev/null; then
+    echo "staged-leak-scan: $NO_PYTHON_MESSAGE" >&2
+    python_hint >&2
     missing=1
   fi
   if ((missing != 0)); then

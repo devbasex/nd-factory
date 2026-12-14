@@ -8,6 +8,7 @@ import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.t
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
 import { type DeviceDb, openDeviceDb } from "../src/offline/db.ts";
+import { createUnconfirmedStore, type DirectRecords } from "../src/screens/shared/write.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -58,9 +59,10 @@ describe("composeApp", () => {
     }
   });
 
-  it("本番の mode ではダミーを読まず、端末のデータを開く入口を渡さない", async () => {
+  it("本番の mode ではダミーを読まず、端末のデータの持ち主が違えば開かない", async () => {
     const deps = await composeApp({ window });
-    expect(deps.offlineData).toBeUndefined();
+    const api = { baseUrl: "https://api.example.com", session: async () => null, opened: OPENED, refresh: async () => true };
+    await expect(deps.offlineData!.open(api)).rejects.toThrow();
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
   });
 
@@ -69,7 +71,7 @@ describe("composeApp", () => {
     const fetch = vi
       .spyOn(window, "fetch")
       .mockResolvedValue(Response.json([{ ok: false, status: 409, reason: "link_invalid" }]));
-    const link = deps.linkLoginOf!({ baseUrl: "https://api.example.com", session: async () => OPENED_SESSION, opened: OPENED });
+    const link = deps.linkLoginOf!({ baseUrl: "https://api.example.com", session: async () => OPENED_SESSION, opened: OPENED, refresh: async () => true });
     expect(await link.start("github")).toBe("unavailable");
     const [url, init] = fetch.mock.calls[0]!;
     expect(String(url)).toBe("https://api.example.com/v1/login_links/create");
@@ -80,7 +82,7 @@ describe("composeApp", () => {
   it("本番の mode の送信の口は、画面を開いたセッションの token で大域の fetch へ送る", async () => {
     const deps = await composeApp({ window });
     const fetch = vi.spyOn(window, "fetch").mockResolvedValue(Response.json([{ ok: true, item: { waiting: 1, stopped: 0 } }]));
-    const send = deps.sender({ baseUrl: "https://api.example.com", session: async () => OPENED_SESSION, opened: OPENED });
+    const send = deps.sender({ baseUrl: "https://api.example.com", session: async () => OPENED_SESSION, opened: OPENED, refresh: async () => true });
     expect(await send({ name: "waiting_counts.get", items: [{}] })).toMatchObject({ kind: "response", status: 200, owner: OPENED });
     const [url, init] = fetch.mock.calls[0]!;
     expect(String(url)).toBe("https://api.example.com/v1/waiting_counts/get");
@@ -91,7 +93,7 @@ describe("composeApp", () => {
   it("本番の mode の送信の口は、セッションが無ければ fetch を呼ばずに送らない", async () => {
     const deps = await composeApp({ window });
     const fetch = vi.spyOn(window, "fetch");
-    const send = deps.sender({ baseUrl: "https://api.example.com", session: async () => null, opened: OPENED });
+    const send = deps.sender({ baseUrl: "https://api.example.com", session: async () => null, opened: OPENED, refresh: async () => true });
     expect(await send({ name: "waiting_counts.get", items: [{}] })).toEqual({ kind: "aborted", reason: "session" });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
@@ -125,7 +127,7 @@ describe("composeApp", () => {
     vi.stubEnv("MODE", "dummy");
     window.history.replaceState(null, "", "/");
     const deps = await composeApp({ window });
-    const reply = await deps.sender({ baseUrl: "https://api.example.com", session: async () => null, opened: OPENED })({
+    const reply = await deps.sender({ baseUrl: "https://api.example.com", session: async () => null, opened: OPENED, refresh: async () => true })({
       name: "waiting_counts.get",
       items: [{}],
     });
@@ -153,39 +155,36 @@ function apiFetch() {
 
 const authOf = (fetch: ReturnType<typeof apiFetch>, at = 0) => new Headers(fetch.mock.calls[at]?.[1]?.headers).get("authorization");
 
+describe("端末のデータを開いた本番の送信の口", () => {
+  it("確定したサインインの持ち主で開き、確認待ちの数を端末の照合を通して送る", async () => {
+    const deps = await composeApp({ window });
+    const jwt = `e30.${btoa(JSON.stringify({ sub: "sub-1", origin_jti: "jti-1", auth_time: Math.floor(Date.now() / 1000) }))}.sig`;
+    const { settings } = deps.createAuth({
+      api_url: "https://api.example.com",
+      authority: "https://acme-test.auth.example.com",
+      client_id: "example-app-client",
+      login_ready: true,
+      idps: ["google"],
+    }) as unknown as UserManager;
+    await settings.userStore.set("user:example", JSON.stringify({ access_token: jwt, refresh_token: "refresh-example", profile: { sub: "sub-1" } }));
+    await deps.loginStore.confirmSignin(OPENED.userId);
+    const { fingerprint } = (await deps.loginStore.readSession())!;
+    const opened = { userId: OPENED.userId, fingerprint: fingerprint! };
+    const api = { baseUrl: "https://api.example.com", session: async () => ({ accessToken: jwt, ...opened }), opened, refresh: async () => true };
+    const fetch = vi.spyOn(window, "fetch").mockResolvedValue(Response.json([{ ok: true, item: { waiting: 1, stopped: 0 } }]));
+    const view = await deps.offlineData!.open(api);
+    expect(await deps.sender(api)(COUNTS)).toMatchObject({ kind: "response", status: 200, owner: opened });
+    // 前に何も送っていなければ、初めての書き込みの前に照合できない間の確認を出さない
+    const records = view.screen.records as DirectRecords;
+    expect(records).toBeDefined();
+    const store = createUnconfirmedStore({ records, blind: window.localStorage, locks: navigator.locks, wallNow: () => Date.now() });
+    expect(store.blinded()).toBe(false);
+    fetch.mockRestore();
+  });
+});
+
 describe("senderFor", () => {
   const base = { baseUrl: "https://api.example.invalid", opened: OPENED };
-
-  describe("ログインの切り替えの前", () => {
-    it("Authorization は画面を開いたセッションの token になる", async () => {
-      const fetch = apiFetch();
-      const send = senderFor("before-switch", { ...base, fetch, session: async () => OPENED_SESSION });
-      expect(await send(COUNTS)).toMatchObject({ kind: "response", owner: OPENED });
-      expect(authOf(fetch)).toBe("Bearer token-opened");
-    });
-
-    it("画面を開いた後に別の指紋の token を返されると、fetch を呼ばずに aborted を返す", async () => {
-      const fetch = apiFetch();
-      const send = senderFor("before-switch", { ...base, fetch, session: async () => OTHER_SESSION });
-      expect(await send(COUNTS)).toEqual({ kind: "aborted", reason: "session" });
-      expect(fetch).not.toHaveBeenCalled();
-    });
-
-    it("照合の直前に読み直したセッションが替わっていれば、fetch を呼ばない", async () => {
-      const fetch = apiFetch();
-      const sessions = [OPENED_SESSION, OTHER_SESSION];
-      const send = senderFor("before-switch", { ...base, fetch, session: async () => sessions.shift() ?? null });
-      expect(await send(COUNTS)).toEqual({ kind: "aborted", reason: "session" });
-      expect(fetch).not.toHaveBeenCalled();
-    });
-
-    it("token が null なら fetch を呼ばない", async () => {
-      const fetch = apiFetch();
-      const send = senderFor("before-switch", { ...base, fetch, session: async () => null });
-      expect(await send(COUNTS)).toEqual({ kind: "aborted", reason: "session" });
-      expect(fetch).not.toHaveBeenCalled();
-    });
-  });
 
   describe("ログインの切り替えの後で、端末のデータベースを開けないとき", () => {
     function noDevice(over: { flagged?: boolean; memory?: ApiSession | null }) {

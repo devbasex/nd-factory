@@ -7,7 +7,7 @@ import { authenticate, idempotencyPrincipalKey, SESSIONS_CREATE, SESSIONS_DELETE
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { RowKey, StoredRow } from "../db.ts";
-import { claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
+import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
@@ -17,7 +17,7 @@ import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handle
 export { decodeHttpBody, readHttpCall, writeHttpResponse } from "./http.ts";
 export type * from "./types.ts";
 
-// 操作の振り分け（docs/design/detail.md の「処理の手順」の dispatch）。受けた方法 → 認証 → 本文の形 → 人だけ・委任の種類 →
+// 操作の振り分け（docs/nd-factory/detail/api.md の「流れ」）。受けた方法 → 認証 → 本文の形 → 人だけ・委任の種類 →
 // 要素ごとの 形 → 見えない → 人だけの要素 → 役割 → 冪等の鍵 → ハンドラー → 確定 を、どの受け口でも同じ順で通す。
 // 書く要素ごとに、状態の書き込み・要素の記録の行・冪等の鍵の済みの行（と、主体が人かまだ結んでいない人なら要求元の照らし）を 1 つの writeAtomically で確定し（I9）、
 // 要求ごとに要約の記録の行を appendAudit で書く。記録を書けなければ 503 で値を返さない
@@ -29,7 +29,7 @@ export const DISPATCH_RESERVE_MS = 1500;
 export const DISPATCH_SUMMARY_MS = 1000;
 
 // 1 つのトランザクションの組み直しの上限（onConflict が rebuild の件だけが外れたとき、ハンドラーを呼び直して組み直す回数。
-// docs/specifications/contracts-and-core.md の行の書き手の決定 6）。外れは並んだ書き手の確定のときだけ起きる
+// docs/nd-factory/detail/core.md の行の書き手の決定 6）。外れは並んだ書き手の確定のときだけ起きる
 export const DISPATCH_REBUILD_LIMIT = 3;
 
 // 認可の対象を要素の指す行でなく主体の利用者自身にする操作（外したログインの行の有無は、冪等の鍵の照合の後にハンドラーが照らす）
@@ -153,7 +153,7 @@ function revocationKeyOf(principal: Principal): RowKey | null {
   return session === null ? null : sessionRevocationKey({ cognito_sub: session.cognitoSub, session_id: session.sessionId } as SessionRevocationRow);
 }
 
-// 人の書き込みの要求元の照らし（docs/design/data.md の「人の書き込みの要求元の照らし」）。主体が人の書く操作で、sessions.delete を除く。
+// 人の書き込みの要求元の照らし（docs/nd-factory/detail/api.md の「認証と主体」）。主体が人の書く操作で、sessions.delete を除く。
 // 要求元の対応の行が今も主体の利用者と結んだ時刻のままであることと、要求元のセッションの取り消しの行が無いことを、書かない条件で照らす。
 // まだ結んでいない人は対応の行を持たないため、sessions.create の取り消しの行の 1 件だけを照らす
 function requesterGuards(op: OperationDef, principal: Principal): TransactItem[] {
@@ -188,6 +188,7 @@ type Handled = {
   readonly createdUserId: Id<"usr"> | null;
   // 実行の ID。組み直しの呼び直しでも同じ値を渡す
   readonly attemptId: string;
+  readonly afterCommit: HandlerOutput["afterCommit"];
 };
 
 type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: TransactItem; readonly settle: TransactItem | null };
@@ -327,6 +328,8 @@ function checkTime(req: Request): void {
 type Ctx = { readonly req: Request; readonly principal: Principal; readonly sessionRevokedAt: string | null; readonly op: OperationDef; readonly handler: Handler; readonly taken: IdempotencyRow[];
   // 冪等の鍵の済みの行から、前の要求で確定した結果を返した要素の番号。全部か無かで今回の要素が確定しなくても、この結果は置き換えない
   readonly replayed: Set<number>;
+  // 要求の中の要素どうしで共有する値（HandlerContext の requestScope）
+  readonly requestScope: Map<symbol, unknown>;
 };
 
 // 要素の結果を操作の結果の形で照らし、照らした値（形に無い鍵を除いた値）を返す。合わなければ 503 unavailable
@@ -364,21 +367,24 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
   return { ...output, result: resultOf(c, output.result), conflicts: checked };
 }
 
-// 要求の中で同期に外へ働きかける直前の要求元の照合（docs/design/data.md の「要求の中で同期に外へ働きかける操作」。契約は types.ts の CheckRequester）。
-// 要求元の件と、渡された件があればその件を、1 つのトランザクションで打つ。
+// 要求の中で同期に外へ働きかける直前の要求元の照合（docs/nd-factory/detail/api.md の「認証と主体」。契約は types.ts の CheckRequester）。
+// 要求元の件と、渡された件があればその件を、1 つのトランザクションで打つ。件を渡さない呼び出しでは、冪等キーの借りをまだ持っているかも照らす。
 // 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする。
 // 外へ働きかける印（syncOutbound）を持たない操作から呼ばれたら、照合を打たずに要求全体の 503 にする（印の付け忘れを最初の呼び出しで止める。印を持たない操作の
 // 確定しなかった借りは、借りの期限の後に中身の違う送り直しで取り直されるため、外へ働きかけると二重の働きかけになり得る）
-type RequesterCheck = { failed: boolean; halted: Halt | null };
+// refused は照合が外れたときの要素の結果
+type RequesterCheck = { refused: ItemResult | null; halted: Halt | null };
 
-async function checkRequesterOf(c: Ctx, state: RequesterCheck, writes?: readonly TransactItem[]): Promise<boolean | RequesterVerdict> {
+async function checkRequesterOf(c: Ctx, state: RequesterCheck, leased: IdempotencyRow | null, writes?: readonly TransactItem[]): Promise<boolean | RequesterVerdict> {
   if (!c.op.syncOutbound) {
     c.req.log.error("外へ働きかける印を持たない操作のハンドラーが要求元の照らしを呼んだ", { operation: c.op.name });
     state.halted = halt(503, "unavailable");
     throw state.halted;
   }
   const passed = writes === undefined ? true : ({ kind: "committed" } as const);
-  const entries = [...(writes ?? []).map((write, writeIndex) => writeEntry(write, null, writeIndex)), ...requesterGuards(c.op, c.principal).map(guardEntry)];
+  // 件を渡す logins.delete は、渡した予約の件が二重の働きかけを防ぐ
+  const own = writes ?? (leased === null ? [] : [checkLeaseHeld(leased)]);
+  const entries = [...own.map((write, writeIndex) => writeEntry(write, null, writeIndex)), ...requesterGuards(c.op, c.principal).map(guardEntry)];
   if (entries.length === 0) return passed;
   const { items, slots } = mergeByRow(entries);
   let outcome: WriteOutcome;
@@ -392,8 +398,12 @@ async function checkRequesterOf(c: Ctx, state: RequesterCheck, writes?: readonly
   const failed = failedOf(outcome, slots);
   // 要求元の件とまとめた件が外れたら、どちらの条件が外れたかによらず要求元の失敗とする
   const requesterFailed = failed.some((f) => f.guarded);
-  if (requesterFailed) state.failed = true;
-  if (writes === undefined) return false;
+  if (requesterFailed) state.refused = failure(409, "state_mismatch");
+  if (writes === undefined) {
+    // 外れたのが借りだけなら、取り直した別の要求が処理している
+    state.refused ??= failure(409, "in_progress");
+    return false;
+  }
   if (requesterFailed) return { kind: "requester_failed" };
   return { kind: "write_failed", failed: failed.map((f) => f.writeIndex).sort((a, b) => a - b) };
 }
@@ -489,7 +499,7 @@ async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAut
 // ハンドラーを呼び、戻り値を照らす。組み直しでは同じ要素・借りの行・実行の ID のまま呼び直す（ハンドラーは行を読み直す）
 async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: IdempotencyRow | null, attemptId: string): Promise<ItemResult | Handled> {
   const { req, principal } = c;
-  const requester: RequesterCheck = { failed: false, halted: null };
+  const requester: RequesterCheck = { refused: null, halted: null };
   let output: HandlerOutput | undefined;
   try {
     output = await c.handler(value, {
@@ -498,8 +508,9 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
       clock: req.deps.clock,
       db: req.deps.db,
       sessionRevokedAt: c.sessionRevokedAt,
-      checkRequester: ((writes?: readonly TransactItem[]) => checkRequesterOf(c, requester, writes)) as CheckRequester,
+      checkRequester: ((writes?: readonly TransactItem[]) => checkRequesterOf(c, requester, leased, writes)) as CheckRequester,
       attemptId,
+      requestScope: c.requestScope,
     });
   } catch (error) {
     if (error instanceof Halt) throw error;
@@ -508,12 +519,12 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   }
   if (requester.halted !== null) throw requester.halted;
   // 外へ働きかける前の照らしが外れた要素は、ハンドラーの戻り値によらず何も確定しない
-  if (requester.failed) return failure(409, "state_mismatch");
+  if (requester.refused !== null) return requester.refused;
   // 結果を確定しない戻り値は、result・writes・conflicts を読まずに 409 in_progress。何も書かず、冪等キーのリースも解放しない
   if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, attemptId };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, attemptId, afterCommit: checked.afterCommit };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;
@@ -549,6 +560,11 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
     if (outcome.ok) {
       // 要約の主体は利用者を作ったトランザクションが確定してから替える
       if (h.createdUserId !== null) req.seen.createdUserId = h.createdUserId;
+      try {
+        await h.afterCommit?.();
+      } catch (error) {
+        req.log.warn("確定の後の仕事が終わらなかった", { operation: op.name, error: errorName(error) });
+      }
       return h.result;
     }
     if (!rebuildOnly(failedOf(outcome, slots))) break;
@@ -736,7 +752,7 @@ async function run(req: Request): Promise<DispatchResult> {
   valid.forEach((v, i) => (authz[v.index] = decision.items[i]));
   req.seen.authz = authz;
 
-  const c: Ctx = { req, principal, sessionRevokedAt, op, handler, taken: [], replayed: new Set() };
+  const c: Ctx = { req, principal, sessionRevokedAt, op, handler, taken: [], replayed: new Set(), requestScope: new Map() };
   try {
     const results = op.allOrNothing === null ? await eachItem(c, parsed, authz) : await allOrNothing(c, parsed, authz);
     return await finish(req, { kind: "items", items: results });

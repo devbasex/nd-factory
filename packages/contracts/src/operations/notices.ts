@@ -1,22 +1,23 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { okItem, okList } from "../operation.ts";
-import { noticeKind } from "../rows/notices.ts";
+import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
+import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
+import { destinationKind, destinationState, noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
-import { APPROVAL_A, list, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, list, one, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
 
-// F14・F15: 知らせ・通知先（受け持つ子 #8）
-const { read, write, human } = ownedBy("#8");
+// F14・F15: 知らせ・通知先（#286）
+const { read, write, human } = ownedBy("#286");
 
-// 通知の行（自分宛てだけ）。data.md の通知の列から、送り手だけが使う送達の状態を除く
+// 通知の行（自分宛てだけ）。rows/notices.ts の通知の列から、送り手だけが使う送達の状態を除く
 const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
   kind: noticeKind,
-  // 依頼・問い・スプリントの ID
-  target_id: z.union([idOf("apr"), idOf("qst"), idOf("spr")]),
+  // 依頼・スプリントの ID
+  target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: at,
   // 空は未読
   read_at: at.nullable(),
@@ -33,12 +34,56 @@ const notice = (n: number, over: Partial<NoticeListRow>): NoticeListRow => ({
   ...over,
 });
 
-// 新しい順。承認と問いは未読、スプリントは既読
+// 新しい順。承認と止まったスプリントは未読、終わったスプリントは既読
 const NOTICES: NoticeListRow[] = [
   notice(1, {}),
-  notice(2, { kind: "question", target_id: QUESTION_A }),
+  notice(2, { kind: "sprint_stopped", target_id: SPRINT_A }),
   notice(3, { project_id: PROJECT_B, kind: "sprint_finished", target_id: SPRINT_A, read_at: "2026-01-02T00:30:00.000Z" }),
 ];
+
+// 通知先の行。宛先の値は返さない。画面は fingerprint（宛先の値の SHA-256）で、この端末の購読がもう登録してあるかを見分ける
+const targetRow = z.strictObject({
+  destination_id: idOf("dst"),
+  kind: destinationKind,
+  last4: z.string().min(1).max(4),
+  fingerprint: sha256Hex,
+  state: destinationState,
+  // 詳しい内容（プロジェクトの名前と課題の題）を文に出すか
+  show_details: z.boolean(),
+  created_at: at,
+});
+type TargetRow = z.infer<typeof targetRow>;
+
+const target = (n: number, over: Partial<TargetRow>): TargetRow => ({
+  destination_id: `dst_${uuid(0xf200 + n)}`,
+  kind: "web_push",
+  last4: `ab0${n}`,
+  fingerprint: String(n).repeat(64),
+  state: "active",
+  show_details: false,
+  created_at: "2026-01-01T00:00:00.000Z",
+  ...over,
+});
+
+const TARGETS: TargetRow[] = [target(1, {}), target(2, { kind: "slack", state: "failed", show_details: true })];
+// 足すことで作る通知先（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
+const CREATED = Array.from({ length: AFTER_ROWS }, (_, k) => target(k + 3, {}));
+
+// 詳しい内容を出す設定を変えた後の見本。一覧の行ごとに、設定を反対にした行
+const DETAILS_CHANGED = Object.fromEntries([...TARGETS, ...CREATED].map((row): [string, AfterChange] => [row.destination_id, { row: { ...row, show_details: !row.show_details } }]));
+
+// サーバーが要求を送る先なので、ブラウザーの提供元の受け口と Slack の Incoming Webhook だけを受ける
+const PUSH_ENDPOINT = /^https:\/\/(?:fcm\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.(?:services\.mozilla|apple)\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)\/[!-~]{1,1900}$/;
+const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]{8,64}$/;
+
+// 詳しい内容を出すか。省けば、足すときは出さず、もう足してある宛先では今の設定のまま
+const showDetails = { show_details: z.boolean().optional() };
+
+const CREATE_FIELDS = z.discriminatedUnion("kind", [
+  // PushSubscription の endpoint と、P-256 の公開鍵（65 バイト）・認証の秘密（16 バイト）の base64url
+  z.strictObject({ kind: z.literal("web_push"), endpoint: z.string().regex(PUSH_ENDPOINT), p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/), ...showDetails }),
+  z.strictObject({ kind: z.literal("slack"), webhook_url: z.string().regex(SLACK_WEBHOOK), ...showDetails }),
+]);
 
 export const NOTICE_OPERATIONS = [
   read("notices.list", ["F14"], {
@@ -55,13 +100,41 @@ export const NOTICE_OPERATIONS = [
     result: okItem(z.strictObject({ notice_id: idOf("ntc"), read_at: at })),
     examples: { normal: [{ ok: true, item: { notice_id: `ntc_${uuid(0xf001)}`, read_at: "2026-01-02T03:04:05.000Z" } }], edge: [] },
   }),
-  read("notification_targets.list", ["F15"]),
-  // Slack の登録を始め、認可の取引を人のサインインセッションに結ぶ（docs/design/execution.md#slack-の登録）
-  human("notification_targets.authorize", ["F15"], "notification_targets.list"),
-  // 送信先の値は秘密の値（docs/design/api.md の人だけの操作の理由）
-  human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }),
-  // 試しの知らせを外へ送る（要求の中で外へ働きかける）
-  write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }),
-  // 外すと bot token の秘密も消すため human_only（C1）
-  human("notification_targets.delete", ["F15"], "notification_targets.list"),
+  read("notification_targets.list", ["F15"], {
+    item: z.strictObject(pageItem),
+    result: okList(targetRow),
+    rowId: "destination_id",
+    examples: { normal: [list(TARGETS)], edge: [list([target(1, { state: "invalid" })])], after: { "notification_targets.create": CREATED, "notification_targets.update": DETAILS_CHANGED } },
+  }),
+  // 送信先の値は秘密の値（docs/nd-factory/detail/api.md の「人に限る操作」）
+  human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }, {
+    fields: CREATE_FIELDS,
+    item: itemWith(CREATE_FIELDS, { idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result: okItem(targetRow),
+    after: [{ read: "notification_targets.list", target: "result.item.destination_id" }],
+    examples: { normal: CREATED.map(one), edge: [] },
+  }),
+  // 詳しい内容を出すかを変える。外へ出る中身が増えるので、危険を読んだ本人だけが変える
+  human("notification_targets.update", ["F15"], "notification_targets.list", {}, {
+    item: z.strictObject({ destination_id: idOf("dst"), show_details: z.boolean() }),
+    sameTarget: ["destination_id"],
+    result: okItem(targetRow),
+    after: [{ read: "notification_targets.list", target: "item.destination_id" }],
+    examples: { normal: [one({ ...TARGETS[0]!, show_details: true })], edge: [] },
+  }),
+  // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽、時間切れなどで届いたか分からなければ null で、state は送った後の通知先の状態
+  write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
+    item: z.strictObject({ destination_id: idOf("dst"), idempotency_key: uuidValue }),
+    sameTarget: ["destination_id"],
+    result: okItem(z.strictObject({ destination_id: idOf("dst"), sent: z.boolean().nullable(), state: destinationState })),
+    examples: { normal: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: true, state: "active" } }], edge: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: null, state: "active" } }] },
+  }),
+  // 外すと宛先の値の秘密も消すため human_only（C1）。外した行は一覧から消えるが、見本は行を消す形を持たないので反映先を持たない
+  human("notification_targets.delete", ["F15"], "notification_targets.list", {}, {
+    item: z.strictObject({ destination_id: idOf("dst") }),
+    sameTarget: ["destination_id"],
+    result: okItem(z.strictObject({ destination_id: idOf("dst") })),
+    examples: { normal: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id } }], edge: [] },
+  }),
 ] as const;

@@ -1,0 +1,64 @@
+import type { OperationDef } from "@nd-factory/contracts/operation";
+import type { Target } from "@nd-factory/core/authorize";
+import type { Handler } from "@nd-factory/core/dispatch";
+import type { Logger } from "@nd-factory/core/log";
+import type { Db } from "@nd-factory/core/db";
+import type { Id } from "@nd-factory/core/ids";
+import { messagesCreate } from "./accept.ts";
+import { containersHeartbeat, sessionContainersHandlers, sessionInstructions, sessionReportsCreate } from "./containers.ts";
+import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
+import { localMessagesListHandler, localRunsListHandler, localSessionsListHandler } from "./reads.ts";
+import { buildRunsWrite, buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
+import type { ConnectionApi } from "./wake.ts";
+
+// 手元の会話のモジュール（#399・#400・#402・#617）。この入口は、会話と ndf run の進み具合の読み出しと、手元の入力とセッションのコンテナの操作のハンドラーの表と、
+// エンドポイント machine が照合の後に呼ぶ部品（チャンクの受け取り・ハートビートの行の書き込み・手元の入力の受け渡し）を組む
+
+export type LocalDeps = {
+  // 読み出しのログ（件数と大きさだけを出す。本文は出さない）。無ければ出さない
+  readonly log?: Logger;
+  // WebSocket の接続への通知（wake）の送り手。無ければ起こさない
+  readonly connections?: ConnectionApi;
+};
+
+// 手元のマシンのモジュール（エンドポイント machine）が、照合の後に呼ぶ手元の会話の部品。書き込みは返すだけで、自分では書かない
+export type LocalMachineRoutes = {
+  // チャンクの受け取り。受けるチャンクの書き込みとマシンの行に重ねる列を返す
+  readonly messagesCreate: typeof messagesCreate;
+  readonly buildSessionWrites: typeof buildSessionWrites;
+  readonly buildStatusWrites: typeof buildStatusWrites;
+  readonly buildRunsWrite: typeof buildRunsWrite;
+  readonly hasInputs: typeof hasInputs;
+  readonly inputsList: typeof inputsList;
+  readonly inputResultsCreate: typeof inputResultsCreate;
+  // セッションのコンテナ（containers.ts）。この 3 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
+  readonly containersHeartbeat: typeof containersHeartbeat;
+  readonly sessionInstructions: typeof sessionInstructions;
+  readonly sessionReportsCreate: typeof sessionReportsCreate;
+  // 応答の request_interval_seconds。画面を見ている間は 2、そうでなければ 60
+  readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
+};
+
+export function createLocalMachineRoutes(_deps: LocalDeps): LocalMachineRoutes {
+  return { messagesCreate, buildSessionWrites, buildStatusWrites, buildRunsWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, sessionInstructions, sessionReportsCreate, intervalFor: requestIntervalOf };
+}
+
+export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
+  return {
+    "local_sessions.list": localSessionsListHandler(deps),
+    "local_messages.list": localMessagesListHandler(deps),
+    "local_runs.list": localRunsListHandler(),
+    "local_inputs.list": localInputsListHandler(deps),
+    "local_inputs.create": localInputsCreateHandler(),
+    "local_inputs.withdraw": localInputsWithdrawHandler(),
+    ...sessionContainersHandlers(deps),
+  };
+}
+
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete"]);
+
+// どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
+// 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）
+export function localTargetOf(op: OperationDef): Target | null {
+  return LOCAL_OPERATIONS.has(op.name) ? { kind: "none" } : null;
+}

@@ -1,0 +1,325 @@
+import type { ApprovalRequest, LaneRunItem } from "@nd-factory/contracts/machine-endpoint";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
+import type { GithubApp } from "../../src/modules/projects/github-app.ts";
+import { describe, expect, it } from "vitest";
+import type { z } from "zod";
+import { failMachineLanes } from "../../src/modules/sprints/index.ts";
+import { bodyOf, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
+import { delegation, human, MCH, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, uuid, world } from "./sprint-world.ts";
+
+// 承認の依頼を作るところから答えの確定まで。振り分けと本物のハンドラーとマシン側の部品を、偽の表の上で動かす
+
+const DIGEST = "a".repeat(64);
+const CHANGED = "b".repeat(64);
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
+
+const MATERIAL: ApprovalMaterial = {
+  summary: "## 決めたこと\n\n外部の IdP に任せる",
+  design_review: { skipped: null, rounds: 1, findings: [{ severity: "minor", aspect: "existing_code", path: "docs/design.md", line: 3, body: "節が古い" }] },
+  diff: "@@ -1 +1 @@\n-古い\n+新しい",
+  merge: null,
+  unknown_fields: [],
+  truncated: [],
+};
+
+type World = ReturnType<typeof world>;
+
+// 課題 12（と 13）が設計の承認で止まったレーン
+async function waiting(w: World, over: Partial<LaneRunItem> = {}, issues = ["acme/web#12"]) {
+  const sprintId = await w.started({ issues });
+  const laneId = await w.launch(sprintId);
+  const heartbeat = (digest = DIGEST, generation = 1) => w.heartbeat([w.run(laneId, [{ issue: 12, result: "waiting", step: "approve_design", pr: 80, approval_digest: digest, ...over }], { generation })]);
+  const told = await heartbeat();
+  const request = (more: Partial<ApprovalRequest> = {}): ApprovalRequest => ({ lane_id: laneId as ApprovalRequest["lane_id"], generation: 1, issue: 12, step: "approve_design", what: "設計の方針", digest: DIGEST, material: MATERIAL, ...more });
+  return { sprintId, laneId, heartbeat, told, request };
+}
+
+const listed = async (w: World, item: object = { state: "waiting" }, principal = human(OWNER)) => (await w.read(principal, "approvals.list", item)).items;
+const detail = async (w: World, approval_id: unknown, principal = human(OWNER)) => (await w.read(principal, "approvals.get", { approval_id })).item;
+
+async function requested(w: World, over: Partial<LaneRunItem> = {}, issues?: string[]) {
+  const at = await waiting(w, over, issues);
+  expect(await w.requestApproval(at.request())).toBe("recorded");
+  const [row] = await listed(w);
+  const approvalId = row?.["approval_id"] as string;
+  const answer = (item: object, principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id: approvalId, version: 1, material_digest: DIGEST, ...item });
+  return { ...at, approvalId, answer };
+}
+
+describe("承認の依頼を作る（F11）", () => {
+  it("人を待つ課題の資料を受けて依頼を作り、一覧と 1 件で読める", async () => {
+    const pullRequest: GithubApp["pullRequest"] = async (_installation, repository, number) => ({ head_sha: HEAD, changed_files: repository === "acme/Web" && number === 80 ? 3 : 0, changed_lines: 40, ci: "success" });
+    const w = world({ pullRequest });
+    const { sprintId, laneId, told, request, heartbeat } = await waiting(w);
+    expect(told.lanes?.[0]).toMatchObject({ approvals_wanted: [12] });
+    // 依頼を作るまでは、一覧に出さない
+    expect(await listed(w)).toEqual([]);
+    expect(await w.requestApproval(request())).toBe("recorded");
+    const rows = await listed(w);
+    expect(rows).toEqual([
+      expect.objectContaining({ gate: "design", title: "設計の方針", issues: ["acme/Web#12"], project_id: PRJ, sprint_id: sprintId, state: "waiting", waiting_since: new Date(w.now.ms).toISOString(), organizer_id: null, version: 1 }),
+    ]);
+    const item = await detail(w, rows[0]?.["approval_id"]);
+    expect(item).toMatchObject({ lane_id: laneId, can_answer: true, material_digest: DIGEST, material: MATERIAL, delivery: null, answer: null, pull_request: { url: "https://github.com/acme/Web/pull/80", github: { head_sha: HEAD, changed_files: 3, changed_lines: 40, ci: "success" } } });
+    // 操作の契約の形に合う
+    const shapeOf = (name: string) => OPERATIONS.find((op) => op.name === name)?.result as z.ZodType;
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+    expect(shapeOf("approvals.list").safeParse({ ok: true, items: rows, next_cursor: null }).error).toBeUndefined();
+    // 作った後は、もう求めない。応答を失った送り直しでも 2 つにならない
+    expect((await heartbeat()).lanes?.[0]).not.toHaveProperty("approvals_wanted");
+    expect(await w.requestApproval(request())).toBe("recorded");
+    expect(await listed(w)).toHaveLength(1);
+    expect(await listed(w, { state: "waiting", project_ids: [PRJ], sprint_id: sprintId })).toHaveLength(1);
+  });
+
+  it.each([
+    ["approve_design", "design"],
+    ["approve_merge", "merge"],
+    ["approve_rollout", "other"],
+  ])("区分は工程の名前で決める: %s → %s", async (step, gate) => {
+    const w = world();
+    const at = await waiting(w, { step });
+    expect(await w.requestApproval(at.request({ step, what: "設計の承認です" }))).toBe("recorded");
+    expect(await listed(w)).toEqual([expect.objectContaining({ gate })]);
+  });
+
+  it("前の世代・別の要約値・ほかの人のマシンの資料では作らない", async () => {
+    const w = world();
+    const { request } = await waiting(w);
+    expect(await w.requestApproval(request({ generation: 2 }))).toBe("closed");
+    expect(await w.requestApproval(request({ digest: CHANGED }))).toBe("closed");
+    expect(await w.requestApproval(request({ issue: 13 }))).toBe("closed");
+    expect(await w.requestApproval(request(), MEMBER_MCH)).toBe("closed");
+    expect(w.table.rows("decisions")).toEqual([]);
+  });
+
+  it("1 行に収まらない資料も分けて置き、そのまま読める", async () => {
+    const w = world();
+    const { request } = await waiting(w);
+    // gzip で縮まない文字の並び
+    let seed = 1;
+    const diff = Array.from({ length: 1_000_000 }, () => String.fromCharCode(97 + ((seed = (seed * 48271) % 2147483647) % 26))).join("");
+    expect(await w.requestApproval(request({ material: { ...MATERIAL, diff, truncated: ["diff"] } }))).toBe("recorded");
+    expect(w.table.rows("decisions").filter((r) => String(r["sk"]).startsWith("MATERIAL#")).length).toBeGreaterThan(1);
+    expect((await detail(w, (await listed(w))[0]?.["approval_id"]))["material"]).toMatchObject({ diff, truncated: ["diff"] });
+  });
+
+  it("秘密の形の値と、載せない URL を替えて置く", async () => {
+    const w = world();
+    const { request } = await waiting(w);
+    const signed = "https://amzn-s3-demo-bucket.example.com/x?sig=1";
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    await w.requestApproval(request({ what: `${signed} を見る`, material: { ...MATERIAL, summary: `[資料](${signed})`, diff: `+${signed}`, merge: { pulls: [], head: null, into: null, deploys_checked: [], risks: [token], reask: null } } }));
+    const item = await detail(w, (await listed(w))[0]?.["approval_id"]);
+    expect(item).toMatchObject({ title: "載せない URL を見る", material: { summary: "資料（載せない URL）", diff: "+載せない URL", merge: { risks: ["[redacted]"] } } });
+    expect(JSON.stringify(item)).not.toMatch(/sig=1|ghp_/);
+  });
+
+  it("GitHub から読めなくても、資料は読める", async () => {
+    for (const pullRequest of [async () => "unreadable" as const, async () => Promise.reject(new Error("届かない"))]) {
+      const w = world({ pullRequest });
+      const { approvalId } = await requested(w);
+      expect(await detail(w, approvalId)).toMatchObject({ material: MATERIAL, pull_request: { url: "https://github.com/acme/Web/pull/80", github: null } });
+    }
+  });
+
+  it("見えない人には、無い依頼と同じ答えを返す（I2）", async () => {
+    const w = world();
+    const { approvalId, answer } = await requested(w);
+    expect(await w.read(human(OUTSIDER), "approvals.get", { approval_id: approvalId })).toMatchObject(refusal(404, "not_found"));
+    expect(await w.read(human(OWNER), "approvals.get", { approval_id: `apr_${uuid(0xdead)}` })).toMatchObject(refusal(404, "not_found"));
+    expect(await w.read(human(OUTSIDER), "approvals.list", { state: "waiting", project_ids: [PRJ] })).toMatchObject(refusal(404, "not_found"));
+    expect(await listed(w, { state: "waiting" }, human(OUTSIDER))).toEqual([]);
+    expect(await answer({ answer: "approved" }, human(OUTSIDER))).toMatchObject(refusal(404, "not_found"));
+  });
+});
+
+describe("承認に答える（F12）", () => {
+  it("承認を 1 回だけ確定し、答えと送達の待ちを残す（I4）", async () => {
+    const w = world();
+    const { answer, approvalId, heartbeat } = await requested(w);
+    const results = await Promise.all([answer({ answer: "approved" }), answer({ answer: "request_changes", reason: "直して" })]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject(refusal(409, "state_mismatch"));
+    expect(await detail(w, approvalId)).toMatchObject({ state: "answered", version: 2, delivery: "pending", can_answer: false, waiting_since: null, answer: { answered_by_name: "acme-dev" } });
+    expect(await listed(w)).toEqual([]);
+    expect(await listed(w, {})).toEqual([expect.objectContaining({ approval_id: approvalId, state: "answered" })]);
+    expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 0, stopped: 0 });
+    // NDF へ渡るまでは同じ承認で待っているが、もう求めない
+    expect((await heartbeat()).lanes?.[0]).not.toHaveProperty("approvals_wanted");
+    expect(await listed(w)).toEqual([]);
+  });
+
+  it("差し戻しの理由を残す", async () => {
+    const w = world();
+    const { answer, approvalId } = await requested(w);
+    expect(await answer({ answer: "request_changes" })).toMatchObject({ ok: false, status: 400 });
+    expect(await answer({ answer: "request_changes", reason: "戻り先を書く" })).toMatchObject({ ok: true, item: { state: "answered", version: 2 } });
+    expect(await detail(w, approvalId)).toMatchObject({ answer: { word: "request_changes", reason: "戻り先を書く" } });
+  });
+
+  it("委任は答えられない（I4）", async () => {
+    const w = world();
+    const { answer, approvalId } = await requested(w);
+    expect(await answer({ answer: "approved" }, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await detail(w, approvalId)).toMatchObject({ state: "waiting" });
+    // 委任は読めるが、答えられるとは示さない
+    expect(await detail(w, approvalId, delegation(OWNER))).toMatchObject({ can_answer: false });
+  });
+
+  it("マシンの持ち主でなければ、読めるが答えられない", async () => {
+    const w = world();
+    const { answer, approvalId } = await requested(w);
+    expect(await detail(w, approvalId, human(MEMBER))).toMatchObject({ can_answer: false, material: MATERIAL });
+    expect(await answer({ answer: "approved" }, human(MEMBER))).toMatchObject(refusal(403, "not_machine_owner"));
+  });
+
+  it.each([
+    ["端末で先に答えた", (w: World, a: Awaited<ReturnType<typeof requested>>) => w.heartbeat([w.run(a.laneId, [{ issue: 12, result: "running", step: "implement" }])])],
+    ["止まった", (w: World, a: Awaited<ReturnType<typeof requested>>) => w.heartbeat([w.run(a.laneId, [{ issue: 12, result: "stopped", reason: "検査が落ちた" }])])],
+    ["スプリントを取り消した", async (w: World, a: Awaited<ReturnType<typeof requested>>) => w.call(human(OWNER), "sprints.cancel", { sprint_id: a.sprintId, version: (await w.sprint(a.sprintId))["version"] })],
+    ["マシンの登録を解除した", (w: World) => failMachineLanes(w.db, MCH, w.now.ms, w.log)],
+  ])("待ちが解けた後の答えは確定しない（I4）: %s", async (_name, release) => {
+    const w = world();
+    const at = await requested(w);
+    await release(w, at);
+    expect(await detail(w, at.approvalId)).toMatchObject({ state: "canceled", can_answer: false, waiting_since: null });
+    expect(await at.answer({ answer: "approved", version: 2 })).toMatchObject(refusal(409, "state_mismatch"));
+    expect(await listed(w)).toEqual([]);
+    expect(w.table.rows("decisions").some((r) => String(r["sk"]).includes("#ANSWER#"))).toBe(false);
+  });
+
+  it("読んだ後に要約値が変わった承認には、答えを確定しない（I5）", async () => {
+    const w = world();
+    const at = await requested(w);
+    // 読んだ資料の要約値が、依頼の今の要約値と違う
+    expect(await at.answer({ answer: "approved", material_digest: CHANGED })).toMatchObject(refusal(409, "version_mismatch"));
+    // NDF が別の中身の承認で待つようになった。前の依頼は取り消し、新しい依頼を求める
+    const told = await at.heartbeat(CHANGED);
+    expect(told.lanes?.[0]).toMatchObject({ approvals_wanted: [12] });
+    expect(await at.answer({ answer: "approved", version: 2 })).toMatchObject(refusal(409, "state_mismatch"));
+    expect(await w.requestApproval(at.request({ digest: CHANGED }))).toBe("recorded");
+    const [fresh] = await listed(w);
+    expect(fresh?.["approval_id"]).not.toBe(at.approvalId);
+    expect(await detail(w, at.approvalId)).toMatchObject({ state: "canceled", answer: null });
+  });
+
+  it("費用が変わっても、同じ承認として答えられる", async () => {
+    const w = world();
+    const at = await requested(w, { usd: 1 });
+    await w.heartbeat([w.run(at.laneId, [{ issue: 12, result: "waiting", step: "approve_design", pr: 80, approval_digest: DIGEST, usd: 9 }])]);
+    expect(await at.answer({ answer: "approved" })).toMatchObject({ ok: true });
+  });
+
+  it("この課題を外すと、その課題だけを取り消し、ほかは続ける", async () => {
+    const w = world();
+    const at = await requested(w, {}, ["acme/web#12", "acme/web#13"]);
+    await w.heartbeat([w.run(at.laneId, [{ issue: 13, result: "running" }])]);
+    expect(await at.answer({ answer: "drop" })).toMatchObject({ ok: true });
+    expect(await detail(w, at.approvalId)).toMatchObject({ state: "answered", delivery: null, answer: { word: "drop" } });
+    expect(await w.lane(at.sprintId)).toMatchObject({ state: "running", issues: [{ issue: "acme/Web#12", state: "dropped" }, { state: "running" }] });
+    expect(await w.events(at.sprintId)).toContainEqual(expect.objectContaining({ kind: "canceled", issue: "acme/Web#12" }));
+    // 外した後に届いた進みで戻さない
+    await at.heartbeat();
+    expect((await w.lane(at.sprintId)).issues[0]).toMatchObject({ state: "dropped" });
+    await w.heartbeat([w.run(at.laneId, [{ issue: 13, result: "done" }])]);
+    expect(await w.lane(at.sprintId)).toMatchObject({ state: "finished" });
+  });
+
+  it("どの課題も外したレーンは取り消しになり、同じ課題をまた始められる", async () => {
+    const w = world();
+    const at = await requested(w);
+    expect(await at.answer({ answer: "drop" })).toMatchObject({ ok: true });
+    expect(await w.lane(at.sprintId)).toMatchObject({ state: "canceled" });
+    expect(await w.sprint(at.sprintId)).toMatchObject({ state: "canceled", end_reason: "canceled" });
+    expect(w.openSprints()).toBe(0);
+    await w.started();
+  });
+
+  it("起票しない答えは、レーンの承認では受けない", async () => {
+    const { answer } = await requested(world());
+    expect(await answer({ answer: "rejected" })).toMatchObject(refusal(400, "item_invalid"));
+  });
+});
+
+describe("答えをマシンへ渡す（#576）", () => {
+  async function answered(item: object = { answer: "approved" }) {
+    const w = world();
+    const at = await requested(w);
+    expect(await at.answer(item)).toMatchObject({ ok: true });
+    const answer = { kind: "answer", lane_id: at.laneId, generation: 1, repository: "acme/Web", issue: 12, digest: DIGEST };
+    return { w, at, answer, delivery: async () => (await detail(w, at.approvalId))["delivery"] };
+  }
+
+  it("読んだ承認の要約値を添えた指示を、課題が待たなくなるまで返し、進んだら届いたとする", async () => {
+    const { w, at, answer, delivery } = await answered({ answer: "request_changes", reason: "--approve" });
+    expect(await at.heartbeat()).toMatchObject({ has_lane_instructions: true });
+    const listed = await w.instructions();
+    expect(listed).toEqual([{ ...answer, answer_id: expect.any(String) as string, word: "request_changes", reason: "--approve" }]);
+    expect(await delivery()).toBe("delivering");
+    expect(await w.instructions()).toEqual(listed);
+    await w.heartbeat([w.run(at.laneId, [{ issue: 12, result: "running" }])]);
+    expect(await delivery()).toBe("delivered");
+    expect(await w.instructions()).toEqual([]);
+  });
+
+  it("受け取る前に端末で進んだか、レーンを取り消したら、答えは渡っていない", async () => {
+    const before = await answered();
+    await before.w.heartbeat([before.w.run(before.at.laneId, [{ issue: 12, result: "running" }])]);
+    expect(await before.delivery()).toBe("failed");
+
+    const { w, at, delivery } = await answered();
+    await w.instructions();
+    await w.call(human(OWNER), "sprints.cancel", { sprint_id: at.sprintId, version: (await w.sprint(at.sprintId))["version"] });
+    expect(await w.instructions()).toEqual([expect.objectContaining({ kind: "stop" })]);
+    await w.report([{ ...w.run(at.laneId, [{ issue: 12, result: "waiting", approval_digest: DIGEST }]), state: "stopped" }]);
+    expect(await delivery()).toBe("failed");
+  });
+
+  it("渡せなければ理由を添えて待ちに戻し、もう一度答えられる。前の答えの結果は受けない", async () => {
+    const { w, at, delivery } = await answered();
+    const [instruction] = await w.instructions();
+    if (instruction?.kind !== "answer") throw new Error("答えの指示が無い");
+    const { lane_id, generation, issue, answer_id } = instruction;
+    const failure = { lane_id, generation, issue, answer_id, state: "answer_failed", reason: "answer_unavailable", text: "端末で答える" } as const;
+    expect(await w.report([{ ...failure, answer_id: uuid(0xdead) }])).toEqual(["closed"]);
+    expect(await w.report([failure])).toEqual(["recorded"]);
+    expect(await detail(w, at.approvalId)).toMatchObject({ state: "waiting", can_answer: true, answer: null, delivery: "failed", delivery_reason: "answer_unavailable", delivery_text: "端末で答える" });
+    // 文は、マシンの持ち主本人にだけ見せる
+    expect(await detail(w, at.approvalId, human(MEMBER))).toMatchObject({ delivery_reason: "answer_unavailable", delivery_text: null });
+    expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 1, stopped: 0 });
+    expect(await w.instructions()).toEqual([]);
+    expect(await w.report([failure])).toEqual(["closed"]);
+    expect(await at.answer({ answer: "approved", version: (await detail(w, at.approvalId))["version"] })).toMatchObject({ ok: true });
+    expect(await detail(w, at.approvalId)).toMatchObject({ delivery: "pending", delivery_reason: null, delivery_text: null });
+    expect(await delivery()).toBe("pending");
+  });
+});
+
+describe("止まった課題の一覧", () => {
+  it("見えるプロジェクトの止まった課題を返し、理由の文は持ち主本人にだけ出す", async () => {
+    const w = world();
+    const sprintId = await w.started();
+    const laneId = await w.launch(sprintId);
+    await w.heartbeat([w.run(laneId, [{ issue: 12, result: "stopped", step: "review", reason: "検査が落ちた" }])]);
+    const rows = async (principal = human(OWNER), item: object = {}) => (await w.read(principal, "stopped_issues.list", item)).items;
+    expect(await rows()).toEqual([{ issue: "acme/Web#12", project_id: PRJ, sprint_id: sprintId, lane_id: laneId, step: "review", stop_reason: "run_stopped", stop_text: "検査が落ちた", updated_at: new Date(w.now.ms).toISOString() }]);
+    expect(await rows(human(MEMBER))).toEqual([expect.objectContaining({ stop_text: null })]);
+    expect(await rows(delegation(OWNER))).toEqual([expect.objectContaining({ stop_text: null })]);
+    expect(await rows(human(OUTSIDER))).toEqual([]);
+    expect(await w.read(human(OUTSIDER), "stopped_issues.list", { project_ids: [PRJ] })).toMatchObject(refusal(404, "not_found"));
+  });
+});
+
+describe("エンドポイント machine の承認資料の経路", () => {
+  it("無いレーンの資料は closed、形の違う本文は 400", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const body = { lane_id: `lane_${uuid(1)}`, generation: 1, issue: 12, step: "approve_design", what: "設計の方針", digest: DIGEST, material: MATERIAL };
+    const sent = await send(e, { path: "/v1/machine/approvals/create", body, token: first.token, nonce: first.nonce });
+    expect([sent.statusCode, bodyOf(sent)]).toEqual([200, { result: "closed", request_interval_seconds: expect.any(Number) as number }]);
+    const broken = await send(e, { path: "/v1/machine/approvals/create", body: { ...body, digest: "x" }, token: first.token, nonce: serverNonceOf(sent) });
+    expect(broken.statusCode).toBe(400);
+  });
+});
