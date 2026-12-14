@@ -20,7 +20,7 @@ test("開いている間に足したチャンクが、再読み込みなしで�
   await serveLocal(page, world);
   await signIn(page, urlOf());
   await expect(flow(page)).toContainText("発言 2");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("手元の会話");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("acme-organizer");
   const navigations = await page.evaluate(() => performance.getEntriesByType("navigation").length);
   pushLines(world, [humanLine(3)]);
   await expect(flow(page)).toContainText("発言 3", { timeout: 5000 });

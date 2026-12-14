@@ -1562,13 +1562,11 @@
     },
     "session": {
       "flow": "手元の会話",
-      "roleOrganizer": "手元の会話",
       "roleConductor": "レーン",
       "placeHost": "ホスト",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "最後に受けた時刻",
       "lastRead": "最後に読んだ時刻",
-      "stopped": "停止中",
       "readOnly": "レーンの会話は読むだけです",
       "empty": "まだ発言がありません",
       "older": "古い分を読む",
@@ -1587,7 +1585,14 @@
       },
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "状態を確かめた時刻",
-      "sourceBadge": "手元"
+      "toEnd": "最新の発言へ",
+      "past": "過去の会話",
+      "pastEmpty": "同じ場所の終わった会話はありません",
+      "pastFailed": "過去の会話を読み込めませんでした",
+      "terminal": "ターミナル",
+      "terminalAttach": "マシンのターミナルで次のコマンドを実行すると、このセッションの端末につながります。抜けるときは Ctrl+B の後に D を押します",
+      "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。手元の端末で動いている間は、実行せずにその端末を使ってください",
+      "stopped": "停止中"
     },
     "notices": {
       "offline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
@@ -1686,7 +1691,7 @@
       "label": "手元の Claude Code へ送る文",
       "send": "送る",
       "withdraw": "取り下げる",
-      "note": "作業中に送った文は、その作業が終わってから渡します。ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
+      "note": "ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
       "pending": "待っています",
       "claimed": "手元へ渡しています",
       "delivered": "手元の Claude Code へ渡しました",
@@ -1694,7 +1699,18 @@
       "required": "文を書いてください",
       "tooLong": "文が長すぎます",
       "sent": "文を送りました",
-      "withdrawn": "文を取り下げました"
+      "withdrawn": "文を取り下げました",
+      "placeholder": "Claude に返信",
+      "keys": "Enter で送信、Shift+Enter で改行します。",
+      "queued": "送った文は、現在の処理が終わると渡されます。",
+      "stopped": "停止中のセッションです。再開すると会話を続けられます"
+    },
+    "panel": {
+      "queue": "キュー",
+      "run": "実行の詳細",
+      "approval": "承認資料",
+      "question": "判断資料",
+      "soon": "この内容は準備中です"
     }
   },
   "externalLink": {
@@ -1704,5 +1720,13 @@
   },
   "plans": {
     "unlimited": "上限なし"
+  },
+  "copy": {
+    "action": "コピー",
+    "done": "コピーしました",
+    "failed": "コピーできませんでした",
+    "message": "発言をコピー",
+    "code": "コードをコピー",
+    "command": "コマンドをコピー"
   }
 }

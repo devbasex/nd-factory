@@ -178,7 +178,7 @@ describe("UnitView の種類ごとの描き方", () => {
   it("人の発言は pre-wrap の文字で、Markdown を描かない", () => {
     const { host } = view(human("**強い** と [x](https://example.com)"));
     expect(host.querySelector(".nd-plain")?.textContent).toBe("**強い** と [x](https://example.com)");
-    expect(host.querySelector("strong, a, button")).toBeNull();
+    expect(host.querySelector("strong, a, .nd-unit-body button")).toBeNull();
   });
 
   it("画面から送った文は「画面から送った文」を添え、端末で打った文には添えない", () => {
@@ -200,6 +200,33 @@ describe("UnitView の種類ごとの描き方", () => {
   it("応答の文は Markdown の要素で出す", () => {
     const { host } = view(assistant({ type: "text", text: "# 見出し\n\n本文の **強い** `code`" }));
     for (const tag of ["h2", "p", "strong", "code"]) expect(host.querySelector(tag), tag).not.toBeNull();
+  });
+
+  it("発言とコードのブロックにコピーを置き、押すと書かれた文のまま写す。写せなければ、そう出す", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("断られた"));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const markdown = "**見本** の文\n\n```ts\nconst a = 1;\n```";
+    const { host } = view(assistant({ type: "text", text: markdown }, toolUse("Bash", { command: "ls" })));
+    const copy = (name: string) => host.querySelector(`button[aria-label="${name}"]`);
+    click(copy("コードをコピー"));
+    await act(async () => {});
+    click(copy("発言をコピー"));
+    await act(async () => {});
+    expect(writeText.mock.calls).toEqual([["const a = 1;"], [markdown]]);
+    expect(buttonNamed(host, "コピーしました")).toBeDefined();
+    const own = view(human("自分の文")).host;
+    click(buttonNamed(own, "コピー"));
+    await act(async () => {});
+    expect(writeText).toHaveBeenLastCalledWith("自分の文");
+    expect(own.textContent).toContain("コピーできませんでした");
+  });
+
+  it("ツールの実行だけの単位は控えめな 1 行の印を持ち、文か問いのある単位は持たない", () => {
+    const quiet = (unit: DisplayUnit) => view(unit).host.querySelector(".nd-unit")?.getAttribute("data-quiet");
+    expect(quiet(assistant({ type: "thinking", text: "" }, toolUse("Bash", { command: "ls" })))).toBe("true");
+    expect(quiet(assistant({ type: "text", text: "文" }, toolUse("Bash", { command: "ls" })))).toBe("false");
+    expect(quiet(assistant(toolUse("AskUserQuestion", {})))).toBe("false");
+    expect(quiet(assistant({ type: "thinking", text: "" }))).toBe("false");
   });
 
   it("思考は畳み、開くと pre-wrap の文字を出す。本文が空なら 1 行だけで開く操作が無い", () => {
@@ -319,7 +346,7 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view(assistant({ type: "text", text: secret })).host.textContent).toContain(secret);
   });
 
-  it("時刻のある単位は頭に時刻を出し、ない単位は出さない", () => {
+  it("時刻のある単位は時刻を出し、ない単位は出さない", () => {
     expect(view({ ...base, kind: "human", text: "a", images: [], at: "2026-01-02T23:00:00.000Z" }).host.querySelector("time")).not.toBeNull();
     expect(view(human("a")).host.querySelector("time")).toBeNull();
   });

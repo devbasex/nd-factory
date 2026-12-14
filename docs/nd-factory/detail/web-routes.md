@@ -133,7 +133,6 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 | --- | --- | --- | --- |
 | サインイン。変えない | R1 `/signin` | 読めない | — |
 | 最初の画面。セットアップの途中なら R18 へ移すことを足す | R2 `/` | 読める | [#630](https://github.com/devbasex/nd-factory/issues/630) |
-| セッション。会話と補助パネル | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 読める | [#618](https://github.com/devbasex/nd-factory/issues/618) |
 | 承認資料だけの画面 | R6 `/p/:projectId/approvals/:approvalId` | 読める | [#623](https://github.com/devbasex/nd-factory/issues/623) |
 | サインイン直後のセットアップ | R18 `/setup` | 読めない | [#630](https://github.com/devbasex/nd-factory/issues/630) |
 | 設定の「自分」 | R14 `/me` | 読める | [#621](https://github.com/devbasex/nd-factory/issues/621) |

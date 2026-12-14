@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
@@ -20,12 +20,16 @@ export type MessageComposerProps = {
   inputs: readonly LocalInput[];
   online: boolean;
   busy: boolean;
+  // 会話が処理の途中。今送った文は、その処理が終わるまで渡らない
+  working: boolean;
+  // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
+  stopped: boolean;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
   withdraw(inputId: string): void;
 };
 
-export function MessageComposer({ inputs, online, busy, send, withdraw }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, send, withdraw }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -33,10 +37,18 @@ export function MessageComposer({ inputs, online, busy, send, withdraw }: Messag
   useDraft(text);
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    // Enter はボタンを通らないので、押せない間はここで止める
+    if (!online || busy) return;
     // 空でない 1 つの文が外れるのは、長さの上限だけ
     const invalid = text.trim() === "" ? "local.message.required" : checkFields("local_inputs.create", { question_id: null, answers: [text] }).ok ? null : "local.message.tooLong";
     setError(invalid);
     if (invalid === null) send(text, () => setText(""));
+  };
+  // Enter で送り、Shift+Enter は改行のままにする。変換を確定する Enter では送らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
   const messages = inputs.filter((input) => input.question_id === null);
   return (
@@ -59,16 +71,38 @@ export function MessageComposer({ inputs, online, busy, send, withdraw }: Messag
           );
         })}
       </div>
-      <div className="nd-field">
-        <label htmlFor={id}>{t("local.message.label")}</label>
-        <textarea id={id} value={text} onChange={(event) => setText(event.target.value)} aria-invalid={error !== null} aria-describedby={`${id}-note`} />
-        <span className={error === null ? "nd-note" : "nd-error"} id={`${id}-note`} {...(error === null ? {} : { role: "alert" })}>
-          {t(error ?? "local.message.note")}
-        </span>
-      </div>
-      <Button type="submit" variant="primary" needsConnection={!online} disabled={busy}>
-        {t("local.message.send")}
-      </Button>
+      {stopped ? (
+        <p className="nd-note">{t("local.message.stopped")}</p>
+      ) : (
+        <>
+          <div className="nd-composer-box">
+            <label className="nd-visually-hidden" htmlFor={id}>
+              {t("local.message.label")}
+            </label>
+            {/* 送っている間は書けなくする。確定すると欄を空にするので、その間に書いた文が消えるため */}
+            <textarea
+              id={id}
+              rows={2}
+              value={text}
+              readOnly={busy}
+              placeholder={t("local.message.placeholder")}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={onKeyDown}
+              aria-invalid={error !== null}
+              aria-describedby={`${id}-note`}
+            />
+            <Button type="submit" variant="primary" needsConnection={!online} disabled={busy}>
+              <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+              <span className="nd-visually-hidden">{t("local.message.send")}</span>
+            </Button>
+          </div>
+          <p className={error === null ? "nd-note" : "nd-error"} id={`${id}-note`} {...(error === null ? {} : { role: "alert" })}>
+            {error === null ? `${t(working ? "local.message.queued" : "local.message.keys")} ${t("local.message.note")}` : t(error)}
+          </p>
+        </>
+      )}
     </form>
   );
 }

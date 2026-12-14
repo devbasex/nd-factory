@@ -1562,13 +1562,11 @@
     },
     "session": {
       "flow": "Local conversation",
-      "roleOrganizer": "Local conversation",
       "roleConductor": "Lane",
       "placeHost": "Host",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "Last received",
       "lastRead": "Last read",
-      "stopped": "Stopped",
       "readOnly": "A lane conversation is read-only",
       "empty": "No messages yet",
       "older": "Read older messages",
@@ -1587,7 +1585,14 @@
       },
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "State as of",
-      "sourceBadge": "Local"
+      "toEnd": "Go to the latest message",
+      "past": "Past conversations",
+      "pastEmpty": "There are no ended conversations in the same place",
+      "pastFailed": "Could not load past conversations",
+      "terminal": "Terminal",
+      "terminalAttach": "Run this command in a terminal on the machine to attach to this session. To detach, press Ctrl+B and then D",
+      "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
+      "stopped": "Stopped"
     },
     "notices": {
       "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
@@ -1686,7 +1691,7 @@
       "label": "Message to your local Claude Code",
       "send": "Send",
       "withdraw": "Withdraw",
-      "note": "A message sent while Claude Code is working is delivered after that work ends. You cannot grant permission or approval here. Answer on the question card or in your terminal",
+      "note": "You cannot grant permission or approval here. Answer on the question card or in your terminal",
       "pending": "Waiting",
       "claimed": "Delivering to your machine",
       "delivered": "Delivered to your local Claude Code",
@@ -1694,7 +1699,18 @@
       "required": "Write a message",
       "tooLong": "The message is too long",
       "sent": "Message sent",
-      "withdrawn": "Message withdrawn"
+      "withdrawn": "Message withdrawn",
+      "placeholder": "Reply to Claude",
+      "keys": "Press Enter to send and Shift+Enter for a new line.",
+      "queued": "Your message is delivered when the current work ends.",
+      "stopped": "This session is stopped. Resume it to continue the conversation"
+    },
+    "panel": {
+      "queue": "Queue",
+      "run": "Run details",
+      "approval": "Approval material",
+      "question": "Decision material",
+      "soon": "This content is not ready yet"
     }
   },
   "externalLink": {
@@ -1704,5 +1720,13 @@
   },
   "plans": {
     "unlimited": "Unlimited"
+  },
+  "copy": {
+    "action": "Copy",
+    "done": "Copied",
+    "failed": "Could not copy",
+    "message": "Copy message",
+    "code": "Copy code",
+    "command": "Copy command"
   }
 }
