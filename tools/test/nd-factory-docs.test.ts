@@ -47,7 +47,37 @@ function anchorsOf(path: string): Set<string> {
   return anchors;
 }
 
+type Glossary = { terms: { deprecated?: string[] }[] };
+type GlossarySettings = { source: string; check: { paths: string[]; banned: { words: string[]; paths: string[]; exclude: string[] } } };
+
+/** 文の中の使わない語を「行: 語」で返す */
+function bannedIn(text: string, words: readonly string[]): string[] {
+  return text.split("\n").flatMap((line, i) => words.filter((word) => line.includes(word)).map((word) => `${i + 1}: ${word}`));
+}
+
 describe("文書の一式 docs/nd-factory/", () => {
+  it("使わない語を、除外していない文書・新しいモック・画面のコードに書かない", () => {
+    const settings = JSON.parse(readFileSync(join(ROOT, ".ndf", "glossary.json"), "utf8")) as GlossarySettings;
+    const glossary = JSON.parse(readFileSync(join(ROOT, settings.source), "utf8")) as Glossary;
+    const { paths, banned } = settings.check;
+    const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const files = listed.split("\0").filter((path) => path !== "" && existsSync(join(ROOT, path)) && !banned.exclude.some((glob) => matchesGlob(path, glob)));
+    const found = [
+      { globs: paths, words: glossary.terms.flatMap((term) => term.deprecated ?? []) },
+      { globs: banned.paths, words: banned.words },
+    ].flatMap(({ globs, words }) => {
+      const targets = files.filter((path) => globs.some((glob) => matchesGlob(path, glob)));
+      expect(words).not.toEqual([]);
+      expect(targets).toContain("docs/nd-factory/mock/ui-v12/index.html");
+      return targets.flatMap((path) => bannedIn(readFileSync(join(ROOT, path), "utf8"), words).map((hit) => `${path}:${hit}`));
+    });
+    expect(found).toEqual([]);
+  });
+
+  it("使わない語を、行の番号と一緒に見つける", () => {
+    expect(bannedIn("セッションを始める\nスプリントを始める", ["スプリント", "レーン"])).toEqual(["2: スプリント"]);
+  });
+
   it("Git の管理下のファイルが、ちょうど 1 本の詳細設計書の covers に当たる", () => {
     const covers = details.map((name) => ({ name, globs: coversOf(name) }));
     const wrong = trackedFiles().flatMap((path) => {

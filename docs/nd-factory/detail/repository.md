@@ -37,6 +37,17 @@ nd-factory 自体を開発する人と AI が、何に従うかを置く。動�
 
 AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI だけが知っている決まりは、次の AI に届かないためである。
 
+## 使わない語の検査
+
+`tools/test/nd-factory-docs.test.ts` が、使わない語を書いたファイルと行を出して落とす。CI の `check` で動く。
+
+| 語の置き場 | 見るファイル |
+| --- | --- |
+| 用語集の各語の `deprecated`（替える語がある語） | `.ndf/glossary.json` の `check.paths`。一式の文書・新しいモック・画面のコード |
+| `.ndf/glossary.json` の `check.banned.words` | 同じ設定の `check.banned.paths` |
+
+どちらも、`check.banned.exclude` のファイルは見ない。今の画面を廃止するまで、古い語の残る文書と画面のコードを、ファイルごとにここへ挙げてある。新しく作るファイルは挙げない。古い語が無くなったファイルは、無くした Pull Request で一覧から外し、残りは [廃止の最後の段](sprints.md#段取り) で外す。`apps/web/src/i18n/ja.json` も廃止までは見ないので、新しい画面の文はレビューで [語の表](web-foundation.md#語) と照らす。
+
 ## 決めたことと理由
 
 - **`AGENTS.md` を短く保ち、指針を Skill に分ける**。毎回読むものが長いと、守ってほしい約束が埋もれる
