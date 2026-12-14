@@ -17,7 +17,7 @@ const TABS: readonly Tab[] = ["overview", "compare", "evidence"];
 export type EvidenceHref = (index: number) => string;
 
 /** 判断資料の中で根拠を開く URL の後ろの値。ほかの値（パネルの種類など）は残す */
-export const evidenceSearch = (search: string, index: number): string => {
+const evidenceSearch = (search: string, index: number): string => {
   const params = new URLSearchParams(search);
   params.set("tab", "evidence");
   params.set("ev", String(index));
@@ -25,7 +25,7 @@ export const evidenceSearch = (search: string, index: number): string => {
 };
 
 /** 文の中の根拠の場所（`src/a.ts:10-12`・`acme/api#34` など）を、根拠を開くリンクにする。長い場所から先に当てる */
-export function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
+function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
   const refs = ask.evidence.map((e, index) => ({ ref: e.ref, index })).sort((a, b) => b.ref.length - a.ref.length);
   const parts: ReactNode[] = [];
   let rest = text;
