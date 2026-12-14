@@ -68,10 +68,11 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
     );
   }
   const failed = row.state === "failed";
+  const named = <TopBar title={row.name ?? t("local.start.title")} />;
   const at = row.step === null ? -1 : START_STEPS.indexOf(row.step as (typeof START_STEPS)[number]);
   return (
     <div className="nd-local-session" data-state="preparing" data-container-state={row.state}>
-      {head}
+      {named}
       <section className="nd-wl" aria-live="polite">
         <h2>{t(failed ? "local.start.prep.failed" : row.state === "stopped" ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
         {failed || row.state === "stopped" ? null : <p className="nd-note">{t("local.start.prep.lead")}</p>}
@@ -141,8 +142,8 @@ export function SessionStartPanel({ client, machineId, containerId, onFill }: St
 
   // 画面から始めたセッションでなければ出さない
   if (self === undefined) return null;
-  // NDF の設定の有無を読む口はまだ無い（null は分からない）
-  const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, ndf: null, openIssues });
+  // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）
+  const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, ndf: self.repository_facts?.ndf ?? null, openIssues });
   const found = suggestionFor(situation);
   if (found === null) {
     return (

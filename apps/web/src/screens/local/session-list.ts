@@ -149,7 +149,7 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
 export function containersWithoutSession({ machines, sessions, containers = [], queueRunning = new Set(), teamOf = () => null }: Omit<ListSource, "now">): readonly ListedSession[] {
   const byId = new Map(machines.map((machine) => [machine.machine_id, machine]));
   return containers.flatMap((container): ListedSession[] => {
-    const { machine_id, session_id, repository, branch, created_at, updated_at } = container;
+    const { machine_id, session_id, repository, branch, name, created_at, updated_at } = container;
     const machine = byId.get(machine_id);
     if (machine === undefined || currentConversation(sessions, { machine_id, container_id: session_id }) !== null) return [];
     const row: SessionRow = {
@@ -161,7 +161,8 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       agent_id: null,
       parent_file_id: null,
       tool_use_id: null,
-      name: repository,
+      // name は、この項目ができる前に端末へ置いた写しには無い
+      name: name ?? repository,
       role: "organizer",
       started_at: created_at,
       last_chunk_at: null,

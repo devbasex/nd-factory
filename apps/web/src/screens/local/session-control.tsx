@@ -42,7 +42,8 @@ const PROGRESS: Partial<Record<ContainerRow["state"], MessageKey>> = {
 export function controlBlock(kind: ControlKind, { online, machine, teamId }: { online: boolean; machine: MachineRow | null; teamId: string | null }): MessageKey | null {
   if (!online) return "common.needsConnection";
   if (machine === null) return BLOCK_KEYS.offline;
-  const block = machineBlock(machine, kind === "resume" ? teamId : null);
+  // NDF の認証の不足では止めない。再開で足りなければ、準備の段階が失敗として出す
+  const block = machineBlock(machine, kind === "resume" ? teamId : null, "unknown");
   return block === null ? null : BLOCK_KEYS[block];
 }
 

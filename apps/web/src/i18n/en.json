@@ -1933,6 +1933,8 @@
         "dockerUnknown": "Environment unknown. Update the nd runtime",
         "dockerUnavailable": "Docker is not available",
         "dockerTooOld": "Docker is too old (26 or later is required)",
+        "authReading": "Checking NDF authentication",
+        "authMissing": "Required NDF authentication (GitHub and a Claude account) is incomplete",
         "teamOff": "Use for this team is turned off"
       },
       "prep": {
@@ -2009,7 +2011,12 @@
           "title": "Ask about the code",
           "prompt": "Explain the structure of this repository."
         }
-      }
+      },
+      "name": "Session name",
+      "nameNote": "Leave empty to show the name of the working folder",
+      "branchesUnknown": "Branch suggestions for this repository are not available yet. You can type a name and start",
+      "fixAuth": "Set up NDF authentication",
+      "ndfMissing": "This repository has no NDF settings yet. We recommend starting a session and asking it to set up NDF first"
     },
     "machines": {
       "title": "Local machines",

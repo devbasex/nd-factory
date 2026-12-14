@@ -9,7 +9,7 @@ import { startForegroundPolling, useForegroundPolling } from "../shared/foregrou
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
-import { sessionKey } from "./group-sessions.ts";
+import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { queueCounts } from "./queue-view.ts";
 import type { RunRow } from "./run-list.tsx";
 import { useForgetRemovedMachines } from "./session-cache.ts";
@@ -311,7 +311,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   return useMemo(() => {
     void tick;
     const now = clock.epochMs();
-    const source = { machines, sessions, names, branches, teamOf, containers, queueRunning, now };
+    const source = { machines, sessions: sessions.map((row) => withGivenName(row, containers)), names, branches, teamOf, containers, queueRunning, now };
     const listed = listSessions(source);
     const withoutSession = containersWithoutSession(source);
     const bell =

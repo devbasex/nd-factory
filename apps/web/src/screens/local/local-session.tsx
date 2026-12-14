@@ -23,6 +23,7 @@ import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
+import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isContainerStopped, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
@@ -580,7 +581,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           client={client}
           io={io}
           machine={machine}
-          session={session}
+          session={withGivenName(session, feed.containers)}
           branch={s.branch}
           state={state}
           container={container}

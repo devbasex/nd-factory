@@ -2,7 +2,7 @@
 
 export const ROUTE_OPERATIONS = {
   R1: ["sessions.create"],
-  R2: ["teams.list", "projects.list", "repositories.list", "machines.list", "local_sessions.list", "local_runs.list", "session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_queues.list", "approvals.list"],
+  R2: ["teams.list", "projects.list", "repositories.list", "machines.list", "local_sessions.list", "local_runs.list", "session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_queues.list", "ndf_auths.get", "approvals.list"],
   R3: ["projects.get", "sprints.list"],
   R4: ["issue_candidates.list", "machines.list", "usage.get", "sprints.create"],
   R5: ["sprints.get", "lanes.list", "progress_events.list", "usage_records.list", "approvals.list", "sprints.cancel", "lanes.resume", "notices.list", "notices.mark_read"],
