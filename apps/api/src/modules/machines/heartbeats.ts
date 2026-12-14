@@ -136,7 +136,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   }
 
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
-  const [interval, hasInputs] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs)]);
+  const [interval, hasInputs, hasAuthLogins] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs), local.hasAuthLogins(deps.db, auth.machineId, nowMs)]);
   return {
     kind: "ok",
     body: {
@@ -147,6 +147,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasInputs ? { has_inputs: true } : {}),
       ...laneReply,
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
+      ...(hasAuthLogins ? { has_auth_logins: true } : {}),
     },
   };
 }

@@ -1,0 +1,190 @@
+import type { AuthReport } from "@nd-factory/contracts/machine-endpoint";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import { createOpeningKey, sealCode } from "@nd-factory/core/sealed-code";
+import { describe, expect, it } from "vitest";
+import { authLoginsList, authReportsCreate, hasAuthLogins } from "../../src/modules/local/ndf-auths.ts";
+import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
+import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, T0, uuid, world } from "./sprint-world.ts";
+
+// NDF の認証の操作と、マシンとの受け渡し（machines.md の「画面からの認証」）
+
+const NOT_FOUND = refusal(404, "not_found");
+// 作り物の認証コード
+const PLAIN = "example-auth-code-0123456789#example-state";
+const URL_ = "https://claude.example.com/oauth/authorize?code=true";
+
+const setup = (options: Parameters<typeof world>[0] = {}) => {
+  const logs: string[] = [];
+  const w = world({ ...options, logSink: (line) => logs.push(line) });
+  const create = (item: object = {}, principal = human(OWNER)) => w.call(principal, "ndf_auth_logins.create", { machine_id: MCH, kind: "claude", name: "main", ...item });
+  const get = (principal = human(OWNER)) => w.read(principal, "ndf_auths.get", { machine_id: MCH });
+  const code = (login_id: string, sealed: object, principal = human(OWNER)) => w.call(principal, "ndf_auth_logins.code", { machine_id: MCH, login_id, sealed }, false);
+  const cancel = (login_id: string, principal = human(OWNER)) => w.call(principal, "ndf_auth_logins.cancel", { machine_id: MCH, login_id }, false);
+  const report = (reports: object[], statuses?: object[]) => authReportsCreate(w.db, MCH, { reports, ...(statuses === undefined ? {} : { statuses }) }, w.now.ms);
+  const handed = () => authLoginsList(w.db, MCH, w.now.ms);
+  // 始めて、マシンが URL と公開鍵を出すまで
+  const waiting = async (item: object = {}) => {
+    const created = await create(item);
+    expect(created).toMatchObject({ ok: true, item: { state: "requested" } });
+    const loginId = created.item["login_id"] as string;
+    const key = await createOpeningKey();
+    expect(await report([{ login_id: loginId, kind: "waiting", url: URL_, user_code: null, public_key: key.publicKey } satisfies AuthReport])).toEqual(["recorded"]);
+    return { loginId, key };
+  };
+  const everything = () => JSON.stringify([...["local", "audit", "idempotency"].flatMap((t) => w.table.rows(t as never)), ...logs]);
+  return { ...w, logs, create, get, code, cancel, report, handed, waiting, everything };
+};
+
+describe("Claude アカウントのログイン", () => {
+  it("始める → マシンが URL と公開鍵を出す → 画面が暗号文を渡す → マシンが受け取って開き、成功と状態が画面に出る", async () => {
+    const at = setup();
+    const { loginId, key } = await at.waiting();
+    expect((await at.get()).item).toMatchObject({ logins: [{ login_id: loginId, kind: "claude", name: "main", state: "waiting", url: URL_, public_key: key.publicKey }] });
+    const sealed = await sealCode(key.publicKey, PLAIN);
+    expect(await at.code(loginId, sealed)).toEqual({ ok: true, item: { login_id: loginId, state: "sent" } });
+    const [handed] = await at.handed();
+    expect(handed).toEqual({ login_id: loginId, kind: "claude", name: "main", state: "sent", sealed });
+    expect(await key.open(handed?.sealed ?? sealed)).toBe(PLAIN);
+    expect(await at.report([{ login_id: loginId, kind: "received" }])).toEqual(["recorded"]);
+    expect(await at.report([{ login_id: loginId, kind: "succeeded" }], [{ kind: "claude", name: "main", state: "ready", usage_percent: 12, resets_at: "2026-12-10T08:00:00.000Z" }])).toEqual(["recorded"]);
+    expect((await at.get()).item).toMatchObject({ statuses: [{ kind: "claude", name: "main", state: "ready", usage_percent: 12 }], logins: [{ state: "succeeded" }] });
+    expect(await at.handed()).toEqual([]);
+  });
+
+  it("認証コードの平文は DB・記録・ログ・応答のどこにも無く、暗号文はマシンが受け取ると消える", async () => {
+    const at = setup();
+    const { loginId, key } = await at.waiting();
+    const sealed = await sealCode(key.publicKey, PLAIN);
+    const sent = await at.code(loginId, sealed);
+    const read = await at.get();
+    expect(JSON.stringify([sent, read])).not.toContain(sealed.data);
+    expect(at.everything()).not.toContain(PLAIN);
+    // 置いている間は、暗号文だけが行にある
+    expect(at.everything()).toContain(sealed.data);
+    await at.report([{ login_id: loginId, kind: "received" }]);
+    expect(at.everything()).not.toContain(sealed.data);
+    expect(at.everything()).not.toContain(PLAIN);
+  });
+
+  it("暗号文は 10 分を過ぎるとマシンへ渡さず、画面には期限切れと出て、始め直せる", async () => {
+    const at = setup();
+    const { loginId, key } = await at.waiting();
+    const sealed = await sealCode(key.publicKey, PLAIN);
+    await at.code(loginId, sealed);
+    expect(await hasAuthLogins(at.db, MCH, at.now.ms)).toBe(true);
+    at.now.ms += 10 * 60_000;
+    expect(await at.handed()).toEqual([]);
+    expect(await hasAuthLogins(at.db, MCH, at.now.ms)).toBe(false);
+    expect((await at.get()).item).toMatchObject({ logins: [{ login_id: loginId, state: "failed", problem: "expired", public_key: null }] });
+    expect(JSON.stringify(await at.get())).not.toContain(sealed.data);
+    expect(await at.code(loginId, sealed)).toEqual(refusal(409, "login_not_waiting"));
+    expect(await at.report([{ login_id: loginId, kind: "received" }])).toEqual(["closed"]);
+    // 行には TTL の期限があり、表が消す
+    expect(at.table.rows("local").find((r) => r["login_id"] === loginId)?.["expire_at"]).toBe(Math.floor(T0 / 1000) + 600);
+    expect(await at.create()).toMatchObject({ ok: true, item: { state: "requested" } });
+  });
+
+  it("取り消すと暗号文を消してマシンへ渡さず、始め直せる", async () => {
+    const at = setup();
+    const { loginId, key } = await at.waiting();
+    const sealed = await sealCode(key.publicKey, PLAIN);
+    await at.code(loginId, sealed);
+    expect(await at.cancel(loginId)).toEqual({ ok: true, item: { login_id: loginId, state: "failed" } });
+    expect(await at.handed()).toEqual([]);
+    expect(at.everything()).not.toContain(sealed.data);
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "failed", problem: "cancelled" }] });
+    expect(await at.cancel(loginId)).toEqual(refusal(409, "login_closed"));
+    expect(await at.create()).toMatchObject({ ok: true });
+  });
+
+  it("違うコードで拒まれたら失敗として出し、始め直せる", async () => {
+    const at = setup();
+    const { loginId, key } = await at.waiting();
+    await at.code(loginId, await sealCode(key.publicKey, "wrong-code"));
+    await at.report([{ login_id: loginId, kind: "received" }]);
+    expect(await at.report([{ login_id: loginId, kind: "failed", problem: "rejected" }])).toEqual(["recorded"]);
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "failed", problem: "rejected" }] });
+    const again = await at.waiting();
+    expect(again.loginId).not.toBe(loginId);
+  });
+
+  it("同じアカウントの閉じていないログインがあれば断り、名前の無い Claude アカウントを断る。2 件目のアカウントは始められる", async () => {
+    const at = setup();
+    await at.create();
+    expect(await at.create()).toEqual(refusal(409, "login_in_progress"));
+    expect(await at.create({ name: undefined })).toEqual(refusal(400, "auth_name_required"));
+    expect(await at.create({ name: "sub" })).toMatchObject({ ok: true });
+  });
+
+  it("マシンが公開鍵を出す前と、デバイスの形のログインには、暗号文を置けない", async () => {
+    const at = setup();
+    const key = await createOpeningKey();
+    const sealed = await sealCode(key.publicKey, PLAIN);
+    const created = await at.create();
+    expect(await at.code(created.item["login_id"] as string, sealed)).toEqual(refusal(409, "login_not_waiting"));
+    const github = await at.create({ kind: "github", name: undefined });
+    const githubId = github.item["login_id"] as string;
+    expect(await at.report([{ login_id: githubId, kind: "waiting", url: "https://github.com/login/device", user_code: "ABCD-1234", public_key: null }])).toEqual(["recorded"]);
+    expect(await at.code(githubId, sealed)).toEqual(refusal(409, "login_not_waiting"));
+    expect((await at.get()).item["logins"]).toContainEqual(expect.objectContaining({ login_id: githubId, kind: "github", name: null, user_code: "ABCD-1234" }));
+  });
+
+  it("始めたばかりのログインは、画面が読んだときにそのマシンへ知らせる", async () => {
+    const connections = fakeConnections();
+    const at = setup({ connections });
+    at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
+    await at.create();
+    await at.get();
+    expect(connections.posted).toEqual([{ connectionId: "conn-1", data: JSON.stringify({ type: "auth" }) }]);
+  });
+});
+
+describe("持ち主だけ", () => {
+  it("ほかの人は、始める・渡す・取り消すができず、状態も読めない", async () => {
+    const at = setup();
+    const { loginId, key } = await at.waiting();
+    await at.report([], [{ kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null }]);
+    const sealed = await sealCode(key.publicKey, PLAIN);
+    expect(await at.get(human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.create({}, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.code(loginId, sealed, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.cancel(loginId, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.handed()).toMatchObject([]);
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "waiting" }] });
+  });
+
+  it("委任（AI の道具）は、持ち主の委任でも読めず、書けない", async () => {
+    const at = setup();
+    await at.create();
+    expect(await at.get(delegation(OWNER))).not.toMatchObject({ ok: true });
+    expect(await at.create({ name: "sub" }, delegation(OWNER))).not.toMatchObject({ ok: true });
+  });
+});
+
+describe("マシンとの受け渡し", () => {
+  it("状態と合わない知らせ・無いログインの知らせは closed で返し、同じ知らせの 2 回目は書かずに recorded", async () => {
+    const at = setup();
+    const { loginId } = await at.waiting();
+    expect(await at.report([{ login_id: loginId, kind: "received" }])).toEqual(["closed"]);
+    expect(await at.report([{ login_id: `aul_${uuid(0x99)}`, kind: "succeeded" }])).toEqual(["closed"]);
+    expect(await at.report([{ login_id: loginId, kind: "waiting", url: URL_, user_code: null, public_key: null }])).toEqual(["recorded"]);
+    expect(await at.report([{ login_id: loginId, kind: "failed", problem: "cli_failed" }])).toEqual(["recorded"]);
+    expect(await at.report([{ login_id: loginId, kind: "failed", problem: "cli_failed" }])).toEqual(["recorded"]);
+    expect(await at.report([{ login_id: loginId, kind: "succeeded" }])).toEqual(["closed"]);
+    expect(await authReportsCreate(at.db, MCH, { reports: [] }, at.now.ms)).toBeNull();
+  });
+
+  it("HTTP の経路で、ハートビートがログインを知らせ、マシンが受け取り、知らせを返す", async () => {
+    const e = await newEnv();
+    const first = await send(e, { body: heartbeatBody({}, e.key) });
+    expect(first.statusCode).toBe(200);
+    const token = bodyOf(first)["token"] as string;
+    const listed = await send(e, { path: "/v1/machine/auth_logins/list", body: {}, token, nonce: serverNonceOf(first) });
+    expect([listed.statusCode, bodyOf(listed)["logins"]]).toEqual([200, []]);
+    const reported = await send(e, { path: "/v1/machine/auth_reports/create", body: { reports: [{ login_id: `aul_${uuid(1)}`, kind: "succeeded" }] }, token, nonce: serverNonceOf(listed) });
+    expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
+    const invalid = await send(e, { path: "/v1/machine/auth_reports/create", body: { reports: [] }, token, nonce: serverNonceOf(reported) });
+    expect(invalid.statusCode).toBe(400);
+  });
+});

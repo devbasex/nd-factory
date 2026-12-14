@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "instructions" | "lane_results" | "session_instructions" | "session_reports" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "instructions" | "lane_results" | "session_instructions" | "session_reports" | "auth_logins" | "auth_reports" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
@@ -45,6 +45,10 @@ export type SendView = {
   sessionInstructionsDue: boolean;
   /** まだ送っていない、セッションのコンテナの知らせがある */
   sessionReportsDue: boolean;
+  /** NDF の認証のログインがあると知らされて、まだ受け取っていない。セッションのコンテナの指示と同じ扱いにする */
+  authLoginsDue: boolean;
+  /** まだ送っていない、NDF の認証の知らせか状態がある */
+  authReportsDue: boolean;
   /** サーバーが求めた承認資料がある */
   approvalDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
@@ -71,6 +75,9 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
     if (s.instructionsDue) return go("instructions");
     if (s.sessionReportsDue) return go("session_reports");
     if (s.sessionInstructionsDue) return go("session_instructions");
+    // 画面の人が待っているので、承認資料より先に送る
+    if (s.authReportsDue) return go("auth_reports");
+    if (s.authLoginsDue) return go("auth_logins");
     if (s.approvalDue) return go("approval");
   }
   if (s.paused) return sinceHeartbeat >= HEARTBEAT_INTERVAL_MS ? go("heartbeat") : wait(nextHeartbeatAt);

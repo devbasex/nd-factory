@@ -63,6 +63,11 @@ export type SessionManager = {
   sent(reports: readonly SessionReport[]): void;
   /** 受け取った指示をすべて処理し終えるまで待つ */
   idle(): Promise<void>;
+  /**
+   * NDF の認証の CLI を、認証ボリュームだけをマウントした一時のコンテナで打つ `docker` の引数（session.sh の `command`）。
+   * 認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null（組み立てない）。`name` はコンテナの名前（止めるときに使う）
+   */
+  authArgs(command: readonly string[], build: boolean, name?: string): Promise<string[] | null>;
 };
 
 class SessionFailure extends Error {
@@ -473,6 +478,20 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
     idle: async () => {
       await Promise.all(tails.values());
+    },
+    authArgs: async (command, build, name) => {
+      if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
+      if (!build) {
+        const tags = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+        if ((await run(["image", "inspect", tags.session])).code !== 0) return null;
+      }
+      const tag = await ensureImage();
+      const auth = sessionNames("", machineId).auth;
+      if ((await inspect("volume", auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), auth]);
+      await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(auth, "/auth")], ["auth-init"])), "container_failed");
+      const args = oneOff(tag, [...(name === undefined ? [] : ["--name", name]), "--interactive", "--cap-drop", "ALL", ...authMounts(auth)], command);
+      refuseUnsafeArgs(args);
+      return args;
     },
   };
 }

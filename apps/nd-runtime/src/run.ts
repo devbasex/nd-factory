@@ -13,6 +13,8 @@ import {
   laneInstructionsResponse,
   LANES_MAX,
   sessionInstructionsResponse,
+  authLoginsResponse,
+  authReportsResponse,
   sessionReportsResponse,
   STATUS_BATCH_MAX,
   type HeartbeatPlace,
@@ -26,7 +28,7 @@ import {
   type SocketMessage,
   type WatchedLane,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -56,7 +58,7 @@ import {
   type CollectorUnavailable,
   type Cursor,
 } from "./collect.ts";
-import { createCommandRunner, type CommandRunner } from "./command.ts";
+import { createCommandRunner, createStreamRunner, type CommandRunner, type StreamRunner } from "./command.ts";
 import {
   applyOutcome,
   carryOver,
@@ -98,6 +100,7 @@ import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput }
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
 import { createSessionManager } from "./session-containers.ts";
+import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, type LaneRepo, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
@@ -164,6 +167,8 @@ export type RunDeps = KeyDeps & {
   processStart?: (pid: number) => Promise<string | null>;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
   logger?: RuntimeLogger;
+  /** NDF の認証のデバイスの形のログインで、出力を読みながら `docker` を打つ実行器（テストは差し替える） */
+  dockerStream?: StreamRunner;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
@@ -443,6 +448,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProblem: (reason) => log("session_container_problem", { reason }),
   });
   let sessionInstructionsDue = false;
+  const ndfAuths = createNdfAuthManager({
+    docker: collector.docker,
+    stream: deps.dockerStream ?? createStreamRunner("docker"),
+    authArgs: (command, build, name) => sessionContainers.authArgs(command, build, name),
+    now,
+    onReport: () => waker.wake(),
+    // 理由のコードだけを残す。URL・コード・認証コードは書かない
+    onProblem: (reason) => log("ndf_auth_problem", { reason }),
+  });
+  let authLoginsDue = false;
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -458,6 +473,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const onMessage = (type: SocketMessage["type"]): void => {
     if (type === "input") inputsDue = true;
     else if (type === "session") sessionInstructionsDue = true;
+    else if (type === "auth") authLoginsDue = true;
     else wakePending = true;
     waker.wake();
   };
@@ -683,6 +699,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       laneResultsDue: !paused && laneRunner.results().length > 0,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
+      authLoginsDue: !paused && authLoginsDue,
+      authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && approvalDue(watchedLanes, laneStatuses) !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
@@ -993,6 +1011,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const places = await heartbeatPlaces();
     if (!muted && !paused) await checkProcesses(places ?? []);
     const containers = paused ? undefined : await sessionContainers.state();
+    if (containers?.state === "ready") ndfAuths.refresh();
     const body = { ...heartbeatBody(current, places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }) };
     const sentAt = now();
     lastRequestAtMs = sentAt;
@@ -1015,6 +1034,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_inputs === true) inputsDue = true;
     if (response?.has_lane_instructions === true) instructionsDue = true;
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
+    if (response?.has_auth_logins === true) authLoginsDue = true;
     sentLaneRuns = JSON.stringify(body.lane_runs ?? []);
     if (response !== undefined) {
       // 新しいレーンが来たら、次の間隔を待たずに読む
@@ -1162,7 +1182,50 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
-  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults, approval: doApproval, instructions: doInstructions, lane_results: doLaneResults, session_instructions: doSessionInstructions, session_reports: doSessionReports };
+  /** NDF の認証のログインを受け取り、裏で進める */
+  const doAuthLogins = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "auth_logins";
+    authLoginsDue = false;
+    const result = await sendSigned("auth_logins/list", {}, ctx);
+    const response = result.kind === "ok" ? authLoginsResponse.safeParse(result.body) : null;
+    if (response?.success !== true) {
+      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      authLoginsDue = result.kind !== "ok" && result.kind !== "rejected";
+      return handleFailure(failed);
+    }
+    ndfAuths.accept(response.data.logins);
+    await afterOk();
+    return {};
+  };
+
+  /** NDF の認証の知らせと状態を送る。閉じたと返った知らせ（期限切れ・取り消し）も片付ける */
+  const doAuthReports = async (): Promise<Step> => {
+    const reports = ndfAuths.reports().slice(0, NDF_AUTHS_MAX);
+    const statuses = ndfAuths.statuses();
+    lastRequestAtMs = now();
+    lastRequestKind = "auth_reports";
+    const result = await sendSigned("auth_reports/create", { reports, ...(statuses === undefined ? {} : { statuses }) }, ctx);
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : authReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") ndfAuths.sent(reports, statuses);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  const STEPS = {
+    heartbeat: () => doHeartbeat(),
+    chunk: () => doChunkStep(),
+    inputs: doInputs,
+    results: doResults,
+    approval: doApproval,
+    instructions: doInstructions,
+    lane_results: doLaneResults,
+    session_instructions: doSessionInstructions,
+    session_reports: doSessionReports,
+    auth_logins: doAuthLogins,
+    auth_reports: doAuthReports,
+  };
 
   const doChunkStep = async (): Promise<Step> => {
     const continuing = lastRequestKind === "chunk" && roundRemaining;

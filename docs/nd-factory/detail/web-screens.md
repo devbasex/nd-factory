@@ -31,7 +31,7 @@ covers:
 | 承認 | `approvals.tsx`・`approval-detail.tsx`・`shared/decision.tsx` | 待っているものの一覧、材料を読んで決める |
 | スプリント | `sprints.tsx`・`sprint-start.tsx`・`sprint-detail.tsx` | 始める・読む・続きから流す・取り消す |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/attention.ts` | 3 つの区分のタブ・次にする対応・項目の行・要対応の数え方 |
-| 自分のマシン | `me-machines.tsx` | マシンを選び、登録・動作環境（送信の一時停止）・登録の解除 |
+| 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、登録・動作環境（送信の一時停止）・NDF の認証（状態・使用率・ログインのやり直し）・登録の解除 |
 | プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・割り当ての移し・閉じる（設定の「チーム」の「プロジェクト」の項目の中） |
 | チームの管理 | `usage.tsx`・`audit.tsx` | 利用量と上限・監査ログ（設定の「チーム」の項目の中） |
 | 設定の部品 | `shared/` の残り | 保存の流れと入力の形をそろえる |
@@ -130,7 +130,7 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）と、設定の「
 
 ### 画面の作り直し
 
-[新しいモック](../mock/README.md#新しいモックを見る) の画面ごとの振る舞いを決める。ルートと操作は [対応の表](web-routes.md#モックの画面と操作)、会話の読みやすさは [手元の会話の画面の置き方](local-conversation.md#画面の置き方)、承認と質問の材料は [承認と質問を会話の中で受ける](decisions.md#承認と質問を会話の中で受ける) にある。マシン・コンテナ・認証のしくみは [#613](https://github.com/devbasex/nd-factory/issues/613) が決める。
+[新しいモック](../mock/README.md#新しいモックを見る) の画面ごとの振る舞いを決める。ルートと操作は [対応の表](web-routes.md#モックの画面と操作)、会話の読みやすさは [手元の会話の画面の置き方](local-conversation.md#画面の置き方)、承認と質問の材料は [承認と質問を会話の中で受ける](decisions.md#承認と質問を会話の中で受ける) にある。マシン・コンテナ・認証のしくみは [手元のマシン](machines.md) にある。
 
 設定をセットアップと同じ部品で作る。GitHub との接続・マシンの登録・NDF の認証は、どちらから開いても同じ画面にする。2 つ作ると、片方だけが古くなる。
 

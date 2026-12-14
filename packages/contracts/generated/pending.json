@@ -88,6 +88,14 @@
     "owner": "#619"
   },
   {
+    "operation": "machine.auth_logins.list",
+    "owner": "#626"
+  },
+  {
+    "operation": "machine.auth_reports.create",
+    "owner": "#626"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

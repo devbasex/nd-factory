@@ -80,6 +80,10 @@
   "session_containers.stop": "session_containers.stop.json",
   "session_containers.resume": "session_containers.resume.json",
   "session_containers.delete": "session_containers.delete.json",
+  "ndf_auths.get": "ndf_auths.get.json",
+  "ndf_auth_logins.create": "ndf_auth_logins.create.json",
+  "ndf_auth_logins.code": "ndf_auth_logins.code.json",
+  "ndf_auth_logins.cancel": "ndf_auth_logins.cancel.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
@@ -114,5 +118,7 @@
   "machine.session_reports.create": null,
   "machine.registrations.create": null,
   "machine.registration_confirmations.create": null,
+  "machine.auth_logins.list": null,
+  "machine.auth_reports.create": null,
   "machine.organizer_wipes.create": null
 }

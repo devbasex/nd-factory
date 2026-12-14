@@ -1,0 +1,129 @@
+{
+  "operation": "ndf_auths.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
+        "statuses": [
+          {
+            "kind": "github",
+            "name": null,
+            "state": "ready",
+            "usage_percent": null,
+            "resets_at": null
+          },
+          {
+            "kind": "claude",
+            "name": "main",
+            "state": "ready",
+            "usage_percent": 42,
+            "resets_at": "2026-01-03T05:00:00.000Z"
+          },
+          {
+            "kind": "claude",
+            "name": "sub",
+            "state": "relogin",
+            "usage_percent": null,
+            "resets_at": null
+          }
+        ],
+        "reported_at": "2026-01-03T00:00:00.000Z",
+        "logins": [
+          {
+            "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e801",
+            "kind": "claude",
+            "name": "sub",
+            "state": "waiting",
+            "url": "https://claude.example.com/oauth/authorize?code=true",
+            "user_code": null,
+            "public_key": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "problem": null,
+            "created_at": "2026-01-03T00:00:00.000Z",
+            "expires_at": "2026-01-03T00:10:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
+        "statuses": [
+          {
+            "kind": "github",
+            "name": null,
+            "state": "ready",
+            "usage_percent": null,
+            "resets_at": null
+          }
+        ],
+        "reported_at": "2026-01-03T00:00:00.000Z",
+        "logins": [
+          {
+            "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e802",
+            "kind": "github",
+            "name": null,
+            "state": "waiting",
+            "url": "https://github.com/login/device",
+            "user_code": "ABCD-1234",
+            "public_key": null,
+            "problem": null,
+            "created_at": "2026-01-03T00:00:00.000Z",
+            "expires_at": "2026-01-03T00:10:00.000Z"
+          }
+        ]
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
+        "statuses": [],
+        "reported_at": null,
+        "logins": [
+          {
+            "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e803",
+            "kind": "claude",
+            "name": "main",
+            "state": "failed",
+            "url": null,
+            "user_code": null,
+            "public_key": null,
+            "problem": "rejected",
+            "created_at": "2026-01-03T00:00:00.000Z",
+            "expires_at": "2026-01-03T00:10:00.000Z"
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

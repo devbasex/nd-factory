@@ -14,6 +14,7 @@ covers:
   - "packages/contracts/src/operations/machine-registrations.ts"
   - "packages/contracts/src/operations/machines.ts"
   - "packages/contracts/src/operations/marks.ts"
+  - "packages/contracts/src/operations/ndf-auths.ts"
   - "packages/contracts/src/operations/paging.ts"
   - "packages/contracts/src/operations/projects.ts"
   - "packages/contracts/src/operations/samples.ts"
