@@ -5,6 +5,7 @@ import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operati
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen } from "../src/screens/local/local-session.tsx";
+import { connectCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
@@ -66,6 +67,8 @@ const machineRow = (over: Row = {}): Row => ({ machine_id: MACHINE, name: "acme-
 
 type World = {
   main: Chunk[];
+  // 同じマシンのほかの会話
+  others: Row[];
   agent: Record<string, Chunk[]>;
   session: Row | null;
   agents: Row[];
@@ -76,7 +79,7 @@ type World = {
 };
 
 function worldOf(over: Partial<World> = {}): World {
-  return { main: [], agent: {}, session: sessionRow(), agents: [], machine: machineRow(), status: 200, calls: [], inputs: [], ...over };
+  return { main: [], others: [], agent: {}, session: sessionRow(), agents: [], machine: machineRow(), status: 200, calls: [], inputs: [], ...over };
 }
 
 // local_messages.list の向きとカーソルの読み方（サーバーと同じ。50 チャンクで切る）
@@ -103,7 +106,7 @@ function clientOf(world: World) {
         case "machines.list":
           return reply({ ok: true, items: [world.machine], next_cursor: null });
         case "local_sessions.list": {
-          if (item["session_id"] === undefined) return reply({ ok: true, items: world.session === null ? [] : [world.session], next_cursor: null });
+          if (item["session_id"] === undefined) return reply({ ok: true, items: world.session === null ? [] : [world.session, ...world.others], next_cursor: null });
           return reply({ ok: true, items: world.session === null ? [] : [world.session, ...world.agents], next_cursor: null });
         }
         case "local_messages.list": {
@@ -207,6 +210,50 @@ describe("LocalSession", () => {
     const firstRead = world.calls.find((c) => c.name === "local_messages.list");
     expect(firstRead?.item).toMatchObject({ direction: "older", machine_id: MACHINE, container_id: "host", session_id: "organizer-1" });
     expect(firstRead?.item["cursor"]).toBeUndefined();
+  });
+
+  it("見出しに名前・状態・ブランチ・context の使用率・モデルを出す。ブランチが届いていなければ会話ログから取る", async () => {
+    const line = JSON.stringify({ ...JSON.parse(human(1)), gitBranch: "feature/log" });
+    const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 } };
+    const session = sessionRow({ status, state: { kind: "working", at: new Date().toISOString() } });
+    const world = worldOf({ main: chunks([line], 1), session });
+    const { host } = await open(world);
+    const head = host.querySelector<HTMLElement>(".nd-local-head")!;
+    expect(head.querySelector("h1")?.textContent).toBe("acme-organizer");
+    for (const shown of ["実行中", "acme-pc › ホスト ・ feature/log", "コンテキスト 42%", "Opus 5.5"]) expect(text(head)).toContain(shown);
+    world.session = { ...session, status: { ...status, workspace: { repository: "web", branch: "run/7" } } };
+    await advance(2000);
+    expect(text(head)).toContain("web・run/7");
+    expect(text(head)).not.toContain("feature/log");
+  });
+
+  it("「過去の会話」は、同じ場所の終わった会話だけを、新しい順に出す", async () => {
+    const ended = { state: { kind: "ended", at: "2026-01-01T00:00:00.000Z" } };
+    const world = worldOf({
+      main: chunks([human(1)], 1),
+      others: [
+        sessionRow({ session_id: "old-1", name: "古い会話", last_chunk_at: "2026-01-01T00:00:00.000Z", ...ended }),
+        sessionRow({ session_id: "old-2", name: "新しい会話", ...ended }),
+        sessionRow({ session_id: "live", name: "動いている会話", state: { kind: "waiting", at: "2026-01-01T00:00:00.000Z" } }),
+        sessionRow({ session_id: "elsewhere", container_id: "dev-1", name: "別の場所の会話", ...ended }),
+      ],
+    });
+    const { host } = await open(world);
+    click(buttonNamed(host, "過去の会話"));
+    await advance(0);
+    const links = [...host.querySelectorAll(".nd-local-actions a")];
+    expect(links.map((a) => a.querySelector("span")?.textContent)).toEqual(["新しい会話", "古い会話"]);
+    expect(links[0]?.getAttribute("href")).toBe(`/m/${MACHINE}/c/host/sessions/old-2`);
+  });
+
+  it("「ターミナル」は、つなぐコマンドを出す。画面が作ったコンテナでは、中の端末につなぐ", async () => {
+    const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
+    click(buttonNamed(host, "ターミナル"));
+    expect(text(host.querySelector(".nd-local-actions")!)).toContain("claude --resume organizer-1");
+    expect(connectCommand({ container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401", session_id: "a" })).toEqual({
+      command: "docker exec -it nd-ses_01935b4e-7c2a-7d10-8f3e-00000000e401 tmux -L ndf-lanes attach -t session",
+      attach: true,
+    });
   });
 
   it("開いている間に足したチャンクが、再読み込みなしで 2 秒ごとに末尾へ出る", async () => {
@@ -332,6 +379,8 @@ describe("LocalSession", () => {
     const { host } = await open(world);
     const flow = host.querySelector("ol");
     expect(flow).not.toBeNull();
+    // 開いた直後は数フレームのあいだ末尾に付け直すので、終わるのを待つ
+    await advance(400);
     // 末尾から 48 px を超えて離れたことにする（jsdom は寸法を持たないので、位置を作り物にする）
     const rect = vi.spyOn(flow!, "getBoundingClientRect").mockReturnValue({ bottom: window.innerHeight + 500 } as DOMRect);
     await act(async () => {
@@ -711,6 +760,22 @@ describe("会話の文", () => {
     const again = await openWith(world);
     expect(shown(again.host)).toEqual([["文 4", "claimed"]]);
     expect(buttonNamed(again.host, "取り下げる")).toBeUndefined();
+  });
+
+  it("処理の途中では、送った文がいつ渡るかを欄の下に出し、停止中は欄を出さずに再開を案内する", async () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const world = worldOf({ main: chunks([human(1)], 1000) });
+    const { host } = await openWith(world);
+    expect(host.querySelector(".nd-composer")?.textContent).toContain("Enter で送信、Shift+Enter で改行します");
+    world.session = sessionRow({ state: { kind: "working", at } });
+    await advance(2000);
+    expect(host.querySelector(".nd-composer")?.textContent).toContain("現在の処理が終わると渡されます");
+    for (const over of [{ state: { kind: "ended", at } }, { place_state: "stopped" }]) {
+      world.session = sessionRow(over);
+      await advance(2000);
+      expect(textarea(host)).toBeNull();
+      expect(host.querySelector(".nd-composer")?.textContent).toContain("停止中のセッションです");
+    }
   });
 
   it("空の文と長すぎる文は送らずに文言を出し、つながらない間とレーンの会話では送れない", async () => {

@@ -1,0 +1,47 @@
+import { type ReactNode, useEffect, useRef } from "react";
+import { useI18n } from "../../i18n/context.ts";
+import { Button } from "../../ui/button.tsx";
+
+// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。中身は #623・#625・#629 が作る
+
+const KINDS = ["queue", "run", "approval", "question"] as const;
+export type PanelKind = (typeof KINDS)[number];
+
+// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）
+const PARAMS = ["panel", "repo", "issue", "id"];
+
+/** URL の後ろの値が開くパネル。無いか、知らない種類なら null */
+export function panelOf(search: string): PanelKind | null {
+  const value = new URLSearchParams(search).get("panel");
+  return KINDS.find((kind) => kind === value) ?? null;
+}
+
+/** パネルの値だけを外した URL の後ろの値。閉じるときと、ほかの会話へ移るときに使う */
+export function withoutPanel(search: string): string {
+  const params = new URLSearchParams(search);
+  for (const name of PARAMS) params.delete(name);
+  return params.size === 0 ? "" : `?${params}`;
+}
+
+/** 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える） */
+export function SidePanel({ kind, onClose, children }: { kind: PanelKind; onClose: () => void; children: ReactNode }) {
+  const { t } = useI18n();
+  const panel = useRef<HTMLElement>(null);
+  // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない
+  useEffect(() => {
+    const opener = document.activeElement;
+    panel.current?.focus({ preventScroll: true });
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <aside ref={panel} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
+      <header className="nd-panel-head">
+        <h2>{t(`local.panel.${kind}`)}</h2>
+        <Button onClick={onClose}>{t("common.close")}</Button>
+      </header>
+      <div className="nd-panel-body">{children}</div>
+    </aside>
+  );
+}

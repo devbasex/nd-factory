@@ -16,6 +16,9 @@ const STATE_OF = { asking: "attention", working: "running", waiting: "idle", end
 /** 上から並べる順 */
 const ORDER: readonly ListState[] = ["attention", "running", "idle", "unknown", "stopped"];
 
+/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする */
+export const listStateOf = (row: SessionRow, containerStopped: boolean): ListState => (containerStopped ? "stopped" : STATE_OF[stateKindOf(row)]);
+
 export type ListedSession = SessionData & {
   machine: MachineRow;
   state: ListState;
@@ -78,8 +81,7 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
         ...data,
         machine,
         containerStopped,
-        // 止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする
-        state: containerStopped ? "stopped" : STATE_OF[stateKindOf(row)],
+        state: listStateOf(row, containerStopped),
         asOf: containerStopped ? null : stateAsOf(machine, row, now),
         teamId: teamOf(row.status?.workspace?.repository),
       },

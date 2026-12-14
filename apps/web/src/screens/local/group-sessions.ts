@@ -82,7 +82,7 @@ export function dataOf(given: SessionRow, names: ReadonlyMap<string, string>, br
 }
 
 /** 置き場のコンテナが止まっているか消えたか。マシンの行の places と、会話の行の置き場の状態のどちらかで決める */
-export const isPlaceStopped = (machine: MachineRow, containerId: string, rows: readonly SessionRow[]): boolean =>
+export const isPlaceStopped = (machine: Pick<MachineRow, "places">, containerId: string, rows: readonly SessionRow[]): boolean =>
   [(machine.places ?? []).find((place) => place.container_id === containerId)?.state, ...rows.map((row) => row.place_state)].some(
     (state) => state === "stopped" || state === "removed",
   );

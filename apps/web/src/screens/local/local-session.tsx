@@ -1,5 +1,5 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
@@ -12,19 +12,18 @@ import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
-import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
-import { toChunk } from "./chunks.ts";
+import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
-import { statusCells } from "./session-status.ts";
-import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
+import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
+import { panelOf, SidePanel, withoutPanel } from "./side-panel.tsx";
 import { MessageComposer } from "./message-composer.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { type SubagentSource } from "./tool-view.tsx";
@@ -81,46 +80,8 @@ function followKeyOf(units: readonly DisplayUnit[]): string | null {
   return `${units.length}:${last.key}:${size}`;
 }
 
-/** 流れの下端の固定の領域。問いへの答えを送った結果（#400）と入力欄（#401）の置き場所 */
-function LocalSessionSlots({ role, questionBar, composer }: { role: "organizer" | "conductor"; questionBar: ReactNode; composer: ReactNode }) {
-  const { t } = useI18n();
-  return (
-    <div className="nd-chat-slots" data-role={role}>
-      {questionBar}
-      {role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
-    </div>
-  );
-}
-
-/** 見出しの 3 行。名前と役割・置き場とリポジトリとブランチと最後に受けた時刻・status */
-function LocalSessionHeader({ machine, session, clock }: { machine: MachineRow | null; session: SessionRow; clock: ScreenIo["clock"] }) {
-  const { t } = useI18n();
-  const now = useStatusNow(clock);
-  const workspace = statusCells(session.status, now).cells.find((cell) => cell.id === "workspace");
-  const place = session.place.kind === "host" ? t("local.session.placeHost") : (session.place.name ?? session.container_id.slice(0, 12));
-  const stopped = session.place_state === "stopped" || session.place_state === "removed";
-  return (
-    <header className="nd-local-head">
-      <p className="nd-chat-head">
-        <strong>{session.name}</strong>
-        <StatusBadge tone="neutral" labelKey="local.session.sourceBadge" />
-        <StatusBadge tone="neutral" labelKey={session.role === "organizer" ? "local.session.roleOrganizer" : "local.session.roleConductor"} />
-        {stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
-      </p>
-      <p className="nd-note">
-        {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
-        {workspace === undefined ? null : ` ・ ${workspace.text}`}
-        {session.last_chunk_at === null ? null : (
-          <>
-            {" ・ "}
-            {t("local.session.lastReceived")} <TimeText iso={session.last_chunk_at} mode="relative" />
-          </>
-        )}
-      </p>
-      <SessionStatusBar status={session.status} now={now} />
-    </header>
-  );
-}
+// ブランチを探す、新しい方のチャンクの数。Claude Code はほとんどの行にブランチを書くので、末尾だけで足りる
+const BRANCH_CHUNKS = 5;
 
 type ReadStatus = "loading" | "ready" | "notFound";
 
@@ -130,6 +91,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const [session, setSession] = useState<SessionRow | null>(null);
   const [agents, setAgents] = useState<readonly SessionRow[]>([]);
   const [status, setStatus] = useState<ReadStatus>("loading");
+  const [branch, setBranch] = useState<string | null>(null);
   const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
   // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
   const delivering = useRef(true);
@@ -288,6 +250,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     });
     if (pos.gone) return;
     setStatus("ready");
+    if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
     cache.commit({ machine: found, session: body, agents: children } satisfies SessionRows);
   }, [cache, client, machineId, containerId, sessionId, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
@@ -347,7 +310,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     await serial(loadLatest);
   }, [serial, loadLatest]);
 
-  return { transcript, machine, session, inputs, readInputs, agents, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
+  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
 }
 
 type OpenThread = { agentId: string; evict: () => void };
@@ -446,6 +409,8 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; machineId: string;
 export function LocalSession({ client, io, machineId, containerId, sessionId }: LocalSessionProps) {
   const { t, locale, timeZone } = useI18n();
   const location = useLocation();
+  const navigate = useNavigate();
+  const panel = panelOf(location.search);
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
 
@@ -489,8 +454,11 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   }, [session, s.inputs, online, action, machineId, containerId, sessionId]);
 
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
+  const stopped = session !== null && isSessionStopped(machine, session);
   const composer = (
     <MessageComposer
+      working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
+      stopped={stopped}
       inputs={s.inputs}
       online={online}
       busy={action.busy}
@@ -499,7 +467,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     />
   );
 
-  const head = <TopBar title={t("routes.localSession.title")} description={session?.name} />;
+  const head = <TopBar title={t("routes.localSession.title")} />;
   if (s.status === "notFound") {
     return (
       <>
@@ -542,10 +510,9 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   const behind = transcript.trimmedAfter !== null;
 
   return (
-    <div className="nd-local-session" data-state="rows">
-      {head}
+    <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
       <div className="nd-local-main">
-        <LocalSessionHeader machine={machine} session={session} clock={io.clock} />
+        <LocalSessionHead client={client} io={io} machine={machine} session={session} branch={s.branch} />
         <MachineNotices
           notices={notices}
           action={(notice) =>
@@ -573,20 +540,33 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
               followKey={followKeyOf(units)}
               onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
               unseenLabel={(count) => t("local.session.unseen", { count })}
+              toEndLabel={t("local.session.toEnd")}
+              layoutKey={panel}
               items={items}
-            />
+              dock={
+                <>
+                  <ActionNotes action={action} online={online} />
+                  {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
+                </>
+              }
+            >
+              {s.olderFailed ? <p className="nd-note" role="status">{t("local.session.olderFailed")}</p> : null}
+              {behind ? (
+                <p className="nd-chat-newer">
+                  <Button onClick={() => void s.loadNewer()}>{t("local.session.newer")}</Button>
+                  <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
+                </p>
+              ) : null}
+            </ConversationFlow>
           </QuestionAnswersContext>
-          {s.olderFailed ? <p className="nd-note" role="status">{t("local.session.olderFailed")}</p> : null}
-          {behind ? (
-            <p className="nd-chat-newer">
-              <Button onClick={() => void s.loadNewer()}>{t("local.session.newer")}</Button>
-              <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
-            </p>
-          ) : null}
-          <LocalSessionSlots role={session.role} questionBar={<ActionNotes action={action} online={online} />} composer={composer} />
           <BlindDialog action={action} />
         </section>
       </div>
+      {panel === null ? null : (
+        <SidePanel key={panel} kind={panel} onClose={() => void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true })}>
+          <p className="nd-note">{t("local.panel.soon")}</p>
+        </SidePanel>
+      )}
     </div>
   );
 }
