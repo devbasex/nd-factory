@@ -125,10 +125,19 @@ export const machineLost = (lane: LaneRow, now: string): LaneChange => ({
 
 type RunClock = { readonly nowMs: number; readonly skewMs: number };
 
-// NDF の result だけで決める。知らない値は前の状態を残し、値の名前だけを添える。reason の文は添えるだけで、状態を決めない（I6）
+// NDF の止まった理由の種類の訳。知らない種類は訳さず、理由の文だけを見せる
+const STOP_KINDS: ReadonlyMap<string, StopReason> = new Map([
+  ["login_missing", "login_required"],
+  ["usage_limit", "account_limit"],
+  ["input_wait", "input_wait"],
+  ["relaunch_limit", "relaunch_limit"],
+]);
+
+// NDF の result と、止まった理由の種類だけで決める。知らない値は前の状態を残し、値の名前だけを添える。reason の文は添えるだけで、状態を決めない（I6）
 function issueAfter(issue: LaneIssue, item: LaneRunItem, clock: RunClock): LaneIssue {
   const base = { issue: issue.issue, step: item.step ?? issue.step, pr: item.pr ?? issue.pr, usd_minor: Math.round(item.usd * 100) };
-  const stop = (reason: StopReason): LaneIssue => to("stopped", compact<Partial<LaneIssue>>({ stop_reason: reason, stop_text: textOf(item.reason) }));
+  const stop = (reason: StopReason): LaneIssue => to("stopped", compact<Partial<LaneIssue>>({ stop_reason: reason, stop_text: textOf(item.stop?.detail ?? item.reason), stop_config_dir: item.stop?.config_dir, stop_resets_at: item.stop?.resets_at, attach: item.stop?.attach }));
+  const known = STOP_KINDS.get(item.stop?.kind ?? "");
   const to = (state: LaneIssue["state"], over: Partial<LaneIssue> = {}): LaneIssue => compact<LaneIssue>({ ...base, state, ...over } as LaneIssue);
   switch (item.result) {
     case "running":
@@ -137,14 +146,16 @@ function issueAfter(issue: LaneIssue, item: LaneRunItem, clock: RunClock): LaneI
       // 要約値が違えば、別の承認。前の依頼は外れ（rows.ts が取り消す）、新しい依頼を待つ
       return to("waiting_human", compact<Partial<LaneIssue>>({ approval: item.approval_digest === undefined || item.approval_digest === issue.approval?.digest ? issue.approval : { digest: item.approval_digest } }));
     case "stopped":
-      return stop("run_stopped");
+      return stop(known ?? "run_stopped");
     // 端末で `ndf run --stop` を打ったか、取り消しの指示で止めた
     case "stopped_by_user":
       return stop("stopped_by_user");
     case "lost": {
+      // 繰り返しが諦めたなど、理由が分かっていれば、起動し直すのを待たない
+      if (known !== undefined) return stop(known);
       const since = issue.lost_since ?? new Date(clock.nowMs).toISOString();
       const stopped = clock.nowMs - Date.parse(since) >= LOST_MS;
-      return to(stopped ? "stopped" : "running", { lost_since: since, ...(stopped ? { stop_reason: "run_lost" } : {}) });
+      return to(stopped ? "stopped" : "running", { lost_since: since, ...(stopped ? compact<Partial<LaneIssue>>({ stop_reason: "run_lost", stop_text: textOf(item.stop?.detail ?? null) }) : {}) });
     }
     case "done":
       return to("done");
@@ -174,7 +185,14 @@ export function afterRun(lane: LaneRow, run: LaneRun, clock: RunClock): LaneChan
   }
   // 割り当ての前に書かれた記録は、前に流したときの結果で、今の指示の結果ではない
   const since = Date.parse(lane.assigned_at ?? now) - CLOCK_SLACK_MS;
-  const items = new Map(run.items.filter((i) => i.result === "running" || Date.parse(i.updated_at) - clock.skewMs >= since).map((i) => [i.issue, i]));
+  const isCurrent = (iso: string): boolean => Date.parse(iso) - clock.skewMs >= since;
+  const items = new Map(
+    run.items.flatMap((i): [number, LaneRunItem][] => {
+      if (i.result === "running" || isCurrent(i.updated_at)) return [[i.issue, i]];
+      // 記録は前に流したときのままで、止まった理由だけが新しい。今の指示では、始める前に止まっている
+      return i.stop !== undefined && isCurrent(i.stop.at) ? [[i.issue, { ...i, result: "stopped" }]] : [];
+    }),
+  );
   const events: EventDraft[] = [];
   const issues = lane.issues.map((issue) => {
     const item = items.get(numberOf(issue.issue));
@@ -189,7 +207,7 @@ export function afterRun(lane: LaneRow, run: LaneRun, clock: RunClock): LaneChan
   return { lane: moved(lane, { state, issues, status_unreadable: false, stop_reason: state === "stopped" ? issues.find((i) => i.state === "stopped")?.stop_reason : undefined, updated_at: now }), events };
 }
 
-// 起動したのに、待ちの課題だけが残ったまま動き出さない。切り離した後に始めずに終わった理由は NDF から読めないので、分からないことだけを示す
+// 起動したのに、待ちの課題だけが残ったまま動き出さない。始める前に止まった理由を出さない古い NDF のマシンのために残し、分からないことだけを示す
 function notStarted(lane: LaneRow, nowMs: number): LaneChange | null {
   const idle = lane.state === "running" && !lane.issues.some((i) => i.state === "running") && nowMs - Date.parse(lane.updated_at) >= NOT_STARTED_MS;
   return idle ? launchFailed(lane, "run_not_started", null, new Date(nowMs).toISOString()) : null;

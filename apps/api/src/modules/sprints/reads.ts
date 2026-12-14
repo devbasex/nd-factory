@@ -107,6 +107,8 @@ function laneView(row: LaneRow, mine: boolean, offlineSince: string | null) {
       pull_request: i.pr === undefined ? null : `https://github.com/${row.repository}/pull/${i.pr}`,
       stop_reason: i.stop_reason ?? null,
       stop_text: mine ? (i.stop_text ?? null) : null,
+      stop_config_dir: mine ? (i.stop_config_dir ?? null) : null,
+      stop_resets_at: mine ? (i.stop_resets_at ?? null) : null,
       unmet: i.unmet ?? [],
       unreadable: i.unreadable ?? null,
       attach: mine ? (i.attach ?? null) : null,

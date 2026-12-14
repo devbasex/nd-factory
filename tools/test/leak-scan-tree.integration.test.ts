@@ -365,6 +365,18 @@ describe("名前で外すファイル（#98 の決定 6）", () => {
     ]);
   }, TIMEOUT);
 
+  it.each([["既定の規則", DEFAULT_CONFIG], ["nd-factory の規則", ND_CONFIG]])("%s で、.git の中の値は当てず、名前が似た追跡ファイルの値は当てる（#605）", (_, config) => {
+    const line = `${tokenLine()}arn:aws:s3:::${fakeWord()}/key\n`;
+    const { root } = makeRepo({ "a.md": "中身\n" }, "first");
+    writeBytes(root, ".git/objects/pack/pack-x.pack", line);
+    const clean = scan(root, ["dir", config]);
+    expect(clean.status, clean.output).toBe(0);
+    for (const path of [".github/x.md", ".gitx", "git/x.md"]) writeBytes(root, path, line);
+    const result = scan(root, ["dir", config]);
+    expect(result.status).toBe(1);
+    expect([...new Set(places(result).map(([, path]) => path))]).toEqual([".github/x.md", ".gitx", "git/x.md"]);
+  }, TIMEOUT);
+
   it("ファイル名を条件にする規則が、外れたディレクトリと名前でアーカイブと見なす所でも当たる", () => {
     const password = alnum(24);
     const body = `<configuration>\n<packageSourceCredentials>\n<add key="ClearTextPassword" value="${password}" />\n</packageSourceCredentials>\n</configuration>\n`;
