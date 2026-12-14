@@ -13862,6 +13862,11 @@
                       }
                     ]
                   },
+                  "running_sessions": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "logins": {
                     "maxItems": 32,
                     "type": "array",
@@ -13891,6 +13896,9 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "removal": {
+                          "type": "boolean"
                         },
                         "state": {
                           "type": "string",
@@ -13970,6 +13978,7 @@
                         "login_id",
                         "kind",
                         "name",
+                        "removal",
                         "state",
                         "url",
                         "user_code",
@@ -13986,6 +13995,7 @@
                   "machine_id",
                   "statuses",
                   "reported_at",
+                  "running_sessions",
                   "logins"
                 ],
                 "additionalProperties": false

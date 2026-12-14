@@ -498,7 +498,7 @@ export const heartbeatResponse = z.object({
   has_lane_instructions: z.literal(true).optional(),
   // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ
   has_session_instructions: z.literal(true).optional(),
-  // 始めるか暗号文を受け取るべき NDF の認証のログインがある。nd ランタイムは machine.auth_logins.list を呼ぶ
+  // 始めるか、暗号文を受け取るか、止めるべき NDF の認証のログインか、認証を外す指示がある。nd ランタイムは machine.auth_logins.list を呼ぶ
   has_auth_logins: z.literal(true).optional(),
   // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
   // nd ランタイムはそれまで上限を割り振らない
@@ -508,17 +508,20 @@ export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
 // ---- NDF の認証のログイン（#626。machines.md の「画面からの認証」） ----
 
-export const authLoginsRequest = z.strictObject({});
-// requested は始めるログイン、sent は暗号文を受け取るログイン。暗号文は sent のときだけ載る
+// removals は、認証を外す指示と取り消しを受けられる nd ランタイムだけが付ける。付けない前の版には、どちらも返さない
+export const authLoginsRequest = z.strictObject({ removals: z.literal(true).optional() });
+// requested は始めるログイン、sent は暗号文を受け取るログイン。暗号文は sent のときだけ載る。removal が付いたものは、ログインでなく認証を外す指示
 export const machineAuthLogin = z.strictObject({
   login_id: idOf("aul"),
   kind: ndfAuthKind,
   name: ndfAccountName.nullable(),
   state: z.enum(["requested", "sent"]),
   sealed: sealedCode.nullable(),
+  removal: z.literal(true).optional(),
 });
 export type MachineAuthLogin = z.infer<typeof machineAuthLogin>;
-export const authLoginsResponse = z.strictObject({ logins: z.array(machineAuthLogin).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });
+// cancelled は、画面で取り消し、マシンがまだ止め終えたと知らせていないログイン（failed の cancelled を知らせるまで返す）
+export const authLoginsResponse = z.strictObject({ logins: z.array(machineAuthLogin).max(NDF_AUTHS_MAX), cancelled: z.array(idOf("aul")).max(NDF_AUTHS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // waiting は URL を出したこと（デバイスの形はコード、暗号文を戻す種類は公開鍵を添える）、received は暗号文を受け取ったこと（サーバーは暗号文を消す）
 export const authReport = z.discriminatedUnion("kind", [

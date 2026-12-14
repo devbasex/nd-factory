@@ -543,7 +543,7 @@ export type SealedCode = z.infer<typeof sealedCode>;
 // ログイン 1 回の進み。requested 画面が始めた → waiting マシンが URL を出した → sent 暗号文を置いた → received マシンが受け取った（暗号文を消した）→ succeeded・failed
 export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
 export type AuthLoginState = z.infer<typeof authLoginState>;
-// 失敗の種類。expired 10 分を過ぎた・cancelled 画面で取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せない・
+// 失敗の種類。expired 10 分を過ぎた・cancelled 画面で取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せないか外せない・
 // cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった
 export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed"]);
 export type AuthLoginProblem = z.infer<typeof authLoginProblem>;
@@ -552,13 +552,17 @@ export const AUTH_LOGIN_TTL_SECONDS = 600;
 export const authUrl = z.string().max(2_000).regex(/^https:\/\/\S+$/);
 export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
 
-// ログイン 1 回（MACHINE#<マシン> / AUTH#<ログインの ID>）。上書き。10 分で TTL で消え、読み手も期限を過ぎた行の暗号文を渡さない
+// ログイン 1 回か、認証を外す指示 1 回（MACHINE#<マシン> / AUTH#<ログインの ID>）。上書き。10 分で TTL で消え、読み手も期限を過ぎた行の暗号文を渡さない
 export const authLoginRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   login_id: idOf("aul"),
   kind: ndfAuthKind,
   name: ndfAccountName.nullable(),
   state: authLoginState,
+  // 認証を外す指示なら付ける。requested からそのまま succeeded・failed へ進む
+  removal: z.literal(true).optional(),
+  // 取り消したログインの CLI を、マシンが止め終えた
+  stopped: z.literal(true).optional(),
   // マシンが出した認可の URL・デバイスのコード・このログインだけの公開鍵。出す前は null
   url: authUrl.nullable(),
   user_code: authUserCode.nullable(),

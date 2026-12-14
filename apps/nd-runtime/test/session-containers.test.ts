@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { env } from "node:process";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { sessionReport, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -350,7 +351,7 @@ describe("コンテナに渡すもの（I29）", () => {
 
   it("組み立てるイメージの Dockerfile に、秘密を受け取る所が無い", async () => {
     const text = await readFile(new URL("../session/Dockerfile", import.meta.url), "utf8");
-    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
+    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CODEX_VERSION", "KIRO_CLI_VERSION", "KIRO_CLI_SHA256_AARCH64", "KIRO_CLI_SHA256_X86_64", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
   });
 });
 
@@ -503,5 +504,72 @@ describe("session.sh", () => {
     ["非公開で、だれの Issue でも流す設定", "echo true", ALL, 0],
   ])("clone: %s", async (_name, gh, settings, code) => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
+  });
+
+  describe("認証を外す・状態を読む", () => {
+    const NDF = {
+      ok: 'rm -rf "$HOME/.claude/ndf/accounts/$4"',
+      in_use: `echo '{"cause":{"kind":"refused"}}'; exit 1`,
+      locked: `echo '{"cause":{"kind":"store_in_use"}}'; exit 1`,
+    };
+    /** 一時のホームに作り物の認証情報を置き、偽の CLI で手順を打つ */
+    const auth = async (args: string[], ndf = NDF.ok) => {
+      const bin = join(root, "bin");
+      await mkdir(bin, { recursive: true });
+      // どの CLI も、相手の側の取り消しに失敗する
+      for (const name of ["gh", "codex", "kiro-cli"]) await writeFile(join(bin, name), '#!/bin/sh\ncase "$*" in *logout*) exit 1 ;; esac\n', { mode: 0o755 });
+      await writeFile(join(bin, "timeout"), '#!/bin/sh\nshift\nexec "$@"\n', { mode: 0o755 });
+      await writeFile(join(bin, "ndf"), `#!/bin/bash\n[ "$3" = list ] && echo '{"items":[]}' && exit 0\n${ndf}\n`, { mode: 0o755 });
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      return await new Promise<{ code: number; stdout: string }>((resolve) =>
+        execFile("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root } }, (error, stdout) => resolve({ code: error === null ? 0 : Number(error.code), stdout })),
+      );
+    };
+    const put = async (path: string, text: string) => {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), text);
+    };
+    const statuses = async () => JSON.parse((await auth(["status"])).stdout) as Record<string, unknown>;
+    const has = async (path: string) => await readFile(join(root, path)).then(() => true, () => false);
+
+    it("相手の側の取り消しに失敗しても、GitHub と Codex の認証情報を消し、状態が未設定になる", async () => {
+      await put(".config/gh/hosts.yml", "github.com:\n    oauth_token: example\n");
+      await put(".codex/auth.json", "{}");
+      expect(await statuses()).toMatchObject({ github: "ready", codex: "ready", kiro: "unset" });
+      expect((await auth(["logout", "github"])).code).toBe(0);
+      expect((await auth(["logout", "codex"])).code).toBe(0);
+      expect([await has(".config/gh/hosts.yml"), await has(".codex/auth.json")]).toEqual([false, false]);
+      expect(await statuses()).toMatchObject({ github: "unset", codex: "unset" });
+      // もう無いものを外しても失敗しない
+      expect((await auth(["logout", "github"])).code).toBe(0);
+    });
+
+    it("Kiro は、認証の行を消し、消した値をファイルに残さない", async () => {
+      const db = ".local/share/kiro-cli/data.sqlite3";
+      await put(db, "");
+      const sql = new DatabaseSync(join(root, db));
+      sql.exec("CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT); INSERT INTO auth_kv VALUES ('kirocli:odic:token', 'example-kiro-token')");
+      sql.close();
+      expect(await statuses()).toMatchObject({ kiro: "ready" });
+      expect((await auth(["logout", "kiro"])).code).toBe(0);
+      expect(await readFile(join(root, db), "latin1")).not.toContain("example-kiro-token");
+      expect(await statuses()).toMatchObject({ kiro: "unset" });
+    });
+
+    it("CLI が作っただけのファイルがあっても、未設定とみなす", async () => {
+      await put(".codex/tmp/lock", "x");
+      await put(".config/gh/config.yml", "version: 1\n");
+      expect(await statuses()).toMatchObject({ github: "unset", codex: "unset", kiro: "unset" });
+    });
+
+    it.each([
+      ["使うセッションが無い", NDF.ok, 0, false],
+      ["使うセッションが動いている", NDF.in_use, 16, true],
+      ["ほかの理由で外せない", NDF.locked, 1, true],
+    ])("Claude アカウント: %s", async (_name, ndf, code, left) => {
+      await put(".claude/ndf/accounts/main/account.json", "{}");
+      expect((await auth(["logout", "claude", "main"], ndf)).code).toBe(code);
+      expect(await has(".claude/ndf/accounts/main/account.json")).toBe(left);
+    });
   });
 });
