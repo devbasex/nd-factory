@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { LaneInstruction, LaneInstructionResult } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
-import { githubRepoOf, type LaneCommandResult, readLaneStatus, type RepoStatus, runLaneCommand } from "./ndf-runs.ts";
+import { githubRepoOf, type LaneCommandResult, ndfTakesAnswers, readLaneStatus, type RepoStatus, runLaneCommand } from "./ndf-runs.ts";
 import { isErrno, type LaneRepo, readState, writeFileAtomic } from "./state.ts";
 
 // 画面からの指示を受けて `ndf run` を起動し、止め、答えを渡す（docs/nd-factory/detail/runner.md）。
@@ -15,12 +15,6 @@ const RECORDS_MAX = 200;
 /** 答えを打った後、同じ承認をまだ待っているときに打ち直すまでと、打つ回数の上限 */
 const ANSWER_RETRY_MS = 60_000;
 const ANSWER_TRIES = 3;
-
-/**
- * 答えを NDF へ渡してよいか。`--detach` の繰り返しは、落ちて起動し直すときに `--approve`・`--reject` を付け直す
- * （devbasex/ai-plugins#5876）。読んでいない次の承認を通しうる（I5）ので、直るまで打たずに理由を返す
- */
-const ANSWERS_READY = false;
 
 /** `key` は、起動ならレーンの ID、答えなら答えの ID。`at` は最後に打つ前の時刻 */
 const recordSchema = z.object({
@@ -45,7 +39,6 @@ export type LaneRunnerDeps = {
   git: CommandRunner;
   nowMs: () => number;
   signal?: AbortSignal | undefined;
-  answersReady?: boolean | undefined;
   /** 指示を 1 つ終えた（送る結果ができたか、進みを読み直すとよい） */
   onDone: () => void;
   /** 思わぬ失敗と、まだ止まらない指示。指示は残るので、次に受け取ったときに続ける */
@@ -66,7 +59,7 @@ export type LaneRunner = {
 const keyOf = (i: LaneInstruction | LaneInstructionResult): string => ("answer_id" in i ? i.answer_id : `${i.lane_id}#${i.generation}`);
 
 export function createLaneRunner(deps: LaneRunnerDeps): LaneRunner {
-  const { dir, ndf, git, nowMs, signal, answersReady = ANSWERS_READY } = deps;
+  const { dir, ndf, git, nowMs, signal } = deps;
   const working = new Set<string>();
   let pending: LaneInstructionResult[] = [];
   let tail: Promise<void> = Promise.resolve();
@@ -151,7 +144,6 @@ export function createLaneRunner(deps: LaneRunnerDeps): LaneRunner {
       reason,
       text,
     });
-    if (!answersReady) return failed("answer_unavailable", null);
     const place = await placeOf(i.repository);
     if (typeof place === "string") return failed("launch_failed", place);
     const status: RepoStatus | null = await readLaneStatus(ndf, place.path, signal);
@@ -162,6 +154,8 @@ export function createLaneRunner(deps: LaneRunnerDeps): LaneRunner {
     if (!waits) return before === undefined ? failed("approval_changed", null) : null;
     if (before !== undefined && nowMs() - before.at < ANSWER_RETRY_MS) return null;
     if (before !== undefined && before.tries >= ANSWER_TRIES) return failed("launch_failed", before.text ?? null);
+    // 古い NDF は、落ちて起動し直すときに答えを付け直し、読んでいない次の承認を通しうる（I5）
+    if (!(await ndfTakesAnswers(ndf, signal))) return failed("answer_unavailable", null);
     const record: Record = { key: i.answer_id, generation: i.generation, at: nowMs(), tries: (before?.tries ?? 0) + 1 };
     await writeRecord(record);
     const ran: LaneCommandResult = await runLaneCommand(ndf, place.path, i.word === "approved" ? { kind: "approve", issue: i.issue } : { kind: "reject", issue: i.issue, reason: i.reason ?? "" }, signal);
