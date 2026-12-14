@@ -18911,6 +18911,30 @@
                       }
                     ]
                   },
+                  "container_concurrency": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "machine_concurrency": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "response_unverified_at": {
                     "anyOf": [
                       {
@@ -18945,6 +18969,8 @@
                   "enabled_team_ids",
                   "containers",
                   "free_memory_bytes",
+                  "container_concurrency",
+                  "machine_concurrency",
                   "response_unverified_at"
                 ],
                 "additionalProperties": false
@@ -18964,6 +18990,7 @@
           ],
           "additionalProperties": false
         },
+
         {
           "oneOf": [
             {
@@ -19724,6 +19751,239 @@
               "required": [
                 "machine_id",
                 "enabled_team_ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ok",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 400
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "item_invalid"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "not_found"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 403
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "role_insufficient"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "version_mismatch"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "state_mismatch"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      ]
+    },
+
+    "machine_concurrency.update.item": {
+      "type": "object",
+      "properties": {
+        "container": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "machine_id": {
+          "type": "string",
+          "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "container",
+        "machine",
+        "machine_id"
+      ],
+      "additionalProperties": false
+    },
+
+    "machine_concurrency.update.result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "item": {
+              "type": "object",
+              "properties": {
+                "machine_id": {
+                  "type": "string",
+                  "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "container_concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "machine_concurrency": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "machine_id",
+                "container_concurrency",
+                "machine_concurrency"
               ],
               "additionalProperties": false
             }

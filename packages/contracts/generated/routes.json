@@ -470,6 +470,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_concurrency/update",
+    "operation": "machine_concurrency.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"

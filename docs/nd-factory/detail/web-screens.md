@@ -20,6 +20,7 @@ covers:
   - "apps/web/src/screens/shared/approval-*.tsx"
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/settings-parts.tsx"
+  - "apps/web/test/me-machines.test.tsx"
 ---
 # 業務の画面
 
@@ -33,7 +34,7 @@ covers:
 | 承認 | `approvals.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx` | 待っているものの一覧、承認資料を読んで決める。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
 | スプリント | `sprints.tsx`・`sprint-start.tsx`・`sprint-detail.tsx` | 始める・読む・続きから流す・取り消す |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/attention.ts` | 3 つの区分のタブ・次にする対応・項目の行・要対応の数え方 |
-| 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、登録・動作環境（送信の一時停止）・NDF の認証（状態・使用率・ログインのやり直し）・登録の解除 |
+| 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、登録・動作環境（送信の一時停止）・NDF の認証（状態・使用率・ログインのやり直し）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除 |
 | プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・割り当ての移し・閉じる（設定の「チーム」の「プロジェクト」の項目の中） |
 | チームの管理 | `usage.tsx`・`audit.tsx` | 利用量と上限・監査ログ（設定の「チーム」の項目の中） |
 | 設定の部品 | `shared/` の残り | 保存の流れと入力の形をそろえる |
@@ -126,6 +127,7 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）と、設定の「
 - **チームを作る・抜けるは、自分の「所属チーム」に置く**。チームの区分には、選んだチームの項目だけを置く。抜ける決まりは [利用者とチーム](users-and-teams.md#画面の決まり) にある
 - メンバーには、読める項目だけを出し、変えられるのはオーナーだけだと書く（決定 120 のまま）
 - 前の自分の設定・チーム・プロジェクトの設定でできたことは、落とさない。モックに無い送信の一時停止は、状態と戻し方だけを「動作環境」に出す
+- **同時実行の上限は、決めていなくても「設定済み」にする**。既定で動くからである。マシン全体を決めていなければ、今の値は「自動」と出す。既定がマシンのメモリで変わり、画面からは数を言えない。マシンがまだ知らせていなくても入力欄を出す。値は API に残り、マシンがつながったときに受ける
 - **実行の場所の項目を置かない**。選べるのは手元のマシンだけで、ホステッドは選択肢に出さないので、選ぶものが無い。操作は残し、古い URL はチームの区分へ移す
 
 ## セッションを始めてから指示するまで

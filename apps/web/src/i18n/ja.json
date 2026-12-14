@@ -849,6 +849,15 @@
           "offKeep": "終わるまで続ける",
           "offStop": "停止する（会話と作業内容は残ります）"
         },
+        "concurrency": {
+          "help": "同時に実行する Issue の数です。承認待ちと失敗は数えません。",
+          "machineHelp": "マシン全体の上限は、メモリ不足などを防ぐための値です。通常は、コンテナごとの上限だけを調整してください。空にすると、既定（20 件。メモリの少ないマシンでは「Docker が使えるメモリ（GB）− 4」件）に戻します。",
+          "keepRunning": "下げても、実行中のものは止めません。承認・回答・見回りで再開したものは、上限を超えても実行し、その間は新しく始めません。",
+          "save": "保存",
+          "saved": "同時実行の上限を保存しました",
+          "value": "コンテナごと {{container}} 件 ・ マシン全体 {{machine}} 件",
+          "valueAuto": "コンテナごと {{container}} 件 ・ マシン全体 自動"
+        },
         "laneRepos": "画面から開発を流すことを許したリポジトリ",
         "laneConcurrency": "同時に進める課題 {{count}} 件",
         "laneConcurrencyUnset": "同時に進める課題の数は NDF の設定のまま",
@@ -1554,6 +1563,17 @@
         "invalid": "動いているセッションをどうするかを選び直してください"
       }
     },
+    "machine_concurrency_update": {
+      "container": {
+        "label": "コンテナごと",
+        "required": "コンテナごとの上限を書いてください",
+        "invalid": "1 から 64 までの整数を書いてください"
+      },
+      "machine": {
+        "label": "マシン全体",
+        "invalid": "1 から 64 までの整数を書くか、空にしてください"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "月間上限額",
@@ -2172,7 +2192,6 @@
       "containersCount_one": "集めている置き場 {{count}} 件",
       "containersCount_other": "集めている置き場 {{count}} 件",
       "limits": "同時実行の上限",
-      "limitsUnknown": "マシンがまだ知らせていません",
       "teams": "使用するチーム",
       "teamsNone": "使うチームがありません",
       "removal": "登録の解除",

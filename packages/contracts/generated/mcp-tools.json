@@ -10745,6 +10745,30 @@
                         }
                       ]
                     },
+                    "container_concurrency": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "machine_concurrency": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -10779,6 +10803,8 @@
                     "enabled_team_ids",
                     "containers",
                     "free_memory_bytes",
+                    "container_concurrency",
+                    "machine_concurrency",
                     "response_unverified_at"
                   ],
                   "additionalProperties": false
