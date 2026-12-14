@@ -61,11 +61,11 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi } = {}) {
+export function world(options: { plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
-  const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {});
+  const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, options.logSink ?? (() => {}));
   const KEYS: Record<string, string> = { "machine-lanes": "open_machine_id", "team-lanes": "open_team_id", "user-seats": "user_id", "team-projects": "current_team_id", transfers: "transfer_pending", waiting: "project_id" };
   const db: Db = {
     ...table.db,

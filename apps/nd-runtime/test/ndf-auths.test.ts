@@ -1,0 +1,168 @@
+import type { MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
+import { sealCode } from "@nd-factory/core/sealed-code";
+import { describe, expect, it } from "vitest";
+import type { CommandResult, StreamProcess } from "../src/command.ts";
+import { codeIn, createNdfAuthManager, statusesOf, urlIn } from "../src/ndf-auths.ts";
+
+// NDF の認証のログイン（machines.md の「画面からの認証」）。docker は偽の実行器で差し替える
+
+const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
+const URL_ = "https://claude.example.com/oauth/authorize?code=true&state=example";
+// 作り物の認証コード
+const PLAIN = "example-auth-code-0123456789#example-state";
+const T0 = Date.parse("2026-12-10T03:04:05.000Z");
+
+type Call = { args: readonly string[]; input: string | undefined };
+
+function setup(answer: (command: readonly string[], input: string | undefined) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" })) {
+  const calls: Call[] = [];
+  const problems: string[] = [];
+  const clock = { ms: T0 };
+  const streams: { args: readonly string[]; written: string[]; emit: (text: string) => void; exit: (code: number) => void }[] = [];
+  const auths = createNdfAuthManager({
+    // authArgs は session.sh の command をそのまま返す（docker の前の引数は session-containers.ts が作る）
+    authArgs: async (command) => [...command],
+    docker: async (args, opts) => {
+      calls.push({ args, input: opts?.input });
+      return answer(args, opts?.input);
+    },
+    stream: (args) => {
+      const listeners: ((text: string) => void)[] = [];
+      let exit: (code: number) => void = () => undefined;
+      const written: string[] = [];
+      const exited = new Promise<number>((resolve) => (exit = resolve));
+      streams.push({ args, written, emit: (text) => listeners.forEach((l) => l(text)), exit: (code) => exit(code) });
+      return { onOutput: (l) => listeners.push(l), write: (text) => written.push(text), kill: () => exit(137), exited } satisfies StreamProcess;
+    },
+    now: () => clock.ms,
+    onReport: () => undefined,
+    onProblem: (reason) => problems.push(reason),
+  });
+  const login = (over: Partial<MachineAuthLogin> = {}): MachineAuthLogin => ({ login_id: LOGIN, kind: "claude", name: "main", state: "requested", sealed: null, ...over });
+  return { auths, calls, problems, clock, streams, login };
+}
+
+const urlStep = (command: readonly string[]): CommandResult => (command[1] === "claude-url" ? { code: 0, stdout: `Open this URL:\n${URL_}\n`, stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
+
+describe("Claude アカウントのログイン", () => {
+  it("1 段目で URL と公開鍵を知らせ、受け取った暗号文をすぐ受け取ったと知らせてから開き、認証コードを標準入力だけで 2 段目へ渡す", async () => {
+    const at = setup(urlStep);
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    expect(at.calls.map((c) => c.args)).toEqual([["login", "claude-url", "main"]]);
+    const waiting = at.auths.reports()[0];
+    expect(waiting).toMatchObject({ login_id: LOGIN, kind: "waiting", url: URL_, user_code: null });
+    const publicKey = waiting?.kind === "waiting" ? (waiting.public_key ?? "") : "";
+    at.auths.sent(at.auths.reports(), undefined);
+
+    at.auths.accept([at.login({ state: "sent", sealed: await sealCode(publicKey, PLAIN) })]);
+    await at.auths.idle();
+    expect(at.auths.reports().map((r) => r.kind)).toEqual(["received", "succeeded"]);
+    const second = at.calls[1];
+    expect(second).toEqual({ args: ["login", "claude-code", "main"], input: `${PLAIN}\n` });
+    // 平文は引数に無い
+    expect(JSON.stringify(at.calls.map((c) => c.args))).not.toContain(PLAIN);
+    expect(JSON.stringify(at.auths.reports())).not.toContain(PLAIN);
+    // 終わった後に状態を読み直す
+    expect(at.calls[2]?.args).toEqual(["status"]);
+  });
+
+  it("違うコードで 2 段目が失敗したら rejected を知らせる（画面から始め直せる）", async () => {
+    const at = setup((command) => (command[1] === "claude-code" ? { code: 1, stdout: "", stderr: "invalid_grant" } : urlStep(command)));
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    const waiting = at.auths.reports()[0];
+    at.auths.sent(at.auths.reports(), undefined);
+    at.auths.accept([at.login({ state: "sent", sealed: await sealCode(waiting?.kind === "waiting" ? (waiting.public_key ?? "") : "", "wrong") })]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([
+      { login_id: LOGIN, kind: "received" },
+      { login_id: LOGIN, kind: "failed", problem: "rejected" },
+    ]);
+  });
+
+  it("10 分を過ぎて鍵を捨てたログインと、鍵を持たないログイン（起こし直した後）は、暗号文を開かずに失敗を知らせる", async () => {
+    const at = setup(urlStep);
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    const waiting = at.auths.reports()[0];
+    const sealed = await sealCode(waiting?.kind === "waiting" ? (waiting.public_key ?? "") : "", PLAIN);
+    at.auths.sent(at.auths.reports(), undefined);
+    at.clock.ms += 10 * 60_000;
+    at.auths.accept([at.login({ state: "sent", sealed })]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([
+      { login_id: LOGIN, kind: "received" },
+      { login_id: LOGIN, kind: "failed", problem: "cli_failed" },
+    ]);
+    expect(at.calls.some((c) => c.args[1] === "claude-code")).toBe(false);
+  });
+
+  it("処理中と、知らせを送る前のログインは二重に受けない", async () => {
+    const at = setup(urlStep);
+    at.auths.accept([at.login()]);
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    expect(at.calls).toHaveLength(1);
+  });
+});
+
+describe("デバイスの形のログイン", () => {
+  it("GitHub の出力から URL とコードを拾って知らせ、Enter の待ちを進め、終わったら成功を知らせる", async () => {
+    const at = setup();
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const stream = at.streams[0];
+    expect(stream?.args).toEqual(["login", "github"]);
+    stream?.emit("! First copy your one-time code: ABCD-1234\n");
+    stream?.emit("Press Enter to open https://github.com/login/device in your browser...\n");
+    expect(stream?.written).toEqual(["\n"]);
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "waiting", url: "https://github.com/login/device", user_code: "ABCD-1234", public_key: null }]);
+    stream?.exit(0);
+    await at.auths.idle();
+    expect(at.auths.reports().at(-1)).toEqual({ login_id: LOGIN, kind: "succeeded" });
+  });
+
+  it("CLI がイメージに無ければ cli_missing を知らせる", async () => {
+    const at = setup();
+    at.auths.accept([at.login({ kind: "codex", name: null })]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    at.streams[0]?.exit(127);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_missing" }]);
+  });
+});
+
+describe("出力の読み取り", () => {
+  it("URL とデバイスのコードを拾い、色の制御文字を落とす", () => {
+    expect(urlIn("\u001b[1mhttps://github.com/login/device\u001b[0m")).toBe("https://github.com/login/device");
+    expect(urlIn("no url")).toBeNull();
+    expect(codeIn("code: WXYZ-9876")).toBe("WXYZ-9876");
+  });
+
+  it("状態は名前と使用率だけを残し、メールアドレスと組織の名前を持ち出さない", () => {
+    const stdout = JSON.stringify({
+      github: "ready",
+      codex: "unset",
+      kiro: "relogin",
+      accounts: [
+        { name: "main", error: false, five_hour: 65, seven_day: 83.4, five_hour_resets_at: "2026-12-14T12:00:00.000+00:00", seven_day_resets_at: "2026-12-18T17:00:00.450379+00:00", email: "ops@example.com", org_name: "acme" },
+        { name: "sub", error: true, five_hour: null, seven_day: null },
+        { name: "Bad Name", error: false },
+      ],
+    });
+    const statuses = statusesOf(stdout);
+    expect(statuses).toEqual([
+      { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
+      { kind: "codex", name: null, state: "unset", usage_percent: null, resets_at: null },
+      { kind: "kiro", name: null, state: "relogin", usage_percent: null, resets_at: null },
+      { kind: "claude", name: "main", state: "ready", usage_percent: 83, resets_at: "2026-12-18T17:00:00.450Z" },
+      { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null },
+    ]);
+    expect(JSON.stringify(statuses)).not.toContain("example.com");
+    expect(statusesOf("not json")).toEqual([]);
+  });
+});
