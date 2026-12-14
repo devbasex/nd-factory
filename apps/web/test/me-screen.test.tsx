@@ -130,6 +130,7 @@ type Options = {
   ownStorage?: boolean;
   readTime?: ScreenIo["readTime"];
   isCurrent?: ScreenIo["auth"]["isCurrent"];
+  locale?: "ja" | "en";
 };
 
 function meScreen(o: Options = {}) {
@@ -149,6 +150,7 @@ function meScreen(o: Options = {}) {
       onSettings={o.onSettings}
       ownStorage={o.ownStorage}
     />,
+    createI18n(o.locale ?? "ja", "UTC", () => NOW),
   );
   return { ...view, calls };
 }
@@ -1141,6 +1143,19 @@ describe("R14 の通知先（F15）", () => {
     click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "外す"));
     click(dialogButton("外す"));
     await until(() => expect(browser.unsubscribe).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    { locale: "ja", add: "この端末を足す", told: "通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります" },
+    { locale: "ja", add: "Slack を足す", told: "通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります" },
+    { locale: "en", add: "Add this device", told: "the arrival of a notification can itself reveal project activity to anyone who sees the screen" },
+    { locale: "en", add: "Add Slack", told: "the arrival of a notification can itself reveal project activity to anyone who sees the screen" },
+  ] as const)("足す前の案内に、着信そのもので動きが伝わりうることを出す（$locale・$add）", async ({ locale, add, told }) => {
+    pushBrowser("granted");
+    const { host } = meScreen({ webPushPublicKey: PUBLIC_KEY, locale });
+    await until(() => expect(buttonNamed(targets(host), add)?.disabled).toBe(false));
+    click(buttonNamed(targets(host), add));
+    expect(dialog()?.textContent).toContain(told);
   });
 
   it("許可を断られたら、何も送らずに直し方を出す", async () => {
