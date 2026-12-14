@@ -7,13 +7,13 @@ import { formatDate, formatDateTime } from "../../i18n/format.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
-import { StatusBadge } from "../../ui/status-badge.tsx";
+import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
-import { lastHumanOf } from "./chunks.ts";
-import { groupSessions, type MachineGroupData, type PlacementData, placementLabel, type SessionData, sessionKey } from "./group-sessions.ts";
+import { lastBranchOf, lastHumanOf } from "./chunks.ts";
+import { groupSessions, type MachineGroupData, type PlacementData, placementLabel, type SessionData, sessionKey, type SessionStateKind, splitByState, stateAsOf, stateKindOf } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { RunList, type RunRow } from "./run-list.tsx";
@@ -21,7 +21,7 @@ import { useForgetRemovedMachines } from "./session-cache.ts";
 import { SessionStatusHint, useStatusNow } from "./session-status-view.tsx";
 
 // R2 の「手元のマシン」のセクション（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。自分のマシン → 置き場（ホスト・各コンテナ）→
-// オーガナイザーとレーンの 3 段で出し、行から R17 を開く。自分のマシンが無ければ何も出さない
+// 会話の 3 段で出し、行から R17 を開く。会話は返事待ち・作業中・待機中の順に並べ、終わったものは畳む。自分のマシンが無ければ何も出さない
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
 const POLL_MS = 2000;
@@ -31,11 +31,19 @@ const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 // runs は、この項目ができる前に端末へ置いた写しには無い
+const STATE_BADGES: Record<Exclude<SessionStateKind, "unknown">, StatusBadgeProps> = {
+  asking: { tone: "waiting", labelKey: "local.session.state.asking" },
+  working: { tone: "running", labelKey: "local.session.state.working" },
+  waiting: { tone: "pending", labelKey: "local.session.state.waiting" },
+  ended: { tone: "done", labelKey: "local.session.state.ended" },
+};
 type Listed = { machines: MachineRow[]; sessions: SessionRow[]; runs?: RunRow[] };
 
-// 端末のキャッシュのチャンク（R17 が書く）から、行ごとの最後の人の発言を出す。行ごとに 1 回だけ読む
-function useLastHumans(device: ScreenDevice | null, sessions: readonly SessionRow[]): ReadonlyMap<string, string> {
-  const [names, setNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+type LastSeen = { names: ReadonlyMap<string, string>; branches: ReadonlyMap<string, string> };
+
+// 端末のキャッシュのチャンク（R17 が書く）から、行ごとの最後の人の発言とブランチを出す。行ごとに 1 回だけ読む
+function useLastSeen(device: ScreenDevice | null, sessions: readonly SessionRow[]): LastSeen {
+  const [seen, setSeen] = useState<LastSeen>(() => ({ names: new Map(), branches: new Map() }));
   const asked = useRef(new Set<string>());
   useEffect(() => {
     if (device === null) return;
@@ -48,13 +56,17 @@ function useLastHumans(device: ScreenDevice | null, sessions: readonly SessionRo
         .readSnapshot("local-messages", key)
         .then((found) => {
           if (found.kind !== "value") return;
-          const text = lastHumanOf((found.value as { items: ListRow<"local_messages.list">[] }).items);
-          if (text !== null) setNames((prev) => new Map(prev).set(key, text));
+          const { items } = found.value as { items: ListRow<"local_messages.list">[] };
+          const [text, branch] = [lastHumanOf(items), lastBranchOf(items)];
+          setSeen((prev) => ({
+            names: text === null ? prev.names : new Map(prev.names).set(key, text),
+            branches: branch === null ? prev.branches : new Map(prev.branches).set(key, branch),
+          }));
         })
         .catch(() => {});
     }
   }, [device, sessions]);
-  return names;
+  return seen;
 }
 
 export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">; io: ScreenIo }) {
@@ -100,7 +112,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
   const value = valueOf(read);
   useForgetRemovedMachines(io.device, value);
   const sessions = useMemo(() => value?.sessions ?? [], [value?.sessions]);
-  const names = useLastHumans(io.device, sessions);
+  const { names, branches } = useLastSeen(io.device, sessions);
   const now = useStatusNow(io.clock);
 
   if (read.kind === "loading") return <Loading />;
@@ -110,7 +122,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
     <section className="nd-local-machines" data-part="local-machines" aria-label={t("local.machines.title")}>
       <h2>{t("local.machines.title")}</h2>
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
-      {groupSessions(value.machines, sessions, names).map((group) => (
+      {groupSessions(value.machines, sessions, names, branches).map((group) => (
         <MachineGroup key={group.machine.machine_id} group={group} runs={(value.runs ?? []).filter((run) => run.machine_id === group.machine.machine_id)} now={now} />
       ))}
       <p className="nd-note">{t("local.machines.containerNote")}</p>
@@ -149,18 +161,26 @@ function MachineGroup({ group, runs, now }: { group: MachineGroupData; runs: rea
       <RunList runs={runs} />
       {placements.length === 0 ? <p className="nd-note">{t("local.machines.noSessions")}</p> : null}
       {placements.map((placement) => (
-        <PlacementGroup key={placement.containerId} placement={placement} now={now} />
+        <PlacementGroup key={placement.containerId} machine={machine} placement={placement} now={now} />
       ))}
     </div>
   );
 }
 
-function PlacementGroup({ placement, now }: { placement: PlacementData; now: number }) {
+function PlacementGroup({ machine, placement, now }: { machine: MachineRow; placement: PlacementData; now: number }) {
   const { t, locale, timeZone } = useI18n();
   const label = placementLabel(
     placement.kind === "host" ? { kind: "host" } : { kind: "container", id: placement.containerId, name: placement.name },
   );
   const lastAt = placement.lastReceivedAt;
+  const { live, unknown, ended } = splitByState(placement.sessions, (session) => session.row);
+  const cards = (sessions: readonly SessionData[]) => (
+    <ul className="nd-local-rows">
+      {sessions.map((session) => (
+        <SessionCard key={session.key} session={session} asOf={stateAsOf(machine, session.row, now)} now={now} />
+      ))}
+    </ul>
+  );
   return (
     <div className="nd-placement" data-placement={placement.containerId}>
       <h4 title={label.title === "" ? undefined : label.title}>{label.text ?? t("local.session.placeHost")}</h4>
@@ -177,23 +197,40 @@ function PlacementGroup({ placement, now }: { placement: PlacementData; now: num
           )}
         </p>
       ) : null}
-      <ul className="nd-local-rows">
-        {placement.sessions.map((session) => (
-          <SessionCard key={session.key} session={session} now={now} />
-        ))}
-      </ul>
+      {live.length === 0 ? null : cards(live)}
+      {unknown.length === 0 ? null : (
+        <div data-part="unknown-sessions">
+          <h5>{t("local.machines.unknown")}</h5>
+          <p className="nd-note">{t("local.machines.unknownNote")}</p>
+          {cards(unknown)}
+        </div>
+      )}
+      {ended.length === 0 ? null : (
+        <details className="nd-local-ended" data-part="ended-sessions">
+          <summary>{t("local.machines.ended", { count: String(ended.length) })}</summary>
+          {cards(ended)}
+        </details>
+      )}
     </div>
   );
 }
 
-function SessionCard({ session, now }: { session: SessionData; now: number }) {
+function SessionCard({ session, asOf, now }: { session: SessionData; asOf: string | null; now: number }) {
   const { t, locale, timeZone } = useI18n();
   const { row } = session;
+  const kind = stateKindOf(row);
   const to = generatePath(routePath("R17"), { machineId: row.machine_id, containerId: row.container_id, sessionId: row.session_id });
   return (
-    <li className="nd-local-row" data-local-session={row.session_id}>
+    <li className="nd-local-row" data-local-session={row.session_id} data-state={kind}>
       <Link to={to}>{session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name}</Link>
       <p className="nd-local-meta">
+        {kind === "unknown" ? null : <StatusBadge {...STATE_BADGES[kind]} />}
+        {asOf === null ? null : (
+          <span className="nd-note" data-part="state-as-of">
+            {t("local.session.stateAsOf")} <TimeText iso={asOf} mode="relative" />
+          </span>
+        )}
+        {session.branch === null ? null : <span data-part="branch">{t("local.session.branch", { branch: session.branch })}</span>}
         <StatusBadge tone="neutral" labelKey="local.session.sourceBadge" />
         <StatusBadge tone="neutral" labelKey={row.role === "organizer" ? "local.session.roleOrganizer" : "local.session.roleConductor"} />
         {row.last_chunk_at === null ? null : (

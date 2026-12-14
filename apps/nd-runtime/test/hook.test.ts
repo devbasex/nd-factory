@@ -7,6 +7,7 @@ import { listMessages, putMessage } from "../src/messages.ts";
 import { main } from "../src/main.ts";
 import { listQuestions, putAnswer } from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
+import { processStart } from "../src/processes.ts";
 import { writeState } from "../src/state.ts";
 import { fakeIo, homebrewNode, type FakeIo } from "./support.ts";
 
@@ -94,6 +95,60 @@ describe("hook", () => {
     await writeFile(join(state, "relay"), "");
     expect((await run("hook", { stdin: input() })).code).toBe(0);
     expect((await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }) })).code).toBe(0);
+  });
+});
+
+describe("hook: 会話の状態", () => {
+  const relay = (): string => join(state, "relay");
+  const env = { CLAUDE_PID: String(process.pid), CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
+  const prompt = (): string => input({ hook_event_name: "UserPromptSubmit" });
+  const event = (name: string): string => input({ hook_event_name: name, background_tasks: [{}] });
+  const read = async () => (await listSessions(relay(), "host"))[0];
+
+  it("Claude Code のプロセスをセッションファイルに残し、UserPromptSubmit から Stop・Interrupt までを作業の途中にする（対話でない起動でも）", async () => {
+    const own = { pid: process.pid, started: await processStart(process.pid) };
+    await run("hook", { stdin: input(), env });
+    expect(await read()).toMatchObject({ process: own });
+    for (const end of ["Stop", "Interrupt"]) {
+      await run("hook", { stdin: prompt(), env });
+      expect(await read()).toMatchObject({ process: own, working: true });
+      // 会話の圧縮は、作業の途中でも起きる
+      await run("hook", { stdin: input({ source: "compact" }), env });
+      expect(await read()).toMatchObject({ working: true });
+      expect((await run("hook", { args: ["wait"], stdin: event(end), env })).code).toBe(0);
+      expect(await read()).not.toHaveProperty("working");
+    }
+  });
+
+  it("作業の途中で落ちた会話を続けると、前の作業の印を残さない。会話が終わると、印も消える", async () => {
+    await run("hook", { stdin: input(), env });
+    await run("hook", { stdin: prompt(), env });
+    await run("hook", { stdin: input({ source: "resume" }), env });
+    expect(await read()).not.toHaveProperty("working");
+    await run("hook", { stdin: prompt(), env });
+    await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }), env });
+    expect(await readdir(join(relay(), "sessions"))).toEqual([]);
+  });
+
+  it("起動の遅れた Stop の hook は、次の作業の印を消さない", async () => {
+    await run("hook", { stdin: input(), env });
+    const before = Date.now() - 1_000;
+    await run("hook", { stdin: prompt(), env });
+    const fake = fakeIo({ home, env, stdin: event("Stop") });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    await hookCommand(fake.io, relayRoot, undefined, { wait: true, startedMs: before });
+    expect(await read()).toMatchObject({ working: true });
+  });
+
+  it("前の版の hook が書いたセッションファイルには、次の指示のときにプロセスを足す。送らない会話には印を置かない", async () => {
+    await run("hook", { stdin: input() });
+    expect(await read()).not.toHaveProperty("process");
+    await run("hook", { stdin: prompt(), env });
+    expect(await read()).toMatchObject({ name: "app", process: { pid: process.pid }, working: true });
+    const quiet = { ...env, ND_RUNTIME_NO_RELAY: "1" };
+    await run("hook", { stdin: input(), env: quiet });
+    await run("hook", { stdin: prompt(), env: quiet });
+    expect(await read()).not.toHaveProperty("working");
   });
 });
 

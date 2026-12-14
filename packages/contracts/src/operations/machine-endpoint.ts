@@ -12,6 +12,7 @@ import {
   keyStorage,
   laneReport,
   localRole,
+  localSessionStateShape,
   OPEN_QUESTIONS_MAX,
   PLACES_MAX,
   placeContainerId,
@@ -221,6 +222,8 @@ export const heartbeatSession = z.strictObject({
   ndf_version: z.string().min(1).max(32).optional(),
   // 今開いている問いの ID。無ければ省く（サーバーは空として書く）
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
+  // 会話の状態。分からなければ省く（サーバーは前の値を消す）
+  state: z.strictObject(localSessionStateShape).optional(),
 });
 
 export type HeartbeatSession = z.infer<typeof heartbeatSession>;

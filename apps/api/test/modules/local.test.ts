@@ -1606,6 +1606,29 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(stateOf(s.e, 1)).toBe("pending");
   });
 
+  it("ハートビートの会話の状態を行に書き、一覧が返す。つながらなくなっても最後の状態のまま変えず、状態を送らない版の会話は null にする", async () => {
+    const s = await online();
+    const session = { container_id: "host", session_id: "organizer-1", name: "acme", role: "organizer", started_at: "2026-12-11T03:00:00.000Z" };
+    const listed = async (nowMs: number) => {
+      const ctx = { db: s.e.table.db, principal: human(mh.OWNER), clock: { epochMs: () => nowMs }, requestScope: new Map() } as never;
+      const { result } = await createLocalHandlers({})["local_sessions.list"]!({}, ctx);
+      return (result as unknown as { items: { state: unknown; place_state: string }[] }).items.map((item) => [item.state, item.place_state]);
+    };
+    for (const kind of ["asking", "working", "waiting", "ended"]) {
+      const state = { kind, at: "2026-12-11T03:30:00.000Z" };
+      await heartbeat(s, [{ ...session, state }]);
+      expect(await listed(mh.NOW)).toEqual([[state, "online"]]);
+    }
+    const last = { kind: "working", at: "2026-12-11T03:40:00.000Z" };
+    await heartbeat(s, [{ ...session, state: last }]);
+    expect(await listed(mh.NOW + 86_400_000)).toEqual([[last, "offline"]]);
+    // 一覧から外れただけ（一時停止・読めない回）では変えない
+    await heartbeat(s);
+    expect(sessionRow(s.e, HOST)?.state).toEqual(last);
+    await heartbeat(s, [session]);
+    expect(await listed(mh.NOW)).toEqual([[null, "online"]]);
+  });
+
   it("ハートビートの会話の開いている問いを行に書き、載らなければ空に戻す", async () => {
     const s = await online();
     const session = { container_id: "host", session_id: "organizer-1", name: "acme", role: "organizer", started_at: "2026-12-11T03:00:00.000Z" };

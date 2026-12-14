@@ -7,6 +7,7 @@ import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/l
 import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
 import { listMessages, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
+import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
@@ -182,6 +183,25 @@ export async function dockerContainerStates(ctx: CollectorContext): Promise<Read
 }
 
 /**
+ * 動いている開発コンテナへ `docker exec` を 1 回打ち、番号ごとに、プロセスの始まった時刻の印（無ければ null）を返す。番号はコンテナの中のもの。
+ * `docker` を呼べない・exec が失敗したときは null（有無を確かめられない）。`dockerId` には、`dockerContainerStates` が返した ID だけを渡す
+ */
+export async function containerProcesses(ctx: CollectorContext, dockerId: string, pids: readonly number[]): Promise<ReadonlyMap<number, string | null> | null> {
+  const script = 'for p; do cat "/proc/$p/stat" 2>/dev/null; done; echo end';
+  let result: DockerResult;
+  try {
+    result = await ctx.docker(["exec", "--user", "0", dockerId, "sh", "-c", script, "sh", ...pids.map(String)], { timeoutMs: COLLECT_TIMEOUT_MS });
+  } catch {
+    return null;
+  }
+  // 最後まで動いたときだけ、載っていない番号を「無い」と読む
+  const lines = result.stdout.trimEnd().split("\n");
+  if (result.code !== 0 || lines.pop() !== "end") return null;
+  const found = new Map(lines.flatMap((line) => parseProcStat(line) ?? []).map((p) => [p.pid, p.started]));
+  return new Map(pids.map((pid) => [pid, found.get(pid) ?? null]));
+}
+
+/**
  * 1 日に 1 回、消したコンテナのディレクトリを収集コンテナに片付けさせる。前の成功から 24 時間たっていない・`docker` を使えない・
  * 失敗したときは null を返す（呼ぶ側は成功の時刻を書かない）。成功したら消したコンテナの ID の並びを返す
  */
@@ -304,6 +324,8 @@ function sessionFileOf(notice: SessionNotice): Record<string, unknown> {
     transcript_path: notice.transcriptPath,
     ...(notice.configDir === undefined ? {} : { config_dir: notice.configDir }),
     ...(notice.noRelay === true ? { relay: false } : {}),
+    ...(notice.process === undefined ? {} : { process: notice.process }),
+    ...(notice.working === true ? { working: true } : {}),
   };
 }
 

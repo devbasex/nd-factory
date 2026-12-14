@@ -40,6 +40,7 @@ import { approvalDue } from "./approvals.ts";
 import {
   answerOnce,
   collectOnce,
+  containerProcesses,
   createCollectorContext,
   createDockerRunner,
   dockerContainerStates,
@@ -89,11 +90,12 @@ import {
 import { createLaneRunner } from "./lanes.ts";
 import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
 import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, RUNS_POLL_MS, type NdfRuns, type RepoStatus } from "./ndf-runs.ts";
+import { processStart } from "./processes.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
-import { hostProjectsRoots, subagentsDir } from "./sessions.ts";
+import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, isErrno, readState, updateState, type LaneRepo, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, isErrno, readState, updateState, type LaneRepo, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -156,6 +158,8 @@ export type RunDeps = KeyDeps & {
   git?: CommandRunner;
   /** 承認と差し戻しを打つか（既定は lanes.ts の `ANSWERS_READY`。テストは差し替える） */
   answersReady?: boolean;
+  /** プロセスの始まった時刻の印を読む（既定は processes.ts の `processStart`。テストは差し替える） */
+  processStart?: (pid: number) => Promise<string | null>;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
   logger?: RuntimeLogger;
 };
@@ -282,7 +286,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let recordsChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges }));
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()] }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -307,8 +311,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let pendingResumes: PauseRecord[] = [];
   /** 最後のハートビートに載せた置き場（状態の写しの「集めているコンテナ」） */
   let lastPlaces: HeartbeatPlace[] = [];
-  /** 2xx のハートビートで最後に知らせた手元の会話（開いている問いの ID を含む） */
-  const reported = new Map<string, HeartbeatSession>();
+  /** 2xx のハートビートで最後に知らせた手元の会話。起き直した後も、止まっていた間に終わった会話を見つけるため、`state.json` に残す */
+  const reported = new Map<string, ReportedSession>((initial.reported_sessions ?? []).map((r) => [keyOf(r.session.container_id, r.session.session_id), r]));
+  /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
+  const aliveProcesses = new Set<string>();
+  const goneProcesses = new Set<string>();
   /** 共有ディレクトリの問いの状態。開発コンテナの分は、最後に収集コンテナで読めた値 */
   let hostQuestions: QuestionState[] = [];
   let containerQuestions: (QuestionState & { container_id: string })[] = [];
@@ -540,11 +547,68 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       .filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId)
       .map((q) => q.question_id)
       .slice(-OPEN_QUESTIONS_MAX);
-  /** 問いを開いたと知らせた後に終わった会話。開いている問いが無いことを、もう 1 度だけ知らせる */
-  const endedWithQuestions = (): HeartbeatSession[] => {
-    const current = new Set(reportedAll().map((n) => keyOf(n.containerId, n.sessionId)));
-    return [...reported].filter(([key, s]) => s.open_questions !== undefined && !current.has(key)).map(([, { open_questions: _closed, ...session }]) => session);
+  const noticeKey = (notice: SessionNotice): string => keyOf(notice.containerId, notice.sessionId);
+  const processKeyOf = (notice: SessionNotice): string => JSON.stringify([noticeKey(notice), notice.process]);
+  const endedSignature = (notice: SessionNotice): string => JSON.stringify(["ended", notice.process]);
+  /** 終わりの hook が来ないまま、プロセスが無くなった会話か。同じプロセスは戻らないので、一度確かめたら確かめ直さない */
+  const isGone = (notice: SessionNotice): boolean =>
+    notice.process !== undefined && (goneProcesses.has(processKeyOf(notice)) || reported.get(noticeKey(notice))?.signature === endedSignature(notice));
+  /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
+  const signatureOf = (notice: SessionNotice): string =>
+    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, openQuestions(notice.containerId, notice.sessionId)]);
+  const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
+
+  /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れない */
+  const checkProcesses = async (places: readonly HeartbeatPlace[]): Promise<void> => {
+    aliveProcesses.clear();
+    const startOf = deps.processStart ?? ((pid: number) => processStart(pid));
+    const notices = reportedAll().filter((notice) => !isGone(notice));
+    const readStarts = async (containerId: string, pids: readonly number[]): Promise<ReadonlyMap<number, string | null> | null> => {
+      if (containerId === HOST_CONTAINER_ID) {
+        const starts = await Promise.all(pids.map(async (pid) => [pid, await startOf(pid).catch(() => undefined)] as const));
+        return new Map(starts.flatMap(([pid, started]) => (started === undefined ? [] : [[pid, started]])));
+      }
+      const place = places.find((p) => p.container_id === containerId);
+      const dockerId = containerScan?.containers.find((c) => c.container_id === containerId)?.docker_container_id;
+      // どの Docker のコンテナか分からなければ、止まったかも確かめられない
+      if (place === undefined || dockerId === undefined) return null;
+      return place.state === "running" ? await containerProcesses(collector, dockerId, pids) : new Map(pids.map((pid) => [pid, null]));
+    };
+    await Promise.all(
+      [...new Set(notices.map((notice) => notice.containerId))].map(async (containerId) => {
+        const here = notices.flatMap((notice) => (notice.containerId === containerId && notice.process !== undefined ? [{ key: processKeyOf(notice), process: notice.process }] : []));
+        if (here.length === 0) return;
+        const starts = await readStarts(containerId, here.map((item) => item.process.pid));
+        for (const { key, process: { pid, started } } of here) {
+          const now = starts?.get(pid);
+          if (now !== undefined) (now === started ? aliveProcesses : goneProcesses).add(key);
+        }
+      }),
+    );
   };
+  /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
+  const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
+    if (notice.process === undefined) return undefined;
+    if (isGone(notice)) return { kind: "ended", at };
+    if (!aliveProcesses.has(processKeyOf(notice))) {
+      const last = reported.get(noticeKey(notice))?.session.state;
+      return last?.kind === "ended" ? undefined : last;
+    }
+    if (openQuestions(notice.containerId, notice.sessionId).length > 0) return { kind: "asking", at };
+    return { kind: notice.working === true ? "working" : "waiting", at };
+  };
+  /** 知らせた後にセッションファイルが消えた会話。その置き場の今のセッションファイルを読めていないものは除く */
+  const vanished = (): ReportedSession[] => {
+    const current = new Set(reportedAll().map(noticeKey));
+    const rejected = [...(scan?.rejected ?? []), ...(containerScan?.rejected ?? [])].filter((item) => item.scope === "session");
+    return [...reported.values()].filter(({ session: { container_id, session_id } }) => {
+      if (current.has(keyOf(container_id, session_id)) || (container_id === HOST_CONTAINER_ID ? scan : containerScan) === null) return false;
+      // 開発コンテナの読めないセッションファイルは、どの会話のものか分からない
+      return !rejected.some((item) => item.containerId === container_id && (item.sessionId === session_id || (item.sessionId === "" && item.reason === "unreadable")));
+    });
+  };
+  /** 終わったことを、もう 1 度だけ知らせる会話 */
+  const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended");
   const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
     const knows = (containerId: string): boolean => containerId === HOST_CONTAINER_ID || collectedOk;
     const answers = planAnswers(inputs, allQuestions(), knows);
@@ -584,11 +648,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       runsChanged() ||
       JSON.stringify(laneRunsOf(watchedLanes, laneStatuses)) !== sentLaneRuns ||
       lanesChanged() ||
-      endedWithQuestions().length > 0 ||
-      reportedAll().some((notice) => {
-        const last = reported.get(keyOf(notice.containerId, notice.sessionId));
-        return last === undefined || (last.open_questions ?? []).join() !== openQuestions(notice.containerId, notice.sessionId).join();
-      });
+      endedSessions().length > 0 ||
+      reportedAll().some(isUnreported);
     return {
       lastRequestAtMs,
       lastRequestKind,
@@ -693,25 +754,26 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const names = new Map((containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
     // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
     const quiet = muted || paused;
-    const sessions = quiet
-      ? []
-      : reportedAll()
-          .map((notice): HeartbeatSession => {
-            const questions = openQuestions(notice.containerId, notice.sessionId);
-            const containerName = names.get(keyOf(notice.containerId, notice.sessionId));
-            return {
-              container_id: notice.containerId,
-              ...(containerName === undefined ? {} : { container_name: containerName }),
-              session_id: notice.sessionId,
-              name: notice.name,
-              role: notice.role,
-              started_at: notice.startedAt,
-              ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
-              ...(questions.length === 0 ? {} : { open_questions: questions }),
-            };
-          })
-          .concat(endedWithQuestions())
-          .slice(0, SESSIONS_MAX);
+    const ended = endedSessions().map(({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({ ...session, state: { kind: "ended", at: readAt } }));
+    // プロセスの無くなった会話はファイルが残り続けるので、終わったと知らせた後は載せない
+    const listed = reportedAll().filter((notice) => !isGone(notice) || isUnreported(notice));
+    const present = listed.map((notice): HeartbeatSession => {
+      const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
+      const containerName = names.get(noticeKey(notice));
+      const state = sessionStateOf(notice, readAt);
+      return {
+        container_id: notice.containerId,
+        ...(containerName === undefined ? {} : { container_name: containerName }),
+        session_id: notice.sessionId,
+        name: notice.name,
+        role: notice.role,
+        started_at: notice.startedAt,
+        ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
+        ...(questions.length === 0 ? {} : { open_questions: questions }),
+        ...(state === undefined ? {} : { state }),
+      };
+    });
+    const sessions = quiet ? [] : [...ended, ...present].slice(0, SESSIONS_MAX);
     const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
     // 変わらなくても毎回載せる。サーバーが 1 回の書き込みに失敗しても、次の回が同じ所から続く
@@ -912,7 +974,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 
   const doHeartbeat = async (): Promise<Step> => {
     const current = await refresh();
-    const body = heartbeatBody(current, await heartbeatPlaces());
+    const places = await heartbeatPlaces();
+    if (!muted && !paused) await checkProcesses(places ?? []);
+    const body = heartbeatBody(current, places);
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -920,11 +984,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const result = await sendSigned("heartbeats/create", body, ctx);
     if (result.kind !== "ok") return handleFailure(result);
     lastHeartbeatAtMs = sentAt;
-    const alive = new Set(reportedAll().map((n) => keyOf(n.containerId, n.sessionId)));
+    // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない
+    for (const { session } of vanished()) if (session.state?.kind === "ended") reported.delete(keyOf(session.container_id, session.session_id));
+    const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
     for (const session of body.sessions) {
       const key = keyOf(session.container_id, session.session_id);
-      if (alive.has(key)) reported.set(key, session);
-      else reported.delete(key);
+      const notice = notices.get(key);
+      if (notice === undefined) reported.delete(key);
+      else reported.set(key, { session, signature: signatureOf(notice) });
     }
     const response = heartbeatResponse.safeParse(result.body).data;
     if (response?.has_inputs === true) inputsDue = true;

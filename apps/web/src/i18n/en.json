@@ -1641,7 +1641,15 @@
         "system": "System",
         "other": "Other"
       },
-      "unitAria": "{{kind}} {{at}}"
+      "unitAria": "{{kind}} {{at}}",
+      "state": {
+        "asking": "Waiting for your answer",
+        "working": "Working",
+        "waiting": "Idle",
+        "ended": "Ended"
+      },
+      "stateAsOf": "State as of",
+      "branch": "Branch: {{branch}}"
     },
     "notices": {
       "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
@@ -1670,7 +1678,10 @@
       "noSessions": "No conversations yet. Claude Code conversations you start after installing the hook appear here",
       "readableUntil": "Last received {{at}}. The conversation can be read until {{date}}",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
-      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
+      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here",
+      "unknown": "Conversations with an unknown state",
+      "unknownNote": "The nd runtime has not reported their state. Update it and send the conversation another instruction, and the state becomes known",
+      "ended": "Ended conversations: {{count}}"
     },
     "runs": {
       "title": "Issues in ndf run",

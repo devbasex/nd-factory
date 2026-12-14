@@ -20,6 +20,7 @@ import { startForegroundPolling, useForegroundPolling } from "../shared/foregrou
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
 import { toChunk } from "./chunks.ts";
+import { splitByState } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
@@ -547,23 +548,33 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     ),
   }));
   const behind = transcript.trimmedAfter !== null;
+  const siblings = splitByState(s.siblings, (row) => row);
+  const siblingList = (rows: readonly SessionRow[]) => (
+    <ul>
+      {rows.map((row) => (
+        <li key={`${row.container_id}/${row.session_id}`}>
+          <Link
+            to={`/m/${row.machine_id}/c/${row.container_id}/sessions/${row.session_id}${location.search}`}
+            aria-current={row.container_id === containerId && row.session_id === sessionId ? "page" : undefined}
+          >
+            {row.name}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="nd-local-session" data-state="rows">
       {head}
       <aside className="nd-local-list" aria-label={t("local.session.back")}>
-        <ul>
-          {s.siblings.map((row) => (
-            <li key={`${row.container_id}/${row.session_id}`}>
-              <Link
-                to={`/m/${row.machine_id}/c/${row.container_id}/sessions/${row.session_id}${location.search}`}
-                aria-current={row.container_id === containerId && row.session_id === sessionId ? "page" : undefined}
-              >
-                {row.name}
-              </Link>
-            </li>
-          ))}
-        </ul>
+        {siblingList([...siblings.live, ...siblings.unknown])}
+        {siblings.ended.length === 0 ? null : (
+          <details className="nd-local-ended">
+            <summary>{t("local.machines.ended", { count: String(siblings.ended.length) })}</summary>
+            {siblingList(siblings.ended)}
+          </details>
+        )}
       </aside>
       <div className="nd-local-main">
         <p className="nd-back">

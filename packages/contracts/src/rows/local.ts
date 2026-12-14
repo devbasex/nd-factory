@@ -168,6 +168,12 @@ function sessionSort(row: SessionPart): string {
   return row.agent_id === undefined ? base : `${base}#SUB#${row.agent_id}`;
 }
 
+// 会話の状態（machines.md の「会話の状態」）。asking は返事待ち、working は作業中、waiting は待機中、ended は終わった。
+// at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
+export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
+export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
+export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime };
+
 // 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
 const sessionFile = z.object({
   next_offset: z.int().min(0),
@@ -194,6 +200,8 @@ export const localSessionRow = overwriteRow(1, {
   last_chunk_at: utcDateTime.optional(),
   // 最後のハートビートで開いていた問い
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
+  // 最後のハートビートで知らせた会話の状態。状態を送らない版の nd ランタイムの会話と、プロセスの分からない会話には無い
+  state: z.object(localSessionStateShape).optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;

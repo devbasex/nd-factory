@@ -13,4 +13,4 @@
 | 操作の記録（`audit`） | 操作の記録・主体・入口 | 1 | `docs/nd-factory/glossary/audit.md` |
 | プラットフォーム（`platform`） | 画面・状態の保存先・スキーマの正本など、コンテキストをまたいで使う共通の仕組み | 24 | `docs/nd-factory/glossary/platform.md` |
 | オーガナイザー（`organizer`） | AI のオーガナイザー・オーガナイザーのレーン・会話の項目・付属の画面 | 4 | `docs/nd-factory/glossary/organizer.md` |
-| 手元の会話（`local`） | 手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能 | 9 | `docs/nd-factory/glossary/local.md` |
+| 手元の会話（`local`） | 手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能 | 10 | `docs/nd-factory/glossary/local.md` |

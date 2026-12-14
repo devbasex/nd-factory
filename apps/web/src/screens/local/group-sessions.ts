@@ -16,7 +16,32 @@ export type SessionData = {
   name: string;
   nameIsStartedAt: boolean;
   lastHuman: string | null;
+  // ブランチ。届いていなければ null
+  branch: string | null;
 };
+
+/** 行の会話の状態。状態の届いていない会話（前の版の nd ランタイム、前の形の端末の写し）は unknown */
+export type SessionStateKind = NonNullable<SessionRow["state"]>["kind"] | "unknown";
+export const stateKindOf = (row: SessionRow): SessionStateKind => row.state?.kind ?? "unknown";
+
+const LIVE_ORDER: readonly SessionStateKind[] = ["asking", "working", "waiting"];
+
+/** 返事待ち・作業中・待機中の順に並べた会話と、状態の分からない会話と、終わった会話に分ける。同じ状態の中は元の並びのまま */
+export function splitByState<T>(items: readonly T[], rowOf: (item: T) => SessionRow): { live: readonly T[]; unknown: readonly T[]; ended: readonly T[] } {
+  const of = (kind: SessionStateKind): readonly T[] => items.filter((item) => stateKindOf(rowOf(item)) === kind);
+  return { live: LIVE_ORDER.flatMap(of), unknown: of("unknown"), ended: of("ended") };
+}
+
+// マシンは 70 秒までに状態を確かめ直すので、これより古ければ今の状態とは言えない
+const STATE_FRESH_MS = 180_000;
+
+/** 状態がいつのものかを添える時刻。マシンから今の状態が届いていれば null（終わった会話は、つながっていれば添えない） */
+export function stateAsOf(machine: Pick<MachineRow, "state" | "paused">, row: SessionRow, now: number): string | null {
+  const state = row.state ?? null;
+  if (state === null) return null;
+  if (machine.state !== "online" || machine.paused) return state.at;
+  return state.kind !== "ended" && now - Date.parse(state.at) > STATE_FRESH_MS ? state.at : null;
+}
 
 export type PlacementData = {
   containerId: string;
@@ -55,11 +80,12 @@ const byPlace = (a: PlacementData, b: PlacementData): number =>
 // 置き場の無い行（古い形）はホストに入れる
 const containerOf = (row: SessionRow): string => row.container_id ?? "host";
 
-function dataOf(row: SessionRow, names: ReadonlyMap<string, string>): SessionData {
+function dataOf(row: SessionRow, names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): SessionData {
   const key = sessionKey(row);
   const lastHuman = names.get(key) ?? null;
   const name = row.name !== "" ? row.name : lastHuman;
-  return { key, row, lastHuman, name: name ?? row.started_at, nameIsStartedAt: name === null };
+  const branch = row.status?.workspace?.branch || branches.get(key) || null;
+  return { key, row, lastHuman, branch, name: name ?? row.started_at, nameIsStartedAt: name === null };
 }
 
 function placementOf(machine: MachineRow, containerId: string, sessions: readonly SessionData[]): PlacementData {
@@ -77,13 +103,13 @@ function placementOf(machine: MachineRow, containerId: string, sessions: readonl
   };
 }
 
-function placementsOf(machine: MachineRow, sessions: readonly SessionRow[], names: ReadonlyMap<string, string>): PlacementData[] {
+function placementsOf(machine: MachineRow, sessions: readonly SessionRow[], names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): PlacementData[] {
   const byContainer = new Map<string, SessionData[]>();
   for (const row of sessions) {
     // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
     if (row.machine_id !== machine.machine_id || (row.agent_id ?? null) !== null) continue;
     const id = containerOf(row);
-    byContainer.set(id, [...(byContainer.get(id) ?? []), dataOf({ ...row, container_id: id }, names)]);
+    byContainer.set(id, [...(byContainer.get(id) ?? []), dataOf({ ...row, container_id: id }, names, branches)]);
   }
   return [...byContainer].map(([id, rows]) => placementOf(machine, id, rows)).sort(byPlace);
 }
@@ -93,15 +119,16 @@ export function groupSessions(
   machines: readonly MachineRow[],
   sessions: readonly SessionRow[],
   names: ReadonlyMap<string, string>,
+  branches: ReadonlyMap<string, string> = new Map(),
 ): readonly MachineGroupData[] {
   return [...machines]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((machine) => ({ machine, placements: placementsOf(machine, sessions, names) }));
+    .map((machine) => ({ machine, placements: placementsOf(machine, sessions, names, branches) }));
 }
 
 /** R14 の集めている置き場の一覧。会話のある置き場に、会話の無いコンテナ（マシンの行の places）を足す */
 export function collectedPlaces(machine: MachineRow, sessions: readonly SessionRow[]): readonly PlacementData[] {
-  const withSessions = placementsOf(machine, sessions, new Map());
+  const withSessions = placementsOf(machine, sessions, new Map(), new Map());
   const listed = new Set(withSessions.map((p) => p.containerId));
   const silent = (machine.places ?? [])
     .filter((place) => !listed.has(place.container_id))

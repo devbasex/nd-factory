@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, inputQuestionId, localInputState, localRole, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
@@ -53,6 +53,9 @@ const localSessionRow = z.strictObject({
   status_received_at: at.nullable(),
   // 今開いていて、画面から答えられる問いの ID（サブエージェントの会話は常に空）
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX),
+  // 会話の状態と、マシンがそれを最後に確かめた時刻。分からなければ null（サブエージェントの会話は常に null）。
+  // マシンとつながらない間は、最後に受けた値のまま変わらない
+  state: z.strictObject(localSessionStateShape).nullable(),
 });
 type LocalSessionRow = z.infer<typeof localSessionRow>;
 
@@ -72,15 +75,17 @@ const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   status: { schema: 1, updated_at: "2026-01-02T23:58:30.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_percentage: 42.5 } },
   status_received_at: "2026-01-02T23:58:40.000Z",
   open_questions: [],
+  state: { kind: "waiting", at: "2026-01-02T23:59:30.000Z" },
   ...over,
 });
 
 const QUESTION = `${"0123456789abcdef".repeat(2)}-1767398280000`;
 
 const SESSIONS: LocalSessionRow[] = [
-  session({ open_questions: [QUESTION] }),
-  session({ container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", session_id: "lane-7", role: "conductor", name: "acme-lane-7", status: null, status_received_at: null }),
-  session({ agent_id: "a1b2c3d4e5f6a7b8c", parent_file_id: "0123456789abcdef-0", tool_use_id: "toolu_01", name: "acme-sub", status: null, status_received_at: null }),
+  session({ open_questions: [QUESTION], state: { kind: "asking", at: "2026-01-02T23:59:30.000Z" } }),
+  session({ container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", session_id: "lane-7", role: "conductor", name: "acme-lane-7", status: null, status_received_at: null, state: { kind: "working", at: "2026-01-02T23:59:30.000Z" } }),
+  session({ agent_id: "a1b2c3d4e5f6a7b8c", parent_file_id: "0123456789abcdef-0", tool_use_id: "toolu_01", name: "acme-sub", status: null, status_received_at: null, state: null }),
+  session({ session_id: "organizer-2", name: "acme-old", status: null, status_received_at: null, state: { kind: "ended", at: "2026-01-02T20:00:00.000Z" } }),
 ];
 
 // チャンクの 1 件。body は本文のバイト列の base64 で、欠落範囲のマーカーでは null

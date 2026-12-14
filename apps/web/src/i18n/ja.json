@@ -1641,7 +1641,15 @@
         "system": "システム",
         "other": "そのほか"
       },
-      "unitAria": "{{kind}} {{at}}"
+      "unitAria": "{{kind}} {{at}}",
+      "state": {
+        "asking": "返事待ち",
+        "working": "作業中",
+        "waiting": "待機中",
+        "ended": "終わった"
+      },
+      "stateAsOf": "状態を確かめた時刻",
+      "branch": "ブランチ: {{branch}}"
     },
     "notices": {
       "offline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
@@ -1670,7 +1678,10 @@
       "noSessions": "まだ会話がありません。hook を入れた後に始めた Claude Code の会話がここに出ます",
       "readableUntil": "最後に受けた時刻 {{at}}。会話は {{date}} まで読めます",
       "containerNote": "コンテナの区別は表示のためのものです。このマシンの会話を読めるのは、マシンを登録した人だけです",
-      "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
+      "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません",
+      "unknown": "状態が分からない会話",
+      "unknownNote": "nd ランタイムが状態を知らせていません。更新してから会話に次の指示を送ると、状態が分かるようになります",
+      "ended": "終わった会話 {{count}} 件"
     },
     "runs": {
       "title": "ndf run で流している Issue",

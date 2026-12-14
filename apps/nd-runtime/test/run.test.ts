@@ -29,13 +29,14 @@ const transcript = (harness: Harness, name: string): string => join(harness.fake
 const key = (container: string, session: string): string => `${container}/${session}/`;
 
 /** 会話ログを書き、そのセッションファイルを置く */
-async function addSession(harness: Harness, id: string, over: { role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
+async function addSession(harness: Harness, id: string, over: { process?: { pid: number; started: string }; role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
   const path = over.transcriptPath ?? transcript(harness, id);
   if (over.content !== undefined) await writeFile(path, over.content);
   await writeSessionFile(harness.fake.relay, {
     id,
     role: over.role ?? "organizer",
     transcriptPath: path,
+    ...(over.process === undefined ? {} : { process: over.process }),
     ...(over.configDir === undefined ? {} : { configDir: over.configDir }),
     ...(over.relay === undefined ? {} : { relay: over.relay }),
   });
@@ -1790,5 +1791,153 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     const lines = out.out.join("\n");
     expect(lines).toMatch(/w-quiet.*: 送らない（ND_RUNTIME_NO_RELAY）/);
     expect(lines).toMatch(/w-org.*: 送っている/);
+  });
+});
+
+describe("runCommand: 会話の状態", () => {
+  const CLAUDE = { pid: 4242, started: "100" };
+  const QUESTION = `${"0123456789abcdef".repeat(2)}-1767398280000`;
+  type State = { kind: string; at: string } | undefined;
+  /** 会話を載せたハートビートの、その会話の状態（受けた順） */
+  const statesOf = (harness: Harness, id = "w-org"): State[] => harness.server.heartbeats.flatMap((b) => b.sessions.filter((s) => s.session_id === id).map((s) => s.state));
+  const kind = (harness: Harness, id?: string): string | undefined => statesOf(harness, id).at(-1)?.kind;
+  const working = (relay: string, id = "w-org"): string => join(relay, "sessions", `${id}.working`);
+
+  /** 番号ごとの、今あるプロセスの始まった時刻の印。値が undefined の番号は、有無を確かめられない */
+  async function started(processes: Map<number, string | undefined>, over: { process?: typeof CLAUDE } = { process: CLAUDE }) {
+    h = await createHarness({ server: { interval: 60 } });
+    await addSession(h, "w-org", { content: jsonlLine(1), ...over });
+    const processStart = async (pid: number): Promise<string | null> => {
+      if (!processes.has(pid)) return null;
+      const started = processes.get(pid);
+      if (started === undefined) throw new Error("確かめられない");
+      return started;
+    };
+    const start = (): void => h!.start({ processStart });
+    start();
+    return { harness: h, relay: h.fake.relay, start };
+  }
+
+  it("待機中・作業中・返事待ちを、変わったらすぐに知らせ、SessionEnd でファイルが消えると、終わったことを 1 度だけ知らせる", async () => {
+    const { harness, relay } = await started(new Map([[CLAUDE.pid, CLAUDE.started]]));
+    await harness.runUntil(() => kind(harness) === "waiting");
+    await writeFile(working(relay), "1");
+    await harness.runUntil(() => kind(harness) === "working", 20);
+    await mkdir(join(relay, "questions"), { recursive: true });
+    await writeFile(join(relay, "questions", `w-org.${QUESTION}.open`), "");
+    await harness.runUntil(() => kind(harness) === "asking", 20);
+    await rm(join(relay, "questions", `w-org.${QUESTION}.open`));
+    await rm(working(relay));
+    await harness.runUntil(() => kind(harness) === "waiting", 20);
+    await rm(join(relay, "sessions", "w-org.json"));
+    await harness.runUntil(() => kind(harness) === "ended", 20);
+    const count = statesOf(harness).length;
+    await harness.runFor(200_000);
+    expect(statesOf(harness)).toHaveLength(count);
+    expect(harness.server.invalid).toBe(0);
+  });
+
+  it("SessionEnd の来ないままプロセスが無くなった会話は、70 秒までに「終わった」になり、起き直した後も知らせ直さない", async () => {
+    const processes = new Map<number, string | undefined>([[CLAUDE.pid, CLAUDE.started]]);
+    const { harness, relay, start } = await started(processes);
+    await writeFile(working(relay), "1");
+    await harness.runUntil(() => kind(harness) === "working");
+    processes.delete(CLAUDE.pid);
+    await harness.runFor(70_000);
+    expect(kind(harness)).toBe("ended");
+    const count = statesOf(harness).length;
+    await harness.runFor(200_000);
+    await harness.stop();
+    start();
+    await harness.runFor(200_000);
+    expect(statesOf(harness)).toHaveLength(count);
+    // 同じ会話を続けると、また生きている会話になる
+    processes.set(5151, "900");
+    await rm(working(relay));
+    await addSession(harness, "w-org", { process: { pid: 5151, started: "900" } });
+    await harness.runUntil(() => kind(harness) === "waiting", 20);
+  });
+
+  it("マシンを起こし直して、同じ番号を別のプロセスが使っていても「終わった」になる", async () => {
+    const { harness } = await started(new Map([[CLAUDE.pid, "7"]]));
+    await harness.runUntil(() => kind(harness) === "ended");
+  });
+
+  it("nd ランタイムが止まっていた間に終わった会話も、起き直すと「終わった」と知らせる", async () => {
+    const { harness, relay, start } = await started(new Map([[CLAUDE.pid, CLAUDE.started]]));
+    await harness.runUntil(() => kind(harness) === "waiting");
+    await harness.stop();
+    await rm(join(relay, "sessions", "w-org.json"));
+    start();
+    await harness.runUntil(() => kind(harness) === "ended");
+  });
+
+  it("長く待機している会話と、スリープから戻ったマシンの会話を「終わった」にしない", async () => {
+    const { harness, relay } = await started(new Map([[CLAUDE.pid, CLAUDE.started]]));
+    await mkdir(join(relay, "messages"), { recursive: true });
+    await writeFile(join(relay, "messages", "w-org.idle"), "token");
+    await harness.runUntil(() => kind(harness) === "waiting");
+    // 24 時間待った hook は、自分の印を消して終わる（会話は生きている）
+    await rm(join(relay, "messages", "w-org.idle"));
+    await harness.runFor(30 * 60_000);
+    expect(new Set(statesOf(harness).map((s) => s?.kind))).toEqual(new Set(["waiting"]));
+    // スリープの間は何も動かず、時計だけが進む
+    const before = statesOf(harness).length;
+    harness.clock.advance(8 * 3_600_000);
+    await harness.runFor(130_000);
+    const after = statesOf(harness).slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    expect(new Set(after.map((s) => s?.kind))).toEqual(new Set(["waiting"]));
+  });
+
+  it("プロセスの有無を確かめられない間は、最後の状態と時刻のままにする。一度も確かめていないものと、プロセスの書かれていないものは、状態を載せない", async () => {
+    const processes = new Map<number, string | undefined>([[CLAUDE.pid, CLAUDE.started], [9, undefined]]);
+    const { harness } = await started(processes);
+    await addSession(harness, "w-never", { process: { pid: 9, started: "1" } });
+    await addSession(harness, "w-old");
+    await harness.runUntil(() => kind(harness) === "waiting" && statesOf(harness, "w-old").length > 0);
+    const last = statesOf(harness).at(-1);
+    processes.set(CLAUDE.pid, undefined);
+    await harness.runFor(200_000);
+    expect(statesOf(harness).at(-1)).toEqual(last);
+    expect([...statesOf(harness, "w-never"), ...statesOf(harness, "w-old")].every((s) => s === undefined)).toBe(true);
+  });
+
+  it("一時停止の間に終わった会話は、再開の後に「終わった」と知らせる", async () => {
+    const { harness, relay } = await started(new Map([[CLAUDE.pid, CLAUDE.started]]));
+    await harness.runUntil(() => kind(harness) === "waiting");
+    await pauseCommand(harness.dir, harness.io.io, { nowMs: harness.clock.now });
+    await harness.runUntil(() => harness.server.heartbeats.at(-1)?.paused === true);
+    await rm(join(relay, "sessions", "w-org.json"));
+    await harness.runFor(130_000);
+    expect(kind(harness)).toBe("waiting");
+    await resumeCommand(harness.dir, harness.io.io, { nowMs: harness.clock.now });
+    await harness.runUntil(() => kind(harness) === "ended");
+  });
+
+  it("開発コンテナの会話は、そのコンテナの中のプロセスで確かめる。収集コンテナを使えない間は変えず、コンテナが止まると「終わった」になる", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const harness = h;
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const c2 = await makeContainer(root, "c2", { dockerId: "d2" });
+    await addContainerSession(c1, "w-live", { content: jsonlLine(1), process: CLAUDE });
+    await addContainerSession(c1, "w-lost", { content: jsonlLine(2), process: { pid: 77, started: "5" } });
+    await addContainerSession(c2, "w-c2", { content: jsonlLine(3), process: CLAUDE });
+    await writeFile(working(c1.dir, "w-live"), "1");
+    const fake = fakeDocker(root, { ps: ["d1 running", "d2 running"] });
+    const stat = `${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`;
+    fake.processes.set("d1", [stat]).set("d2", [stat]);
+    await startWithCollector(h, fake);
+    await h.runUntil(() => kind(harness, "w-live") === "working" && kind(harness, "w-lost") === "ended" && kind(harness, "w-c2") === "waiting");
+    // 収集コンテナを使えない間は、どの会話も終わったと言わない
+    fake.collector = "stopped";
+    fake.ps = ["d1 running", "d2 exited"];
+    await h.runFor(200_000);
+    expect([kind(harness, "w-live"), kind(harness, "w-c2")]).toEqual(["working", "waiting"]);
+    fake.collector = "running";
+    await h.runUntil(() => kind(harness, "w-c2") === "ended");
+    expect(kind(harness, "w-live")).toBe("working");
+    expect(h.server.invalid).toBe(0);
   });
 });

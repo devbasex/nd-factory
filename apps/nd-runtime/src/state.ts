@@ -1,6 +1,7 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { keyStorage, laneReport, machineState } from "@nd-factory/contracts/rows/local";
+import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
 // 状態ディレクトリの中の `state.json` と、ロックのファイル。状態ディレクトリは 0700、ファイルは 0600 にする。
@@ -31,6 +32,10 @@ export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
 const statusRecordSchema = z.looseObject({ container_id: z.string(), session_id: z.string(), sha256: z.string() });
 export type StatusRecord = z.infer<typeof statusRecordSchema>;
 
+/** ハートビートで最後に知らせた手元の会話と、そのときの手元の様子（`run` が書く） */
+const reportedSessionSchema = z.object({ session: heartbeatSession, signature: z.string() });
+export type ReportedSession = z.infer<typeof reportedSessionSchema>;
+
 /**
  * 一時停止で送らない範囲（設計書の決定 26。`run` が一時停止の記録を変換して書く）。会話ログごと（コンテナの ID とファイル名の組）に持つので、
  * 別のラッパーが同じ会話を開き直して 0 から送るときも当たる
@@ -55,6 +60,8 @@ const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
   paused_ranges: z.array(pausedRangeSchema).optional(),
+  /** 別の版が書いた形なら捨てる（登録の値まで読めなくしない） */
+  reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
   /** `install --config-dir` が足した設定のディレクトリの実パス */
   extra_config_dirs: z.array(z.string()).default([]),
   /** `install --run-repo` が足した、`ndf run` の進み具合を読むリポジトリの実パス */

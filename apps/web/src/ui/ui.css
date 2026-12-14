@@ -909,6 +909,12 @@ textarea {
   gap: var(--space-1) var(--space-2);
   margin: 0;
 }
+.nd-local-ended > summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  text-decoration: underline;
+}
 .nd-run-reason {
   margin: 0;
   overflow-wrap: anywhere;
