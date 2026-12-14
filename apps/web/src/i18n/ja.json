@@ -1646,7 +1646,9 @@
       "failed": "渡せませんでした。手元の端末で先に答えたか、問いが閉じています",
       "sent": "答えを送りました",
       "withdrawn": "答えを取り下げました",
-      "actionFailed": "送れませんでした"
+      "actionFailed": "送れませんでした",
+      "ask": "質問する",
+      "askDraft": "「{{question}}」について質問です。"
     },
     "session": {
       "flow": "手元の会話",
@@ -1799,6 +1801,82 @@
       "approval": "承認資料",
       "question": "判断資料",
       "soon": "この内容は準備中です"
+    },
+    "queue": {
+      "band": {
+        "open": "キューを開く",
+        "approval": "承認待ち {{count}}",
+        "failed": "失敗 {{count}}",
+        "running": "実行中 {{count}}",
+        "waiting": "待機中 {{count}}",
+        "none": "キューはありません"
+      },
+      "group": {
+        "approval": "承認待ち",
+        "failed": "失敗",
+        "running": "実行中",
+        "paused": "中断",
+        "waiting": "待機中",
+        "other": "そのほかの状態",
+        "done": "完了"
+      },
+      "slots": "同時実行 {{running}} / {{limit}}",
+      "slotsNoLimit": "同時実行 {{running}}",
+      "over": "再開した Issue があるため、一時的に上限を超えています",
+      "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
+      "pausedRunning": "キューは中断しています。会話で再開を頼むか、端末で ndf queue --resume を打つと、中断したところから続きます",
+      "empty": "このセッションにはキューがありません。会話で Issue の開発を頼むか、端末で ndf queue --detach を打つと、キューが始まります。実行中と待機中の Issue がここに出ます",
+      "position": "{{n}} 番目",
+      "received": "最後に読んだ時刻",
+      "reason": "理由: {{reason}}",
+      "result": {
+        "running": "実行中",
+        "queued": "待機中",
+        "blocked": "完了待ち",
+        "locked": "ほかのマシンが実行中",
+        "answered": "回答を渡す前",
+        "asking": "承認待ち",
+        "release": "リリースの判断待ち",
+        "stuck": "失敗",
+        "repeated": "同じ失敗が続いたので止めた",
+        "auth_stopped": "認証が切れて止まった",
+        "verifying": "確かめ待ち",
+        "done": "完了",
+        "lost": "途中で終わった",
+        "paused": "中断",
+        "skipped_closed": "閉じていたので流さなかった"
+      },
+      "wait": {
+        "slot": "空き待ち",
+        "blocked_by": "{{issues}} の完了待ち",
+        "account_limit": "アカウントの上限待ち",
+        "auth": "認証の直し待ち",
+        "paused": "中断中",
+        "other_machine": "ほかのマシンが実行中"
+      },
+      "run": {
+        "back": "キューへ戻る",
+        "cost": "費用",
+        "started": "始めた時刻",
+        "updated": "最後の変化",
+        "step": "今の工程: {{step}}",
+        "steps": "工程",
+        "noSteps": "この版の NDF は工程ごとの経過を返しません。今の工程と状態だけを出しています",
+        "output": "失敗した工程の出力の末尾",
+        "truncated": "前の方は切ってあります",
+        "retries": "やり直し {{count}} 回",
+        "duration": "{{m}} 分 {{s}} 秒",
+        "pr": "PR #{{pr}}",
+        "notFound": "この実行は、セッションのキューにありません"
+      },
+      "step": {
+        "done": "済み",
+        "running": "実行中",
+        "failed": "失敗",
+        "waiting": "承認待ち",
+        "pending": "未着手",
+        "skipped": "省いた"
+      }
     }
   },
   "externalLink": {

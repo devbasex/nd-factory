@@ -38,15 +38,16 @@ import {
 import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { type IKey, Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
-import { Architecture, FilterCriteria, FilterRule, type IFunction, Runtime, StartingPosition } from "aws-cdk-lib/aws-lambda";
+import { FilterCriteria, FilterRule, type IFunction, StartingPosition } from "aws-cdk-lib/aws-lambda";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
-import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
+import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
+import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
@@ -62,6 +63,7 @@ import {
   secretName,
 } from "./naming.ts";
 import { Network } from "./network.ts";
+import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
@@ -73,10 +75,8 @@ import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
 // 戻り先の URL が配信の名前を要り、画面の設定の値がすべてを要るため、1 つのスタックに置く。
 // 1 つの差分と確認の値で反映する中身を縛れるよう、インフラの資源も同じスタックに置く
 
-const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
-const LOCK_FILE = fileURLToPath(new URL("../../package-lock.json", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
@@ -98,103 +98,6 @@ const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
 ];
 // 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る
 const GITHUB_IDP_THROTTLE = { rate: 5, burst: 10 } as const;
-
-// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 12 の、#4 が処理を持つ 19 の操作。
-// 経路は形の正本の生成物 routes.json から作り、手で書かない
-export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
-  "sessions.create",
-  "sessions.delete",
-  "users.get",
-  "users.update",
-  "login_links.create",
-  "logins.create",
-  "logins.delete",
-  "teams.list",
-  "teams.get",
-  "teams.create",
-  "teams.update",
-  "seats.list",
-  "seats.update",
-  "seats.delete",
-  "seats.leave",
-  "invitations.list",
-  "invitations.create",
-  "invitations.accept",
-  "invitations.delete",
-];
-
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）
-export const LOCAL_USER_OPERATIONS: readonly string[] = [
-  "machines.list",
-  "machines.create",
-  "machines.delete",
-  "machine_teams.update",
-  "machine_downloads.list",
-  "machine_registrations.create",
-  "machine_registrations.get",
-  "local_sessions.list",
-  "local_messages.list",
-  "local_runs.list",
-  "local_inputs.list",
-  "local_inputs.create",
-  "local_inputs.withdraw",
-  "session_containers.list",
-  "session_containers.create",
-  "session_containers.stop",
-  "session_containers.resume",
-  "session_containers.delete",
-  "ndf_auths.get",
-  "ndf_auth_logins.create",
-  "ndf_auth_logins.code",
-  "ndf_auth_logins.cancel",
-];
-
-// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）
-export const PROJECT_OPERATIONS: readonly string[] = [
-  "projects.list",
-  "projects.get",
-  "projects.create",
-  "projects.update",
-  "github_installations.list",
-  "github_installations.start",
-  "github_installations.verify",
-  "github_installations.link",
-  "repositories.list",
-  "repositories.add",
-  "repositories.remove",
-  "project_transfers.list",
-  "project_transfers.create",
-  "project_transfers.accept",
-  "project_transfers.delete",
-  "projects.close",
-];
-// 同じく api-fn へ経路をつなぐ、スプリント・レーン・課題の候補・実行の場所の操作（#6）
-export const SPRINT_OPERATIONS: readonly string[] = [
-  "waiting_counts.get",
-  "issue_candidates.list",
-  "sprints.create",
-  "sprints.list",
-  "sprints.get",
-  "sprints.cancel",
-  "lanes.list",
-  "lanes.resume",
-  "progress_events.list",
-  "execution_settings.get",
-  "execution_settings.update",
-];
-// 同じく api-fn へ経路をつなぐ、承認の依頼と止まった課題の操作（#8）
-export const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
-// 同じく api-fn へ経路をつなぐ、通知と通知先の操作（#286）
-export const NOTICE_OPERATIONS: readonly string[] = [
-  "notices.list",
-  "notices.mark_read",
-  "notification_targets.list",
-  "notification_targets.create",
-  "notification_targets.update",
-  "notification_targets.test",
-  "notification_targets.delete",
-];
-const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];
 
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
@@ -364,7 +267,7 @@ export class AppStack extends Stack {
     applyTags(this, s);
   }
 
-  // API の起点の関数（api-fn）と、その実行のロールの権限を作る。Docker を使わず手元の esbuild で束ねる
+  // API の起点の関数（api-fn）と、その実行のロールの権限を作る
   private addApiFunction(props: {
     names: AppResourceNames;
     tables: readonly ServiceTable[];
@@ -376,15 +279,9 @@ export class AppStack extends Stack {
   }): NodejsFunction {
     const { names, tables, userPool } = props;
     const env = API_ENV_NAMES;
-    const fn = new NodejsFunction(this, "ApiFunction", {
+    const fn = nodeFunction(this, "ApiFunction", {
       functionName: names.apiFunction,
       entry: API_ENTRY,
-      handler: "handler",
-      projectRoot: REPO_ROOT,
-      depsLockFilePath: LOCK_FILE,
-      runtime: Runtime.NODEJS_24_X,
-      architecture: Architecture.ARM_64,
-      memorySize: 256,
       // 形の正本の定数で指定する。core のリースの長さ（IDEMPOTENCY_LEASE_MS・LOGIN_DELETE_LEASE_MS）が同じ値から導かれる（#106 の決定 5）
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
       environment: {
@@ -398,8 +295,6 @@ export class AppStack extends Stack {
         [env.idpNames]: JSON.stringify(IDP_PROVIDER_NAMES),
         [env.enabledIdps]: props.idps.join(","),
       },
-      // SDK も束ねる。実行環境に入っている SDK の版に頼らず、package-lock.json の版で動かす
-      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
     const audit = tables.filter((t) => t.spec.purpose === "audit");
     grantTables(fn, tables.filter((t) => !audit.includes(t)));
@@ -433,22 +328,15 @@ export class AppStack extends Stack {
   // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者の表だけ
   private addNotifyFunction(props: { names: AppResourceNames; webOrigin: string; tables: Readonly<Record<"notices" | "projects" | "teams" | "users", ServiceTable>> }): NodejsFunction {
     const { names, tables } = props;
-    const fn = new NodejsFunction(this, "NotifyFunction", {
+    const fn = nodeFunction(this, "NotifyFunction", {
       functionName: names.notifyFunction,
       entry: NOTIFY_ENTRY,
-      handler: "handler",
-      projectRoot: REPO_ROOT,
-      depsLockFilePath: LOCK_FILE,
-      runtime: Runtime.NODEJS_24_X,
-      architecture: Architecture.ARM_64,
-      memorySize: 256,
       // 通知先へは並べて送る。1 件の期限（方針 http-notify の 15 秒）と表の読み書きを収める
       timeout: Duration.seconds(60),
       environment: {
         ...Object.fromEntries(Object.values(tables).map((t) => [t.envName, t.table.tableName])),
         [API_ENV_NAMES.webOrigin]: props.webOrigin,
       },
-      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [tables.projects, tables.teams, tables.users].map((t) => t.table.tableArn) }));
@@ -580,18 +468,11 @@ export class AppStack extends Stack {
     id: string,
     props: { functionName: string; entry: string; environment: Record<string, string>; table: ServiceTable; key: IKey; audit?: ServiceTable; timeout?: Duration },
   ): NodejsFunction {
-    const fn = new NodejsFunction(this, id, {
+    const fn = nodeFunction(this, id, {
       functionName: props.functionName,
       entry: props.entry,
-      handler: "handler",
-      projectRoot: REPO_ROOT,
-      depsLockFilePath: LOCK_FILE,
-      runtime: Runtime.NODEJS_24_X,
-      architecture: Architecture.ARM_64,
-      memorySize: 256,
       timeout: props.timeout ?? Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
       environment: props.environment,
-      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
     grantTables(fn, [props.table]);
     props.key.grant(fn, ...LOCAL_KEY_ACTIONS);
@@ -857,15 +738,9 @@ export class AppStack extends Stack {
     table: TableV2;
   }): NodejsFunction {
     const { names, github, keys, issuer, table } = props;
-    const fn = new NodejsFunction(this, "GithubIdpFunction", {
+    const fn = nodeFunction(this, "GithubIdpFunction", {
       functionName: names.githubIdpFunction,
       entry: GITHUB_IDP_ENTRY,
-      handler: "handler",
-      projectRoot: REPO_ROOT,
-      depsLockFilePath: LOCK_FILE,
-      runtime: Runtime.NODEJS_24_X,
-      architecture: Architecture.ARM_64,
-      memorySize: 256,
       // GitHub の呼び出しの全体の期限（方針 http-github の 30 秒）の途中で切られないようにする
       timeout: Duration.seconds(35),
       environment: {
@@ -876,7 +751,6 @@ export class AppStack extends Stack {
         GITHUB_ACTIVE_SIGNING_KEY: github.activeSigningKey,
         USERS_TABLE: table.tableName,
       },
-      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
     // 仲介が持つ権限は署名・公開鍵の読み・印の行の書き込みだけ。client secret は利用者プールが token の要求に
     // 載せて送るので、秘密の器を読む権限を持たない

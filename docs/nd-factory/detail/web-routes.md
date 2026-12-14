@@ -109,7 +109,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R9 `/t/:teamId` | 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・移す）・利用量と上限・監査ログを項目に並べる。実行の場所の操作は、選べる場所が自分のマシンだけの間は項目を出さずに残す | F3・F4・F5・F6・F17・F19・F20 | `teams.get`・`teams.update`・`teams.create`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete`・`invitations.accept`・`projects.list`・`project_transfers.list`・`project_transfers.accept`・`projects.get`・`projects.update`・`repositories.list`・`repositories.add`・`repositories.remove`・`github_installations.list`・`project_transfers.create`・`project_transfers.delete`・`projects.close`・`sprints.list`・`lanes.list`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`projects.create`・`execution_settings.get`・`execution_settings.update`・`model_keys.list`・`model_keys.create`・`model_keys.delete`・`usage.get`・`usage_records.list`・`spend_caps.update`・`audit_records.list` | 読めない |
 | R14 `/me` | 設定の「自分」。一般・サインイン方法・通知・委任・所属チーム（作る・抜ける）を項目に並べる | F1・F2・F3・F15・F16 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`teams.create`・`seats.leave` | 読める |
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F11・F13・F14・F24 | `organizers.list`・`approvals.list`・`stopped_issues.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
-| R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | F27・F28 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | 読める |
+| R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、セッションのキュー・実行の詳細の補助パネル | F27・F28・F31 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`session_queues.list` | 読める |
 | R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。登録はダイアログ | F18・F27・F33・F34・F35 | `machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`local_sessions.list`・`ndf_auths.get`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読めない |
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。
@@ -177,13 +177,13 @@ R19 は、マシンの写しを端末に置くまで、つながらないと読�
 | 会話・過去の会話・ターミナル | R17 | `local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | — | 読める |
 | 再開・停止 | R17・R19 | `session_containers.stop`・`session_containers.resume` | 画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 押せない |
 | 承認カード | R17 | `approvals.list`・`approvals.answer` | セッションの実行から承認の依頼を作ること（[#623](https://github.com/devbasex/nd-factory/issues/623)）。答えを NDF へ渡すこと（[#614](https://github.com/devbasex/nd-factory/issues/614)） | 読める |
-| 標準の質問のカード | R17 | `local_messages.list`・`local_inputs.create`・`local_inputs.withdraw` | 選択肢の説明と見本を形に足す（[#624](https://github.com/devbasex/nd-factory/issues/624)） | 読める |
+| 標準の質問のカード | R17 | `local_messages.list`・`local_inputs.create`・`local_inputs.withdraw` | —（選択肢の説明と見本は会話ログから読む） | 読める |
 | `ndf ask` の質問のカード | R17 | — | 質問を読む・答える（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 読める |
 | 承認資料（概要・差分・確認結果） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | NDF の新しい材料を形に足す（[#623](https://github.com/devbasex/nd-factory/issues/623)） | 開いたことのあるものは読める |
 | リリースの確認（概要・含まれる PR） | R17 のパネル | — | リリースの材料を読む・答える（[#623](https://github.com/devbasex/nd-factory/issues/623)）。質問の操作では受けない | 同上 |
 | 判断資料（概要・選択肢の比較・根拠） | R17 のパネル | — | 質問の材料を読む（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 同上 |
-| キューの件数の帯・キューのパネル | R17 | `local_runs.list`（`ndf run` の分だけ） | セッションごとのキューを読む（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める |
-| 実行の詳細 | R17 のパネル | `local_runs.list` | 工程ごとの時間と、失敗した工程の出力の末尾（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める。出力は読めない |
+| キューの帯・キューのパネル | R17 | `session_queues.list` | — | 端末に残さない。画面を開いている間は、最後に読んだ値を出す |
+| 実行の詳細 | R17 のパネル | `session_queues.list` | — | 同上 |
 | 新しいセッション | ダイアログ | `projects.list`・`machines.list`・`session_containers.create` | 選べない理由とブランチの候補（[#627](https://github.com/devbasex/nd-factory/issues/627)） | 押せない |
 | プロジェクトを作成 | ダイアログ | `github_installations.list`・`projects.create` | — | 押せない |
 | セッションの準備 | R17 | `session_containers.list` | 画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 読める |

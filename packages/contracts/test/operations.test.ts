@@ -94,6 +94,7 @@ const SHAPED: readonly string[] = [
   "local_inputs.create",
   "local_inputs.withdraw",
   "session_containers.list",
+  "session_queues.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
@@ -179,12 +180,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 98 と自分向けの 24 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(98);
+  it("利用者向けの 99 と自分向けの 24 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(99);
     expect(SELF_ROUTES).toHaveLength(24);
-    expect(userOps).toHaveLength(98);
+    expect(userOps).toHaveLength(99);
     expect(selfOps).toHaveLength(24);
-    expect(OPERATIONS).toHaveLength(122);
+    expect(OPERATIONS).toHaveLength(123);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -225,11 +226,11 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームの操作（#620）、F34 は NDF の認証の操作（#626）
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームの操作（#620）、F34 は NDF の認証の操作（#626）
   it("F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
     for (const n of [...Array.from({ length: 20 }, (_, i) => i + 1), 24, 25]) expect(features.has(`F${n}`)).toBe(true);
-    expect([...features].every((f) => /^F([1-9]|1\d|20|24|25|27|28|30|33|34|35)$/.test(f))).toBe(true);
+    expect([...features].every((f) => /^F([1-9]|1\d|20|24|25|27|28|30|31|33|34|35)$/.test(f))).toBe(true);
   });
 
   it("読み出しのツールは表にある、`human_only` でない読む操作を指す", () => {

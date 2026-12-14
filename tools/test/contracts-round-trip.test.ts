@@ -140,7 +140,7 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-/** #399・#400・#402・#617・#619・#626 が api-fn へつなぐ受け口 user の操作（手元のマシンと手元の会話・セッションのコンテナ・コマンド 1 つの登録・NDF の認証）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
+/** #399・#400・#402・#617・#619・#625・#626 が api-fn へつなぐ受け口 user の操作（手元のマシンと手元の会話・セッションのコンテナとキュー・コマンド 1 つの登録・NDF の認証）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
 const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
@@ -156,6 +156,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.create",
   "local_inputs.withdraw",
   "session_containers.list",
+  "session_queues.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",

@@ -18,6 +18,7 @@ import {
   sessionReportsResponse,
   STATUS_BATCH_MAX,
   type HeartbeatPlace,
+  type HeartbeatQueue,
   type HeartbeatRequest,
   type HeartbeatSession,
   type InputResult,
@@ -28,7 +29,7 @@ import {
   type SocketMessage,
   type WatchedLane,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -99,7 +100,8 @@ import { processStart } from "./processes.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
-import { createSessionManager } from "./session-containers.ts";
+import { createSessionManager, sessionNames } from "./session-containers.ts";
+import { readSessionQueue } from "./session-queues.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, type LaneRepo, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
@@ -413,7 +415,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       ndfRuns = read;
       laneStatuses = statuses;
       for (const { reason } of [...read.repos, ...laneRead.repos].flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
-      if (changed) waker.wake();
+      const queuesChanged = paused ? false : await readQueues(at);
+      if (changed || queuesChanged) waker.wake();
     })()
       .catch(() => {
         if (signal?.aborted !== true) log("ndf_run_not_read", { reason: "error" });
@@ -458,6 +461,23 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProblem: (reason) => log("ndf_auth_problem", { reason }),
   });
   let authLoginsDue = false;
+  /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
+  const sessionQueues = new Map<string, SessionQueue>();
+  const sentQueues = new Map<string, string>();
+  const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
+  /** 動いているセッションのコンテナのキューを、1 つずつ読む。読めなかったコンテナは前の値のまま */
+  const readQueues = async (at: number): Promise<boolean> => {
+    const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
+    let changed = false;
+    for (const { session_id } of running) {
+      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, signal);
+      if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
+      sessionQueues.set(session_id, queue);
+      changed = true;
+    }
+    for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
+    return changed;
+  };
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -675,6 +695,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const connected = socket.handle?.connected() === true;
     const unreported =
       runsChanged() ||
+      (!paused && changedQueues().length > 0) ||
       JSON.stringify(laneRunsOf(watchedLanes, laneStatuses)) !== sentLaneRuns ||
       lanesChanged() ||
       endedSessions().length > 0 ||
@@ -1012,7 +1033,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (!muted && !paused) await checkProcesses(places ?? []);
     const containers = paused ? undefined : await sessionContainers.state();
     if (containers?.state === "ready") ndfAuths.refresh();
-    const body = { ...heartbeatBody(current, places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }) };
+    const queues = paused ? [] : changedQueues();
+    const body = { ...heartbeatBody(current, places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }) };
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -1044,6 +1066,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
     if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);
     if (body.lanes !== undefined) sentLanes = JSON.stringify(body.lanes);
+    for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
     await persist();
     await afterOk();
     return {};
