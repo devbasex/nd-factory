@@ -22,8 +22,8 @@ export type Candidate = {
   label: string;
   // 見分けるために添える値（状態・マシン・チームなど）
   detail: string;
-  // 移る先の URL か、その場で開くもの。machineList は、マシン別の一覧。teamList は、そのチームのセッションの一覧
-  go: { to: string } | { open: "newSession" | "machineList" } | { teamList: string };
+  // 移る先の URL か、その場で開くもの・切り替えるもの。machineList は、マシン別の一覧。teamList は、そのチームのセッションの一覧
+  go: { to: string } | { open: "newSession" | "machineList" } | { teamList: string } | { toggle: "side" };
 };
 
 type Team = { team_id: string; name: string };
@@ -34,6 +34,8 @@ export type CandidateSource = {
   teamId: string | null;
   // 持ち主のチーム
   owned: readonly Team[];
+  // 左ペインを開いているか。横に並べない幅では null で、開閉の操作を出さない
+  sideOpen: boolean | null;
   // 会話へ移るときに残す URL の後ろの値
   search: string;
 };
@@ -63,7 +65,7 @@ const join = (parts: readonly (string | null)[]): string => parts.filter((part) 
 const lastName = (repository: string): string => repository.slice(repository.indexOf("/") + 1).toLowerCase();
 
 /** 選んだチームの候補のすべて。席の無いチームのプロジェクトと設定は入れず、チームの分からない会話と Issue は「すべてのチーム」のときだけ入れる */
-export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
+export function candidatesOf({ feed, teamId, owned, sideOpen, search }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
   const chosen = (id: string | null) => teamId === null || id === teamId;
   const teams = [...(feed.teams ?? [])].filter((team) => chosen(team.team_id)).sort(byNameOrder);
   const teamNames = new Map(teams.map((team) => [team.team_id, team.name]));
@@ -147,6 +149,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
         }),
       ),
     { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },
+    ...(sideOpen === null ? [] : [{ id: "action:toggle-side", kind: "action", label: t(sideOpen ? "frame.side.close" : "frame.side.open"), detail: "", go: { toggle: "side" } } satisfies Candidate]),
   ];
 }
 

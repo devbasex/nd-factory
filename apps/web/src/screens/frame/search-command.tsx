@@ -7,6 +7,7 @@ import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
+import { useShortcut } from "./shortcut.ts";
 
 // ヘッダーの検索・コマンド（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
 // ボタンか Ctrl K（macOS は ⌘K）で開き、1 つの入力で探して移る
@@ -21,37 +22,25 @@ export type SearchCommandProps = {
   onMachineList: () => void;
   // そのチームのセッションの一覧にする
   onTeamList: (teamId: string) => void;
+  // 左ペインの開閉。横に並べない幅では null
+  side: { open: boolean; toggle: () => void } | null;
 };
 
-const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
-
-// macOS の Ctrl K は、入力欄の行の終わりまでを消すキーなので、取らない
-const isShortcut = (event: KeyboardEvent, mac: boolean): boolean =>
-  event.key.toLowerCase() === "k" && !event.altKey && !event.shiftKey && !event.isComposing && event.metaKey === mac && event.ctrlKey === !mac;
-
-export function SearchCommand({ feed, teamId, owned, onMachineList, onTeamList }: SearchCommandProps) {
+export function SearchCommand({ feed, teamId, owned, onMachineList, onTeamList, side }: SearchCommandProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [shown, setShown] = useState<"search" | "newSession" | null>(null);
-  const [mac] = useState(isMac);
-  const shortcut = mac ? "⌘K" : "Ctrl K";
   const close = () => setShown(null);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isShortcut(event, mac)) return;
-      event.preventDefault();
-      // 確認などのダイアログに答えている途中では、上に重ねて開かない
-      if (document.querySelector("dialog[open]") === null) setShown("search");
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mac]);
+  const shortcut = useShortcut("k", () => setShown("search"));
 
   const pick = ({ go }: Candidate) => {
     if ("to" in go) {
       close();
       void navigate(go.to);
+    } else if ("toggle" in go) {
+      close();
+      side?.toggle();
     } else if ("open" in go && go.open === "newSession") setShown("newSession");
     else {
       close();
@@ -78,16 +67,16 @@ export function SearchCommand({ feed, teamId, owned, onMachineList, onTeamList }
         </svg>
         <span>{t("frame.search.title")}</span> <kbd>{shortcut}</kbd>
       </button>
-      {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} onPick={pick} onClose={close} /> : null}
+      {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} sideOpen={side?.open ?? null} onPick={pick} onClose={close} /> : null}
       <NewSessionDialog open={shown === "newSession"} onClose={close} feed={feed} teamId={teamId} owned={owned} />
     </>
   );
 }
 
-type DialogProps = Pick<SearchCommandProps, "feed" | "teamId" | "owned"> & { onPick: (candidate: Candidate) => void; onClose: () => void };
+type DialogProps = Pick<SearchCommandProps, "feed" | "teamId" | "owned"> & { sideOpen: boolean | null; onPick: (candidate: Candidate) => void; onClose: () => void };
 
 // フォーカスは入力欄に置いたまま、選んでいる行を aria-activedescendant で読み上げに伝える（ARIA の combobox の形）
-function SearchDialog({ feed, teamId, owned, onPick, onClose }: DialogProps) {
+function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: DialogProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const search = withoutPanel(useLocation().search);
@@ -99,7 +88,7 @@ function SearchDialog({ feed, teamId, owned, onPick, onClose }: DialogProps) {
   // 選んでいる候補の ID。開いている間に一覧が読み直されても、選んだ行を動かさない
   const [picked, setPicked] = useState<string | null>(null);
 
-  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, search }, i18n), [feed, teamId, owned, search, i18n]);
+  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, sideOpen, search }, i18n), [feed, teamId, owned, sideOpen, search, i18n]);
   const { groups, total, truncated } = useMemo(() => findCandidates(candidates, query), [candidates, query]);
   const items = groups.flatMap((group) => group.items);
   const at = Math.max(0, items.findIndex((item) => item.id === picked));

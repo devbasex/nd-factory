@@ -31,6 +31,7 @@
 | 画面の通信の部品 | — | 画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る | — | — | `docs/nd-factory/detail/web-data.md` |
 | 同じ対象の決まり | — | 1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、操作ごとの決まり。操作の定義の sameTarget が、対象を指すアイテムの項目の並びか、冪等キーを除いたアイテムの全体（"item"）で持つ。同じ対象を指すアイテムが 2 つあれば、要求全体が 400 duplicate_item になる | — | — | `docs/nd-factory/detail/contracts.md` |
 | リクエストの中で外へ働きかける操作 | — | 確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、リースの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作のリースだけ。中身が同じ送り直しは取り直す） | — | — | `docs/nd-factory/detail/api.md` |
+| 左ペイン | — | 640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 補助パネル | — | Claude セッションの会話の横に開く欄。キュー・実行の詳細・承認資料・判断資料のどれか 1 つを出す | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 実行の詳細 | — | 補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用を出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | キューの帯 | — | Claude セッションの会話の見出しの下に出す、キューの承認待ち・失敗・実行中・待機中の件数。押すとキューの補助パネルを開く。キューの無いセッションでは、無いことを出す | — | — | `docs/nd-factory/detail/local-conversation.md` |

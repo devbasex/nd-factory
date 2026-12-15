@@ -52,12 +52,12 @@ const FEED: SessionFeed = {
   teams: TEAMS,
   projects: PROJECTS,
 };
-const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], search: "", ...over }, i18n);
+const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], sideOpen: null, search: "", ...over }, i18n);
 const ids = (rows: readonly { id: string }[], prefix = "") => rows.map((row) => row.id).filter((id) => id.startsWith(prefix));
 const toOf = (id: string, rows = all()) => {
   const go = rows.find((row) => row.id === id)?.go;
   if (go === undefined) return undefined;
-  return "to" in go ? go.to : "open" in go ? go.open : `team:${go.teamList}`;
+  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : `team:${go.teamList}`;
 };
 
 afterEach(unmountAll);
@@ -136,11 +136,11 @@ describe("絞り込み", () => {
 
 describe("開いた面", () => {
   const Where = () => <p data-at="">{`${useLocation().pathname}${useLocation().search}`}</p>;
-  const show = (onMachineList = vi.fn(), onTeamList = vi.fn()) => {
+  const show = (onMachineList = vi.fn(), onTeamList = vi.fn(), side: Parameters<typeof SearchCommand>[0]["side"] = null) => {
     const { host } = render(
       <>
         <NewSessionWriterContext value={{ client: { call: vi.fn() }, io: { online: () => true } } as never}>
-          <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} onTeamList={onTeamList} />
+          <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} onTeamList={onTeamList} side={side} />
         </NewSessionWriterContext>
         <Where />
       </>,
@@ -208,6 +208,17 @@ describe("開いた面", () => {
     typeInto(again.input(), "tool #9");
     press(again.input()!, "Enter");
     expect(onMachineList).toHaveBeenCalledOnce();
+    expect(input()).toBeNull();
+  });
+  it("左ペインの開閉は、今と逆の操作だけを出して切り替える。横に並べない幅（null）では出さない", () => {
+    const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => row.id === "action:toggle-side").map((row) => row.label);
+    expect([labels(true), labels(false), labels(null)]).toEqual([["左ペインを閉じる"], ["左ペインを開く"], []]);
+    const toggle = vi.fn();
+    const { host, input } = show(vi.fn(), vi.fn(), { open: true, toggle });
+    click(host.querySelector('[data-nav="search"]'));
+    typeInto(input(), "左ペイン");
+    press(input()!, "Enter");
+    expect(toggle).toHaveBeenCalledOnce();
     expect(input()).toBeNull();
   });
   it("プロジェクトを選ぶと、そのチームのセッションの一覧にする（#632）", () => {
