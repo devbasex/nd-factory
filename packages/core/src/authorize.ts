@@ -18,7 +18,7 @@ export type Seat = { readonly teamId: TeamId; readonly role: SeatRole };
 // チームに今割り当てたプロジェクト（本体を強い整合で読み直した値）
 export type TeamProject = { readonly projectId: ProjectId; readonly teamId: TeamId };
 
-// 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（閉じたら null）
+// 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（永久にアーカイブしたら null）
 export type Target =
   | { readonly kind: "project"; readonly projectId: ProjectId; readonly teamId: TeamId | null }
   | { readonly kind: "team"; readonly teamId: TeamId }
@@ -174,7 +174,7 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
       // そのチームに割り当てたプロジェクトの全部に及ぶ（月の使った額・上限額・既定の実行の設定など）ため、チームに今割り当てた
       // プロジェクトが 1 件以上あり、その全部が委任の範囲に入るときだけ通す。1 つでも範囲の外にあるとき、0 件のときは、存在しない
       // ときと同じに扱う（1 つのプロジェクトに絞った委任が、範囲の外のプロジェクトも合わせたチームの値を読めないように。0 件の
-      // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・閉じたプロジェクトのその月の額も
+      // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・永久にアーカイブしたプロジェクトのその月の額も
       // 合計に入る。Value 9）
       if (view.principal.kind === "delegation") {
         const assigned = (await scope.projectsOfTeams([target.teamId])).filter((p) => p.teamId === target.teamId);

@@ -9,10 +9,10 @@ import { executionSettingsGetHandler, executionSettingsUpdateHandler } from "./e
 import type { GithubApp } from "./github-app.ts";
 import { installationsLinkHandler, installationsListHandler, installationsStartHandler, installationsVerifyHandler } from "./installations.ts";
 import { projectsCreateHandler, projectsGetHandler, projectsListHandler, projectsUpdateHandler } from "./projects.ts";
-import { projectsCloseHandler, transfersAcceptHandler, transfersCreateHandler, transfersDeleteHandler, transfersListHandler } from "./transfers.ts";
+import { projectsArchiveHandler, transfersAcceptHandler, transfersCreateHandler, transfersDeleteHandler, transfersListHandler } from "./transfers.ts";
 import { repositoriesAddHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
 
-// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・閉じる）・F8（Issue の候補）・F38（文書ビューア）と、F17 の実行の場所の設定の操作のハンドラーを組む
+// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューア）と、F17 の実行の場所の設定の操作のハンドラーを組む
 
 export type ProjectModuleDeps = {
   readonly clock: Clock;
@@ -44,7 +44,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "project_transfers.create": transfersCreateHandler(deps),
     "project_transfers.accept": transfersAcceptHandler(deps),
     "project_transfers.delete": transfersDeleteHandler(deps),
-    "projects.close": projectsCloseHandler(deps),
+    "projects.archive": projectsArchiveHandler(deps),
     "issue_candidates.list": issueCandidatesListHandler(deps),
     ...createDocumentHandlers(deps),
     "execution_settings.get": executionSettingsGetHandler,

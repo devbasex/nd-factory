@@ -34,7 +34,7 @@ export const OPS: OperationDef[] = [
   list("projects.list"),
   write("project_transfers.create", true, [LOST]),
   write("users.update", false),
-  write("projects.close", false),
+  write("projects.archive", false),
   write("organizer_messages.create", true),
   write("organizer_messages.withdraw", false, [{ code: "already_delivered", status: 409, when: "always" }]),
   write("notices.mark_read", false),

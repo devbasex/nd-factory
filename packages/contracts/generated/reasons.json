@@ -1071,7 +1071,7 @@
       }
     ],
 
-    "projects.close": [
+    "projects.archive": [
       {
         "code": "item_invalid",
         "status": 400

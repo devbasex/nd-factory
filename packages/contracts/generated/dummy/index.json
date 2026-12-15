@@ -34,7 +34,7 @@
   "project_transfers.create": "project_transfers.create.json",
   "project_transfers.accept": "project_transfers.accept.json",
   "project_transfers.delete": "project_transfers.delete.json",
-  "projects.close": "projects.close.json",
+  "projects.archive": "projects.archive.json",
   "issue_candidates.list": "issue_candidates.list.json",
   "documents.list": "documents.list.json",
   "documents.get": "documents.get.json",

@@ -1,5 +1,5 @@
 {
-  "operation": "projects.close",
+  "operation": "projects.archive",
   "normal": [
     {
       "ok": true,

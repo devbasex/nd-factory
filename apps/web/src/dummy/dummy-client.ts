@@ -71,7 +71,7 @@ import projectTransfersAccept from "@nd-factory/contracts/generated/dummy/projec
 import projectTransfersCreate from "@nd-factory/contracts/generated/dummy/project_transfers.create.json";
 import projectTransfersDelete from "@nd-factory/contracts/generated/dummy/project_transfers.delete.json";
 import projectTransfersList from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
-import projectsClose from "@nd-factory/contracts/generated/dummy/projects.close.json";
+import projectsClose from "@nd-factory/contracts/generated/dummy/projects.archive.json";
 import projectsCreate from "@nd-factory/contracts/generated/dummy/projects.create.json";
 import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
@@ -157,7 +157,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "projects.get": projectsGet as DummyDoc,
   "projects.create": projectsCreate as DummyDoc,
   "projects.update": projectsUpdate as DummyDoc,
-  "projects.close": projectsClose as DummyDoc,
+  "projects.archive": projectsClose as DummyDoc,
   "github_installations.list": githubInstallationsList as DummyDoc,
   "github_installations.start": githubInstallationsStart as DummyDoc,
   "github_installations.verify": githubInstallationsVerify as DummyDoc,

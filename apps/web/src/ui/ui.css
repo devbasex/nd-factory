@@ -102,6 +102,10 @@ textarea {
   background: var(--color-tone-approve-bg);
   color: var(--color-tone-approve-text);
 }
+.nd-button[data-variant="danger"] {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
 .nd-button:disabled {
   background: var(--color-tone-neutral-bg);
   color: var(--color-muted);
@@ -394,6 +398,13 @@ textarea {
 .nd-field + .nd-button-box,
 .nd-field + button {
   margin-block-start: var(--space-3);
+}
+/* 元に戻せない操作だけを入れる枠 */
+.nd-danger {
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3) var(--space-4);
+  margin-block-start: var(--space-4);
 }
 .nd-dialog {
   border: 1px solid var(--color-border);

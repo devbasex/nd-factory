@@ -5,7 +5,7 @@
 | コンテキスト | 意味 | 語の数 | ファイル |
 | --- | --- | ---: | --- |
 | 利用者とチーム（`identity`） | 利用者・ログインの組・チーム・席・委任・利用者の設定 | 14 | `docs/nd-factory/glossary/identity.md` |
-| プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て | 7 | `docs/nd-factory/glossary/project.md` |
+| プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て | 8 | `docs/nd-factory/glossary/project.md` |
 | 実行（`execution`） | キュー・Issue の実行・実行の場所・推論の手段・進捗の事象 | 24 | `docs/nd-factory/glossary/execution.md` |
 | 人の判断（`judgment`） | 承認の依頼・答え・承認資料 | 9 | `docs/nd-factory/glossary/judgment.md` |
 | 通知（`notice`） | 通知・通知先・既読 | 3 | `docs/nd-factory/glossary/notice.md` |

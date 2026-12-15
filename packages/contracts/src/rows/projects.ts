@@ -47,7 +47,7 @@ export const projectRow = overwriteRow(1, {
 export type ProjectRow = z.infer<typeof projectRow>;
 export const projectKey = (row: ProjectRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: "PROJECT" });
 
-// 割り当て（PROJECT#<プロジェクト> / ASSIGN#<確定の時刻>#<ID>）。追記だけ。team_id の無い行は、プロジェクトを閉じた記録。
+// 割り当て（PROJECT#<プロジェクト> / ASSIGN#<確定の時刻>#<ID>）。追記だけ。team_id の無い行は、プロジェクトを永久にアーカイブした記録。
 // project_id は表と鍵の決まり（プロジェクトに属する行は区切りの鍵の外でも project_id を持つ）で持つ
 export const assignmentRow = versionlessRow(1, {
   assign_id: assignId,

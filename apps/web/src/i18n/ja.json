@@ -280,7 +280,7 @@
       "primary_repository": "メインリポジトリは削除できません",
       "repository_not_allowed": "このリポジトリは登録できません。GitHub App に接続し直し、このリポジトリを選んでください",
       "repository_already_added": "このリポジトリは既に登録されています",
-      "organizers_not_ended": "終わっていないオーガナイザーがあるため、閉じられません。先に終えてください",
+      "organizers_not_ended": "終わっていないオーガナイザーがあるため、アーカイブできません。先に終えてください",
       "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用担当者に依頼してください",
       "github_flow_invalid": "GitHub App 連携の操作が無効になりました。始め直してください",
       "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
@@ -321,7 +321,7 @@
       "auth_name_required": "アカウント名を入力してください。",
       "login_not_waiting": "このログインは、もう認証コードを受け付けていません。やり直してください。",
       "login_closed": "このログインは、もう終わっています。",
-      "sessions_not_stopped": "動いているセッションがあるため、閉じられません。先に止めてください",
+      "sessions_not_stopped": "動いているセッションがあるため、アーカイブできません。先に止めてください",
       "registration_not_confirming": "このPCは、確認コードを待っていません。画面の表示が変わるのを待ってください。"
     }
   },
@@ -358,7 +358,7 @@
     "project_transfers_create": "別のチームへ移管する",
     "project_transfers_accept": "移管を受け入れる",
     "project_transfers_delete": "移管を取り消す",
-    "projects_close": "プロジェクトを閉じる",
+    "projects_archive": "プロジェクトを永久にアーカイブする",
     "unknown": "操作"
   },
   "result": {
@@ -831,7 +831,7 @@
         "name": "名前",
         "repositories": "リポジトリ",
         "assignment": "所属チーム",
-        "close": "プロジェクトを閉じる"
+        "danger": "危険な操作"
       },
       "items": {
         "team": "チーム",
@@ -857,7 +857,7 @@
         "remove": "削除",
         "transfer": "移管",
         "withdraw": "移管を取り消す",
-        "close": "閉じる",
+        "archive": "永久にアーカイブ",
         "readDocuments": "文書を読む",
         "documentPlaces": "文書の場所",
         "saveDocumentPlaces": "保存"
@@ -871,10 +871,14 @@
         "title": "移管を取り消しますか",
         "body": "止めたセッションは止まったままです。続けるには、セッションを再開してください"
       },
-      "close": {
-        "title": "プロジェクトを閉じますか",
-        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。動いているセッションがあると閉じられません（今 {{count}} 件）",
-        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。動いているセッションがあると閉じられません（今 {{count}} 件）"
+      "archive": {
+        "heading": "プロジェクトを永久にアーカイブ",
+        "lead": "どのチームからもプロジェクトが見えなくなります。元に戻せません。",
+        "title": "プロジェクトを永久にアーカイブしますか",
+        "body_one": "どのチームからも、プロジェクトとその設定が見えなくなります。プロジェクトとセッションの記録は消えずに残りますが、アーカイブは元に戻せません。動いているセッションがあるとアーカイブできません（今 {{count}} 件）",
+        "body_other": "どのチームからも、プロジェクトとその設定が見えなくなります。プロジェクトとセッションの記録は消えずに残りますが、アーカイブは元に戻せません。動いているセッションがあるとアーカイブできません（今 {{count}} 件）",
+        "confirmName": "確認のため、プロジェクトの名前「{{name}}」を入力してください",
+        "nameMismatch": "プロジェクトの名前と一致しません"
       },
       "states": {
         "renamed": "名前を変更しました",
@@ -1459,9 +1463,9 @@
         "invalid": "理由を入力し直してください"
       }
     },
-    "projects_close": {
+    "projects_archive": {
       "reason": {
-        "label": "閉じる理由（任意）",
+        "label": "アーカイブする理由（任意）",
         "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を入力し直してください"

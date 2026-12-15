@@ -198,6 +198,8 @@ function transfer(host: HTMLElement) {
   click(dialogButton(host, "移管"));
 }
 
+const openArchive = (host: HTMLElement) => click(buttonNamed(section(host, "danger"), "永久にアーカイブ"));
+
 beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
@@ -262,31 +264,51 @@ describe("プロジェクトの設定（R8）", () => {
       expect.objectContaining({ operation: "project_transfers.create", targetId: PROJECT_ID, input: { to_team_id: TEAM_B }, check: { version: PROJECT["version"] } }),
     );
     expect(named("project_transfers.create")).toHaveLength(0);
-    // 確定待ちの間は閉じるを出さない
-    expect(host.querySelector('[data-section="close"]')).toBeNull();
+    // 確定待ちの間は危険な操作を出さない
+    expect(host.querySelector('[data-section="danger"]')).toBeNull();
   });
 
-  it("表示したまま接続が切れたら、閉じるを確定待ちに置ける", async () => {
+  it("表示したまま接続が切れたら、永久にアーカイブするを確定待ちに置ける", async () => {
     const { device, press } = deviceOf();
     const { host, named } = settingsScreen(handlerOf(), { device });
     await rowsReady(host);
     net.online = false;
-    click(buttonNamed(section(host, "close"), "閉じる"));
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("閉じた後はどのチームからも見えなくなり");
-    click(dialogButton(host, "閉じる"));
-    await until(() => expect(press).toHaveBeenCalledWith(expect.objectContaining({ operation: "projects.close", targetId: PROJECT_ID, check: { version: PROJECT["version"] } })));
-    expect(named("projects.close")).toHaveLength(0);
+    openArchive(host);
+    const dialog = host.querySelector('[role="dialog"]')?.textContent;
+    // 見えなくなること・残るもの・戻せないこと（#730）
+    expect(dialog).toContain("どのチームからも、プロジェクトとその設定が見えなくなります");
+    expect(dialog).toContain("プロジェクトとセッションの記録は消えずに残ります");
+    expect(dialog).toContain("元に戻せません");
+    typeInto(host.querySelector('[role="dialog"] input'), PROJECT["name"] as string);
+    click(dialogButton(host, "永久にアーカイブ"));
+    await until(() => expect(press).toHaveBeenCalledWith(expect.objectContaining({ operation: "projects.archive", targetId: PROJECT_ID, check: { version: PROJECT["version"] } })));
+    expect(named("projects.archive")).toHaveLength(0);
   });
 
   it.each([
-    ["sessions_not_stopped", "動いているセッションがあるため、閉じられません。先に止めてください"],
-    ["organizers_not_ended", "終わっていないオーガナイザーがあるため、閉じられません。先に終えてください"],
-  ])("閉じるが 409 %s で拒まれたら、その理由を出す", async (reason, text) => {
-    const { host } = settingsScreen(handlerOf({ "projects.close": () => ({ ok: false, status: 409, reason }) }), { device: deviceOf().device });
+    ["sessions_not_stopped", "動いているセッションがあるため、アーカイブできません。先に止めてください"],
+    ["organizers_not_ended", "終わっていないオーガナイザーがあるため、アーカイブできません。先に終えてください"],
+  ])("永久にアーカイブするが 409 %s で拒まれたら、その理由を出す", async (reason, text) => {
+    const { host } = settingsScreen(handlerOf({ "projects.archive": () => ({ ok: false, status: 409, reason }) }), { device: deviceOf().device });
     await rowsReady(host);
-    click(buttonNamed(section(host, "close"), "閉じる"));
-    click(dialogButton(host, "閉じる"));
+    openArchive(host);
+    typeInto(host.querySelector('[role="dialog"] input'), PROJECT["name"] as string);
+    click(dialogButton(host, "永久にアーカイブ"));
     await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe(text));
+  });
+
+  it("プロジェクトの名前が違えばアーカイブを送らず、開き直すと打った名前を消す", async () => {
+    const { host, named } = settingsScreen(handlerOf(), { device: deviceOf().device });
+    await rowsReady(host);
+    openArchive(host);
+    const input = () => host.querySelector<HTMLInputElement>('[role="dialog"] input');
+    typeInto(input(), "acme");
+    click(dialogButton(host, "永久にアーカイブ"));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("プロジェクトの名前と一致しません");
+    expect(named("projects.archive")).toHaveLength(0);
+    click(dialogButton(host, "キャンセル"));
+    openArchive(host);
+    expect(input()?.value).toBe("");
   });
 
   it("移行中なら移す先と状態を出し、取り下げるは表示したまま接続が切れても移行の ID とバージョンで確定待ちに置ける", async () => {
@@ -346,7 +368,7 @@ describe("プロジェクトの設定（R8）", () => {
   });
 
   it.each([
-    ["閉じる", "close", null],
+    ["永久にアーカイブ", "danger", null],
     ["移管を取り消す", "assignment", { transfer_id: "trf_01935b4e-7c2a-7d10-8f3e-00000000a201", to_team_id: TEAM_B, to_team_name: "acme-lab", state: "waiting", created_at: "2026-01-02T03:00:00.000Z" }],
   ] as const)("「%s」の理由が長すぎると、欄に文言を出して送らない", async (button, part, transferring) => {
     const item = transferring === null ? PROJECT : { ...PROJECT, transfer: transferring };
@@ -361,7 +383,7 @@ describe("プロジェクトの設定（R8）", () => {
       click(buttonNamed(section(host, part), button));
     }
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("理由が長すぎます");
-    expect(named("projects.close")).toHaveLength(0);
+    expect(named("projects.archive")).toHaveLength(0);
     expect(named("project_transfers.delete")).toHaveLength(0);
   });
 

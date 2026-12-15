@@ -19,7 +19,7 @@ const OPS: OperationDef[] = [
     null,
     ["project_id"],
   ),
-  write("projects.close", false, z.strictObject({ project_id: z.string(), reason: z.string().optional(), version: z.number() }), null, ["project_id"]),
+  write("projects.archive", false, z.strictObject({ project_id: z.string(), reason: z.string().optional(), version: z.number() }), null, ["project_id"]),
   write("projects.transfer_accept", false, z.strictObject({ project_id: z.string(), transfer_id: z.string() })),
   write("teams.update", false, z.strictObject({ team_id: z.string(), owner_id: z.string(), name: z.string() })),
   testWrite("notices.mark_read", { item: pendingShape("#1") }),
@@ -41,7 +41,7 @@ describe("buildItem", () => {
   });
 
   it("キーを持たない操作にも localId を作り、アイテムに idempotency_key を入れない", () => {
-    const built = buildItem({ operation: "projects.close", fields: {}, ids: { project_id: "p-1" }, check: { version: 1 } }, d);
+    const built = buildItem({ operation: "projects.archive", fields: {}, ids: { project_id: "p-1" }, check: { version: 1 } }, d);
     expect(built).toMatchObject({ ok: true, item: { project_id: "p-1", version: 1 }, idempotencyKey: null });
     if (!built.ok) throw new Error("組めない");
     expect(built.item).not.toHaveProperty("idempotency_key");
@@ -59,14 +59,14 @@ describe("buildItem", () => {
   it("形に外れると ok: false で外れた項目を返す", () => {
     const missing = buildItem({ operation: "project_transfers.create", fields: { text: "a" }, ids: { project_id: "q" } }, d);
     expect(missing).toMatchObject({ ok: false, issues: [{ path: ["version"] }] });
-    const extra = buildItem({ operation: "projects.close", fields: { id: "x" }, ids: { project_id: "p" }, check: { version: 1 } }, d);
+    const extra = buildItem({ operation: "projects.archive", fields: { id: "x" }, ids: { project_id: "p" }, check: { version: 1 } }, d);
     expect(extra.ok).toBe(false);
   });
 
   it("操作が無いか、アイテムの形が未定か、入力欄の値がオブジェクトでなければ組めない", () => {
     expect(buildItem({ operation: "nothing.here", fields: {}, ids: {} }, d).ok).toBe(false);
     expect(buildItem({ operation: "notices.mark_read", fields: {}, ids: {} }, d).ok).toBe(false);
-    expect(buildItem({ operation: "projects.close", fields: "x", ids: { project_id: "p" }, check: { version: 1 } }, d).ok).toBe(false);
+    expect(buildItem({ operation: "projects.archive", fields: "x", ids: { project_id: "p" }, check: { version: 1 } }, d).ok).toBe(false);
   });
 });
 

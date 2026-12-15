@@ -88,7 +88,7 @@ describe("段 2 の結果の判定", () => {
 
 describe("冪等キーを持たず、2 回実行すると結果が変わり得る操作の送り直し（#92）", () => {
   const decide = (answer: Parameters<typeof classifyResult>[0]["reply"], resent = false) =>
-    classifyResult({ cls: operationClassOf("projects.close"), resent, idempotent: false, hasInput: true, reply: answer });
+    classifyResult({ cls: operationClassOf("projects.archive"), resent, idempotent: false, hasInput: true, reply: answer });
 
   it.each([
     ["通信の失敗", { kind: "network" as const, owner: { userId: "u", fingerprint: "f" } }],
@@ -328,7 +328,7 @@ describe("送る列を送る", () => {
 
   it("冪等キーを持たない確定待ちは、要求全体の 429 を重ねて受けても結果未確認にせず、待機の期限を書いて次の回で送り直す（#92 の受け入れ条件 12）", async () => {
     const t = await setup();
-    await t.enqueue("projects.close");
+    await t.enqueue("projects.archive");
     const limited = () => json({}, { status: 429, headers: { "retry-after": "30" } });
     t.replies.push(limited, limited);
     for (let round = 0; round < 2; round += 1) {
@@ -419,7 +419,7 @@ describe("送る列を送る", () => {
 
   it("送り始めた冪等キーを受けない確定待ちは送り直さず、結果未確認にする", async () => {
     const t = await setup();
-    const item = await t.enqueue("projects.close");
+    const item = await t.enqueue("projects.archive");
     await t.outbox.markSendStarted(item, NOW);
     await t.run();
     expect(t.writes()).toEqual([]);

@@ -215,6 +215,35 @@ test("プロジェクトの設定で割り当てを移すと、移す先と状�
   expect(await smallTargets(page)).toEqual([]);
 });
 
+test("プロジェクトの設定の最後に「危険な操作」の枠を赤で分けて出し、名前を打って確定すると永久にアーカイブする（#730）", async ({ page }, testInfo) => {
+  await page.goto(settingsUrl);
+  const project = item(page, "projects");
+  const danger = project.locator("[data-section]").last();
+  await expect(danger).toHaveAttribute("data-section", "danger");
+  await expect(danger.getByRole("heading", { name: "危険な操作", exact: true })).toBeVisible();
+  const archive = danger.getByRole("button", { name: "永久にアーカイブ", exact: true });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const red = { light: { border: "rgb(207, 34, 46)", button: "rgb(207, 34, 46)" }, dark: { border: "rgb(248, 81, 73)", button: "rgb(209, 48, 45)" } }[colorScheme];
+    await expect(danger).toHaveCSS("border-top-color", red.border);
+    await expect(archive).toHaveCSS("background-color", red.button);
+    await project.screenshot({ path: testInfo.outputPath(`project-danger-${colorScheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await smallTargets(page)).toEqual([]);
+
+  await archive.click();
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "永久にアーカイブ", exact: true });
+  await expect(confirm).toHaveCSS("background-color", "rgb(207, 34, 46)");
+  await page.screenshot({ path: testInfo.outputPath("project-archive-dialog.png") });
+  await confirm.click();
+  await expect(dialog).toContainText("プロジェクトの名前と一致しません");
+  await dialog.getByLabel("確認のため、プロジェクトの名前「acme-web」を入力してください").fill("acme-web");
+  await confirm.click();
+  await expect(page).not.toHaveURL(settingsUrl);
+});
+
 test("プロジェクトの設定はメンバーに操作を出さず、読む項目だけを出す", async ({ page }) => {
   await page.goto(`${settingsUrl}&role=member`);
   const project = item(page, "projects");

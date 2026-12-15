@@ -25,7 +25,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "project_transfers.create": CONFIRM,
   "project_transfers.accept": CONFIRM,
   "project_transfers.delete": CONFIRM,
-  "projects.close": CONFIRM,
+  "projects.archive": CONFIRM,
 
   "sessions.create": ONLINE,
   "sessions.delete": ONLINE,

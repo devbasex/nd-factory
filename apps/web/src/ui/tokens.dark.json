@@ -64,6 +64,20 @@
         "$type": "color"
       }
     },
+    "danger": {
+      "bg": {
+        "$value": "#d1302d",
+        "$type": "color"
+      },
+      "text": {
+        "$value": "#ffffff",
+        "$type": "color"
+      },
+      "border": {
+        "$value": "#f85149",
+        "$type": "color"
+      }
+    },
     "focus": {
       "$value": "#93c5fd",
       "$type": "color"

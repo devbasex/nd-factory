@@ -9095,7 +9095,7 @@
       ]
     },
 
-    "projects.close.item": {
+    "projects.archive.item": {
       "type": "object",
       "properties": {
         "reason": {
@@ -9120,7 +9120,7 @@
       "additionalProperties": false
     },
 
-    "projects.close.result": {
+    "projects.archive.result": {
       "oneOf": [
         {
           "type": "object",

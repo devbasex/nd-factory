@@ -170,7 +170,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_auth_logins.cancel",
 ];
 
-/** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */
+/** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・プロジェクトを永久にアーカイブする）。スタックの PROJECT_OPERATIONS と同じ集まり */
 const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -188,7 +188,7 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "project_transfers.create",
   "project_transfers.accept",
   "project_transfers.delete",
-  "projects.close",
+  "projects.archive",
 ];
 
 /** #8 が api-fn へつなぐ受け口 user の 4 の操作（人を待つものの数と承認の依頼）。スタックの DECISION_OPERATIONS と同じ集まり */
