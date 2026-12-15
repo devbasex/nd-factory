@@ -243,7 +243,7 @@ Claude Code の hook が会話の始まりを知らせ、nd ランタイムが�
 | キューもコンテナごと | キューは、そのリポジトリの作業場所で `ndf run` を起動する。流している Issue の会話がどれかも、迷わず決まる |
 | 操作の名前は「新しいセッション」「再開」 | 利用者が始めたいのは会話で、コンテナはその手段である。「コンテナを起動」では、何が始まるかが伝わらない |
 
-「原則」としたのは、nd ランタイムが作っていない開発コンテナと手元の端末では、1 つの場所で複数の会話が動くためである。それも今までどおり、1 本ずつセッションの一覧に並べる。コンテナの作り方・認証・登録は [手元のマシン](detail/machines.md#セッションのコンテナ) にある。
+「原則」としたのは、nd ランタイムが作っていない開発コンテナと手元の端末では、1 つの場所で複数の会話が動くためである。それも今までどおり、1 本ずつセッションの一覧に並べる。手元の端末の会話は、[扱うのをやめる設計](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) が承認を待っている。コンテナの作り方・認証・登録は [手元のマシン](detail/machines.md#セッションのコンテナ) にある。
 
 ### 最初の版を狭くする（決定 5）
 
@@ -301,6 +301,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
 | `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
+| 会話を扱う範囲をコンテナの中だけにする | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにホステッドで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
