@@ -182,7 +182,7 @@ describe("下端の帯の値", () => {
 describe("画面で付けた名前", () => {
   const containers = [{ machine_id: "pc", session_id: "ses_1", name: "ログインの改善" }, { machine_id: "pc", session_id: "ses_2", name: null }] as unknown as ListRow<"session_containers.list">[];
   it("名前を付けたセッションの会話だけを、その名前で出す", () => {
-    const names = [session("a", { container_id: "ses_1" }), session("lane", { container_id: "ses_1", role: "conductor" }), session("b", { container_id: "ses_2" }), session("host")].map((row) => withGivenName(row, containers).name);
-    expect(names).toEqual(["ログインの改善", "lane", "b", "host"]);
+    const names = [session("a", { container_id: "ses_1" }), session("run", { container_id: "ses_1", role: "conductor" }), session("b", { container_id: "ses_2" }), session("host")].map((row) => withGivenName(row, containers).name);
+    expect(names).toEqual(["ログインの改善", "run", "b", "host"]);
   });
 });

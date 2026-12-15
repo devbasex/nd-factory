@@ -16,7 +16,6 @@ export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
-import { SPRINT_OPERATIONS } from "./sprints.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { USAGE_OPERATIONS } from "./usage.ts";
 import { USER_OPERATIONS } from "./users.ts";
@@ -26,7 +25,6 @@ export const OPERATIONS = [
   ...USER_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
-  ...SPRINT_OPERATIONS,
   ...DECISION_OPERATIONS,
   ...NOTICE_OPERATIONS,
   ...DELEGATION_OPERATIONS,

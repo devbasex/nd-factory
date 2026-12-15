@@ -29,14 +29,11 @@ type ReadKind = "none" | "list" | "target" | "setting" | "feed";
 const READ_KIND: Record<RouteId, ReadKind> = {
   R1: "none",
   R2: "feed",
-  R4: "list",
   R16: "list",
   R19: "list",
   // 登録は、配布物の一覧を読めてから作る
   R20: "list",
   R17: "target",
-  R3: "target",
-  R5: "target",
   R6: "target",
   R9: "target",
   R14: "setting",
@@ -67,13 +64,11 @@ function expectedFor(route: RouteDef, combo: Combo): Expectation {
 // 「読める」ルートが、オフラインで出すのに要る写しの種類（src/offline/snapshot-kinds.ts）
 const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R2: ["local-sessions"],
-  R3: ["sprint-list"],
-  R5: ["sprint", "approvals-list"],
   R6: ["approval"],
   R14: ["self"],
   R19: ["own-machines"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
-  R16: ["places", "approvals-list", "sprint-list", "organizers", "notices"],
+  R16: ["places", "approvals-list", "organizers", "notices"],
   R17: ["local-sessions", "local-messages"],
 };
 

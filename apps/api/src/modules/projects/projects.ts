@@ -2,6 +2,7 @@ import { assignmentCodec, projectCodec, repositoryCodec } from "@nd-factory/cont
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
+import { activeSessions } from "../local/project-sessions.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type AllowedRepository, allowedRepositories } from "./installations.ts";
@@ -27,7 +28,8 @@ export const projectsGetHandler =
     const project = await loadProject(ctx.db, (raw as { project_id: string }).project_id);
     if (project?.row.current_team_id === undefined) return refuse(404, "not_found");
     const { row } = project;
-    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row), unfinished_sprints: row.running_sprints } }, writes: [] };
+    const running = (await activeSessions(ctx.db, row)).length;
+    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row, running), running_sessions: running } }, writes: [] };
   };
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };
@@ -65,6 +67,7 @@ export const projectsCreateHandler =
       progress_db_rotation_seq: 0,
       progress_db_rotation_pending: false,
       progress_db_rotation_attempts: 0,
+      // 廃止したスプリントの数。読む処理は無く、前の版へ戻したときに行を読めるように書く（#632）
       running_sprints: 0,
       gh_token_generation: 0,
       created_at: now,

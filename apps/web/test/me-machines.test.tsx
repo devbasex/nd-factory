@@ -45,7 +45,7 @@ const ioOf = (o: { device?: ScreenDevice | null; readTime?: ScreenIo["readTime"]
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 });
 
-const FRAME: FrameState = { places: [], projectTeams: new Map(), teams: [], role: () => "unknown" };
+const FRAME: FrameState = { projectNames: new Map(), projectTeams: new Map(), teams: [], role: () => "unknown" };
 
 type Handler = (name: string, item: Row) => unknown;
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
@@ -255,16 +255,6 @@ describe("R19 の自分のマシン", () => {
     click(buttonNamed(machineItem(host)!, "更新の手順"));
     await until(() => expect(dialog()?.textContent).toContain(DOWNLOAD.sha256));
     expect(dialog()!.textContent).toContain("node nd-runtime.mjs install");
-  });
-
-  it("許したリポジトリと同時の数・レーンを受けられない理由を出す。許していなければ出さない", async () => {
-    const lanes = { repos: [{ repo: "acme/web", concurrency: 2 }, { repo: "acme/api", concurrency: null }], max_lanes: 2, problems: ["tmux_missing"] };
-    const { host } = machinesScreen({ handler: machinesHandler([machineRow({ lanes }), machineRow({ machine_id: "mch_other", lanes: { repos: [], max_lanes: 2, problems: [] } })]) });
-    await until(() => expect(machineItem(host)).not.toBeNull());
-    const text = machineItem(host)!.querySelector('[data-part="lane-repos"]')!.textContent!;
-    for (const part of ["acme/web", "同時に進める課題 2 件", "acme/api", "NDF の設定のまま", "同時に受けるレーン 2 本"]) expect(text).toContain(part);
-    expect(machineItem(host)!.querySelector('[data-notice="lanes"]')!.textContent).toContain("tmux が見つかりません");
-    expect(host.querySelector('[data-machine="mch_other"] [data-part="lane-repos"]')).toBeNull();
   });
 
   it("登録解除は、理由の種類を選ばないと送らず、確認の後に machines.delete を送る", async () => {

@@ -4,7 +4,7 @@ import type { Principal } from "../src/auth/authenticate.ts";
 import { createClock } from "../src/clock.ts";
 import { putIfAbsent, WriteUnavailableError, writeAtomically } from "../src/conditional-write.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
-import { projectsGet, projectsRename, sessionsCreate, sprintsCreate } from "./fixtures/operations.ts";
+import { projectsGet, projectsRename, sessionsCreate, reportsCreate } from "./fixtures/operations.ts";
 import { fakeTable } from "./fakes/table.ts";
 
 // DynamoDB は呼ばない。記録の行は偽の表へ書き、行の中身を照らす
@@ -132,9 +132,9 @@ describe("auditItem", () => {
   });
 
   it("許した鍵の配列は ID の形の要素だけを写す", () => {
-    const SPRINT = "spr_01890a5d-ac96-774b-bcce-b302099a805d";
-    const item = auditItem(entry({ targetIds: { project_id: PROJECT, sprint_id: [SPRINT, "ops@example.com", 42] } }), sprintsCreate, clock);
-    expect(item.item?.["target_ids"]).toEqual([PROJECT, SPRINT]);
+    const MESSAGE = "msg_01890a5d-ac96-774b-bcce-b302099a805d";
+    const item = auditItem(entry({ targetIds: { project_id: PROJECT, message_id: [MESSAGE, "ops@example.com", 42] } }), reportsCreate, clock);
+    expect(item.item?.["target_ids"]).toEqual([PROJECT, MESSAGE]);
   });
 
   it("委任のクライアントの名前に秘密の形の値を入れても伏せる", () => {

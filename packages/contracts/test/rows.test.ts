@@ -4,7 +4,6 @@ import { z } from "zod";
 import { expireAtSeconds, type RowKey, SEQ_DIGITS, seqKey } from "../src/rows/common.ts";
 import { decisionState, deliveryState } from "../src/rows/decisions.ts";
 import { destinationKind, noticeKind } from "../src/rows/notices.ts";
-import { laneIssueState, laneState, sprintState } from "../src/rows/sprints.ts";
 import { invitationRow, seatRole } from "../src/rows/teams.ts";
 import { usageKind } from "../src/rows/usage.ts";
 import { emailLabel, GITHUB_CODE_KEEP_MS, idp, loginLinkState, loginRow } from "../src/rows/users.ts";
@@ -42,7 +41,7 @@ const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
 const LOCAL_ROWS = ["machine_count", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "auth_login", "auth_states"];
-// 手元のマシンでスプリントを動かす（#6）ために足した行（枠・進めている課題の印・スプリントの ID の引き当て）
+// 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
 const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval"];
@@ -374,11 +373,8 @@ describe("行の形（受け入れ条件 8）", () => {
   });
 
   it("状態と種類の値は英小文字の識別子で持つ（決定 15）", () => {
-    expect(sprintState.options).toEqual(["running", "finished", "stopped", "canceled"]);
     expect(decisionState.options).toEqual(["waiting", "answered", "canceled"]);
     expect(deliveryState.options).toEqual(["pending", "delivering", "delivered", "failed"]);
-    expect(laneState.options).toEqual(["waiting", "assigned", "running", "waiting_human", "stopped", "finished", "failed", "canceled"]);
-    expect(laneIssueState.options).toEqual(["waiting", "running", "waiting_human", "stopped", "done", "partial", "failed", "dropped"]);
     expect(seatRole.options).toEqual(["owner", "member"]);
     expect(idp.options).toEqual(["google", "github"]);
     expect(destinationKind.options).toEqual(["web_push", "slack"]);

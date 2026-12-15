@@ -14,9 +14,9 @@
         },
         {
           "notice_id": "ntc_01935b4e-7c2a-7d10-8f3e-00000000f002",
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "kind": "sprint_stopped",
-          "target_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "kind": "question",
+          "target_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
           "occurred_at": "2026-01-02T01:00:00.000Z",
           "read_at": null
         },

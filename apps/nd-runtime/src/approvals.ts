@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { ApprovalRequest, SessionApprovalRequest, WatchedLane } from "@nd-factory/contracts/machine-endpoint";
-import type { designFinding} from "@nd-factory/contracts/rows/decisions";
+import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
+import type { designFinding } from "@nd-factory/contracts/rows/decisions";
 import { type ApprovalMaterial, approvalMaterial, MATERIAL_DIFF_MAX, MATERIAL_ITEMS_MAX, MATERIAL_PULLS_MAX, MATERIAL_SUMMARY_MAX } from "@nd-factory/contracts/rows/decisions";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
@@ -9,7 +9,7 @@ import { z } from "zod";
 // （docs/nd-factory/detail/decisions.md の「承認資料」）
 
 /** 承認資料 1 件。`digest` は切る前・伏せ字の前の値から計算する。リリースの確認は `issue` が null */
-export type Approval = Pick<SessionApprovalRequest, "issue" | "step" | "what" | "digest" | "material">;
+export type Approval = Pick<ApprovalRequest, "issue" | "step" | "what" | "digest" | "material">;
 
 const WHAT_MAX = 200;
 const LINE_MAX = 2_000;
@@ -178,16 +178,4 @@ export function releaseOf(item: unknown): ReleaseApproval | null {
   const told = Object.fromEntries(Object.entries({ user_impact, level_reason, included_pulls, rollback }).filter(([, value]) => value !== undefined));
   const approval = approvalOf(null, RELEASE_STEP, { what: reason, ...told });
   return approval === null ? null : { ...approval, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), level: name };
-}
-
-/** サーバーが求める承認資料のうち、今もその承認で待っているものの最初の 1 件 */
-export function approvalDue(lanes: readonly WatchedLane[], statuses: readonly { readonly repository: string | null; readonly approvals: readonly Approval[] }[]): ApprovalRequest | null {
-  for (const lane of lanes) {
-    const status = statuses.find((s) => s.repository?.toLowerCase() === lane.repository.toLowerCase());
-    for (const issue of lane.approvals_wanted ?? []) {
-      const approval = status?.approvals.find((a) => a.issue === issue);
-      if (approval !== undefined) return { lane_id: lane.lane_id, generation: lane.generation, ...approval, issue };
-    }
-  }
-  return null;
 }

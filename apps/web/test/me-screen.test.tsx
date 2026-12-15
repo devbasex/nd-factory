@@ -57,7 +57,7 @@ const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Se
 });
 
 const FRAME: FrameState = {
-  places: [{ to: `/p/${PROJECT}`, name: "acme-web" }],
+  projectNames: new Map([[PROJECT, "acme-web"]]),
   projectTeams: new Map([[PROJECT, "team_01935b4e-7c2a-7d10-8f3e-00000000a001"]]),
   teams: null,
   role: () => "unknown",

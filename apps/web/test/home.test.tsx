@@ -33,7 +33,7 @@ function show({ feed = FEED, last = null, at = "/", teams = [{ team_id: "team_a"
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
   const call = vi.fn(async (_name: string, _items: readonly Record<string, unknown>[]) => ({ kind: "response", status: 200, result: { ok: true, results: [{ ok: true, item: { team_id: "team_new", name: "x", version: 1 } }] }, retryAfter: null, date: null, owner: SESSION }));
-  const frame: FrameState = { places: [], projectTeams: null, teams, role: () => "unknown", deviceOpening: opening };
+  const frame: FrameState = { projectNames: new Map(), projectTeams: null, teams, role: () => "unknown", deviceOpening: opening };
   const { host } = render(
     <SessionFeedContext value={feed}>
       <HomeScreen teamClient={{ call } as unknown as RouteClient<"R9">} io={io} frame={frame} online />

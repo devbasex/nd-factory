@@ -54,7 +54,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_auth_logins.cancel",
 ];
 
-// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）と、Issue の候補の一覧
 export const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -72,23 +72,12 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "project_transfers.accept",
   "project_transfers.delete",
   "projects.close",
-];
-// 同じく api-fn へ経路をつなぐ、スプリント・レーン・課題の候補・実行の場所の操作（#6）
-export const SPRINT_OPERATIONS: readonly string[] = [
-  "waiting_counts.get",
   "issue_candidates.list",
-  "sprints.create",
-  "sprints.list",
-  "sprints.get",
-  "sprints.cancel",
-  "lanes.list",
-  "lanes.resume",
-  "progress_events.list",
-  "execution_settings.get",
-  "execution_settings.update",
 ];
-// 同じく api-fn へ経路をつなぐ、承認の依頼と止まった課題の操作（#8）
-export const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
+// 同じく api-fn へ経路をつなぐ、実行の場所の操作（#6）
+export const EXECUTION_OPERATIONS: readonly string[] = ["execution_settings.get", "execution_settings.update"];
+// 同じく api-fn へ経路をつなぐ、人を待つものの数と承認の依頼の操作（#8）
+export const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 同じく api-fn へ経路をつなぐ、通知と通知先の操作（#286）
 export const NOTICE_OPERATIONS: readonly string[] = [
   "notices.list",
@@ -99,4 +88,4 @@ export const NOTICE_OPERATIONS: readonly string[] = [
   "notification_targets.test",
   "notification_targets.delete",
 ];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];

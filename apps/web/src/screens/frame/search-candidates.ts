@@ -22,8 +22,8 @@ export type Candidate = {
   label: string;
   // 見分けるために添える値（状態・マシン・チームなど）
   detail: string;
-  // 移る先の URL か、その場で開くもの。machineList は、マシン別の一覧
-  go: { to: string } | { open: "newSession" | "machineList" };
+  // 移る先の URL か、その場で開くもの。machineList は、マシン別の一覧。teamList は、そのチームのセッションの一覧
+  go: { to: string } | { open: "newSession" | "machineList" } | { teamList: string };
 };
 
 type Team = { team_id: string; name: string };
@@ -111,7 +111,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
         kind: "project",
         label: name,
         detail: teamNames.get(team_id) ?? "",
-        go: { to: generatePath(routePath("R3"), { projectId: project_id }) },
+        go: { teamList: team_id },
       }),
     ),
     ...issues,

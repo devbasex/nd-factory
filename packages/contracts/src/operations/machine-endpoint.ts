@@ -21,7 +21,6 @@ import {
   gapReason,
   inputQuestionId,
   keyStorage,
-  laneReport,
   localRole,
   localSessionStateShape,
   machineOs,
@@ -42,9 +41,8 @@ import {
   unsavedWork,
   wrapperId,
 } from "../rows/local.ts";
-import { sha256Hex, uuid } from "../rows/common.ts";
+import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
-import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
 import { idOf } from "../ids.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -54,7 +52,6 @@ import { ownedBy } from "./marks.ts";
 // 当てはまらないので、要求・応答・メタデータ・WebSocket の通知の形は、このファイルの zod の値として別に持つ
 // （docs/nd-factory/detail/machines.md の「会話ログの照合」）
 const { self } = ownedBy("#7");
-const { self: selfLane } = ownedBy("#6");
 const { self: selfApproval } = ownedBy("#8");
 const { self: selfLocal } = ownedBy("#399");
 const { self: selfInput } = ownedBy("#400");
@@ -64,9 +61,9 @@ const { self: selfAuth } = ownedBy("#626");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
-  selfLane("machine", "machine.lane_instructions.list", "write"),
-  selfLane("machine", "machine.lane_instruction_results.create", "write"),
   selfApproval("machine", "machine.approvals.create", "write"),
+  selfApproval("machine", "machine.approval_answers.list", "write"),
+  selfApproval("machine", "machine.approval_answer_results.create", "write"),
   selfLocal("machine", "machine.local_messages.create", "write"),
   selfInput("machine", "machine.local_inputs.list", "write"),
   selfInput("machine", "machine.local_input_results.create", "write"),
@@ -114,9 +111,9 @@ export const REGISTRATION_REJECT_REASONS = ["registration_invalid", "registratio
 export const RUNTIME_VERSION_HEADER = "ND-Runtime-Version";
 export const RUNTIME_MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 
-// サーバーが受ける最小の版の既定。この課題の最初の nd ランタイムの版で始め、形の互換を外す変更のときだけ人が上げる
-// （反映のたびの nd ランタイムの版にしない）。設置の設定の local.min_runtime_version で上げられる
-export const ND_RUNTIME_MIN_VERSION = "0.1.0";
+// サーバーが受ける最小の版の既定。形の互換を外す変更のときだけ人が上げる（反映のたびの nd ランタイムの版にしない）。
+// 設置の設定の local.min_runtime_version で上げられる。0.2.0 は、廃止したスプリントのレーンを送る版（0.1.x）を受けない最初の版（#632）
+export const ND_RUNTIME_MIN_VERSION = "0.2.0";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -296,63 +293,14 @@ export const heartbeatPlace = z.strictObject({
 
 export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 
-// ---- レーンの進みと指示 ----
+// ---- セッションの承認 ----
 
-// 1 台のマシンの、終わっていないレーンの数の上限（1 回のやりとりに載る数）
-export const LANES_MAX = 64;
-// 知っている `metrics.status_version`。違う版の進みは、どの行も訳さない（I6）
-export const NDF_STATUS_VERSION = 1;
-
-const laneIdent = { lane_id: idOf("lane"), generation: z.int().min(1) };
-const issueNumbers = z.array(z.int().min(1)).min(1).max(SPRINT_ISSUES_MAX);
-
-// approvals_wanted は、承認の依頼をまだ作っていない課題。nd ランタイムは machine.approvals.create で承認資料を送る
-const watchedLane = z.object({ ...laneIdent, repository: githubRepo, issues: issueNumbers, approvals_wanted: issueNumbers.optional() });
-export type WatchedLane = z.infer<typeof watchedLane>;
-
-// 止まった理由（`ndf run --status` の `stop`）。kind は NDF の値のまま載せ、訳は API が行う。添える値は種類ごとに違う
-const laneRunStop = z.strictObject({
-  kind: ISSUE_RESULT,
-  detail: z.string().max(STOP_TEXT_MAX),
-  at: utcDateTime,
-  config_dir: z.string().min(1).max(CONFIG_DIR_MAX).optional(),
-  resets_at: utcDateTime.optional(),
-  attach: z.string().min(1).max(ATTACH_MAX).optional(),
-});
-
-// 課題 1 つの進み。result は `ndf run --status` の値のまま載せ、訳は API が行う
-export const laneRunItem = z.strictObject({
-  issue: z.int().min(1),
-  result: ISSUE_RESULT,
-  step: ISSUE_STEP.nullable(),
-  pr: z.int().min(1).nullable(),
-  reason: z.string().max(STOP_TEXT_MAX).nullable(),
-  unmet: issueUnmet,
-  usd: z.number().min(0),
-  updated_at: utcDateTime,
-  // 動いている画面に端末からつなぐコマンド（`tmux.attach`）
-  attach: z.string().min(1).max(ATTACH_MAX).optional(),
-  stop: laneRunStop.optional(),
-  // 承認を待つ課題の、承認資料の要約値（decisions.md の「承認資料」）
-  approval_digest: sha256Hex.optional(),
-});
-export type LaneRunItem = z.infer<typeof laneRunItem>;
-
-// status_version は NDF の値を JSON の文字にしたもの。知らない版なら items は空でよい
-const laneStatus = { status_version: z.string().min(1).max(64), items: z.array(laneRunItem).max(SPRINT_ISSUES_MAX) };
-export const laneRun = z.strictObject({ ...laneIdent, ...laneStatus });
-export type LaneRun = z.infer<typeof laneRun>;
-
+// セッションのコンテナの中の実行を指す。会話のコンテナの ID は、セッションの ID と同じ。issue が null なら、Issue を持たないリリースの確認か質問
+const approvalIdent = { container_id: idOf("ses"), repository: githubRepo, issue: z.int().min(1).nullable() };
 // 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する
-const approvalBody = { step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial };
-const laneApprovalRequest = z.strictObject({ ...laneIdent, issue: z.int().min(1), ...approvalBody });
-export type ApprovalRequest = z.infer<typeof laneApprovalRequest>;
-// セッションのコンテナの中の実行の承認。会話のコンテナの ID は、セッションの ID と同じ。issue が null ならリリースの確認
-const sessionApprovalIdent = { container_id: idOf("ses"), repository: githubRepo, issue: z.int().min(1).nullable() };
-const sessionApprovalRequest = z.strictObject({ ...sessionApprovalIdent, pr: z.int().min(1).nullable(), ...approvalBody });
-export type SessionApprovalRequest = z.infer<typeof sessionApprovalRequest>;
-export const approvalRequest = z.union([laneApprovalRequest, sessionApprovalRequest]);
-// closed は、その承認をもう待っていないか、前の世代のレーンのもの。何も変えない
+export const approvalRequest = z.strictObject({ ...approvalIdent, pr: z.int().min(1).nullable(), step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial });
+export type ApprovalRequest = z.infer<typeof approvalRequest>;
+// closed は、その承認をもう待っていない。何も変えない
 export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
 // セッションのコンテナごとの、今待っている承認の要約値。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）
@@ -363,27 +311,17 @@ export type WaitingPlace = z.infer<typeof waitingPlace>;
 const wantedApproval = z.object({ container_id: idOf("ses"), digest: sha256Hex });
 export type WantedApproval = z.infer<typeof wantedApproval>;
 
-export const laneInstructionsRequest = z.strictObject({});
-const answerIdent = { answer_id: uuid, issue: z.int().min(1) };
-const answerBody = { digest: sha256Hex, word: z.enum(["approved", "request_changes"]), reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable() };
-const sessionAnswerIdent = { answer_id: uuid, ...sessionApprovalIdent };
-// 自分のマシンへの指示を、結果を受けるまで同じ形で返す。issues は、そのレーンのまだ終わっていない番号だけ。
-// answer と session_answer は、人が読んだ承認（digest）への答え。その承認を待たなくなるまで返す
-export const laneInstruction = z.discriminatedUnion("kind", [
-  z.strictObject({ ...laneIdent, kind: z.enum(["start", "resume", "stop"]), repository: githubRepo, issues: issueNumbers }),
+// 1 回のやりとりに載る答えの数
+export const APPROVAL_ANSWERS_MAX = 64;
+export const approvalAnswersRequest = z.strictObject({});
+const answerIdent = { answer_id: uuid, ...approvalIdent, digest: sha256Hex };
+// 人が読んだ承認（digest）への答え。その承認を待たなくなるまで、同じ形で返す
+export const approvalAnswer = z.discriminatedUnion("kind", [
+  z.strictObject({ ...answerIdent, kind: z.literal("approval"), word: z.enum(["approved", "request_changes"]), reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable() }),
+  // `ndf ask` の質問への回答。コンテナの中で `ndf ask answer` を打つ。渡せなければ結果の issue は null
   z.strictObject({
-    ...laneIdent,
     ...answerIdent,
-    kind: z.literal("answer"),
-    repository: githubRepo,
-    ...answerBody,
-  }),
-  z.strictObject({ ...sessionAnswerIdent, kind: z.literal("session_answer"), ...answerBody }),
-  // `ndf ask` の質問への回答。コンテナの中で `ndf ask answer` を打つ。渡せなければ session_answer_failed（issue は null）を返す
-  z.strictObject({
-    ...sessionAnswerIdent,
-    kind: z.literal("ask_answer"),
-    digest: sha256Hex,
+    kind: z.literal("ask"),
     question_id: askMaterial.shape.question_id,
     option: askOption.shape.label.nullable(),
     note: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
@@ -391,21 +329,15 @@ export const laneInstruction = z.discriminatedUnion("kind", [
     by: z.string().min(1).max(100),
   }),
 ]);
-export type LaneInstruction = z.infer<typeof laneInstruction>;
-export const laneInstructionsResponse = z.strictObject({ instructions: z.array(laneInstruction).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });
+export type ApprovalAnswer = z.infer<typeof approvalAnswer>;
+export const approvalAnswersResponse = z.strictObject({ answers: z.array(approvalAnswer).max(APPROVAL_ANSWERS_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// 起動できたか。できなければ理由の種類と文。stopped は、止めた後に読み直した進みを添える（止まる前に終わった課題を取り消しにしない）
-export const laneInstructionResult = z.discriminatedUnion("state", [
-  z.strictObject({ ...laneIdent, state: z.literal("launched") }),
-  z.strictObject({ ...laneIdent, state: z.literal("failed"), reason: z.enum(["launch_failed", "ndf_unusable", "login_required", "account_limit"]), text: z.string().max(STOP_TEXT_MAX).nullable() }),
-  z.strictObject({ ...laneIdent, state: z.literal("stopped"), ...laneStatus }),
-  z.strictObject({ ...laneIdent, ...answerIdent, state: z.literal("answer_failed"), reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() }),
-  z.strictObject({ ...sessionAnswerIdent, state: z.literal("session_answer_failed"), digest: sha256Hex, reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() }),
-]);
-export type LaneInstructionResult = z.infer<typeof laneInstructionResult>;
-export const laneInstructionResultsRequest = z.strictObject({ results: z.array(laneInstructionResult).min(1).max(LANES_MAX) });
-// closed は、前の世代の指示か、もう無いレーンの結果。何も変えない
-export const laneInstructionResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });
+// 渡せなかった答え。渡ったことは、その承認を待たなくなったことで分かるので知らせない
+export const approvalAnswerResult = z.strictObject({ ...answerIdent, state: z.literal("failed"), reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() });
+export type ApprovalAnswerResult = z.infer<typeof approvalAnswerResult>;
+export const approvalAnswerResultsRequest = z.strictObject({ results: z.array(approvalAnswerResult).min(1).max(APPROVAL_ANSWERS_MAX) });
+// closed は、もう答えを待っていない依頼の結果。何も変えない
+export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(APPROVAL_ANSWERS_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // ---- セッションのコンテナの指示と知らせ（machines.md の「セッションのコンテナ」） ----
 
@@ -455,12 +387,8 @@ export const heartbeatRequest = z
     statuses: statusList.optional(),
     // ndf run の進み具合の最新の一覧。前に送ったものから変わったときだけ載せる
     runs: z.array(runEntry).max(RUNS_MAX).optional(),
-    // 前の応答の lanes が指すレーンの進み。レーンごとに、読めた一覧の全体を載せる
-    lane_runs: z.array(laneRun).max(LANES_MAX).optional(),
     // セッションのコンテナの実行が待っている承認。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の依頼を保つ）
     approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),
-    // レーンを流すための用意。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
-    lanes: laneReport.optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
     containers: heartbeatContainers.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
@@ -476,8 +404,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と approvals_waiting と containers と queues を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と approvals_waiting と containers と queues を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -493,12 +421,10 @@ export const heartbeatResponse = z.object({
   token: z.string().min(1).optional(),
   // 渡していないか結果を受けていない手元の入力がある。nd ランタイムは machine.local_inputs.list を呼ぶ
   has_inputs: z.literal(true).optional(),
-  // 進みを知らせてほしい、このマシンの終わっていないレーン
-  lanes: z.array(watchedLane).max(LANES_MAX).optional(),
   // 依頼をまだ作っていない、セッションの承認
   approvals_wanted: z.array(wantedApproval).max(WAITING_APPROVALS_MAX).optional(),
-  // 受け取っていないか結果を受けていない指示がある。nd ランタイムは machine.lane_instructions.list を呼ぶ
-  has_lane_instructions: z.literal(true).optional(),
+  // まだ渡していない答えがある。nd ランタイムは machine.approval_answers.list を呼ぶ
+  has_approval_answers: z.literal(true).optional(),
   // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ
   has_session_instructions: z.literal(true).optional(),
   // 始めるか、暗号文を受け取るか、止めるべき NDF の認証のログインか、認証を外す指示がある。nd ランタイムは machine.auth_logins.list を呼ぶ

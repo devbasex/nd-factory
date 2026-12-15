@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, uuid, world } from "./sprint-world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, uuid, world } from "./world.ts";
 
 // セッションのコンテナの操作と、マシンとの受け渡し（machines.md の「セッションのコンテナ」）
 

@@ -175,7 +175,7 @@ describe("collectCommand", () => {
     const head = jsonlLine(1, 3_000) + jsonlLine(2, 10);
     const added = jsonlLine(3);
     const p1 = await addContainerSession(c1, "w-org", { content: head + added });
-    await addContainerSession(c1, "w-lane", { role: "conductor", content: jsonlLine(4) });
+    await addContainerSession(c1, "w-impl", { role: "conductor", content: jsonlLine(4) });
     const p3 = await addContainerSession(c2, "w-org2", { content: jsonlLine(5) });
     await writeStatusFile(c1.dir, "w-org", sampleStatus());
     await writeStatusFile(c2.dir, "w-org2", sampleStatus({ effort: "low" }));
@@ -196,7 +196,7 @@ describe("collectCommand", () => {
     ]);
     const files = response.sessions.map((s) => ("file" in s ? [s.container_id, s.file["session_id"], s.file["role"]] : s));
     expect(files).toEqual([
-      [c1.id, "w-lane", "conductor"],
+      [c1.id, "w-impl", "conductor"],
       [c1.id, "w-org", "organizer"],
       [c2.id, "w-org2", "organizer"],
     ]);

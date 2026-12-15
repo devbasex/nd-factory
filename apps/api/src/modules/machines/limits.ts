@@ -42,8 +42,8 @@ export function localLimitsOf(env: Readonly<Record<string, string | undefined>>)
   };
 }
 
-// 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（sprints.md の「設定の値」）
-export const ONLINE_WINDOW_MS = 600_000;
+// 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（machines.md の「設定の値」）
+const ONLINE_WINDOW_MS = 600_000;
 
 // 検証できない応答を受けたという報告を、画面に出し続ける長さ
 const REPORT_WINDOW_MS = 7 * 86_400_000;
@@ -100,7 +100,6 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number)
     stored_bytes_30d: stored,
     max_stored_bytes: limits.maxStoredBytes,
     places: (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null })),
-    lanes: row.lanes ?? null,
     enabled_team_ids: row.enabled_team_ids ?? null,
     containers: row.containers ?? null,
     free_memory_bytes: row.free_memory_bytes ?? null,

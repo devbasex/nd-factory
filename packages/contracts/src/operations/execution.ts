@@ -15,7 +15,7 @@ const { read, human } = ownedBy("#6");
 const one = <T>(item: T) => ({ ok: true, item });
 
 // チームの既定の実行の場所と推論の手段（rows/teams.ts のチームの default_place・default_inference）。
-// スプリントを始める画面（R4）は読むだけで出し、変えるのは実行の場所の画面（R11）
+// ホステッドを作るまで選べるのは手元のマシンだけで、画面は出さない（docs/nd-factory/detail/web-routes.md の「やめるルート」）
 const executionSettings = z.strictObject({ team_id: idOf("team"), place, inference, version });
 type ExecutionSettings = z.infer<typeof executionSettings>;
 

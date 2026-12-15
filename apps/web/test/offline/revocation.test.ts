@@ -28,7 +28,7 @@ async function setup() {
   const outbox = createOutbox({ db, clock: createClock() });
   const notified: string[] = [];
   const cache = createCacheStore({ db, wallNow: () => 1_000, log: { warn: () => {} }, notify: () => {} });
-  const put = async (kind: "sprint" | "notices", id: string, value: unknown) => {
+  const put = async (kind: "approval" | "notices", id: string, value: unknown) => {
     const guard = (await prepareGuard(db, owner))!;
     const write = (await cache.prepareReplace(guard, kind, id, value, await nextSeq(db)))!;
     const tx = db.transaction(["keys", "login", "snapshots", "outbox", "held", "authz"], "readwrite");
@@ -36,7 +36,7 @@ async function setup() {
     await tx.done;
   };
   const enqueue = (projectId: string, targetId: string) =>
-    outbox.enqueue(owner, drafted({ operation: "sprints.cancel", targetId, projectId, input: { text: "example" }, check: { version: 1 } }));
+    outbox.enqueue(owner, drafted({ operation: "project_transfers.create", targetId, projectId, input: { text: "example" }, check: { version: 1 } }));
   const record = async () => unseal<AuthzRecord>(keys.key, (await db.get("authz", "authz"))!);
   const { storage, generation } = memoryGeneration();
   const apply = async (lists: ListsRead, seen?: number | null) => {
@@ -60,16 +60,16 @@ function memoryGeneration() {
 describe("失効の反映", () => {
   it("見られないプロジェクトの写しと、プロジェクトをまたぐ写しを消し、送る列の件を保留に移して記録を書く", async () => {
     const { db, put, enqueue, apply, record, notified, cache } = await setup();
-    await put("sprint", "s-lost", { project_id: "p-lost" });
-    await put("sprint", "s-kept", { project_id: "p-kept" });
+    await put("approval", "s-lost", { project_id: "p-lost" });
+    await put("approval", "s-kept", { project_id: "p-kept" });
     await put("notices", "n", { items: [] });
     await enqueue("p-lost", "q1");
     await enqueue("p-kept", "q2");
 
     expect(await apply(read([{ id: "p-kept", teamId: "t-a" }]))).toBe("committed");
 
-    expect(await cache.read("sprint", "s-lost")).toBeNull();
-    expect(await cache.read("sprint", "s-kept")).not.toBeNull();
+    expect(await cache.read("approval", "s-lost")).toBeNull();
+    expect(await cache.read("approval", "s-kept")).not.toBeNull();
     expect(await cache.read("notices", "n")).toBeNull();
     expect(await db.count("outbox")).toBe(1);
     expect((await db.getAll("held")).map((r) => r.holdReason)).toEqual(["revoked"]);
@@ -80,10 +80,10 @@ describe("失効の反映", () => {
 
   it("食い違いのプロジェクトは写しを消すが、送る列の件は残す", async () => {
     const { db, put, enqueue, apply, record, cache } = await setup();
-    await put("sprint", "s", { project_id: "p-mix" });
+    await put("approval", "s", { project_id: "p-mix" });
     await enqueue("p-mix", "q");
     await apply(read([{ id: "p-mix", teamId: "t-gone" }]));
-    expect(await cache.read("sprint", "s")).toBeNull();
+    expect(await cache.read("approval", "s")).toBeNull();
     expect(await db.count("outbox")).toBe(1);
     expect(await db.count("held")).toBe(0);
     expect(await record()).toMatchObject({ allowedProjectIds: [], mismatchProjectIds: ["p-mix"] });
@@ -124,7 +124,7 @@ describe("失効の反映", () => {
 describe("403・404 の対象の保留", () => {
   it("件を保留の件に移すのと denied の記録を 1 度に書き、写しは消さない", async () => {
     const { db, keys, owner, put, enqueue, record, cache } = await setup();
-    await put("sprint", "s", { project_id: "p-a" });
+    await put("approval", "s", { project_id: "p-a" });
     const item = await enqueue("p-a", "q");
     const guard = (await prepareGuard(db, owner))!;
     const result = await holdDenied(guard, {
@@ -138,8 +138,8 @@ describe("403・404 の対象の保留", () => {
     expect(held?.holdReason).toBe("rejected");
     expect(await unseal(keys.key, held!)).toMatchObject({ result: { status: 403, reason: "forbidden" } });
     expect((await record()).denied.map((d) => d.id)).toEqual(["p-a"]);
-    expect(await cache.read("sprint", "s")).not.toBeNull();
-    expect(await db.get("snapshots", await tagOf(keys.tagKey, "sprint", "s"))).toBeDefined();
+    expect(await cache.read("approval", "s")).not.toBeNull();
+    expect(await db.get("snapshots", await tagOf(keys.tagKey, "approval", "s"))).toBeDefined();
     db.close();
   });
 

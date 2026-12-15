@@ -88,7 +88,7 @@ function seedTeamOf(projectId: string): string {
 // connection=pending の確定待ちの依頼の所属を足す（scenario で一覧の見本が空か 404 になっても、置いた確定待ちを保留へ移さない）。
 // 見本の一覧が 404 のとき（scenario=notFound）は足したものだけを見られるとし、一時の失敗はそのまま返す（何も消さない）
 function dummyReaders(dummySend: ApiSender): DeviceViewDeps["readers"] {
-  const empty: ScreenRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
+  const empty: ScreenRead = { kind: "ok", snapshots: [], missing: [] };
   const sampled = createReaders(dummySend);
   const withSeed = <T extends { id: string }>(read: ListResult<T>, seeds: readonly T[]): ListResult<T> => {
     if (read.kind === "denied") return { kind: "ok", items: [...seeds] };

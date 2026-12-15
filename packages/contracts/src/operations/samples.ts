@@ -7,7 +7,6 @@ export const PROJECT_A = `prj_${uuid(0xa011)}`;
 export const PROJECT_B = `prj_${uuid(0xa012)}`;
 
 export const ORG_ACTIVE = `org_${uuid(0xc001)}`;
-export const SPRINT_A = `spr_${uuid(0xd001)}`;
 // 手元の会話の見本のマシン
 export const MACHINE = `mch_${uuid(0xe201)}`;
 export const APPROVAL_A = `apr_${uuid(0xd002)}`;

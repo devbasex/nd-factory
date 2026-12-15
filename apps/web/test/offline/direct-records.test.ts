@@ -28,7 +28,7 @@ type Write = DirectWrite & { item: Record<string, unknown> | null; idempotencyKe
 
 const write = (over: Partial<Write> = {}): Write => ({
   id: "local-1",
-  operation: "sprints.create",
+  operation: "projects.create",
   userId: USER,
   target: JSON.stringify([["project_id", "p-example"]]),
   projectId: "p-example",
@@ -71,7 +71,7 @@ describe("createDirectRecords", () => {
     const [row] = await db.getAll("held");
     expect(row).toMatchObject({ kind: "direct", holdReason: "unknown-result" });
     const plain = JSON.stringify({ ...row, iv: undefined, data: undefined });
-    for (const secret of ["p-example", "key-1", "sprints.create", "local-1"]) expect(plain).not.toContain(secret);
+    for (const secret of ["p-example", "key-1", "projects.create", "local-1"]) expect(plain).not.toContain(secret);
     expect(new TextDecoder().decode(row!.data)).not.toContain("key-1");
     db.close();
   });
@@ -124,9 +124,9 @@ describe("createDirectRecords", () => {
     const { db, owner, records } = await setup();
     await records.claim(write(), false);
     const [item] = await createHeldStore({ db, owner }).list();
-    expect(item).toMatchObject({ kind: "direct", holdReason: "unknown-result", body: { operation: "sprints.create" } });
+    expect(item).toMatchObject({ kind: "direct", holdReason: "unknown-result", body: { operation: "projects.create" } });
     expect(visibleFieldsOf(item!, RECORD)).toMatchObject({
-      operation: "sprints.create",
+      operation: "projects.create",
       pressedAt: 1_700_000_000_000,
       content: { input: { issues: [1] }, projectId: "p-example" },
     });

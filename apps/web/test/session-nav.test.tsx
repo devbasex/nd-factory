@@ -174,14 +174,14 @@ describe("枠のセッションの一覧", () => {
 
   it("行に、名前・マシンと置き場・ブランチ・チーム・時刻を出し、押すと会話（R17）を開く", async () => {
     const { host } = show({
-      sessions: [inContainer("dev-1-a1b2c3", "dev-1", { session_id: "lane-1", role: "conductor", name: "lane", ...ofRepository("web") })],
+      sessions: [inContainer("dev-1-a1b2c3", "dev-1", { session_id: "impl-1", role: "conductor", name: "impl", ...ofRepository("web") })],
       teams: [{ team_id: "team_a", name: "acme" }],
       projects: [{ project_id: "prj_a", team_id: "team_a" }],
       repositories: [{ project_id: "prj_a", github_repo: "acme/web" }],
     });
     await until(() => expect(host.querySelector('[data-part="team"]')?.textContent).toBe("acme"));
-    expect(rowLinks(host).map((a) => a.getAttribute("href"))).toEqual([`/m/${MACHINE}/c/dev-1-a1b2c3/sessions/lane-1`]);
-    for (const part of ["lane", "acme-pc › dev-1", "run/7", "レーン"]) expect(rowLinks(host)[0]!.textContent).toContain(part);
+    expect(rowLinks(host).map((a) => a.getAttribute("href"))).toEqual([`/m/${MACHINE}/c/dev-1-a1b2c3/sessions/impl-1`]);
+    for (const part of ["impl", "acme-pc › dev-1", "run/7", "Issue の実行"]) expect(rowLinks(host)[0]!.textContent).toContain(part);
     expect(rowLinks(host)[0]!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
   });
 

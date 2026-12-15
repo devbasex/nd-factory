@@ -20,7 +20,7 @@ export const projectRow = overwriteRow(1, {
   current_team_id: idOf("team").optional(),
   current_assign_id: assignId.optional(),
   // 割り当てを移す途中だけある 4 つの列。transfer_pending と transfer_to_team_id は、移す途中の行だけが載る索引 transfers の鍵。
-  // 止め終えたかは running_sprints が 0 かで決まるので、別に持たない。withdrawn_at は、取り下げた後に止め終えるのを待つ間だけある
+  // 止め終えたかは、動いているセッションの数で決まるので、別に持たない。withdrawn_at は、取り下げた後に止め終えるのを待つ間だけある
   transfer_in_progress: idOf("trf").optional(),
   transfer_pending: z.literal(TRANSFER_PENDING).optional(),
   transfer_to_team_id: idOf("team").optional(),
@@ -37,7 +37,7 @@ export const projectRow = overwriteRow(1, {
   // 今の用意が DB の役割へ書くパスワードのシークレットのバージョンの ID（docs/nd-factory/detail/database.md の「パスワードのバージョン」）。DB セットアップ関数は非同期で呼ぶため、
   // 呼び出しの印（旧い progress_db_prep_task）を持たない（#13 に合わせて外した）
   progress_db_secret_version: z.string().min(1).optional(),
-  // 動いているか止まったスプリントの数。スプリントの始めと終わりと同じトランザクションで変える
+  // 廃止したスプリントの、終わっていない数（#632）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   running_sprints: z.int().min(0),
   gh_token_max_expiry: utcDateTime.optional(),
   gh_token_generation: z.int().min(0),
@@ -72,7 +72,8 @@ export const repositoryRow = overwriteRow(1, {
 export type RepositoryRow = z.infer<typeof repositoryRow>;
 export const repositoryKey = (row: RepositoryRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `REPO#${row.repo_id}` });
 
-// 渡した GitHub の token の記録（PROJECT#<プロジェクト> / GHTOKEN#<期限>#<レーン>#<連番>）。追記だけで、token の期限で TTL。
+// 渡した GitHub の token の記録（PROJECT#<プロジェクト> / GHTOKEN#<期限>#<実行>#<連番>）。追記だけで、token の期限で TTL。
+// lane_id はホステッドの 1 回の実行の ID（tokens.ts の runnerTokenClaims と同じ）
 // 連番は記録を足したときのプロジェクトの行の gh_token_generation の値。token の値と識別は #33 の答えで足す
 export const githubTokenRow = versionlessRow(1, {
   project_id: idOf("prj"),

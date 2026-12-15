@@ -26,6 +26,11 @@ export const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/);
 // 理由のコードの形（reasons.ts の REASON_CODE と同じ）
 export const reasonCode = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
+// NDF の値と文の形。工程の名前と、NDF の理由の文・知らせる Issue の題の上限
+export const ISSUE_STEP = z.string().min(1).max(64);
+export const STOP_TEXT_MAX = 2_000;
+export const ISSUE_TITLE_MAX = 256;
+
 // SHA-256 の 16 進の 64 桁
 export const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 

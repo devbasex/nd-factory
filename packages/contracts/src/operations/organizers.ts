@@ -5,7 +5,7 @@ import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../opera
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
-import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
 // F24・F25: オーガナイザーと会話、オーガナイザーのランナー・手元のマシン向けの HTTP のルート（受け持つ子 #10）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
 // #10 が操作を中身ごと作るときに足す（docs/nd-factory/detail/contracts.md の「これから作るもの」）。
@@ -57,7 +57,6 @@ const messageKind = z.enum([
   "withdrawal",
   "answer",
   "phase_report",
-  "lane_event",
   "approval_waiting",
   "organizer_state",
 ]);
@@ -70,7 +69,7 @@ const messageRow = z.strictObject({
   organizer_id: idOf("org"),
   project_id: idOf("prj"),
   kind: messageKind,
-  // 人の項目とオーガナイザーの答えは Markdown。承認待ち・問いは題、フェーズの報告とレーンの動きは 1 行の要約
+  // 人の項目とオーガナイザーの答えは Markdown。承認待ち・問いは題、フェーズの報告は 1 行の要約
   body: z.string().max(BODY_MAX).nullable(),
   // 送った主体の名前（委任ならクライアントの名前）。オーガナイザーのモジュールの項目は空
   author_name: z.string().min(1).max(100).nullable(),
@@ -83,8 +82,7 @@ const messageRow = z.strictObject({
   answered_at: at.nullable(),
   // 取り下げの項目が指す元の項目
   withdraws: idOf("msg").nullable(),
-  // フェーズの報告・レーンの動きのスプリント、承認待ちの依頼
-  sprint_id: idOf("spr").nullable(),
+  // 承認待ちの依頼
   approval_id: idOf("apr").nullable(),
   // オーガナイザーの状態の項目の、移った先の状態と止まった理由
   state_change: z.enum(["paused", "stopped", "resumed", "ended"]).nullable(),
@@ -140,7 +138,7 @@ const ORGANIZERS: OrganizerRow[] = [
   organizer(2, { title: "請求の画面を直す", project_id: PROJECT_B, state: "paused", place: "machine", last_message: { summary: "入力を待つ間に休止しました", at: "2026-01-02T01:00:00.000Z" } }),
   organizer(3, { title: "検索の速さを上げる", state: "stopped", stop_reason: "usage_limit", stopped_at: "2026-01-01T22:00:00.000Z", last_message: { summary: "使える量の上限で止まりました", at: "2026-01-01T22:00:00.000Z" } }),
   organizer(4, { title: "通知の文言をそろえる", state: "ended", ended_at: "2025-12-31T03:04:05.000Z", last_message: null }),
-  organizer(5, { title: "古いレーンを片づける", state: "ended", ended_at: "2025-12-20T03:04:05.000Z", last_message: null }),
+  organizer(5, { title: "古い作業場所を片づける", state: "ended", ended_at: "2025-12-20T03:04:05.000Z", last_message: null }),
   organizer(6, { title: "API の型を見直す", created_by: OTHER_USER, last_message: { summary: "作り物の答え", at: "2026-01-02T02:30:00.000Z" } }),
 ];
 
@@ -161,7 +159,6 @@ const message = (n: number, over: Partial<MessageRow>): MessageRow => ({
   withdrawn_at: null,
   answered_at: null,
   withdraws: null,
-  sprint_id: null,
   approval_id: null,
   state_change: null,
   stop_reason: null,
@@ -172,7 +169,7 @@ const message = (n: number, over: Partial<MessageRow>): MessageRow => ({
 const ANSWER = [
   "ログイン画面の課題を 2 つに分けました。",
   "",
-  `- [スプリントの詳細](/p/${PROJECT_A}/sprints/${SPRINT_A})`,
+  `- [承認資料](/p/${PROJECT_A}/approvals/${APPROVAL_A})`,
   "- [課題](https://github.com/acme/web/issues/12)",
   "- [外のページ](https://example.com/acme)",
   "- [スクリプト](javascript:alert(1))",
@@ -186,8 +183,8 @@ const ANSWER = [
 const MESSAGES: MessageRow[] = [
   message(1, { body: "ログイン画面の課題を進めてください", author_name: "acme", delivered_at: "2026-01-02T02:16:00.000Z" }),
   message(2, { kind: "answer", body: ANSWER }),
-  message(3, { kind: "phase_report", body: "設計から実装へ進みました", sprint_id: SPRINT_A }),
-  message(4, { kind: "lane_event", body: "レーン 1 が始まりました", sprint_id: SPRINT_A }),
+  message(3, { kind: "phase_report", body: "設計から実装へ進みました" }),
+  message(4, { kind: "phase_report", body: "実装からレビューへ進みました" }),
   message(5, { kind: "approval_waiting", body: "設計の承認", approval_id: APPROVAL_A }),
   // 1 つ目の承認待ちは待っているまま、2 つ目は答えた後
   message(6, { kind: "approval_waiting", body: "本番へのマージの承認", approval_id: APPROVAL_A, answered_at: "2026-01-02T02:42:00.000Z" }),
@@ -277,8 +274,7 @@ export const ORGANIZER_OPERATIONS = [
       edge: [],
     },
   }),
-  // 戻せない ended へ移す。専用の委任を取り消し、レーンを止める（外へ働きかける）ので冪等キーを持つ。
-  // 始めたスプリントは止めない（docs/nd-factory/detail/organizer.md の「状態」）
+  // 戻せない ended へ移す。専用の委任を取り消し、実行を止める（外へ働きかける）ので冪等キーを持つ（docs/nd-factory/detail/organizer.md の「状態」）
   human("organizers.close", ["F24"], "organizers.get", IDEMPOTENT, {
     fields: CLOSE_FIELDS,
     item: itemWith(CLOSE_FIELDS, STATE_ITEM),
@@ -349,7 +345,7 @@ export const ORGANIZER_OPERATIONS = [
   write("issue_requests.create", ["F25"], "run", IDEMPOTENT),
 ] as const;
 
-// オーガナイザーのレーンのランナー向けのルート。どれも書き込み（渡した世代・受け取り・キャッシュの確定を記す）
+// オーガナイザーの実行のランナー向けのルート。どれも書き込み（渡した世代・受け取り・キャッシュの確定を記す）
 export const ORGANIZER_RUNNER_OPERATIONS = [
   self("runner", "runner.organizer_inputs.list", "write"),
   self("runner", "runner.organizer_replies.create", "write"),

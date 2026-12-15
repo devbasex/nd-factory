@@ -190,7 +190,7 @@ for (const [reason, text] of [
     await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
     await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("終わっていないスプリント 2 件を取り消します");
+    await expect(dialog).toContainText("動いているセッション 2 件を止めます");
     await dialog.getByRole("button", { name: "移す", exact: true }).click();
     await expect(item(page, "projects").getByRole("alert")).toHaveText(text);
     // 確定していないので、移す先は無いままで、もう一度移せる
@@ -333,7 +333,7 @@ test("利用量と上限で月間上限額を今月の使った額より小さ�
   await main(page).getByLabel("月間上限額", { exact: true }).fill("100");
   await button(page, "上限額を保存する").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("今月はこの後スプリントを始められなくなります");
+  await expect(dialog).toContainText("サービスが費用を払う実行を、今月はこの後始められなくなります");
   // 「やめる」なら保存しない
   await dialog.getByRole("button", { name: "やめる", exact: true }).click();
   await expect(dialog).toHaveCount(0);
