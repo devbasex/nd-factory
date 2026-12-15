@@ -51,11 +51,15 @@ export type DisplaySettings = { locale: Locale; timeZone: string };
 /** つなぐ流れの段。confirm_ready はサーバーが照合したつなぐアカウントを持つ */
 export type LinkFlow =
   | { id: string; stage: "exchanging" }
-  | { id: string; stage: "confirm_ready"; idp: Idp; accountLabel: string }
+  // move は、つなぐアカウントが別の利用者に結ばれているときだけ持つ。remaining が空なら確定でログインを移し、空でなければ移せない（#720）
+  | { id: string; stage: "confirm_ready"; idp: Idp; accountLabel: string; move?: { remaining: readonly MoveBlocker[] } }
   | { id: string; stage: "confirming" }
   | { id: string; stage: "linked" }
   // cancelled は利用者が IdP で断った。refused は IdP か Cognito が認可のエラーを返した
-  | { id: string; stage: "failed"; reason: "already_linked" | "account_unidentifiable" | "link_invalid" | "cancelled" | "refused" };
+  | { id: string; stage: "failed"; reason: "already_linked" | "account_unidentifiable" | "login_not_movable" | "link_invalid" | "cancelled" | "refused" };
+
+/** ログインの移しを止める、移しの元の利用者に残っているもの */
+type MoveBlocker = "teams" | "machines" | "logins" | "delegations" | "notices" | "other";
 
 /** サインインの手段をつなぐ入口。resume は連携の戻り先から戻った後と、R14 を読み込み直した後に呼ぶ */
 export type LinkLogin = {
@@ -122,9 +126,19 @@ const EXPIRES = [
 const FAILED_KEYS: Record<Extract<LinkFlow, { stage: "failed" }>["reason"], MessageKey> = {
   already_linked: "screens.me.link.alreadyLinked",
   account_unidentifiable: "screens.me.link.accountUnidentifiable",
+  login_not_movable: "screens.me.link.notMovable",
   link_invalid: "screens.me.link.linkInvalid",
   cancelled: "screens.me.link.cancelled",
   refused: "screens.me.link.refused",
+};
+
+const MOVE_BLOCKER_KEYS: Record<MoveBlocker, MessageKey> = {
+  teams: "screens.me.link.remaining.teams",
+  machines: "screens.me.link.remaining.machines",
+  logins: "screens.me.link.remaining.logins",
+  delegations: "screens.me.link.remaining.delegations",
+  notices: "screens.me.link.remaining.notices",
+  other: "screens.me.link.remaining.other",
 };
 
 const BLOCKED_REASON: MessageKey = "errors.reason.login_delete_in_progress";
@@ -560,9 +574,21 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
   const [busy, setBusy] = useState(false);
   // 結果の分からない送信が残っている。「もう一度」で同じ冪等キーのまま送り直す
   const [unsettled, setUnsettled] = useState(false);
+  // つなぐアカウントが別の利用者に結ばれていて、その利用者に残っているものがあるため移せない。残っているものを並べて出す
+  const [blocked, setBlocked] = useState<readonly MoveBlocker[] | null>(null);
 
   const settle = useCallback(
     (next: LinkFlow | null) => {
+      const remaining = next?.stage === "confirm_ready" ? (next.move?.remaining ?? []) : [];
+      setBlocked(remaining.length > 0 ? remaining : null);
+      // 移せない流れは確定へ進めないので、確認のダイアログを出さずに流れを捨てる
+      if (next?.stage === "confirm_ready" && remaining.length > 0) {
+        setFlow(null);
+        setUnsettled(false);
+        setNote(null);
+        void linkLogin.cancel(next.id);
+        return;
+      }
       setFlow(next?.stage === "confirm_ready" ? next : null);
       setUnsettled(next?.stage === "exchanging" || next?.stage === "confirming");
       if (next === null) return;
@@ -573,7 +599,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
       else if (next.stage === "confirm_ready") setNote(next.accountLabel === "" ? FAILED_KEYS.account_unidentifiable : null);
       else setNote("screens.me.link.checking");
     },
-    [onLinked, setNote],
+    [linkLogin, onLinked, setNote],
   );
 
   useEffect(() => {
@@ -600,6 +626,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
   const start = (idp: Idp) =>
     void run(async () => {
       setNote(null);
+      setBlocked(null);
       if ((await linkLogin.start(idp)) === "unavailable") setNote("screens.me.link.unavailable");
     });
   // 外す操作で知らせが消えても、結果の分からない送信が残る間は「もう一度」の理由を出す
@@ -615,6 +642,16 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
           {t(message)}
         </p>
       )}
+      {blocked === null ? null : (
+        <div role="status" data-part="link-blocked">
+          <p className="nd-note">{t("screens.me.link.notMovable")}</p>
+          <ul>
+            {blocked.map((b) => (
+              <li key={b}>{t(MOVE_BLOCKER_KEYS[b])}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {unsettled ? (
         <Button needsConnection={!online} disabled={busy} onClick={() => void run(async () => settle(await linkLogin.resume()))}>
           {t("common.retry")}
@@ -628,7 +665,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
       <ConfirmDialog
         open={confirmable}
         title={t("screens.me.link.title")}
-        body={ready === null ? "" : t("screens.me.link.body", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
+        body={ready === null ? "" : t(ready.move === undefined ? "screens.me.link.body" : "screens.me.link.moveBody", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
         confirmLabel={t("screens.me.link.confirm")}
         onConfirm={() => {
           if (ready === null) return;

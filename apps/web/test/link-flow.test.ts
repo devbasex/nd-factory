@@ -150,6 +150,11 @@ describe("戻りを受ける", () => {
     ]);
   });
 
+  it("別の利用者に結ばれたアカウント（ログインの移し）は、移しの元に残っているものを確認待ちに添える", async () => {
+    const s = await started({ "logins.create": [okItem({ idp: "github", account_label: "ops@example.com", linked: false, move: { remaining: [] } })] });
+    expect(await handleLinkReturn(s.deps, RETURN)).toEqual({ id: LINK_ID, stage: "confirm_ready", idp: "github", accountLabel: "ops@example.com", move: { remaining: [] } });
+  });
+
   it("state が保存した流れの ID と違えば送らず、キャッシュを消して始め直す案内にする", async () => {
     const s = await started();
     expect(await handleLinkReturn(s.deps, "?code=example-code&state=other")).toMatchObject({ stage: "failed", reason: "link_invalid" });
@@ -232,6 +237,8 @@ describe("確定する", () => {
     ["link_invalid", "link_invalid"],
     ["already_linked", "already_linked"],
     ["account_unidentifiable", "account_unidentifiable"],
+    // 移しの元に残っているものが、交換の後にできた
+    ["login_not_movable", "login_not_movable"],
     // 開始元のセッションの照合の外れ。この流れでは続けられないので、始め直す
     ["state_mismatch", "link_invalid"],
   ] as const)("確定の 409 %s はキャッシュを消して %s の案内にする", async (reason, shown) => {

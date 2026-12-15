@@ -2,6 +2,7 @@
 covers:
   - "apps/web/src/routes/**"
   - "apps/web/scripts/build-route-operations.ts"
+  - "apps/web/e2e/routes.spec.ts"
 ---
 # 画面のルートと操作
 

@@ -72,7 +72,7 @@ test("サインインしていない端末で /me/logins/return を開くと、�
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
   await page.goto("/me/logins/return?code=a&state=b");
   await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
-  expect(page.url()).toBe(`${baseURL}/me`);
+  expect(page.url()).toBe(`${baseURL}/me?item=logins`);
   expect(rec.token).toHaveLength(0);
   expect(rec.authorize).toHaveLength(0);
 });
@@ -83,7 +83,7 @@ test("サインインした端末で、保存した流れの無い /me/logins/re
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
   await page.goto("/me/logins/return?code=a&state=b");
   await expect(page.locator('[data-part="link-note"]')).toHaveText("連携の操作が無効になりました。連携をやり直してください");
-  expect(page.url()).toBe(`${baseURL}/me`);
+  expect(page.url()).toBe(`${baseURL}/me?item=logins`);
   expect(rec.api.filter((r) => r.url().includes("/logins/"))).toHaveLength(0);
 });
 

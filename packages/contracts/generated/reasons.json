@@ -261,6 +261,10 @@
       {
         "code": "account_unidentifiable",
         "status": 409
+      },
+      {
+        "code": "login_not_movable",
+        "status": 409
       }
     ],
 

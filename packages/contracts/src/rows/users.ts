@@ -79,7 +79,8 @@ export const loginDeleteKey = (row: LoginDeleteRow): RowKey => ({ pk: `USER#${ro
 // Cognito の主体の対応の行（COGNITO#<Cognito の sub> / COGNITO。docs/nd-factory/detail/signin.md の「ログインの行」）。
 // Cognito の access token は IdP の主体でなく Cognito の利用者の sub を持つため、認証（userOfSubject）はこの行を強い整合で読んで利用者を引く。
 // Cognito は IdP のアカウントごとに別の利用者（別の sub）を作るため、ログインの組と 1 対 1 に当たる。
-// 行は状態を持たず、行があることがその sub を利用者へ結んでいることである。結ぶときに無いときだけ書き、外すときに消す（書き換えない）。
+// 行は状態を持たず、行があることがその sub を利用者へ結んでいることである。結ぶときに無いときだけ書き、外すときに消す。
+// 書き換えるのは、ログインの移し（#720）で user_id・cognito_username・bound_auth_time を今の利用者へ替えるときだけ。
 // cognito_username は結ぶのに使った token の username（外すときの Cognito の呼び出しに渡す）、
 // bound_auth_time は結ぶのに使った token の auth_time（認証はこれより前にサインインした token を断つ）
 export const cognitoSubjectRow = overwriteRow(1, {
@@ -124,7 +125,7 @@ export const loginLinkState = z.enum(["open", "verified", "used"]);
 
 // ログインをつなぐ流れの行（USER#<利用者> / LINK#<流れの ID>。docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
 // login_links.create が open で無いときだけ書き、logins.create の交換の要素が open を条件に verified へ、確定の要素が結ぶのと同じトランザクションで used へ書き換える。
-// 上書き（決定 2 で version を持つ。状態の遷移の条件はハンドラーが読んだ行で照らし、確定の条件は読んだ version にする）。列の有無の決まり（code_verifier は open の間だけ・candidate_* は verified の間だけ・
+// 上書き（決定 2 で version を持つ。状態の遷移の条件はハンドラーが読んだ行で照らし、確定の条件は読んだ version にする）。列の有無の決まり（code_verifier は open の間だけ・candidate_*（candidate_owner_id を含む）は verified の間だけ・
 // exchange_*・account_label は verified と used の間・used_idempotency_key・linked_* は used の間）は書き手（#4）が守る。
 // code_verifier はサーバーだけが持ち、画面へ返さずログに出さない。
 // expires_at は確定を受け付ける期限（作成から LOGIN_LINK_TTL_MS。書き換えで変えない）、expire_at は TTL（交換と確定がそれぞれ延ばす）
@@ -145,6 +146,8 @@ export const loginLinkRow = overwriteRow(1, {
   candidate_idp: idp.optional(),
   candidate_subject: z.string().min(1).optional(),
   candidate_auth_time: utcDateTime.optional(),
+  // 交換のときに、つなぐ主体が結ばれていた別の利用者（ログインの移しの元）。結ばれていなければ持たない。verified の間だけ
+  candidate_owner_id: idOf("usr").optional(),
   account_label: z.string().min(1).optional(),
   used_idempotency_key: uuid.optional(),
   linked_idp: idp.optional(),

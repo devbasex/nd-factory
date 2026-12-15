@@ -38,6 +38,7 @@ const TERMINAL: Readonly<Record<string, FailedReason>> = {
   link_invalid: "link_invalid",
   already_linked: "already_linked",
   account_unidentifiable: "account_unidentifiable",
+  login_not_movable: "login_not_movable",
   state_mismatch: "link_invalid",
 };
 
@@ -184,7 +185,9 @@ async function resumeLink(deps: LinkDeps): Promise<LinkFlow | null> {
     case "ok": {
       const result = sent.item;
       // 交換の成功は確認待ちで、まだ結んでいない
-      if (stage === "exchanging" && !result.linked) return { id, stage: "confirm_ready", idp: result.idp, accountLabel: result.account_label };
+      // move は、別の利用者に結ばれたアカウント（ログインの移し）のときだけ持つ
+      if (stage === "exchanging" && !result.linked)
+        return { id, stage: "confirm_ready", idp: result.idp, accountLabel: result.account_label, ...(result.move === undefined ? {} : { move: { remaining: result.move.remaining } }) };
       forgetLinkCache(deps.storage);
       return { id, stage: "linked" };
     }

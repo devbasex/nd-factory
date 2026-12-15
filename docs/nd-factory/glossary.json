@@ -340,6 +340,18 @@
       "source": "docs/nd-factory/detail/signin.md"
     },
     {
+      "term": "ログインの移し",
+      "context": "identity",
+      "meaning": "別の空の利用者に結ばれた連携ログインを、つなぐ流れで認証し直して今の利用者へ移し、空の利用者を消すこと（`logins.create`）。移しの元に席・PC などが残っていれば、残っているものを示して断る（409 `login_not_movable`）。画面では「統合」と出す",
+      "source": "docs/nd-factory/detail/signin.md"
+    },
+    {
+      "term": "空の利用者",
+      "context": "identity",
+      "meaning": "移すログインのほかに、席・PC・ほかのログイン・連携の解除の予約・委任・通知と通知先・そのほかの行を持たない利用者。ログインの移しの元にできる",
+      "source": "docs/nd-factory/detail/signin.md"
+    },
+    {
       "term": "解除の予約",
       "context": "identity",
       "meaning": "ログインの連携を解除する要求が、Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。解除するログインと、最後のログインを残す条件を確保し、解除が確定したときにだけ消える。結果の分からない解除が残る間は、ほかのログインの連携を解除できない。予約の中の実行のリース（lease）は、Cognito を呼んでよい実行を 1 つに限る期限付きの権利で、期限が過ぎると同じログインの連携を解除する別の要求が引き継ぐ",

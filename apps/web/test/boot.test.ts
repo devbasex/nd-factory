@@ -255,12 +255,12 @@ describe("サインインの前", () => {
 describe("ログインをつなぐ戻り", () => {
   const LINK_RETURN = "https://app.example.com/me/logins/return?code=a&state=b";
 
-  it("キャッシュのサインインで始め、履歴を /me へ置き換えて、検索の値を R14 へ渡す", async () => {
+  it("キャッシュのサインインで始め、履歴をサインイン方法の項目を開いた /me へ置き換えて、検索の値を R14 へ渡す", async () => {
     await cachedSignin();
     const s = setup({ href: LINK_RETURN });
     const state = as(await boot(s.deps), "ready");
     expect(state.linkReturn).toBe("?code=a&state=b");
-    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?item=logins");
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
     expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
   });
@@ -278,7 +278,7 @@ describe("ログインをつなぐ戻り", () => {
   it("サインインしていなければ、認可コードを履歴から消してサインインの画面を出す", async () => {
     const s = setup({ href: LINK_RETURN });
     as(await boot(s.deps), "signin");
-    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?item=logins");
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
   });
 
