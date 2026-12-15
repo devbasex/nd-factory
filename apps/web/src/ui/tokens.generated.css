@@ -33,6 +33,12 @@
   --color-tone-approve-bg: #166534;
   --color-tone-approve-text: #ffffff;
   --color-link: #9c4424;
+  --color-brand-google-bg: #ffffff;
+  --color-brand-google-text: #1f1f1f;
+  --color-brand-google-border: #747775;
+  --color-brand-github-bg: #1f2328;
+  --color-brand-github-text: #ffffff;
+  --color-brand-github-border: #1f2328;
   --font-size-body: 0.875rem;
   --font-size-note: 0.75rem;
   --font-size-section: 1rem;
@@ -57,6 +63,7 @@
   --size-field-max: 32rem;
   --size-chat-max: 720px;
   --size-panel: 360px;
+  --size-card-max: 400px;
   --motion-color: 120ms;
   --motion-dialog: 180ms;
 }
@@ -95,5 +102,11 @@
     --color-tone-approve-bg: #86efac;
     --color-tone-approve-text: #14161c;
     --color-link: #eb9a7b;
+    --color-brand-google-bg: #131314;
+    --color-brand-google-text: #e3e3e3;
+    --color-brand-google-border: #8e918f;
+    --color-brand-github-bg: #000000;
+    --color-brand-github-text: #ffffff;
+    --color-brand-github-border: #8e918f;
   }
 }

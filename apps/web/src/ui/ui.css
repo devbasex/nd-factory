@@ -190,6 +190,115 @@ textarea {
   background: var(--color-tone-stopped-bg);
   color: var(--color-tone-stopped-text);
 }
+/* サインインの画面（R1・#718）。画面の中央に幅を絞ったカードを置く。狭い幅では左右の余白を残して幅いっぱいにする */
+.nd-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  min-block-size: 100dvh;
+  padding: var(--space-8) var(--space-4);
+}
+.nd-signin-card,
+.nd-signin-notice {
+  inline-size: 100%;
+  max-inline-size: var(--size-card-max);
+}
+.nd-signin-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-signin-card h1,
+.nd-signin-card p {
+  margin: 0;
+}
+.nd-signin-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 700;
+  font-size: var(--font-size-section);
+}
+.nd-signin-brand svg {
+  inline-size: 2rem;
+  block-size: 2rem;
+}
+.nd-signin-brand rect {
+  fill: var(--color-text);
+}
+.nd-signin-brand path {
+  fill: var(--color-surface);
+}
+.nd-signin-idps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}
+.nd-signin-idps .nd-button-box {
+  flex-direction: column;
+  align-items: stretch;
+}
+.nd-signin-idps .nd-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  font-weight: 600;
+}
+.nd-signin-idps .nd-button svg {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+/* 各社のブランドの決まりの色。押せないときは共通の見た目（.nd-button:disabled）のままにする */
+.nd-button[data-idp="google"]:not(:disabled) {
+  background: var(--color-brand-google-bg);
+  color: var(--color-brand-google-text);
+  border-color: var(--color-brand-google-border);
+}
+.nd-button[data-idp="github"]:not(:disabled) {
+  background: var(--color-brand-github-bg);
+  color: var(--color-brand-github-text);
+  border-color: var(--color-brand-github-border);
+}
+.nd-signin-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+  border-radius: var(--radius-base);
+}
+.nd-signin-notice p {
+  flex: 1;
+  margin-block: var(--space-2);
+}
+.nd-signin-notice button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.nd-signin-notice svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
 /* 会話の末尾まで送っていても見えるように、上端に留める。フォーカスした要素は帯の下に隠さない */
 .nd-update {
   position: sticky;

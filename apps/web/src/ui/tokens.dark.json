@@ -153,6 +153,36 @@
     "link": {
       "$value": "#eb9a7b",
       "$type": "color"
+    },
+    "brand": {
+      "google": {
+        "bg": {
+          "$value": "#131314",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#e3e3e3",
+          "$type": "color"
+        },
+        "border": {
+          "$value": "#8e918f",
+          "$type": "color"
+        }
+      },
+      "github": {
+        "bg": {
+          "$value": "#000000",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#ffffff",
+          "$type": "color"
+        },
+        "border": {
+          "$value": "#8e918f",
+          "$type": "color"
+        }
+      }
     }
   }
 }

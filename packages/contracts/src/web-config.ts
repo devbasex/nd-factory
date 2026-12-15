@@ -26,6 +26,10 @@ export const webConfigSchema = z.strictObject({
   origin_moved: z.literal(true).optional(),
 });
 
+// 古い URL から独自のドメインへ移した要求に、CloudFront の関数が付けるクエリの名前（#718）。
+// 画面は、origin_moved が真で、開いた URL にこのクエリがあるときだけ、URL が変わった知らせを出し、URL からクエリを消す
+export const ORIGIN_MOVED_QUERY = "moved";
+
 export type WebConfig = z.infer<typeof webConfigSchema>;
 
 // IdP の名前の、Cognito での名前（認可の URL の identity_provider の値）。

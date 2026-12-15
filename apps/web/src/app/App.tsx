@@ -680,15 +680,14 @@ function SignoutStatus({ view, reload }: { view: SignoutView; reload: () => void
 function SignedOut({ notices, idps, onSignin, online }: { notices: readonly SignoutNotice[]; idps: ReadyState["idps"]; onSignin: (idp: ReadyState["idps"][number]) => void; online: boolean }) {
   const { t } = useI18n();
   return (
-    <>
+    <SigninScreen idps={idps} offline={!online} onSignin={onSignin}>
       {notices.map((n) => (
         <p key={n.key} role="alert" data-part="signout-notice">
           {t(n.key, n.reason === undefined ? {} : { reason: t(n.reason) })}
         </p>
       ))}
       <p className="nd-note">{t("signout.idpHint")}</p>
-      <SigninScreen idps={idps} offline={!online} onSignin={onSignin} />
-    </>
+    </SigninScreen>
   );
 }
 
@@ -749,10 +748,9 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
       return <p data-state="login_waiting">{t("boot.loginWaiting")}</p>;
     case "signin":
       return (
-        <>
+        <SigninScreen idps={state.idps} offline={!online} moved={state.moved === true} onSignin={(idp) => void state.signin(idp)}>
           {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
-          <SigninScreen idps={state.idps} offline={!online} moved={state.moved === true} onSignin={(idp) => void state.signin(idp)} />
-        </>
+        </SigninScreen>
       );
     case "restore_unavailable":
       return <ErrorNotice code="unavailable" onRetry={deps.reload} />;

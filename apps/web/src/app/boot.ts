@@ -1,4 +1,4 @@
-import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
+import { IDP_PROVIDER_NAMES, ORIGIN_MOVED_QUERY, type WebConfig } from "@nd-factory/contracts/web-config";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
@@ -46,7 +46,8 @@ export type BootState =
   | { kind: "config_unavailable" }
   | { kind: "login_waiting" }
   // IdP を選ぶサインインの画面。failed は、直前のサインインを終えられなかった
-  // moved は、画面を独自のドメインへ移した設置（画面の設定の値の origin_moved）で真。サインインの画面が案内を出す
+  // moved は、画面を独自のドメインへ移した設置（画面の設定の値の origin_moved）で、古い URL から移ってきた（印のクエリがある）ときだけ真。
+  // サインインの画面が知らせを出す（#718）
   | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean; moved?: true }
   // サインアウトか連携の解除の途中のフラグがある、または /signed-out を開いた。利用者のデータを読まずに手順を続ける
   | { kind: "signing_out"; port: SignoutPort; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void> }
@@ -177,6 +178,12 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   if (!config.login_ready) return { kind: "login_waiting" };
 
   const url = new URL(deps.location.href);
+  // 古い URL から移ってきた印（#718）。知らせは移ってきた 1 度だけ出すので、読んだら URL から消す
+  const arrivedMoved = url.searchParams.has(ORIGIN_MOVED_QUERY);
+  if (arrivedMoved) {
+    url.searchParams.delete(ORIGIN_MOVED_QUERY);
+    deps.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   const target = matchReturn(url);
   const port = deps.signout?.(config);
   if (target === "return:signout" && port === undefined) return { kind: "returning", target };
@@ -192,7 +199,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   const signin = async (idp: Idp) => {
     if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
   };
-  const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}), ...(config.origin_moved ? { moved: true as const } : {}) });
+  const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}), ...(config.origin_moved === true && arrivedMoved ? { moved: true as const } : {}) });
   // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（signin.md の「サインアウト」）
   if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
     return { kind: "signing_out", port, idps: config.idps, signin };
