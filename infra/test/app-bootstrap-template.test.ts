@@ -83,9 +83,22 @@ function githubSettingsFile(): string {
   return path;
 }
 
+// 作り物のドメインとホストゾーン（#708）
+const DOMAIN = { name: "nd.example.com", hosted_zone_id: "Z0000000EXAMPLE" };
+
+// テスト用の設定に domain を足した設定のファイル。証明書のカスタムリソースと A と AAAA のレコードも合成する
+function domainSettingsFile(): string {
+  const settings = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, unknown>;
+  settings.domain = DOMAIN;
+  const path = join(mkdtempSync(join(tmpdir(), "nd-settings-")), "settings.json");
+  writeFileSync(path, JSON.stringify(settings));
+  return path;
+}
+
 const APP_SETTINGS_FILES = [
   ["GitHub の設定なし", () => FIXTURE],
   ["GitHub の client_id あり", githubSettingsFile],
+  ["domain あり", domainSettingsFile],
 ] as const;
 
 function appTemplate(settingsFile: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
@@ -458,7 +471,11 @@ describe("appPermissionsBoundary", () => {
   const doc = appPermissionsBoundary(INPUT) as Doc;
 
   it.each(APP_SETTINGS_FILES)("合成したアプリのロール（%s）の操作が、すべて境界の許可に含まれる", (_name, file) => {
-    const resources = Object.values(appTemplate(file()));
+    const path = file();
+    // 境界は同じ設定から作る（domain があれば証明書の権限が足される）
+    const { domain } = JSON.parse(readFileSync(path, "utf8")) as Pick<NonNullable<BootstrapInput["settings"]>, "domain">;
+    const boundary = appPermissionsBoundary({ ...INPUT, settings: { ...INPUT.settings, domain } }) as Doc;
+    const resources = Object.values(appTemplate(path));
     const documents = resources.flatMap((r) => {
       if (r.Type === "AWS::IAM::Policy") return [r.Properties?.PolicyDocument as Doc];
       if (r.Type !== "AWS::IAM::Role") return [];
@@ -469,7 +486,9 @@ describe("appPermissionsBoundary", () => {
       documents.flatMap((d) => d.Statement.flatMap((s) => list(s.Action))),
     );
     expect(actions.length).toBeGreaterThan(20);
-    expect(actions.filter((a) => statements(doc, "Allow", a).length === 0)).toEqual([]);
+    // IAM の操作の名前は大文字と小文字を区別しない（CDK の証明書の関数は route53:changeResourceRecordSets と書く）
+    const named = (a: string) => a.replace(/:(.)/, (_m, c: string) => `:${c.toUpperCase()}`);
+    expect(actions.filter((a) => statements(boundary, "Allow", named(a)).length === 0)).toEqual([]);
   });
 
   it.each([
@@ -845,5 +864,133 @@ describe("restrictBootstrapTemplate のインラインの方針", () => {
       delete t.Resources.DeploymentActionRole!.Properties.Policies;
     });
     expect(run).toThrow(/lookup のロールのインラインの方針/);
+  });
+});
+
+// 設定の domain の権限（#708）。ホストゾーン・レコードの種類・名前・変更の種類の条件まで当てて評価する
+describe("設定の domain の権限", () => {
+  const input: BootstrapInput = { ...INPUT, settings: { ...INPUT.settings, domain: DOMAIN } };
+  const boundary = appPermissionsBoundary(input) as Doc;
+  const execution: Doc = { Statement: [...appExecutionPolicy(input).Statement, ...appLocalExecutionPolicy(input).Statement] as Statement[] };
+  const ZONE = `arn:aws:route53:::hostedzone/${DOMAIN.hosted_zone_id}`;
+  const OTHER_ZONE = "arn:aws:route53:::hostedzone/Z9999999EXAMPLE";
+  const CHANGE = "arn:aws:route53:::change/C0000000EXAMPLE";
+  const certificate = (region: string) => `arn:aws:acm:${region}:${FAKE_ACCOUNT}:certificate/EXAMPLE`;
+
+  type Change = { actions: string[]; types: string[]; names: string[] };
+  const CONTEXT_KEYS: Record<string, keyof Change> = {
+    "route53:ChangeResourceRecordSetsActions": "actions",
+    "route53:ChangeResourceRecordSetsRecordTypes": "types",
+    "route53:ChangeResourceRecordSetsNormalizedRecordNames": "names",
+  };
+
+  // 変更の要求の値（複数）が、ForAllValues の条件をすべて満たすか。ほかの演算子は満たさないとみなす
+  function holds(condition: Statement["Condition"] = {}, change?: Change): boolean {
+    return Object.entries(condition).every(([operator, entries]) =>
+      Object.entries(entries).every(([key, expected]) => {
+        const values = change?.[CONTEXT_KEYS[key]!] ?? [];
+        const patterns = list(expected);
+        if (operator === "ForAllValues:StringEquals") return values.every((v) => patterns.includes(v));
+        if (operator === "ForAllValues:StringLike") return values.every((v) => patterns.some((p) => matches(p, v)));
+        return false;
+      }),
+    );
+  }
+  const allowed = (doc: Doc, action: string, resource: string, change?: Change) =>
+    statements(doc, "Allow", action, resource).some((s) => holds(s.Condition, change)) &&
+    !statements(doc, "Deny", action, resource).some((s) => s.Condition === undefined);
+  const record = (types: string[], names: string[], actions = ["UPSERT"]): Change => ({ actions, types, names });
+
+  it("domain の無い設定では、ACM と Route 53 の操作が境界にも実行のロールにも無く、bootstrap の合成の結果も変わらない", () => {
+    const docs = [appPermissionsBoundary(INPUT), appExecutionPolicy(INPUT), appLocalExecutionPolicy(INPUT)] as Doc[];
+    expect(docs.flatMap((d) => d.Statement.flatMap((s) => list(s.Action))).filter((a) => /^(acm|route53):/.test(a))).toEqual([]);
+    const withoutKey = { ...INPUT, settings: { prefix: "acme", environment: "test" } };
+    expect(restrictBootstrapTemplate(STANDARD, { ...INPUT, settings: { ...INPUT.settings, domain: undefined } })).toBe(
+      restrictBootstrapTemplate(STANDARD, withoutKey),
+    );
+    expect(restrictBootstrapTemplate(STANDARD, input)).not.toBe(restrictBootstrapTemplate(STANDARD, withoutKey));
+  });
+
+  describe("権限の境界（証明書を求める関数のロール）", () => {
+    it("証明書の求めは資源を指定できないので全体に、ほかの証明書の操作は us-east-1 の証明書だけに許す", () => {
+      expect(allowed(boundary, "acm:RequestCertificate", "*")).toBe(true);
+      for (const action of ["acm:DescribeCertificate", "acm:DeleteCertificate", "acm:AddTagsToCertificate"]) {
+        expect(allowed(boundary, action, certificate("us-east-1"))).toBe(true);
+        expect(allowed(boundary, action, certificate("us-west-2"))).toBe(false);
+      }
+      expect(allowed(boundary, "acm:ImportCertificate", certificate("us-east-1"))).toBe(false);
+      expect(allowed(boundary, "route53:GetChange", CHANGE)).toBe(true);
+    });
+
+    it("設定のホストゾーンに、domain.name の下の検証の CNAME を UPSERT と DELETE で書ける", () => {
+      expect(allowed(boundary, "route53:ChangeResourceRecordSets", ZONE, record(["CNAME"], ["_abc.nd.example.com"]))).toBe(true);
+      expect(allowed(boundary, "route53:ChangeResourceRecordSets", ZONE, record(["CNAME"], ["_abc.nd.example.com"], ["DELETE"]))).toBe(true);
+    });
+
+    it.each([
+      ["ほかのホストゾーン", OTHER_ZONE, record(["CNAME"], ["_abc.nd.example.com"])],
+      ["A のレコード", ZONE, record(["A"], ["_abc.nd.example.com"])],
+      ["CNAME と A を混ぜた変更", ZONE, record(["CNAME", "A"], ["_abc.nd.example.com"])],
+      ["CREATE の変更", ZONE, record(["CNAME"], ["_abc.nd.example.com"], ["CREATE"])],
+      ["domain.name そのもの（既存のレコード）", ZONE, record(["CNAME"], ["nd.example.com"])],
+      ["domain.name の外の名前", ZONE, record(["CNAME"], ["_abc.example.com"])],
+      ["範囲の中と外の名前を混ぜた変更", ZONE, record(["CNAME"], ["_abc.nd.example.com", "www.example.com"])],
+    ])("%sは書けない", (_name, zone, change) => {
+      expect(allowed(boundary, "route53:ChangeResourceRecordSets", zone, change)).toBe(false);
+    });
+
+    it("ホストゾーンの作成と削除を許さない", () => {
+      expect(allowed(boundary, "route53:CreateHostedZone", "*")).toBe(false);
+      expect(allowed(boundary, "route53:DeleteHostedZone", ZONE)).toBe(false);
+    });
+  });
+
+  describe("実行のロール", () => {
+    it.each(["CREATE", "UPSERT", "DELETE"])("設定のホストゾーンの domain.name の A と AAAA を %s で変えられる", (action) => {
+      expect(allowed(execution, "route53:ChangeResourceRecordSets", ZONE, record(["A", "AAAA"], ["nd.example.com"], [action]))).toBe(true);
+    });
+
+    it.each([
+      ["ほかのホストゾーン", OTHER_ZONE, record(["A"], ["nd.example.com"])],
+      ["CNAME のレコード", ZONE, record(["CNAME"], ["nd.example.com"])],
+      ["TXT のレコード", ZONE, record(["TXT"], ["nd.example.com"])],
+      ["domain.name の下の名前", ZONE, record(["A"], ["www.nd.example.com"])],
+      ["domain.name の上の名前", ZONE, record(["A"], ["example.com"])],
+      ["範囲の中と外の名前を混ぜた変更", ZONE, record(["A"], ["nd.example.com", "example.com"])],
+    ])("%sは変えられない", (_name, zone, change) => {
+      expect(allowed(execution, "route53:ChangeResourceRecordSets", zone, change)).toBe(false);
+    });
+
+    it("読み取りは設定のホストゾーンだけ", () => {
+      for (const action of ["route53:GetHostedZone", "route53:ListResourceRecordSets"]) {
+        expect(allowed(execution, action, ZONE)).toBe(true);
+        expect(allowed(execution, action, OTHER_ZONE)).toBe(false);
+      }
+      expect(allowed(execution, "route53:GetChange", CHANGE)).toBe(true);
+    });
+
+    it("証明書は us-east-1 のものを読むだけで、求め・消し・タグ付けはできない", () => {
+      expect(allowed(execution, "acm:DescribeCertificate", certificate("us-east-1"))).toBe(true);
+      expect(allowed(execution, "acm:DescribeCertificate", certificate("us-west-2"))).toBe(false);
+      for (const action of ["acm:RequestCertificate", "acm:DeleteCertificate", "acm:AddTagsToCertificate"]) {
+        expect(allowed(execution, action, certificate("us-east-1"))).toBe(false);
+      }
+    });
+
+    it("ACM と Route 53 の許可は 2 つ目の実行の管理ポリシーだけが持つ", () => {
+      const domainActions = (d: Doc) => d.Statement.flatMap((s) => list(s.Action)).filter((a) => /^(acm|route53):/.test(a));
+      expect(domainActions(appExecutionPolicy(input) as Doc)).toEqual([]);
+      expect(domainActions(appLocalExecutionPolicy(input) as Doc)).not.toEqual([]);
+    });
+  });
+
+  // ドメイン名は 64 文字まで、ホストゾーンの ID は 32 文字まで
+  it.each(LONGEST_INPUTS)("$region で prefix・environment・domain が最長でも、3 つの管理ポリシーが 6144 文字に収まる", (longest) => {
+    const domain = { name: `${"a".repeat(52)}.example.com`, hosted_zone_id: `Z${"A".repeat(31)}` };
+    const withDomain = { ...longest, settings: { ...longest.settings, domain } };
+    expect(domain.name).toHaveLength(64);
+    for (const doc of [appExecutionPolicy(withDomain), appLocalExecutionPolicy(withDomain), appPermissionsBoundary(withDomain)]) {
+      expect(JSON.stringify(doc).length).toBeLessThanOrEqual(6144);
+    }
   });
 });

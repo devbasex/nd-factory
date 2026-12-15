@@ -24,7 +24,8 @@ export type BootstrapInput = {
   partition: string;
   account: string;
   region: string;
-  settings: Pick<Settings, "prefix" | "environment">;
+  // domain があれば、証明書と画面のドメイン名のレコードの権限を足す。無ければ方針は変わらない
+  settings: Pick<Settings, "prefix" | "environment" | "domain">;
   // 反映のプロジェクトのロールのほかに、反映と公開のロールを引き受けてよい主体
   directRoleArns: string[];
 };
@@ -142,6 +143,66 @@ function untaggedKeyTagDeny(): Statement {
   return { Effect: "Deny", Action: "kms:TagResource", Resource: "*", Condition: { Null: { [`aws:ResourceTag/${prefixKey}`]: "true" } } };
 }
 
+// 設定の domain の証明書と画面のドメイン名のレコードの権限（#708）。ホストゾーンはこの設定のものだけにし、
+// レコードの種類と名前を条件で限る。CloudFront の証明書は us-east-1 にしか置けない
+function domainShapes(input: BootstrapInput, domain: NonNullable<Settings["domain"]>) {
+  const { partition, account } = input;
+  return {
+    hostedZone: `arn:${partition}:route53:::hostedzone/${domain.hosted_zone_id}`,
+    change: `arn:${partition}:route53:::change/*`,
+    certificate: `arn:${partition}:acm:us-east-1:${account}:certificate/*`,
+  };
+}
+
+// 証明書を求めるカスタムリソースの関数のロールが使う操作。検証のレコードは CNAME で、名前は domain.name の下にある。
+// UPSERT で書き、domain を外すと DELETE で消す。RequestCertificate は資源を指定できない
+function domainBoundaryStatements(input: BootstrapInput): Statement[] {
+  const domain = input.settings.domain;
+  if (!domain) return [];
+  const shapes = domainShapes(input, domain);
+  return [
+    { Effect: "Allow", Action: "acm:RequestCertificate", Resource: "*" },
+    { Effect: "Allow", Action: ["acm:AddTagsToCertificate", "acm:DeleteCertificate", "acm:DescribeCertificate"], Resource: shapes.certificate },
+    { Effect: "Allow", Action: "route53:GetChange", Resource: shapes.change },
+    {
+      Effect: "Allow",
+      Action: "route53:ChangeResourceRecordSets",
+      Resource: shapes.hostedZone,
+      Condition: {
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsRecordTypes": ["CNAME"],
+          "route53:ChangeResourceRecordSetsActions": ["UPSERT", "DELETE"],
+        },
+        "ForAllValues:StringLike": { "route53:ChangeResourceRecordSetsNormalizedRecordNames": [`*.${domain.name}`] },
+      },
+    },
+  ];
+}
+
+// 実行のロールが画面のドメイン名の A と AAAA を作り・消し、CloudFront に証明書を付けるのに使う操作。
+// 名前は domain.name だけにする。読み取りの 2 つは条件のキーを持たないので、書き込みと文を分ける
+function domainExecutionStatements(input: BootstrapInput): Statement[] {
+  const domain = input.settings.domain;
+  if (!domain) return [];
+  const shapes = domainShapes(input, domain);
+  return [
+    {
+      Effect: "Allow",
+      Action: "route53:ChangeResourceRecordSets",
+      Resource: shapes.hostedZone,
+      Condition: {
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsRecordTypes": ["A", "AAAA"],
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": [domain.name],
+        },
+      },
+    },
+    { Effect: "Allow", Action: ["route53:GetHostedZone", "route53:ListResourceRecordSets"], Resource: shapes.hostedZone },
+    { Effect: "Allow", Action: "route53:GetChange", Resource: shapes.change },
+    { Effect: "Allow", Action: "acm:DescribeCertificate", Resource: shapes.certificate },
+  ];
+}
+
 type Shapes = ReturnType<typeof arnShapes>;
 type ListShape = { [K in keyof Shapes]: Shapes[K] extends string[] ? K : never }[keyof Shapes];
 type Grant = { on: ListShape; actions: string[] };
@@ -184,6 +245,8 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
     grant("requestTagged", "cloudfront", "CreateFunction TagResource"),
     grant("tagged", "cloudfront", "*Function"),
   ],
+  // 証明書を求めるカスタムリソース（設定の domain）。関数を呼ぶだけで、ACM と Route 53 の操作は domainStatements が持つ
+  "AWS::CloudFormation::CustomResource": CUSTOM_RESOURCE,
   "AWS::CloudFront::OriginAccessControl": [
     grant("any", "cloudfront", "CreateOriginAccessControl"),
     grant("originAccessControl", "cloudfront", "*OriginAccessControl*"),
@@ -224,6 +287,8 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::RDS::DBClusterParameterGroup": RDS,
   "AWS::RDS::DBInstance": RDS,
   "AWS::RDS::DBSubnetGroup": RDS,
+  // 画面のドメイン名の A と AAAA（設定の domain）。ホストゾーンと名前の条件が要るので、操作は domainStatements が持つ
+  "AWS::Route53::RecordSet": [],
   "AWS::S3::Bucket": [own("bucket", "s3")],
   "AWS::S3::BucketPolicy": [own("bucket", "s3")],
   "AWS::SNS::Subscription": [own("topic", "sns")],
@@ -368,7 +433,8 @@ export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
   };
 }
 
-// 2 つ目の実行の管理ポリシー。手元のオーガナイザーの資源の許可だけを持ち、拒否の文は実行の管理ポリシー（appExecutionPolicy）に
+// 2 つ目の実行の管理ポリシー。手元のオーガナイザーの資源と、設定の domain のレコードの許可だけを持ち（1 つ目は
+// 上限の 6,144 文字に近く、domain の文が入らない）、拒否の文は実行の管理ポリシー（appExecutionPolicy）に
 // 任せる（同じロールに付くので、拒否はどちらの許可にも当たる）。鍵の利用の許可の作成は、この設置のタグの鍵に、
 // AWS のサービス（DynamoDB）が資源のために作る場合だけ許す。DynamoDB は表を作るとき、呼んだ主体が鍵で暗号化と復号を
 // できるかも確かめるので、この設置のタグの鍵を DynamoDB を通して使うことも許す（直に呼ぶ使用は許さない）
@@ -394,6 +460,7 @@ export function appLocalExecutionPolicy(input: BootstrapInput): PolicyDocument {
         Resource: shapes.appRole,
         Condition: { StringEquals: { "iam:PassedToService": LOCAL_PASSED_TO_SERVICES } },
       },
+      ...domainExecutionStatements(input),
     ],
   };
 }
@@ -451,6 +518,7 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
         userPool: tagged,
         localKey: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
       }),
+      ...domainBoundaryStatements(input),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },
       // SG の規則は名前で限れないので、別の設置の分をタグで拒む
       ...otherInstallationDenies(input.settings),
