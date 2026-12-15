@@ -13,7 +13,7 @@ export function StatusLine({ online, facts }: { online: boolean; facts: BarFacts
       {facts === null ? null : (
         <>
           {facts.machines.map((machine) => (
-            <span key={machine.id} data-fact="machine">
+            <span key={machine.id} className="nd-steady" data-fact="machine" data-longest={t("frame.bar.machine", { machine: machine.name, count: 99 })}>
               {t("frame.bar.machine", { machine: machine.name, count: machine.active })}
             </span>
           ))}
