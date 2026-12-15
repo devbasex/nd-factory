@@ -1,14 +1,13 @@
-import { type ReactNode, useContext, useState } from "react";
+import { memo, type ReactNode, useContext, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatDate, formatDateTime } from "../../i18n/format.ts";
+import { formatAgo, formatDate, formatDateTime, type FormatOpts, longestAgo } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { placementLabel } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
@@ -36,6 +35,9 @@ export const STATE_BADGES: Record<ListState, StatusBadgeProps> = {
   unknown: { tone: "neutral", labelKey: "local.list.state.unknown" },
   stopped: { tone: "stopped", labelKey: "local.list.state.stopped" },
 };
+
+// 行の状態のバッジが取る幅の候補。状態が変わっても後ろの項目を動かさない。unknown は前の版の nd ランタイムだけなので、長い文言に合わせない
+const STEADY_STATES: readonly ListState[] = ["attention", "running", "idle", "stopped"];
 
 export type SessionNavProps = {
   feed: SessionFeed;
@@ -155,7 +157,7 @@ function MachineGroup({ group, feed, filtered }: { group: MachineSessions; feed:
   return (
     <section data-machine={machine.machine_id}>
       <h2>
-        <MachineDot machine={machine} /> {machine.name} <span className="nd-note">{t("local.list.activeOf", { active: String(active), total: String(live.length + stopped.length) })}</span>
+        <MachineDot machine={machine} /> {machine.name} <span className="nd-note nd-steady" data-longest={t("local.list.activeOf", { active: "99", total: "99" })}>{t("local.list.activeOf", { active: String(active), total: String(live.length + stopped.length) })}</span>
       </h2>
       <MachineNotices
         notices={machineNotices(machine)}
@@ -202,57 +204,95 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
 };
 
 function Row({ session, feed, team, badge }: { session: ListedSession; feed: SessionFeed; team: string | null; badge: boolean }) {
-  const { t, locale, timeZone } = useI18n();
-  const { pathname, search } = useLocation();
+  const i18n = useI18n();
   const writer = useContext(NewSessionWriterContext);
-  const { row, state, machine, asOf, lastHuman, container } = session;
-  const note = container === null ? undefined : CONTAINER_NOTES[container.state];
-  const name = session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name;
-  const to = sessionPath(row);
-  const place = row.place?.kind === "container" ? placementLabel({ kind: "container", id: row.container_id, name: row.place.name }).text : null;
+  const { row, state, machine, asOf, container } = session;
+  const ago = (iso: string | null) => (iso === null ? null : formatAgo(iso, i18n.now(), i18n));
   return (
     <li data-local-session={row.session_id} data-state={state}>
-      <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
-        {/* 1 行に収まらない名前は、ポインターを載せるか、開いた会話の見出しで全文を読める */}
-        <span className="nd-session-name" title={name}>
-          {name}
-        </span>
-        {row.last_chunk_at === null ? null : (
-          <span className="nd-session-time">
-            <TimeText iso={row.last_chunk_at} mode="relative" />
-          </span>
-        )}
-        {lastHuman === null || lastHuman === session.name ? null : <span className="nd-session-last">{lastHuman}</span>}
-        <span className="nd-session-meta">
-          {badge ? <StatusBadge {...STATE_BADGES[state]} /> : null}
-          <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
-          {session.folder === null ? null : <span data-part="folder">{session.folder}</span>}
-          {session.branch === null ? null : <span data-part="branch">{session.branch}</span>}
-          {team === null ? null : <span data-part="team">{team}</span>}
-          {row.role === "conductor" ? <span>{t("local.session.roleConductor")}</span> : null}
-          {asOf === null ? null : (
-            <span data-part="state-as-of">
-              {t("local.session.stateAsOf")} <TimeText iso={asOf} mode="relative" />
-            </span>
-          )}
-          {note === undefined ? null : <span data-part="container-state">{t(note)}</span>}
-          {(container?.unsaved ?? null) === null ? null : <span data-part="unsaved">{t("local.control.state.unsaved")}</span>}
-          {state === "stopped" && note === undefined ? (
-            <span data-part="stopped-by">
-              {t(session.containerStopped ? "local.list.containerStopped" : "local.list.ended")}
-              {session.containerStopped && row.last_chunk_at !== null
-                ? ` ${t("local.list.readableUntil", { date: formatDate(new Date(Date.parse(row.last_chunk_at) + KEPT_MS).toISOString(), { locale, timeZone }) })}`
-                : null}
-            </span>
-          ) : null}
-        </span>
-      </Link>
+      <SessionLink session={session} team={team} badge={badge} lastAgo={ago(row.last_chunk_at)} asOfAgo={ago(asOf)} />
       {container === null || writer === null ? null : (
-        <Menu className="nd-session-menu" label="⋯" name={t("local.control.menuOf", { name })}>
-          {() => <RowControl {...writer} container={container} machine={machine} feed={feed} returnTo={to} />}
+        <Menu className="nd-session-menu" label="⋯" name={i18n.t("local.control.menuOf", { name: nameOf(session, i18n) })}>
+          {() => <RowControl {...writer} container={container} machine={machine} feed={feed} returnTo={sessionPath(row)} />}
         </Menu>
       )}
     </li>
+  );
+}
+
+const nameOf = (session: ListedSession, options: FormatOpts): string => (session.nameIsStartedAt ? formatDateTime(session.name, options) : session.name);
+
+type SessionLinkProps = {
+  session: ListedSession;
+  team: string | null;
+  badge: boolean;
+  // 最後に届いた時刻と、状態を確かめた時刻の、今の表示。時刻が無ければ null
+  lastAgo: string | null;
+  asOfAgo: string | null;
+};
+
+// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前だけを比べる
+const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, session, props]);
+
+// 行の中身。一覧は受信のたびに新しい値になるので、描く値が変わった行だけを描き直す
+const SessionLink = memo(function SessionLink({ session, team, badge, lastAgo, asOfAgo }: SessionLinkProps) {
+  const { t, locale, timeZone } = useI18n();
+  const { pathname, search } = useLocation();
+  const { row, state, machine, asOf, lastHuman, container } = session;
+  const note = container === null ? undefined : CONTAINER_NOTES[container.state];
+  const name = nameOf(session, { locale, timeZone });
+  const to = sessionPath(row);
+  const place = row.place?.kind === "container" ? placementLabel({ kind: "container", id: row.container_id, name: row.place.name }).text : null;
+  return (
+    <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
+      {/* 1 行に収まらない名前は、ポインターを載せるか、開いた会話の見出しで全文を読める */}
+      <span className="nd-session-name" title={name}>
+        {name}
+      </span>
+      {row.last_chunk_at === null ? null : (
+        <span className="nd-session-time">
+          <Ago iso={row.last_chunk_at} text={lastAgo} />
+        </span>
+      )}
+      {lastHuman === null || lastHuman === session.name ? null : <span className="nd-session-last">{lastHuman}</span>}
+      <span className="nd-session-meta">
+        {badge ? (
+          <span className="nd-steady" data-longest={STEADY_STATES.map((value) => t(STATE_BADGES[value].labelKey)).join("\n")}>
+            <StatusBadge {...STATE_BADGES[state]} />
+          </span>
+        ) : null}
+        <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
+        {session.folder === null ? null : <span data-part="folder">{session.folder}</span>}
+        {session.branch === null ? null : <span data-part="branch">{session.branch}</span>}
+        {team === null ? null : <span data-part="team">{team}</span>}
+        {row.role === "conductor" ? <span>{t("local.session.roleConductor")}</span> : null}
+        {asOf === null ? null : (
+          <span data-part="state-as-of">
+            {t("local.session.stateAsOf")} <Ago iso={asOf} text={asOfAgo} />
+          </span>
+        )}
+        {note === undefined ? null : <span data-part="container-state">{t(note)}</span>}
+        {(container?.unsaved ?? null) === null ? null : <span data-part="unsaved">{t("local.control.state.unsaved")}</span>}
+        {state === "stopped" && note === undefined ? (
+          <span data-part="stopped-by">
+            {t(session.containerStopped ? "local.list.containerStopped" : "local.list.ended")}
+            {session.containerStopped && row.last_chunk_at !== null
+              ? ` ${t("local.list.readableUntil", { date: formatDate(new Date(Date.parse(row.last_chunk_at) + KEPT_MS).toISOString(), { locale, timeZone }) })}`
+              : null}
+          </span>
+        ) : null}
+      </span>
+    </Link>
+  );
+}, (before, after) => drawnOf(before) === drawnOf(after));
+
+// 行の時刻。幅は一番長い表示に合わせて固定する。日付と時刻は、ポインターを載せると読める
+function Ago({ iso, text }: { iso: string; text: string | null }) {
+  const { locale, timeZone } = useI18n();
+  return (
+    <time className="nd-steady" dateTime={iso} title={formatDateTime(iso, { locale, timeZone })} data-longest={longestAgo(locale).join("\n")}>
+      {text}
+    </time>
   );
 }
 

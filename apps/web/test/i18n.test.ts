@@ -4,7 +4,7 @@ import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
-import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed } from "../src/i18n/format.ts";
+import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo } from "../src/i18n/format.ts";
 import ja from "../src/i18n/ja.json";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
@@ -106,6 +106,13 @@ describe("日時・数・金額", () => {
     expect(formatRelative(iso, at + 5 * 3_600_000, o)).toBe("5 hours ago");
     expect(formatRelative(iso, at + 86_400_000, o)).toBe("24 hours ago");
     expect(formatRelative(iso, at + 86_400_001, o)).toBe(formatDateTime(iso, o));
+  });
+
+  it("一覧の行の時刻は、24 時間からは日数にする", () => {
+    const o = { locale: "ja", timeZone: "UTC" } as const;
+    const iso = "2026-01-02T03:04:05.000Z";
+    const after = (ms: number) => formatAgo(iso, Date.parse(iso) + ms, o);
+    expect([after(59_000), after(60_000), after(3_600_000), after(86_399_999), after(86_400_000), after(30 * 86_400_000)]).toEqual(["59 秒前", "1 分前", "1 時間前", "23 時間前", "1 日前", "30 日前"]);
   });
   it("言語ごとに数と金額を出し、通貨の無い金額は null", () => {
     expect(formatNumber(1234567.5, "en")).toBe("1,234,567.5");

@@ -289,10 +289,14 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
 
   // 読み直すたびに写しを先に出すので、その間は前の判定を残す
   const current = useRef(false);
-  const failedAt = read.kind === "rows" ? read.failedAt : null;
-  if (read.kind === "empty" || (read.kind === "rows" && !read.stale && failedAt === null)) current.current = true;
-  else if (read.kind !== "rows" || failedAt !== null) current.current = false;
+  const failedNow = read.kind === "rows" ? read.failedAt : null;
+  if (read.kind === "empty" || (read.kind === "rows" && !read.stale && failedNow === null)) current.current = true;
+  else if (read.kind !== "rows" || failedNow !== null) current.current = false;
   const live = online && current.current;
+  // 読み直せなかった知らせも、読み直す間に消さない。消すと、読み直すたびに一覧が上下に動く
+  const failed = useRef<number | null>(null);
+  if (read.kind !== "rows" || !read.stale || failedNow !== null) failed.current = failedNow;
+  const failedAt = failed.current;
 
   const parts = valueOf(read);
   const value = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);

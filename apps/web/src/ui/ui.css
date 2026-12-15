@@ -174,6 +174,18 @@ textarea {
   color: var(--color-tone-pending-text);
   border: 1px dashed currentColor;
 }
+/* 中身が変わっても幅の変わらない欄。幅の候補を data-longest に 1 行ずつ渡し、一番広い行に合わせる */
+.nd-steady {
+  display: inline-grid;
+  font-variant-numeric: tabular-nums;
+}
+.nd-steady::after {
+  content: attr(data-longest);
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
 .nd-pending {
   display: inline-flex;
   flex-wrap: wrap;
@@ -997,6 +1009,25 @@ textarea {
   gap: 0 var(--space-2);
   overflow-wrap: anywhere;
 }
+.nd-session-time > .nd-steady {
+  justify-items: end;
+  white-space: nowrap;
+}
+/* 状態が変わっても行と見出しの大きさを変えない。アイドルだけが持つ枠線の分と、印の幅をそろえる */
+.nd-sessions .nd-badge:not([data-tone="pending"]) {
+  border: 1px solid transparent;
+}
+.nd-sessions .nd-badge > [aria-hidden] {
+  inline-size: 1em;
+  text-align: center;
+}
+.nd-session-meta > .nd-steady {
+  justify-items: start;
+}
+.nd-session-meta > .nd-steady::after {
+  /* バッジの印・間・左右の余白・枠線 */
+  padding-inline-start: calc(1em + var(--space-1) + var(--space-2) * 2 + 2px);
+}
 .nd-sessions-stopped {
   margin-block-start: var(--space-3);
 }
@@ -1166,6 +1197,13 @@ textarea {
   display: none;
 }
 
+/* 1 段の幅では、一覧を頁ごと送る。行が増えても幅を変えないよう、スクロールバーの場所をいつも取る（幅を取らない端末では空けない） */
+@media (max-width: 639px) {
+  :root:has(.nd-frame[data-view="list"]) {
+    overflow-y: scroll;
+  }
+}
+
 /* タブレットと PC: 左の列と画面を並べ、下端に帯を置く */
 @media (min-width: 640px) {
   :root {
@@ -1244,6 +1282,8 @@ textarea {
     flex: 1;
     min-block-size: 0;
     overflow-y: auto;
+    /* スクロールバーが出ても消えても、行の幅を変えない */
+    scrollbar-gutter: stable;
     padding: var(--space-1);
   }
   .nd-account {
