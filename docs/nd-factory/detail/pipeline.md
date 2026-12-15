@@ -8,7 +8,6 @@ covers:
   - "infra/lib/confirmation-stage.ts"
   - "infra/lib/deploy-guard.ts"
   - "infra/lib/pipeline-stack.ts"
-  - "infra/test/app-bootstrap-template.test.ts"
 ---
 # 反映のパイプライン
 
