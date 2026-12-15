@@ -10,6 +10,7 @@ covers:
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/team-create.tsx"
   - "apps/web/src/screens/me.tsx"
+  - "apps/web/test/team-screen.test.tsx"
 ---
 # 利用者とチーム
 
@@ -105,6 +106,8 @@ covers:
 1. **始める**（`github_installations.start`）: サーバーが取引の行と `state` を作り、App を入れる URL と、もう入っている App を結ぶ URL を返す。入口を 2 つに分けるのは、入っている App の設定の画面からは、GitHub が nd-factory へ戻さないためである。URL をサーバーが作るのは、取引ごとに変わり、App の名前を画面の配布物へ入れずに済むためである。App の名前と ID は、設置の設定（`github_app.app`）から API の環境変数に入る
 2. **戻りを確かめる**（`github_installations.verify`）: 固定の戻り先 `/github/return` で受ける。どのチームの導入かは、タブの `sessionStorage` から引き、そのチームの設定の「GitHub との接続」（`/t/<チームの ID>?item=github`）へ戻す。始めた記録と `state` が合わない戻りは、何も送らずに `/` を開く。戻りの値はその項目が 1 度だけ受け取って消し、サインアウトでも消す。`code` は 1 回しか使えないので、送信が途中で止まらないよう、[端末のデータを開き終えてから](web-foundation.md#流れ)送る。API が戻りの `code` を GitHub の token に替え、本人の読める候補を取引の行へ書いて、token を捨てる。画面へは渡さない。サインインの token を使わないのは、Google で入った人が持たないためである
 3. **結ぶ**（`github_installations.link`）: 取引の行だけを根拠に、選んだものが候補に入るかを見て書き、取引の行を消す。入力の候補を信じると、呼ぶ側が偽れる
+
+3 つの操作は、二重に届かないかを確かめられないタブ（端末のデータを使えない・前に送った操作の結果が分からないまま残る）でも止めず、ほかの設定の操作と同じ [送る前の確認](web-foundation.md#共通の部品) を通して送る。止めると、そのタブでは GitHub と接続できない。結果の分からない操作が残れば、欄に「確かめ直す」を出し、確定したら押したときと同じ続き（GitHub へ移る・候補を出す・結んだと知らせる）へ進む。続きを捨てると、始めたのに GitHub へ移らない。
 
 | 決まり | 理由 |
 | --- | --- |

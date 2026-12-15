@@ -18,6 +18,8 @@ covers:
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/settings-parts.tsx"
   - "apps/web/src/screens/setup/**"
+  - "apps/web/test/project-settings.test.tsx"
+  - "apps/web/test/settings-action-dialogs.test.ts"
 ---
 # 業務の画面
 
