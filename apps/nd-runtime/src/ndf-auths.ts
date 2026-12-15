@@ -2,7 +2,7 @@ import type { AuthReport, MachineAuthLogin } from "@nd-factory/contracts/machine
 import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, authUrl, authUserCode, NDF_AUTHS_MAX, type NdfAuthKind, type NdfAuthStatus, ndfAuthStatus } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey, type OpeningKey } from "@nd-factory/core/sealed-code";
 import type { CommandRunner, StreamRunner } from "./command.ts";
-import type { SessionManager } from "./session-containers.ts";
+import { type ImageProgress, isImageFailure, type SessionManager } from "./session-containers.ts";
 import { isErrno } from "./state.ts";
 
 // NDF の認証のログインを、画面からの指示で、認証ボリュームだけをマウントした一時のコンテナで行う（machines.md の「画面からの認証」）。
@@ -10,12 +10,15 @@ import { isErrno } from "./state.ts";
 // 画面が暗号化した認証コードを受け取ったら、すぐに受け取ったと知らせ（サーバーは暗号文を消す）、ここで開いて 2 段目の標準入力へ渡す。
 // 平文は引数・環境変数・ファイル・ログに書かない。秘密鍵はメモリーにだけ持ち、10 分で捨てる。
 // GitHub・Codex・Kiro はデバイスの形で、出力から URL とコードを拾って知らせ、相手の画面での入力を待つ。
-// 画面で取り消したログインは CLI を止め、行き違いで済んでいた分は外す。認証を外す指示も、同じ形の一時のコンテナで行う
+// 画面で取り消したログインは CLI を止め、行き違いで済んでいた分は外す。認証を外す指示も、同じ形の一時のコンテナで行う。
+// URL を出すまでの間は、受け取ったこと・初回の準備（イメージの組み立ての段）・CLI の起動の段階を知らせる（#691）
 
 /** ログインの期限（ミリ秒）。サーバーの行の期限と同じ */
 const LOGIN_MS = AUTH_LOGIN_TTL_SECONDS * 1000;
 /** 1 段目と 2 段目のコマンドを待つ長さ */
 const STEP_MS = 120_000;
+/** 準備の間、同じ段階を送り直す間隔。サーバーは受けるたびにログインの期限を延ばし、画面は届かなくなったら応答が無いと出す */
+const PREPARING_RESEND_MS = 20_000;
 /** 状態を読み直す間隔 */
 const STATUS_INTERVAL_MS = 10 * 60_000;
 /** CLI が無い（session.sh の終了コード） */
@@ -97,6 +100,9 @@ export function statusesOf(stdout: string): NdfAuthStatus[] {
   return [...device, ...accounts.flatMap((a) => (ndfAuthStatus.safeParse(a).success ? [a as NdfAuthStatus] : []))].slice(0, NDF_AUTHS_MAX);
 }
 
+/** URL を出すまでの段階の知らせ方 */
+type Preparing = { image: (progress: ImageProgress) => void; starting: () => void; stop: () => void };
+
 class LoginFailure extends Error {
   readonly problem: AuthLoginProblem;
   constructor(problem: AuthLoginProblem) {
@@ -119,18 +125,41 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   let statusAt: number | null = null;
   let statusTail: Promise<void> = Promise.resolve();
 
+  // 同じログインの知らせは、1 回の要求に 1 つずつしか載せられない。準備の知らせは、ほかの知らせに置き換わる
   const report = (r: AuthReport): void => {
-    pending = [...pending.filter((p) => !(p.login_id === r.login_id && p.kind === r.kind)), r];
+    if (r.kind === "preparing" && pending.some((p) => p.login_id === r.login_id && p.kind !== "preparing")) return;
+    pending = [...pending.filter((p) => !(p.login_id === r.login_id && (p.kind === r.kind || p.kind === "preparing"))), r];
     deps.onReport();
+  };
+  /**
+   * URL を出すまでの段階を知らせ、間隔ごとに送り直す。返す関数で送り直しを止める。
+   * イメージの組み立ての進み具合を受ける関数を添える
+   */
+  const preparing = (loginId: string): Preparing => {
+    let last: AuthReport = { login_id: loginId, kind: "preparing", phase: "starting", steps: null };
+    const send = (next: AuthReport): void => {
+      last = next;
+      report(next);
+    };
+    send(last);
+    const timer = setInterval(() => report({ ...last }), PREPARING_RESEND_MS);
+    return {
+      image: ({ step, total }) => send({ login_id: loginId, kind: "preparing", phase: "image", steps: step === null || total === null ? null : { step: Math.min(step, total), total } }),
+      starting: () => send({ login_id: loginId, kind: "preparing", phase: "starting", steps: null }),
+      stop: () => clearInterval(timer),
+    };
   };
   const fail = (loginId: string, problem: AuthLoginProblem): void => report({ login_id: loginId, kind: "failed", problem });
 
   /**
    * 一時のコンテナを打つ引数。イメージの用意を待つ間にログインを取り消したら、用意の終わりを待たずに `cancelled` で投げる。
-   * 用意そのものは、ほかのログインとセッションが同じものを待つので止めない
+   * 用意そのものは、ほかのログインとセッションが同じものを待つので止めない。`steps` には、組み立ての進み具合と、用意が済んで CLI を起こすことを知らせる
    */
-  const args = async (command: readonly string[], name?: string, signal?: AbortSignal): Promise<string[]> => {
-    const building = deps.authArgs(command, true, name);
+  const args = async (command: readonly string[], name?: string, signal?: AbortSignal, steps?: Preparing): Promise<string[]> => {
+    const building = deps.authArgs(command, true, name, steps?.image).catch((error: unknown) => {
+      // 初回の準備の失敗は、CLI の失敗とまとめずに知らせる
+      throw isImageFailure(error) ? new LoginFailure("image_failed") : error;
+    });
     let built: string[] | null;
     if (signal === undefined) {
       built = await building;
@@ -150,13 +179,14 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       }
     }
     if (built === null) throw new LoginFailure("cli_failed");
+    steps?.starting();
     return built;
   };
   const containerOf = (loginId: string): string => `nd-auth-${loginId}`;
   const stopContainer = (loginId: string) => deps.docker(["rm", "--force", containerOf(loginId)], { timeoutMs: STEP_MS }).catch(() => undefined);
-  const run = async (command: readonly string[], login?: { id: string; signal: AbortSignal; input?: string }) => {
+  const run = async (command: readonly string[], login?: { id: string; signal: AbortSignal; input?: string; steps?: Preparing }) => {
     try {
-      const built = await args(command, login === undefined ? undefined : containerOf(login.id), login?.signal);
+      const built = await args(command, login === undefined ? undefined : containerOf(login.id), login?.signal, login?.steps);
       if (login?.signal.aborted === true) throw new LoginFailure("cancelled");
       return await deps.docker(built, { timeoutMs: STEP_MS, ...(login === undefined ? {} : { signal: login.signal }), ...(login?.input === undefined ? {} : { input: login.input }) });
     } catch (error) {
@@ -193,7 +223,8 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   // Claude アカウントの 1 段目。認可の URL を出し、公開鍵を添えて知らせる
   const claudeUrl = async (login: MachineAuthLogin, name: string, signal: AbortSignal): Promise<void> => {
     const key = await createOpeningKey();
-    const result = await run(["login", "claude-url", name], { id: login.login_id, signal });
+    const steps = preparing(login.login_id);
+    const result = await run(["login", "claude-url", name], { id: login.login_id, signal, steps }).finally(steps.stop);
     if (signal.aborted) throw new LoginFailure("cancelled");
     if (result.code !== 0) throw new LoginFailure(result.code === CLI_MISSING ? "cli_missing" : "cli_failed");
     const url = urlIn(`${result.stdout}\n${result.stderr}`);
@@ -223,7 +254,8 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
 
   // デバイスの形。URL とコードが出たら知らせ、終わるまで（10 分まで）待つ
   const device = async (login: MachineAuthLogin, signal: AbortSignal): Promise<void> => {
-    const built = await args(["login", login.kind], containerOf(login.login_id), signal);
+    const steps = preparing(login.login_id);
+    const built = await args(["login", login.kind], containerOf(login.login_id), signal, steps).finally(steps.stop);
     if (signal.aborted) throw new LoginFailure("cancelled");
     const proc = deps.stream(built);
     signal.addEventListener("abort", () => proc.kill(), { once: true });

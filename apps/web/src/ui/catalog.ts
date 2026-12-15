@@ -21,6 +21,7 @@ import { TextField } from "./text-field.tsx";
 import { TimeText } from "./time-text.tsx";
 import { TopBar } from "./top-bar.tsx";
 import { UpdateNotice } from "./update-notice.tsx";
+import { WorkingNote } from "./working-note.tsx";
 
 // 部品のカタログ。このディレクトリの *.tsx と両方向で一致することを単体テストが照合する
 
@@ -48,4 +49,5 @@ export const CATALOG = [
   { name: "TextField", file: "text-field.tsx", component: TextField },
   { name: "SelectField", file: "select-field.tsx", component: SelectField },
   { name: "UpdateNotice", file: "update-notice.tsx", component: UpdateNotice },
+  { name: "WorkingNote", file: "working-note.tsx", component: WorkingNote },
 ] as const;

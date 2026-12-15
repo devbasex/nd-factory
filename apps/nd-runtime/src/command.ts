@@ -13,6 +13,8 @@ type CommandOptions = {
    * 指定したときは子を自分のプロセスグループで起こし、打ち切るときは子の子（docker の plugin と credential helper など）までまとめて止める
    */
   idleMs?: number;
+  /** 標準出力と標準エラーのかたまりを、出るたびに受ける（イメージの組み立ての進み具合） */
+  onOutput?: (text: string) => void;
 };
 
 /**
@@ -71,10 +73,12 @@ export function createCommandRunner(command: string, killSignal: NodeJS.Signals 
       watch();
       child.stdout.on("data", (chunk: Buffer) => {
         out.push(chunk);
+        opts.onOutput?.(chunk.toString("utf8"));
         watch();
       });
       child.stderr.on("data", (chunk: Buffer) => {
         err.push(chunk);
+        opts.onOutput?.(chunk.toString("utf8"));
         watch();
       });
       child.on("error", (error) => settle(() => reject(error)));

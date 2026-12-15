@@ -9,7 +9,11 @@
     "back": "Back",
     "loading": "Loading",
     "needsConnection": "Available when you are online",
-    "close": "Close"
+    "close": "Close",
+    "working": {
+      "steps": "Step {{step}} of {{total}}",
+      "elapsed": "{{minutes}} min {{seconds}} s elapsed"
+    }
   },
   "nav": {
     "list": "Session list",
@@ -2136,7 +2140,6 @@
         "twoAccounts": "With two or more accounts, work continues on another account when one reaches its usage limit. NDF picks the account each time it starts.",
         "noDirectLogin": "Do not sign in to the same Claude account both here and with claude auth login. One of the sign-ins will expire.",
         "started": "Sign-in started. Waiting for the machine.",
-        "preparing": "The machine is preparing the sign-in.",
         "enterCode": "Enter this code on the provider's page and approve.",
         "openSite": "Open the approval page",
         "waitingDevice": "After you approve, this turns to set up automatically.",
@@ -2145,7 +2148,7 @@
         "sendCode": "Register",
         "sealedNote": "The code is encrypted in this browser and only the machine can read it. It stops working after 10 minutes.",
         "codeSent": "Code sent. The machine is checking it.",
-        "checking": "The machine is checking.",
+        "checking": "Your PC is checking the setup",
         "cancelled": "Sign-in cancelled.",
         "succeeded": "Signed in.",
         "problems": {
@@ -2154,7 +2157,8 @@
           "rejected": "The code is wrong or expired. Please retry.",
           "account_in_use": "A running session uses this account, so it cannot be registered again.",
           "cli_missing": "The machine's image does not have this CLI.",
-          "cli_failed": "The machine could not proceed with the sign-in. Please retry."
+          "cli_failed": "The machine could not proceed with the sign-in. Please retry.",
+          "image_failed": "The first-time preparation (the container image used for logins) failed. Check that Docker is running on your PC and that there is enough free disk space, then try again."
         },
         "remove": "Remove",
         "removeTitle": "Remove sign-in",
@@ -2170,7 +2174,14 @@
           "account_in_use": "A running session uses this account, so it was not removed. Stop the session, then remove it again.",
           "expired": "No result arrived from the machine within 10 minutes. Check that the machine is connected and its nd runtime is up to date, then try again.",
           "failed": "The machine could not remove the sign-in. Please try again."
-        }
+        },
+        "connecting": "Connecting to your PC",
+        "imageBuilding": "Preparing for the first time. This takes a few minutes (only the first time)",
+        "starting": "Preparing the login",
+        "waitingApproval": "Waiting for your approval on {{name}}",
+        "noResponse": "Your PC is not responding",
+        "noResponseHelp": "Check that your PC is awake and online, then try again.",
+        "preparingValue": "Preparing"
       },
       "containers": "Containers",
       "containersNone": "Created automatically when you start a session",

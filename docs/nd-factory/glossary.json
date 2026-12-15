@@ -693,6 +693,18 @@
       "context": "local",
       "meaning": "Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける",
       "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "初回の準備",
+      "context": "execution",
+      "meaning": "マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを組み立てること。数分かかり、2 回目からは要らない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "処理中の印",
+      "context": "platform",
+      "meaning": "マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す",
+      "source": "docs/nd-factory/detail/web-foundation.md"
     }
   ]
 }
