@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 
 // 幅ごとの枠の並べ方と、押せる要素の大きさの確認
@@ -72,3 +72,40 @@ test.describe("指で触れる端末", () => {
     expect(await smallTargets(page)).toEqual([]);
   });
 });
+
+// 最後の欄とボタンの並びの間の空き（#683）。8 px は、フォーカスの枠（2 px の線と 2 px の隙間）が両側から出ても重ならない幅
+const MIN_ACTIONS_GAP = 8;
+const actionsGap = async (dialog: Locator, last: Locator) => {
+  const [above, actions] = [(await last.boundingBox())!, (await dialog.locator(".nd-dialog-actions").boundingBox())!];
+  return actions.y - (above.y + above.height);
+};
+
+for (const width of [390, 1280]) {
+  test(`幅 ${width} px の「チームを作る」は、名前の欄にそのまま書け、欄もエラーの文もボタンと重ならない`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${DUMMY}/`);
+    await page.locator(".nd-teams > button").click();
+    await page.locator(".nd-teams").getByRole("button", { name: "チームを作る" }).click();
+    const dialog = page.getByRole("dialog", { name: "チームを作る" });
+    const name = dialog.getByRole("textbox");
+    await expect(name).toBeFocused();
+    expect(await actionsGap(dialog, name)).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+    // 空のまま押すと、最後がエラーの文になる
+    await dialog.getByRole("button", { name: "作る", exact: true }).click();
+    expect(await actionsGap(dialog, dialog.locator(".nd-error"))).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+    await name.focus();
+    await page.keyboard.type("acme-new");
+    await expect(name).toHaveValue("acme-new");
+  });
+
+  test(`幅 ${width} px で、最後がチェックボックスか選択の欄のダイアログも、ボタンと重ならない`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const dialog = page.getByRole("dialog");
+    await page.goto(`${DUMMY}/me?item=notifications`);
+    await page.getByRole("button", { name: "Slack を足す", exact: true }).click();
+    expect(await actionsGap(dialog, dialog.locator("label").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+    await page.goto(`${DUMMY}/me?item=delegations`);
+    await page.locator("main").getByRole("button", { name: "委任を発行する", exact: true }).click();
+    expect(await actionsGap(dialog, dialog.locator("select").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+  });
+}

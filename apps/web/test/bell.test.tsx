@@ -41,7 +41,6 @@ const approval = (id: string, over: Partial<ApprovalRow> = {}) =>
     approval_id: id,
     gate: "design",
     project_id: "prj_a",
-    sprint_id: null,
     organizer_id: null,
     organizer_title: null,
     issues: [],

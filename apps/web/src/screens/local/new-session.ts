@@ -15,8 +15,11 @@ export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
 
 export type MachineChoice = { machine: MachineRow; block: MachineBlock | null };
 
-// 理由は、直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを出す
-function blockOf(machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null {
+/**
+ * マシンを使えない理由。直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
+ * teamId が null なら使用するチームを、auth が unknown なら NDF の認証を見ない
+ */
+export function machineBlock(machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null {
   if (machine.state === "pending" || machine.state === "suspended") return machine.state;
   if (machine.state !== "online") return "offline";
   if (machine.paused) return "paused";
@@ -38,7 +41,7 @@ function blockOf(machine: MachineRow, teamId: string | null, auth: MachineAuth):
 export function machineChoices(machines: readonly MachineRow[], teamId: string | null, authOf: (machineId: string) => MachineAuth): MachineChoice[] {
   const free = (m: MachineRow) => m.free_memory_bytes ?? -1;
   return machines
-    .map((machine) => ({ machine, block: blockOf(machine, teamId, authOf(machine.machine_id)) }))
+    .map((machine) => ({ machine, block: machineBlock(machine, teamId, authOf(machine.machine_id)) }))
     .sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || free(b.machine) - free(a.machine) || a.machine.name.localeCompare(b.machine.name));
 }
 

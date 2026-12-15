@@ -4,7 +4,6 @@ import { stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { LANE_CONCURRENCY_MAX } from "@nd-factory/contracts/rows/local";
 import { collectCommand, RELAY_ROOT } from "./collect.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
@@ -34,12 +33,11 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
   pause                                      マシンの全体で会話を送るのを止める（ハートビートだけを送る）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
-  install [--yes] [--config-dir <パス>]... [--run-repo <パス>]... [--lane-repo <パス>]... [--concurrency <数>] [--tool <名前>]...
+  install [--yes] [--config-dir <パス>]... [--run-repo <パス>]... [--tool <名前>]... [--session-titles <on|off>]
                                              常駐サービスとして入れる（--config-dir は読む設定のディレクトリを、
                                              --run-repo は ndf run の進み具合を送るリポジトリを、
-                                             --lane-repo は画面から開発を流すことを許すリポジトリを、
-                                             --tool はテストや commit の hook だけが使う道具を足す。
-                                             --concurrency はその --lane-repo で同時に進める課題の数）
+                                             --tool はサービスの PATH に入れる道具を足す。
+                                             --session-titles は会話の今の状況のタイトルを作るか。既定は on）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
   hook-install                               Claude Code の hook を入れる（これから始める会話を画面とつなぐ）
   hook-uninstall                             Claude Code の hook を外す
@@ -97,16 +95,15 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
       }
       case "install": {
         const many = { type: "string", multiple: true } as const;
-        const args = parseOrNull(rest, { yes: { type: "boolean" }, "config-dir": many, "run-repo": many, "lane-repo": many, concurrency: { type: "string" }, tool: many }, io);
+        const args = parseOrNull(rest, { yes: { type: "boolean" }, "config-dir": many, "run-repo": many, tool: many, "session-titles": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
-        const laneRepos = args["lane-repo"] ?? [];
-        const concurrency = args.concurrency === undefined ? null : Number(args.concurrency);
-        if (concurrency !== null && (laneRepos.length === 0 || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > LANE_CONCURRENCY_MAX)) {
-          io.err(`--concurrency は 1 から ${LANE_CONCURRENCY_MAX} までの整数で、--lane-repo と一緒に使います`);
+        const titles = args["session-titles"];
+        if (titles !== undefined && titles !== "on" && titles !== "off") {
+          io.err("--session-titles は on か off です");
           return EXIT_USAGE;
         }
         return await installCommand(
-          { yes: args.yes === true, configDirs: args["config-dir"] ?? [], runRepos: args["run-repo"] ?? [], laneRepos, concurrency, tools: args.tool ?? [] },
+          { yes: args.yes === true, configDirs: args["config-dir"] ?? [], runRepos: args["run-repo"] ?? [], tools: args.tool ?? [], sessionTitles: titles === undefined ? null : titles === "on" },
           io,
         );
       }

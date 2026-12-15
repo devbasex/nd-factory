@@ -9,7 +9,8 @@ import { makeInstallation } from "../../../../packages/core/test/fakes/response-
 import { kmsResponseKey } from "../../src/modules/machines/response-key.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
-import { laneMachineRoutes } from "../../src/modules/sprints/index.ts";
+import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/operations";
+import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -37,7 +38,7 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     expect(String(body["token"])).toMatch(/^ndfm_usr_.+\.mch_.+\.[A-Za-z0-9_-]{43}$/);
     expect(serverNonceOf(response)).not.toBe("");
     const row = machineRowNow(e);
-    expect(row).toMatchObject({ state: "online", key_storage: "tpm", collector_state: "running", paused: false, runtime_version: "0.1.0", last_heartbeat_at: new Date(NOW).toISOString(), version: 2 });
+    expect(row).toMatchObject({ state: "online", key_storage: "tpm", collector_state: "running", paused: false, runtime_version: "0.2.0", last_heartbeat_at: new Date(NOW).toISOString(), version: 2 });
     expect(row?.["server_nonce"]).toBe(serverNonceOf(response));
     // 送った未使用の値だけが増え、使用中の値は変わらない
     expect(row?.["token_sha256"]).toEqual({ current: sha256Hex(e.secret), sent: sha256Hex(String(body["token"]).split(".")[2] ?? ""), retired: [] });
@@ -75,23 +76,6 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     expect(response.statusCode).toBe(401);
     expect(bodyOf(response)["reason"]).toBe("dpop_invalid");
     expect(writes(e)).toBe(0);
-  });
-});
-
-describe("レーンを流すための用意", () => {
-  it("ハートビートの lanes を machines.list の行に出す。載せない回は前の値を保ち、パスなどの知らない項目は残さない", async () => {
-    const e = await newEnv();
-    const lanes = { repos: [{ repo: "acme/web", concurrency: 2 }], max_lanes: 2, problems: ["tmux_missing"] };
-    const shown = () => machineView(machineRowNow(e) as never, localLimitsOf({}), NOW).lanes;
-    const first = await register(e);
-    expect(shown()).toBeNull();
-    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ lanes: { ...lanes, repos: [{ ...lanes.repos[0], path: "/home/acme/web" }] } }) });
-    expect(second.statusCode).toBe(200);
-    expect(shown()).toEqual(lanes);
-    expect(JSON.stringify(machineRowNow(e))).not.toContain("/home/acme");
-    const third = await send(e, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody({ paused: true }) });
-    expect(third.statusCode).toBe(200);
-    expect(shown()).toEqual(lanes);
   });
 });
 
@@ -422,8 +406,8 @@ describe("版・要求の数・経路", () => {
     const e = await newEnv();
     const response = await send(e, { token: tokenOf("f".repeat(43)), version: "0.0.9", body: heartbeatBody({}, e.key) });
     expect(response.statusCode).toBe(426);
-    expect(bodyOf(response)).toMatchObject({ status: 426, reason: "runtime_outdated", min_version: "0.1.0" });
-    expect(response.headers["ND-Runtime-Min-Version"]).toBe("0.1.0");
+    expect(bodyOf(response)).toMatchObject({ status: 426, reason: "runtime_outdated", min_version: "0.2.0" });
+    expect(response.headers["ND-Runtime-Min-Version"]).toBe("0.2.0");
     expect(writes(e)).toBe(0);
     const missing = await send(e, { version: null, body: heartbeatBody({}, e.key) });
     expect(missing.statusCode).toBe(426);
@@ -456,7 +440,7 @@ describe("版・要求の数・経路", () => {
 
   it("本文が JSON でなければ 400", async () => {
     const e = await newEnv();
-    const response = await e.handler({ rawPath: HEARTBEAT_PATH, headers: { "nd-runtime-version": "0.1.0" }, body: "{", isBase64Encoded: false, requestContext: { requestId: "r", http: { method: "POST" } } });
+    const response = await e.handler({ rawPath: HEARTBEAT_PATH, headers: { "nd-runtime-version": "0.2.0" }, body: "{", isBase64Encoded: false, requestContext: { requestId: "r", http: { method: "POST" } } });
     // 照合が先なので、token が無い要求は 401。本文の形の検査は照合の後
     expect(response.statusCode).toBe(401);
   });
@@ -488,14 +472,14 @@ describe("judgeRequestRate と checkRuntimeVersion", () => {
   });
 
   it("checkRuntimeVersion: 最小の版と同じ・新しい版が通り、0.10.0 は 0.9.9 より新しい、前リリースの印は正式な版より古い", () => {
-    expect(checkRuntimeVersion("0.1.0", "0.1.0")).toEqual({ ok: true, version: "0.1.0" });
+    expect(checkRuntimeVersion("0.2.0", "0.2.0")).toEqual({ ok: true, version: "0.2.0" });
     expect(checkRuntimeVersion("0.10.0", "0.9.9").ok).toBe(true);
     expect(checkRuntimeVersion("1.0.0-rc.1", "1.0.0").ok).toBe(false);
-    expect(checkRuntimeVersion("0.1.0+build.1", "0.1.0").ok).toBe(true);
+    expect(checkRuntimeVersion("0.2.0+build.1", "0.2.0").ok).toBe(true);
   });
 
   it("checkRuntimeVersion: ヘッダが無い・1.0・v1.0.0 は拒み、最小の版を返す", () => {
-    for (const header of [undefined, "1.0", "v1.0.0", ""]) expect(checkRuntimeVersion(header, "0.1.0")).toEqual({ ok: false, minVersion: "0.1.0" });
+    for (const header of [undefined, "1.0", "v1.0.0", ""]) expect(checkRuntimeVersion(header, "0.2.0")).toEqual({ ok: false, minVersion: "0.2.0" });
   });
 });
 
@@ -593,10 +577,24 @@ describe("マシンの行の形に収まらない値を書かない", () => {
     expect(next.statusCode).toBe(200);
   });
 
+  it("廃止したスプリントのレーンを送る版（0.1.x）のハートビートは、更新が要ることを 426 で返し、何も書かない（#632）", async () => {
+    const e = await newEnv();
+    const body = { ...heartbeatBody({}, e.key), lanes: { repos: [{ repo: "acme/web", concurrency: 2 }], max_lanes: 2, problems: [] }, lane_runs: [] };
+    const response = await send(e, { version: "0.1.0", body });
+    expect(response.statusCode).toBe(426);
+    expect(bodyOf(response)).toMatchObject({ status: 426, reason: "runtime_outdated", min_version: ND_RUNTIME_MIN_VERSION });
+    expect(response.headers["ND-Runtime-Min-Version"]).toBe(ND_RUNTIME_MIN_VERSION);
+    expect(ND_RUNTIME_MIN_VERSION).toBe("0.2.0");
+    expect(writes(e)).toBe(0);
+    // やめた経路も、同じ版の検査より前に 404 にする
+    const retired = await send(e, { path: "/v1/machine/lane_instructions/list", version: "0.1.0", body: {} });
+    expect(retired.statusCode).toBe(404);
+  });
+
   it("行の形の上限（64 字）を超える版のヘッダは、semver として正しくても 426 で何も書かない", async () => {
     const e = await newEnv();
     const version = `1.0.0-${"a".repeat(64)}`;
-    expect(checkRuntimeVersion(version, "0.1.0")).toEqual({ ok: false, minVersion: "0.1.0" });
+    expect(checkRuntimeVersion(version, "0.2.0")).toEqual({ ok: false, minVersion: "0.2.0" });
     const response = await send(e, { version, body: heartbeatBody({}, e.key) });
     expect(response.statusCode).toBe(426);
     expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
@@ -609,7 +607,7 @@ describe("応答の署名", () => {
     const e = await newEnv();
     const api = await makeInstallation(createClock(() => NOW));
     const deps = { ...e.deps, signResponse: api.sign };
-    return { e, api, signing: { ...e, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), laneMachineRoutes) } };
+    return { e, api, signing: { ...e, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), approvalMachineRoutes) } };
   };
   const verdictOf = async (response: HttpResponse, requestNonce: string, key: string, path = HEARTBEAT_PATH) => {
     const headers = new Headers(response.headers);
@@ -635,7 +633,7 @@ describe("応答の署名", () => {
     const first = await send(signing, { body: heartbeatBody({}, signing.key) });
     expect(first.headers).toMatchObject({ "content-type": "application/json", "DPoP-Nonce": serverNonceOf(first) });
     const broken = { ...signing.deps, signResponse: async () => await Promise.reject(new Error("KMS に届かない")) };
-    const handler = createMachineHandler(broken, createLocalMachineRoutes(signing.localDeps), laneMachineRoutes);
+    const handler = createMachineHandler(broken, createLocalMachineRoutes(signing.localDeps), approvalMachineRoutes);
     const second = await send({ ...signing, handler }, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
     expect(second.statusCode).toBe(200);
     expect(second.headers["ND-Response-Signature"]).toBeUndefined();

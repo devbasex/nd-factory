@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { githubRepo } from "../values.ts";
+import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, REASON_FIELDS, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -25,6 +25,7 @@ const REPOSITORIES_ADD_MAX_ITEMS = 19;
 
 // プロジェクトの名前（画面の「プロジェクトを作る」の 1〜100 字）
 const projectName = z.string().min(1).max(100);
+const githubUrl = z.string().regex(/^https:\/\/github\.com\//).max(300);
 const teamName = z.string().min(1).max(100);
 
 // 見られるプロジェクトの一覧。枠の場所の一覧と、見られるプロジェクトの確かめ（そろえ方の段 1）が読む。
@@ -45,13 +46,13 @@ const transferView = z.strictObject({
   created_at: at,
 });
 
-// プロジェクトの 1 件。スプリントの一覧（R3）は名前を、プロジェクトの設定（R8）は名前・割り当て・移行・終わっていないスプリントの数を読む。
-// unfinished_sprints は、移す・閉じると止まる（動いているか止まった）スプリントの数で、確認のダイアログに出す
+// プロジェクトの 1 件。設定の「プロジェクト」が、名前・割り当て・移行・動いているセッションの数を読む。
+// running_sessions は、このプロジェクトで動いているセッション（準備中と止めている途中を含む）の数で、移すと止まり、ある間は閉じられない。確認のダイアログに出す
 const projectDetail = z.strictObject({
   ...projectListRow.shape,
   version,
   transfer: transferView.nullable(),
-  unfinished_sprints: z.int().min(0),
+  running_sessions: z.int().min(0),
 });
 type ProjectDetail = z.infer<typeof projectDetail>;
 
@@ -75,6 +76,31 @@ const installationRow = z.strictObject({
   repositories: z.array(githubRepo).max(1000),
 });
 
+// 開いている GitHub の Issue の行。開始の画面（R17）が、勧める作業として出す（docs/nd-factory/detail/web-screens.md）。
+// rank は NDF の棚卸しの順位で、無ければ null（画面は順位順、無ければ更新の新しい順に並べる）
+const issueCandidateRow = z.strictObject({
+  project_id: idOf("prj"),
+  repository: githubRepo,
+  issue: githubIssueRef,
+  number: z.int().min(1),
+  title: z.string().min(1).max(256),
+  url: githubUrl,
+  // 起票した人の GitHub の名前と、マイルストーンの名前。無ければ null
+  author: z.string().min(1).max(100).nullable(),
+  milestone: z.string().min(1).max(300).nullable(),
+  rank: z.int().min(1).nullable(),
+  updated_at: at,
+});
+
+// Issue の絞り込みの入力欄（題と番号・リポジトリ・マイルストーンの名前）。issue は 1 つだけ指して確かめるときに使い、ほかの絞り込みは効かない。
+// 1 ページは 1 つのリポジトリの中だけを見るので、絞り込むと行が空で next_cursor だけがあるページが返りうる
+const CANDIDATE_FIELDS = z.strictObject({
+  query: z.string().min(1).max(100).optional(),
+  repository: githubRepo.optional(),
+  milestone: z.string().min(1).max(300).optional(),
+  issue: githubIssueRef.optional(),
+});
+
 // teams.list の見本のチーム
 const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
@@ -82,8 +108,8 @@ const TRANSFER_A = `trf_${uuid(0xa201)}`;
 
 const one = <T>(item: T) => ({ ok: true, item });
 
-const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, unfinished_sprints: 2 };
-const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, unfinished_sprints: 1 };
+const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 2 };
+const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, running_sessions: 1 };
 
 const repository = (n: number, over: Partial<RepositoryListRow>): RepositoryListRow => ({
   repo_id: `repo_${uuid(0xa100 + n)}`,
@@ -122,7 +148,7 @@ const CREATED_PROJECTS: ProjectDetail[] = Array.from({ length: AFTER_ROWS }, (_,
   name: `acme-new-${k + 1}`,
   version: 1,
   transfer: null,
-  unfinished_sprints: 0,
+  running_sessions: 0,
 }));
 
 // 名前を変える入力欄（R8）
@@ -200,6 +226,37 @@ const transferred = (p: ProjectDetail, state: z.infer<typeof transferView>["stat
   transfer: { transfer_id: TRANSFER_A, to_team_id: p.team_id === TEAM_A ? TEAM_B : TEAM_A, to_team_name: p.team_id === TEAM_A ? "acme-lab" : "acme", state, created_at: "2026-01-02T03:00:00.000Z" },
 });
 
+// 候補の 1 件。リポジトリごとに見出しを付けて出すので、リポジトリをまたいで並べる
+const CANDIDATE_REPOS = ["acme/web", "acme/ui", "acme/docs"] as const;
+const CANDIDATE_TITLES = [
+  "ログイン画面の文言を直す",
+  "検索の結果を並べ替える",
+  "通知の設定を足す",
+  "一覧の読み込みを速くする",
+  "エラーの表示をそろえる",
+  "設定の画面に説明を足す",
+  "古い API の呼び出しを外す",
+  "テストの待ちを減らす",
+];
+
+const CANDIDATES = Array.from({ length: 22 }, (_, i) => {
+  const repository = CANDIDATE_REPOS[i % CANDIDATE_REPOS.length]!;
+  const number = 40 + i;
+  return {
+    project_id: PROJECT_A,
+    repository,
+    issue: `${repository}#${number}`,
+    number,
+    title: CANDIDATE_TITLES[i % CANDIDATE_TITLES.length]!,
+    url: `https://github.com/${repository}/issues/${number}`,
+    author: "acme-dev",
+    milestone: i % 4 === 3 ? null : `0${(i % 4) + 1}. 作り物の段階`,
+    // 棚卸しの順位は先頭の 5 件だけが持つ
+    rank: i < 5 ? i + 1 : null,
+    updated_at: new Date(Date.UTC(2026, 0, 2, 3, 0) - i * 3_600_000).toISOString(),
+  };
+});
+
 export const PROJECT_OPERATIONS = [
   read("projects.list", ["F4", "F7"], {
     item: z.strictObject(pageItem),
@@ -231,7 +288,7 @@ export const PROJECT_OPERATIONS = [
         one({
           ...PROJECT,
           name: "p".repeat(200),
-          unfinished_sprints: 999,
+          running_sessions: 999,
           transfer: { ...transferred(PROJECT, "stopping").transfer!, to_team_name: "t".repeat(100) },
         }),
       ],
@@ -413,8 +470,26 @@ export const PROJECT_OPERATIONS = [
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
-    // 差し替えの途中・割り当ての移し・オーガナイザー・スプリントの順に見て、最初に当たったものを返す
-    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, { code: "sprints_not_finished", status: 409, when: "always" }],
+    // 差し替えの途中・割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
+    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, { code: "sessions_not_stopped", status: 409, when: "always" }],
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
+  }),
+  // 指せない理由は、プロジェクトに登録していないリポジトリ・GitHub App がそのリポジトリの Issue を読めない（App の権限か導入の範囲）・
+  // 開いている Issue が無い（閉じた・無い番号・Pull Request の番号）
+  read("issue_candidates.list", ["F8"], {
+    fields: CANDIDATE_FIELDS,
+    item: itemWith(CANDIDATE_FIELDS, { project_id: idOf("prj"), ...pageItem }),
+    result: okList(issueCandidateRow),
+    // 行はプロジェクトの ID も持つので、行自身の ID の項目を示す
+    rowId: "issue",
+    reasons: [
+      { code: "repo_not_in_project", status: 409, when: "always" },
+      { code: "issues_unreadable", status: 409, when: "always" },
+      { code: "issue_not_open", status: 409, when: "always" },
+    ],
+    examples: {
+      normal: [list(CANDIDATES)],
+      edge: [list([{ ...CANDIDATES[0]!, title: "t".repeat(256), rank: null }])],
+    },
   }),
 ] as const;

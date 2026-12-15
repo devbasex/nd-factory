@@ -65,7 +65,7 @@ function screen({ rows, answer, device, online, at, sessions = [] }: Options) {
     },
   } as unknown;
   const first = rows[0]!;
-  const common = { io: ioOf(device ?? null, online), role: "unknown" as const, frame: { counts: null, places: null, sprintsPath: null, projectTeams: null, teams: null, role: () => "unknown" as const }, self: null };
+  const common = { io: ioOf(device ?? null, online), role: "unknown" as const, frame: { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" as const }, self: null };
   const view = render(
     <SessionFeedContext value={{ ...NO_FEED, kind: "ready", rows: sessions }}>
       <Place />
@@ -226,18 +226,10 @@ describe("承認の詳細（R6）", () => {
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });
   });
 
-  it("「この課題を外す」は、ほかの課題が続くことを確認のダイアログに出し、確かめてから確定する。承認の依頼に「承認しない」は出さない", async () => {
-    const { host, answers } = screen({ rows: [DESIGN] });
+  it("答えは「承認」と「却下」だけ。Issue を外すのは、キューの画面で行う", async () => {
+    const { host } = screen({ rows: [DESIGN] });
     await ready(host);
-    expect(answerButtons(host)).toEqual(["承認", "却下", "この課題を外す"]);
-    click(buttonNamed(host, "この課題を外す"));
-    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("この課題だけを取り消し、ほかの課題は続けます");
-    expect(answers()).toHaveLength(0);
-    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "この課題を外す"));
-    await until(() => expect(answers()).toHaveLength(1));
-    expect(answers()[0]).toMatchObject({ answer: "drop", version: DESIGN["version"], material_digest: DESIGN["material_digest"] });
-    expect(answers()[0]).not.toHaveProperty("reason");
+    expect(answerButtons(host)).toEqual(["承認", "却下"]);
   });
 
   it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ「無し」と出す", async () => {
@@ -282,11 +274,11 @@ describe("承認の詳細（R6）", () => {
 
   it("会話が残っている承認は、通知の印を添えて会話の横のパネルへ移し、ほかのコンテナの会話へは移さない", async () => {
     const place = MERGE["place"] as { machine_id: string; container_id: string };
-    const rows = (container_id: string) => [{ row: { machine_id: place.machine_id, container_id, session_id: "lane-7", status: null } }] as unknown as SessionFeed["rows"];
+    const rows = (container_id: string) => [{ row: { machine_id: place.machine_id, container_id, session_id: "run-7", status: null } }] as unknown as SessionFeed["rows"];
     const at = "/p/x/approvals/y?notice=ntc_1";
     const moved = screen({ rows: [MERGE], at, sessions: rows(place.container_id) });
     const where = (host: HTMLElement) => host.querySelector("[data-place]")?.getAttribute("data-place");
-    await until(() => expect(where(moved.host)).toBe(`/m/${place.machine_id}/c/${place.container_id}/sessions/lane-7?panel=approval&id=${String(MERGE["approval_id"])}&notice=ntc_1`));
+    await until(() => expect(where(moved.host)).toBe(`/m/${place.machine_id}/c/${place.container_id}/sessions/run-7?panel=approval&id=${String(MERGE["approval_id"])}&notice=ntc_1`));
     const stayed = screen({ rows: [MERGE], at, sessions: rows("dev-2-ffffff") });
     await ready(stayed.host);
     expect(where(stayed.host)).toBe(at);

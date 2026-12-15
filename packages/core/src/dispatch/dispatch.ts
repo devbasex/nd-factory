@@ -276,7 +276,7 @@ type Verdict = { readonly kind: "result"; readonly result: ItemResult } | { read
 // （ハンドラーが conflicts に操作の契約の失敗の結果を置いた件はその結果、ほかは onConflict の version_mismatch・state_mismatch）。
 // 記録の行が外れたら 503 audit_unavailable、済みの行だけが外れたら（借りを失った）409 in_progress。
 // 既にある行から結果を組める return_existing の件が外れたら、付随する書き込みの外れによらず、その件の既にある行から結果を組む（existing）。
-// 同じレーンの同じ連番の並行の再送では、先に確定した要求が付随する行（レーンの版など）も進めるため、付随する件も外れる。
+// 同じ実行の同じ連番の並行の再送では、先に確定した要求が付随する行（実行の版など）も進めるため、付随する件も外れる。
 // 既にある行の結果では付随する書き込みを確定しないため、その外れは結果を決めない。再送そのものを拒む条件（要求元の照らし・記録の行・
 // 冪等の鍵の済みの行）は上で先に当て、既にある行の結果を確定するトランザクションでも同じ件を照らし直す
 function verdictOf(req: Request, failed: readonly Owner[], conflicts: readonly (WriteConflict | undefined)[]): Verdict {
@@ -576,7 +576,7 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
   const verdict = verdictOf(req, failedOf(outcome, slots), h.conflicts);
   if (verdict.kind === "result") return verdict.result;
 
-  // 既にある行（同じレーンの同じ連番の事象など）: その行に当たる結果を返す。付随する状態の書き込みは確定せず、
+  // 既にある行（同じ実行の同じ連番の事象など）: その行に当たる結果を返す。付随する状態の書き込みは確定せず、
   // 要素の記録の行と冪等の鍵の済みの行（と要求元の照らし）だけを確定する
   const result = await existingResult(c, h, verdict.writeIndex);
   const replay: Handled = { ...h, createdUserId: null };

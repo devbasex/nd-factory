@@ -32,7 +32,7 @@ describe("応答の検証", () => {
 
   it.each<[string, Partial<Parts>]>([
     ["宛先", { url: "https://other.example.com/v1/machine/heartbeats/create" }],
-    ["経路", { url: "https://api.example.com/v1/machine/lane_instructions/list" }],
+    ["経路", { url: "https://api.example.com/v1/machine/approval_answers/list" }],
     ["要求の ID", { requestNonce: "nonce-2" }],
     ["状態", { status: 401 }],
     ["本文", { body: bytes('{"instructions":[]}') }],

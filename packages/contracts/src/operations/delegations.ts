@@ -153,7 +153,7 @@ const audit = (n: number, over: Partial<AuditRow>): AuditRow => ({
   occurred_at: `2026-01-02T0${Math.min(n, 9)}:00:00.000Z`,
   actor: { kind: "human", user_id: SELF, display_name: "acme" },
   entry: "screen",
-  operation: "sprints.create",
+  operation: "projects.update",
   target: `prj_${uuid(0xa011)}`,
   result: { outcome: "ok", status: 200, reasons: [] },
   ...over,
@@ -176,6 +176,7 @@ const TEAM_RECORDS: AuditRow[] = [
     operation: "seats.update",
     result: { outcome: "rejected", status: 403, reasons: ["role_insufficient"] },
   }),
+  // 廃止したスプリントの操作の、前の記録（#632）。記録は操作の名前の文字のまま残り、今の操作の表に無くても読める
   audit(1, { actor: { kind: "system" }, entry: "scheduled", operation: "sprints.cancel", target: null }),
 ];
 

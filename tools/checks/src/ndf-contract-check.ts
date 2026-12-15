@@ -45,11 +45,8 @@ const resultSchema = z.looseObject({
 
 /** nd ランタイムが打つもの。理由は、引数に見える文で照らす */
 const COMMANDS: readonly NdfRunCommand[] = [
-  { kind: "start", issues: [12, 13], concurrency: 2 },
-  { kind: "start", issues: [12], concurrency: null },
   { kind: "approve", issue: 12 },
   { kind: "reject", issue: 12, reason: "--approve" },
-  { kind: "stop", issues: [12, 13] },
 ];
 
 /** `--status` の結果の見本。読む項目をすべて持つ */

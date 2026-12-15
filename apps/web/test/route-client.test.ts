@@ -74,7 +74,7 @@ describe("routeClientOf", () => {
     const send = vi.fn<ApiSender>();
     const client = routeClientOf("R6", send);
     // @ts-expect-error R6 の表に無い（R5 の操作）
-    await expect(client.call("sprints.cancel", [{}])).rejects.toThrow(TypeError);
+    await expect(client.call("projects.close", [{}])).rejects.toThrow(TypeError);
     // @ts-expect-error スキーマの正本に無い名前
     await expect(client.call("nowhere.get", [{}])).rejects.toThrow(TypeError);
     expect(send).not.toHaveBeenCalled();
@@ -92,8 +92,8 @@ describe("routeClientOf", () => {
   });
 });
 
-// 全体の設計の機能一覧のうち、画面が受け持つ機能（web-routes.md の画面一覧。F27 は R17 の手元の会話）
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F27"];
+// 全体の設計の機能一覧のうち、画面が受け持つ機能（web-routes.md の画面一覧。F27 は R17 の手元の会話）。F9・F10・F13 はやめた機能（#632）
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !["F9", "F10", "F13"].includes(f)), "F24", "F27"];
 
 // ルートの操作の表のどの操作の機能（スキーマの正本の features）にも現れない機能
 function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, features: readonly string[]): string[] {
@@ -103,12 +103,12 @@ function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, f
 }
 
 describe("受け入れ条件 26: 画面の機能と、ルートの操作の対応", () => {
-  it("F1〜F20・F24・F27 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
+  it("F1〜F20（やめた F9・F10・F13 を除く）・F24・F27 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
     expect(uncoveredFeatures(ROUTE_OPERATIONS, SCREEN_FEATURES)).toEqual([]);
   });
 
   it("ある機能の操作を表から消すと、その機能が対応の無い機能に出る", () => {
-    // F12（承認と差し戻し）を持つ操作をすべての行から消す
+    // F12（承認と却下）を持つ操作をすべての行から消す
     const f12 = new Set(OPERATIONS.filter((op) => op.features.includes("F12")).map((op) => op.name));
     const without = Object.fromEntries(Object.entries(ROUTE_OPERATIONS).map(([id, names]) => [id, names.filter((n) => !f12.has(n))]));
     expect(uncoveredFeatures(without, SCREEN_FEATURES)).toEqual(["F12"]);
@@ -146,7 +146,7 @@ describe("roleFor", () => {
   });
 
   it("ほかのルートは役割で出し分けず unknown", () => {
-    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R14", "R16", "R17", "R18", "R19"] as const) {
+    for (const route of ["R1", "R2", "R6", "R14", "R16", "R17", "R18", "R19", "R20"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
   });

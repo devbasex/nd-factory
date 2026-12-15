@@ -22,8 +22,8 @@ export type Candidate = {
   label: string;
   // 見分けるために添える値（状態・マシン・チームなど）
   detail: string;
-  // 移る先の URL か、その場で開くもの。machineList は、マシン別の一覧
-  go: { to: string } | { open: "newSession" | "machineList" };
+  // 移る先の URL か、その場で開くもの。machineList は、マシン別の一覧。teamList は、そのチームのセッションの一覧
+  go: { to: string } | { open: "newSession" | "machineList" } | { teamList: string };
 };
 
 type Team = { team_id: string; name: string };
@@ -77,7 +77,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
       id: `session:${session.key}`,
       kind: "session",
       label: session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name,
-      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
+      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.folder, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
       go: { to: `${sessionPath(session.row)}${search}` },
     }),
   );
@@ -111,7 +111,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
         kind: "project",
         label: name,
         detail: teamNames.get(team_id) ?? "",
-        go: { to: generatePath(routePath("R3"), { projectId: project_id }) },
+        go: { teamList: team_id },
       }),
     ),
     ...issues,

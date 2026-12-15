@@ -5,7 +5,7 @@ import { createOpeningKey, sealCode } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { authLoginsList, authReportsCreate, hasAuthLogins } from "../../src/modules/local/ndf-auths.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, T0, uuid, world } from "./sprint-world.ts";
+import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, T0, uuid, world } from "./world.ts";
 
 // NDF の認証の操作と、マシンとの受け渡し（machines.md の「画面からの認証」）
 

@@ -82,7 +82,7 @@ describe("送る列", () => {
 
   it("つながってから押す操作と、別の持ち主の操作は受けない", async () => {
     const { db, owner, outbox } = await setup();
-    await expect(outbox.enqueue(owner, { ...message("x"), operation: "sprints.create" })).rejects.toThrow();
+    await expect(outbox.enqueue(owner, { ...message("x"), operation: "projects.create" })).rejects.toThrow();
     await expect(outbox.enqueue({ ...owner, userId: OTHER_USER }, message("x"))).rejects.toThrow();
     await expect(db.count("outbox")).resolves.toBe(0);
     db.close();

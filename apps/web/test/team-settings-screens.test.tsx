@@ -55,7 +55,7 @@ const ioOf = (): ScreenIo => ({
 });
 
 const frameOf = (role: Role): FrameState => ({
-  places: [{ to: `/p/${PROJECT}`, name: "acme-api" }],
+  projectNames: new Map([[PROJECT, "acme-api"]]),
   projectTeams: new Map([[PROJECT, TEAM_ID]]),
   teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
   role: () => role,
@@ -141,15 +141,16 @@ afterEach(() => {
 });
 
 describe("利用量と上限（R9）", () => {
-  it("使った額・上限額・費用の記録（スプリントごと）を出す", async () => {
+  it("使った額・上限額・費用の記録（Issue ごと、新しい順）を出す", async () => {
     const { host } = screen(UsageScreen as Screen, handlerOf());
     await ready(host);
     expect(section(host, "usage").textContent).toContain("$123.45");
     expect(host.querySelector('[data-part="plan"]')?.textContent).toBe("上限なし");
     expect(host.querySelector('[data-part="cap"]')?.textContent).toContain("$500.00");
-    await until(() => expect(section(host, "records").querySelectorAll("[data-sprint]")).toHaveLength(1));
-    // 1 つのスプリントの記録の額を足して出す（180 + 125 セント）
-    expect(section(host, "records").textContent).toContain("$3.05");
+    await until(() => expect(section(host, "records").querySelectorAll("[data-issue]")).toHaveLength(2));
+    const issues = [...section(host, "records").querySelectorAll("[data-issue]")];
+    expect(issues.map((e) => e.getAttribute("data-issue"))).toEqual(["acme/web#13", "acme/web#12"]);
+    expect(issues[0]!.textContent).toContain("$1.80");
   });
 
   it("上限額を使った額より小さくすると、確認のダイアログで止め、確定したときだけ保存する", async () => {
@@ -157,7 +158,7 @@ describe("利用量と上限（R9）", () => {
     await ready(host);
     type(inputLabeled(section(host, "cap"), "月間上限額"), "100");
     click(buttonNamed(host, "上限額を保存する"));
-    expect(dialog(host)?.textContent).toContain("今月はこの後スプリントを始められなくなります");
+    expect(dialog(host)?.textContent).toContain("サービスが費用を払う実行を、今月はこの後始められなくなります");
     click(dialogButton(host, "やめる"));
     expect(named("spend_caps.update")).toHaveLength(0);
     click(buttonNamed(host, "上限額を保存する"));

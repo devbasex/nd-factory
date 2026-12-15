@@ -272,6 +272,45 @@ describe("確認のダイアログ", () => {
     expect(document.activeElement).toBe(last);
   });
 
+  it.each([
+    ["1 行の入力欄", <input key="field" data-first="" />],
+    ["選択の欄", <select key="field" data-first="" />],
+    ["複数行の入力欄", <textarea key="field" data-first="" />],
+  ])("開くと、最初の%sにフォーカスする", (_name, field) => {
+    const { host } = render(
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        <input type="checkbox" />
+        <button type="button">候補</button>
+        {field}
+        <textarea />
+      </ConfirmDialog>,
+    );
+    expect(document.activeElement).toBe(host.querySelector("[data-first]"));
+  });
+
+  it("入力欄が無ければ、開くと「やめる」にフォーカスする", () => {
+    const { host } = render(
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        <input type="checkbox" />
+      </ConfirmDialog>,
+    );
+    expect(document.activeElement).toBe(buttonNamed(host, "やめる"));
+  });
+
+  it("先頭が選択の欄でも、Shift+Tab で末尾へ回り、Tab で戻る", () => {
+    const { host } = render(
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        <select />
+      </ConfirmDialog>,
+    );
+    const select = host.querySelector("select")!;
+    const last = buttonNamed(host, props.confirmLabel)!;
+    key(select, "Tab", true);
+    expect(document.activeElement).toBe(last);
+    key(last, "Tab");
+    expect(document.activeElement).toBe(select);
+  });
+
   it("閉じていれば何も出さない", () => {
     const { host } = render(<ConfirmDialog {...props} open={false} onConfirm={() => {}} onClose={() => {}} />);
     expect(host.querySelector('[role="dialog"]')).toBeNull();

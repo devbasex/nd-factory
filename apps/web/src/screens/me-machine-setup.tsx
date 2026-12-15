@@ -1,23 +1,32 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { RouteClient, ScreenIo } from "../app/operations.ts";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
-import { routePath } from "../routes/route-table.ts";
+import { routePath, titleKeyOf } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { ErrorNotice } from "../ui/error-notice.tsx";
+import { Loading } from "../ui/loading.tsx";
+import { TopBar } from "../ui/top-bar.tsx";
+import { Command, LegacyRegister, type LegacyStep } from "./me-machine-legacy.tsx";
+import { SetupContext } from "./setup/setup-feed.ts";
+import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
-// コマンド 1 つの登録のダイアログ（machines.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
+// R20 マシンの登録（machines.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
 // マシンが見つかると確認コードを出し、利用者がターミナルで打つ。進みは間隔ごとに読み直し、待っている → 見つかった → 常駐サービス → 動作環境 → 終わり、と自分で進む。
-// 登録コード・確認コードは閉じるまでこの部品の状態だけが持つ
+// URL に載せるのは登録の ID（?machine=）だけで、読み直すとサーバーが持つ進みから続ける。登録コードと確認コードはこの画面の状態だけが持ち、
+// 読み直して消えた確認コードは出し直す
 
 type Registration = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "machine_registrations.get" }>>, { ok: true }>["item"];
 type Os = "macos" | "linux" | "wsl";
-/** 作った結果。閉じたら消す */
-type Issued = { machineId: string; confirmCode: string; commands: { macos: string; linux: string } };
+type Download = ListRow<"machine_downloads.list">;
+/** 受け取ったコード。読み直すと消える */
+type Codes = { machineId: string; confirmCode: string | null; commands: { macos: string; linux: string } | null };
 
 // 進みを読み直す間隔（ミリ秒）
 const POLL_MS = 2_000;
@@ -25,87 +34,155 @@ const OS_LIST: readonly Os[] = ["macos", "linux", "wsl"];
 // 登録が閉じて、読み直しを止める段
 const CLOSED_STEPS: ReadonlySet<Registration["step"]> = new Set(["expired", "declined", "failed"]);
 
-/** 1 つのコマンドの表示（ラベルとコード）。登録の手順の各所が使う */
-export function Command({ label, text }: { label?: string; text: string }) {
+// 前の手順の段（?legacy=）。付いていなければ null
+const legacyStepOf = (value: string | null): LegacyStep | null => (value === null ? null : value === "3" ? 3 : value === "2" ? 2 : 1);
+
+// 進みを読み直す間隔は、テストが縮める
+export type MachineRegisterProps = Pick<RouteScreenProps<"R20">, "client" | "io" | "frame"> & { pollMs?: number };
+
+export function MachineRegisterScreen({ client, io, frame, pollMs = POLL_MS }: MachineRegisterProps) {
+  const { t } = useI18n();
+  const setup = useContext(SetupContext);
+  const [search, setSearch] = useSearchParams();
+  // 前の手順へ移って戻っても、出したコードを失わないよう、この画面で持つ
+  const [codes, setCodes] = useState<Codes | null>(null);
+  const spec = useMemo(
+    (): ReadSpec<"R20", Download[]> => ({
+      reads: [{ op: "machine_downloads.list", item: {}, pages: "all" }],
+      offline: "unreadable",
+      returnTo: routePath("R20"),
+      select: (parts) => rowsOf<Download>(parts["machine_downloads.list"]),
+    }),
+    [],
+  );
+  const read = useScreenRead(spec, client, io);
+  const downloads = valueOf(read);
+  const legacy = legacyStepOf(search.get("legacy"));
+  const setParam = (key: "machine" | "legacy", value: string, replace: boolean) =>
+    setSearch(
+      (before) => {
+        const next = new URLSearchParams(before);
+        next.set(key, value);
+        return next;
+      },
+      { replace },
+    );
+
+  let body: ReactNode;
+  if (downloads === null) {
+    if (read.kind === "loading") body = <Loading />;
+    else if (read.kind === "offline") body = <EmptyState kind="offlineNotCached" nextTo="/" />;
+    else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
+    else body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  } else if (downloads[0] === undefined) body = <p role="alert">{t("screens.me.register.notReady")}</p>;
+  // token を出した段（3）へは履歴を置き換えて移り、「戻る」で入力の段へ戻さない
+  else if (legacy !== null) body = <LegacyRegister client={client} io={io} download={downloads[0]} step={legacy} onStep={(step) => setParam("legacy", String(step), step === 3)} />;
+  else {
+    body = (
+      <CommandRegister
+        client={client}
+        io={io}
+        machineId={search.get("machine")}
+        codes={codes}
+        onCodes={(next) => {
+          setCodes(next);
+          setParam("machine", next.machineId, true);
+        }}
+        onLegacy={() => setParam("legacy", "1", false)}
+        ready={frame.deviceOpening !== true}
+        pollMs={pollMs}
+      />
+    );
+  }
   return (
     <>
-      {label === undefined ? null : <p>{label}</p>}
-      <pre className="nd-command" tabIndex={0}>
-        <code>{text}</code>
-      </pre>
+      <TopBar title={t(titleKeyOf("R20"))} description={t("screens.me.setup.lead")} />
+      <section className="nd-setup" data-part="machine-register" data-state={downloads === null ? undefined : downloads.length === 0 ? "empty" : "rows"}>
+        <Link className="nd-link-block" to={routePath(setup.active ? "R18" : "R19")}>
+          {t(setup.active ? "screens.me.setup.backToSetup" : "screens.me.setup.backToMachines")}
+        </Link>
+        {body}
+      </section>
     </>
   );
 }
 
-type SetupProps = {
-  client: RouteClient<"R19">;
+type CommandRegisterProps = {
+  client: RouteClient<"R20">;
   io: ScreenIo;
+  // URL が持つ登録の ID。まだ作っていなければ null
+  machineId: string | null;
+  codes: Codes | null;
+  onCodes: (codes: Codes) => void;
   // 前の手順（init・register・install）で登録する
   onLegacy: () => void;
-  onClose: () => void;
-  // 進みを読み直す間隔（テストが縮める）
-  pollMs?: number;
+  // 端末のデータを開き終えたか。開く前に作ると、二重に届かないかを確かめられない
+  ready: boolean;
+  pollMs: number;
 };
 
-export function SetupMachineDialog({ client, io, onLegacy, onClose, pollMs = POLL_MS }: SetupProps) {
+function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, ready, pollMs }: CommandRegisterProps) {
   const { t } = useI18n();
-  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload: () => {} });
-  const ref = useRef<HTMLDialogElement>(null);
-  const heading = useId();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R20"), failed: "screens.me.failed", reload: () => {} });
+  const online = io.online();
   const [os, setOs] = useState<Os>(() => (/Mac/i.test(globalThis.navigator?.userAgent ?? "") ? "macos" : "linux"));
-  const [issued, setIssued] = useState<Issued | null>(null);
-  const [lost, setLost] = useState(false);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
-  }, []);
+  const known = codes !== null && codes.machineId === machineId ? codes : null;
 
-  // 送り直しの成功はコードを null で返す。出せないので、作り直す案内を出す
+  // 登録コードの作成と、確認コードの出し直しの結果。送り直しの成功はコードを null で返すので、消えたときと同じ表示で続ける
+  // 離れた後に届いた結果で URL を書き換えると、開いた先からこの画面へ戻してしまうので使わない
+  const leaving = useRef(false);
+  useEffect(() => {
+    leaving.current = false;
+    return () => {
+      leaving.current = true;
+    };
+  }, []);
   const onIssued = (item: Record<string, unknown>) => {
-    const commands = item["commands"] as Issued["commands"] | null;
-    const confirmCode = item["confirm_code"];
-    if (commands === null || typeof confirmCode !== "string") {
-      setLost(true);
-      return;
-    }
-    setLost(false);
-    setIssued({ machineId: String(item["machine_id"]), confirmCode, commands });
+    if (leaving.current) return;
+    onCodes({
+      machineId: String(item["machine_id"]),
+      confirmCode: typeof item["confirm_code"] === "string" ? item["confirm_code"] : null,
+      commands: (item["commands"] as Codes["commands"] | undefined) ?? (item["machine_id"] === known?.machineId ? known?.commands : null) ?? null,
+    });
   };
-  const issue = () => {
-    setIssued(null);
-    action.run("machine_registrations.create", {}, { ids: {} }, "result.confirmed", onIssued);
+  const issue = () => action.run("machine_registrations.create", {}, { ids: {} }, "result.confirmed", onIssued);
+  const renew = () => {
+    if (machineId !== null) action.run("machine_registrations.confirm_code", {}, { ids: { machine_id: machineId } }, "result.confirmed", onIssued);
   };
+  // 続ける登録が URL に無ければ、開いたときに 1 回だけ作る
   const started = useRef(false);
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || machineId !== null || !online || !ready) return;
     started.current = true;
-    // 開いたときに 1 回だけ作る
     issue();
-  }, []);
+  }, [machineId, online, ready]);
 
-  let body: ReactNode;
-  if (issued !== null) body = <SetupProgress client={client} io={io} issued={issued} os={os} onOs={setOs} onReissue={issue} pollMs={pollMs} />;
-  else if (lost) body = <p role="alert">{t("screens.me.setup.lost")}</p>;
-  else body = <p className="nd-note">{t("common.loading")}</p>;
-
+  const reissue = (primary: boolean) => (
+    <Button variant={primary ? "primary" : "normal"} needsConnection={!online} disabled={action.busy} onClick={issue}>
+      {t("screens.me.setup.reissue")}
+    </Button>
+  );
   return (
     <>
-      <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onCancel={onClose}>
-        <h2 id={heading}>{t("screens.me.setup.title")}</h2>
-        <ActionNotes action={action} online={io.online()} />
-        {body}
-        <div className="nd-dialog-actions">
-          <Button onClick={onClose}>{t("common.close")}</Button>
-          {lost ? (
-            <Button variant="primary" needsConnection={!io.online()} disabled={action.busy} onClick={issue}>
-              {t("screens.me.setup.reissue")}
-            </Button>
-          ) : null}
-          <Button onClick={onLegacy}>{t("screens.me.setup.legacy")}</Button>
-        </div>
-      </dialog>
+      <ActionNotes action={{ ...action, recheck: () => action.recheckAs("result.confirmed", onIssued) }} online={online} />
+      {machineId !== null ? (
+        // 登録を作り直したら、前の登録の進みを残さない
+        <SetupProgress key={machineId} client={client} io={io} machineId={machineId} codes={known} os={os} onOs={setOs} reissue={reissue} onRenew={renew} busy={action.busy} pollMs={pollMs} />
+      ) : action.busy || !ready ? (
+        <p className="nd-note">{t("common.loading")}</p>
+      ) : (
+        reissue(true)
+      )}
+      <p>
+        <Button
+          onClick={() => {
+            leaving.current = true;
+            onLegacy();
+          }}
+        >
+          {t("screens.me.setup.legacy")}
+        </Button>
+      </p>
       <BlindDialog action={action} />
     </>
   );
@@ -116,25 +193,63 @@ const OS_HINT: Record<Os, MessageKey> = { macos: "screens.me.setup.osHint.macos"
 const PREREQ: Record<Os, MessageKey> = { macos: "screens.me.setup.prereq.macos", linux: "screens.me.setup.prereq.linux", wsl: "screens.me.setup.prereq.wsl" };
 const DOCKER_FIX: Record<Os, MessageKey> = { macos: "screens.me.setup.dockerFix.macos", linux: "screens.me.setup.dockerFix.linux", wsl: "screens.me.setup.dockerFix.wsl" };
 
-type ProgressProps = { client: RouteClient<"R19">; io: ScreenIo; issued: Issued; os: Os; onOs: (os: Os) => void; onReissue: () => void; pollMs: number };
+// 登録の段。番号を付けて並べ、今の段だけ中身を出す
+const STAGES: readonly MessageKey[] = ["screens.me.setup.stages.command", "screens.me.setup.stages.connect", "screens.me.setup.stages.environment"];
+
+function Stages({ current, children }: { current: number; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <ol className="nd-setup-steps">
+      {STAGES.map((key, index) => (
+        <li key={key} data-step-state={index < current ? "done" : index === current ? "open" : "blocked"}>
+          <p className="nd-setup-head">
+            <span className="nd-setup-no" aria-hidden="true">
+              {index < current ? "✓" : index + 1}
+            </span>
+            <b>{t(key)}</b>
+          </p>
+          {index === current ? children : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+type ProgressProps = {
+  client: RouteClient<"R20">;
+  io: ScreenIo;
+  machineId: string;
+  // この登録のコード。画面を読み直して消えていれば null
+  codes: Codes | null;
+  os: Os;
+  onOs: (os: Os) => void;
+  // 登録コードを作り直すボタン
+  reissue: (primary: boolean) => ReactNode;
+  // 確認コードを出し直す
+  onRenew: () => void;
+  busy: boolean;
+  pollMs: number;
+};
 
 // 進みを間隔ごとに読み直して、段ごとの表示を出す
-function SetupProgress({ client, io, issued, os, onOs, onReissue, pollMs }: ProgressProps) {
+function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRenew, busy, pollMs }: ProgressProps) {
   const { t } = useI18n();
+  const online = io.online();
   const spec = useMemo(
-    (): ReadSpec<"R19", Registration | null> => ({
-      reads: [{ op: "machine_registrations.get", item: { machine_id: issued.machineId } }],
+    (): ReadSpec<"R20", Registration | null> => ({
+      reads: [{ op: "machine_registrations.get", item: { machine_id: machineId } }],
       offline: "unreadable",
-      returnTo: routePath("R19"),
+      returnTo: routePath("R20"),
       select: (parts) => (parts["machine_registrations.get"] ?? null) as Registration | null,
     }),
-    [issued.machineId],
+    [machineId],
   );
   const read = useScreenRead(spec, client, io);
-  const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  const step = value?.step ?? "waiting";
+  const value = valueOf(read);
+  // 登録の行は、期限の後しばらくして消える。見つからなければ期限切れと同じに扱う
+  const step = read.kind === "notFound" ? "expired" : (value?.step ?? (codes === null ? null : "waiting"));
   const finished = value !== null && value.step === "ready" && value.containers === "ready" && !value.runtime_outdated;
-  const polling = !finished && !CLOSED_STEPS.has(step);
+  const polling = online && !finished && (step === null || !CLOSED_STEPS.has(step));
   const { reload } = read;
   useEffect(() => {
     if (!polling) return;
@@ -143,36 +258,63 @@ function SetupProgress({ client, io, issued, os, onOs, onReissue, pollMs }: Prog
   }, [polling, reload, pollMs]);
   const machineOs: Os = value?.os ?? os;
 
+  if (step === null) {
+    if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={reload} />;
+    return read.kind === "offline" ? <EmptyState kind="offlineNotCached" nextTo="/" /> : <Loading />;
+  }
   if (step === "waiting") {
+    const commands = codes?.commands ?? null;
     return (
-      <div data-step="waiting">
-        <div role="group" aria-label={t("screens.me.setup.osLabel")}>
-          {OS_LIST.map((key) => (
-            <Button key={key} aria-pressed={key === os} onClick={() => onOs(key)}>
-              {t(OS_LABEL[key])}
-            </Button>
-          ))}
+      <Stages current={0}>
+        <div data-step="waiting">
+          {commands === null ? (
+            <p>{t("screens.me.setup.commandLost")}</p>
+          ) : (
+            <>
+              <div role="group" aria-label={t("screens.me.setup.osLabel")}>
+                {OS_LIST.map((key) => (
+                  <Button key={key} aria-pressed={key === os} onClick={() => onOs(key)}>
+                    {t(OS_LABEL[key])}
+                  </Button>
+                ))}
+              </div>
+              <p className="nd-note">{t(OS_HINT[os])}</p>
+              <p className="nd-note">{t(PREREQ[os])}</p>
+              <Command label={t("screens.me.setup.command")} text={os === "macos" ? commands.macos : commands.linux} />
+              <p className="nd-note">{t("screens.me.setup.expires")}</p>
+            </>
+          )}
+          <p role="status">{t("screens.me.setup.waiting")}</p>
+          {reissue(false)}
         </div>
-        <p className="nd-note">{t(OS_HINT[os])}</p>
-        <p className="nd-note">{t(PREREQ[os])}</p>
-        <Command label={t("screens.me.setup.command")} text={os === "macos" ? issued.commands.macos : issued.commands.linux} />
-        <p className="nd-note">{t("screens.me.setup.expires")}</p>
-        <p role="status">{t("screens.me.setup.waiting")}</p>
-        <Button onClick={onReissue}>{t("screens.me.setup.reissue")}</Button>
-      </div>
+      </Stages>
     );
   }
   if (step === "found") {
+    const confirmCode = codes?.confirmCode ?? null;
     return (
-      <div data-step="found">
-        <p role="status">{t("screens.me.setup.found", { name: value?.name ?? "", os: t(OS_LABEL[machineOs]) })}</p>
-        <p>{t("screens.me.setup.typeCode")}</p>
-        <p>
-          <code data-part="confirm-code">{issued.confirmCode}</code>
-        </p>
-        <p className="nd-note">{t("screens.me.setup.grants")}</p>
-        <p className="nd-note">{t("screens.me.setup.notYours")}</p>
-      </div>
+      <Stages current={1}>
+        <div data-step="found">
+          <p role="status">{t("screens.me.setup.found", { name: value?.name ?? "", os: t(OS_LABEL[machineOs]) })}</p>
+          {confirmCode === null ? (
+            <>
+              <p>{t("screens.me.setup.codeLost")}</p>
+              <Button variant="primary" needsConnection={!online} disabled={busy} onClick={onRenew}>
+                {t("screens.me.setup.renewCode")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <p>{t("screens.me.setup.typeCode")}</p>
+              <p>
+                <code data-part="confirm-code">{confirmCode}</code>
+              </p>
+            </>
+          )}
+          <p className="nd-note">{t("screens.me.setup.grants")}</p>
+          <p className="nd-note">{t("screens.me.setup.notYours")}</p>
+        </div>
+      </Stages>
     );
   }
   if (CLOSED_STEPS.has(step)) {
@@ -180,43 +322,50 @@ function SetupProgress({ client, io, issued, os, onOs, onReissue, pollMs }: Prog
     return (
       <div data-step={step}>
         <p role="alert">{t(key)}</p>
-        <Button variant="primary" onClick={onReissue}>
-          {t("screens.me.setup.reissue")}
-        </Button>
+        {reissue(true)}
       </div>
     );
   }
   if (step === "installing" || value === null) {
     return (
-      <div data-step="installing">
-        <p role="status">{t("screens.me.setup.installing")}</p>
-      </div>
+      <Stages current={1}>
+        <div data-step="installing">
+          <p role="status">{t("screens.me.setup.installing")}</p>
+        </div>
+      </Stages>
     );
   }
   if (finished) {
+    // 更新では、登録の ID が今あるマシンの ID と違うので、マシンを指さずに開く
+    const auth = new URLSearchParams({ ...(value.update ? {} : { machine: machineId }), item: "auth" });
     return (
       <div data-step="done">
         <p role="status">{t(value.update ? "screens.me.setup.updated" : "screens.me.setup.done", { name: value.name ?? "" })}</p>
         <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+        <Link className="nd-button" data-variant="primary" to={`${routePath("R19")}?${auth}`}>
+          {t("screens.me.setup.nextAuth")}
+        </Link>
       </div>
     );
   }
   // 動作環境の確認。足りないものの名前と直し方を出し、直ると次の読み直しで終わりへ進む
   return (
-    <div data-step="environment">
-      <p role="status">{t("screens.me.setup.environment")}</p>
-      <ul>
-        {value.containers === "ready" ? null : (
-          <li>
-            <strong>Docker</strong> {t(value.containers === "docker_too_old" ? "screens.me.setup.dockerTooOld" : "screens.me.setup.dockerMissing")} {t(DOCKER_FIX[machineOs])}
-          </li>
-        )}
-        {value.runtime_outdated ? (
-          <li>
-            <strong>{t("screens.me.setup.runtimeName")}</strong> {t("screens.me.setup.runtimeOutdated")}
-          </li>
-        ) : null}
-      </ul>
-    </div>
+    <Stages current={2}>
+      <div data-step="environment">
+        <p role="status">{t("screens.me.setup.environment")}</p>
+        <ul>
+          {value.containers === "ready" ? null : (
+            <li>
+              <strong>Docker</strong> {t(value.containers === "docker_too_old" ? "screens.me.setup.dockerTooOld" : "screens.me.setup.dockerMissing")} {t(DOCKER_FIX[machineOs])}
+            </li>
+          )}
+          {value.runtime_outdated ? (
+            <li>
+              <strong>{t("screens.me.setup.runtimeName")}</strong> {t("screens.me.setup.runtimeOutdated")} {reissue(false)}
+            </li>
+          ) : null}
+        </ul>
+      </div>
+    </Stages>
   );
 }

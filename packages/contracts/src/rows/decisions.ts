@@ -2,8 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
-import { STOP_TEXT_MAX } from "./sprints.ts";
+import { overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -16,7 +15,8 @@ export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", 
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
 export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "ask"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
-// 答えの語。drop はこの課題を外す（NDF へは送らない）、rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが使う
+// 答えの語。rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが使う。
+// drop（この課題を外す）は、廃止したスプリントの課題だけが使った（#632）。前の答えを読むためだけに残し、新しい答えには使わない
 export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected", "reply"]);
 // 答えの理由の上限
 export const ANSWER_REASON_MAX = 2_000;
@@ -150,7 +150,8 @@ export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 export const approvalOrigin = z.strictObject({ owner_id: idOf("usr"), machine_id: idOf("mch"), container_id: idOf("ses"), repository: githubRepo });
 
 // 承認の依頼（PROJECT#<プロジェクト> / APPROVAL#<依頼>）。上書き。
-// レーンの依頼は sprint_id・lane_id・issue を、セッションの依頼は origin を持つ。リリースの確認は issue を持たない。
+// 依頼はセッションと Issue を指す。origin は依頼を出したセッションで、リリースの確認と質問は issue を持たないことがある。
+// sprint_id と lane_id は、廃止したスプリントの依頼の行だけが持つ（#632）。前の依頼を読むためだけに残し、新しい行には書かない。その行は origin を持たない
 // project_id は表と鍵の決まりで持ち、waiting の索引の区切りの鍵にもなる。答えるか取り消すと waiting_since を消す
 export const approvalRow = overwriteRow(1, {
   approval_id: idOf("apr"),
@@ -162,7 +163,7 @@ export const approvalRow = overwriteRow(1, {
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),
-  // 課題の Pull Request の番号。まだ無ければ無い
+  // Issue の Pull Request の番号。まだ無ければ無い
   pr: z.int().min(1).optional(),
   material_digest: sha256Hex,
   state: decisionState,

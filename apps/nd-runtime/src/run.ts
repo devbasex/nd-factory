@@ -1,6 +1,9 @@
 import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  APPROVAL_ANSWERS_MAX,
+  approvalAnswerResultsResponse,
+  approvalAnswersResponse,
   approvalResponse,
   chunkRequest,
   chunkResponse,
@@ -9,9 +12,6 @@ import {
   INPUT_BATCH_MAX,
   inputResultsResponse,
   inputsResponse,
-  laneInstructionResultsResponse,
-  laneInstructionsResponse,
-  LANES_MAX,
   sessionInstructionsResponse,
   authLoginsResponse,
   authReportsResponse,
@@ -28,9 +28,8 @@ import {
   type SessionMessage,
   type SocketMessage,
   type WantedApproval,
-  type WatchedLane,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -43,7 +42,6 @@ import {
   type ClientContext,
   type SendResult,
 } from "./client.ts";
-import { approvalDue } from "./approvals.ts";
 import {
   answerOnce,
   collectOnce,
@@ -56,6 +54,7 @@ import {
   splitProbes,
   sweepOnce,
   SWEEP_EVERY_MS,
+  titlesOnce,
   type CollectorContext,
   type CollectorUnavailable,
   type Cursor,
@@ -77,7 +76,6 @@ import {
   type HostScan,
   type PendingItem,
 } from "./conversations.ts";
-import { findCommandDirs } from "./install.ts";
 import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
 import { openLog, type RuntimeLogger } from "./logs.ts";
@@ -94,20 +92,21 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
-import { createLaneRunner } from "./lanes.ts";
+import { createAnswerRunner } from "./approval-answers.ts";
 import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
-import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, RUNS_POLL_MS, type NdfRuns, type RepoStatus } from "./ndf-runs.ts";
+import { readNdfRuns, RUNS_POLL_MS } from "./ndf-runs.ts";
 import { processStart } from "./processes.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
 import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
+import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { readSessionQueue } from "./session-queues.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, isErrno, readState, updateState, type LaneRepo, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, isErrno, readState, updateState, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -122,6 +121,8 @@ import {
   type SnapshotSession,
 } from "./status.ts";
 import { watchFiles } from "./tail.ts";
+import { isSessionContainer, scanTitle } from "./title-source.ts";
+import { createTitleManager, type TitleLog } from "./titles.ts";
 
 // `run`: 常駐して、ホストの共有ディレクトリのセッションファイルが指す会話ログを読み、変化があったときだけ、複数の会話のチャンクを
 // 1 本の要求にまとめて送る。何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
@@ -142,8 +143,6 @@ const SESSIONS_MAX = 50;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
 const SNAPSHOT_SESSIONS_MAX = 200;
-/** 同時に受けるレーンの数（既定の枠。docs/nd-factory/detail/sprints.md の「レーンの枠」） */
-const MAX_LANES = 2;
 /** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
 const STARTUP_WAIT_MS = SEND_WINDOW_MS;
 
@@ -166,14 +165,16 @@ export type RunDeps = KeyDeps & {
   collector?: CollectorContext;
   /** `ndf` の実行器（既定は `ndf` のコマンドを打つ。テストは偽の実行器で差し替える） */
   ndf?: CommandRunner;
-  /** `git` の実行器（レーンのリポジトリを見分けるために `origin` を読む。テストは差し替える） */
-  git?: CommandRunner;
+  /** 今の状況のタイトルを作るために、ホストで `env` を打つ実行器（`env` が `claude` を起こす。テストは差し替える） */
+  titleEnv?: CommandRunner;
   /** プロセスの始まった時刻の印を読む（既定は processes.ts の `processStart`。テストは差し替える） */
   processStart?: (pid: number) => Promise<string | null>;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
   logger?: RuntimeLogger;
   /** NDF の認証のデバイスの形のログインで、出力を読みながら `docker` を打つ実行器（テストは差し替える） */
   dockerStream?: StreamRunner;
+  /** セッションのコンテナとイメージを扱う `docker` の実行器（既定は、利用者の認証情報を読まない専用の設定で打つ。`collector` を差し替えたテストは、その実行器を使う） */
+  sessionDocker?: CommandRunner;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
@@ -273,7 +274,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
   // SIGTERM なら、`ndf` の起動に使う uv が子へ伝えてから終わる（SIGKILL では子が残る）
   const ndf = deps.ndf ?? createCommandRunner("ndf", "SIGTERM");
-  const git = deps.git ?? createCommandRunner("git");
   const signal = deps.signal;
   const waker = createWaker(sleep);
   signal?.addEventListener("abort", () => waker.wake(), { once: true });
@@ -298,7 +298,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let recordsChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()] }));
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()] }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -373,58 +373,30 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
   const reportedAll = (): HostScan["reported"] => [...(scan?.reported ?? []), ...(containerScan?.reported ?? [])];
   /** 最後に読んだ `ndf run` の進み具合（起動の後に読み終えるまでは null）と、最後に 2xx を受けたその一覧（メモリ。起動の後に 1 回は送る） */
-  let ndfRuns: NdfRuns | null = (initial.run_repos ?? []).length === 0 ? { runs: [], repos: [], statuses: [] } : null;
+  let ndfRuns: Awaited<ReturnType<typeof readNdfRuns>> | null = (initial.run_repos ?? []).length === 0 ? { runs: [], repos: [] } : null;
   let sentRuns: string | null = null;
   const runsChanged = (): boolean => ndfRuns !== null && JSON.stringify(ndfRuns.runs) !== sentRuns;
-  /** 最後の応答が指したレーンと、リポジトリの名前を添えた進み、最後に 2xx を受けたレーンの進み（メモリ） */
-  let watchedLanes: WatchedLane[] = [];
-  let laneStatuses: (RepoStatus & { repository: string | null })[] = [];
-  let sentLaneRuns = "[]";
   /** セッションのコンテナの実行が待っている承認（読み終えるまでは null）と、最後の応答が資料を求めたもの、最後に 2xx を受けた要約値の一覧（メモリ） */
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
   let sentWaiting: string | null = null;
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
-  /** レーンを流すための用意（許したリポジトリがあり、まだ調べ終えていない間は null）と、最後に 2xx を受けたその値 */
-  let lanes: LaneReport | null = (initial.lane_repos ?? []).length === 0 ? { repos: [], max_lanes: MAX_LANES, problems: [] } : null;
-  let sentLanes: string | null = null;
-  const lanesChanged = (): boolean => lanes !== null && JSON.stringify(lanes) !== sentLanes;
-  /** 許したリポジトリと、今使えない道具を調べる。リポジトリが無ければ `ndf` を打たない */
-  const readLanes = async (laneRepos: readonly LaneRepo[]): Promise<LaneReport> => {
-    const repos = laneRepos.map(({ repo, concurrency }) => ({ repo, concurrency }));
-    if (repos.length === 0) return { repos, max_lanes: MAX_LANES, problems: [] };
-    const ndfProblem = await ndfLaneProblem(ndf, signal);
-    const tmuxFound = (await findCommandDirs(io, "tmux")).length > 0;
-    return { repos, max_lanes: MAX_LANES, problems: [...(tmuxFound ? [] : ["tmux_missing" as const]), ...(ndfProblem === null ? [] : [ndfProblem])] };
-  };
   let runsPollAtMs = 0;
   let runsPolling = false;
-  /** 間隔が来ていれば、レーンの用意を調べ、`ndf run --status` を打ち始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
+  /** 間隔が来ていれば、`ndf run --status` を打ち始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
   const pollRuns = (at: number): void => {
     if (at < runsPollAtMs) return;
     runsPollAtMs = at + RUNS_POLL_MS;
     if (runsPolling) return;
     runsPolling = true;
     void (async () => {
-      const state = await readState(dir);
-      const nextLanes = await readLanes(state?.lane_repos ?? []);
-      if (JSON.stringify(nextLanes) !== JSON.stringify(lanes)) {
-        lanes = nextLanes;
-        waker.wake();
-      }
-      const runRepos = state?.run_repos ?? [];
-      const read = await readNdfRuns(ndf, runRepos, at, signal);
-      // 進みを知らせるレーンのリポジトリは、一覧に出すもの（run_repos）に入っていなくても読む。一覧には足さない
-      const wanted = (state?.lane_repos ?? []).filter((r) => !runRepos.includes(r.path) && watchedLanes.some((lane) => lane.repository.toLowerCase() === r.repo.toLowerCase()));
-      const laneRead = await readNdfRuns(ndf, wanted.map((r) => r.path), at, signal);
+      const read = await readNdfRuns(ndf, (await readState(dir))?.run_repos ?? [], at, signal);
       const waiting = await readSessionApprovals(await sessionPlaces(), signal);
-      const statuses = watchedLanes.length === 0 ? [] : await Promise.all([...read.statuses, ...laneRead.statuses].map(async (s) => ({ ...s, repository: await githubRepoOf(git, s.path, signal) })));
       if (signal?.aborted === true) return;
-      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns) || JSON.stringify(statuses) !== JSON.stringify(laneStatuses) || JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
+      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns) || JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       ndfRuns = read;
-      laneStatuses = statuses;
       placeApprovals = waiting;
-      for (const { reason } of [...read.repos, ...laneRead.repos].flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
+      for (const { reason } of read.repos.flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
       const queuesChanged = paused ? false : await readQueues(at);
       if (changed || queuesChanged) waker.wake();
     })()
@@ -435,26 +407,24 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         runsPolling = false;
       });
   };
-  /** レーンの指示の起動と停止。終わりは待たず、会話の送信を止めない */
-  const laneRunner = createLaneRunner({
+  /** 画面からの答えの受け渡し。終わりは待たず、会話の送信を止めない */
+  const answerRunner = createAnswerRunner({
     dir,
-    ndf,
-    git,
     nowMs: now,
     sessionPlace: async (containerId) => (await sessionPlaces()).find((place) => place.container_id === containerId) ?? null,
     signal,
     onDone: () => {
-      // 起動や停止の後は、次の間隔を待たずに進みを読む
+      // 答えを渡した後は、次の間隔を待たずに待っている承認を読む
       runsPollAtMs = 0;
       waker.wake();
     },
-    onProblem: (reason) => log("lane_instruction_not_done", { reason }),
+    onProblem: (reason) => log("approval_answer_not_done", { reason }),
   });
-  let instructionsDue = false;
+  let answersDue = false;
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
-    docker: collector.docker,
+    docker: deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : collector.docker),
     collectorName: collector.name,
     bundlePath: collector.bundlePath,
     signal,
@@ -516,6 +486,55 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (applied === "applied") appliedLimits.set(load.id, limit);
       else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
     }
+  };
+  /** 会話のタイトル。決め方と、モデルを呼ぶ条件は titles.ts にある */
+  const titleEnv = deps.titleEnv ?? createCommandRunner("env");
+  const titles = createTitleManager({
+    records: initial.titles ?? [],
+    now,
+    scan: async (requests) => {
+      const onHost = requests.filter((r) => r.containerId === HOST_CONTAINER_ID);
+      const inContainers = requests.filter((r) => r.containerId !== HOST_CONTAINER_ID);
+      const found = inContainers.length === 0 ? new Map() : new Map(await titlesOnce(collector, inContainers));
+      for (const { containerId, path, scan: known, skip } of onHost) {
+        const next = await scanTitle(path, known, containerId, skip).catch(() => null);
+        if (next !== null) found.set(path, next);
+      }
+      return found;
+    },
+    // セッションのコンテナの会話は、その中のログインで呼ぶ。開発コンテナの会話は、ホストの既定のログインで呼ぶ
+    runnerOf: ({ containerId }) => (isSessionContainer(containerId) ? sessionContainers.runnerOf(containerId, "env") : titleEnv),
+    signal,
+    onChange: () => waker.wake(),
+    onProblem: (reason) => log("session_title_not_made", { reason }),
+  });
+  const pollTitles = async (): Promise<void> => {
+    const logs = [...(scan?.convs ?? []), ...(containerScan?.convs ?? [])].flatMap((conv): TitleLog[] => {
+      if (conv.sub !== undefined || conv.path === null) return [];
+      const ranges = pausedRanges.filter((range) => sameLog(range, rangeKeyOf(conv.containerId, conv.record.path)));
+      const skip = ranges.flatMap(({ start, end }) => (end === null ? [] : [{ start, end }]));
+      // 一時停止で送らない範囲が決まるまでは読まない
+      if (blockedPlace(conv.containerId) || skip.length < ranges.length) return [];
+      const usable = conv.containerId === HOST_CONTAINER_ID || isSessionContainer(conv.containerId);
+      return [
+        {
+          containerId: conv.containerId,
+          sessionId: conv.sessionId,
+          configDir: usable ? conv.notice.configDir : undefined,
+          path: conv.path,
+          size: conv.size,
+          working: conv.notice.working === true,
+          usage: scan?.usage.get(conv.key) ?? containerScan?.usage.get(conv.key) ?? null,
+          skip,
+        },
+      ];
+    });
+    titles.poll(logs, (await readState(dir))?.session_titles !== false);
+  };
+  /** 会話のタイトル。起き直した後、読み終えるまでは、最後に知らせたものを使う */
+  const titleOf = (notice: SessionNotice): string | null => {
+    const title = titles.titleOf(notice.containerId, notice.sessionId);
+    return title === undefined ? (reported.get(noticeKey(notice))?.session.title ?? null) : title;
   };
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
@@ -646,7 +665,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     notice.process !== undefined && (goneProcesses.has(processKeyOf(notice)) || reported.get(noticeKey(notice))?.signature === endedSignature(notice));
   /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
   const signatureOf = (notice: SessionNotice): string =>
-    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice.containerId, notice.sessionId)]);
+    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice.containerId, notice.sessionId), titleOf(notice)]);
   const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
 
   /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れない */
@@ -722,7 +741,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const placeInputs = async (): Promise<void> => {
     const plan = inputPlan();
     for (const input of plan.messages) {
-      // この 1 行の形は、画面も会話ログから読み分ける（apps/web/src/transcript/classify.ts の SCREEN_MARK）
+      // この 1 行の形は、画面も会話ログから読み分ける（packages/contracts/src/hook-notice.ts の SCREEN_MARK）
       const from = `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
       if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
     }
@@ -734,15 +753,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
-  const nextApproval = () => approvalDue(watchedLanes, laneStatuses) ?? sessionApprovalDue(wantedApprovals, placeApprovals ?? []);
+  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? []);
   const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
       runsChanged() ||
       (!paused && changedQueues().length > 0) ||
-      JSON.stringify(laneRunsOf(watchedLanes, laneStatuses)) !== sentLaneRuns ||
       waitingNow() !== sentWaiting ||
-      lanesChanged() ||
       endedSessions().length > 0 ||
       reportedAll().some(isUnreported);
     return {
@@ -760,9 +777,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       unreported,
       inputsDue,
       resultsDue: inputPlan().results.length > 0,
-      // 会話を送らない設定（muted）でも、流すことを許したリポジトリのレーンは動かす
-      instructionsDue: !paused && instructionsDue,
-      laneResultsDue: !paused && laneRunner.results().length > 0,
+      // 会話を送らない設定（muted）でも、答えは渡す
+      answersDue: !paused && answersDue,
+      answerResultsDue: !paused && answerRunner.results().length > 0,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       authLoginsDue: !paused && authLoginsDue,
@@ -860,11 +877,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
       const containerName = names.get(noticeKey(notice));
       const state = sessionStateOf(notice, readAt);
+      const title = titleOf(notice);
       return {
         container_id: notice.containerId,
         ...(containerName === undefined ? {} : { container_name: containerName }),
         session_id: notice.sessionId,
         name: notice.name,
+        ...(title === null ? {} : { title }),
         role: notice.role,
         started_at: notice.startedAt,
         ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
@@ -875,17 +894,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const sessions = quiet ? [] : [...ended, ...present].slice(0, SESSIONS_MAX);
     const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
-    // 変わらなくても毎回載せる。サーバーが 1 回の書き込みに失敗しても、次の回が同じ所から続く
-    const laneRuns = paused ? [] : laneRunsOf(watchedLanes, laneStatuses);
     return heartbeatRequest.parse({
       sessions,
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
       ...(quiet || ndfRuns === null || !runsChanged() ? {} : { runs: ndfRuns.runs }),
-      ...(laneRuns.length === 0 ? {} : { lane_runs: laneRuns }),
+      // 会話を送らない設定（muted）でも、セッションの承認は知らせる。変わらなくても毎回載せるので、サーバーが 1 回の書き込みに失敗しても次の回が同じ所から続く
       ...(paused || placeApprovals === null ? {} : { approvals_waiting: waitingPlaces(placeApprovals) }),
-      // 会話を送らない設定（muted）でも、流すことを許したリポジトリは知らせる
-      ...(paused || lanes === null ? {} : { lanes }),
       paused,
       collector: collectorState,
       no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
@@ -1100,21 +1115,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     const response = heartbeatResponse.safeParse(result.body).data;
     if (response?.has_inputs === true) inputsDue = true;
-    if (response?.has_lane_instructions === true) instructionsDue = true;
+    if (response?.has_approval_answers === true) answersDue = true;
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     if (response?.has_auth_logins === true) authLoginsDue = true;
-    sentLaneRuns = JSON.stringify(body.lane_runs ?? []);
     if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
     if (response !== undefined) {
-      // 新しいレーンが来たら、次の間隔を待たずに読む
-      if ((response.lanes ?? []).some((lane) => !watchedLanes.some((known) => known.lane_id === lane.lane_id))) runsPollAtMs = 0;
-      watchedLanes = response.lanes ?? [];
       wantedApprovals = response.approvals_wanted ?? [];
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
     }
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
     if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);
-    if (body.lanes !== undefined) sentLanes = JSON.stringify(body.lanes);
     for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
     await persist();
     await afterOk();
@@ -1184,41 +1194,38 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestKind = "approval";
     const result = await sendSigned("approvals/create", request, ctx);
     const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") {
-      if (!("lane_id" in request)) wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
-      else watchedLanes = watchedLanes.map((lane) => (lane.lane_id === request.lane_id ? { ...lane, approvals_wanted: lane.approvals_wanted?.filter((issue) => issue !== request.issue) } : lane));
-    }
+    if (failed === null || failed.kind === "rejected") wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
     if (failed !== null) return handleFailure(failed);
     await afterOk();
     return {};
   };
 
-  /** レーンの指示を受け取り、裏で処理を始める */
-  const doInstructions = async (): Promise<Step> => {
+  /** 承認への答えを受け取り、裏で渡し始める */
+  const doAnswers = async (): Promise<Step> => {
     lastRequestAtMs = now();
-    lastRequestKind = "instructions";
-    instructionsDue = false;
-    const result = await sendSigned("lane_instructions/list", {}, ctx);
-    const response = result.kind === "ok" ? laneInstructionsResponse.safeParse(result.body) : null;
+    lastRequestKind = "answers";
+    answersDue = false;
+    const result = await sendSigned("approval_answers/list", {}, ctx);
+    const response = result.kind === "ok" ? approvalAnswersResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
       // 読めない応答と拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
-      instructionsDue = result.kind !== "ok" && result.kind !== "rejected";
+      answersDue = result.kind !== "ok" && result.kind !== "rejected";
       return handleFailure(failed);
     }
-    laneRunner.accept(response.data.instructions);
+    answerRunner.accept(response.data.answers);
     await afterOk();
     return {};
   };
 
-  /** レーンの指示の結果を送る。閉じたと返った結果（前の世代・もう無いレーン）も、片付ける */
-  const doLaneResults = async (): Promise<Step> => {
-    const results = laneRunner.results().slice(0, LANES_MAX);
+  /** 渡せなかった答えの結果を送る。閉じたと返った結果（もう答えを待っていない依頼）も、片付ける */
+  const doAnswerResults = async (): Promise<Step> => {
+    const results = answerRunner.results().slice(0, APPROVAL_ANSWERS_MAX);
     lastRequestAtMs = now();
-    lastRequestKind = "lane_results";
-    const result = await sendSigned("lane_instruction_results/create", { results }, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : laneInstructionResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") laneRunner.sent(results);
+    lastRequestKind = "answer_results";
+    const result = await sendSigned("approval_answer_results/create", { results }, ctx);
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalAnswerResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") answerRunner.sent(results);
     if (failed !== null) return handleFailure(failed);
     await afterOk();
     return {};
@@ -1233,7 +1240,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      // レーンの指示と同じく、読めない応答と拒まれた要求は繰り返さない
+      // 答えと同じく、読めない応答と拒まれた要求は繰り返さない
       sessionInstructionsDue = result.kind !== "ok" && result.kind !== "rejected";
       return handleFailure(failed);
     }
@@ -1292,8 +1299,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     inputs: doInputs,
     results: doResults,
     approval: doApproval,
-    instructions: doInstructions,
-    lane_results: doLaneResults,
+    answers: doAnswers,
+    answer_results: doAnswerResults,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     auth_logins: doAuthLogins,
@@ -1458,7 +1465,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         changed_at: new Date(placeSeen.get(p.container_id)?.changedAt ?? now()).toISOString(),
       })),
       run_repos: ndfRuns?.repos ?? [],
-      lane_problems: lanes?.problems ?? [],
       log_dir: join(dir, LOG_DIR),
       log_error: logger.failed(),
       ...(stopped === undefined ? {} : { stopped }),
@@ -1481,6 +1487,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         await checkPause();
         pollRuns(now());
         if (dirty) await refresh();
+        if (!muted && !paused) await pollTitles();
         await saveSnapshot();
         if (!muted && !paused) await placeInputs();
         const at = now();

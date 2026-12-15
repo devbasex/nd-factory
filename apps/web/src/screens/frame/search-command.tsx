@@ -19,6 +19,8 @@ export type SearchCommandProps = {
   owned: readonly { team_id: string; name: string }[];
   // すべてのチームの、マシン別の一覧にする
   onMachineList: () => void;
+  // そのチームのセッションの一覧にする
+  onTeamList: (teamId: string) => void;
 };
 
 const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
@@ -27,7 +29,7 @@ const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
 const isShortcut = (event: KeyboardEvent, mac: boolean): boolean =>
   event.key.toLowerCase() === "k" && !event.altKey && !event.shiftKey && !event.isComposing && event.metaKey === mac && event.ctrlKey === !mac;
 
-export function SearchCommand({ feed, teamId, owned, onMachineList }: SearchCommandProps) {
+export function SearchCommand({ feed, teamId, owned, onMachineList, onTeamList }: SearchCommandProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [shown, setShown] = useState<"search" | "newSession" | null>(null);
@@ -50,10 +52,11 @@ export function SearchCommand({ feed, teamId, owned, onMachineList }: SearchComm
     if ("to" in go) {
       close();
       void navigate(go.to);
-    } else if (go.open === "newSession") setShown("newSession");
+    } else if ("open" in go && go.open === "newSession") setShown("newSession");
     else {
       close();
-      onMachineList();
+      if ("teamList" in go) onTeamList(go.teamList);
+      else onMachineList();
       void navigate(routePath("R2"), { state: { showList: true } });
     }
   };

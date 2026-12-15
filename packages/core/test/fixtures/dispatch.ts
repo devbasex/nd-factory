@@ -176,7 +176,7 @@ export const NOTE_INCARNATION = "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c";
 
 const putNote: Handler = async (item) => {
   const note = item as Note;
-  return { result: { ok: true, item: { title: note.title } }, writes: [putIfAbsent({ table: "sprints", item: { ...noteKey(note), schema_version: 1, version: 1, title: note.title }, onConflict: "state_mismatch" })] };
+  return { result: { ok: true, item: { title: note.title } }, writes: [putIfAbsent({ table: "notices", item: { ...noteKey(note), schema_version: 1, version: 1, title: note.title }, onConflict: "state_mismatch" })] };
 };
 
 export const noteHandlers: Record<string, Handler> = {
@@ -192,7 +192,7 @@ export const noteHandlers: Record<string, Handler> = {
       // 要素が持つ読んだ版を条件にした行全体の置き換え。作り物の行は incarnation を持たない（U3b より前の行と同じく absent を条件にする）
       writes: [
         replaceIfVersion({
-          table: "sprints",
+          table: "notices",
           item: { ...NOTE_KEY(note.project_id), schema_version: 1, title: note.title },
           version: note.version ?? 1,
           incarnation: NOTE_INCARNATION,

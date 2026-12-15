@@ -17,7 +17,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -27,14 +26,13 @@
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "kind": "answer",
-          "body": "ログイン画面の課題を 2 つに分けました。\n\n- [スプリントの詳細](/p/prj_01935b4e-7c2a-7d10-8f3e-00000000a011/sprints/spr_01935b4e-7c2a-7d10-8f3e-00000000d001)\n- [課題](https://github.com/acme/web/issues/12)\n- [外のページ](https://example.com/acme)\n- [スクリプト](javascript:alert(1))\n\n<script>alert(1)</script>\n\n![画像](https://example.com/acme.png)",
+          "body": "ログイン画面の課題を 2 つに分けました。\n\n- [承認資料](/p/prj_01935b4e-7c2a-7d10-8f3e-00000000a011/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002)\n- [課題](https://github.com/acme/web/issues/12)\n- [外のページ](https://example.com/acme)\n- [スクリプト](javascript:alert(1))\n\n<script>alert(1)</script>\n\n![画像](https://example.com/acme.png)",
           "author_name": null,
           "created_at": "2026-01-02T02:20:00.000Z",
           "delivered_at": null,
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -51,7 +49,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -60,15 +57,14 @@
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e004",
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "kind": "lane_event",
-          "body": "レーン 1 が始まりました",
+          "kind": "phase_report",
+          "body": "実装からレビューへ進みました",
           "author_name": null,
           "created_at": "2026-01-02T02:30:00.000Z",
           "delivered_at": null,
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -85,7 +81,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "state_change": null,
           "stop_reason": null
@@ -102,7 +97,6 @@
           "withdrawn_at": null,
           "answered_at": "2026-01-02T02:42:00.000Z",
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "state_change": null,
           "stop_reason": null
@@ -119,7 +113,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": "paused",
           "stop_reason": null
@@ -136,7 +129,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -168,7 +160,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -212,7 +203,6 @@
         "withdrawn_at": null,
         "answered_at": null,
         "withdraws": null,
-        "sprint_id": null,
         "approval_id": null,
         "state_change": null,
         "stop_reason": null
@@ -229,7 +219,6 @@
         "withdrawn_at": null,
         "answered_at": null,
         "withdraws": null,
-        "sprint_id": null,
         "approval_id": null,
         "state_change": null,
         "stop_reason": null
@@ -246,7 +235,6 @@
         "withdrawn_at": null,
         "answered_at": null,
         "withdraws": null,
-        "sprint_id": null,
         "approval_id": null,
         "state_change": null,
         "stop_reason": null
@@ -263,7 +251,6 @@
         "withdrawn_at": null,
         "answered_at": null,
         "withdraws": null,
-        "sprint_id": null,
         "approval_id": null,
         "state_change": null,
         "stop_reason": null
@@ -280,7 +267,6 @@
         "withdrawn_at": null,
         "answered_at": null,
         "withdraws": null,
-        "sprint_id": null,
         "approval_id": null,
         "state_change": null,
         "stop_reason": null
@@ -301,7 +287,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -318,7 +303,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e001",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -331,14 +315,13 @@
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "kind": "answer",
-          "body": "ログイン画面の課題を 2 つに分けました。\n\n- [スプリントの詳細](/p/prj_01935b4e-7c2a-7d10-8f3e-00000000a011/sprints/spr_01935b4e-7c2a-7d10-8f3e-00000000d001)\n- [課題](https://github.com/acme/web/issues/12)\n- [外のページ](https://example.com/acme)\n- [スクリプト](javascript:alert(1))\n\n<script>alert(1)</script>\n\n![画像](https://example.com/acme.png)",
+          "body": "ログイン画面の課題を 2 つに分けました。\n\n- [承認資料](/p/prj_01935b4e-7c2a-7d10-8f3e-00000000a011/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002)\n- [課題](https://github.com/acme/web/issues/12)\n- [外のページ](https://example.com/acme)\n- [スクリプト](javascript:alert(1))\n\n<script>alert(1)</script>\n\n![画像](https://example.com/acme.png)",
           "author_name": null,
           "created_at": "2026-01-02T02:20:00.000Z",
           "delivered_at": null,
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -355,7 +338,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e002",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -375,7 +357,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -392,7 +373,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e003",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -404,15 +384,14 @@
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e004",
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "kind": "lane_event",
-          "body": "レーン 1 が始まりました",
+          "kind": "phase_report",
+          "body": "実装からレビューへ進みました",
           "author_name": null,
           "created_at": "2026-01-02T02:30:00.000Z",
           "delivered_at": null,
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -429,7 +408,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e004",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -449,7 +427,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "state_change": null,
           "stop_reason": null
@@ -466,7 +443,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e005",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -486,7 +462,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": "2026-01-02T02:42:00.000Z",
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "state_change": null,
           "stop_reason": null
@@ -503,7 +478,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e006",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -523,7 +497,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": "paused",
           "stop_reason": null
@@ -540,7 +513,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e007",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -560,7 +532,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -577,7 +548,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e008",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -597,7 +567,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -614,7 +583,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e020",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -634,7 +602,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -651,7 +618,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e021",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -671,7 +637,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -688,7 +653,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e022",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -708,7 +672,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -725,7 +688,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e023",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -745,7 +707,6 @@
           "withdrawn_at": "2026-01-02T03:10:00.000Z",
           "answered_at": null,
           "withdraws": null,
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null
@@ -762,7 +723,6 @@
           "withdrawn_at": null,
           "answered_at": null,
           "withdraws": "msg_01935b4e-7c2a-7d10-8f3e-00000000e024",
-          "sprint_id": null,
           "approval_id": null,
           "state_change": null,
           "stop_reason": null

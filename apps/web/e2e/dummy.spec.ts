@@ -27,7 +27,7 @@ test("scenario=slow は読み込み中の後に行を出す", async ({ page }) =
 });
 
 test("connection=offline は帯を出し、保存しない画面は「つながると読めます」", async ({ page }) => {
-  await page.goto("http://localhost:4174/p/prj_1/start?connection=offline");
+  await page.goto("http://localhost:4174/t/team_1?item=audit&connection=offline");
   await expect(page.getByRole("status").filter({ hasText: "つながっていません" })).toBeVisible();
   await expect(page.locator("main").getByText("つながると読めます")).toBeVisible();
 });

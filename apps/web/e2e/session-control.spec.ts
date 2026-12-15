@@ -1,0 +1,149 @@
+import { expect, type Page, test } from "@playwright/test";
+import { type LocalWorld, listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+
+// セッションの停止・再開・削除（#667）。画面は指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
+
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
+const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a101";
+const TALK = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
+
+let rewritten = 0;
+// 行が変わるたびに、書き換えた時刻も進む
+const container = (over: Record<string, unknown>) => ({
+  machine_id: MACHINE,
+  session_id: SES,
+  project_id: PROJECT,
+  repository: "acme/web",
+  branch: null,
+  state: "running",
+  step: null,
+  problem: null,
+  unsaved: null,
+  name: null,
+  repository_facts: null,
+  created_at: "2026-01-02T23:00:00.000Z",
+  updated_at: new Date(Date.parse("2026-01-02T23:59:00.000Z") + (rewritten += 1)).toISOString(),
+  ...over,
+});
+
+const become = (world: LocalWorld, over: Record<string, unknown>) => {
+  world.replies["session_containers.list"] = listOf([container(over)]);
+};
+const accept = (world: LocalWorld, name: "stop" | "resume" | "delete", state: string) => {
+  world.replies[`session_containers.${name}`] = { ok: true, item: { session_id: SES, state } };
+};
+const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
+
+async function openTalk(page: Page): Promise<LocalWorld> {
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { kind: "container", name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["session_queues.list"] = listOf([]);
+  world.replies["issue_candidates.list"] = listOf([]);
+  become(world, {});
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, TALK);
+  return world;
+}
+
+test("動いているセッションを停止し、停止中の会話から再開すると、準備の画面を経て会話へ戻る", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  await head.getByRole("button", { name: "操作" }).click();
+  await head.getByRole("button", { name: "停止", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "セッションを停止しますか" });
+  await expect(dialog).toContainText("最長 120 秒");
+  accept(world, "stop", "stopping");
+  become(world, { state: "stopping", step: "stop" });
+  await dialog.getByRole("button", { name: "停止する" }).click();
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("最長 120 秒");
+  expect(sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+
+  // マシンが止めた。会話の最後の状態によらず停止中になり、文は送れない
+  become(world, { state: "stopped" });
+  await expect(head.locator(".nd-badge").first()).toContainText("停止中", { timeout: 10_000 });
+  await expect(page.locator(".nd-composer textarea")).toHaveCount(0);
+
+  accept(world, "resume", "resuming");
+  become(world, { state: "resuming", step: "claude" });
+  await head.getByRole("button", { name: "再開" }).click();
+  await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
+  expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  become(world, {});
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`), { timeout: 10_000 });
+  await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
+});
+
+test("未保存の変更があるセッションは、数を確かめるまで削除されず、数が変わったら聞き直す", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  const askDelete = async () => {
+    await head.getByRole("button", { name: "操作" }).click();
+    await head.getByRole("button", { name: "削除", exact: true }).click();
+  };
+  accept(world, "delete", "deleting");
+  const kept = head.locator('[data-part="control-unsaved"]');
+
+  // 1 回目は数を持たずに送る。マシンは消さずに数を返す
+  await askDelete();
+  const first = { changes: 2, commits: 1, stashes: 0, unknown: false };
+  become(world, { unsaved: first });
+  await page.getByRole("dialog", { name: "セッションを削除しますか" }).getByRole("button", { name: "削除する" }).click();
+  await expect(kept).toContainText("保存していない変更 2 件 ・ push していないコミット 1 件 ・ stash 0 件", { timeout: 10_000 });
+  expect(sent(world, "delete")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+
+  // 確かめるダイアログに数が出る。取りやめれば何も送らない
+  const confirm = page.getByRole("dialog", { name: "未保存の変更も削除しますか" });
+  await askDelete();
+  await expect(confirm).toContainText("保存していない変更 2 件");
+  await confirm.getByRole("button", { name: "やめる" }).click();
+  expect(sent(world, "delete")).toHaveLength(1);
+
+  // 見せた数を添えて送る。その間に数が変わっていれば、新しい数で聞き直す
+  await askDelete();
+  const second = { ...first, changes: 3 };
+  become(world, { unsaved: second });
+  await confirm.getByRole("button", { name: "変更も含めて削除する" }).click();
+  await expect.poll(() => sent(world, "delete").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, confirmed: first });
+  await expect(kept).toContainText("保存していない変更 3 件", { timeout: 10_000 });
+
+  await askDelete();
+  await expect(confirm).toContainText("保存していない変更 3 件");
+  world.replies["session_containers.list"] = listOf([]);
+  await confirm.getByRole("button", { name: "変更も含めて削除する" }).click();
+  await expect.poll(() => sent(world, "delete").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, confirmed: second });
+  await expect(head.getByRole("button", { name: "操作" })).toHaveCount(0, { timeout: 10_000 });
+});
+
+test("一覧の行からも、停止・再開・削除ができる", async ({ page }) => {
+  const world = await openTalk(page);
+  // 狭い幅では、一覧は最初の画面にある
+  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator(".nd-to-list").click();
+  const row = page.locator(`.nd-sessions [data-local-session="claude-1"]`);
+  const actions = row.getByRole("button", { name: "acme-organizer の操作" });
+  await actions.click();
+  await expect(row.getByRole("button", { name: "削除", exact: true })).toBeVisible();
+  accept(world, "stop", "stopping");
+  become(world, { state: "stopped" });
+  await row.getByRole("button", { name: "停止", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "停止する" }).click();
+
+  const folded = page.locator('.nd-sessions [data-group="stopped"]');
+  await folded.locator("summary").click({ timeout: 10_000 });
+  await actions.click();
+  // 削除の指示を送り、マシンが未保存の変更を見つけて残した
+  accept(world, "delete", "deleting");
+  become(world, { state: "stopped", unsaved: { changes: 1, commits: 0, stashes: 0, unknown: false } });
+  await row.getByRole("button", { name: "削除", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "削除する" }).click();
+  await expect(row.locator('[data-part="unsaved"]')).toBeVisible({ timeout: 10_000 });
+  accept(world, "resume", "resuming");
+  become(world, { state: "resuming", step: "image" });
+  await row.getByRole("button", { name: "再開" }).click();
+  await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/${SES}$`));
+  expect(["stop", "delete", "resume"].map((name) => sent(world, name).length)).toEqual([1, 1, 1]);
+});

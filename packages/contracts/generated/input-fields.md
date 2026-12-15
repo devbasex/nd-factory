@@ -100,21 +100,6 @@
 | — | `milestone` | 文字列 | 任意 | 1〜300 字 |
 | — | `issue` | 文字列（形の決まり） | 任意 | — |
 
-## `sprints.create`
-
-| 枝 | 入力欄 | 型 | 必須 | 上限 |
-| --- | --- | --- | --- | --- |
-| — | `machine_id` | 文字列（形の決まり） | 必須 | — |
-| — | `title` | 文字列 | 任意 | 1〜200 字 |
-| — | `issues` | 配列（文字列（形の決まり）） | 必須 | 1〜20 件 |
-| — | `lanes` | 配列（オブジェクト） | 任意 | 20 件まで |
-
-## `sprints.cancel`
-
-| 枝 | 入力欄 | 型 | 必須 | 上限 |
-| --- | --- | --- | --- | --- |
-| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
-
 ## `approvals.answer`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
@@ -122,7 +107,6 @@
 | `answer` = `"approved"` | `answer` | 定数 `"approved"` | 必須 | — |
 | `answer` = `"request_changes"` | `answer` | 定数 `"request_changes"` | 必須 | — |
 | `answer` = `"request_changes"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
-| `answer` = `"drop"` | `answer` | 定数 `"drop"` | 必須 | — |
 | `answer` = `"rejected"` | `answer` | 定数 `"rejected"` | 必須 | — |
 | `answer` = `"rejected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
 | `answer` = `"reply"` | `answer` | 定数 `"reply"` | 必須 | — |
@@ -211,6 +195,11 @@
 | — | `machine` | 整数 か null | 必須 | 1〜64 |
 
 ## `machine_registrations.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `machine_registrations.confirm_code`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |

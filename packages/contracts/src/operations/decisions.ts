@@ -1,17 +1,16 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
-import { uuid as uuidValue, sha256Hex } from "../rows/common.ts";
+import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState } from "../rows/decisions.ts";
-import { ISSUE_STEP, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
-import { APPROVAL_A, byProject, list, MACHINE, one, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, byProject, list, MACHINE, one, ORG_ACTIVE, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
-// F11・F12: 承認の依頼と、止まった課題の一覧（受け持つ子 #8）
+// F11・F12: 承認の依頼と、人を待つものの数（受け持つ子 #8）
 const { read, human } = ownedBy("#8");
 
 // ---- 形 ----
@@ -22,7 +21,6 @@ const title = z.string().min(1).max(200);
 // 始めたオーガナイザー（無ければ空）を足す
 const waitingRow = {
   project_id: idOf("prj"),
-  sprint_id: idOf("spr").nullable(),
   organizer_id: idOf("org").nullable(),
   organizer_title: title.nullable(),
   issues: z.array(githubIssueRef).max(20),
@@ -37,32 +35,16 @@ const approvalListRow = z.strictObject({ approval_id: idOf("apr"), gate: approva
 type ApprovalListRow = z.infer<typeof approvalListRow>;
 
 // 一覧のアイテム。承認待ちの一覧は state に waiting を指して、プロジェクトごとに読む。
-// スプリントの詳細（R5）は sprint_id でそのスプリントの待ちだけに絞る
-const listItem = z.strictObject({ state: decisionState.optional(), sprint_id: idOf("spr").optional(), ...projectsItem, ...pageItem });
-
-// 止まった課題の 1 行。人を待つもののもう 1 つで、答える代わりに、理由を読んでスプリントの詳細から続きを流す
-const stoppedIssueRow = z.strictObject({
-  issue: githubIssueRef,
-  project_id: idOf("prj"),
-  sprint_id: idOf("spr"),
-  lane_id: idOf("lane"),
-  step: ISSUE_STEP.nullable(),
-  stop_reason: stopReason.nullable(),
-  // 止まった理由の文。マシンの持ち主本人にだけ返す
-  stop_text: z.string().max(STOP_TEXT_MAX).nullable(),
-  updated_at: at,
-});
-type StoppedIssueRow = z.infer<typeof stoppedIssueRow>;
+const listItem = z.strictObject({ state: decisionState.optional(), ...projectsItem, ...pageItem });
 
 const text = z.string().min(1).max(ANSWER_REASON_MAX);
 
-// 承認の答えの入力欄。差し戻しは理由が必須で、承認と課題を外す答えは理由を持たない。起票しない答えは任意。
+// 承認の答えの入力欄。差し戻しは理由が必須で、承認は理由を持たない。起票しない答えは任意。
 // `ndf ask` の質問への回答は、選択肢の名前か文（reason）の少なくともどちらかを持つ（無ければ 400 item_invalid）
 const option = z.string().min(1).max(ASK_LABEL_MAX);
 const APPROVAL_FIELDS = z.discriminatedUnion("answer", [
   z.strictObject({ answer: z.literal("approved") }),
   z.strictObject({ answer: z.literal("request_changes"), reason: text }),
-  z.strictObject({ answer: z.literal("drop") }),
   z.strictObject({ answer: z.literal("rejected"), reason: text.optional() }),
   z.strictObject({ answer: z.literal("reply"), option: option.optional(), reason: text.optional() }),
 ]);
@@ -75,17 +57,16 @@ const approvalDetail = z.strictObject({
   approval_id: idOf("apr"),
   gate: approvalGate,
   ...waitingRow,
-  lane_id: idOf("lane").nullable(),
   delivery: deliveryState.nullable(),
   // 答えを渡せなかった理由。文（delivery_text）は、マシンの持ち主本人にだけ返す
   delivery_reason: deliveryReason.nullable(),
   delivery_text: z.string().max(STOP_TEXT_MAX).nullable(),
-  // 読んでいる人が答えられるか（手元のマシンのレーンでは、マシンの持ち主本人のログインだけ）
+  // 読んでいる人が答えられるか（マシンの持ち主本人のログインだけ）
   can_answer: z.boolean(),
   material_digest: sha256Hex,
   // 起票の依頼は持たない
   material: approvalMaterial.nullable(),
-  // 課題の Pull Request。github は GitHub から読んだ今の値で、読めなければ空。要約値には入らない
+  // Issue の Pull Request。github は GitHub から読んだ今の値で、読めなければ空。要約値には入らない
   pull_request: z
     .strictObject({
       url: z.string().regex(/^https:\/\/github\.com\//).max(300),
@@ -120,7 +101,6 @@ type ApprovalDetail = z.infer<typeof approvalDetail>;
 
 const waiting = (over: Partial<ApprovalListRow>) => ({
   project_id: PROJECT_A,
-  sprint_id: SPRINT_A,
   organizer_id: null,
   organizer_title: null,
   issues: ["acme/web#12"],
@@ -157,27 +137,13 @@ const APPROVALS: ApprovalListRow[] = [
     waiting_since: "2026-01-02T00:30:00.000Z",
     place: PLACE,
   }),
-  approval(RELEASE_ID, "release", { project_id: PROJECT_B, sprint_id: null, issues: [], title: "2.4.0 を出す確認", waiting_since: "2026-01-02T02:40:00.000Z", place: PLACE }),
-  approval(`apr_${uuid(0xd072)}`, "ask", { project_id: PROJECT_B, sprint_id: null, issues: [], title: "有料の検証環境を足すか", waiting_since: "2026-01-02T02:50:00.000Z", place: PLACE }),
-  approval(APPROVAL_CLOSED, "design", { sprint_id: null, title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
-  approval(APPROVAL_CHANGED, "design", { sprint_id: null, title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
+  approval(RELEASE_ID, "release", { project_id: PROJECT_B, issues: [], title: "2.4.0 を出す確認", waiting_since: "2026-01-02T02:40:00.000Z", place: PLACE }),
+  approval(`apr_${uuid(0xd072)}`, "ask", { project_id: PROJECT_B, issues: [], title: "有料の検証環境を足すか", waiting_since: "2026-01-02T02:50:00.000Z", place: PLACE }),
+  approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
+  approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
 ];
 
-// スプリントの詳細の見本（sprint-samples.ts）の止まったレーンの課題
-const STOPPED_ISSUES: StoppedIssueRow[] = [
-  {
-    issue: "acme/api#9",
-    project_id: PROJECT_A,
-    sprint_id: SPRINT_A,
-    lane_id: `lane_${uuid(0xd007)}`,
-    step: "review",
-    stop_reason: "run_stopped",
-    stop_text: "レビューの指摘が残った",
-    updated_at: "2026-01-02T01:20:00.000Z",
-  },
-];
-
-const longest = { title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`), sprint_id: null };
+const longest = { title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`) };
 
 // ---- 1 件の見本 ----
 
@@ -211,7 +177,6 @@ const DESIGN: ApprovalDetail = {
   approval_id: APPROVAL_A,
   gate: "design",
   ...waiting({ title: "ログイン画面の設計の承認", organizer_id: ORG_ACTIVE, organizer_title: "ログイン画面の課題を進める", waiting_since: "2026-01-02T01:00:00.000Z" }),
-  lane_id: `lane_${uuid(0xd004)}`,
   delivery: null,
   delivery_reason: null,
   delivery_text: null,
@@ -274,8 +239,6 @@ const ISSUE_REQUEST: ApprovalDetail = {
   approval_id: `apr_${uuid(0xd032)}`,
   gate: "issue_request",
   title: "共通の部品の不具合の起票",
-  sprint_id: null,
-  lane_id: null,
   issues: [],
   material: null,
   issue_request: {
@@ -294,8 +257,6 @@ const RELEASE: ApprovalDetail = {
   approval_id: RELEASE_ID,
   gate: "release",
   project_id: PROJECT_B,
-  sprint_id: null,
-  lane_id: null,
   issues: [],
   title: "2.4.0 を出す確認",
   organizer_id: null,
@@ -355,14 +316,16 @@ const ASK: ApprovalDetail = {
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
 const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, OTHER];
 
-const answered = (d: ApprovalDetail, word: z.infer<typeof approvalWord>): ApprovalDetail => ({
+type AnswerWord = z.infer<typeof APPROVAL_FIELDS>["answer"];
+const ANSWER_WORDS: readonly AnswerWord[] = ["approved", "request_changes", "rejected", "reply"];
+const answered = (d: ApprovalDetail, word: AnswerWord): ApprovalDetail => ({
   ...d,
   state: "answered",
   waiting_since: null,
   version: d.version + 1,
   can_answer: false,
-  // 課題を外す答えと起票の依頼の答えは、NDF へ渡さない
-  delivery: d.gate === "issue_request" || word === "drop" ? null : "pending",
+  // 起票の依頼の答えは、NDF へ渡さない
+  delivery: d.gate === "issue_request" ? null : "pending",
   issue_request: d.issue_request === null ? null : { ...d.issue_request, outcome: { created: word === "approved", reason: null } },
   answer: { word, reason: word === "request_changes" ? "作り物の指摘" : null, option: word === "reply" ? "足さない" : null, answered_by_name: "acme", answered_at: ANSWERED_AT },
 });
@@ -371,7 +334,21 @@ const answered = (d: ApprovalDetail, word: z.infer<typeof approvalWord>): Approv
 // 生成物は 20 KB ごとに空行が要るので、上限の長さまでは伸ばさない
 const longText = "長".repeat(6_000);
 
+const count = z.number().int().min(0);
+
 export const DECISION_OPERATIONS = [
+  // 枠のバッジの数。認可で絞った後の集まりから数えた値で、プロジェクトごとの内訳を持たない（docs/nd-factory/detail/api.md の「7 つの出口での絞り方」）。
+  // waiting は人を待つ承認の依頼と質問、stopped は止まったオーガナイザー
+  read("waiting_counts.get", ["F7", "F14"], {
+    item: z.strictObject({}),
+    result: okItem(z.strictObject({ waiting: count, stopped: count })),
+    examples: {
+      normal: [one({ waiting: 2, stopped: 1 })],
+      // 枠は 99 を超えると 99+ にする
+      edge: [one({ waiting: 100, stopped: 0 })],
+      empty: one({ waiting: 0, stopped: 0 }),
+    },
+  }),
   read("approvals.list", ["F7", "F11"], {
     item: listItem,
     result: okList(approvalListRow),
@@ -389,7 +366,7 @@ export const DECISION_OPERATIONS = [
     examples: {
       normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
-      after: Object.fromEntries(approvalWord.options.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
+      after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },
   }),
   human("approvals.answer", ["F12"], "approvals.get", IDEMPOTENT, {
@@ -398,22 +375,12 @@ export const DECISION_OPERATIONS = [
     sameTarget: ["approval_id"],
     result: okItem(z.strictObject({ approval_id: idOf("apr"), state: decisionState, version })),
     after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
-    // 手元のマシンのレーンでは、答えると持ち主の権限で続きが動く
+    // 答えると、マシンの持ち主の権限で続きが動く
     reasons: [{ code: "not_machine_owner", status: 403, when: "always", keepsAccess: true }],
     examples: {
       normal: APPROVAL_DETAILS.map((d) => one({ approval_id: d.approval_id, state: "answered", version: 2 })),
       edge: [],
       refusals: { [APPROVAL_CLOSED]: "state_mismatch", [APPROVAL_CHANGED]: "version_mismatch" },
-    },
-  }),
-  read("stopped_issues.list", ["F7", "F13"], {
-    item: z.strictObject({ ...projectsItem, ...pageItem }),
-    result: okList(stoppedIssueRow),
-    rowId: "issue",
-    examples: {
-      normal: [list(STOPPED_ISSUES)],
-      edge: [list([{ ...STOPPED_ISSUES[0]!, step: null, stop_reason: null, stop_text: null }])],
-      byProject: byProject(STOPPED_ISSUES),
     },
   }),
 ] as const;

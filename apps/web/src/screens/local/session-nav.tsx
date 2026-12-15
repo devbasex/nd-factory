@@ -1,19 +1,23 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
+import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDate, formatDateTime } from "../../i18n/format.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { placementLabel } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
-import { NewSessionDialog } from "./new-session-dialog.tsx";
+import { NewSessionDialog, NewSessionWriterContext } from "./new-session-dialog.tsx";
 import { RunList } from "./run-list.tsx";
 import type { SessionFeed } from "./session-feed.ts";
-import { byMachine, byState, inTeam, type ListedSession, type ListState, type MachineSessions } from "./session-list.ts";
+import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
+import { byMachine, byState, inTeam, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { withoutPanel } from "./side-panel.tsx";
 
 // 枠の左の列のセッションの一覧（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。行から会話（R17）を開く
@@ -50,8 +54,9 @@ export type SessionNavProps = {
 
 export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, account, setup }: SessionNavProps) {
   const { t } = useI18n();
-  const rows = inTeam(feed.rows, teamId);
-  const others = teamId === null ? [] : feed.rows.filter((row) => row.teamId !== teamId);
+  const all = sortSessions([...feed.rows, ...feed.withoutSession]);
+  const rows = inTeam(all, teamId);
+  const others = teamId === null ? [] : all.filter((row) => row.teamId !== teamId);
   const otherAttention = others.filter((row) => row.state === "attention").length;
   const unassigned = others.filter((row) => row.teamId === null).length;
   return (
@@ -179,22 +184,39 @@ function Rows({ sessions, feed, badge }: { sessions: readonly ListedSession[]; f
   return sessions.length === 0 ? null : (
     <ul>
       {sessions.map((session) => (
-        <Row key={session.key} session={session} team={feed.teams?.find((team) => team.team_id === session.teamId)?.name ?? null} badge={badge} />
+        <Row key={session.key} session={session} feed={feed} team={feed.teams?.find((team) => team.team_id === session.teamId)?.name ?? null} badge={badge} />
       ))}
     </ul>
   );
 }
 
-function Row({ session, team, badge }: { session: ListedSession; team: string | null; badge: boolean }) {
+type ContainerRow = ListRow<"session_containers.list">;
+
+// 行に添える、セッションのコンテナの途中の状態
+const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
+  preparing: "local.control.state.preparing",
+  resuming: "local.control.state.preparing",
+  stopping: "local.control.state.stopping",
+  deleting: "local.control.state.deleting",
+  failed: "local.control.state.failed",
+};
+
+function Row({ session, feed, team, badge }: { session: ListedSession; feed: SessionFeed; team: string | null; badge: boolean }) {
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
-  const { row, state, machine, asOf, lastHuman } = session;
+  const writer = useContext(NewSessionWriterContext);
+  const { row, state, machine, asOf, lastHuman, container } = session;
+  const note = container === null ? undefined : CONTAINER_NOTES[container.state];
+  const name = session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name;
   const to = sessionPath(row);
   const place = row.place?.kind === "container" ? placementLabel({ kind: "container", id: row.container_id, name: row.place.name }).text : null;
   return (
     <li data-local-session={row.session_id} data-state={state}>
       <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
-        <span className="nd-session-name">{session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name}</span>
+        {/* 1 行に収まらない名前は、ポインターを載せるか、開いた会話の見出しで全文を読める */}
+        <span className="nd-session-name" title={name}>
+          {name}
+        </span>
         {row.last_chunk_at === null ? null : (
           <span className="nd-session-time">
             <TimeText iso={row.last_chunk_at} mode="relative" />
@@ -204,6 +226,7 @@ function Row({ session, team, badge }: { session: ListedSession; team: string | 
         <span className="nd-session-meta">
           {badge ? <StatusBadge {...STATE_BADGES[state]} /> : null}
           <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
+          {session.folder === null ? null : <span data-part="folder">{session.folder}</span>}
           {session.branch === null ? null : <span data-part="branch">{session.branch}</span>}
           {team === null ? null : <span data-part="team">{team}</span>}
           {row.role === "conductor" ? <span>{t("local.session.roleConductor")}</span> : null}
@@ -212,7 +235,9 @@ function Row({ session, team, badge }: { session: ListedSession; team: string | 
               {t("local.session.stateAsOf")} <TimeText iso={asOf} mode="relative" />
             </span>
           )}
-          {state === "stopped" ? (
+          {note === undefined ? null : <span data-part="container-state">{t(note)}</span>}
+          {(container?.unsaved ?? null) === null ? null : <span data-part="unsaved">{t("local.control.state.unsaved")}</span>}
+          {state === "stopped" && note === undefined ? (
             <span data-part="stopped-by">
               {t(session.containerStopped ? "local.list.containerStopped" : "local.list.ended")}
               {session.containerStopped && row.last_chunk_at !== null
@@ -222,7 +247,24 @@ function Row({ session, team, badge }: { session: ListedSession; team: string | 
           ) : null}
         </span>
       </Link>
+      {container === null || writer === null ? null : (
+        <Menu className="nd-session-menu" label="⋯" name={t("local.control.menuOf", { name })}>
+          {() => <RowControl {...writer} container={container} machine={machine} feed={feed} returnTo={to} />}
+        </Menu>
+      )}
     </li>
+  );
+}
+
+// 行の操作。開いたときだけ置く
+function RowControl({ client, io, container, machine, feed, returnTo }: { client: RouteClient<"R2">; io: ScreenIo; container: ContainerRow; machine: ListedSession["machine"]; feed: SessionFeed; returnTo: string }) {
+  const teamId = feed.projects.find((project) => project.project_id === container.project_id)?.team_id ?? null;
+  const control = useSessionControl({ client, io, container, machine, teamId, returnTo, reload: feed.reload });
+  return control === null ? null : (
+    <>
+      <ControlButtons control={control} only={["stop", "resume", "delete"]} />
+      <ControlNotices control={control} />
+    </>
   );
 }
 

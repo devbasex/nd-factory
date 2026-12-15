@@ -27,8 +27,8 @@ test("セッション・プロジェクト・Issue・設定・操作を、キー
   await page.goto(`${DUMMY}/?role=owner`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
 
-  await go(page, "lane-7", /acme-lane-7/);
-  await expect(page).toHaveURL(/\/sessions\/lane-7\?role=owner$/);
+  await go(page, "run-7", /acme-run-7/);
+  await expect(page).toHaveURL(/\/sessions\/run-7\?role=owner$/);
   // 設定は、その項目を開いた状態で移る
   await go(page, "通知", /^通知/);
   await expect(page).toHaveURL(`${DUMMY}/me?item=notifications`);
@@ -49,7 +49,9 @@ test("セッション・プロジェクト・Issue・設定・操作を、キー
   await page.keyboard.press("Escape");
   await expect(input(page)).toHaveCount(0);
   await go(page, name, new RegExp(name));
-  await expect(page).toHaveURL(/\/p\/prj_[^/]+$/);
+  // プロジェクトの画面は無いので、そのチームのセッションの一覧にする
+  await expect(page).toHaveURL(`${DUMMY}/`);
+  await expect(page.locator(".nd-teams > button")).not.toContainText("すべてのチーム");
 
   await go(page, "新しいセッション", /新しいセッション/);
   await expect(page.getByRole("dialog", { name: "新しいセッション" })).toBeVisible();

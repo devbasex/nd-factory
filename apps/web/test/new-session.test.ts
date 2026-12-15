@@ -30,7 +30,6 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   quota_state: "none",
   stored_bytes_30d: 0,
   max_stored_bytes: 1,
-  lanes: null,
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 4 * GB,

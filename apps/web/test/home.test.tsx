@@ -33,7 +33,7 @@ function show({ feed = FEED, last = null, at = "/", teams = [{ team_id: "team_a"
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
   const call = vi.fn(async (_name: string, _items: readonly Record<string, unknown>[]) => ({ kind: "response", status: 200, result: { ok: true, results: [{ ok: true, item: { team_id: "team_new", name: "x", version: 1 } }] }, retryAfter: null, date: null, owner: SESSION }));
-  const frame: FrameState = { places: [], projectTeams: null, teams, role: () => "unknown", deviceOpening: opening };
+  const frame: FrameState = { projectNames: new Map(), projectTeams: null, teams, role: () => "unknown", deviceOpening: opening };
   const { host } = render(
     <SessionFeedContext value={feed}>
       <HomeScreen teamClient={{ call } as unknown as RouteClient<"R9">} io={io} frame={frame} online />
@@ -96,6 +96,17 @@ describe("最初の画面（R2）", () => {
     await vi.waitFor(() => expect(call).toHaveBeenCalled());
     expect(call.mock.calls[0]![0]).toBe("teams.create");
     expect(call.mock.calls[0]![1][0]).toMatchObject({ name: "マイチーム" });
+  });
+
+  it("チームの作成を開くと名前の欄にフォーカスがあり、そのまま書ける（#683）", () => {
+    const { host } = show({ teams: [] });
+    const name = document.activeElement as HTMLInputElement;
+    expect(name).toBe(host.querySelector('[role="dialog"] input'));
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "acme");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect([name.value, document.activeElement]).toEqual(["acme", name]);
   });
 });
 

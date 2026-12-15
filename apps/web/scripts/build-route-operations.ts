@@ -14,9 +14,9 @@ const HEADING = "画面一覧";
 const ROUTE_COLUMN = "HTTP のルート";
 const OPERATION_COLUMN = "読む・書く API の操作";
 const OPERATION_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
-// 今あるルート。R18 はサインイン直後のセットアップ（#630）。R7（問い）と R15（オーガナイザーの会話）は欠番で、R8・R10〜R13 は設定の「チーム」（R9）へまとめてやめた（#621）。
+// 今あるルート。R18 はサインイン直後のセットアップ（#630）、R20 はマシンの登録（#668）。R7（問い）と R15（オーガナイザーの会話）は欠番で、R8・R10〜R13 は設定の「チーム」（R9）へまとめてやめた（#621）。
 // やめた番号は使い回さず、ほかの画面の番号を変えない
-const ROUTE_IDS = ["R1", "R2", "R3", "R4", "R5", "R6", "R9", "R14", "R16", "R17", "R18", "R19"] as const;
+const ROUTE_IDS = ["R1", "R2", "R6", "R9", "R14", "R16", "R17", "R18", "R19", "R20"] as const;
 
 type Node = { type: string; value?: string; depth?: number; children?: Node[] };
 

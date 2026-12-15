@@ -157,16 +157,9 @@ const byState = (before: string, after: readonly string[]) => ({
   untouched: (value: unknown, sent: Row) => stateOf(value) === before && sameVersion(value, sent),
 });
 const ANSWERED = byState("waiting", ["answered"]);
-// 取り消しは、止まったスプリントにも打てる。動いているレーンが残れば状態は変わらないので、版が同じときだけ前のままとする
-const CANCELED = {
-  ...byState("running", ["canceled", "cancelling"]),
-  untouched: (value: unknown, sent: Row) => ["running", "stopped"].includes(stateOf(value) as string) && sameVersion(value, sent),
-};
-
-// 表に無い操作と sprints.create（同じ課題を含むスプリントを今回の送信に結び付けられない）は判断できない
+// 表に無い操作は判断できない
 const REREAD: Readonly<Record<string, RereadRule>> = {
   "approvals.answer": { read: "approvals.get", via: "route", itemOf: pick("approval_id"), ...ANSWERED },
-  "sprints.cancel": { read: "sprints.get", via: "route", itemOf: pick("sprint_id"), ...CANCELED },
   "project_transfers.create": {
     read: "projects.get",
     via: "route",

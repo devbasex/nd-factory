@@ -128,15 +128,6 @@
     "home": {
       "title": "セッション"
     },
-    "sprints": {
-      "title": "スプリントの一覧"
-    },
-    "sprintStart": {
-      "title": "スプリントを始める"
-    },
-    "sprintDetail": {
-      "title": "スプリントの詳細"
-    },
     "approvalDetail": {
       "title": "承認の詳細"
     },
@@ -169,6 +160,9 @@
     },
     "machines": {
       "title": "自分のマシン"
+    },
+    "machineNew": {
+      "title": "マシンを登録"
     },
     "setup": {
       "title": "セットアップ"
@@ -261,7 +255,7 @@
       "place_not_allowed": "この実行の場所は今の料金プランで使えません",
       "inference_not_allowed": "この推論の手段は使えません",
       "currency_mismatch": "使った額と上限額の通貨が違います",
-      "local_readonly": "レーンの会話は読むだけです",
+      "local_readonly": "Issue の実行の会話は読むだけです",
       "question_closed": "この問いは、手元の端末で先に答えたか、閉じられています",
       "input_closed": "この答えは、もう渡せなかったか取り下げた後です",
       "primary_repository_missing": "主のリポジトリを 1 つ選んでください",
@@ -270,7 +264,6 @@
       "repository_not_allowed": "このリポジトリは登録できません。GitHub App を結び直し、このリポジトリを選んでください",
       "repository_already_added": "このリポジトリは既に登録されています",
       "organizers_not_ended": "終わっていないオーガナイザーがあるため、閉じられません。先に終えてください",
-      "sprints_not_finished": "終わっていないスプリントがあるため、閉じられません。先に終えるか取り消してください",
       "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用の担当者に頼んでください",
       "github_flow_invalid": "GitHub App を結ぶ操作が無効になりました。始め直してください",
       "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
@@ -280,21 +273,8 @@
       "repo_not_in_project": "このプロジェクトに登録していないリポジトリです。プロジェクトの設定でリポジトリを足してください",
       "issues_unreadable": "GitHub App がこのリポジトリの課題を読めません。GitHub で App の課題の読み取りの権限を承認し、対象のリポジトリに入れてください",
       "issue_not_open": "開いている課題が見つかりません。番号を確かめてください",
-      "issue_in_progress": "同じ課題を進めているスプリントがあります。終わるのを待つか、そのスプリントを取り消してください",
-      "sprints_retired": "スプリントは始めることも続けることもできなくなりました。一覧の「新しいセッション」から始めてください",
       "not_machine_owner": "自分のマシンでないか、登録を解除したマシンです。自分のマシンを選んでください",
-      "repo_not_allowed": "選んだマシンは、このリポジトリを流すことを許していません。マシンでリポジトリを許してください",
       "team_not_enabled": "選んだマシンでは、このプロジェクトのチームがオフです。自分の設定の手元のマシンの「使用するチーム」でオンにしてください",
-      "ndf_unusable": "選んだマシンで NDF か tmux を使えません。マシンで入れてから、つながるのを待ってください",
-      "lane_running": "もう取り消しています。マシンで止まるまで待ってください",
-      "launch_failed": "マシンで ndf run を起動できませんでした",
-      "run_stopped": "NDF が止まりました。理由を直してから、続きから流してください",
-      "run_not_started": "マシンで起動しましたが、課題が動き出しませんでした。マシンで Claude のログインを確かめてから、続きから流してください",
-      "stopped_by_user": "ndf run --stop で止めました。続きから流せます",
-      "run_lost": "ndf run のプロセスが途中で終わりました。続きから流してください",
-      "login_required": "マシンの Claude のログインが要ります。マシンでログインしてから、続きから流してください",
-      "account_limit": "Claude のアカウントの利用の上限に当たりました。枠が戻ってから、続きから流してください",
-      "input_wait": "工程がマシンの端末の入力を待っています。マシンの端末でつないで答えてください",
       "containers_unavailable": "選んだマシンとつながっていないか、マシンで Docker を使えません。マシンの Docker（26 以降）を起動し、nd ランタイムを新しくしてから、つながるのを待ってください",
       "session_containers_full": "このマシンのコンテナが上限の 64 個に達しています。要らないセッションを削除してください",
       "docker_unavailable": "マシンで Docker を使えません。Docker を起動してから、やり直してください",
@@ -312,13 +292,14 @@
       "stop_failed": "コンテナを停止できませんでした。マシンの Docker を確かめてから、もう一度停止してください",
       "delete_failed": "コンテナを削除できませんでした。マシンの Docker を確かめてから、もう一度削除してください",
       "relaunch_limit": "ndf run が途中で落ち続け、起動し直しの回数の上限に達しました。理由を直してから、続きから流してください",
-      "machine_lost": "マシンの登録が解除されたため、続けられません",
       "machine_key_retired": "このキーは止めたキーなので登録できません。手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、新しいフィンガープリントを入れてください",
       "unknown": "処理できませんでした",
       "login_in_progress": "同じ相手のログインか、認証を外す操作を進めています。終えるか取り消してから始めてください。",
       "auth_name_required": "アカウント名を入れてください。",
       "login_not_waiting": "このログインは、もう認証コードを受け付けていません。やり直してください。",
-      "login_closed": "このログインは、もう終わっています。"
+      "login_closed": "このログインは、もう終わっています。",
+      "sessions_not_stopped": "動いているセッションがあるため、閉じられません。先に止めてください",
+      "registration_not_confirming": "このマシンは、確認コードを待っていません。画面の表示が変わるのを待ってください。"
     }
   },
   "held": {
@@ -351,7 +332,6 @@
     "organizer_messages_create": "オーガナイザーの会話へ送る",
     "organizer_messages_withdraw": "会話の項目を取り下げる",
     "approvals_answer": "承認の依頼に答える",
-    "sprints_cancel": "スプリントを取り消す",
     "project_transfers_create": "割り当てを移す",
     "project_transfers_accept": "割り当てを受け入れる",
     "project_transfers_delete": "割り当ての移行を取り下げる",
@@ -388,21 +368,15 @@
       "items": {
         "stopped": "止まったオーガナイザー",
         "waiting": "人を待つもの",
-        "stoppedIssues": "止まった課題",
-        "sprints": "動いているスプリント",
         "allProjects": "すべて",
         "unread": "未読",
         "waitingFor": "待って {{time}}",
-        "organizer": "始めたオーガナイザー: {{title}}",
-        "lanes": "レーン {{finished}}/{{total}}",
-        "phase": "今の工程: {{phase}}"
+        "organizer": "始めたオーガナイザー: {{title}}"
       },
       "empty": {
         "waiting": "人を待つものはありません"
       },
       "states": {
-        "running": "動いている",
-        "stopped": "止まった",
         "stoppedUnread": "読めませんでした",
         "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
         "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
@@ -412,8 +386,6 @@
       "items": {
         "project": "プロジェクト",
         "waitingSince": "待ち始め",
-        "source": "出した元",
-        "openSprint": "スプリントの詳細",
         "answer": "答え",
         "answeredBy": "答えた人",
         "answeredAt": "答えた時刻",
@@ -508,7 +480,6 @@
         "skipIssue": "起票しない"
       },
       "effects": {
-        "drop": "この課題だけを取り消し、ほかの課題は続けます。Pull Request と作業場所は残ります。",
         "mergeRequestChanges": "本番へのマージの承認を却下すると、この課題はそこで止まります。"
       },
       "ci": {
@@ -555,153 +526,6 @@
         "changed": "変わる",
         "unchanged": "変わらない",
         "unchecked": "確かめていない"
-      }
-    },
-    "sprints": {
-      "actions": {
-        "openSessions": "セッションの一覧を開く"
-      },
-      "retired": "スプリントは始められなくなりました。開発は、新しいセッションのキューで流します",
-      "empty": "このプロジェクトのスプリントはまだありません",
-      "states": {
-        "running": "動いている",
-        "stopped": "止まった",
-        "finished": "終わった",
-        "canceled": "取り消した"
-      },
-      "items": {
-        "failed": "失敗 {{count}} 本"
-      }
-    },
-    "sprintDetail": {
-      "sections": {
-        "lanes": "レーン",
-        "events": "進捗の事象",
-        "stopReason": "止まった理由"
-      },
-      "items": {
-        "startedBy": "始めた人と時刻",
-        "place": "実行の場所",
-        "inference": "推論の手段",
-        "cost": "費用",
-        "costUnread": "読めませんでした",
-        "noCost": "まだかかっていません",
-        "after": "{{repos}} を待っています",
-        "stopNext": "承認待ちの一覧で、次にすることを確かめる",
-        "estimate": "費用の参考",
-        "unreadable": "NDF が知らない状態を返しました（{{value}}）。最後に読めた状態を出しています",
-        "statusUnreadable": "マシンの NDF の進みの形が新しく、読めません。最後に読めた状態を出しています",
-        "unmet": "残った受け入れ条件",
-        "offlineSince": "マシンとつながりません。最後に届いた時刻",
-        "resumeInSession": "続きは、新しいセッションで流してください",
-        "attach": "動いている画面へ、マシンの端末からつなぐコマンド",
-        "configDir": "見ているディレクトリ",
-        "resetsAt": "戻る時刻",
-        "canceling": "取り消しています。マシンで止まるのを待っています",
-        "pr": "PR #{{pr}}"
-      },
-      "places": {
-        "hosted": "サービスの実行環境",
-        "machine": "手元のマシン"
-      },
-      "inferences": {
-        "managed": "サービスの推論",
-        "byok": "持ち込みのキー"
-      },
-      "laneStates": {
-        "waiting": "待ち",
-        "assigned": "割り当て済み",
-        "running": "動いている",
-        "waitingHuman": "人を待つ",
-        "finished": "完了",
-        "failed": "失敗",
-        "canceled": "取り消した",
-        "stopped": "止まった"
-      },
-      "issueStates": {
-        "waiting": "待っている",
-        "running": "進めている",
-        "done": "終わった",
-        "failed": "失敗した",
-        "dropped": "外した",
-        "waitingHuman": "人を待っている",
-        "stopped": "止まった",
-        "partial": "終わった（条件が残る）"
-      },
-      "empty": {
-        "lanes": "レーンはまだありません",
-        "events": "進捗の事象はまだありません"
-      },
-      "actions": {
-        "cancel": "取り消す",
-        "older": "古い事象を読む"
-      },
-      "cancel": {
-        "title": "スプリントを取り消す",
-        "body_one": "{{count}} 本のレーンを取り消します。取り消した後は元に戻せません",
-        "body_other": "{{count}} 本のレーンを取り消します。取り消した後は元に戻せません",
-        "keepsRunning": "動いているレーンは、マシンで止まってから取り消しになります。止まる前に済んだ課題は、終わったままです"
-      },
-      "states": {
-        "canceled": "取り消しを受け付けました",
-        "ended": "このスプリントはもう終わっています。今の状態を読み直しました",
-        "changed": "スプリントが変わりました。今の状態を読み直しました",
-        "failed": "取り消せませんでした",
-        "started": "始めました"
-      },
-      "eventKinds": {
-        "assigned": "マシンに割り当てた",
-        "resumed": "続きから流した",
-        "canceling": "取り消しを求めた",
-        "canceled": "取り消した",
-        "failed": "失敗した",
-        "running": "動いている",
-        "waitingHuman": "人を待っている",
-        "stopped": "止まった",
-        "done": "終わった",
-        "partial": "終わった（条件が残る）",
-        "unreadable": "状態を読めなかった"
-      }
-    },
-    "sprintStart": {
-      "sections": {
-        "lanes": "レーンの計画",
-        "usage": "実行の場所と使える量"
-      },
-      "items": {
-        "selected": "選んだ課題 {{count}} 件",
-        "after": "先に終えるレーン",
-        "parallel": "なし（並列に動く）",
-        "usage": "今月の使った額 / 上限額",
-        "noCap": "上限額なし",
-        "unread": "読めませんでした",
-        "all": "すべて",
-        "chooseMachine": "マシンを選ぶ",
-        "machineOffline": "{{name}}（つながっていない。つながるまで待ちになる）",
-        "machineTeamOff": "{{name}}（使用するチームがオフ）",
-        "machinesUnread": "自分のマシンを読めませんでした"
-      },
-      "empty": {
-        "candidates": "このプロジェクトに開いている課題がありません",
-        "filtered": "絞り込みに合う課題がありません",
-        "lanes": "課題を選ぶと、リポジトリごとのレーンがここに出ます",
-        "machines": "レーンを流せるマシンがありません。先に自分のマシンを登録してください"
-      },
-      "actions": {
-        "start": "始める",
-        "openIssues": "GitHub の課題を開く",
-        "openUsage": "使える量と費用を開く",
-        "openSprints": "スプリントの一覧で確かめる",
-        "anew": "別のスプリントとして始める",
-        "openMachines": "自分のマシンを開く",
-        "addIssue": "課題を足す"
-      },
-      "anew": {
-        "title": "別のスプリントとして始めますか",
-        "body": "先の開始が済んでいれば、スプリントが 2 つになります"
-      },
-      "states": {
-        "failed": "始められませんでした"
       }
     },
     "me": {
@@ -784,7 +608,7 @@
       },
       "targets": {
         "title": "通知先",
-        "help": "承認を待つ依頼ができたとき、スプリントが終わったとき、課題が止まったときに知らせます",
+        "help": "承認を待つ依頼ができたときと、NDF の質問や作業が人を待っているときに知らせます",
         "empty": "通知先はまだありません。足すまで、どこにも知らせません",
         "kinds": {
           "web_push": "端末の通知",
@@ -864,7 +688,7 @@
           "saved": "使用するチームを保存しました",
           "off": "オフにする",
           "offTitle": "使用するチームから外しますか",
-          "offBody": "{{machine}} で、{{team}} のプロジェクトの開発を新しく始められなくします。スプリントの、動いているレーンは終わるまで続き、待っているレーンは始まりません。止めるには、スプリントの画面で取り消してください",
+          "offBody": "{{machine}} で、{{team}} のプロジェクトのセッションを新しく始めることも、再開することもできなくします",
           "offKeep": "終わるまで続ける",
           "offStop": "停止する（会話と作業内容は残ります）"
         },
@@ -876,11 +700,7 @@
           "saved": "同時実行の上限を保存しました",
           "value": "コンテナごと {{container}} 件 ・ マシン全体 {{machine}} 件",
           "valueAuto": "コンテナごと {{container}} 件 ・ マシン全体 自動"
-        },
-        "laneRepos": "画面から開発を流すことを許したリポジトリ",
-        "laneConcurrency": "同時に進める課題 {{count}} 件",
-        "laneConcurrencyUnset": "同時に進める課題の数は NDF の設定のまま",
-        "maxLanes": "同時に受けるレーン {{count}} 本"
+        }
       },
       "register": {
         "title": "手元のマシンを登録する",
@@ -917,7 +737,6 @@
         "containerHook": "どちらの場合も、設置の後に PC から次を打ち、開発コンテナの Claude Code に hook を入れます。コンテナを作り直したときも打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます"
       },
       "setup": {
-        "title": "マシンを登録",
         "osLabel": "登録するマシンの OS",
         "os": {
           "macos": "macOS",
@@ -930,16 +749,15 @@
           "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで打ってください。"
         },
         "prereq": {
-          "macos": "Node.js 24 以上と tmux が要ります。無ければ brew install node tmux で入れてください。管理者の権限（sudo）は使いません。",
-          "linux": "Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux などで入れてください。",
-          "wsl": "WSL の中に Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux で入れてください。"
+          "macos": "Node.js 24 以上が要ります。無ければ brew install node で入れてください。管理者の権限（sudo）は使いません。",
+          "linux": "Node.js 24 以上が要ります。無ければ https://nodejs.org/ の手順で入れてください。",
+          "wsl": "WSL の中に Node.js 24 以上が要ります。無ければ https://nodejs.org/ の手順で入れてください。"
         },
         "command": "このコマンドを 1 つ打つと、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
         "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
         "waiting": "マシンからの接続を待っています。つながると、この表示は自分で変わります。",
         "reissue": "コードを作り直す",
         "legacy": "前の手順で登録する",
-        "lost": "コードを受け取れませんでした。作り直してください",
         "found": "{{name}}（{{os}}）が見つかりました。",
         "typeCode": "ターミナルに、次の確認コードを打ってください。打つと登録が終わり、常駐サービスと Claude Code の hook が入ります。",
         "grants": "登録すると、このアカウントの画面から、このマシンでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
@@ -954,12 +772,24 @@
           "wsl": "Windows に Docker Desktop を入れ、設定の Resources → WSL integration でこのディストリビューションをオンにしてください。"
         },
         "runtimeName": "nd ランタイム",
-        "runtimeOutdated": "が古い版です。このダイアログを閉じて、もう一度「マシンを登録」からコマンドを打ってください。",
+        "runtimeOutdated": "が古い版です。コードを作り直して、もう一度コマンドを打ってください。",
         "done": "{{name}} を登録しました。マシンが起きている間は、自分でつながります。",
         "updated": "{{name}} を更新しました。",
         "expired": "コードの期限が切れました。作り直してください。",
         "declined": "ターミナルで取りやめました。何も登録していません。",
-        "failed": "確認コードを 3 回違えたので、このコードは使えなくなりました。作り直してください。"
+        "failed": "確認コードを 3 回違えたので、このコードは使えなくなりました。作り直してください。",
+        "lead": "登録するマシンのターミナルでコマンドを 1 つ打つと、自動でつながります。",
+        "backToSetup": "セットアップに戻る",
+        "backToMachines": "自分のマシンに戻る",
+        "stages": {
+          "command": "コマンドを打つ",
+          "connect": "接続を確かめる",
+          "environment": "動作環境を確かめる"
+        },
+        "commandLost": "コマンドは 1 回だけ出すので、読み直した後は出せません。もう打ったなら、このまま待ってください。まだ打っていなければ、コードを作り直してください。",
+        "codeLost": "確認コードは 1 回だけ出すので、読み直した後は出せません。出し直して、ターミナルに打ってください。前の確認コードは使えなくなります。",
+        "renewCode": "確認コードを出し直す",
+        "nextAuth": "次へ: NDF の認証を設定"
       }
     },
     "projectSettings": {
@@ -997,17 +827,17 @@
       },
       "transfer": {
         "title": "割り当てを移しますか",
-        "body_one": "終わっていないスプリント {{count}} 件を取り消します。動いているレーンは、マシンで止まるのを待ちます。取り消したスプリントは戻りません",
-        "body_other": "終わっていないスプリント {{count}} 件を取り消します。動いているレーンは、マシンで止まるのを待ちます。取り消したスプリントは戻りません"
+        "body_one": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、割り当てを移し終えた後です",
+        "body_other": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、割り当てを移し終えた後です"
       },
       "withdraw": {
         "title": "割り当ての移行を取り下げますか",
-        "body": "止めたスプリントは戻りません。始め直してください"
+        "body": "止めたセッションは止まったままです。続けるには、セッションを再開してください"
       },
       "close": {
         "title": "プロジェクトを閉じますか",
-        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{n}} 件）",
-        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{n}} 件）"
+        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。動いているセッションがあると閉じられません（今 {{count}} 件）",
+        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。動いているセッションがあると閉じられません（今 {{count}} 件）"
       },
       "states": {
         "renamed": "名前を変えました",
@@ -1201,8 +1031,8 @@
         "used": "今月の使った額",
         "cap": "今の上限額",
         "noCap": "上限なし",
-        "start": "スプリントを始められるか",
-        "startable": "始められます",
+        "start": "月間上限額の判定",
+        "startable": "上限に達していません",
         "currency": "通貨: {{currency}}（チームの通貨のまま変えません）",
         "unread": "読めませんでした"
       },
@@ -1213,7 +1043,7 @@
       },
       "below": {
         "title": "今月の使った額より小さい上限額です",
-        "body": "今月はこの後スプリントを始められなくなります"
+        "body": "サービスが費用を払う実行を、今月はこの後始められなくなります。自分のマシンのセッションは続けられます"
       },
       "empty": {
         "cap": "月間上限額はまだ決めていません",
@@ -1393,14 +1223,6 @@
         "invalid": "選択肢を選び直してください"
       }
     },
-    "sprints_cancel": {
-      "reason": {
-        "label": "取り消す理由（任意）",
-        "required": "理由を書いてください",
-        "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
-      }
-    },
     "issue_candidates_list": {
       "query": {
         "label": "絞り込み（題と番号）",
@@ -1423,32 +1245,6 @@
         "label": "番号で足す（リポジトリ#番号）",
         "required": "課題を acme/web#12 の形で書いてください",
         "invalid": "課題を acme/web#12 の形で書いてください"
-      }
-    },
-    "sprints_create": {
-      "issues": {
-        "label": "課題",
-        "required": "課題を 1 つ以上選んでください",
-        "tooFew": "課題を 1 つ以上選んでください",
-        "tooMany": "1 回に選べるのは 20 件までです",
-        "invalid": "課題を選び直してください"
-      },
-      "lanes": {
-        "label": "レーンの順",
-        "required": "レーンの順を選んでください",
-        "tooMany": "レーンが多すぎます",
-        "invalid": "レーンの順を選び直してください"
-      },
-      "machine_id": {
-        "label": "レーンを流すマシン",
-        "required": "マシンを選んでください",
-        "invalid": "マシンを選び直してください"
-      },
-      "title": {
-        "label": "スプリントの題（任意）",
-        "required": "題を書いてください",
-        "tooLong": "題が長すぎます",
-        "invalid": "題を書き直してください"
       }
     },
     "delegations_create": {
@@ -1825,12 +1621,12 @@
     },
     "session": {
       "flow": "手元の会話",
-      "roleConductor": "レーン",
+      "roleConductor": "Issue の実行",
       "placeHost": "ホスト",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "最後に受けた時刻",
       "lastRead": "最後に読んだ時刻",
-      "readOnly": "レーンの会話は読むだけです",
+      "readOnly": "Issue の実行の会話は読むだけです",
       "empty": "まだ発言がありません",
       "older": "古い分を読む",
       "olderFailed": "古い分を読めませんでした",
@@ -1866,11 +1662,7 @@
       "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）。ホストの会話は届いています",
       "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
       "responseUnverified": "{{at}} に、マシンが署名を検証できない応答を受け、使わずに捨てました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
-      "updateSteps": "更新の手順",
-      "tmuxMissing": "レーンを受けられません（tmux が見つかりません）。マシンに tmux を入れ、`install` をもう一度打ってください",
-      "ndfMissing": "レーンを受けられません（ndf が見つかりません）。マシンに NDF を入れ、`install` をもう一度打ってください",
-      "ndfTooOld": "レーンを受けられません（NDF が `ndf run` の `--detach` か `--stop` を知らない版です）。両方を持つ版に上げてください",
-      "ndfFailed": "レーンを受けられません（ndf が動きません）。マシンの端末で `ndf run --help` を打つと理由が出ます"
+      "updateSteps": "更新の手順"
     },
     "list": {
       "title": "セッション",
@@ -2206,6 +1998,49 @@
       "note": "回答の文（任意）",
       "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認カードで答えてください",
       "answeredOption": "選んだ選択肢"
+    },
+    "control": {
+      "menu": "操作",
+      "menuOf": "{{name}} の操作",
+      "stop": "停止",
+      "resume": "再開",
+      "delete": "削除",
+      "stopSent": "停止を指示しました",
+      "deleteSent": "削除を指示しました",
+      "state": {
+        "preparing": "準備しています",
+        "stopping": "停止しています",
+        "deleting": "削除しています",
+        "failed": "失敗しました",
+        "unsaved": "未保存の変更があります"
+      },
+      "progress": {
+        "preparing": "セッションを準備しています",
+        "stopping": "停止しています。開発を区切りのよい所で止めるまで、最長 120 秒かかります",
+        "deleting": "未保存の変更が無いかを調べて、削除しています"
+      },
+      "unsaved": {
+        "kept": "未保存の変更があるため、削除していません。削除するには、もう一度「削除」を押して数を確かめてください。",
+        "counts": "保存していない変更 {{changes}} 件 ・ push していないコミット {{commits}} 件 ・ stash {{stashes}} 件",
+        "unknown": "未保存の変更の数を調べられませんでした。残っている変更があるかもしれません"
+      },
+      "confirm": {
+        "stop": {
+          "title": "セッションを停止しますか",
+          "body": "開発を区切りのよい所で止めてから停止します。最長 120 秒かかり、過ぎたら今の工程を捨てて止めます。会話と作業内容は残り、後で再開できます。",
+          "action": "停止する"
+        },
+        "delete": {
+          "title": "セッションを削除しますか",
+          "body": "コンテナと、その中の作業内容を削除します。元に戻せません。未保存の変更があれば、削除せずに数を示します。",
+          "action": "削除する"
+        },
+        "deleteUnsaved": {
+          "title": "未保存の変更も削除しますか",
+          "body": "次の変更は失われ、元に戻せません。数が変わっていれば、削除せずにもう一度確かめます。",
+          "action": "変更も含めて削除する"
+        }
+      }
     }
   },
   "externalLink": {

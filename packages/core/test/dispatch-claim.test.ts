@@ -108,7 +108,7 @@ const putNote: Handler = async (item) => {
     result: { ok: true, item: { title: note.title } },
     writes: [
       putIfAbsent({
-        table: "sprints",
+        table: "notices",
         item: {
           pk: `PROJECT#${note.project_id}`,
           sk: `NOTE#${note.title}`,
@@ -208,7 +208,7 @@ const summaryRows = (s: ReturnType<typeof setup>) =>
   s.table.rows("audit").filter((row) => row["item_index"] === undefined);
 const notesOf = (s: ReturnType<typeof setup>) =>
   s.table
-    .rows("sprints")
+    .rows("notices")
     .filter((row) => String(row["sk"]).startsWith("NOTE#"));
 const errorLines = (s: ReturnType<typeof setup>) =>
   s.lines
@@ -647,7 +647,7 @@ describe("dispatch の冪等の鍵の段: 全部か無かの借り", () => {
     ]);
     const committed = s.table.transactions
       .slice(transactions)
-      .filter((t) => t.some((i) => i.table === "sprints"));
+      .filter((t) => t.some((i) => i.table === "notices"));
     expect(committed).toHaveLength(1);
     expect(
       committed[0]!
@@ -698,7 +698,7 @@ describe("dispatch の冪等の鍵の段: 全部か無かでの保存済みの�
     const s = setup();
     await dispatch(call("notes.gather", [ONE]), s.deps);
     expect(titles(s)).toEqual(["one"]);
-    s.table.seed("sprints", {
+    s.table.seed("notices", {
       pk: `PROJECT#${P_A}`,
       sk: "NOTE#two",
       schema_version: 1,
@@ -783,7 +783,7 @@ describe("dispatch の冪等の鍵の段: 全部か無かでの保存済みの�
   it("送り直しが保存済みの成功を返した要素と、照会が保存済みの成功を返した要素は、同じ要求の中でどちらも保存済みの結果のまま返す", async () => {
     const s = setup();
     await dispatch(call("notes.gather", [ONE, TWO]), s.deps);
-    s.table.seed("sprints", {
+    s.table.seed("notices", {
       pk: `PROJECT#${P_A}`,
       sk: "NOTE#three",
       schema_version: 1,

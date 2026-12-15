@@ -13,11 +13,7 @@ export const SNAPSHOT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 type Body =
   | { type: "value"; value: unknown; fetchSeq: number }
   // 消した対象を、遅れて届いた古い成功で作り直さないための印
-  | { type: "gone"; fetchSeq: number }
-  // 一覧の読み出しの記録。写しの無い対象の古い詳細も採らない
-  | { type: "list"; ids: string[]; fetchSeq: number };
-
-type ListScope = { kind: SnapshotKind; projectId: string };
+  | { type: "gone"; fetchSeq: number };
 
 type Write = (tx: GuardedTx) => Promise<boolean>;
 
@@ -47,7 +43,6 @@ export type CacheStore = {
   markGone(guard: Guard, kind: SnapshotKind, targetId: string, goneSeq: number): Promise<void>;
   // 削除の印を、ほかの書き込みと同じトランザクションで書くとき
   prepareGone(guard: Guard, kind: SnapshotKind, targetId: string, goneSeq: number): Promise<Write | null>;
-  recordList(guard: Guard, scope: ListScope, ids: string[], fetchSeq: number): Promise<void>;
   dropProjects(tx: GuardedTx, projectTags: string[]): Promise<void>;
   purgeExpired(): Promise<number>;
   lastReceivedAt(): Promise<number | null>;
@@ -88,8 +83,6 @@ export function limited(kind: SnapshotKind, value: unknown): unknown {
 }
 
 export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): CacheStore {
-  const listId = (tagKey: CryptoKey, scope: ListScope) => tagOf(tagKey, scope.kind, "list", scope.projectId);
-
   // 行を読んで復号する。書くときに iv を比べるため、行の iv も返す
   async function load(key: CryptoKey, id: string) {
     const row = await db.get("snapshots", id);
@@ -116,13 +109,8 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
     ...sealed,
   });
 
-  async function commitAndNotify(guard: Guard, writes: Write[]): Promise<void> {
-    const result = await withAuthzLock("exclusive", () =>
-      commitGuarded(guard, async (tx) => {
-        for (const write of writes) if (!(await write(tx))) return false;
-        return true;
-      }),
-    );
+  async function commitAndNotify(guard: Guard, write: Write): Promise<void> {
+    const result = await withAuthzLock("exclusive", () => commitGuarded(guard, write));
     if (result === "committed") notify({ type: "gone" });
   }
 
@@ -194,21 +182,10 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       const current = await load(key, id);
       if (current !== null && current.body.fetchSeq > fetchSeq) return null;
 
-      // 対象が入る一覧の記録が後の番号で、対象を返していなければ採らない
-      let list: { id: string; iv: Uint8Array | null } | null = null;
-      const [project] = projects;
-      if (def.list !== undefined && project !== undefined) {
-        const lid = await listId(tagKey, { kind: def.list as SnapshotKind, projectId: project });
-        const record = await load(key, lid);
-        list = { id: lid, iv: record?.row.iv ?? null };
-        if (record?.body.type === "list" && record.body.fetchSeq > fetchSeq && !record.body.ids.includes(targetId)) return null;
-      }
-
       const projectTags = await Promise.all(projects.map((p) => tagOf(tagKey, p)));
       const next = row(id, kind, projectTags, await seal(key, { type: "value", value: limited(kind, value), fetchSeq }), receivedAt);
       return async (tx) => {
         if (!(await unchanged(tx, id, current?.row.iv ?? null))) return false;
-        if (list !== null && !(await unchanged(tx, list.id, list.iv))) return false;
         await tx.objectStore("snapshots").put(next);
         return true;
       };
@@ -228,32 +205,12 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
     async markGone(guard, kind, targetId, goneSeq) {
       if (kindDefOf(kind) === null) return;
       const write = await goneWrite(guard, kind, await tagOf(guard.keys.tagKey, kind, targetId), goneSeq);
-      if (write !== null) await commitAndNotify(guard, [write]);
+      if (write !== null) await commitAndNotify(guard, write);
     },
 
     async prepareGone(guard, kind, targetId, goneSeq) {
       if (kindDefOf(kind) === null) return null;
       return goneWrite(guard, kind, await tagOf(guard.keys.tagKey, kind, targetId), goneSeq);
-    },
-
-    async recordList(guard, scope, ids, fetchSeq) {
-      const { key, tagKey } = guard.keys;
-      const lid = await listId(tagKey, scope);
-      const current = await load(key, lid);
-      if (current !== null && current.body.fetchSeq > fetchSeq) return;
-      const projectTag = await tagOf(tagKey, scope.projectId);
-      const record = row(lid, scope.kind, [projectTag], await seal(key, { type: "list", ids, fetchSeq }));
-      const writes: Write[] = [putIfUnchanged(lid, current?.row.iv ?? null, record)];
-      // 一覧が返さなかった対象の写しは印に置き換える
-      const rows = await db.getAllFromIndex("snapshots", "projectTags", projectTag);
-      for (const found of rows) {
-        if (kindDefOf(found.kind)?.list !== scope.kind) continue;
-        const returned = await Promise.all(ids.map((targetId) => tagOf(tagKey, found.kind, targetId)));
-        if (returned.includes(found.id)) continue;
-        const write = await goneWrite(guard, found.kind, found.id, fetchSeq);
-        if (write !== null) writes.push(write);
-      }
-      await commitAndNotify(guard, writes);
     },
 
     async dropProjects(tx, projectTags) {
@@ -271,7 +228,7 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       return expired.length;
     },
 
-    // 印と一覧の記録は写しが無いものとして数えない
+    // 印は写しが無いものとして数えない
     async lastReceivedAt() {
       const owner = await readOwner(db);
       if (owner === null) return null;

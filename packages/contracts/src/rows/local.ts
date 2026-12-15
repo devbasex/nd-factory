@@ -66,29 +66,6 @@ export const placeEntry = z.object({
 });
 export type PlaceEntry = z.infer<typeof placeEntry>;
 
-// 画面から開発を流すための、マシンの側の用意（machines.md の「マシンが知らせること」）。
-// 流すことを許したリポジトリの数・リポジトリごとの同時に進める課題の数・同時に受けるレーンの数の上限
-export const LANE_REPOS_MAX = 100;
-export const LANE_CONCURRENCY_MAX = 16;
-export const MACHINE_LANES_MAX = 16;
-export const laneReport = z.object({
-  // 持ち主が install --lane-repo で許したリポジトリ。手元のパスは持たない
-  repos: z
-    .array(
-      z.object({
-        // GitHub の名前（<持ち主>/<リポジトリ>）
-        repo: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/),
-        // 同時に進める課題の数。決めていなければ null（NDF の設定に従う）
-        concurrency: z.int().min(1).max(LANE_CONCURRENCY_MAX).nullable(),
-      }),
-    )
-    .max(LANE_REPOS_MAX),
-  max_lanes: z.int().min(1).max(MACHINE_LANES_MAX),
-  // 今レーンを受けられない理由。許したリポジトリが無ければ調べないので空
-  problems: z.array(z.enum(["tmux_missing", "ndf_missing", "ndf_too_old", "ndf_failed"])).max(4),
-});
-export type LaneReport = z.infer<typeof laneReport>;
-
 // セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）
 export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old"]);
 export type ContainerHostState = z.infer<typeof containerHostState>;
@@ -131,8 +108,6 @@ export const machineRow = overwriteRow(1, {
   // 最後のハートビートの値（nd pause の間は真）
   paused: z.boolean().optional(),
   places: z.array(placeEntry).max(PLACES_MAX).optional(),
-  // 最後に知らせた、レーンを流すための用意（まだ知らせていなければ無い）
-  lanes: laneReport.optional(),
   // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
   containers: containerHostState.optional(),
   // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）
@@ -234,6 +209,10 @@ const sessionFile = z.object({
   last_at: utcDateTime,
 });
 
+// 会話のタイトル。nd ランタイムが会話ログから決める（machines.md の「会話のタイトル」）。会話の中身を含むので、会話と同じ人だけに見せる
+export const SESSION_TITLE_MAX = 200;
+export const sessionTitle = z.string().min(1).max(SESSION_TITLE_MAX);
+
 export const localSessionRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   container_id: containerId,
@@ -243,6 +222,8 @@ export const localSessionRow = overwriteRow(1, {
   parent_file_id: fileId.optional(),
   tool_use_id: z.string().min(1).max(128).optional(),
   name: z.string().max(128),
+  // 会話のタイトル。タイトルを送らない版の nd ランタイムの会話と、まだタイトルの無い会話には無い
+  title: sessionTitle.optional(),
   role: localRole,
   started_at: utcDateTime,
   ndf_version: z.string().min(1).max(32).optional(),
