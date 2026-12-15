@@ -2316,7 +2316,7 @@
         "accountName": "Account name (lowercase letters, digits, - and _, up to 32)",
         "addAccount": "Add account",
         "twoAccounts": "With two or more accounts, work continues on another account when one reaches its usage limit. NDF picks the account each time it starts.",
-        "noDirectLogin": "Do not sign in to the same Claude account both here and with claude auth login. One of the sign-ins will expire.",
+        "separateLogin": "To use a Claude account you already use on this computer, sign in once here. Your existing sign-in on the computer keeps working.",
         "started": "Sign-in started. Waiting for the machine.",
         "enterCode": "Enter this code on the provider's page and approve.",
         "openSite": "Open the approval page",

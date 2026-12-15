@@ -169,7 +169,7 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
         <h4>{t(KIND_KEYS.claude.title)}</h4>
         <p className="nd-note">{t(KIND_KEYS.claude.lead)}</p>
         <p className="nd-note">{t("settings.machines.auth.twoAccounts")}</p>
-        <p className="nd-note">{t("settings.machines.auth.noDirectLogin")}</p>
+        <p className="nd-note">{t("settings.machines.auth.separateLogin")}</p>
         {accounts.length === 0 ? <p className="nd-note">{t("settings.machines.auth.noAccounts")}</p> : null}
         <ul className="nd-auth-rows">
           {accounts.map((name) => row({ kind: "claude", name }))}
