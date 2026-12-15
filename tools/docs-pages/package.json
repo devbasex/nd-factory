@@ -1,0 +1,8 @@
+{
+  "name": "nd-factory-docs-pages",
+  "private": true,
+  "description": "文書の HTML の図を描く道具（.github/workflows/docs-pages.yml が使う）。ブラウザーを伴うので、ルートの依存に入れない",
+  "dependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0"
+  }
+}
