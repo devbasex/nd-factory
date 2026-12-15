@@ -9,6 +9,7 @@ import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operati
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { GITHUB_FLOW_KEY, keepGithubReturn, saveGithubFlow } from "../src/app/github-flow.ts";
 import { GithubConnect } from "../src/screens/project-new-github.tsx";
+import { BLIND_KEY } from "../src/screens/shared/write.ts";
 import { ProjectNewScreen } from "../src/screens/project-new.tsx";
 import { ProjectSettingsScreen } from "../src/screens/project-settings.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
@@ -156,10 +157,10 @@ function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameS
 }
 
 // 設定の「チーム」の GitHub との接続の項目に置く、GitHub App を結ぶ部品（#621 で R10 から移した）
-function githubScreen(handler: Handler, ready = true) {
+function githubScreen(handler: Handler, ready = true, io: ScreenIo = ioOf(deviceOf().device)) {
   const { client, calls } = clientOf(handler);
   const onLinked = vi.fn();
-  const view = render(<GithubConnect client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} teamId={TEAM_A} returnTo={`/t/${TEAM_A}?item=github`} ready={ready} onLinked={onLinked} />);
+  const view = render(<GithubConnect client={client as RouteClient<"R9">} io={io} teamId={TEAM_A} returnTo={`/t/${TEAM_A}?item=github`} ready={ready} onLinked={onLinked} />);
   const named = (name: string) => calls.filter((c) => c.name === name);
   return { ...view, calls, named, onLinked };
 }
@@ -577,6 +578,81 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       saveGithubFlow(sessionStorage, TEAM_A, STATE);
       expect(keepGithubReturn(sessionStorage, "?code=x&state=other")).toBe("/");
       expect(sessionStorage.getItem(GITHUB_FLOW_KEY)).not.toContain("code");
+    });
+
+    // 照合できない間の印が立つタブ。端末のデータを使えないタブと、別のタブの印が残っているタブ（#687）
+    const BLINDED: [string, () => ScreenDevice | null][] = [
+      ["端末のデータを使えないタブ", () => null],
+      [
+        "照合できない間の印が残っているタブ",
+        () => {
+          localStorage.setItem(BLIND_KEY, JSON.stringify([{ n: "mark-other-tab", until: NOW + 60_000 }]));
+          return deviceOf().device;
+        },
+      ],
+    ];
+    const STARTED = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };
+    const flowState = () => (JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "null") as { state?: string } | null)?.state;
+
+    describe.each(BLINDED)("%s", (_tab, device) => {
+      it.each(["GitHub App を入れる", "入れてある App を結ぶ"])("「%s」は確認のダイアログを通して始め、GitHub へ移る", async (label) => {
+        const { host, named } = githubScreen(handlerOf({ "github_installations.start": () => ({ ok: true, item: STARTED }) }), true, ioOf(device()));
+        click(buttonNamed(github(host), label));
+        await until(() => expect(dialogButton(host, "新しく送る")).toBeDefined());
+        expect(named("github_installations.start")).toHaveLength(0);
+        click(dialogButton(host, "新しく送る"));
+        // GitHub へ移る直前に、戻りを受け取るための state を残す
+        await until(() => expect(flowState()).toBe(STATE));
+        expect(named("github_installations.start")).toHaveLength(1);
+        expect(named("github_installations.start")[0]!.item).toMatchObject({ team_id: TEAM_A });
+      });
+
+      it("GitHub から戻った後の確かめと結ぶも、確認のダイアログを通して最後まで進む", async () => {
+        returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
+        const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(device()));
+        await until(() => expect(dialogButton(host, "新しく送る")).toBeDefined());
+        expect(named("github_installations.verify")).toHaveLength(0);
+        click(dialogButton(host, "新しく送る"));
+        await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
+        expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
+        click(buttonNamed(github(host), "選んだリポジトリを結ぶ"));
+        await until(() => expect(dialogButton(host, "新しく送る")).toBeDefined());
+        expect(named("github_installations.link")).toHaveLength(0);
+        click(dialogButton(host, "新しく送る"));
+        await until(() => expect(note(host)).toBe("GitHub App を結びました"));
+        expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001, 2002] });
+        await until(() => expect(onLinked).toHaveBeenCalled());
+      });
+    });
+
+    it("結果の分からない始める件が残っていれば、確かめ直す操作を出し、確定したら GitHub へ移る", async () => {
+      const LEFT_KEY = "01935b4e-7c2a-7d10-8f3e-00000000c001";
+      const write = {
+        id: "left-1",
+        operation: "github_installations.start",
+        userId: SESSION.userId,
+        target: JSON.stringify([["team_id", TEAM_A]]),
+        projectId: null,
+        item: { team_id: TEAM_A, idempotency_key: LEFT_KEY },
+        input: {},
+        idempotencyKey: LEFT_KEY,
+        resend: "with_body",
+        phase: "stopped",
+        sentAt: NOW,
+        sentPerf: 0,
+        lastReply: null,
+      };
+      const records = { claim: async (_w: unknown, anew: boolean) => (anew ? { kind: "created" } : { kind: "existing", write }), update: async () => {}, remove: async () => {} };
+      const device = { ...deviceOf().device, records } as unknown as ScreenDevice;
+      // 確かめ直すは、冪等キーの期限の内かを API の時刻で確かめてから同じキーで送る
+      const io = { ...ioOf(device), readTime: async () => ({ reply: reply([]), apiNow: NOW, since: { perf: 0, wall: NOW } }) } as ScreenIo;
+      const { host, named } = githubScreen(handlerOf({ "github_installations.start": () => ({ ok: true, item: STARTED }) }), true, io);
+      click(buttonNamed(github(host), "GitHub App を入れる"));
+      await until(() => expect(buttonNamed(github(host), "確かめ直す")).toBeDefined());
+      expect(named("github_installations.start")).toHaveLength(0);
+      click(buttonNamed(github(host), "確かめ直す"));
+      await until(() => expect(flowState()).toBe(STATE));
+      expect(named("github_installations.start").map((c) => c.item["idempotency_key"])).toEqual([LEFT_KEY]);
     });
 
     it("確かめるのを断られたら理由を出し、始め直せる", async () => {
