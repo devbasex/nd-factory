@@ -142,8 +142,11 @@ export type DelegationRecord = {
   readonly stored: StoredVersion;
 };
 
+// 秘密の部分の要約・期限・取り消しを持つ資格の行（委任とマシン）
+type CredentialRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
+
 // 手元のマシンの行の読んだ値（#7）
-export type MachineRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
+export type MachineRecord = CredentialRecord;
 
 // ホステッドの 1 回の実行の行の読んだ値。終わった実行・前の世代の token は断つ（I11）。
 // exchangedGeneration は引き換えの token を使い終えた世代（まだなら null）。世代ごとに持つため、世代を上げても消し直さない。
@@ -254,6 +257,14 @@ function isExpired(iso: string, nowMs: number): boolean {
   return !Number.isFinite(at) || at <= nowMs;
 }
 
+// 読んだ資格の行の照らし。署名 → 取り消し → 期限の順に見て、外れればその内訳、通れば null（行が無いのは呼び手が signature にする）
+function credentialFault(secret: string, row: CredentialRecord, clock: Clock): Outcome | null {
+  if (!secretMatches(secret, row.secretSha256)) return unauthorized("signature");
+  if (row.revokedAt !== null) return unauthorized("revoked");
+  if (isExpired(row.expiresAt, clock.epochMs())) return unauthorized("expired");
+  return null;
+}
+
 // 結ぶための照らし: 新しいサインインであることと、IdP の主体のサーバーの側での取得（検証した username で利用者プールを引き、
 // 利用者があり sub が token と同じこと）。外れは unauthorized（利用者が無いか別の sub が返るのは、外したログインの古い token に当たる）。
 // 表示の名前（accountLabel）は属性 email を前後の空白を除いて小文字へそろえた値で、無いか空なら null（ここでは断らない。sessions.create は結べる）。
@@ -341,10 +352,9 @@ async function delegation(token: string, deps: AuthDeps): Promise<Outcome> {
   if (parsed === null || userId === null || delegationId === null) return unauthorized("shape");
   // 委任の行と委任の使った時刻の行を強い整合で並べて読む
   const [row, used] = await Promise.all([deps.readers.delegation(userId, delegationId), deps.db.get("users", usedKeyOf(userId, delegationId), true)]);
-  if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
-  const now = deps.clock.epochMs();
-  if (row.revokedAt !== null) return unauthorized("revoked");
-  if (isExpired(row.expiresAt, now)) return unauthorized("expired");
+  if (row === null) return unauthorized("signature");
+  const fault = credentialFault(parsed.secret, row, deps.clock);
+  if (fault !== null) return fault;
   // 秘密・取り消し・期限を通した後、委任した人の今の席の照らしを通したときだけ使った時刻の行を書く（外れた要求では作らず書き換えない）
   await touch(userId, delegationId, row, used, deps);
   return ok({ kind: "delegation", userId, delegationId, scope: row.scope, clientName: row.clientName });
@@ -413,10 +423,8 @@ async function machine(token: string, deps: AuthDeps): Promise<Outcome> {
   const machineId = parsed === null ? null : parseId("mch", parsed.second);
   if (parsed === null || userId === null || machineId === null) return unauthorized("shape");
   const row = await deps.readers.machine(userId, machineId);
-  if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
-  if (row.revokedAt !== null) return unauthorized("revoked");
-  if (isExpired(row.expiresAt, deps.clock.epochMs())) return unauthorized("expired");
-  return ok({ kind: "machine", userId, machineId });
+  if (row === null) return unauthorized("signature");
+  return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "machine", userId, machineId });
 }
 
 function signedClaims(token: string, audience: string, deps: AuthDeps): CheckResult<SignedClaims> {
