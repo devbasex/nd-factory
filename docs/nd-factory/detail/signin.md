@@ -11,7 +11,6 @@ covers:
   - "packages/core/src/auth/verify-login-link.ts"
   - "apps/web/src/auth.ts"
   - "apps/web/src/app/boot.ts"
-  - "apps/web/test/boot.test.ts"
   - "apps/web/src/app/link-flow.ts"
   - "apps/web/src/app/session-client.ts"
   - "apps/web/src/app/signout.ts"
@@ -20,7 +19,6 @@ covers:
   - "apps/web/src/offline/signout-flag.ts"
   - "apps/web/src/offline/unlink-outcome.ts"
   - "apps/web/src/screens/signin.tsx"
-  - "apps/web/test/screens.test.tsx"
 ---
 # サインインとログイン
 
