@@ -23,7 +23,7 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
-// オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・閉じるは
+// オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・永久にアーカイブするは
 // 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
 
@@ -235,7 +235,7 @@ type AssignmentProps = {
   frame: FrameState;
   owner: boolean;
   action: SettingsAction;
-  // プロジェクトを対象にした確定待ち（割り当てを移す・閉じる）と、移行を対象にした確定待ち（取り下げる）
+  // プロジェクトを対象にした確定待ち（割り当てを移す・永久にアーカイブする）と、移行を対象にした確定待ち（取り下げる）
   pending: PendingEntry | null;
   withdrawalPending: PendingEntry | null;
   onWithdrawPending: (entry: PendingEntry | null) => void;
@@ -362,43 +362,60 @@ function AssignmentSection({ project, frame, owner, action, pending, withdrawalP
   );
 }
 
-// 閉じる。確定待ちの操作で、確定すると見えなくなるので最初の画面へ移る
-function CloseSection({ project, action, locked }: { project: Project; action: SettingsAction; locked: boolean }) {
+// 危険な操作。元に戻せない操作だけを入れ、ほかの節と枠と色で分ける（web-screens.md の「設定」）。
+// 永久にアーカイブするは確定待ちの操作で、確定すると見えなくなるので最初の画面へ移る
+function DangerSection({ project, action, locked }: { project: Project; action: SettingsAction; locked: boolean }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [typedName, setTypedName] = useState("");
+  const [mismatch, setMismatch] = useState(false);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
+  const ask = () => {
+    // 前に開いたときに打った名前で、確かめずに通らないようにする
+    setTypedName("");
+    setMismatch(false);
+    setOpen(true);
+  };
   const confirm = () => {
     const values = reason === "" ? {} : { reason };
-    const invalid = fieldErrorsOf(checkFields("projects.close", values));
-    if (invalid !== null) {
-      setErrors(invalid);
-      return;
-    }
-    setErrors({});
+    const invalid = fieldErrorsOf(checkFields("projects.archive", values));
+    const wrongName = typedName.trim() !== project.name.trim();
+    setMismatch(wrongName);
+    setErrors(invalid ?? {});
+    if (wrongName || invalid !== null) return;
     setOpen(false);
-    action.run("projects.close", values, { ids: { project_id: project.project_id }, check: { version: project.version } }, "result.confirmed", () =>
+    action.run("projects.archive", values, { ids: { project_id: project.project_id }, check: { version: project.version } }, "result.confirmed", () =>
       navigate("/", { replace: true }),
     );
   };
   return (
-    <section aria-label={t("screens.projectSettings.sections.close")} data-section="close">
-      <h2>{t("screens.projectSettings.sections.close")}</h2>
+    <section className="nd-danger" aria-label={t("screens.projectSettings.sections.danger")} data-section="danger">
+      <h2>{t("screens.projectSettings.sections.danger")}</h2>
+      <h3>{t("screens.projectSettings.archive.heading")}</h3>
+      <p>{t("screens.projectSettings.archive.lead")}</p>
       <p>
-        <Button disabled={locked} onClick={() => setOpen(true)}>
-          {t("screens.projectSettings.actions.close")}
+        <Button variant="danger" disabled={locked} onClick={ask}>
+          {t("screens.projectSettings.actions.archive")}
         </Button>
       </p>
       <ConfirmDialog
         open={open}
-        title={t("screens.projectSettings.close.title")}
-        body={t("screens.projectSettings.close.body", { count: project.running_sessions })}
-        confirmLabel={t("screens.projectSettings.actions.close")}
+        title={t("screens.projectSettings.archive.title")}
+        body={t("screens.projectSettings.archive.body", { count: project.running_sessions })}
+        confirmLabel={t("screens.projectSettings.actions.archive")}
+        danger
         onConfirm={confirm}
         onClose={() => setOpen(false)}
       >
-        <ReasonField id="nd-project-close-reason" label={t("fields.projects_close.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
+        <TextField
+          label={t("screens.projectSettings.archive.confirmName", { name: project.name })}
+          value={typedName}
+          onChange={setTypedName}
+          errorKey={mismatch ? "screens.projectSettings.archive.nameMismatch" : undefined}
+        />
+        <ReasonField id="nd-project-archive-reason" label={t("fields.projects_archive.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
       </ConfirmDialog>
     </section>
   );
@@ -466,7 +483,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
           withdrawalPending={withdrawalPending}
           onWithdrawPending={(entry) => withdrawPending(io, entry, action, reload)}
         />
-        {owner && pending === null ? <CloseSection project={project} action={action} locked={action.busy || action.left !== null} /> : null}
+        {owner && pending === null ? <DangerSection project={project} action={action} locked={action.busy || action.left !== null} /> : null}
       </div>
     );
   }

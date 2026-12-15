@@ -246,8 +246,8 @@
 
   {
     "method": "POST",
-    "path": "/v1/projects/close",
-    "operation": "projects.close",
+    "path": "/v1/projects/archive",
+    "operation": "projects.archive",
     "endpoint": "user"
   },
 

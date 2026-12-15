@@ -2,7 +2,8 @@ import { type ComponentProps, useId } from "react";
 import { useI18n } from "../i18n/context.ts";
 
 export type ButtonProps = ComponentProps<"button"> & {
-  variant?: "primary" | "approve" | "normal";
+  // danger は元に戻せない操作だけに使う
+  variant?: "primary" | "approve" | "danger" | "normal";
   // つながってから押す操作で、今つながっていないときに真。押せなくして理由を出す
   needsConnection?: boolean;
 };

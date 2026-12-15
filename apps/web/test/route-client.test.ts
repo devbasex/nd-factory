@@ -74,7 +74,7 @@ describe("routeClientOf", () => {
     const send = vi.fn<ApiSender>();
     const client = routeClientOf("R6", send);
     // @ts-expect-error R6 の表に無い（R5 の操作）
-    await expect(client.call("projects.close", [{}])).rejects.toThrow(TypeError);
+    await expect(client.call("projects.archive", [{}])).rejects.toThrow(TypeError);
     // @ts-expect-error スキーマの正本に無い名前
     await expect(client.call("nowhere.get", [{}])).rejects.toThrow(TypeError);
     expect(send).not.toHaveBeenCalled();

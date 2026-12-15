@@ -12,7 +12,7 @@ import { readTeam } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type Loaded, loadProject, ownedProject, ownedTeam } from "./rows.ts";
 
-// project_transfers.list・create・accept・delete と projects.close、定期の処理が呼ぶ移しの続き。
+// project_transfers.list・create・accept・delete と projects.archive、定期の処理が呼ぶ移しの続き。
 // 流れは docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」にある
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
@@ -98,7 +98,7 @@ export const transfersListHandler =
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
-// 差し替えと移しの途中は、次の移しも閉じるも始めない（I20）
+// 差し替えと移しの途中は、次の移しもアーカイブも始めない（I20）
 const blockedBy = (row: ProjectRow): string | null =>
   row.progress_db_rotation_pending ? "credential_rotation_in_progress" : row.transfer_in_progress !== undefined ? "project_transfer_in_progress" : null;
 
@@ -168,7 +168,7 @@ export const transfersDeleteHandler =
 
 // 今の割り当てを外す。数えた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/containers.ts の startable）。
 // 割り当ての無いプロジェクトは、どのチームからも見えない。オーガナイザー（#10）はまだ無いので照らさない
-export const projectsCloseHandler =
+export const projectsArchiveHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as { readonly project_id: string; readonly version: number };
@@ -178,12 +178,12 @@ export const projectsCloseHandler =
     const blocked = blockedBy(row) ?? ((await runningOf(ctx.db, row)) > 0 ? "sessions_not_stopped" : null);
     if (blocked !== null) return refuse(409, blocked);
     if (row.version !== item.version) return refuse(409, "version_mismatch");
-    const closed = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(deps.clock), project_id: item.project_id, confirmed_by: owned.person, confirmed_at: deps.clock.iso() });
+    const archived = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(deps.clock), project_id: item.project_id, confirmed_by: owned.person, confirmed_at: deps.clock.iso() });
     return {
       result: { ok: true, item: { project_id: item.project_id } },
       writes: [
         replaceProject(owned.project, unassigned(row)),
-        putIfAbsent({ table: "projects", item: closed, onConflict: "state_mismatch" }),
+        putIfAbsent({ table: "projects", item: archived, onConflict: "state_mismatch" }),
         owned.seatCheck,
       ],
     };

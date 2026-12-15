@@ -143,7 +143,7 @@ describe("authorize: 索引に残った古い行で見せない", () => {
     }
   });
 
-  it("閉じたプロジェクト（今の割り当てが無い）はだれにも見えない", async () => {
+  it("永久にアーカイブしたプロジェクト（今の割り当てが無い）はだれにも見えない", async () => {
     const table = world();
     table.seed("projects", { pk: `PROJECT#${P_A}`, sk: "PROJECT", schema_version: 1, version: 2, project_id: P_A });
     expect(items(await authorize(human(OWNER), projectsGet, [{ project_id: P_A }], fakeScope(table, { trustIndex: true })))).toEqual([NOT_FOUND]);

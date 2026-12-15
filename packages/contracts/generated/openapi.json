@@ -1724,10 +1724,10 @@
       }
     },
 
-    "/v1/projects/close": {
+    "/v1/projects/archive": {
       "post": {
-        "operationId": "projects.close",
-        "description": "close projects",
+        "operationId": "projects.archive",
+        "description": "archive projects",
         "x-same-target": [
           "project_id"
         ],
@@ -1740,7 +1740,7 @@
                 "maxItems": 100,
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/projects.close.item"
+                  "$ref": "#/components/schemas/projects.archive.item"
                 }
               }
             }
@@ -1754,7 +1754,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/projects.close.result"
+                    "$ref": "#/components/schemas/projects.archive.result"
                   }
                 }
               }
@@ -5689,7 +5689,7 @@
         "additionalProperties": false
       },
 
-      "projects.close.item": {
+      "projects.archive.item": {
         "type": "object",
         "properties": {
           "reason": {
@@ -15769,7 +15769,7 @@
         ]
       },
 
-      "projects.close.result": {
+      "projects.archive.result": {
         "oneOf": [
           {
             "type": "object",

@@ -280,7 +280,7 @@
       "primary_repository": "The primary repository cannot be removed",
       "repository_not_allowed": "This repository cannot be added. Connect the GitHub App again and choose this repository",
       "repository_already_added": "This repository is already added",
-      "organizers_not_ended": "The project cannot be closed while organizers are active. End them first",
+      "organizers_not_ended": "The project cannot be archived while organizers are active. End them first",
       "github_app_unconfigured": "This service has no GitHub App configured. Ask the operator to set it up",
       "github_flow_invalid": "Connecting the GitHub App is no longer valid. Start again",
       "github_code_rejected": "The confirmation on GitHub has expired. Start again",
@@ -321,7 +321,7 @@
       "auth_name_required": "Enter an account name.",
       "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
       "login_closed": "This sign-in has already ended.",
-      "sessions_not_stopped": "The project cannot be closed while sessions are running. Stop them first",
+      "sessions_not_stopped": "The project cannot be archived while sessions are running. Stop them first",
       "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update."
     }
   },
@@ -358,7 +358,7 @@
     "project_transfers_create": "Move an assignment",
     "project_transfers_accept": "Accept an assignment",
     "project_transfers_delete": "Withdraw a move",
-    "projects_close": "Close a project",
+    "projects_archive": "Archive a project permanently",
     "unknown": "Operation"
   },
   "result": {
@@ -831,7 +831,7 @@
         "name": "Name",
         "repositories": "Repositories",
         "assignment": "Assignment",
-        "close": "Close the project"
+        "danger": "Danger zone"
       },
       "items": {
         "team": "Assigned team",
@@ -857,7 +857,7 @@
         "remove": "Remove",
         "transfer": "Move",
         "withdraw": "Withdraw",
-        "close": "Close",
+        "archive": "Archive permanently",
         "readDocuments": "Read documents",
         "documentPlaces": "Document location",
         "saveDocumentPlaces": "Save"
@@ -871,10 +871,14 @@
         "title": "Withdraw the move?",
         "body": "Stopped sessions stay stopped. Resume them to continue"
       },
-      "close": {
-        "title": "Close the project?",
-        "body_one": "After closing, no team can see the project, and you cannot undo it. A project with running sessions cannot be closed (now {{count}})",
-        "body_other": "After closing, no team can see the project, and you cannot undo it. A project with running sessions cannot be closed (now {{count}})"
+      "archive": {
+        "heading": "Archive the project permanently",
+        "lead": "No team will be able to see the project. You cannot undo this.",
+        "title": "Archive the project permanently?",
+        "body_one": "No team will be able to see the project or its settings. The records of the project and its sessions are kept, but you cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
+        "body_other": "No team will be able to see the project or its settings. The records of the project and its sessions are kept, but you cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
+        "confirmName": "To confirm, enter the project name \"{{name}}\"",
+        "nameMismatch": "This does not match the project name"
       },
       "states": {
         "renamed": "Renamed",
@@ -1459,9 +1463,9 @@
         "invalid": "Rewrite the reason"
       }
     },
-    "projects_close": {
+    "projects_archive": {
       "reason": {
-        "label": "Reason for closing (optional)",
+        "label": "Reason for archiving (optional)",
         "required": "Write a reason",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"

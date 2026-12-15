@@ -43,7 +43,7 @@
 | `project_transfers.create` | `/v1/project_transfers/create` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
 | `project_transfers.accept` | `/v1/project_transfers/accept` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
 | `project_transfers.delete` | `/v1/project_transfers/delete` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
-| `projects.close` | `/v1/projects/close` | F6 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
+| `projects.archive` | `/v1/projects/archive` | F6 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
 | `issue_candidates.list` | `/v1/issue_candidates/list` | F8 | ツール | — | 読む（read） |
 | `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |

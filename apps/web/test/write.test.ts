@@ -59,7 +59,7 @@ const OPS: OperationDef[] = [
     idempotencyKey: true,
     item: z.strictObject({ team_id: z.string(), name: z.string(), idempotency_key: z.string() }),
   }),
-  op("projects.close", { item: z.strictObject({ project_id: z.string(), version: z.number() }), sameTarget: ["project_id"] }),
+  op("projects.archive", { item: z.strictObject({ project_id: z.string(), version: z.number() }), sameTarget: ["project_id"] }),
   op("notices.mark_read", { item: z.strictObject({ notice_id: z.string() }) }),
   op("delegations.create", {
     idempotencyKey: true,
@@ -206,7 +206,7 @@ function writerOf(client: RouteClient<RouteId>, io: ScreenIo, over: Partial<Writ
 }
 
 const close = (writer: ReturnType<typeof writerOf>["writer"]) =>
-  writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } });
+  writer.submit("projects.archive", {}, { ids: { project_id: "p-1" }, check: { version: 1 } });
 
 const createProject = (writer: ReturnType<typeof writerOf>["writer"]) =>
   writer.submit("projects.create", { name: "acme-1" }, { ids: { team_id: "t-1" } });
@@ -333,7 +333,7 @@ describe("isUnappliedEnd と judgeReread", () => {
   });
 
   it("表に無い操作・読み直しの失敗・version の違いは判断できない", () => {
-    expect(judgeReread("projects.close", { version: 1 }, unapplied, { state: "open", version: 1 })).toBe("unknown");
+    expect(judgeReread("projects.archive", { version: 1 }, unapplied, { state: "open", version: 1 })).toBe("unknown");
     expect(judgeReread("projects.create", { team_id: "t" }, unapplied, { items: [] })).toBe("unknown");
     expect(judgeReread("approvals.answer", sent, unapplied, undefined)).toBe("unknown");
     expect(judgeReread("approvals.answer", sent, unapplied, { state: "waiting", version: 9 })).toBe("unknown");
@@ -558,7 +558,7 @@ describe("Writer.submit の直の送信", () => {
     const { writer } = writerOf(client, io);
     const outcome = await close(writer);
     expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R9", pending: { resend: "state_only" } });
-    expect(calls.filter((c) => c.name === "projects.close")).toHaveLength(1);
+    expect(calls.filter((c) => c.name === "projects.archive")).toHaveLength(1);
   });
 
   it("送り直しの前の期限を過ぎていれば送り直さない", async () => {
@@ -626,7 +626,7 @@ describe("Writer.submit の直の送信", () => {
   });
 });
 
-// projects.close は冪等キーを持たず、REPEATABLE（繰り返しても結果が増えない操作）にも無い
+// projects.archive は冪等キーを持たず、REPEATABLE（繰り返しても結果が増えない操作）にも無い
 describe("冪等キーを持たず、2 回実行すると結果が変わり得る操作の直の送信（#92）", () => {
   const TOO_MANY = whole(429, "too_many_requests", "3");
 
@@ -650,7 +650,7 @@ describe("冪等キーを持たず、2 回実行すると結果が変わり得�
     expect(await close(writer)).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R9" });
     expect(calls).toHaveLength(1);
     expect(waits).toEqual([]);
-    expect([...records.rows.values()]).toMatchObject([{ operation: "projects.close", phase: "stopped" }]);
+    expect([...records.rows.values()]).toMatchObject([{ operation: "projects.archive", phase: "stopped" }]);
   });
 
   it.each([

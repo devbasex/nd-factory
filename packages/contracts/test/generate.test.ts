@@ -57,7 +57,7 @@ const GENERATED = [
   `${DUMMY_DIR}/project_transfers.create.json`,
   `${DUMMY_DIR}/project_transfers.accept.json`,
   `${DUMMY_DIR}/project_transfers.delete.json`,
-  `${DUMMY_DIR}/projects.close.json`,
+  `${DUMMY_DIR}/projects.archive.json`,
   `${DUMMY_DIR}/issue_candidates.list.json`,
   `${DUMMY_DIR}/documents.list.json`,
   `${DUMMY_DIR}/documents.get.json`,

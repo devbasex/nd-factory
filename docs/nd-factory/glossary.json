@@ -96,6 +96,16 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "永久にアーカイブ",
+      "identifier": "projects.archive",
+      "context": "project",
+      "meaning": "プロジェクトの今の割り当てを外し、どのチームからも見えなくする操作。プロジェクトとセッションの記録は消さずに残すが、元に戻す操作は無い。動いているセッションがある間はできない",
+      "deprecated": [
+        "プロジェクトを閉じる"
+      ],
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
       "term": "委任",
       "context": "identity",
       "meaning": "利用者が AI のエージェントか連携するシステムへ、範囲と期限を決めて自分の操作を任せること。承認の確定は含まない",

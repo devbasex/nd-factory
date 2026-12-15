@@ -81,7 +81,7 @@ async function startable(ctx: HandlerContext, machine: MachineRow, projectId: st
     // GitHub の綴りにそろえる
     repository: registered.row.github_repo,
     checks: [
-      // 版を上げて、プロジェクトを閉じる操作と並んで通らないようにする（閉じる側は、動いているセッションを数えた後の版を条件にする）
+      // 版を上げて、プロジェクトを永久にアーカイブする操作と並んで通らないようにする（アーカイブする側は、動いているセッションを数えた後の版を条件にする）
       { table: "projects", op: "update", key: { pk: projectPk(projectId), sk: "PROJECT" }, update: [{ kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress")), onConflict: "rebuild" },
       // 登録の解除と並んで始めない（解除の後に、誰も受け取らない指示を残さない）
       { table: "local", op: "check", key: { pk: `USER#${machine.user_id}`, sk: `MACHINE#${machine.machine_id}` }, condition: cond.and(cond.eq("state", "online"), teamsUnchanged(machine)), onConflict: "rebuild" },

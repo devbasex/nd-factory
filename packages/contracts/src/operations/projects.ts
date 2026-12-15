@@ -48,7 +48,7 @@ const transferView = z.strictObject({
 });
 
 // プロジェクトの 1 件。設定の「プロジェクト」が、名前・割り当て・移行・動いているセッションの数を読む。
-// running_sessions は、このプロジェクトで動いているセッション（準備中と止めている途中を含む）の数で、移すと止まり、ある間は閉じられない。確認のダイアログに出す
+// running_sessions は、このプロジェクトで動いているセッション（準備中と止めている途中を含む）の数で、移すと止まり、ある間はアーカイブできない。確認のダイアログに出す
 const projectDetail = z.strictObject({
   ...projectListRow.shape,
   version,
@@ -485,8 +485,8 @@ export const PROJECT_OPERATIONS = [
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
-  // 閉じた後のプロジェクトはどのチームからも見えない（読み出しは not_found）ので、反映先を持たない。確定待ちに置くとき、対象のバージョンを保存する
-  human("projects.close", ["F6"], "projects.get", OWNER_ONLY, {
+  // 永久にアーカイブした後のプロジェクトはどのチームからも見えない（読み出しは not_found）ので、反映先を持たない。確定待ちに置くとき、対象のバージョンを保存する
+  human("projects.archive", ["F6"], "projects.get", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],

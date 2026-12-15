@@ -46,6 +46,7 @@ describe("色の対比", () => {
     ["header.text", "header.bg"],
     ["header.muted", "header.bg"],
     ["primary.text", "primary.bg"],
+    ["danger.text", "danger.bg"],
     ["muted", "tone.neutral.bg"],
     // 要対応の項目を開いたときの、帯の上の状態の印と文字
     ["tone.failed.text", "primary.soft"],
@@ -64,7 +65,7 @@ describe("色の対比", () => {
     return (light! + 0.05) / (dark! + 0.05);
   };
 
-  it.each(["tokens.json", "tokens.dark.json"])("%s の文字は 4.5:1 以上、フォーカスの枠は 3:1 以上", async (file) => {
+  it.each(["tokens.json", "tokens.dark.json"])("%s の文字は 4.5:1 以上、フォーカスの枠と危険な操作の枠線は 3:1 以上", async (file) => {
     const { color } = JSON.parse(await readFile(join(TOKENS_DIR, file), "utf8")) as { color: Node };
     const valueOf = (path: string) => {
       const value = path.split(".").reduce<Node | undefined>((node, key) => node?.[key] as Node | undefined, color)?.$value;
@@ -74,5 +75,7 @@ describe("色の対比", () => {
     const low = (pairs: [string, string][], min: number) => pairs.map(([fg, bg]) => `${fg} / ${bg} ${contrast(valueOf(fg), valueOf(bg)).toFixed(2)}`).filter((line) => Number(line.split(" ").at(-1)) < min);
     expect(low(TEXTS, 4.5)).toEqual([]);
     expect(low(GROUNDS.map((bg) => ["focus", bg]), 3)).toEqual([]);
+    // 危険な操作の枠線と、その外側・内側の背景（#730）
+    expect(low([["danger.border", "ground"], ["danger.border", "surface"]], 3)).toEqual([]);
   });
 });
