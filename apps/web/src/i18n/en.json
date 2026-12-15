@@ -2155,7 +2155,8 @@
           "rejected": "The code is wrong or expired. Please retry.",
           "account_in_use": "A running session uses this account, so it cannot be registered again.",
           "cli_missing": "The machine's image does not have this CLI.",
-          "cli_failed": "The machine could not proceed with the sign-in. Please retry."
+          "cli_failed": "The machine could not proceed with the sign-in. Please retry.",
+          "ndf_mismatch": "The machine could not read the result returned by NDF. Check the versions of the nd runtime and NDF."
         },
         "remove": "Remove",
         "removeTitle": "Remove sign-in",

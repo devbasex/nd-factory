@@ -46,6 +46,7 @@ const PROBLEM_KEYS: Record<NonNullable<Login["problem"]>, MessageKey> = {
   account_in_use: "settings.machines.auth.problems.account_in_use",
   cli_missing: "settings.machines.auth.problems.cli_missing",
   cli_failed: "settings.machines.auth.problems.cli_failed",
+  ndf_mismatch: "settings.machines.auth.problems.ndf_mismatch",
 };
 
 const REMOVAL_PROBLEM_KEYS: Partial<typeof PROBLEM_KEYS> = { expired: "settings.machines.auth.removalProblems.expired", account_in_use: "settings.machines.auth.removalProblems.account_in_use" };

@@ -2,7 +2,8 @@ import type { MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, StreamProcess } from "../src/command.ts";
-import { codeIn, createNdfAuthManager, statusesOf, urlIn } from "../src/ndf-auths.ts";
+import { codeIn, createNdfAuthManager, ndfResultOf, statusesOf, urlIn } from "../src/ndf-auths.ts";
+import added from "./fixtures/ndf-account-add.json" with { type: "json" };
 
 // NDF の認証のログイン（machines.md の「画面からの認証」）。docker は偽の実行器で差し替える
 
@@ -45,7 +46,14 @@ function setup(
   return { auths, calls, problems, clock, streams, login };
 }
 
-const urlStep = (command: readonly string[]): CommandResult => (command[1] === "claude-url" ? { code: 0, stdout: `Open this URL:\n${URL_}\n`, stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
+// 実物の NDF の ndf relay account add が返す終了コードと標準出力（見本）
+const sample = (name: keyof typeof added.samples): CommandResult => ({ code: added.samples[name].exit, stdout: added.samples[name].stdout, stderr: "" });
+/** 1 段目は見本の urlStep、2 段目は code（既定は成功）を返す */
+const ndfSteps =
+  (code: keyof typeof added.samples = "code_succeeded", url: CommandResult = sample("url_waiting")) =>
+  (command: readonly string[]): CommandResult =>
+    command[1] === "claude-url" ? url : command[1] === "claude-code" ? sample(code) : { code: 0, stdout: "{}", stderr: "" };
+const urlStep = ndfSteps();
 
 describe("Claude アカウントのログイン", () => {
   it("1 段目で URL と公開鍵を知らせ、受け取った暗号文をすぐ受け取ったと知らせてから開き、認証コードを標準入力だけで 2 段目へ渡す", async () => {
@@ -70,8 +78,12 @@ describe("Claude アカウントのログイン", () => {
     expect(at.calls[2]?.args).toEqual(["status"]);
   });
 
-  it("違うコードで 2 段目が失敗したら rejected を知らせる（画面から始め直せる）", async () => {
-    const at = setup((command) => (command[1] === "claude-code" ? { code: 1, stdout: "", stderr: "invalid_grant" } : urlStep(command)));
+  it.each([
+    ["code_rejected", "rejected"],
+    ["code_expired", "expired"],
+    ["code_login_ended", "cli_failed"],
+  ] as const)("2 段目が見本 %s で止まったら、%s を知らせる（画面から始め直せる）", async (name, problem) => {
+    const at = setup(ndfSteps(name));
     at.auths.accept([at.login()]);
     await at.auths.idle();
     const waiting = at.auths.reports()[0];
@@ -80,8 +92,36 @@ describe("Claude アカウントのログイン", () => {
     await at.auths.idle();
     expect(at.auths.reports()).toEqual([
       { login_id: LOGIN, kind: "received" },
-      { login_id: LOGIN, kind: "failed", problem: "rejected" },
+      { login_id: LOGIN, kind: "failed", problem },
     ]);
+  });
+
+  it("1 段目が終了コード 3 と input_missing を返したら、items の URL で待ちに進む。終了コード 0 で URL があっても同じ", async () => {
+    expect(sample("url_waiting").code).toBe(3);
+    const url = JSON.parse(added.samples.url_waiting.stdout) as { status: string; cause: { kind: string }; items: { url: string }[] };
+    expect([url.status, url.cause.kind, url.items[0]?.url]).toEqual(["stopped", "input_missing", URL_]);
+    const ok = { code: 0, stdout: JSON.stringify({ tool: "relay", status: "ok", summary: "", items: [{ name: "main", kind: "oauth", url: URL_ }], metrics: {} }), stderr: "" };
+    for (const first of [sample("url_waiting"), ok]) {
+      const at = setup(ndfSteps("code_succeeded", first));
+      at.auths.accept([at.login()]);
+      await at.auths.idle();
+      expect(at.auths.reports()).toMatchObject([{ login_id: LOGIN, kind: "waiting", url: URL_, user_code: null }]);
+    }
+  });
+
+  it.each([
+    ["使うセッションが動いている", { code: 1, stdout: JSON.stringify({ tool: "relay", status: "stopped", summary: "アカウント main を動いているレーンが使っている。その子を /exit で終えてから登録し直す", items: [], metrics: {}, cause: { kind: "refused", detail: "x" } }), stderr: "" }, "account_in_use"],
+    ["claude が無い", { code: 3, stdout: JSON.stringify({ tool: "relay", status: "stopped", summary: "claude が PATH に無い", items: [], metrics: {}, cause: { kind: "precondition", detail: "x" } }), stderr: "" }, "cli_missing"],
+    ["ほかの理由で断った", { code: 1, stdout: JSON.stringify({ tool: "relay", status: "stopped", summary: "登録済み: main", items: [], metrics: {}, cause: { kind: "refused", detail: "x" } }), stderr: "" }, "cli_failed"],
+    ["JSON でない（版の違い）", { code: 3, stdout: "Open this URL:\nhttps://claude.example.com/oauth\n", stderr: "" }, "ndf_mismatch"],
+    ["items に URL が無い（版の違い）", { code: 3, stdout: JSON.stringify({ tool: "relay", status: "stopped", summary: URL_, items: [{ name: "main" }], metrics: {}, cause: { kind: "input_missing", detail: "x" } }), stderr: "" }, "ndf_mismatch"],
+    ["終了コードと status が食い違う", { code: 1, stdout: JSON.stringify({ tool: "relay", status: "ok", summary: "", items: [{ url: URL_ }], metrics: {} }), stderr: "" }, "ndf_mismatch"],
+  ] as const)("1 段目が %s とき、待ちに進まず理由を分けて知らせる", async (_label, first, problem) => {
+    const at = setup(ndfSteps("code_succeeded", first));
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem }]);
+    if (problem === "ndf_mismatch") expect(at.problems).toContain("ndf_result_mismatch");
   });
 
   it("10 分を過ぎて鍵を捨てたログインと、鍵を持たないログイン（起こし直した後）は、暗号文を開かずに失敗を知らせる", async () => {
@@ -109,6 +149,25 @@ describe("Claude アカウントのログイン", () => {
     at.auths.accept([at.login()]);
     await at.auths.idle();
     expect(at.calls).toHaveLength(1);
+  });
+});
+
+describe("NDF の結果 JSON", () => {
+  it("見本は、どれも読める形で、status と終了コードがそろう", () => {
+    for (const { exit, stdout } of Object.values(added.samples)) {
+      const read = ndfResultOf(stdout);
+      expect(read).not.toBeNull();
+      expect(read?.status === "ok").toBe(exit === 0);
+    }
+  });
+
+  it("NDF の版が違っても形が同じなら読み、足りない欄があれば読まない", () => {
+    const base = JSON.parse(added.samples.url_waiting.stdout) as Record<string, unknown>;
+    expect(ndfResultOf(JSON.stringify({ ...base, tool: "relay", extra: { added_in: "later" } }))?.urls).toEqual([URL_]);
+    for (const key of ["status", "summary", "items", "cause"]) {
+      const { [key]: _dropped, ...rest } = base;
+      expect(ndfResultOf(JSON.stringify(rest))).toBeNull();
+    }
   });
 });
 
