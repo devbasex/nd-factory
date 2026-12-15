@@ -14,7 +14,6 @@ import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/a
 import {
   Function as CloudFrontFunction,
   Distribution,
-  type IDistribution,
   FunctionCode,
   FunctionEventType,
   FunctionRuntime,
@@ -23,6 +22,7 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
+import { DnsValidatedCertificate } from "aws-cdk-lib/aws-certificatemanager";
 import {
   CfnManagedLoginBranding,
   ManagedLoginVersion,
@@ -39,6 +39,8 @@ import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { type IKey, Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
 import { FilterCriteria, FilterRule, type IFunction, StartingPosition } from "aws-cdk-lib/aws-lambda";
+import { AaaaRecord, ARecord, HostedZone, type IHostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
+import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from "aws-cdk-lib/aws-s3";
@@ -68,7 +70,7 @@ import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
-import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
+import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -173,8 +175,9 @@ export class AppStack extends Stack {
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
 
-    const { webBucket, distribution } = this.addWeb(names);
-    const webOrigin = `https://${distribution.distributionDomainName}`;
+    const { webBucket, distribution } = this.addWeb(names, s.domain);
+    // 画面の出所。domain を書いた設置は独自のドメイン、無ければ CloudFront の既定の名前
+    const webOrigin = `https://${s.domain?.name ?? distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
     const { userPool, client, githubSecret } = this.addLogin(names, s.login, webOrigin);
@@ -224,7 +227,7 @@ export class AppStack extends Stack {
       });
     }
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, userFunction: fn });
+    this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, userFunction: fn });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -234,6 +237,8 @@ export class AppStack extends Stack {
       login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
       idps,
       ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
+      // 独自のドメインへ移した設置は、サインインの画面で、サインインと通知の端末の追加をし直す案内を出す
+      ...(s.domain ? { origin_moved: true as const } : {}),
     };
 
     new BucketDeployment(this, "WebDeployment", {
@@ -396,7 +401,7 @@ export class AppStack extends Stack {
     settings: Settings;
     api: HttpApi;
     webBucket: IBucket;
-    distribution: IDistribution;
+    webOrigin: string;
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
@@ -409,7 +414,7 @@ export class AppStack extends Stack {
     const { names, settings: s, api, audit, userFunction } = props;
     const key = this.addLocalKey();
     const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
-    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
+    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, webOrigin: props.webOrigin, bundlePath: props.ndRuntimeBundlePath });
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
     // 権限は表 local・記録を書く関数への表 audit の行の追加・承認と割り当てを書く関数への grantShared の分にしか与えない
@@ -552,7 +557,7 @@ export class AppStack extends Stack {
 
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
   // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない
-  private addNdRuntimeDownload(props: { bucket: IBucket; distribution: IDistribution; bundlePath: string }): { url: string; sha256: string } {
+  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string } {
     let content: Buffer;
     try {
       content = readFileSync(props.bundlePath);
@@ -568,11 +573,12 @@ export class AppStack extends Stack {
       contentType: "text/javascript; charset=utf-8",
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
-    return { url: `https://${props.distribution.distributionDomainName}/${name}`, sha256 };
+    return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 
-  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る
-  private addWeb(names: AppResourceNames) {
+  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る。domain があれば、
+  // 証明書・別名・ホストゾーンの A と AAAA も作り、関数は古い名前の要求を独自のドメインへ移す
+  private addWeb(names: AppResourceNames, domain: Settings["domain"]) {
     // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
     const webBucket = new Bucket(this, "WebBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
@@ -585,14 +591,16 @@ export class AppStack extends Stack {
     // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
     const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
       functionName: names.webRewriteFunction,
-      code: FunctionCode.fromInline(WEB_REWRITE_CODE),
+      code: FunctionCode.fromInline(domain ? webMoveCode(domain.name) : WEB_REWRITE_CODE),
       runtime: FunctionRuntime.JS_2_0,
       autoPublish: true,
     });
     // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
     // 配信の失敗が隠れるため（決定 141）
+    const zone = domain ? this.webHostedZone(domain) : undefined;
     const distribution = new Distribution(this, "WebDistribution", {
       comment: names.distributionComment,
+      ...(domain && zone ? { domainNames: [domain.name], certificate: this.addWebCertificate(domain, zone) } : {}),
       defaultRootObject: "index.html",
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
@@ -605,7 +613,35 @@ export class AppStack extends Stack {
         "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
       },
     });
+    if (domain && zone) this.addWebRecords(domain, zone, distribution);
     return { webBucket, distribution };
+  }
+
+  // 独自のドメインのホストゾーン。ゾーンの名前は資源に書かない（記録は末尾に . を付けた完全な名前で渡す）。
+  // CDK の証明書は、ゾーンの名前が証明書の名前を含むかを合成で照らすので、ゾーンの名前には画面のドメイン名を置く
+  private webHostedZone(domain: NonNullable<Settings["domain"]>): IHostedZone {
+    return HostedZone.fromHostedZoneAttributes(this, "WebHostedZone", { hostedZoneId: domain.hosted_zone_id, zoneName: domain.name });
+  }
+
+  // CloudFront の証明書は us-east-1 の ACM にしか置けない。アプリのスタックは別のリージョンに置くので、スタックの中の
+  // 関数（カスタムリソース）が us-east-1 へ証明書を求め、ホストゾーンに DNS の検証のレコードを書いて、発行を待つ。
+  // ディストリビューションは証明書の ARN を参照するので、証明書の発行の後に別名を付ける。domain を外すと、
+  // 別名を外した後に証明書と検証のレコードを消す
+  private addWebCertificate(domain: NonNullable<Settings["domain"]>, zone: IHostedZone) {
+    return new DnsValidatedCertificate(this, "WebCertificate", {
+      domainName: domain.name,
+      hostedZone: zone,
+      region: "us-east-1",
+      cleanupRoute53Records: true,
+    });
+  }
+
+  // 画面のドメイン名の A と AAAA のエイリアス。既にあるレコードは変えず、この名前のレコードだけを作る
+  private addWebRecords(domain: NonNullable<Settings["domain"]>, zone: IHostedZone, distribution: Distribution): void {
+    const target = RecordTarget.fromAlias(new CloudFrontTarget(distribution));
+    const recordName = `${domain.name}.`;
+    new ARecord(this, "WebAliasA", { zone, recordName, target });
+    new AaaaRecord(this, "WebAliasAaaa", { zone, recordName, target });
   }
 
   // Google と GitHub の secret の器・利用者プール・Google の IdP・画面のクライアントを作る。GitHub の IdP は

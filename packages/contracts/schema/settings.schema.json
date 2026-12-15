@@ -102,6 +102,24 @@
       },
       "additionalProperties": false
     },
+    "domain": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(?=.{1,64}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+        },
+        "hosted_zone_id": {
+          "type": "string",
+          "pattern": "^Z[A-Z0-9]{1,31}$"
+        }
+      },
+      "required": [
+        "name",
+        "hosted_zone_id"
+      ],
+      "additionalProperties": false
+    },
     "pipeline": {
       "type": "object",
       "properties": {

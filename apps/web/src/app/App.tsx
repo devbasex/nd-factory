@@ -731,7 +731,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
       return (
         <>
           {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
-          <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.signin(idp)} />
+          <SigninScreen idps={state.idps} offline={!online} moved={state.moved === true} onSignin={(idp) => void state.signin(idp)} />
         </>
       );
     case "restore_unavailable":

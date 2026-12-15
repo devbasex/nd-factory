@@ -73,6 +73,14 @@ describe("サインインの画面と自分の設定", () => {
     expect(googleOnly.textContent).not.toContain("GitHub");
   });
 
+  // 文言の出典は src/i18n/ja.json の signin.moved（#693）
+  it("URL が変わった設置では、サインインと通知先の足し直しを案内する。変わっていなければ出さない", () => {
+    const moved = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} moved />).host;
+    expect(moved.querySelector('[role="note"]')?.textContent).toContain("URL が変わりました");
+    const plain = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} />).host;
+    expect(plain.querySelector('[role="note"]')).toBeNull();
+  });
+
   it("サインインのボタンは、オフラインでは押せず理由を出す", () => {
     const { host } = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline />);
     expect(buttonNamed(host, "Google でサインイン")?.disabled).toBe(true);

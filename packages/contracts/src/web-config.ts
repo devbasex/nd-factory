@@ -21,6 +21,9 @@ export const webConfigSchema = z.strictObject({
     .refine((names) => new Set(names).size === names.length, { message: "idps は重複しない" }),
   // この端末を通知先に足すときに使う。web_push を設定した設置だけが持つ
   web_push_public_key: vapidPublicKey.optional(),
+  // 画面を独自のドメインへ移した設置だけが持つ（#693）。ブラウザの保存は URL ごとなので、サインインの画面で、
+  // 新しい URL でのサインインと通知の端末の追加をし直す案内を出す
+  origin_moved: z.literal(true).optional(),
 });
 
 export type WebConfig = z.infer<typeof webConfigSchema>;

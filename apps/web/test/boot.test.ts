@@ -219,6 +219,11 @@ describe("サインインの前", () => {
     expect(state.idps).toEqual(["google"]);
   });
 
+  it("画面を独自のドメインへ移した設置では、サインインの状態に案内の印が付く。移していなければ付かない（#693）", async () => {
+    expect(as(await boot(setup({ config: { ...CONFIG, origin_moved: true } }).deps), "signin").moved).toBe(true);
+    expect(as(await boot(setup().deps), "signin")).not.toHaveProperty("moved");
+  });
+
   it("サインアウトか解除の途中のフラグがあれば、キャッシュを使わず、サインインの流れも始めない", async () => {
     await cachedSignin();
     const s = setup();

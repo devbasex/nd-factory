@@ -20,6 +20,9 @@
 | `github_app.app` | 任意 | App の `id`（App ID）・`client_id`・`slug`（App の URL の最後の部分）。3 つとも要る。2 つの器へ値を入れた後にだけ書く | アプリのスタック |
 | `web_push` | 任意 | 通知を端末（Web Push）へ送る。無ければ Slack へだけ送れる。`{}` の間は、秘密の器 `<prefix>/<environment>/web-push-private-key` だけを作る（[Web Push](#web-push)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
 | `web_push.public_key` | 任意 | VAPID の公開鍵（`B` で始まる 87 文字）。対になる秘密鍵を器へ入れた後にだけ書く | アプリのスタック（通知を送る関数と画面の設定の値） |
+| `domain` | 任意 | 画面を独自のドメインで配る。無ければ CloudFront の既定の名前で配る。手順は [setup.md の「画面の独自のドメイン」](setup.md#画面の独自のドメイン) にある | アプリのスタック（配信・証明書・ホストゾーンのレコード・画面の出所を使うすべての所）と画面の設定の値 |
+| `domain.name` | `domain` があれば必須 | 画面を開くドメイン名（例 `nd.example.com`）。小文字で 64 文字まで。ホストゾーンの名前か、その下の名前にする | 同上 |
+| `domain.hosted_zone_id` | `domain` があれば必須 | `name` のレコードを作る Route 53 の公開のホストゾーンの ID。アプリのスタックと同じアカウントに置く | 同上 |
 | `pipeline` | 任意 | あるときだけ反映のパイプラインのスタックを作る | 反映のパイプラインのスタック |
 | `pipeline.repository` | `pipeline` があれば必須 | 起点のリポジトリ（`<組織>/<名前>`） | 同上 |
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
