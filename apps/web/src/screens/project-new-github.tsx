@@ -6,7 +6,7 @@ import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { BlindDialog } from "./shared/settings-parts.tsx";
+import { AskDialog } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
 // 設定の「チーム」（R9）の GitHub との接続の項目の、GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
@@ -134,7 +134,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
           </fieldset>
         ))
       )}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </section>
   );
 }

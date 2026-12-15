@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
+import { formatRelative } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
@@ -7,8 +9,9 @@ import { Loading } from "../../ui/loading.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import type { ScreenReadView } from "./read.ts";
 import type { SettingsAction } from "./settings-action.ts";
+import type { PressAsk } from "./write.ts";
 
-// 設定の画面（R9・R11〜R13）が共有する部品。書き込みの結果の文言・照合できない間の確認・入力欄の検査・別の組で読む一覧の状態
+// 設定の画面（R9・R11〜R13）が共有する部品。書き込みの結果の文言・照合できない間に聞くダイアログ・入力欄の検査・別の組で読む一覧の状態
 
 // 選んでいない欄と空の欄は値を渡さず、必須の欄の空として文言を出す
 const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
@@ -56,16 +59,59 @@ export function ActionNotes({ action, online }: { action: SettingsAction; online
   );
 }
 
-export function BlindDialog({ action }: { action: SettingsAction }) {
-  const { t } = useI18n();
+// 照合できない間に、画面が確かめても送ってよいと決められなかった押下を聞く。見つけたものがあれば、名前と作られた時刻と
+// 「開く」「やめる」「もう 1 つ作る」を出す。内側の言葉（端末のデータ・二重に届く）を使わない
+export function AskDialog({ action }: { action: SettingsAction }) {
+  return action.asked === null ? null : <AskConfirm ask={action.asked.ask} onSend={action.sendAsked} onClose={action.dropAsked} />;
+}
+
+// 聞く中身（write.ts の PressAsk）を出すダイアログ。onSend は新しいキーで送る
+export function AskConfirm({ ask, onSend, onClose }: { ask: PressAsk; onSend: () => void; onClose: () => void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const navigate = useNavigate();
+  let title: string;
+  let body: string;
+  let confirm: string;
+  // 見つけたものを開く選択肢。開く画面が無ければ出さない
+  let open: { path: string; label: string } | null = null;
+  if (ask.why === "found") {
+    const { name, createdAt, open: path } = ask.found;
+    const words = `write.check.list.${ask.words}` as const;
+    title = createdAt === null ? t(`${words}.foundNoTime`, { name }) : t(`${words}.found`, { name, when: formatRelative(createdAt, i18n.now(), i18n) });
+    body = t(`${words}.body`);
+    confirm = t(`${words}.another`);
+    open = path === null ? null : { path, label: t(`${words}.open`) };
+  } else if (ask.why === "unreadable") {
+    const words = `write.check.list.${ask.words}` as const;
+    title = t(`${words}.unreadableTitle`);
+    body = t(`${words}.unreadableBody`);
+    confirm = t(`${words}.send`);
+  } else {
+    title = t("write.check.twice.title");
+    body = t(ask.twice);
+    confirm = t("write.check.twice.send");
+  }
   return (
     <ConfirmDialog
-      open={action.blind}
-      title={t("write.blind.title")}
-      body={t("write.blind.body")}
-      confirmLabel={t("write.blind.action")}
-      onConfirm={action.sendBlind}
-      onClose={action.dropBlind}
+      open
+      title={title}
+      body={body}
+      confirmLabel={confirm}
+      onConfirm={onSend}
+      onClose={onClose}
+      actions={
+        open === null ? null : (
+          <Button
+            onClick={() => {
+              onClose();
+              void navigate(open.path);
+            }}
+          >
+            {open.label}
+          </Button>
+        )
+      }
     />
   );
 }
@@ -87,12 +133,12 @@ export function WriteNotes({ action, online, onAnew }: { action: SettingsAction;
   );
 }
 
-// 新しいキーで送る前の確認。照合できない間の印で止めた押下と、残った件があるときの「新しく送る」
+// 新しいキーで送る前の確認。照合できない間に聞く押下と、残った件があるときの「新しく送る」
 export function WriteDialogs({ action, anew, onAnew, onClose }: { action: SettingsAction; anew: boolean; onAnew: () => void; onClose: () => void }) {
   const { t } = useI18n();
   return (
     <>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
       <ConfirmDialog
         open={anew}
         title={t("write.resume.title")}

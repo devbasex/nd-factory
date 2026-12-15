@@ -10,7 +10,7 @@ import { TextField } from "../../ui/text-field.tsx";
 import { readNdfAuths } from "../setup/setup-feed.ts";
 import { authsReady } from "../setup/setup-steps.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { BLOCK_KEYS, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 
@@ -177,7 +177,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
           {t("local.start.publicNote")}
         </p>
         <ActionNotes action={action} online={online} />
-        <BlindDialog action={action} />
+        <AskDialog action={action} />
       </div>
     </ConfirmDialog>
   );

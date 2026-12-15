@@ -3,12 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// useSettingsAction の押下は、照合できない間の印があると送らずに確認のダイアログを待つ（confirm-first）。
+// useSettingsAction の押下は、照合できない間に画面が確かめても送ってよいと決められなければ、送らずにダイアログで聞く（ask）。
 // ダイアログを置き忘れた部品は、押しても何も起きない（#687）。部品ごとに、ダイアログを置いているかを確かめる
 
 const SRC = resolve(import.meta.dirname, "../src");
-// 照合できない間の確認を出す部品（shared/settings-parts.tsx）
-const DIALOG = /<(BlindDialog|WriteDialogs)\b/;
+// 照合できない間に聞く部品（shared/settings-parts.tsx）
+const DIALOG = /<(AskDialog|WriteDialogs)\b/;
 
 // トップレベルの関数（部品）ごとに分け、useSettingsAction を呼ぶのにダイアログを置かない関数の名前を返す。
 // 口を返すフック（use で始まる関数）は、同じファイルの部品がダイアログを置けばよい
@@ -32,7 +32,7 @@ const sources = (dir: string): string[] =>
 describe("useSettingsAction を使う部品の確認のダイアログ", () => {
   it("置き忘れた部品を名前で見つける", () => {
     const source = [
-      "export function Placed() {\n  const action = useSettingsAction(client, io, options);\n  return <BlindDialog action={action} />;\n}",
+      "export function Placed() {\n  const action = useSettingsAction(client, io, options);\n  return <AskDialog action={action} />;\n}",
       "function Missing() {\n  const action = useSettingsAction(client, io, options);\n  return <p>{action.note}</p>;\n}",
       "function Both() {\n  const action = useSettingsAction(client, io, options);\n  return <WriteDialogs action={action} anew={false} onAnew={go} onClose={close} />;\n}",
       "function Child({ action }: { action: SettingsAction }) {\n  return <p>{action.note}</p>;\n}",
@@ -40,7 +40,7 @@ describe("useSettingsAction を使う部品の確認のダイアログ", () => {
     expect(missingDialogs(source)).toEqual(["Missing"]);
     // フックは、同じファイルの部品がダイアログを置けば通り、どこにも無ければ落ちる
     const hook = "export function useControl() {\n  return useSettingsAction(client, io, options);\n}";
-    expect(missingDialogs(`${hook}\n\nfunction Notices({ action }) {\n  return <BlindDialog action={action} />;\n}`)).toEqual([]);
+    expect(missingDialogs(`${hook}\n\nfunction Notices({ action }) {\n  return <AskDialog action={action} />;\n}`)).toEqual([]);
     expect(missingDialogs(hook)).toEqual(["useControl"]);
   });
 

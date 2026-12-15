@@ -305,13 +305,15 @@ describe("createScreenIo", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("画面に送信の口を渡さず、端末のデータ・認証・時計はそのまま渡す", () => {
+  it("画面に送信の口を渡さず、端末のデータ・認証・時計はそのまま渡す", async () => {
     const device = { begin: vi.fn(), apply: vi.fn(), deny: vi.fn(), readSnapshot: vi.fn(), press: vi.fn() };
     const io = createScreenIo({ send: vi.fn<ApiSender>(), online: () => true, device: device as never, auth, clock, perfNow: () => 0 });
     expect(io.device).toBe(device);
     expect(io.auth).toBe(auth);
     expect(io.clock).toBe(clock);
-    expect(Object.keys(io).sort()).toEqual(["auth", "clock", "device", "online", "readTime"]);
+    // 枠の一覧を読むクライアントは、照合できない間の作る操作が一覧を読み直すために渡す。枠の 2 つの操作のほかは呼べない
+    expect(Object.keys(io).sort()).toEqual(["auth", "clock", "device", "frame", "online", "readTime"]);
+    await expect(io.frame!.call("teams.create" as never, [{}] as never)).rejects.toThrow("呼べる操作の表に無い操作");
     expect(createScreenIo({ send: vi.fn<ApiSender>(), online: () => true, device: null, auth, clock, perfNow: () => 0 }).device).toBeNull();
   });
 });

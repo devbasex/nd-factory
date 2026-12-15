@@ -19,7 +19,7 @@ import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdra
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・閉じるは
@@ -435,7 +435,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
     <>
       <h2 data-part="project-title">{project?.name ?? projectNameOf(frame, projectId)}</h2>
       {body}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

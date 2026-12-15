@@ -21,9 +21,9 @@ import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskConfirm, AskDialog } from "./shared/settings-parts.tsx";
 import { useWriter } from "./shared/use-writer.ts";
-import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
+import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 
 // R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・委任・所属チームを項目に並べる
@@ -333,7 +333,7 @@ function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">
         onConfirm={leave}
         onClose={() => setLeaving(null)}
       />
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </section>
   );
 }
@@ -400,7 +400,7 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
           {t("screens.me.profile.save")}
         </Button>
       </p>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </section>
   );
 }
@@ -432,8 +432,6 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   const [busy, setBusy] = useState(false);
   // 解除が確定していないログイン。before は押した時点の一覧で、読み直した後に案内を出す
   const [blocked, setBlocked] = useState<{ idp: Idp; before: readonly Login[] } | null>(null);
-  // 端末の記録を持たない構成で、確認を通してから新しく送る外し（write.ts の confirm-first）
-  const [blind, setBlind] = useState<{ login: Login; ctx: SubmitContext } | null>(null);
   // 最後の 1 つは外せない
   const removable = logins.length > 1;
   const stored = ownStorage || io.device !== null;
@@ -464,7 +462,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         return;
       }
       const ctx: SubmitContext = { ids: { idp: login.idp, subject: login.subject }, check: { bound_auth_time: login.bound_auth_time } };
-      settle(login, ctx, await writer.submit("logins.delete", {}, ctx));
+      settle(await writer.submit("logins.delete", {}, ctx), login);
     } catch {
       setNote("screens.me.failed");
     } finally {
@@ -472,30 +470,13 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
     }
   };
 
-  const settle = (login: Login, ctx: SubmitContext, outcome: WriteOutcome) => {
-    if (outcome.kind === "confirm-first") {
-      setBlind({ login, ctx });
-      return;
-    }
+  // ログインの連携の解除は 2 回送っても結果が増えないので、照合できない間も聞かずに送る（press-check.ts）
+  const settle = (outcome: WriteOutcome, login: Login) => {
     if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") {
       setNote(null);
       setBlocked({ idp: login.idp, before: logins });
     } else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
     if (outcome.kind === "confirmed" || outcome.kind === "rejected") reload();
-  };
-
-  const sendBlind = async () => {
-    if (blind === null) return;
-    const { login, ctx } = blind;
-    setBlind(null);
-    setBusy(true);
-    try {
-      settle(login, ctx, await writer.startAnew({ op: "logins.delete", values: {}, ctx }));
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
   };
 
   const linked = new Set(logins.map((l) => l.idp));
@@ -557,14 +538,6 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         confirmLabel={t("screens.me.logins.remove")}
         onConfirm={() => removing !== null && void remove(removing)}
         onClose={() => setRemoving(null)}
-      />
-      <ConfirmDialog
-        open={blind !== null}
-        title={t("write.blind.title")}
-        body={t("write.blind.body")}
-        confirmLabel={t("write.blind.action")}
-        onConfirm={() => void sendBlind()}
-        onClose={() => setBlind(null)}
       />
     </section>
   );
@@ -704,12 +677,16 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
   const [note, setNote] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = async (send: () => Promise<WriteOutcome>, done: (item: Record<string, unknown>, outcome: WriteOutcome) => void) => {
+  // 照合できない間に聞いた発行。送るを押すと、押した値を新しいキーで送る（write.ts の ask）
+  const [asked, setAsked] = useState<{ ask: PressAsk; values: IssueValues } | null>(null);
+
+  const run = async (send: () => Promise<WriteOutcome>, done: (item: Record<string, unknown>, outcome: WriteOutcome) => void, onAsk?: (ask: PressAsk) => void) => {
     setBusy(true);
     setNote(null);
     try {
       const outcome = await send();
       if (outcome.kind === "confirmed") done((outcome.item["item"] ?? {}) as Record<string, unknown>, outcome);
+      else if (outcome.kind === "ask" && onAsk !== undefined) onAsk(outcome.ask);
       else setNote(noteOf(outcome));
       if (outcome.kind === "confirmed" || outcome.kind === "rejected") read.reload();
     } catch {
@@ -719,10 +696,10 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
     }
   };
 
-  const issue = (values: IssueValues) => {
+  const issue = (values: IssueValues, anew = false) => {
     setIssuing(false);
     void run(
-      () => writer.submit("delegations.create", values, { ids: {} }),
+      () => (anew ? writer.startAnew({ op: "delegations.create", values, ctx: { ids: {} } }) : writer.submit("delegations.create", values, { ids: {} })),
       (item, outcome) => {
         const token = item["token"];
         // 送り直しの成功は token を null で返す。token を出せないので、取り消してから発行し直す案内を出す
@@ -733,6 +710,7 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
         setIssued({ kind: "lost" });
         if (typeof item["delegation_id"] === "string") setLost(item["delegation_id"]);
       },
+      (ask) => setAsked({ ask, values }),
     );
   };
   const revoke = (target: Delegation, values: { reason?: string }) => {
@@ -807,7 +785,17 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
         </Button>
       )}
       {list}
-      {issuing ? <IssueDialog frame={frame} now={io.clock.epochMs()} onIssue={issue} onClose={() => setIssuing(false)} /> : null}
+      {issuing ? <IssueDialog frame={frame} now={io.clock.epochMs()} onIssue={(values) => issue(values)} onClose={() => setIssuing(false)} /> : null}
+      {asked === null ? null : (
+        <AskConfirm
+          ask={asked.ask}
+          onSend={() => {
+            setAsked(null);
+            issue(asked.values, true);
+          }}
+          onClose={() => setAsked(null)}
+        />
+      )}
       {issued === null ? null : <IssuedDialog issued={issued} onClose={() => setIssued(null)} />}
       {revoking === null ? null : <RevokeDialog target={revoking} onRevoke={(v) => revoke(revoking, v)} onClose={() => setRevoking(null)} />}
     </section>

@@ -14,7 +14,7 @@ import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
 import { machineNeedsAction } from "../settings/attention.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
@@ -51,7 +51,7 @@ export function SetupScreen({ client, io, frame, online }: SetupProps) {
       <TopBar title={t("routes.setup.title")} />
       <ActionNotes action={action} online={online} />
       {body}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

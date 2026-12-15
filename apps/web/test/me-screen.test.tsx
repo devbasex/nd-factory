@@ -205,30 +205,16 @@ describe("サインインの手段", () => {
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
   });
 
-  // 端末のデータを開けないと io.device が null になる。冪等キーを持ち版の照合の無い logins.delete は、
-  // write.ts が通信の前に confirm-first を返すので、確認のダイアログを通してから新しく送る（ほかの画面と同じ）
-  it("端末のデータを使えないときは、確認の後に「新しく送る」の確認を出し、押してから logins.delete を送る", async () => {
+  // 端末のデータを開けないと io.device が null になる。logins.delete は 2 回送っても結果が増えないので、
+  // 照合できない間も聞かずに送る（press-check.ts）
+  it("端末のデータを使えないときも、「外す」の確認の後にほかのダイアログを出さずに logins.delete を送る", async () => {
     const { host, calls } = meScreen({ device: null });
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
     click(buttonNamed(loginRow(host, "github")!, "外す"));
     click(dialogButton("外す"));
-    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
-    expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
-    expect(host.textContent).not.toContain("操作できませんでした");
-    click(dialogButton("新しく送る"));
     await until(() => expect(calls.some((c) => c.name === "logins.delete")).toBe(true));
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
-  });
-
-  it("端末のデータを使えないときの「新しく送る」の確認で「やめる」を押すと、logins.delete を送らない", async () => {
-    const { host, calls } = meScreen({ device: null });
-    await until(() => expect(loginRow(host, "github")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("外す"));
-    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
-    click(dialogButton("やめる"));
-    await until(() => expect(dialogButton("新しく送る")).toBeUndefined());
-    expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("今のログインの「外す」は、確認の後に入口（unlinkCurrent）を呼び、write.ts を通らない", async () => {
@@ -702,6 +688,18 @@ describe("委任", () => {
     await until(() => expect((buttonNamed(host, "委任を発行する") as HTMLButtonElement).disabled).toBe(false));
     expect(document.body.textContent).not.toContain("example-delegation-token-1");
     expect(dialog()).toBeNull();
+  });
+
+  // 委任の発行は確かめる方法が無いので、照合できない間は何が 2 回起きるかを書いて聞く（#688）
+  it("端末のデータを使えないときは、同じ委任が 2 つできることを示して聞き、送るを押すと発行する", async () => {
+    const { host, calls } = meScreen({ device: null });
+    await issue(host);
+    await until(() => expect(dialog()?.textContent).toContain("前に押していると、同じ委任が 2 つできます"));
+    expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
+    expect(host.textContent).not.toContain("操作できませんでした");
+    click(dialogButton("送る"));
+    await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));
+    expect(calls.filter((c) => c.name === "delegations.create")).toHaveLength(1);
   });
 
   it("クライアントの名前が空なら確定せず、その項目の文言を出す", async () => {

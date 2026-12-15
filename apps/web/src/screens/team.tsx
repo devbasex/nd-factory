@@ -31,7 +31,7 @@ import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.t
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog, errorsOf, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, errorsOf, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
 import { CreateTeamEntry } from "./team-create.tsx";
 import { type UsageSummary, UsageScreen } from "./usage.tsx";
 
@@ -123,7 +123,7 @@ function InvitationAccept({ client, io, frame, frameClient, teamId, invitationId
           </Button>
         </p>
       </div>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }
@@ -728,7 +728,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   return (
     <>
       {body}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
       <ConfirmDialog
         open={switching.leaving}
         title={t("settings.team.discard.title")}

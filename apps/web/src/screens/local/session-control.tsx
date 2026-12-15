@@ -7,7 +7,7 @@ import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
 
@@ -180,7 +180,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           )}
         </ConfirmDialog>
       )}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

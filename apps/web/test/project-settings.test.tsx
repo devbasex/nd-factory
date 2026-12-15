@@ -594,32 +594,26 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     const STARTED = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };
     const flowState = () => (JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "null") as { state?: string } | null)?.state;
 
+    // GitHub との接続を始める・確かめる・結ぶは 2 回送っても結果が増えないので、照合できない間も聞かずに送る（#688）
     describe.each(BLINDED)("%s", (_tab, device) => {
-      it.each(["GitHub App を入れる", "入れてある App を結ぶ"])("「%s」は確認のダイアログを通して始め、GitHub へ移る", async (label) => {
+      it.each(["GitHub App を入れる", "入れてある App を結ぶ"])("「%s」はダイアログを出さずに始め、GitHub へ移る", async (label) => {
         const { host, named } = githubScreen(handlerOf({ "github_installations.start": () => ({ ok: true, item: STARTED }) }), true, ioOf(device()));
         click(buttonNamed(github(host), label));
-        await until(() => expect(dialogButton(host, "新しく送る")).toBeDefined());
-        expect(named("github_installations.start")).toHaveLength(0);
-        click(dialogButton(host, "新しく送る"));
         // GitHub へ移る直前に、戻りを受け取るための state を残す
         await until(() => expect(flowState()).toBe(STATE));
         expect(named("github_installations.start")).toHaveLength(1);
         expect(named("github_installations.start")[0]!.item).toMatchObject({ team_id: TEAM_A });
+        expect(host.querySelector('[role="dialog"]')).toBeNull();
       });
 
-      it("GitHub から戻った後の確かめと結ぶも、確認のダイアログを通して最後まで進む", async () => {
+      it("GitHub から戻った後の確かめと結ぶも、ダイアログを出さずに最後まで進む", async () => {
         returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
         const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(device()));
-        await until(() => expect(dialogButton(host, "新しく送る")).toBeDefined());
-        expect(named("github_installations.verify")).toHaveLength(0);
-        click(dialogButton(host, "新しく送る"));
         await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
         expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
         click(buttonNamed(github(host), "選んだリポジトリを結ぶ"));
-        await until(() => expect(dialogButton(host, "新しく送る")).toBeDefined());
-        expect(named("github_installations.link")).toHaveLength(0);
-        click(dialogButton(host, "新しく送る"));
         await until(() => expect(note(host)).toBe("GitHub App を結びました"));
+        expect(host.querySelector('[role="dialog"]')).toBeNull();
         expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001, 2002] });
         await until(() => expect(onLinked).toHaveBeenCalled());
       });

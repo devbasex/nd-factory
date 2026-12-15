@@ -756,7 +756,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     expect(calls).toEqual(expect.arrayContaining(["teams.get", "seats.list", "invitations.list"]));
   });
 
-  it("セットアップ（R18）の GitHub との接続から R9 へ進み、端末のデータを使えなくても確認のダイアログを通して始める（#687）", async () => {
+  it("セットアップ（R18）の GitHub との接続から R9 へ進み、端末のデータを使えなくてもダイアログを出さずに始める（#687・#688）", async () => {
     const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
     const started = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };
     const { host, calls } = await app("/setup", "owner", {
@@ -768,12 +768,10 @@ describe("アプリに組み込んだチーム（R9）", () => {
     act(() => link()!.click());
     await shown(() => expect(buttonNamed(host, "GitHub App を入れる")).toBeDefined());
     click(buttonNamed(host, "GitHub App を入れる"));
-    // 端末の記録を持たない構成では、確認のダイアログを通してから始める
-    await shown(() => expect(dialogButton(host, "新しく送る")).toBeDefined());
-    expect(calls).not.toContain("github_installations.start");
-    click(dialogButton(host, "新しく送る"));
+    // 端末の記録を持たない構成でも、2 回送っても結果が増えない操作は聞かずに送る
     await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE }));
     expect(calls.filter((c) => c === "github_installations.start")).toHaveLength(1);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
     sessionStorage.clear();
   });
 
@@ -823,9 +821,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     await go(`/t/${TEAM_ID}?invitation=${INVITATION}`);
     await shown(() => expect(buttonNamed(host, en("screens.team.actions.acceptInvitation"))).toBeDefined());
     click(buttonNamed(host, en("screens.team.actions.acceptInvitation")));
-    // 端末の記録を持たない構成では、版の照合の無い書き込みは確認のダイアログを通してから送る
-    await shown(() => expect(dialogButton(host, en("write.blind.action"))).toBeDefined());
-    click(dialogButton(host, en("write.blind.action")));
+    // 招待の受け入れは 2 回送っても結果が増えないので、端末の記録を持たない構成でも聞かずに送る（press-check.ts）
     await shown(() => expect(alerts()).toContain(en("errors.reason.invitation_expired")));
 
     await go("/signin");

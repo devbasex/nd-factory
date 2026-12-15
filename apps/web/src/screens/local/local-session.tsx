@@ -17,7 +17,7 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { ApprovalCards, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
@@ -644,7 +644,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               </ConversationFlow>
             </SessionRepoContext>
           </QuestionAnswersContext>
-          <BlindDialog action={action} />
+          <AskDialog action={action} />
         </section>
       </div>
       {panel === null ? null : (

@@ -9,7 +9,7 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
@@ -109,7 +109,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
           </p>
         ) : null}
         <ActionNotes action={action} online={online} />
-        <BlindDialog action={action} />
+        <AskDialog action={action} />
       </section>
     </div>
   );

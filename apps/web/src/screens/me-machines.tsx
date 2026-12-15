@@ -28,7 +28,7 @@ import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
@@ -412,7 +412,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
           </p>
         )}
       </ConfirmDialog>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </div>
   );
 }
@@ -457,7 +457,7 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
           {t("screens.me.machines.concurrency.save")}
         </Button>
       </p>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </div>
   );
 }
