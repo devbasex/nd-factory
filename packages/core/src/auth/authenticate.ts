@@ -1,7 +1,7 @@
 import type { DelegationKind } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
-import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
+import { ACCESS_TOKEN_LIFETIME_MS, DELEGATION_TOKEN_PREFIX, MACHINE_TOKEN_PREFIX, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { KeyObject } from "node:crypto";
 import type { Clock } from "../clock.ts";
 import { checkIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "../conditional-write.ts";
@@ -454,15 +454,15 @@ async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {
   if (token === null || token.length === 0) return unauthorized("shape");
   switch (req.endpoint) {
     case "user":
-      if (token.startsWith("ndfd_")) return delegation(token, deps);
+      if (token.startsWith(DELEGATION_TOKEN_PREFIX)) return delegation(token, deps);
       return isJwtShape(token) ? human(token, req.operation, deps) : unauthorized("shape");
     case "mcp":
       // MCP は委任の token だけ。人の JWT は断る
-      return token.startsWith("ndfd_") ? delegation(token, deps) : unauthorized("endpoint");
+      return token.startsWith(DELEGATION_TOKEN_PREFIX) ? delegation(token, deps) : unauthorized("endpoint");
     case "runner":
       return runner(token, req.operation, deps);
     case "machine":
-      return token.startsWith("ndfm_") ? machine(token, deps) : unauthorized("endpoint");
+      return token.startsWith(MACHINE_TOKEN_PREFIX) ? machine(token, deps) : unauthorized("endpoint");
   }
 }
 

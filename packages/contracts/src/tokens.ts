@@ -11,18 +11,22 @@ export const ACCESS_TOKEN_LIFETIME_MS = 900_000; // 15 分
 
 const SECRET_PART = "[A-Za-z0-9_-]{43}";
 
-function tokenPattern(head: string, first: IdKind, second: IdKind): RegExp {
-  return new RegExp(`^${head}_${first}_${UUID_V7_PATTERN}\\.${second}_${UUID_V7_PATTERN}\\.${SECRET_PART}$`);
+// 委任と登録の token の頭。token を見分ける側（core の authenticate など）もこの値を使う
+export const DELEGATION_TOKEN_PREFIX = "ndfd_";
+export const MACHINE_TOKEN_PREFIX = "ndfm_";
+
+function tokenPattern(prefix: string, first: IdKind, second: IdKind): RegExp {
+  return new RegExp(`^${prefix}${first}_${UUID_V7_PATTERN}\\.${second}_${UUID_V7_PATTERN}\\.${SECRET_PART}$`);
 }
 
 // ndfd_<利用者の ID>.<委任の ID>.<秘密の部分>
-export const delegationToken = z.string().regex(tokenPattern("ndfd", "usr", "dlg"));
+export const delegationToken = z.string().regex(tokenPattern(DELEGATION_TOKEN_PREFIX, "usr", "dlg"));
 
 // ndfm_<利用者の ID>.<マシンの ID>.<秘密の部分>（マシンは持ち主の利用者に登録する。チームの ID は持たない）
-export const machineToken = z.string().regex(tokenPattern("ndfm", "usr", "mch"));
+export const machineToken = z.string().regex(tokenPattern(MACHINE_TOKEN_PREFIX, "usr", "mch"));
 
 // ndfr_<利用者の ID>.<マシンの ID>.<秘密の部分>（コマンド 1 つの登録の登録コード。画面が作り、10 分で 1 回だけ使える）
-export const registrationCode = z.string().regex(tokenPattern("ndfr", "usr", "mch"));
+export const registrationCode = z.string().regex(tokenPattern("ndfr_", "usr", "mch"));
 
 // nd-factory 自身が Ed25519 で署名する JWT（ランナー）の主張の形。発行するのはランナーの起こし（#6）で、
 // 照らすのは core の authenticate（照らしの関数は core に置く）。両方が同じ形を読むよう、形はここだけに置く。
