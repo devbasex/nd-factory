@@ -2197,7 +2197,15 @@
       "removalLead": "After removal, you can no longer start sessions on this machine."
     },
     "team": {
-      "choose": "Team to set up",
+      "roles": {
+        "owner": "Owner",
+        "member": "Member"
+      },
+      "discard": {
+        "title": "Discard unsent input?",
+        "body": "Switching teams clears the unsent input on this screen.",
+        "confirm": "Discard and switch"
+      },
       "ownerOnly": "Only owners can change these settings. Members see only what they can read.",
       "name": "Team name",
       "members": "Members and invitations",
