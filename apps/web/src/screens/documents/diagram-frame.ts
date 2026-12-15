@@ -55,7 +55,21 @@ export function createDiagramRenderer(): DiagramRenderer {
   let frame: { element: HTMLIFrameElement; ready: Promise<boolean> } | null = null;
   let last: Promise<unknown> = Promise.resolve();
   let nextId = 0;
-  let disposed = false;
+  const disposed = new AbortController();
+
+  // タブが見えるまで待つ。見えないタブで描いた図が 16 px に縮んだことがある（#739）。捨てられたら待つのをやめる
+  const shown = (): Promise<void> =>
+    new Promise((resolve) => {
+      const look = () => {
+        if (document.visibilityState !== "visible" && !disposed.signal.aborted) return;
+        document.removeEventListener("visibilitychange", look);
+        disposed.signal.removeEventListener("abort", look);
+        resolve();
+      };
+      document.addEventListener("visibilitychange", look);
+      disposed.signal.addEventListener("abort", look);
+      look();
+    });
 
   const close = () => {
     frame?.element.remove();
@@ -95,12 +109,16 @@ export function createDiagramRenderer(): DiagramRenderer {
   };
 
   const draw = async (source: string, dark: boolean): Promise<DiagramResult> => {
-    if (disposed) return { kind: "failed", reason: "unavailable" };
+    await shown();
+    if (disposed.signal.aborted) return { kind: "failed", reason: "unavailable" };
     const { element, ready } = opened();
     if (!(await ready)) {
       close();
       return { kind: "failed", reason: "unavailable" };
     }
+    // 部品を読み込む間に背面へ回ることがある
+    await shown();
+    if (disposed.signal.aborted) return { kind: "failed", reason: "unavailable" };
     const id = (nextId += 1);
     const answer = waitFor(element, (reply) => reply.id === id, RENDER_TIMEOUT_MS);
     element.contentWindow?.postMessage({ id, source, dark }, "*");
@@ -117,7 +135,7 @@ export function createDiagramRenderer(): DiagramRenderer {
       return result;
     },
     dispose() {
-      disposed = true;
+      disposed.abort();
       close();
     },
   };
