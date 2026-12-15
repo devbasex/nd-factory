@@ -2232,7 +2232,10 @@
         "waitingApproval": "Waiting for your approval on {{name}}",
         "noResponse": "Your PC is not responding",
         "noResponseHelp": "Check that your PC is awake and online, then try again.",
-        "preparingValue": "Preparing"
+        "preparingValue": "Preparing",
+        "reloginNeeded": "Needs sign-in",
+        "removingValue": "Removing",
+        "add": "Add"
       },
       "containers": "Containers",
       "containersNone": "Created automatically when you start a session",

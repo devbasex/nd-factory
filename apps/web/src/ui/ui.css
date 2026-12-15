@@ -1430,6 +1430,73 @@ textarea {
 .nd-machine-item code {
   margin-inline: var(--space-1);
 }
+/* NDF の認証（#712）。どの認証も同じ列（状態・名前・補足・操作）の行にし、列の幅を固定して、行どうしで左端・ラベル・ボタンの位置をそろえる */
+.nd-auth-panel h3,
+.nd-auth-panel h4 {
+  margin-block: var(--space-6) var(--space-2);
+}
+.nd-auth-rows {
+  list-style: none;
+  padding-inline-start: 0;
+  margin-block: var(--space-2) 0;
+}
+.nd-auth-row {
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-auth-line {
+  display: grid;
+  grid-template-columns: 9rem 9rem minmax(0, 1fr) 12rem;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+}
+.nd-auth-note > p {
+  margin: 0;
+}
+.nd-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* 進めている処理と、アカウント名の入力は、その行の下に、名前の列の位置から続けて出す */
+.nd-auth-progress {
+  margin-block-start: var(--space-2);
+  margin-inline-start: calc(9rem + var(--space-3));
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border);
+}
+/* タブレットの幅では、補足を下の段に回す */
+@media (max-width: 1023px) {
+  .nd-auth-line {
+    grid-template-columns: 9rem minmax(0, 1fr) 12rem;
+  }
+  .nd-auth-note {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+}
+/* スマートフォンの幅では、補足と操作を下の段に回し、操作はどの行も左端から並べる */
+@media (max-width: 639px) {
+  .nd-auth-line {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+  .nd-auth-note,
+  .nd-auth-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .nd-auth-progress {
+    margin-inline-start: 0;
+  }
+  /* 追加の行には状態が無いので、ボタンを左端から置く */
+  [data-part="ndf-auth-add"] .nd-auth-state {
+    display: none;
+  }
+  [data-part="ndf-auth-add"] .nd-auth-name {
+    grid-column: 1 / -1;
+  }
+}
 .nd-command {
   max-inline-size: 100%;
   overflow-x: auto;

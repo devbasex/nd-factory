@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { snapshotCount } from "./support/device-db.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
@@ -107,7 +108,7 @@ test("NDF の認証の途中で読み直しても、同じログインのコー�
   await serveLocal(page, w);
   await signIn(page, `/me/machines?machine=${MACHINE}&item=auth`);
   const github = page.locator('main [data-part="ndf-auth-github"]');
-  const start = github.getByRole("button", { name: "設定", exact: true });
+  const start = github.getByRole("button", { name: "設定する", exact: true });
   await expect(start).toBeVisible();
   // 押した直後の読み直しから、始めたログインが載る
   w.replies["ndf_auths.get"] = auths({ logins: [githubLogin({ state: "requested", url: null, user_code: null })] });
@@ -132,6 +133,73 @@ test("NDF の認証の途中で読み直しても、同じログインのコー�
 
   w.replies["ndf_auths.get"] = auths({ statuses: [{ kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null }], logins: [githubLogin({ state: "succeeded", url: null, user_code: null })] });
   await expect(github).toContainText("設定済み", { timeout: 10_000 });
+});
+
+// 行の要素の左端の x 座標。行どうしで比べる
+const lefts = async (rows: Locator, part: string): Promise<number[]> => {
+  const xs: number[] = [];
+  for (const row of await rows.all()) xs.push(Math.round((await row.locator(part).first().boundingBox())!.x));
+  return xs;
+};
+
+test("NDF の認証は、どの行も左端・状態のラベル・操作のボタンの位置がそろい、途中の表示はその行の下に出る（#712）", async ({ page }, testInfo) => {
+  const w = world();
+  const statuses = [
+    { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
+    { kind: "claude", name: "main", state: "ready", usage_percent: 42, resets_at: "2026-01-03T05:00:00.000Z" },
+    { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null },
+    { kind: "codex", name: null, state: "unset", usage_percent: null, resets_at: null },
+    { kind: "kiro", name: null, state: "unset", usage_percent: null, resets_at: null },
+  ];
+  // 済んだ後（GitHub・main）・失敗（sub）・未設定（Codex・Kiro）
+  const failed = githubLogin({ kind: "claude", name: "sub", state: "failed", problem: "rejected", url: null, user_code: null });
+  w.replies["ndf_auths.get"] = auths({ statuses, logins: [failed] });
+  w.replies["ndf_auth_logins.create"] = { ok: true, item: { login_id: LOGIN, state: "requested" } };
+  await serveLocal(page, w);
+  await signIn(page, `/me/machines?machine=${MACHINE}&item=auth`);
+  const panel = page.locator('main [data-part="ndf-auths"]');
+  const rows = panel.locator(".nd-auth-row:not([data-part='ndf-auth-add'])");
+  await expect(rows).toHaveCount(5);
+  await expect(panel.locator('[data-name="sub"]')).toContainText("認証コードが違うか");
+  const aligned = async (label: string) => {
+    for (const part of [".nd-auth-line", ".nd-badge", ".nd-auth-name", ".nd-auth-actions button"]) {
+      const xs = await lefts(rows, part);
+      expect(new Set(xs).size, `${label} ${part} ${xs.join(",")}`).toBe(1);
+    }
+    expect(await fits(page), label).toBe(true);
+  };
+  await aligned("light");
+  await page.screenshot({ path: testInfo.outputPath("ndf-auths-done-failed-unset.png"), fullPage: true });
+
+  // ダークモードでも同じ位置で、文字と背景の対比に当たりが無い
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await aligned("dark");
+  const { violations } = await new AxeBuilder({ page }).include('main [data-part="ndf-auths"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath("ndf-auths-dark.png"), fullPage: true });
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // アカウントの追加はキーボードだけで、その場に開いた名前の欄から始められる
+  const add = panel.locator('[data-part="ndf-auth-add"]');
+  await add.getByRole("button", { name: "アカウントを追加" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(add.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("third");
+  // 押した直後の読み直しから、始めたログインがその行の下に載る
+  w.replies["ndf_auths.get"] = auths({ statuses, logins: [githubLogin({}), githubLogin({ login_id: LOGIN.replace(/1$/, "2"), kind: "claude", name: "third", state: "requested", url: null, user_code: null, created_at: new Date().toISOString() })] });
+  await page.keyboard.press("Enter");
+  await expect.poll(() => w.calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ kind: "claude", name: "third" });
+
+  // 設定の途中: GitHub の行の下にコードと許可の画面を開くボタンが、third の行の下に今の段階が出る
+  const github = panel.locator('[data-part="ndf-auth-github"]');
+  await expect(github.locator('[data-part="ndf-auth-login"] [data-part="ndf-auth-user-code"]')).toHaveText("ABCD-1234", { timeout: 10_000 });
+  await expect(github.locator(".nd-badge")).toHaveText(["▶準備中"]);
+  await expect(github.getByRole("button", { name: "許可の画面を開く" })).toBeVisible();
+  await expect(panel.locator('[data-name="third"] [data-part="working"]')).toContainText("PC に接続しています");
+  await expect(rows).toHaveCount(6);
+  for (const part of [".nd-auth-line", ".nd-badge", ".nd-auth-name"]) expect(new Set(await lefts(rows, part)).size, part).toBe(1);
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("ndf-auths-in-progress.png"), fullPage: true });
 });
 
 test.describe("つながらないとき", () => {
