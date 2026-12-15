@@ -94,7 +94,7 @@ const STOPPED_PROBLEMS: readonly { kind: string; summary: RegExp; problem: AuthL
   { kind: "invalid", summary: /認可コード/, problem: "rejected" },
   { kind: "refused", summary: /が使っている/, problem: "account_in_use" },
 ];
-export function stoppedProblem(result: NdfResult): AuthLoginProblem {
+function stoppedProblem(result: NdfResult): AuthLoginProblem {
   return STOPPED_PROBLEMS.find((p) => p.kind === result.kind && p.summary.test(result.summary))?.problem ?? "cli_failed";
 }
 
