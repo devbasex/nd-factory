@@ -84,7 +84,16 @@ function fakeDocker() {
       }
       if (first === "start" || first === "stop") (fake.containers.get(second) as Made).running = first === "start";
       if (first === "rm") fake.containers.delete(String(args.at(-1)));
-      if (first === "ps") return ok([...fake.containers.values()].filter((c) => c.labels["dev.nd-factory.role"] === "session").map((c) => `${c.labels["dev.nd-factory.session"]} ${c.running ? "running" : "exited"}`).join("\n"));
+      if (first === "ps") {
+        // ラベルの絞り込み（label=<キー>=<値>）にすべて当たるもの
+        const wanted = option("--filter").flatMap((f) => {
+          const [, key, value] = /^label=(.+?)=(.+)$/.exec(f) ?? [];
+          return key === undefined ? [] : [{ key, value }];
+        });
+        const found = [...fake.containers.entries()].filter(([, c]) => wanted.every(({ key, value }) => c.labels[key] === value));
+        if (args.includes("{{.Names}}")) return ok(found.map(([name]) => name).join("\n"));
+        return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.running ? "running" : "exited"}`).join("\n"));
+      }
       return ok();
     }) as CommandRunner,
   };
@@ -347,6 +356,31 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
   });
 });
 
+describe("Claude アカウントのログインの待ちのコンテナ（#705）", () => {
+  it("待ちのコンテナは、認証ボリュームだけをマウントして裏で起動し、期限で自ら終わって消える。1 段目と 2 段目は、そこへ標準入力を渡せる docker exec で打つ", async () => {
+    const m = manager(fakeDocker());
+    const hold = await m.authHoldArgs("nd-auth-x", 600);
+    expect(hold.slice(0, 3)).toEqual(["run", "--rm", "--init"]);
+    expect(hold).toEqual(expect.arrayContaining(["--detach", "--name", "nd-auth-x", "--cap-drop", "ALL", "no-new-privileges", "dev.nd-factory.role=auth-hold", `dev.nd-factory.machine=${MACHINE_ID}`]));
+    expect(hold.slice(-4)).toEqual(["bash", "/opt/nd-session/session.sh", "hold", "600"]);
+    expect(hold).not.toContain("--interactive");
+    const sources = hold.flatMap((arg, i) => (arg === "--mount" ? [/src=([^,]+)/.exec(hold[i + 1] ?? "")?.[1]] : []));
+    expect(new Set(sources)).toEqual(new Set([NAMES.auth]));
+    expect(m.authExecArgs("nd-auth-x", ["login", "claude-code", "main"])).toEqual(["exec", "--interactive", "nd-auth-x", "bash", "/opt/nd-session/session.sh", "login", "claude-code", "main"]);
+  });
+
+  it("このマシンが残した待ちのコンテナだけを名前で返す。Docker を読めなければ null", async () => {
+    const docker = fakeDocker();
+    const made = (role: string, machine = MACHINE_ID): Made => ({ running: true, labels: { "dev.nd-factory.machine": machine, "dev.nd-factory.role": role }, args: [] });
+    docker.containers.set("nd-auth-a", made("auth-hold"));
+    docker.containers.set("nd-auth-other", made("auth-hold", "mch_other"));
+    docker.containers.set(NAMES.container, made("session"));
+    expect(await manager(docker).authHolds()).toEqual(["nd-auth-a"]);
+    const broken: CommandRunner = async (args, opts) => (args[0] === "ps" ? bad(1, "Cannot connect to the Docker daemon") : await docker.runner(args, opts));
+    expect(await manager(docker, { docker: broken }).authHolds()).toBeNull();
+  });
+});
+
 describe("自分の作っていないもの", () => {
   it("同じ名前の、ラベルの無いコンテナとボリュームに触れない", async () => {
     for (const put of [(d: FakeDocker) => d.containers.set(NAMES.container, { running: true, labels: {}, args: [] }), (d: FakeDocker) => d.volumes.set(NAMES.work, {})]) {
@@ -487,7 +521,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const server = h.server;
     const docker = fakeDocker();
     const container = sessionNames(SES, MACHINE_ID).container;
-    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
     const waiting = { name: "#12", result: "waiting", step: "approve_merge", reason: null, pr: 80, usd: 0, updated_at: "2026-12-13T14:00:00+00:00", approval: { what: "本番へのマージ" } };
     const ran: string[][] = [];
     const runner: CommandRunner = async (args, opts) => {
@@ -560,7 +594,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const server = h.server;
     const docker = fakeDocker();
     const container = sessionNames(SES, MACHINE_ID).container;
-    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
     const question = {
       version: 1,
       id: "0123456789abcdef0123456789abcdef",
@@ -652,6 +686,10 @@ describe("session.sh", () => {
     ["非公開で、だれの Issue でも流す設定", "echo true", ALL, 0],
   ])("clone: %s", async (_name, gh, settings, code) => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
+  });
+
+  it("hold: 渡した秒だけ待って終わる", async () => {
+    expect(await run(["hold", "0"], "exit 0")).toBe(0);
   });
 
   describe("認証を外す・状態を読む", () => {

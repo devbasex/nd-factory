@@ -18,6 +18,8 @@ const RELAY_VOLUME = "nd-relay";
 const WORK = "/work";
 const HOME = `${WORK}/.nd/home`;
 const SCRIPT = ["bash", "/opt/nd-session/session.sh"] as const;
+/** Claude アカウントのログインの待ちを残すコンテナのラベルの役目。nd ランタイムを起こし直した後に、これで探して消す */
+const AUTH_HOLD_ROLE = "auth-hold";
 /** ボリュームの一部だけをマウントできる最初の Docker */
 const DOCKER_MIN_MAJOR = 26;
 const SIDECAR_MEMORY = "4g";
@@ -99,6 +101,15 @@ export type SessionManager = {
    * 認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null（組み立てない）。`name` はコンテナの名前（止めるときに使う）
    */
   authArgs(command: readonly string[], build: boolean, name?: string, onImage?: (progress: ImageProgress) => void): Promise<string[] | null>;
+  /**
+   * Claude アカウントのログインの待ちを残すコンテナを、裏で起動する `docker` の引数（session.sh の `hold`）。
+   * 1 段目と 2 段目は、このコンテナへ `authExecArgs` で打つ。`seconds` で自ら終わり、`--rm` で消える。イメージがまだ無ければ組み立てる
+   */
+  authHoldArgs(name: string, seconds: number, onImage?: (progress: ImageProgress) => void): Promise<string[]>;
+  /** 待ちを残したコンテナ `name` で、session.sh の `command` を打つ `docker` の引数。標準入力を渡せる */
+  authExecArgs(name: string, command: readonly string[]): string[];
+  /** このマシンが残した、ログインの待ちのコンテナの名前。Docker を使えなければ null */
+  authHolds(): Promise<string[] | null>;
   /**
    * イメージを裏で用意する（machines.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
    * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）
@@ -344,6 +355,20 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   type Step = (step: SessionStep) => void;
   const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
+
+  /** 認証の一時のコンテナの前に、イメージと認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null */
+  const prepareAuth = async (build: boolean, onImage?: (progress: ImageProgress) => void): Promise<{ tag: string; auth: string } | null> => {
+    if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
+    if (!build) {
+      const tags = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+      if ((await run(["image", "inspect", tags.session])).code !== 0) return null;
+    }
+    const tag = await ensureImage(onImage);
+    const auth = sessionNames("", machineId).auth;
+    if ((await inspect("volume", auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), auth]);
+    await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(auth, "/auth")], ["auth-init"])), "container_failed");
+    return { tag, auth };
+  };
 
   const ensureCollector = async (): Promise<void> => {
     const { collectorName: name } = deps;
@@ -599,18 +624,24 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       })();
     },
     authArgs: async (command, build, name, onImage) => {
-      if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
-      if (!build) {
-        const tags = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
-        if ((await run(["image", "inspect", tags.session])).code !== 0) return null;
-      }
-      const tag = await ensureImage(onImage);
-      const auth = sessionNames("", machineId).auth;
-      if ((await inspect("volume", auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), auth]);
-      await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(auth, "/auth")], ["auth-init"])), "container_failed");
-      const args = oneOff(tag, [...(name === undefined ? [] : ["--name", name]), "--interactive", "--cap-drop", "ALL", ...authMounts(auth)], command);
+      const prepared = await prepareAuth(build, onImage);
+      if (prepared === null) return null;
+      const args = oneOff(prepared.tag, [...(name === undefined ? [] : ["--name", name]), "--interactive", "--cap-drop", "ALL", ...authMounts(prepared.auth)], command);
       refuseUnsafeArgs(args);
       return args;
+    },
+    authHoldArgs: async (name, seconds, onImage) => {
+      const prepared = await prepareAuth(true, onImage);
+      if (prepared === null) throw new SessionFailure("container_failed", "");
+      const args = oneOff(prepared.tag, ["--detach", "--name", name, ...labels("shared", AUTH_HOLD_ROLE), "--cap-drop", "ALL", ...authMounts(prepared.auth)], ["hold", String(seconds)]);
+      refuseUnsafeArgs(args);
+      return args;
+    },
+    authExecArgs: (name, command) => ["exec", "--interactive", name, ...SCRIPT, ...command],
+    authHolds: async () => {
+      const result = await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=${AUTH_HOLD_ROLE}`, "--format", "{{.Names}}"]).catch(() => null);
+      if (result === null || result.code !== 0) return null;
+      return result.stdout.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
     },
   };
 }
