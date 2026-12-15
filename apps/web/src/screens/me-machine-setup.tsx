@@ -11,6 +11,7 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { WorkingNote } from "../ui/working-note.tsx";
 import { Command, LegacyRegister, type LegacyStep } from "./me-machine-legacy.tsx";
 import { SetupContext } from "./setup/setup-feed.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
@@ -284,7 +285,7 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
               <p className="nd-note">{t("screens.me.setup.expires")}</p>
             </>
           )}
-          <p role="status">{t("screens.me.setup.waiting")}</p>
+          <WorkingNote label={t("screens.me.setup.waiting")} />
           {reissue(false)}
         </div>
       </Stages>
@@ -330,7 +331,7 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
     return (
       <Stages current={1}>
         <div data-step="installing">
-          <p role="status">{t("screens.me.setup.installing")}</p>
+          <WorkingNote label={t("screens.me.setup.installing")} />
         </div>
       </Stages>
     );
@@ -352,7 +353,7 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
   return (
     <Stages current={2}>
       <div data-step="environment">
-        <p role="status">{t("screens.me.setup.environment")}</p>
+        <WorkingNote label={t("screens.me.setup.environment")} />
         <ul>
           {value.containers === "ready" ? null : (
             <li>

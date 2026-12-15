@@ -142,6 +142,57 @@ describe("Claude アカウントのログイン", () => {
   });
 });
 
+describe("URL を出すまでの準備（#691）", () => {
+  const preparing = (loginId: string, phase: "image" | "starting", steps: { step: number; total: number } | null = null) => ({ login_id: loginId, kind: "preparing", phase, steps });
+
+  it("初回の準備の段と始めた時刻を画面に出し、準備が 10 分より長くても期限切れにせず、期限は URL を出した時点から数える", async () => {
+    const at = setup();
+    const created = await at.create({ kind: "github", name: undefined });
+    const loginId = created.item["login_id"] as string;
+    // マシンが受け取るまでは、段階も知らせの時刻も無い
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "requested", phase: null, build_steps: null, phase_reported_at: null }] });
+    at.now.ms += 5_000;
+    const startedAt = new Date(at.now.ms).toISOString();
+    expect(await at.report([preparing(loginId, "image", { step: 3, total: 8 })])).toEqual(["recorded"]);
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "requested", phase: "image", build_steps: { step: 3, total: 8 }, image_started_at: startedAt, phase_reported_at: startedAt }] });
+    // 送り直しを受けながら、15 分組み立てる
+    for (let minute = 1; minute <= 15; minute += 1) {
+      at.now.ms += 60_000;
+      expect(await at.report([preparing(loginId, "image", { step: Math.min(8, 3 + minute), total: 8 })])).toEqual(["recorded"]);
+    }
+    expect(await at.report([preparing(loginId, "starting")])).toEqual(["recorded"]);
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "requested", phase: "starting", image_started_at: startedAt }] });
+    at.now.ms += 30_000;
+    expect(await at.report([{ login_id: loginId, kind: "waiting", url: "https://github.com/login/device", user_code: "ABCD-1234", public_key: null }])).toEqual(["recorded"]);
+    const shown = (await at.get()).item;
+    expect(shown).toMatchObject({ logins: [{ state: "waiting", user_code: "ABCD-1234", expires_at: new Date(at.now.ms + 10 * 60_000).toISOString() }] });
+    // コードを出してから 9 分後も、許可を待っている
+    at.now.ms += 9 * 60_000;
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "waiting" }] });
+    expect(await at.report([{ login_id: loginId, kind: "succeeded" }])).toEqual(["recorded"]);
+  });
+
+  it("URL を出した後に遅れて届いた準備の知らせは、状態を戻さない。閉じたログインと外す指示には当てない", async () => {
+    const at = setup();
+    const { loginId } = await at.waiting();
+    expect(await at.report([preparing(loginId, "starting")])).toEqual(["recorded"]);
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "waiting", phase: null }] });
+    await at.cancel(loginId);
+    expect(await at.report([preparing(loginId, "starting")])).toEqual(["closed"]);
+    const removal = await at.remove();
+    expect(await at.report([preparing(removal.item["login_id"] as string, "starting")])).toEqual(["closed"]);
+  });
+
+  it("初回の準備の失敗を、画面に理由として出す", async () => {
+    const at = setup();
+    const created = await at.create({ kind: "github", name: undefined });
+    const loginId = created.item["login_id"] as string;
+    await at.report([preparing(loginId, "image", { step: 1, total: 8 })]);
+    expect(await at.report([{ login_id: loginId, kind: "failed", problem: "image_failed" }])).toEqual(["recorded"]);
+    expect((await at.get()).item).toMatchObject({ logins: [{ state: "failed", problem: "image_failed" }] });
+  });
+});
+
 describe("取り消しと、認証を外す指示", () => {
   it("取り消したログインは、マシンが止め終えたと知らせるまで、止めるログインとして渡す", async () => {
     const at = setup();

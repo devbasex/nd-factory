@@ -2,7 +2,7 @@ import type { MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, StreamProcess } from "../src/command.ts";
-import { codeIn, createNdfAuthManager, ndfResultOf, statusesOf, urlIn } from "../src/ndf-auths.ts";
+import { codeIn, createNdfAuthManager, type NdfAuthDeps, ndfResultOf, statusesOf, urlIn } from "../src/ndf-auths.ts";
 import added from "./fixtures/ndf-account-add.json" with { type: "json" };
 
 // NDF の認証のログイン（machines.md の「画面からの認証」）。docker は偽の実行器で差し替える
@@ -17,7 +17,7 @@ type Call = { args: readonly string[]; input: string | undefined };
 
 function setup(
   answer: (command: readonly string[], input: string | undefined) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" }),
-  authArgs: (command: readonly string[]) => Promise<string[] | null> = async (command) => [...command],
+  authArgs: NdfAuthDeps["authArgs"] = async (command) => [...command],
 ) {
   const calls: Call[] = [];
   const problems: string[] = [];
@@ -195,6 +195,80 @@ describe("デバイスの形のログイン", () => {
     at.streams[0]?.exit(127);
     await at.auths.idle();
     expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_missing" }]);
+  });
+});
+
+describe("URL を出すまでの段階（#691）", () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** イメージの組み立ての段を知らせ、`release` を呼ぶまで用意が終わらない authArgs */
+  const building = () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let progress: ((p: { step: number | null; total: number | null }) => void) | undefined;
+    const authArgs: NdfAuthDeps["authArgs"] = async (command, _build, _name, onImage) => {
+      progress = onImage;
+      onImage?.({ step: 0, total: 8 });
+      await gate;
+      return [...command];
+    };
+    return { authArgs, release, step: (step: number) => progress?.({ step, total: 8 }) };
+  };
+
+  it("受け取ったら準備を知らせ、初回の準備の段を進め、用意が済むとログインの準備に移り、コードが出たら準備の知らせを残さない", async () => {
+    const image = building();
+    const at = setup(undefined, image.authArgs);
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await settled();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "preparing", phase: "image", steps: { step: 0, total: 8 } }]);
+    image.step(3);
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "preparing", phase: "image", steps: { step: 3, total: 8 } }]);
+    image.release();
+    await settled();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "preparing", phase: "starting", steps: null }]);
+    at.streams[0]?.emit("! First copy your one-time code: ABCD-1234\nOpen https://github.com/login/device\n");
+    // 同じログインの知らせは、1 回の要求に 1 つだけ載せる
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "waiting", url: "https://github.com/login/device", user_code: "ABCD-1234", public_key: null }]);
+    at.streams[0]?.exit(0);
+    await at.auths.idle();
+  });
+
+  it("Claude アカウントの 1 段目も、用意の間の段を知らせ、URL が出たら置き換える", async () => {
+    const image = building();
+    const at = setup(urlStep, image.authArgs);
+    at.auths.accept([at.login()]);
+    await settled();
+    expect(at.auths.reports()).toMatchObject([{ kind: "preparing", phase: "image" }]);
+    image.release();
+    await at.auths.idle();
+    expect(at.auths.reports()).toMatchObject([{ kind: "waiting", url: URL_ }]);
+  });
+
+  it("イメージの用意に失敗したら、CLI の失敗にまとめず image_failed を知らせる", async () => {
+    const at = setup(undefined, async () => {
+      throw Object.assign(new Error("image_failed"), { code: "image_failed" });
+    });
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "image_failed" }]);
+  });
+
+  it("用意の途中で取り消しても、用意は止めずに続け、取り消しだけを知らせる", async () => {
+    const image = building();
+    let finished = false;
+    const at = setup(undefined, async (...args) => {
+      const built = await image.authArgs(...args);
+      finished = true;
+      return built;
+    });
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await settled();
+    at.auths.accept([], [LOGIN]);
+    await settled();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cancelled" }]);
+    image.release();
+    await at.auths.idle();
+    expect(finished).toBe(true);
+    expect(at.streams).toEqual([]);
   });
 });
 

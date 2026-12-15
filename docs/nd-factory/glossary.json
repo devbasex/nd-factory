@@ -701,6 +701,18 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "初回の準備",
+      "context": "execution",
+      "meaning": "マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを組み立てること。数分かかり、2 回目からは要らない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "処理中の印",
+      "context": "platform",
+      "meaning": "マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す",
+      "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
       "term": "独自のドメイン",
       "context": "platform",
       "meaning": "設定のファイルの `domain` に書いた、画面を開くドメイン名。書いた設置は画面をこの名前で配り、CloudFront の既定の名前で開いた画面をこの名前へ移す",

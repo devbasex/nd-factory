@@ -11,7 +11,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { createSessionManager, refuseUnsafeArgs, sessionNames, type SessionManager } from "../src/session-containers.ts";
+import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, type SessionManager } from "../src/session-containers.ts";
 import { readState } from "../src/state.ts";
 import { createHarness, type Harness, START_MS } from "./fixtures/run-harness.ts";
 import { MACHINE_ID, TOKEN } from "./support.ts";
@@ -277,6 +277,73 @@ describe("始める・停止・再開・削除", () => {
     expect(running).toBe(true);
     expect(args).toEqual(expect.arrayContaining(["--network", `container:${NAMES.container}`, "--memory", "4g"]));
     expect(args).not.toContain("--privileged");
+  });
+});
+
+describe("イメージの用意の進み具合と、裏での用意（#691）", () => {
+  it("Dockerfile の最後の段の段数を数え、組み立ての出力から今の段を拾う。名前の付いた段の行は数えない", () => {
+    expect(buildSteps("FROM a AS x\nRUN x\nFROM b\nARG V\nRUN y \\\n  && z\nCOPY --from=x /a /b\nUSER n\nWORKDIR /w\n")).toBe(4);
+    expect(buildStepIn("#4 [docker 1/1] FROM docker\n#6 [2/5] RUN apt-get update\n#7 [3/5] COPY a b\n")).toBe(3);
+    expect(buildStepIn("Step 4/6 : RUN npm install\n")).toBe(4);
+    expect(buildStepIn("#4 [docker 1/1] FROM docker\n")).toBeNull();
+  });
+
+  /** 組み立ての出力を流し、`release` を呼ぶまで終わらない偽の Docker */
+  const slowBuild = (docker: FakeDocker) => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] === "build") {
+        const base = args.some((a) => a.endsWith("base.Dockerfile"));
+        opts?.onOutput?.(base ? "#5 [2/5] RUN apt-get update\n" : "#9 [3/6] RUN npm install -g\n");
+        if (!base) await gate;
+      }
+      return await docker.runner(args, opts);
+    };
+    return { runner, release };
+  };
+
+  it("組み立ての途中で裏の用意と別のログインが加わっても、組み立ては 1 つのままで、段は戻らずに進み、後から待った方にも今の段を渡す", async () => {
+    const docker = fakeDocker();
+    const { runner, release } = slowBuild(docker);
+    const m = manager(docker, { docker: runner });
+    const first: ImageProgress[] = [];
+    const started = m.authArgs(["login", "github"], true, "nd-auth-x", (p) => first.push(p));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    m.prepareImage();
+    // ダイアログを開き直したように、別のログインが途中から待つ
+    const later: ImageProgress[] = [];
+    const joined = m.authArgs(["login", "codex"], true, "nd-auth-y", (p) => later.push(p));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    release();
+    expect(await started).toContain("github");
+    expect(await joined).toContain("codex");
+    // 土台の 5 段と層の 6 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 5 段と層の 2 段が済んでいる
+    expect(first).toEqual([
+      { step: 0, total: 11 },
+      { step: 1, total: 11 },
+      { step: 7, total: 11 },
+    ]);
+    // 途中から待ったログインにも、今の段をすぐ渡す
+    expect(later).toEqual([{ step: 7, total: 11 }]);
+    expect(docker.calls.filter((c) => c[0] === "build")).toHaveLength(2);
+  });
+
+  it("組み立てに失敗したら、初回の準備の失敗と分かる形で投げる", async () => {
+    const docker = fakeDocker();
+    const runner: CommandRunner = async (args, opts) => (args[0] === "build" ? bad(1, "failed to solve") : await docker.runner(args, opts));
+    const error = await manager(docker, { docker: runner }).authArgs(["login", "github"], true).catch((e: unknown) => e);
+    expect(isImageFailure(error)).toBe(true);
+  });
+
+  it("Docker を使えなければ、裏での用意は何も組み立てない", async () => {
+    const docker = fakeDocker();
+    docker.version = "";
+    const problems: string[] = [];
+    manager(docker, { onProblem: (reason: string) => problems.push(reason) }).prepareImage();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(docker.calls.filter((c) => c[0] === "build")).toEqual([]);
+    expect(problems).toEqual(["image_prepare_failed"]);
   });
 });
 

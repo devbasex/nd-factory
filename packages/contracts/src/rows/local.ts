@@ -539,11 +539,17 @@ export type SealedCode = z.infer<typeof sealedCode>;
 export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
 export type AuthLoginState = z.infer<typeof authLoginState>;
 // 失敗の種類。expired 10 分を過ぎた・cancelled 画面で取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せないか外せない・
-// cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった・ndf_mismatch NDF の結果 JSON の形が nd ランタイムの読む形と違う
-export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed", "ndf_mismatch"]);
+// cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった・image_failed 初回の準備（コンテナのイメージの組み立て）に失敗した・
+// ndf_mismatch NDF の結果 JSON の形が nd ランタイムの読む形と違う
+export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed", "image_failed", "ndf_mismatch"]);
 export type AuthLoginProblem = z.infer<typeof authLoginProblem>;
-// ログインの期限（秒）。ログインのプロセスも 10 分で終わる
+// ログインの期限（秒）。ログインのプロセスも 10 分で終わる。マシンが準備を知らせている間は、知らせるたびに延ばし、URL を出した時点から数え直す（#691）
 export const AUTH_LOGIN_TTL_SECONDS = 600;
+// マシンがログインを受け取った後の、URL を出すまでの段階。image 初回の準備（コンテナのイメージの組み立て）・starting ログインの CLI を起こしている
+export const authLoginPhase = z.enum(["image", "starting"]);
+export type AuthLoginPhase = z.infer<typeof authLoginPhase>;
+// イメージの組み立ての段（済んだ段の数と全体の数）
+export const imageBuildSteps = z.strictObject({ step: z.int().min(0).max(1_000), total: z.int().min(1).max(1_000) });
 export const authUrl = z.string().max(2_000).regex(/^https:\/\/\S+$/);
 export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
 
@@ -565,6 +571,11 @@ export const authLoginRow = overwriteRow(1, {
   // 画面が置いた暗号文。マシンが受け取るか、閉じたら null にする
   sealed: sealedCode.nullable(),
   problem: authLoginProblem.nullable(),
+  // マシンが知らせた準備の段階と、イメージの組み立ての段（分からなければ null）。最後に知らせた時刻と、初回の準備を始めた時刻（#691）
+  phase: authLoginPhase.optional(),
+  build_steps: imageBuildSteps.nullable().optional(),
+  phase_reported_at: utcDateTime.optional(),
+  image_started_at: utcDateTime.optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
   expire_at: expireAt,

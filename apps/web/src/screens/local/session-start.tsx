@@ -6,6 +6,7 @@ import { reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
+import { WorkingNote } from "../../ui/working-note.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
@@ -75,7 +76,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
       {named}
       <section className="nd-wl" aria-live="polite">
         <h2>{t(failed ? "local.start.prep.failed" : row.state === "stopped" ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
-        {failed || row.state === "stopped" ? null : <p className="nd-note">{t("local.start.prep.lead")}</p>}
+        {failed || row.state === "stopped" ? null : <WorkingNote label={t("local.start.prep.lead")} />}
         <ol className="nd-prep-steps">
           {START_STEPS.map((step, i) => {
             const done = row.state === "running" || i < at;
