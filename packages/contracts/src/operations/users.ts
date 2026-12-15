@@ -99,9 +99,11 @@ const LOGIN_DELETE_ITEM = z.strictObject({
 
 export const USER_OPERATIONS = [
   // IdP から戻った token（Authorization）で、初回・既存・付け替えを同じ操作で受け、サインインした本人の利用者の ID を返す
+  // 初めて見るログインは、start_new が真のときだけ利用者を作る。無ければ何も書かずに 409 first_signin を返し、画面が案内を出す（#720）
   human("sessions.create", ["F1"], "users.get", IDEMPOTENT, {
-    item: z.strictObject({ idempotency_key: uuidValue }),
+    item: z.strictObject({ idempotency_key: uuidValue, start_new: z.literal(true).optional() }),
     sameTarget: "item",
+    reasons: [{ code: "first_signin", status: 409, when: "always" }],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
     examples: { normal: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }], edge: [] },
   }),

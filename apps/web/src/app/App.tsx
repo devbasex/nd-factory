@@ -30,7 +30,7 @@ import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
-import { SigninScreen } from "../screens/signin.tsx";
+import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
 import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
@@ -691,6 +691,18 @@ function SignedOut({ notices, idps, onSignin, online }: { notices: readonly Sign
   );
 }
 
+// 初めて見るログインの案内（#720）。選んだ後に起動が返した次の状態へ移る
+function FirstSignin({ deps, state, online }: { deps: AppDeps; state: Extract<BootState, { kind: "first_signin" }>; online: boolean }) {
+  const [next, setNext] = useState<BootState | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (next !== null) return <Content deps={deps} state={next} />;
+  const choose = (pick: () => Promise<BootState>) => {
+    setBusy(true);
+    void pick().then(setNext, deps.reload);
+  };
+  return <FirstSigninScreen offline={!online} busy={busy} onStart={() => choose(state.start)} onBack={() => choose(state.back)} />;
+}
+
 function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   const online = useOnline(deps.connectivity);
   const { t } = useI18n();
@@ -752,6 +764,8 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
           {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
         </SigninScreen>
       );
+    case "first_signin":
+      return <FirstSignin deps={deps} state={state} online={online} />;
     case "restore_unavailable":
       return <ErrorNotice code="unavailable" onRetry={deps.reload} />;
     case "returning": {

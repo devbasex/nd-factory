@@ -79,3 +79,27 @@ export function SigninScreen({ idps, onSignin, offline, moved = false, children 
     </section>
   );
 }
+
+// 初めて見るログインでサインインした後の案内（#720）。既に別の方法で使っている人を、そちらでのサインインと設定での連携へ導き、
+// 「新しく始める」を押したときだけ利用者を作る。busy の間は二重に押せない
+export type FirstSigninProps = { onStart: () => void; onBack: () => void; offline: boolean; busy: boolean };
+
+export function FirstSigninScreen({ onStart, onBack, offline, busy }: FirstSigninProps) {
+  const { t } = useI18n();
+  return (
+    <section data-state="first_signin" className="nd-signin">
+      <div className="nd-signin-card">
+        <h1>{t("signin.first.title")}</h1>
+        <p className="nd-note">{t("signin.first.description")}</p>
+        <div className="nd-signin-idps">
+          <Button data-part="first-back" disabled={busy} onClick={onBack}>
+            {t("signin.first.back")}
+          </Button>
+          <Button data-part="first-start" variant="primary" needsConnection={offline} disabled={busy} onClick={onStart}>
+            {t("signin.first.start")}
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}

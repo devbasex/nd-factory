@@ -4,7 +4,8 @@ import { createLogger } from "@nd-factory/core/log";
 // サインインの確定（sessions.create）と、起動が読む自分の利用者（users.get）を送り、成功を受け入れるかを照合する。
 // どちらも起動が持つ token でそのまま 1 回だけ送り、画面の送信の口（401 の共通の扱い）を通さない
 
-export type SessionResult = { kind: "ok"; userId: string } | { kind: "unauthorized" } | { kind: "error"; reason: string };
+// first_signin は、初めて見るログインで、まだ利用者を作っていない（「新しく始める」を選ぶと startNew で送り直す）
+export type SessionResult = { kind: "ok"; userId: string } | { kind: "first_signin" } | { kind: "unauthorized" } | { kind: "error"; reason: string };
 
 /** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale と time_zone は、画面の言語と時刻帯を決める自分の設定 */
 export type SelfResult =
@@ -38,7 +39,8 @@ function failed(operation: string, status: number, reason: string): Failure {
 type OneResult<Item> = { ok: true; item: Item } | { ok: false; status: number; reason: string };
 type OneCall<Item> = { ok: true; results: OneResult<Item>[] } | { ok: false; status: number; reason: string };
 
-// 1 回だけ送り、要求全体の失敗・最初の結果の失敗・送れなかったことを Failure へ変換し、成功は ok で結果の形へ移す
+// 1 回だけ送り、要求全体の失敗・最初の結果の失敗・送れなかったことを Failure へ変換し、成功は ok で結果の形へ移す。
+// expected は、失敗に数えない結果の理由を結果の形へ移す（移さなければ null）
 async function callOnce<Item, R>(
   apiUrl: string,
   token: string,
@@ -46,27 +48,30 @@ async function callOnce<Item, R>(
   operation: string,
   send: (client: ReturnType<typeof clientOf>["client"]) => Promise<OneCall<Item>>,
   ok: (item: Item) => R,
+  expected: (reason: string) => R | null = () => null,
 ): Promise<R | Failure> {
   const { client, seen } = clientOf(apiUrl, token, fetchFn);
   try {
     const result = await send(client);
     if (!result.ok) return failed(operation, seen.status, result.reason);
     const first = result.results[0]!;
-    return first.ok ? ok(first.item) : failed(operation, first.status, first.reason);
+    if (first.ok) return ok(first.item);
+    return expected(first.reason) ?? failed(operation, first.status, first.reason);
   } catch {
     return failed(operation, 0, "network_error");
   }
 }
 
-/** sessions.create を 1 回送る。同じ冪等キーで送り直せる */
-export async function createSession(apiUrl: string, token: string, idempotencyKey: string, fetchFn: typeof fetch): Promise<SessionResult> {
+/** sessions.create を 1 回送る。同じ冪等キーで送り直せる。startNew は、初めて見るログインで利用者を作ることを選んだ（「新しく始める」） */
+export async function createSession(apiUrl: string, token: string, idempotencyKey: string, fetchFn: typeof fetch, startNew = false): Promise<SessionResult> {
   return callOnce(
     apiUrl,
     token,
     fetchFn,
     "sessions.create",
-    (client) => client.call("sessions.create", [{ idempotency_key: idempotencyKey }]),
+    (client) => client.call("sessions.create", [{ idempotency_key: idempotencyKey, ...(startNew ? { start_new: true as const } : {}) }]),
     (item): SessionResult => ({ kind: "ok", userId: item.user_id }),
+    (reason): SessionResult | null => (reason === "first_signin" ? { kind: "first_signin" } : null),
   );
 }
 

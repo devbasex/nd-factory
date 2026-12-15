@@ -352,6 +352,12 @@
       "source": "docs/nd-factory/detail/signin.md"
     },
     {
+      "term": "初めてのサインインの案内",
+      "context": "identity",
+      "meaning": "初めて見るログインでサインインしたとき、利用者を作らずに、既に別の方法で使っているならそちらで入って設定で連携するよう案内する画面。「新しく始める」を選んだときだけ `sessions.create` に `start_new` を付けて利用者を作る（409 `first_signin`）",
+      "source": "docs/nd-factory/detail/signin.md"
+    },
+    {
       "term": "解除の予約",
       "context": "identity",
       "meaning": "ログインの連携を解除する要求が、Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。解除するログインと、最後のログインを残す条件を確保し、解除が確定したときにだけ消える。結果の分からない解除が残る間は、ほかのログインの連携を解除できない。予約の中の実行のリース（lease）は、Cognito を呼んでよい実行を 1 つに限る期限付きの権利で、期限が過ぎると同じログインの連携を解除する別の要求が引き継ぐ",

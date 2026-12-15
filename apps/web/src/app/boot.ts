@@ -51,6 +51,9 @@ export type BootState =
   | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean; moved?: true }
   // サインアウトか連携の解除の途中のフラグがある、または /signed-out を開いた。利用者のデータを読まずに手順を続ける
   | { kind: "signing_out"; port: SignoutPort; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void> }
+  // 初めて見るログインでサインインした（#720）。利用者はまだ無く、token はメモリにだけある。
+  // start は「新しく始める」で、利用者を作って次の状態を返す。back は token を捨ててサインインの画面へ戻す
+  | { kind: "first_signin"; start: () => Promise<BootState>; back: () => Promise<BootState> }
   // 戻り先の処理
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
   // ログインのキャッシュはあるが、token を取り直せず、端末のキャッシュでも始められない。読み直してやり直す
@@ -128,8 +131,10 @@ const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
 const errorName = (error: unknown) => (error instanceof Error ? error.name : "unknown");
 
 // サインインの戻りの token で sessions.create を送り、受け入れた成功だけをログインのキャッシュへ確定する。
-// dropped は照合が外れた（送らないか、成功を捨てた）。端末のフラグとキャッシュは書き換えない
-async function confirmSession(deps: BootDeps, apiUrl: string, token: string): Promise<"accepted" | "dropped" | "failed"> {
+// dropped は照合が外れた（送らないか、成功を捨てた）。端末のフラグとキャッシュは書き換えない。
+// first_signin は初めて見るログインで、利用者を作らなかった。startNew で送ると利用者を作る
+type Confirmed = "accepted" | "dropped" | "failed" | "first_signin";
+async function confirmSession(deps: BootDeps, apiUrl: string, token: string, startNew = false): Promise<Confirmed> {
   const sent = await fingerprintOfToken(token);
   if (sent === null) return "failed";
   // サインインの戻りの記録。このタブのメモリにだけ持ち、サインアウトが始まったら捨てて戻さない
@@ -145,10 +150,11 @@ async function confirmSession(deps: BootDeps, apiUrl: string, token: string): Pr
   try {
     // 照合と送信の開始は錠の中で行い、応答は錠を放してから待つ
     const sending = await withSigninLock(async () =>
-      (await accepts()) ? { reply: createSession(apiUrl, token, newIdempotencyKey(createClock()), deps.fetch) } : null,
+      (await accepts()) ? { reply: createSession(apiUrl, token, newIdempotencyKey(createClock()), deps.fetch, startNew) } : null,
     );
     if (sending === null) return "dropped";
     const reply = await sending.reply;
+    if (reply.kind === "first_signin") return "first_signin";
     if (reply.kind !== "ok") return "failed";
     return await withSigninLock(async () => {
       if (!(await accepts())) return "dropped";
@@ -363,12 +369,27 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       // 認可コードを履歴と再読み込みに残さない
       deps.history.replaceState(null, "", here);
     }
-    const confirmed = await confirmSession(deps, config.api_url, token);
+    return settle(token, await confirmSession(deps, config.api_url, token));
+  }
+  return fromCache();
+
+  async function settle(token: string, confirmed: Confirmed): Promise<BootState> {
     if (confirmed === "accepted") return ready(token);
+    // 初めて見るログイン。利用者を作らずに案内し、「新しく始める」を選んだときだけ作る（#720）
+    if (confirmed === "first_signin") {
+      return {
+        kind: "first_signin",
+        start: async () => settle(token, await confirmSession(deps, config.api_url, token, true)),
+        back: async () => {
+          await auth.removeUser();
+          return toSignin();
+        },
+      };
+    }
     // 確定しなかった token はメモリから捨てる
     await auth.removeUser();
     if (confirmed === "failed") return toSignin(true);
     // 照合が外れたときは、端末の今の状態（フラグ・キャッシュ）に従う
+    return fromCache();
   }
-  return fromCache();
 }

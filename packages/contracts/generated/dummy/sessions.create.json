@@ -45,6 +45,11 @@
       "ok": false,
       "status": 409,
       "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "first_signin"
     }
   ],
   "byRole": null,

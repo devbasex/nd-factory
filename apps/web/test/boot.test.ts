@@ -73,7 +73,8 @@ function setup(
     // サインインの戻りで受ける token
     token?: string;
     refresh?: "invalid_grant" | "network";
-    sessions?: ApiReply;
+    // 並べたときは、sessions.create の応答を 1 回ごとに前から使う
+    sessions?: ApiReply | ApiReply[];
     users?: ApiReply;
     // sessions.create の応答を返す前に起きること
     inFlight?: () => Promise<void> | void;
@@ -96,7 +97,8 @@ function setup(
       cached: await loginRows(),
     });
     if (op === "sessions.create") await opts.inFlight?.();
-    const reply = op === "sessions.create" ? (opts.sessions ?? created) : (opts.users ?? self);
+    const sessions = Array.isArray(opts.sessions) ? opts.sessions.shift() : opts.sessions;
+    const reply = op === "sessions.create" ? (sessions ?? created) : (opts.users ?? self);
     if (reply === "network") throw new TypeError("offline");
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status });
   });
@@ -385,6 +387,46 @@ describe("サインインの戻り", () => {
     const s = setup({ href: RETURN, token: "not-a-jwt" });
     expect(as(await boot(s.deps), "signin").failed).toBe(true);
     expect(s.apiCalls).toHaveLength(0);
+  });
+});
+
+describe("初めて見るログインの案内（#720）", () => {
+  const firstSignin: ApiReply = { status: 200, body: [{ ok: false, status: 409, reason: "first_signin" }] };
+
+  it("sessions.create が first_signin なら、端末に何も置かずに案内の状態を返し、「新しく始める」で start_new を送って ready", async () => {
+    const token = tokenOf("jti-new");
+    const s = setup({ href: RETURN, token, sessions: [firstSignin, created] });
+    const state = as(await boot(s.deps), "first_signin");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create"]);
+    expect(s.apiCalls[0]!.body).toEqual([{ idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    expect(await loginRows()).toBe(0);
+
+    const next = as(await state.start(), "ready");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create", "sessions.create", "users.get"]);
+    expect(s.apiCalls[1]!.body).toEqual([{ idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/), start_new: true }]);
+    expect(s.apiCalls[1]!.authorization).toBe(`Bearer ${token}`);
+    await expect(s.loginStore.readSession()).resolves.toMatchObject({ userId: SAMPLE_SELF_ID });
+    expect(next.self).toMatchObject({ kind: "ok", user: { id: SAMPLE_SELF_ID } });
+  });
+
+  it("「別の方法でサインインする」は、利用者を作らず token を捨てて、失敗の知らせの無いサインインの画面へ戻す", async () => {
+    const s = setup({ href: RETURN, sessions: [firstSignin] });
+    const state = as(await boot(s.deps), "first_signin");
+    const next = as(await state.back(), "signin");
+    expect(next.failed).toBeUndefined();
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create"]);
+    expect(s.auth.removeUser).toHaveBeenCalledOnce();
+    await expect(s.loginStore.get(STORE_KEY)).resolves.toBeNull();
+    expect(await loginRows()).toBe(0);
+  });
+
+  it("「新しく始める」の sessions.create が失敗すれば、token を捨てて失敗を知らせるサインインの画面へ戻す", async () => {
+    const s = setup({ href: RETURN, sessions: [firstSignin, failure("unavailable")] });
+    const state = as(await boot(s.deps), "first_signin");
+    const next = as(await state.start(), "signin");
+    expect(next.failed).toBe(true);
+    expect(s.auth.removeUser).toHaveBeenCalledOnce();
+    expect(await loginRows()).toBe(0);
   });
 });
 

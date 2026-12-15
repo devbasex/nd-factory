@@ -209,6 +209,19 @@ describe("App", () => {
     expect(rejected.host.querySelector('[role="alert"]')?.textContent).toBe("サインインを終えられませんでした。もう一度サインインしてください");
     rejected.done();
 
+    // 初めて見るログインの案内（#720）。「新しく始める」を押したときだけ start を呼び、起動が返した次の状態を出す
+    const start = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
+    const back = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
+    const first = await draw({ kind: "first_signin", start, back });
+    expect(first.host.querySelector("h1")?.textContent).toBe("初めてのサインインです");
+    expect(first.host.textContent).toContain("既に別の方法で使っているなら、そちらでサインインしてから、設定でこの方法を追加してください");
+    expect(start).not.toHaveBeenCalled();
+    click(buttonNamed(first.host, "新しく始める"));
+    expect(start).toHaveBeenCalledOnce();
+    expect(back).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(first.host.querySelector('[data-state="signin"]')).not.toBeNull());
+    first.done();
+
     const unrestored = await draw({ kind: "restore_unavailable" }, { reload });
     click(buttonNamed(unrestored.host, "もう一度"));
     expect(reload).toHaveBeenCalledTimes(2);
