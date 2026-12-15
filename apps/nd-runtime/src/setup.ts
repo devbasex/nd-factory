@@ -123,9 +123,9 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     await cleanup();
     return 1;
   }
-  const account = claim.data.account === "" ? "（名前の無いアカウント）" : claim.data.account;
+  const account = claim.data.account === "" ? "、表示名が未設定の" : ` ${claim.data.account} さんの`;
   io.out("");
-  io.out(`このPCを ${account} さんのアカウントに${claim.data.update ? "登録し直します（更新）" : "登録します"}。接続先: ${api}`);
+  io.out(`このPCを${account}アカウントに${claim.data.update ? "登録し直します（更新）" : "登録します"}。接続先: ${api}`);
   io.out("登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります");
   io.out("続けて、常駐サービスと Claude Code の hook をインストールします（管理者の権限は使いません）。hook は、これから始める会話を画面へ送ります");
   io.out("自分で始めた登録でなければ、何も入力せずに Enter を押してキャンセルしてください");

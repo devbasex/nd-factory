@@ -63,7 +63,7 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
   if (sent.code !== 0) return sent.code;
   const { pending, owner } = sent;
   io.out("登録しました");
-  if (owner !== undefined) io.out(`この PC の Claude Code の会話ログを画面で読めるのは ${owner} さんだけです`);
+  if (owner !== undefined) io.out(`このPCの Claude Code の会話ログを画面で読めるのは ${owner} さんだけです`);
   const proceed = opts.yes === true || (io.interactive && isYes(await io.ask("続けますか？ [y/N] ")));
   const latest = (await readState(dir)) ?? pending;
   if (!proceed) {

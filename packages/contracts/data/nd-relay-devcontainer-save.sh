@@ -4,7 +4,7 @@
   backup="$HOME/nd-relay-logs-dev.tar"
   logs=$(cat nd-relay-logs.sh)
   if [ -e "$backup" ]; then
-    echo "前回の控え $backup が残っています。会話ログを戻し終えていれば消し、まだなら別の名前に変更して残してから、もう一度実行してください" >&2
+    echo "前回の退避ファイル $backup が残っています。会話ログを復元済みなら削除し、まだなら別の名前に変更してから、もう一度実行してください" >&2
     exit 1
   fi
   docker exec --user vscode dev sh -c "$logs" sh save > "$backup.part"

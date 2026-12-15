@@ -137,7 +137,7 @@ describe("mermaid の図", () => {
   });
 
   it.each([
-    ["syntax", "描けませんでした"],
+    ["syntax", "表示できませんでした"],
     ["timeout", "時間内に"],
     ["unavailable", "部品を読み込めなかった"],
   ] as const)("描けない図（%s）は、理由とソースを出す", async (reason, text) => {

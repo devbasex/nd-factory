@@ -335,7 +335,7 @@ describe("プロジェクトの設定（R8）", () => {
     const { host } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item: reads++ === 0 ? PROJECT : moved }) }));
     await rowsReady(host);
     transfer(host);
-    await until(() => expect(section(host, "assignment").textContent).toContain("止めている途中"));
+    await until(() => expect(section(host, "assignment").textContent).toContain("停止処理中"));
     expect(host.querySelector('[data-part="note"]')?.textContent).toBe("移管を始めました");
   });
 
@@ -394,8 +394,10 @@ describe("プロジェクトの設定（R8）", () => {
     const repos = section(host, "repositories");
     const rows = [...repos.querySelectorAll<HTMLElement>("[data-repository]")];
     expect(rows.map((r) => r.dataset["repository"])).toEqual(["acme/web", "acme/ui"]);
-    expect(buttonNamed(rows[0]!, "削除")).toBeUndefined();
-    expect(buttonNamed(rows[1]!, "削除")).toBeDefined();
+    expect(buttonNamed(rows[0]!, "プロジェクトから削除")).toBeUndefined();
+    expect(buttonNamed(rows[1]!, "プロジェクトから削除")).toBeDefined();
+    // GitHub のリポジトリが消えないことは、押す前に分かる
+    expect(section(host, "repositories").textContent).toContain("GitHub のリポジトリは残ります");
     await until(() => expect(repos.querySelector('[data-part="add"] select')).not.toBeNull());
     const options = [...repos.querySelectorAll<HTMLOptionElement>('[data-part="add"] option')].map((o) => o.value);
     expect(options).toEqual(["", "acme/docs", "acme/api"]);
@@ -404,7 +406,7 @@ describe("プロジェクトの設定（R8）", () => {
     await until(() => expect(named("repositories.add")).toHaveLength(1));
     expect(named("repositories.add")[0]!.item).toMatchObject({ project_id: PROJECT_ID, github_repo: "acme/docs" });
     await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("リポジトリを追加しました"));
-    click(buttonNamed(rows[1]!, "削除"));
+    click(buttonNamed(rows[1]!, "プロジェクトから削除"));
     await until(() => expect(named("repositories.remove")).toHaveLength(1));
     expect(named("repositories.remove")[0]!.item).toEqual({ repo_id: REPOSITORIES[1]!["repo_id"], project_id: PROJECT_ID });
   });

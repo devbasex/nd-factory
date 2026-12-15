@@ -246,7 +246,7 @@ describe("R19 の自分のマシン", () => {
     });
     await until(() => expect(machineItem(host)).not.toBeNull());
     const text = machineItem(host)!.textContent!;
-    expect(text).toContain("このPCのキーはファイルに置いています（鍵の保管庫を使えませんでした）");
+    expect(text).toContain("このPCのキーはファイルに置いています（キーの保管庫を使えませんでした）");
     expect(text).toContain("Intel の Mac・WSL2・TPM が無い");
     expect(text).toContain("収集コンテナが動いていません");
     expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が必要です）");
@@ -541,7 +541,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
   it("端末のデータを開き終えるまで登録を作らず、開いた後に確認を出さずに 1 回だけ作る", async () => {
     const { calls, update } = registerScreen({ device: null, frame: { ...FRAME, deviceOpening: true }, handler: machinesHandler([]) });
-    await until(() => expect(buttonNamed(reg(), "前の手順で登録する")).toBeDefined());
+    await until(() => expect(buttonNamed(reg(), "以前の方法で登録する")).toBeDefined());
     expect(count(calls, "machine_registrations.create")).toBe(0);
     expect(dialog()).toBeNull();
     update({ device: deviceOf() });
@@ -676,7 +676,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     const { calls } = registerScreen({ handler: machinesHandler([], { "machine_registrations.create": () => created }) });
     await until(() => expect(count(calls, "machine_registrations.create")).toBe(1));
     act(() => {
-      buttonNamed(reg(), "前の手順で登録する")!.click();
+      buttonNamed(reg(), "以前の方法で登録する")!.click();
       finish({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: CONFIRM, commands: { macos: "x", linux: "x" }, expires_at: "2026-01-03T00:10:00.000Z" } });
     });
     await act(async () => {
@@ -689,7 +689,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
   it("前の手順（init・register・install）へ移れる", async () => {
     registerScreen({ handler: machinesHandler([]) });
     await until(() => expect(step()).toBe("waiting"));
-    click(buttonNamed(reg(), "前の手順で登録する"));
+    click(buttonNamed(reg(), "以前の方法で登録する"));
     await until(() => expect(step()).toBe("1"));
     expect(reg().textContent).toContain(DOWNLOAD.sha256);
   });

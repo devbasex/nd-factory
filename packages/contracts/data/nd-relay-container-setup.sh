@@ -43,7 +43,7 @@ if [ -L "$link" ]; then
   old=$(readlink -f "$link" || true)
   if [ -n "$old" ] && [ -d "$old" ] && [ "$old" != "$(readlink -f "$dir/projects")" ]; then
     cp -a "$old/." "$dir/projects/"
-    echo "会話ログを $old からコピーしました（$old は消していません）"
+    echo "会話ログを $old からコピーしました（$old は残しています）"
   fi
 elif [ -d "$link" ]; then
   # ふつうのディレクトリのとき: 写した後、元は消さずに名前を変えて控えとして残す

@@ -194,7 +194,7 @@ describe("App", () => {
     unavailable.done();
 
     const waiting = await draw({ kind: "login_waiting" });
-    expect(waiting.host.textContent).toContain("ログインの設定を待っています");
+    expect(waiting.host.textContent).toContain("サインインの設定を待っています");
     waiting.done();
 
     const signinWith = vi.fn(noop);
@@ -206,7 +206,7 @@ describe("App", () => {
 
     // サインインを確定できなかったとき（#4 の受け入れ条件 74）
     const rejected = await draw({ kind: "signin", idps: ["google"], signin: noop, failed: true });
-    expect(rejected.host.querySelector('[role="alert"]')?.textContent).toBe("サインインを終えられませんでした。もう一度サインインしてください");
+    expect(rejected.host.querySelector('[role="alert"]')?.textContent).toBe("サインインを完了できませんでした。もう一度サインインしてください");
     rejected.done();
 
     // 初めて見るログインの案内（#720）。「新しく始める」を押したときだけ start を呼び、起動が返した次の状態を出す
@@ -563,7 +563,7 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row().textContent).toContain("acme-web");
     expect(row().textContent).toContain("acme/web#12");
     expect(row().textContent).toContain(approval["title"] as string);
-    expect(row().textContent).toContain("待って");
+    expect(row().textContent).toContain("待機");
     expect(row().textContent).toContain(approval["organizer_title"] as string);
     expect(row().querySelector("a")?.getAttribute("href")).toBe(`/p/${approval["project_id"] as string}/approvals/${approval["approval_id"] as string}`);
   });
@@ -572,7 +572,7 @@ describe("承認待ちの一覧（R16）", () => {
     // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、画面の口の時計だけを見本の直後にする
     const { host } = approvalsScreen({ now: Date.parse("2026-01-02T03:00:00.000Z") });
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
-    await until(() => expect(host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)?.textContent).toContain("待って 2 時間"));
+    await until(() => expect(host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)?.textContent).toContain("待機 2 時間"));
   });
 
   it("行を押すと、その行の未読の通知だけを既読にする", async () => {

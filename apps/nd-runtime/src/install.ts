@@ -111,7 +111,7 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
       steps.push({
         id: "remove-outdated",
         kind: "remove",
-        description: "更新の印（outdated.json）を消す",
+        description: "更新が必要なことを示すファイル（outdated.json）を消す",
         path: join(paths.stateDir, "outdated.json"),
       });
     }
@@ -130,31 +130,31 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   if (platform === "linux") {
     if (serviceChanged || current.applyPending) exec("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]);
     if (!current.serviceLoaded) {
-      exec("enable-service", "サービスを有効にして起こす", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]);
+      exec("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]);
       // 自動起動だけを無効にして動かし続けているサービスは、enable --now では起こし直されない
       if (current.serviceRunning && (restartNeeded || serviceChanged)) {
-        exec("restart-service", "サービスを起こし直す", "systemctl", ["--user", "restart", SERVICE_NAME]);
+        exec("restart-service", "サービスを再起動する", "systemctl", ["--user", "restart", SERVICE_NAME]);
       }
     } else if (restartNeeded || serviceChanged) {
-      exec("restart-service", "サービスを起こし直す", "systemctl", ["--user", "restart", SERVICE_NAME]);
+      exec("restart-service", "サービスを再起動する", "systemctl", ["--user", "restart", SERVICE_NAME]);
     } else if (!current.serviceRunning) {
-      exec("start-service", "止まっているサービスを起こす", "systemctl", ["--user", "start", SERVICE_NAME]);
+      exec("start-service", "止まっているサービスを起動する", "systemctl", ["--user", "start", SERVICE_NAME]);
     }
   } else {
     const domain = `gui/${paths.uid}`;
     const target = `${domain}/${LAUNCHD_LABEL}`;
     if (!current.serviceLoaded) {
-      exec("bootstrap-service", "LaunchAgent を読み込んで起こす", "launchctl", ["bootstrap", domain, service.path]);
+      exec("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, service.path]);
     } else if (serviceChanged || current.applyPending) {
       // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
       exec("bootout-service", "読み込み済みの LaunchAgent をアンロードする", "launchctl", ["bootout", target]);
       // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
       steps.push({ id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" });
-      exec("bootstrap-service", "LaunchAgent を読み込んで起こす", "launchctl", ["bootstrap", domain, service.path]);
+      exec("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, service.path]);
     } else if (restartNeeded) {
-      exec("kickstart-service", "サービスを起こし直す", "launchctl", ["kickstart", "-k", target]);
+      exec("kickstart-service", "サービスを再起動する", "launchctl", ["kickstart", "-k", target]);
     } else if (!current.serviceRunning) {
-      exec("start-service", "止まっているサービスを起こす", "launchctl", ["kickstart", target]);
+      exec("start-service", "止まっているサービスを起動する", "launchctl", ["kickstart", target]);
     }
   }
   return steps;
@@ -223,7 +223,7 @@ ${environment}
   </dict>
   <key>RunAtLoad</key>
   <true/>
-  <!-- 0 以外で終わったときだけ起こし直す。終了コード 3・4 は nd ランタイムが印を残して 0 で終わり直す -->
+  <!-- 0 以外で終わったときだけ再起動する。終了コード 3・4 は nd ランタイムが印を残して 0 で終わり直す -->
   <key>KeepAlive</key>
   <dict>
     <key>SuccessfulExit</key>
@@ -313,8 +313,8 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   showSteps(io, steps);
   if (configDirs.length > 0) io.out(`  - 読む設定のディレクトリを追加する: ${configDirs.join(", ")}`);
   if (runRepos.length > 0) io.out(`  - ndf run の進み具合を送るリポジトリを追加する: ${runRepos.join(", ")}`);
-  if (tools.length > 0) io.out(`  - サービスの PATH に道具を追加する: ${tools.join(", ")}`);
-  if (titlesChanged) io.out(`  - 会話の今の状況のタイトルの作成を${sessionTitles ? "開始する" : "停止する"}`);
+  if (tools.length > 0) io.out(`  - サービスの PATH にツールを追加する: ${tools.join(", ")}`);
+  if (titlesChanged) io.out(`  - 会話の状況を表すタイトルの自動作成を${sessionTitles ? "開始する" : "停止する"}`);
   if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
     io.out("キャンセルしました。何も変更していません");
     return 1;
@@ -387,7 +387,7 @@ async function findToolDirs(io: Io, names: readonly string[]): Promise<string[]>
     if (dir === null) missing.push(name);
     else found.push(dir);
   }
-  if (missing.length > 0) io.out(`PATH に見つからない道具: ${missing.join(", ")}。使うものがあれば、インストールしてから install をもう一度実行してください`);
+  if (missing.length > 0) io.out(`PATH に見つからないツール: ${missing.join(", ")}。使うものがあれば、インストールしてから install をもう一度実行してください`);
   return found;
 }
 

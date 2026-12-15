@@ -31,7 +31,7 @@ restore)
   tar -xf -
   ;;
 *)
-  echo "save か restore を付けてください" >&2
+  echo "引数に save か restore を指定してください" >&2
   exit 2
   ;;
 esac

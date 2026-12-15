@@ -267,7 +267,7 @@ describe("今のログインの外しの結果", () => {
     expect(env.calls.map((c) => c.name)).toEqual(["logins.delete", "users.get"]);
     expect(env.calls[0]!.item).not.toHaveProperty("result_only");
     expect(env.calls[0]!.item).toMatchObject({ idp: current.idp, idempotency_key: expect.any(String) });
-    expect(notes).toEqual(["ログインの連携を解除できたかを確認できませんでした。一覧で今のサインイン方法を確認してください"]);
+    expect(notes).toEqual(["サインイン方法の連携を解除できたか確認できませんでした。一覧で今のサインイン方法を確認してください"]);
     expect(reread).toBe(true);
     // サインインのまま止まり、サインアウトへ移らない
     expect(ui.completed).not.toHaveBeenCalled();
@@ -277,7 +277,7 @@ describe("今のログインの外しの結果", () => {
   it("そのログインの delete_pending が真なら、続きから再開する案内も出す", async () => {
     const { notes } = await unlinkWith(true);
     expect(notes).toEqual([
-      "ログインの連携を解除できたかを確認できませんでした。一覧で今のサインイン方法を確認してください",
+      "サインイン方法の連携を解除できたか確認できませんでした。一覧で今のサインイン方法を確認してください",
       "連携の解除が途中で止まっています。もう一度解除すると、続きから再開します",
     ]);
   });
@@ -485,7 +485,7 @@ describe("つなぐ候補", () => {
 
 // #4 の受け入れ条件 65（要求仕様書の番号 41）
 describe("最後の 1 つのログイン", () => {
-  const REASON = "サインイン方法が 0 になるため、最後のログインの連携は解除できません";
+  const REASON = "最後のサインイン方法は連携を解除できません";
 
   it("外せない理由を出し、2 つあれば出さない", async () => {
     const one = meScreen({ handler: handlerOf(EDGE) });
@@ -514,9 +514,9 @@ describe("連携の解除が途中で止まったログイン", () => {
   });
 
   const OUTCOMES = [
-    ["別のログイン", ["google"], "Google の連携の解除が途中で止まっています。先にそのログインをもう一度解除してください"],
-    ["解除しようとしたログイン", ["github"], "このログインの連携の解除をほかの操作が進めています。数分待ってから一覧を確認し、残っていればもう一度解除してください"],
-    ["どのログインでもない", [], "ほかの操作で連携の解除が終わりました。一覧で今のサインイン方法を確認してください"],
+    ["別のログイン", ["google"], "Google の連携の解除が途中で止まっています。先にそのサインイン方法の連携をもう一度解除してください"],
+    ["解除しようとしたログイン", ["github"], "このサインイン方法の連携は、ほかの操作で解除している途中です。数分待ってから一覧を確認し、残っていればもう一度解除してください"],
+    ["どのログインでもない", [], "ほかの操作でサインイン方法の連携が解除されました。一覧で今のサインイン方法を確認してください"],
   ] as const;
 
   it.each(OUTCOMES)("409 login_delete_in_progress の後に読み直した一覧で、途中なのが%sなら、その案内を出す", async (_name, after, text) => {
@@ -550,7 +550,7 @@ describe("連携の解除が途中で止まったログイン", () => {
     click(dialogButton("連携を解除"));
     await until(() =>
       expect(host.querySelector('[data-part="unlink-blocked"]')?.textContent).toBe(
-        "GitHub の連携の解除が途中で止まっています。先にそのログインをもう一度解除してください",
+        "GitHub の連携の解除が途中で止まっています。先にそのサインイン方法の連携をもう一度解除してください",
       ),
     );
   });
@@ -595,7 +595,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
     const { host } = meScreen({ device: null, onSettings, handler });
     await until(() => expect(profile(host)).not.toBeNull());
     fillProfile(host, { name: "acme-ops", locale: "en", timeZone: "UTC" });
-    await until(() => expect(profile(host).textContent).toContain("ほかで先に変わりました"));
+    await until(() => expect(profile(host).textContent).toContain("別の操作で先に変更されました"));
     expect(onSettings).not.toHaveBeenCalled();
   });
 
@@ -733,7 +733,7 @@ describe("委任", () => {
 
   it("送り直しの成功で token が無ければ、token を表示できないことと、取り消してから発行し直す案内を出す", () => {
     const { host } = render(<IssuedDialog issued={{ kind: "lost" }} onClose={() => {}} />);
-    expect(document.body.textContent).toContain("発行は済みましたが、token を表示できません");
+    expect(document.body.textContent).toContain("発行は済みましたが、トークンを表示できません");
     expect(document.body.textContent).toContain("取り消してから");
     expect(host.textContent).not.toContain("example-delegation-token");
   });
@@ -743,7 +743,7 @@ describe("委任", () => {
     const handler = handlerOf(NORMAL, { "delegations.create": () => ({ ok: true, item: { delegation_id: lostId, token: null } }) });
     const { host } = meScreen({ handler });
     await issue(host);
-    await until(() => expect(document.body.textContent).toContain("token を表示できません"));
+    await until(() => expect(document.body.textContent).toContain("トークンを表示できません"));
     click(dialogButton("閉じる"));
     await until(() => expect(buttonNamed(host, "委任を発行する")).toBeUndefined());
   });

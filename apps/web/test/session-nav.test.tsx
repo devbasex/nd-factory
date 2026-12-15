@@ -229,8 +229,8 @@ describe("枠のセッションの一覧", () => {
     expect(idsIn(host)).toEqual(["web"]);
     expect(host.querySelector(".nd-teams > button")!.getAttribute("aria-label")).toBe("チームを切り替える。今: acme");
     expect(host.querySelector('[data-part="other-attention"]')!.textContent).toBe("ほかに要対応のセッションが 1 件あります");
-    expect(host.querySelector('[data-part="unassigned"]')!.textContent).toBe("チームの分からないセッション 1 件は、「すべてのチーム」で出します");
-    click(buttonNamed(host, "すべてのチームを出す"));
+    expect(host.querySelector('[data-part="unassigned"]')!.textContent).toBe("チームの分からないセッション 1 件は、「すべてのチーム」で表示します");
+    click(buttonNamed(host, "すべてのチームを表示"));
     expect(idsIn(host)).toEqual(["lab", "web", "own"]);
   });
 
@@ -245,9 +245,9 @@ describe("枠のセッションの一覧", () => {
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
     expect(machine.querySelector("summary")!.textContent).toBe("ndf run の Issue 3 件");
     const text = (issue: number) => machine.querySelector(`[data-run="${issue}"]`)!.textContent!;
-    for (const part of ["acme-app #101", "進行中", "工程: build", "PR はまだ無い"]) expect(text(101)).toContain(part);
-    for (const part of ["止まった工程: check", "理由: 2 回直しても通らない", "PR #110", "3.15"]) expect(text(102)).toContain(part);
-    for (const part of ["終わった", "工程: close", "PR #111", "4.96"]) expect(text(103)).toContain(part);
+    for (const part of ["acme-app #101", "実行中", "工程: build", "PR はまだ無い"]) expect(text(101)).toContain(part);
+    for (const part of ["停止した工程: check", "理由: 2 回直しても通らない", "PR #110", "3.15"]) expect(text(102)).toContain(part);
+    for (const part of ["完了", "工程: close", "PR #111", "4.96"]) expect(text(103)).toContain(part);
     expect(host.querySelector(`[data-machine="${OTHER}"] [data-run]`)).toBeNull();
     expect(machine.querySelectorAll('[data-part="local-runs"] :is(button, a, input, form)')).toHaveLength(0);
   });
@@ -267,7 +267,7 @@ describe("枠のセッションの一覧", () => {
     click(buttonNamed(host, "PC 別"));
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
     expect(machine.textContent).toContain("一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
-    expect(machine.textContent).toContain("送る量の上限に達しています。PC の会話ログは残っているので、上限が戻ると続きから届きます");
+    expect(machine.textContent).toContain("送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます");
     expect(machine.textContent).toContain("コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています");
     // 版の文言から R14 の手順へ進める
     expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);

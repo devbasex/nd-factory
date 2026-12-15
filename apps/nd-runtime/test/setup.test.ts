@@ -37,7 +37,7 @@ afterEach(async () => {
 type Server = { confirmed: (string | null)[]; claims: unknown[]; proofsOk: boolean[] };
 
 /** 確認コードが CONFIRM なら confirmResult を返す偽のサーバー */
-async function registrationServer(over: { claim?: (index: number) => { status: number; body: unknown } | undefined; update?: boolean } = {}): Promise<Server> {
+async function registrationServer(over: { account?: string; claim?: (index: number) => { status: number; body: unknown } | undefined; update?: boolean } = {}): Promise<Server> {
   const seen: Server = { confirmed: [], claims: [], proofsOk: [] };
   let claims = 0;
   server = await startServer(async (req: Recorded, res) => {
@@ -58,7 +58,7 @@ async function registrationServer(over: { claim?: (index: number) => { status: n
       seen.claims.push(registrationClaimRequest.parse(body));
       const forced = over.claim?.(claims++);
       if (forced !== undefined) return reply(res, forced.status, forced.body);
-      return reply(res, 200, { account: "acme-owner", update: over.update === true });
+      return reply(res, 200, { account: over.account ?? "acme-owner", update: over.update === true });
     }
     if (req.path === "/v1/machine/registration_confirmations/create") {
       const code = body["confirm_code"] as string | null;
@@ -117,6 +117,17 @@ describe("setupCommand", () => {
     expect(result.shown).not.toContain(CODE_SECRET);
     expect(result.shown).not.toContain(CONFIRM);
     expect(result.shown).not.toContain(TOKEN.slice(TOKEN.lastIndexOf(".") + 1));
+  });
+
+  it.each([
+    [false, "このPCを、表示名が未設定のアカウントに登録します。接続先"],
+    [true, "このPCを、表示名が未設定のアカウントに登録し直します（更新）。接続先"],
+  ])("表示名の無いアカウントでも、登録先の文が崩れない（更新: %s）", async (update, text) => {
+    await registrationServer({ account: "", update });
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(0);
+    expect(result.shown).toContain(text);
+    expect(result.shown).not.toContain("さんのアカウント");
   });
 
   it("端末で断ると、登録せず、作った端末キーと打った配布物を消す", async () => {

@@ -110,7 +110,7 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
       return 0;
     }
   } catch (error) {
-    io.err(`一時停止の印を読めません: ${reasonOf(error)}`);
+    io.err(`一時停止中を示すファイルを読めません: ${reasonOf(error)}`);
     return 1;
   }
   const at = now();
@@ -124,7 +124,7 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
   try {
     await writeFileAtomic(join(dir, PAUSED_FILE), `${new Date(at).toISOString()}\n`, 0o600);
   } catch (error) {
-    io.err(`一時停止の印を書けません: ${reasonOf(error)}`);
+    io.err(`一時停止中を示すファイルを書けません: ${reasonOf(error)}`);
     return 1;
   }
   io.out("一時停止しました。再開するまで会話を送りません（PC が動いていることだけを送ります）");
@@ -177,7 +177,7 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
   try {
     await rm(join(dir, PAUSED_FILE), { force: true });
   } catch (error) {
-    io.err(`一時停止の印を消せません: ${reasonOf(error)}`);
+    io.err(`一時停止中を示すファイルを消せません: ${reasonOf(error)}`);
     return 1;
   }
   io.out(malformed ? "再開しました。一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません" : "再開しました。止めていた間に書かれた会話は送りません");
@@ -311,7 +311,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
   }
 
   const r = report.registration;
-  io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（無し）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（無し）"}`);
+  io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（なし）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（なし）"}`);
   if (running) {
     io.out(`常駐: 動いています（バージョン ${report.runtime.version ?? "（不明）"}${report.runtime.started_at === null ? "" : `、起動 ${report.runtime.started_at}`}）`);
   } else {
@@ -327,7 +327,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
   if (running) {
     io.out("セッション:");
     const places = [...new Set(report.sessions.map((s) => s.container_id))];
-    if (places.length === 0) io.out("  （無し）");
+    if (places.length === 0) io.out("  （なし）");
     for (const place of places) {
       const inPlace = report.sessions.filter((s) => s.container_id === place);
       const name = inPlace.find((s) => s.container_name !== undefined)?.container_name;

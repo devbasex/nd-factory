@@ -689,13 +689,13 @@ describe("installCommand", () => {
       const all = [...dirs, node, tmuxBin];
       const first = await run(all, ["pnpm", "bundle"]);
       for (const dir of all) expect(first.path).toContain(dir);
-      expect(first.out).toContain("PATH に見つからない道具: bundle。");
+      expect(first.out).toContain("PATH に見つからないツール: bundle。");
       expect((await readState(join(home, state)))?.tools).toEqual(["pnpm", "bundle"]);
 
       const second = await run([node, tmuxBin, dirs[6]!], []);
       expect(second.path).toContain(dirs[6]);
       expect(second.path).not.toContain(dirs[0]);
-      expect(second.out).toContain("PATH に見つからない道具: docker, ndf, claude, git, gh, uv, bundle。");
+      expect(second.out).toContain("PATH に見つからないツール: docker, ndf, claude, git, gh, uv, bundle。");
     });
 
     it.each<[string, Record<string, string>, string | null]>([

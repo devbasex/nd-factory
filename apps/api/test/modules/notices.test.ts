@@ -329,7 +329,7 @@ describe("通知先（F15）", () => {
     // 直した後に試して届けば、また送る
     s.status.slack = 200;
     expect((await test()).item).toEqual({ destination_id: slackId, sent: true, state: "active" });
-    expect(JSON.parse(String(s.sent.at(-1)?.body))).toEqual({ text: `通知のテストです\n${ORIGIN}/me` });
+    expect(JSON.parse(String(s.sent.at(-1)?.body))).toEqual({ text: `テスト通知です\n${ORIGIN}/me` });
   });
 
   it.each([

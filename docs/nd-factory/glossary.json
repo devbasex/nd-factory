@@ -157,7 +157,7 @@
       "term": "詳しい内容",
       "identifier": "show_details",
       "context": "notice",
-      "meaning": "通知の文に載せる、プロジェクトの名前と課題の題。通知先ごとに、本人が「詳しい内容を出す」を入れたときだけ載せる。既定は載せない",
+      "meaning": "通知の文に載せる、プロジェクトの名前と課題の題。通知先ごとに、本人が「詳しい内容を表示する」を入れたときだけ載せる。既定は載せない",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -253,7 +253,7 @@
     {
       "term": "付属の画面",
       "context": "organizer",
-      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（承認待ちの一覧・承認・設定）",
+      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（対応待ちの一覧・承認・設定）",
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {
@@ -343,7 +343,7 @@
     {
       "term": "ログインの連携の解除",
       "context": "identity",
-      "meaning": "利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない",
+      "meaning": "利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない。画面ではログインを「サインイン方法」と出す",
       "deprecated": [
         "ログインの外し"
       ],

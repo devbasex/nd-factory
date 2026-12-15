@@ -180,7 +180,7 @@ test("版を選び、その版の文書を検索して開ける", async ({ page 
   const list = page.getByRole("navigation", { name: "文書の一覧" });
   await expect(list).toBeVisible();
   await list.getByText("バージョンを選ぶ").click();
-  await list.getByLabel("指し方").selectOption("tag");
+  await list.getByLabel("指定方法").selectOption("tag");
   await list.getByLabel("タグの名前").fill("v1.0");
   await list.getByRole("button", { name: "このバージョンを読む" }).click();
   await expect(page).toHaveURL(/ref=tag%3Av1\.0/);

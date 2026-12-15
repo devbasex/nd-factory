@@ -14,7 +14,7 @@
 | 招待 | — | チームの持ち主が、ある人をチームの席へ招く申し出。受けると席になる。受けた・取り下げた・期限を過ぎた招待からは席を作らない | — | — | `docs/nd-factory/detail/users-and-teams.md` |
 | GitHub のサインインの仲介 | — | GitHub の OAuth を OIDC の IdP の形に包み、利用者プールへ GitHub のサインインを渡す API の側の関数。GitHub の認可コードと access token を通し、ID token への署名と属性の組み立てだけを足す | — | — | `docs/nd-factory/detail/signin.md` |
 | 仲介の署名の鍵 | — | GitHub のサインインの仲介が ID token に署名する KMS の非対称の鍵。設定のファイルの枠ごとにスタックが作り、秘密鍵は KMS の外へ出ない | — | — | `docs/nd-factory/detail/signin.md` |
-| ログインの連携の解除 | — | 利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない | ログインの外し | — | `docs/nd-factory/detail/signin.md` |
+| ログインの連携の解除 | — | 利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない。画面ではログインを「サインイン方法」と出す | ログインの外し | — | `docs/nd-factory/detail/signin.md` |
 | ログインの移し | — | 別の空の利用者に結ばれた連携ログインを、つなぐ流れで認証し直して今の利用者へ移し、空の利用者を消すこと（`logins.create`）。移しの元に席・PC などが残っていれば、残っているものを示して拒む（409 `login_not_movable`）。画面では「統合」と出す | — | — | `docs/nd-factory/detail/signin.md` |
 | 空の利用者 | — | 移すログインのほかに、席・PC・ほかのログイン・連携の解除の予約・委任・通知と通知先・そのほかの行を持たない利用者。ログインの移しの元にできる | — | — | `docs/nd-factory/detail/signin.md` |
 | 初めてのサインインの案内 | — | 初めて見るログインでサインインしたとき、利用者を作らずに、既に別の方法で使っているならそちらで入って設定で連携するよう案内する画面。「新しく始める」を選んだときだけ `sessions.create` に `start_new` を付けて利用者を作る（409 `first_signin`） | — | — | `docs/nd-factory/detail/signin.md` |

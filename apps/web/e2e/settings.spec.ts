@@ -59,7 +59,8 @@ test("R19 の「マシンを登録」は R20 を開いてコマンドを 1 つ�
 test("R20 の前の手順の登録は 3 つの手順で token を 1 度だけ出し、離れた後の画面に出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/me/machines/new`);
   const screen = page.locator('main [data-part="machine-register"]');
-  await screen.getByRole("button", { name: "前の手順で登録する", exact: true }).click();
+  await screen.getByRole("button", { name: "以前の方法で登録する", exact: true }).click();
+  expect(await overflowingLabels(page)).toEqual([]);
   await expect(screen.locator('[data-step="1"]')).toContainText("SHA-256");
   expect(await smallTargets(page)).toEqual([]);
   await screen.getByRole("button", { name: "次へ", exact: true }).click();
@@ -87,7 +88,7 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
 
   // 足す: 説明が選ぶ欄より前にあり、既定は切。キーボードだけでも選べる
   await section.getByRole("button", { name: "Slack を追加", exact: true }).click();
-  const choice = dialog.getByRole("checkbox", { name: "詳しい内容を出す", exact: true });
+  const choice = dialog.getByRole("checkbox", { name: "詳しい内容を表示する", exact: true });
   await expect(choice).not.toBeChecked();
   await expect(choice).toHaveAccessibleDescription(risk);
   expect((await dialog.getByText(risk).boundingBox())!.y).toBeLessThan((await choice.boundingBox())!.y);
@@ -104,18 +105,18 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
 
   // 一覧: 出す前にだけ確かめ、「やめる」なら変えない
   const [device, slack] = [section.locator("[data-target]").filter({ hasText: "ab01" }), section.locator("[data-target]").filter({ hasText: "ab02" })];
-  const show = device.getByRole("button", { name: "詳しい内容を出す", exact: true });
+  const show = device.getByRole("button", { name: "詳しい内容を表示する", exact: true });
   await show.click();
   await expect(dialog).toContainText(risk);
   await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(show).toBeVisible();
   await show.click();
-  await dialog.getByRole("button", { name: "詳しい内容を出す", exact: true }).click();
-  await expect(section).toContainText("次の通知から、詳しい内容を出します");
-  await expect(device.getByRole("button", { name: "詳しい内容を出さない", exact: true })).toBeVisible();
-  await slack.getByRole("button", { name: "詳しい内容を出さない", exact: true }).click();
-  await expect(section).toContainText("次の通知から、詳しい内容を出しません");
-  await expect(slack.getByRole("button", { name: "詳しい内容を出す", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "詳しい内容を表示する", exact: true }).click();
+  await expect(section).toContainText("次の通知から、詳しい内容を表示します");
+  await expect(device.getByRole("button", { name: "詳しい内容を表示しない", exact: true })).toBeVisible();
+  await slack.getByRole("button", { name: "詳しい内容を表示しない", exact: true }).click();
+  await expect(section).toContainText("次の通知から、詳しい内容を表示しません");
+  await expect(slack.getByRole("button", { name: "詳しい内容を表示する", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 });
@@ -202,6 +203,18 @@ for (const [reason, text] of [
   });
 }
 
+test("プロジェクトの設定のリポジトリは、GitHub に残ることを押す前に示し、外した後も残ることを知らせ、文言がはみ出さない（#736）", async ({ page }) => {
+  await page.goto(settingsUrl);
+  const repositories = page.locator('main [data-section="repositories"]');
+  const remove = repositories.getByRole("button", { name: "プロジェクトから削除", exact: true }).first();
+  await expect(remove).toBeVisible();
+  await expect(repositories).toContainText("プロジェクトから削除しても、GitHub のリポジトリは残ります");
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await remove.click();
+  await expect(note(page)).toHaveText("リポジトリをプロジェクトから削除しました。GitHub のリポジトリは残ります");
+});
+
 test("プロジェクトの設定で割り当てを移すと、移す先と状態を出し、取り下げるを出す", async ({ page }) => {
   await page.goto(settingsUrl);
   await expect(assignment(page)).toContainText("acme");
@@ -210,7 +223,7 @@ test("プロジェクトの設定で割り当てを移すと、移す先と状�
   await page.getByRole("dialog").getByRole("button", { name: "移管", exact: true }).click();
   await expect(note(page)).toHaveText("移管を始めました");
   await expect(assignment(page)).toContainText("acme-lab");
-  await expect(assignment(page)).toContainText("止めている途中");
+  await expect(assignment(page)).toContainText("停止処理中");
   await expect(assignment(page).getByRole("button", { name: "移管を取り消す", exact: true })).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
 });
@@ -301,7 +314,7 @@ const INVITED_TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a020";
 const INVITATION = "inv_01935b4e-7c2a-7d10-8f3e-00000000b201";
 const teamUrl = `${DUMMY}/t/${TEAM_A}`;
 const teamSection = (page: Page, name: string) => main(page).locator(`[data-section="${name}"]`);
-const MANAGE = ["名前を変更", "メンバーを招待", "削除", "メンバーにする", "オーナーにする", "取り下げる", "受け入れる", "プロジェクトを作成"];
+const MANAGE = ["名前を変更", "メンバーを招待", "削除", "プロジェクトから削除", "メンバーにする", "オーナーにする", "取り下げる", "受け入れる", "プロジェクトを作成"];
 
 test("R9 を招待のリンクから開くと招待を受ける操作だけを出し、受けると invitation を外した R9 に移る", async ({ page }) => {
   await page.goto(`${DUMMY}/t/${INVITED_TEAM}?invitation=${INVITATION}`);

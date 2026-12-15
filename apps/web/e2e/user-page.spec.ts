@@ -3,7 +3,7 @@ import { CLIENT_ID, CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/n
 
 // 利用者の表示（R14）と、サインインの流れの振る舞い
 
-const FAILED = "サインインを終えられませんでした。もう一度サインインしてください";
+const FAILED = "サインインを完了できませんでした。もう一度サインインしてください";
 const pathsOf = (requests: Request[]) => requests.map((r) => new URL(r.url()).pathname);
 const createdOf = (requests: Request[]) => pathsOf(requests).filter((path) => path === "/v1/sessions/create");
 const grantsOf = (requests: Request[]) => requests.map((r) => new URLSearchParams(r.postData() ?? "").get("grant_type"));
@@ -31,7 +31,7 @@ test("サインインしていないと IdP の選択肢を出し、選ぶと認
 test("login_ready が偽なら、設定の待ちを示してログインへ送らない", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: false, finishLogin: false });
   await page.goto("/");
-  await expect(page.getByText("ログインの設定を待っています")).toBeVisible();
+  await expect(page.getByText("サインインの設定を待っています")).toBeVisible();
   expect(page.url()).toBe(`${baseURL}/`);
   expect(rec.authorize).toHaveLength(0);
   expect(rec.token).toHaveLength(0);
