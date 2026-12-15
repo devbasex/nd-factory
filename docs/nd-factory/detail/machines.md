@@ -13,7 +13,6 @@ covers:
   - "apps/web/src/screens/me-machine-legacy.tsx"
   - "apps/web/src/screens/me-machine-setup.tsx"
   - "apps/web/src/screens/me-ndf-auths.tsx"
-  - "apps/web/test/me-machines.test.tsx"
 ---
 # 手元のマシンと nd ランタイム
 
