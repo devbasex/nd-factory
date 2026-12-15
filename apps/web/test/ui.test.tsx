@@ -55,7 +55,6 @@ describe("枠", () => {
     expect(host.querySelector("a")?.getAttribute("href")).toBe("#main");
     expect([...host.querySelector(".nd-frame")!.children].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
-      ["list", "/"],
       ["home", "/"],
     ]);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");

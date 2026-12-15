@@ -20,8 +20,8 @@ function Pane({ paned = true }: { paned?: boolean }) {
   const pane = useSidePane();
   return (
     <>
-      <SideControls open={pane.open} toggle={pane.toggle} paned={paned} feed={NO_FEED} teamId={null} owned={[]} />
       <div className="nd-side">
+        <SideControls open={pane.open} toggle={pane.toggle} paned={paned} feed={NO_FEED} teamId={null} owned={[]} />
         <button type="button" data-inside="" onClick={() => pane.setWidth(320)} />
       </div>
       <p>{`${pane.open} ${pane.width}`}</p>
@@ -80,6 +80,11 @@ describe("開閉の操作", () => {
     expect(press({ metaKey: true })).toBe(false);
     expect(press({ ctrlKey: true })).toBe(true);
     expect([shown(host), document.activeElement === toggleOf(host)]).toEqual(["false 270", true]);
+    // 閉じている間だけの「新しいセッション」から開いても、フォーカスを失わない
+    host.querySelector<HTMLElement>('[data-part="side-new-session"]')!.focus();
+    press({ ctrlKey: true });
+    expect([shown(host), document.activeElement === toggleOf(host)]).toEqual(["true 270", true]);
+    press({ ctrlKey: true });
     unmountAll();
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const mac = render(<Pane />).host;

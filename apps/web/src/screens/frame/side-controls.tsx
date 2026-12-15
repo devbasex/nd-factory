@@ -10,21 +10,21 @@ export type SideControlsProps = Pick<NewSessionDialogProps, "feed" | "teamId" | 
   paned: boolean;
 };
 
-// ヘッダーの左端の、左ペインを開閉するボタン。閉じている間は「新しいセッション」も並べる
+// 左ペインを開閉するボタン。開いている間は左ペインの上端の右に、閉じている間は本文の左の細い列に出る。閉じている間は「新しいセッション」も並べる
 export function SideControls({ open, toggle, paned, ...newSession }: SideControlsProps) {
   const { t } = useI18n();
   const button = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState(false);
   const onToggle = () => {
-    // 隠れる左ペインの中にフォーカスを残さない
-    if (open && document.activeElement?.closest(".nd-side") != null) button.current?.focus();
+    // 開閉で消える要素（左ペインの中身・「新しいセッション」）にフォーカスを残さない
+    if (document.activeElement?.closest(".nd-side") != null) button.current?.focus();
     toggle();
   };
   const shortcut = useShortcut("b", onToggle, paned);
   const name = t(open ? "frame.side.close" : "frame.side.open");
   return (
     <>
-      <button ref={button} type="button" className="nd-header-item nd-side-control" aria-label={name} title={`${name} (${shortcut})`} onClick={onToggle} data-part="side-toggle">
+      <button ref={button} type="button" className="nd-side-control" aria-label={name} title={`${name} (${shortcut})`} onClick={onToggle} data-part="side-toggle">
         <ControlIcon>
           <rect x="3" y="4" width="18" height="16" rx="2" />
           <path d="M9 4v16" />
@@ -33,7 +33,7 @@ export function SideControls({ open, toggle, paned, ...newSession }: SideControl
       {open ? null : (
         <button
           type="button"
-          className="nd-header-item nd-side-control"
+          className="nd-side-control"
           aria-label={t("local.list.new.action")}
           title={t("local.list.new.action")}
           aria-haspopup="dialog"
