@@ -50,6 +50,9 @@ describe("色の対比", () => {
     // 要対応の項目を開いたときの、帯の上の状態の印と文字
     ["tone.failed.text", "primary.soft"],
     ...TONES.map((tone): [string, string] => [`tone.${tone}.text`, `tone.${tone}.bg`]),
+    // サインインのボタンの各社の色（#718）
+    ["brand.google.text", "brand.google.bg"],
+    ["brand.github.text", "brand.github.bg"],
   ];
   type Node = { $value?: string; [key: string]: unknown };
   const luminance = (hex: string) => {

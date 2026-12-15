@@ -75,16 +75,16 @@ function requestAt(host: string, uri: string, querystring: Request["querystring"
 describe("webMoveCode", () => {
   const OLD = "EXAMPLE1234.cloudfront.net";
 
-  it("古い名前で開くと、パスとクエリを保って独自のドメインの同じ画面へ移す", () => {
+  it("古い名前で開くと、パスとクエリを保ち、移した印のクエリを付けて独自のドメインの同じ画面へ移す（#718）", () => {
     const got = moveHandler({ request: requestAt(OLD, "/p/prj_x/approvals", { tab: { value: "a%20b" }, ev: { value: "1" } }) }) as Moved;
     expect(got.statusCode).toBe(302);
-    expect(got.headers.location.value).toBe("https://nd.example.com/p/prj_x/approvals?tab=a%20b&ev=1");
+    expect(got.headers.location.value).toBe("https://nd.example.com/p/prj_x/approvals?tab=a%20b&ev=1&moved=1");
   });
 
-  it("クエリの無い根と、値の無いキー・同じキーの複数の値も保つ", () => {
-    expect((moveHandler({ request: requestAt(OLD, "/") }) as Moved).headers.location.value).toBe("https://nd.example.com/");
+  it("クエリの無い根にも印を付け、値の無いキー・同じキーの複数の値も保つ", () => {
+    expect((moveHandler({ request: requestAt(OLD, "/") }) as Moved).headers.location.value).toBe("https://nd.example.com/?moved=1");
     const multi = { k: { value: "1", multiValue: [{ value: "1" }, { value: "2" }] }, flag: { value: "" } } as Request["querystring"];
-    expect((moveHandler({ request: requestAt(OLD, "/me", multi) }) as Moved).headers.location.value).toBe("https://nd.example.com/me?k=1&k=2&flag");
+    expect((moveHandler({ request: requestAt(OLD, "/me", multi) }) as Moved).headers.location.value).toBe("https://nd.example.com/me?k=1&k=2&flag&moved=1");
   });
 
   it("古い名前でも、nd ランタイムの配布物は移さずにそのまま返す", () => {

@@ -219,9 +219,16 @@ describe("サインインの前", () => {
     expect(state.idps).toEqual(["google"]);
   });
 
-  it("画面を独自のドメインへ移した設置では、サインインの状態に案内の印が付く。移していなければ付かない（#693）", async () => {
-    expect(as(await boot(setup({ config: { ...CONFIG, origin_moved: true } }).deps), "signin").moved).toBe(true);
-    expect(as(await boot(setup().deps), "signin")).not.toHaveProperty("moved");
+  it("独自のドメインへ移した設置で、古い URL から移ってきた（印のクエリがある）ときだけ、サインインの状態に知らせの印が付き、URL から印を消す（#693・#718）", async () => {
+    const arrived = setup({ config: { ...CONFIG, origin_moved: true }, href: "https://app.example.com/me?tab=a&moved=1#x" });
+    expect(as(await boot(arrived.deps), "signin").moved).toBe(true);
+    expect(arrived.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?tab=a#x");
+    // 移した設置でも、新しい URL を直に開いたときは出さない
+    const direct = setup({ config: { ...CONFIG, origin_moved: true } });
+    expect(as(await boot(direct.deps), "signin")).not.toHaveProperty("moved");
+    expect(direct.deps.history.replaceState).not.toHaveBeenCalled();
+    // 移していない設置では、印があっても出さない
+    expect(as(await boot(setup({ href: "https://app.example.com/?moved=1" }).deps), "signin")).not.toHaveProperty("moved");
   });
 
   it("サインアウトか解除の途中のフラグがあれば、キャッシュを使わず、サインインの流れも始めない", async () => {

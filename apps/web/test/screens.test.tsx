@@ -73,10 +73,27 @@ describe("サインインの画面と自分の設定", () => {
     expect(googleOnly.textContent).not.toContain("GitHub");
   });
 
-  // 文言の出典は src/i18n/ja.json の signin.moved（#693）
-  it("URL が変わった設置では、サインインと通知先の足し直しを案内する。変わっていなければ出さない", () => {
+  // 各社のロゴと色の印（#718）。ロゴは読み上げに出さず、ボタンの名前は文言だけにする
+  it("サインインのボタンは、製品の名前とロゴの下に縦に並び、各社のロゴを持つ", () => {
+    const { host } = render(<SigninScreen idps={["google", "github"]} onSignin={() => {}} offline={false} />);
+    const card = host.querySelector(".nd-signin-card");
+    expect(card?.querySelector(".nd-signin-brand")?.textContent).toBe("nd-factory");
+    expect(card?.querySelector("h1")?.textContent).toBe("サインイン");
+    const buttons = [...(card?.querySelectorAll<HTMLButtonElement>(".nd-signin-idps button") ?? [])];
+    expect(buttons.map((b) => b.dataset["idp"])).toEqual(["google", "github"]);
+    for (const button of buttons) expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(buttons[0]?.querySelectorAll("path")).toHaveLength(4);
+  });
+
+  // 文言の出典は src/i18n/ja.json の signin.moved（#693・#718）
+  it("古い URL から移ってきたときは、カードの上に URL が変わった知らせを出し、閉じられる。閉じたら見出しへフォーカスを移す", () => {
     const moved = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} moved />).host;
-    expect(moved.querySelector('[role="note"]')?.textContent).toContain("URL が変わりました");
+    const note = moved.querySelector('[role="note"]');
+    expect(note?.textContent).toContain("URL が変わりました");
+    expect(note?.nextElementSibling?.className).toBe("nd-signin-card");
+    click(moved.querySelector('button[aria-label="閉じる"]'));
+    expect(moved.querySelector('[role="note"]')).toBeNull();
+    expect(document.activeElement).toBe(moved.querySelector("h1"));
     const plain = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} />).host;
     expect(plain.querySelector('[role="note"]')).toBeNull();
   });
