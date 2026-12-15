@@ -15,7 +15,7 @@ const CONFIG_DIR = "docker-config";
 const INHERITED_KEYS = ["currentContext", "proxies"] as const;
 
 /** 利用者の Docker の設定の置き場（`DOCKER_CONFIG` か `~/.docker`） */
-export const userDockerConfigDir = (env: NodeJS.ProcessEnv, home: string): string => {
+const userDockerConfigDir = (env: NodeJS.ProcessEnv, home: string): string => {
   const set = env.DOCKER_CONFIG;
   return set !== undefined && set !== "" ? set : join(home, ".docker");
 };
