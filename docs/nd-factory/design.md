@@ -54,7 +54,7 @@ flowchart TB
 | `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[文書ビューア](detail/documents.md)・[手元の会話](detail/local-conversation.md) |
 | `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、画面からの答えと文を渡す。画面からの指示で `ndf run` を起動し、止める | [マシン](detail/machines.md)・[ランナー](detail/runner.md) |
 | `infra/` | AWS のスタック・反映のパイプライン・設置のコマンド | [スタック](detail/app-stack.md)・[パイプライン](detail/pipeline.md)・[設置](detail/setup.md) |
-| `tools/`・`.github/` | 検査とモックの配信 | [漏れの検査](detail/leak-check.md)・[1 回の探し](detail/leak-scan.md)・[CI](detail/ci.md)・[NDF の契約の照合](detail/ndf-contract.md)・[モック](detail/mock-viewer.md) |
+| `tools/`・`.github/` | 検査・文書の公開・モックの配信 | [漏れの検査](detail/leak-check.md)・[1 回の探し](detail/leak-scan.md)・[CI](detail/ci.md)・[NDF の契約の照合](detail/ndf-contract.md)・[モック](detail/mock-viewer.md) |
 
 ### 依存の向き
 

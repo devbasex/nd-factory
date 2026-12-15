@@ -213,6 +213,15 @@ ref: refs/heads/main
 - **Dependabot の Pull Request で要る操作は無い。** Pull Request の側の `leak-check` は秘密を受けないので、Dependabot の Pull Request でも秘密の欠けで落ちない。Dependabot の Pull Request の全コミットは、ほかの Pull Request と同じく、NDF のマージの直前に非公開の検査で探す（非公開の検査の機能が入った NDF の場合。#198 が入るまでは探さない）。**Dependabot の秘密には `LEAK_CHECK_PATTERN` を登録しない**（Dependabot が起動した実行で、Pull Request のコードと更新した依存から読めるため）
 - 環境 `leak-scan` を使えるのは main と develop への push の `leak-check-push` だけである。Pull Request の側の実行はマージの参照（`refs/pull/<番号>/merge`）で動くので、ワークフローを書き換えて環境を指しても秘密を受けられない
 
+## 文書を公開する GitHub Pages の設定
+
+`docs-pages.yml` は、`develop` へのマージのたびに `docs/nd-factory/` の HTML を GitHub Pages へ出す。Pages が無効の間は `docs-deploy` が失敗する。持ち主が初めに 1 度だけ、次を行う。
+
+1. リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にする
+2. Actions の `docs-pages` を `develop` で手で起動し（Run workflow）、`docs-deploy` に出る URL で目次と図を見る
+
+公開をやめるときは、Settings → Pages で公開を取り下げ（Unpublish site）、`docs-pages` のワークフローを無効にする。
+
 ## NDF の認証の権限
 
 NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持つ必要がある。ワークフローの起動の API と変数の取得の API は協力者（collaborator）としての権限を求め、個人のアクセストークン（classic）なら `repo` の範囲が要る。

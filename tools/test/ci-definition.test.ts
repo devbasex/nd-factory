@@ -153,6 +153,27 @@ export function credentialWords(yaml: string): string[] {
 
 const READ_ONLY = { contents: "read" };
 
+/**
+ * GitHub Pages へ公開するジョブ（#728）。`actions/deploy-pages` は OIDC の token（`id-token: write`）を求めるので、
+ * このジョブだけに、公開に要る権限を許す。広げないよう、環境・権限・手順の形をこの値に固定する
+ */
+const PAGES_WORKFLOW_PATH = join(".github", "workflows", "docs-pages.yml");
+const PAGES_DEPLOY_JOB = "docs-deploy";
+const PAGES_PERMISSIONS = { pages: "write", "id-token": "write" };
+const PAGES_ALLOWED = [`${PAGES_WORKFLOW_PATH}#jobs.${PAGES_DEPLOY_JOB}`, `${PAGES_WORKFLOW_PATH}#id-token: write`];
+
+/** 公開のジョブが、環境 `github-pages` で `actions/deploy-pages` だけを動かす形を外れた所を返す */
+export function pagesDeployViolations(workflow: LoadedWorkflow): string[] {
+  const job = workflow.doc.jobs?.[PAGES_DEPLOY_JOB];
+  const found: string[] = [];
+  if (JSON.stringify(job?.permissions) !== JSON.stringify(PAGES_PERMISSIONS)) found.push("permissions");
+  if ((job?.environment as { name?: unknown } | undefined)?.name !== "github-pages") found.push("environment");
+  const [step, ...rest] = job?.steps ?? [];
+  if (rest.length > 0 || !/^actions\/deploy-pages@[0-9a-f]{40}$/.test(String(step?.uses))) found.push("steps");
+  if (workflow.text.split("id-token: write").length !== 2) found.push("id-token");
+  return found;
+}
+
 /** `permissions` が `{ contents: read }` だけでない場所。最上位は持たないことも当たる */
 function permissionViolations(doc: Workflow): string[] {
   const blocks = permissionBlocks(doc);
@@ -1202,9 +1223,9 @@ describe("CI の定義", () => {
     expect(duplicatedJobs(workflows)).toEqual([]);
   });
 
-  it("どのワークフローにも AWS の資格情報の語が無い", () => {
-    const found = workflows.filter((workflow) => credentialWords(workflow.text).length > 0);
-    expect(found.map((workflow) => workflow.path)).toEqual([]);
+  it("どのワークフローにも、Pages の公開のジョブの id-token のほかに、資格情報の語が無い", () => {
+    const found = workflows.flatMap((workflow) => credentialWords(workflow.text).map((word) => `${workflow.path}#${word}`));
+    expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit))).toEqual([]);
   });
 
   it("leak-check は Pull Request だけで秘密を受けずに探し、leak-check-push は main への push で環境 leak-scan の秘密を受けて探す", () => {
@@ -1212,13 +1233,14 @@ describe("CI の定義", () => {
     expect(leakJobViolations(ci)).toEqual([]);
   });
 
-  it("push で起動するワークフローは、検証環境の起点の develop と本番の main の両方で起動する", () => {
+  it("push で起動するワークフローは develop と main の両方で起動し、文書の公開だけは既定のブランチの develop で起動する", () => {
     const pushBranches = workflows.flatMap((workflow) => {
       const push = (workflow.doc.on as { push?: { branches?: string[] } } | undefined)?.push;
       return push ? [[workflow.path, push.branches]] : [];
     });
     expect(pushBranches.sort()).toEqual([
       [join(".github", "workflows", "ci.yml"), ["main", "develop"]],
+      [PAGES_WORKFLOW_PATH, ["develop"]],
       [join(".github", "workflows", "ndf-contract.yml"), ["main", "develop"]],
     ]);
   });
@@ -1256,10 +1278,36 @@ describe("CI の定義", () => {
     expect(credentialWords(caller.text)).toEqual([]);
   });
 
-  it("最上位の permissions が { contents: read } だけで、ジョブの permissions は持たないか同じ", () => {
+  it("最上位の permissions が { contents: read } だけで、ジョブの permissions は、Pages の公開のジョブのほかは持たないか同じ", () => {
     const found = workflows.flatMap((workflow) =>
       permissionViolations(workflow.doc).map((scope) => `${workflow.path}#${scope}`),
     );
-    expect(found).toEqual([]);
+    expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit))).toEqual([]);
+  });
+
+  describe("文書を GitHub Pages へ出す docs-pages.yml", () => {
+    const pages = loadWorkflowFile(ROOT, PAGES_WORKFLOW_PATH);
+
+    it("公開のジョブは、環境 github-pages で deploy-pages だけを動かし、公開に要る権限だけを持つ", () => {
+      expect(pagesDeployViolations(pages)).toEqual([]);
+    });
+
+    it.each<[string, [string, string], string[]]>([
+      ["公開のジョブに contents: write を足す", ["      pages: write\n", "      contents: write\n      pages: write\n"], ["permissions"]],
+      ["公開のジョブの環境を替える", ["name: github-pages", "name: other"], ["environment"]],
+      ["公開のジョブに手順を足す", ["      - id: deployment\n", "      - run: echo x\n      - id: deployment\n"], ["steps"]],
+      ["HTML を作るジョブにも id-token を渡す", ["  docs-build:\n", "  docs-build:\n    permissions:\n      id-token: write\n"], ["id-token"]],
+    ])("%sと当たる", (_label, replacement, expected) => {
+      expect(pagesDeployViolations(replacedWorkflow(pages, replacement))).toEqual(expected);
+    });
+
+    it("docs/nd-factory を図つきの HTML にし、その成果物を作れたときだけ公開する", () => {
+      const build = pages.doc.jobs?.["docs-build"];
+      const runs = runsOf(build).join("\n");
+      expect(runs).toMatch(/ndf records docs html docs\/nd-factory /);
+      expect(runs).toContain("--mermaid ");
+      expect(String(build?.steps?.at(-1)?.uses)).toMatch(/^actions\/upload-pages-artifact@/);
+      expect(needsOf(pages.doc.jobs?.[PAGES_DEPLOY_JOB])).toEqual(["docs-build"]);
+    });
   });
 });
