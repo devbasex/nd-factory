@@ -719,6 +719,7 @@ textarea {
   color: var(--color-header-muted);
 }
 .nd-logo > span,
+.nd-to-list > span,
 .nd-find > :is(span, kbd) {
   display: none;
 }
@@ -1197,6 +1198,38 @@ textarea {
   display: none;
 }
 
+/* スマートフォンで一覧へ戻るボタンは、親指の届く下端に、幅いっぱいの帯として留める。帯の高さは、ほかの下端の帯と送りの余白が避ける */
+@media (max-width: 639px) and (min-height: 500px) {
+  :root:has(.nd-to-list):not(:has(.nd-panel)) {
+    --nd-bar-height: calc(var(--size-target-min) + env(safe-area-inset-bottom, 0px));
+  }
+  .nd-frame:has(.nd-to-list) {
+    padding-block-end: var(--nd-bar-height);
+  }
+  .nd-to-list {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    gap: var(--space-2);
+    block-size: var(--nd-bar-height);
+    padding-block-end: env(safe-area-inset-bottom, 0px);
+    border-block-start: 1px solid var(--color-border);
+    border-radius: 0;
+    background: var(--color-side);
+    color: var(--color-text);
+  }
+  .nd-header > .nd-to-list:focus-visible {
+    outline-color: var(--color-focus);
+  }
+  .nd-to-list > span {
+    display: inline;
+  }
+  /* 補助パネルが画面を覆っている間は隠し、資料を読む高さを残す。パネルを閉じると戻る */
+  .nd-frame:has(.nd-panel) .nd-to-list {
+    display: none;
+  }
+}
+
 /* 1 段の幅では、一覧を頁ごと送る。行が増えても幅を変えないよう、スクロールバーの場所をいつも取る（幅を取らない端末では空けない） */
 @media (max-width: 639px) {
   :root:has(.nd-frame[data-view="list"]) {
@@ -1217,13 +1250,24 @@ textarea {
     grid-template-columns: var(--nd-side) minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
   }
+  /* 閉じている間は、開くボタンだけの細い列を残す。会話を送っても見え、見出しや会話に重ならない */
   .nd-frame[data-side="closed"] {
-    --nd-side: 0px;
-    grid-template-columns: minmax(0, 1fr);
+    --nd-side: calc(var(--size-target-min) + 2 * var(--space-1));
+  }
+  .nd-side-controls {
+    display: flex;
+    justify-content: flex-end;
   }
   .nd-side-control {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .nd-side-control:hover {
+    background: var(--color-hover);
   }
   .nd-header,
   .nd-bar {
@@ -1255,7 +1299,19 @@ textarea {
     border-inline-end: 1px solid var(--color-border);
   }
   .nd-frame[data-side="closed"] > .nd-side {
+    padding-inline: var(--space-1);
+    border: 0;
+    background: none;
+  }
+  .nd-frame[data-side="closed"] .nd-side-controls {
+    flex-direction: column;
+  }
+  .nd-frame[data-side="closed"] > .nd-side > :not(.nd-side-controls) {
     display: none;
+  }
+  /* 細い列が余白を兼ねるので、本文の側の余白を詰める */
+  .nd-frame[data-side="closed"] > .nd-body > main {
+    padding-inline-start: var(--space-2);
   }
   /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
   .nd-side-divider {

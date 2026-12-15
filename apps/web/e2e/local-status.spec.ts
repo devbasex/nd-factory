@@ -70,7 +70,7 @@ test("statusline のファイルの値が nd ランタイムを経て R17 の見
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
   await expect(bar(page)).toContainText("$2.50");
 
-  await page.locator('[data-nav="list"], [data-nav="home"]').filter({ visible: true }).first().click();
+  await page.locator(page.viewportSize()!.width < 640 ? '[data-nav="list"]' : '[data-nav="home"]').click();
   await expect(page.locator(`[data-local-session="${SESSION}"]`)).toContainText("main");
   // 使用率は、帯のある幅だけに出す
   const account = page.locator('[data-fact="account"]');

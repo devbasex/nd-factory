@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { SideDivider } from "./side-divider.tsx";
@@ -17,7 +17,7 @@ export type AppFrameProps = {
   side: ReactNode;
   // 左ペインの開閉と幅（px）。スマートフォンの幅では CSS が使わない
   sidePane: { open: boolean; width: number; setWidth: (width: number) => void };
-  // ヘッダーの左端の、左ペインを開閉する操作
+  // 左ペインの上端に置く、開閉する操作。閉じている間は、これだけを本文の左の細い列に残す
   sideControls: ReactNode;
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
@@ -39,18 +39,13 @@ export function AppFrame({ view, teams, search, bell, side, sidePane, sideContro
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
+  const onList = useLocation().pathname === routePath("R2");
   return (
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
       <header className="nd-header">
-        {sideControls}
-        <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
-          <Icon>
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </Icon>
-        </Link>
         <Link className="nd-logo" to={routePath("R2")} aria-label={t("app.name")} data-nav="home">
           <svg viewBox="0 0 512 512" aria-hidden="true">
             <rect width="512" height="512" rx="96" />
@@ -61,8 +56,18 @@ export function AppFrame({ view, teams, search, bell, side, sidePane, sideContro
         {teams}
         {search}
         {bell}
+        {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
+        {onList ? null : (
+          <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
+            <Icon>
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </Icon>
+            <span>{t("nav.list")}</span>
+          </Link>
+        )}
       </header>
       <div className="nd-side" id="side">
+        <div className="nd-side-controls">{sideControls}</div>
         {side}
         <SideDivider width={width} onDrag={setDragging} onWidth={sidePane.setWidth} />
       </div>
