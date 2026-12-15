@@ -77,7 +77,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
       id: `session:${session.key}`,
       kind: "session",
       label: session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name,
-      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
+      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.folder, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
       go: { to: `${sessionPath(session.row)}${search}` },
     }),
   );

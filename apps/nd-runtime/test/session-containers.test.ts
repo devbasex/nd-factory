@@ -183,6 +183,36 @@ describe("始める・停止・再開・削除", () => {
   });
 
   it.each([
+    [1, "running"],
+    [2, "failed"],
+  ])("イメージの組み立ての出力が止まれば、1 回だけ始め直す（%i 回止まると %s）", async (stalls, kind) => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const watched: (number | undefined)[] = [];
+    let left = stalls;
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] === "build") {
+        watched.push(opts?.idleMs);
+        if (left > 0) {
+          left -= 1;
+          throw Object.assign(new Error("docker の出力が 120 秒進みませんでした"), { code: "EIDLE" });
+        }
+      }
+      return await docker.runner(args, opts);
+    };
+    const [report] = await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), instruction());
+    expect(report?.kind).toBe(kind);
+    if (report?.kind === "failed") {
+      expect(report).toMatchObject({ step: "image", problem: { code: "image_failed" } });
+      expect(report.problem.text).toContain("120 秒");
+    }
+    // 組み立てはどれも出力を見張る。2 回止まったら、それ以上始め直さない
+    expect(watched.length).toBe(kind === "running" ? 3 : 2);
+    expect(watched.every((ms) => ms === 120_000)).toBe(true);
+    expect(problems).toEqual(Array.from({ length: Math.min(stalls, 1) }, () => "image_build_stalled"));
+  });
+
+  it.each([
     ["access", 10, "access", "github_login_required"],
     ["access", 11, "access", "repo_not_writable"],
     // GitHub に確かめられない

@@ -541,6 +541,18 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "会話のタイトル",
+      "context": "local",
+      "meaning": "一覧で会話を見分けるために、nd ランタイムが会話の状態と一緒に送る 1 行。人が会話の中で付けた名前・今の状況のタイトル・Claude Code の付けた要約の順に決める",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "今の状況のタイトル",
+      "context": "local",
+      "meaning": "nd ランタイムが、直近の発言と返答から一番軽いモデルで作る会話のタイトル。話題が変わると変わる",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "アイドル",
       "context": "local",
       "meaning": "Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける",

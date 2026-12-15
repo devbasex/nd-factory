@@ -10,19 +10,21 @@ type ContainerRow = ListRow<"session_containers.list">;
 // 置き場の ID の短い形の字数
 const SHORT_ID = 12;
 
-/** 画面で名前を付けたセッションの会話は、その名前で出す。コンテナの中の `ndf run` の会話は、自分の名前のままにする */
+/** 画面で名前を付けたセッションの会話は、その名前をタイトルにする（nd ランタイムが決めたタイトルより先に使う）。コンテナの中の `ndf run` の会話は、自分の名前のままにする */
 export function withGivenName(row: SessionRow, containers: readonly ContainerRow[]): SessionRow {
   if (row.role !== "organizer") return row;
   const name = containers.find((c) => c.machine_id === row.machine_id && c.session_id === row.container_id)?.name ?? null;
-  return name === null ? row : { ...row, name };
+  return name === null ? row : { ...row, title: name };
 }
 
 export type SessionData = {
   key: string;
   row: SessionRow;
-  // ラッパーの名前（画面で付けた名前があればそれ）、無ければ最後の人の発言、それも無ければ起動の時刻（nameIsStartedAt が真）
+  // 会話のタイトル（画面で付けた名前があればそれ）、無ければ作業フォルダの名前・最後の人の発言・起動の時刻（nameIsStartedAt が真）
   name: string;
   nameIsStartedAt: boolean;
+  // 作業フォルダの名前。name に使ったか、届いていなければ null
+  folder: string | null;
   lastHuman: string | null;
   // ブランチ。届いていなければ null
   branch: string | null;
@@ -84,9 +86,11 @@ export function dataOf(given: SessionRow, names: ReadonlyMap<string, string>, br
   const row = { ...given, container_id: containerOf(given) };
   const key = sessionKey(row);
   const lastHuman = names.get(key) ?? null;
-  const name = row.name !== "" ? row.name : lastHuman;
+  const folder = row.name === "" ? null : row.name;
+  // タイトルの項目は、前の形の端末の写しには無い
+  const name = row.title ?? folder ?? lastHuman;
   const branch = row.status?.workspace?.branch || branches.get(key) || null;
-  return { key, row, lastHuman, branch, name: name ?? row.started_at, nameIsStartedAt: name === null };
+  return { key, row, lastHuman, branch, name: name ?? row.started_at, nameIsStartedAt: name === null, folder: folder === name ? null : folder };
 }
 
 /** 置き場のコンテナが止まっているか消えたか。マシンの行の places と、会話の行の置き場の状態のどちらかで決める */

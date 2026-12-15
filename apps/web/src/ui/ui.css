@@ -276,6 +276,7 @@ textarea {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+  margin-block-start: var(--space-4);
 }
 .nd-scroll {
   overflow-x: auto;

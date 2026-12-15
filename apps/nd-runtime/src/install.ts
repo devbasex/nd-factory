@@ -78,7 +78,7 @@ export type InstallPaths = {
   bundleSha256: string;
   /** Linux で `XDG_STATE_HOME` を使って入れたときの値。サービスにも同じ値を渡す */
   xdgStateHome: string | null;
-  /** この回に `state.json` の設定（`extra_config_dirs`・`run_repos`・`tools`）を変える */
+  /** この回に `state.json` の設定（`extra_config_dirs`・`run_repos`・`tools`・`session_titles`）を変える */
   configChanged: boolean;
   current: InstallCurrent;
 };
@@ -251,6 +251,8 @@ type InstallOptions = {
   configDirs: readonly string[];
   runRepos?: readonly string[];
   tools?: readonly string[];
+  /** 今の状況のタイトルを作るか。省くと今の値のまま */
+  sessionTitles?: boolean | null;
 };
 
 export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
@@ -276,7 +278,9 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     return 2;
   }
   const tools = [...new Set(opts.tools ?? [])].filter((name) => !(state.tools ?? []).includes(name));
-  const configChanged = [configDirs, runRepos, tools].some((added) => added.length > 0);
+  const sessionTitles = opts.sessionTitles ?? null;
+  const titlesChanged = sessionTitles !== null && sessionTitles !== (state.session_titles ?? true);
+  const configChanged = titlesChanged || [configDirs, runRepos, tools].some((added) => added.length > 0);
 
   const relayDir = join(dir, "relay");
   const nodePath = await stableNodePath(io);
@@ -310,6 +314,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   if (configDirs.length > 0) io.out(`  - 読む設定のディレクトリを足す: ${configDirs.join(", ")}`);
   if (runRepos.length > 0) io.out(`  - ndf run の進み具合を送るリポジトリを足す: ${runRepos.join(", ")}`);
   if (tools.length > 0) io.out(`  - サービスの PATH に入れる道具を足す: ${tools.join(", ")}`);
+  if (titlesChanged) io.out(`  - 会話の今の状況のタイトルを作るのを${sessionTitles ? "始める" : "やめる"}`);
   if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
     io.out("取りやめました。何も変えていません");
     return 1;
@@ -330,6 +335,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
       extra_config_dirs: [...latest.extra_config_dirs, ...configDirs],
       run_repos: [...(latest.run_repos ?? []), ...runRepos],
       tools: [...(latest.tools ?? []), ...tools],
+      ...(titlesChanged ? { session_titles: sessionTitles } : {}),
     }));
   }
   const result = await runSteps(steps, io, deps);

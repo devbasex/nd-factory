@@ -209,6 +209,10 @@ const sessionFile = z.object({
   last_at: utcDateTime,
 });
 
+// 会話のタイトル。nd ランタイムが会話ログから決める（machines.md の「会話のタイトル」）。会話の中身を含むので、会話と同じ人だけに見せる
+export const SESSION_TITLE_MAX = 200;
+export const sessionTitle = z.string().min(1).max(SESSION_TITLE_MAX);
+
 export const localSessionRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   container_id: containerId,
@@ -218,6 +222,8 @@ export const localSessionRow = overwriteRow(1, {
   parent_file_id: fileId.optional(),
   tool_use_id: z.string().min(1).max(128).optional(),
   name: z.string().max(128),
+  // 会話のタイトル。タイトルを送らない版の nd ランタイムの会話と、まだタイトルの無い会話には無い
+  title: sessionTitle.optional(),
   role: localRole,
   started_at: utcDateTime,
   ndf_version: z.string().min(1).max(32).optional(),

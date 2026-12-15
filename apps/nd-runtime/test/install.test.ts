@@ -456,6 +456,20 @@ describe("installCommand", () => {
     expect(real(g.calls)).toEqual([]);
   });
 
+  it("--session-titles off は state.json に残り、指定の無い回では変わらず、on で戻る", async () => {
+    await writeState(stateDirOf(), registered);
+    const titles = async (sessionTitles?: boolean) => {
+      const f = fakeIo();
+      f.enabled.value = true;
+      expect(await installCommand({ yes: true, configDirs: [], ...(sessionTitles === undefined ? {} : { sessionTitles }) }, f.io)).toBe(0);
+      return (await readState(stateDirOf()))?.session_titles;
+    };
+    expect(await titles()).toBeUndefined();
+    expect(await titles(false)).toBe(false);
+    expect(await titles()).toBe(false);
+    expect(await titles(true)).toBe(true);
+  });
+
   it("--run-repo は run_repos に実パスで入り、同じ指定の 2 回目で重ならず、無いパスは終了コード 2", async () => {
     await writeState(stateDirOf(), registered);
     const repo = join(home, "acme-app");
@@ -716,9 +730,9 @@ describe("installCommand", () => {
     expect(await readState(stateDirOf())).toMatchObject({ token: "rotated", extra_config_dirs: [home] });
   });
 
-  it("--tool はパスを受けない。やめた --lane-repo は引数の誤りにする", async () => {
+  it("--tool はパスを受けない。--session-titles は on か off だけを受ける。やめた --lane-repo は引数の誤りにする", async () => {
     await writeState(stateDirOf(), registered);
-    for (const args of [["--tool", "/opt/acme/pnpm"], ["--lane-repo", home]]) {
+    for (const args of [["--tool", "/opt/acme/pnpm"], ["--session-titles", "no"], ["--lane-repo", home]]) {
       const f = fakeIo();
       expect(await main(["install", "--yes", ...args], {}, { io: f.io, uid: 1000 })).toBe(2);
       expect(real(f.calls)).toEqual([]);
