@@ -1,4 +1,6 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Server } from "node:net";
@@ -256,6 +258,19 @@ describe("承認資料", () => {
   });
 });
 
+/** 番号のプロセスが無いか、終わって回収を待つだけ（ゾンビ）か。シグナルの届く間を見込んで、少しだけ見直す */
+async function gone(pid: number): Promise<boolean> {
+  for (let tries = 0; tries < 20; tries += 1) {
+    const state = await promisify(execFile)("ps", ["-o", "stat=", "-p", String(pid)]).then(
+      (r) => r.stdout.trim(),
+      () => "",
+    );
+    if (state === "" || state.startsWith("Z")) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
+}
+
 describe("createCommandRunner", () => {
   it("指定した作業ディレクトリで打つ。時間切れ・止める合図・コマンドが無いときは、種類の分かる失敗を投げる", async () => {
     const script = join(root, "cmd");
@@ -266,6 +281,20 @@ describe("createCommandRunner", () => {
     await expect(run(["wait"], { timeoutMs: 50 })).rejects.toMatchObject({ code: "ETIMEDOUT" });
     await expect(run(["wait"], { signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "ABORT_ERR" });
     await expect(createCommandRunner(join(root, "none"))([])).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("出力が見張る長さ進まなければ、子の起こしたプロセスまで止めて EIDLE を投げる。出力が続く間は打ち切らない", async () => {
+    const script = join(root, "cmd");
+    const pidFile = join(root, "grandchild.pid");
+    // idle は、孫の sleep の番号をファイルに書いてから黙る。busy は、見張る長さより短い間隔で出し続ける
+    await writeFile(script, '#!/bin/sh\nif [ "$1" = idle ]; then sleep 30 & echo $! > "$2"; wait; fi\nif [ "$1" = busy ]; then for i in 1 2 3 4 5 6; do echo tick; sleep 0.05; done; fi\n');
+    await chmod(script, 0o755);
+    const run = createCommandRunner(script);
+    expect((await run(["busy"], { idleMs: 200 })).stdout).toBe("tick\n".repeat(6));
+    await expect(run(["idle", pidFile], { idleMs: 200 })).rejects.toMatchObject({ code: "EIDLE" });
+    const grandchild = Number((await readFile(pidFile, "utf8")).trim());
+    expect(grandchild).toBeGreaterThan(0);
+    expect(await gone(grandchild)).toBe(true);
   });
 });
 

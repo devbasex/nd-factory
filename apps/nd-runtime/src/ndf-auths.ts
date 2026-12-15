@@ -125,8 +125,30 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   };
   const fail = (loginId: string, problem: AuthLoginProblem): void => report({ login_id: loginId, kind: "failed", problem });
 
-  const args = async (command: readonly string[], name?: string): Promise<string[]> => {
-    const built = await deps.authArgs(command, true, name);
+  /**
+   * 一時のコンテナを打つ引数。イメージの用意を待つ間にログインを取り消したら、用意の終わりを待たずに `cancelled` で投げる。
+   * 用意そのものは、ほかのログインとセッションが同じものを待つので止めない
+   */
+  const args = async (command: readonly string[], name?: string, signal?: AbortSignal): Promise<string[]> => {
+    const building = deps.authArgs(command, true, name);
+    let built: string[] | null;
+    if (signal === undefined) {
+      built = await building;
+    } else {
+      let onAbort = (): void => undefined;
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(new LoginFailure("cancelled"));
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      });
+      // 取り消した後に用意が失敗しても、拾わずに捨てる
+      building.catch(() => undefined);
+      try {
+        built = await Promise.race([building, aborted]);
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+    }
     if (built === null) throw new LoginFailure("cli_failed");
     return built;
   };
@@ -134,7 +156,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   const stopContainer = (loginId: string) => deps.docker(["rm", "--force", containerOf(loginId)], { timeoutMs: STEP_MS }).catch(() => undefined);
   const run = async (command: readonly string[], login?: { id: string; signal: AbortSignal; input?: string }) => {
     try {
-      const built = await args(command, login === undefined ? undefined : containerOf(login.id));
+      const built = await args(command, login === undefined ? undefined : containerOf(login.id), login?.signal);
       if (login?.signal.aborted === true) throw new LoginFailure("cancelled");
       return await deps.docker(built, { timeoutMs: STEP_MS, ...(login === undefined ? {} : { signal: login.signal }), ...(login?.input === undefined ? {} : { input: login.input }) });
     } catch (error) {
@@ -201,7 +223,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
 
   // デバイスの形。URL とコードが出たら知らせ、終わるまで（10 分まで）待つ
   const device = async (login: MachineAuthLogin, signal: AbortSignal): Promise<void> => {
-    const built = await args(["login", login.kind], containerOf(login.login_id));
+    const built = await args(["login", login.kind], containerOf(login.login_id), signal);
     if (signal.aborted) throw new LoginFailure("cancelled");
     const proc = deps.stream(built);
     signal.addEventListener("abort", () => proc.kill(), { once: true });

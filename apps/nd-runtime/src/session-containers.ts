@@ -24,6 +24,10 @@ const SIDECAR_MEMORY = "4g";
 const SHORT_MS = 60_000;
 const START_MS = 5 * 60_000;
 const LONG_MS = 30 * 60_000;
+/** イメージの組み立ての出力がこの長さ進まなければ、止まったとみて打ち切る */
+const BUILD_STALL_MS = 120_000;
+/** 止まった組み立てを始め直す回数 */
+const BUILD_RETRIES = 1;
 /** 止めるとき、流している作業が工程の境目に着くのを待つ秒 */
 const STOP_WITHIN_SECONDS = 120;
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
@@ -86,6 +90,8 @@ class SessionFailure extends Error {
 }
 /** 同じセッションの新しい指示が来た。今の指示をやめる（結果は送らない） */
 class Superseded extends Error {}
+/** 出力が進まずに打ち切った */
+class Stalled extends Error {}
 
 /** コンテナの名前・ボリュームの名前・ホスト名。どれもセッションの ID だけから決め、作り直しても変えない */
 export function sessionNames(sessionId: string, machineId: string) {
@@ -169,18 +175,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
   /** `docker` を打つ。呼べなければ docker_unavailable */
-  const run = async (args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult> => {
+  const run = async (args: readonly string[], timeoutMs = SHORT_MS, idleMs?: number): Promise<CommandResult> => {
     try {
-      return await docker(args, { timeoutMs, ...(signal === undefined ? {} : { signal }) });
+      return await docker(args, { timeoutMs, ...(idleMs === undefined ? {} : { idleMs }), ...(signal === undefined ? {} : { signal }) });
     } catch (error) {
       if (signal?.aborted === true) throw new Superseded();
       if (isErrno(error, "ENOENT")) throw new SessionFailure("docker_unavailable", "docker のコマンドがありません");
+      if (isErrno(error, "EIDLE")) throw new Stalled();
       // 時間切れ。途中までの結果は分からないので、失敗として返す
       return { code: 124, stdout: "", stderr: error instanceof Error ? error.message : "" };
     }
   };
-  const must = async (code: SessionProblemCode, args: readonly string[], timeoutMs?: number): Promise<CommandResult> => {
-    const result = await run(args, timeoutMs);
+  const must = async (code: SessionProblemCode, args: readonly string[], timeoutMs?: number, idleMs?: number): Promise<CommandResult> => {
+    const result = await run(args, timeoutMs, idleMs);
     if (result.code !== 0) throw new SessionFailure(code, textOf(result));
     return result;
   };
@@ -229,6 +236,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // ---- イメージ ----
 
+  /** 1 つの Dockerfile を組み立てる。出力が止まれば、子のプロセスまで止めて 1 回だけ始め直し、それでも止まれば理由を添えて失敗にする */
+  const build = async (args: readonly string[]): Promise<void> => {
+    for (let tries = 0; ; tries += 1) {
+      try {
+        await must("image_failed", ["build", ...args], LONG_MS, BUILD_STALL_MS);
+        return;
+      } catch (error) {
+        if (!(error instanceof Stalled)) throw error;
+        if (tries >= BUILD_RETRIES) throw new SessionFailure("image_failed", `イメージの組み立てが ${BUILD_STALL_MS / 1000} 秒進まなかったので、${BUILD_RETRIES + 1} 回止めました`);
+        deps.onProblem("image_build_stalled");
+      }
+    }
+  };
   const buildImage = async (): Promise<string> => {
     const files = deps.files ?? (await readSessionFiles());
     const runtime = await readFile(deps.bundlePath);
@@ -241,9 +261,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     for (const [name, text] of Object.entries(files)) await writeFile(join(context, name), text, { mode: 0o644 });
     await writeFile(join(context, "nd-runtime.mjs"), runtime, { mode: 0o644 });
     try {
-      if (!(await present(tags.base))) await must("image_failed", ["build", "--tag", tags.base, "--file", join(context, "base.Dockerfile"), context], LONG_MS);
+      if (!(await present(tags.base))) await build(["--tag", tags.base, "--file", join(context, "base.Dockerfile"), context]);
       const buildArgs = Object.entries({ BASE: tags.base, ...SESSION_VERSIONS }).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
-      await must("image_failed", ["build", "--tag", tags.session, ...buildArgs, "--file", join(context, "Dockerfile"), context], LONG_MS);
+      await build(["--tag", tags.session, ...buildArgs, "--file", join(context, "Dockerfile"), context]);
     } finally {
       await rm(context, { recursive: true, force: true });
     }
