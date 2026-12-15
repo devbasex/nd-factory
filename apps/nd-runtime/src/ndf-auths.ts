@@ -1,7 +1,7 @@
 import type { AuthReport, MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
 import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, authUrl, authUserCode, NDF_AUTHS_MAX, type NdfAuthKind, type NdfAuthStatus, ndfAuthStatus } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey, type OpeningKey } from "@nd-factory/core/sealed-code";
-import type { CommandRunner, StreamRunner } from "./command.ts";
+import type { CommandResult, CommandRunner, StreamRunner } from "./command.ts";
 import type { SessionManager } from "./session-containers.ts";
 import { isErrno } from "./state.ts";
 
@@ -61,6 +61,41 @@ export function urlIn(text: string): string | null {
 export function codeIn(text: string): string | null {
   const found = CODE_PATTERN.exec(plain(text))?.[1] ?? null;
   return found !== null && authUserCode.safeParse(found).success ? found : null;
+}
+
+/** NDF の結果 JSON のうち、ログインで読む所。status は ok か stopped、kind は stopped の cause.kind */
+export type NdfResult = { status: "ok" | "stopped"; kind: string | null; summary: string; urls: string[] };
+
+/** ndf relay account add の標準出力（結果 JSON の 1 行）を読む。形が違えば null */
+export function ndfResultOf(stdout: string): NdfResult | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout.trim());
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { status, summary, items, cause } = parsed as { status?: unknown; summary?: unknown; items?: unknown; cause?: unknown };
+  if ((status !== "ok" && status !== "stopped") || typeof summary !== "string" || !Array.isArray(items)) return null;
+  const kind = typeof cause === "object" && cause !== null && typeof (cause as { kind?: unknown }).kind === "string" ? (cause as { kind: string }).kind : null;
+  if (status === "stopped" && kind === null) return null;
+  const urls = items.flatMap((item: unknown) => {
+    const url = typeof item === "object" && item !== null ? (item as { url?: unknown }).url : undefined;
+    return authUrl.safeParse(url).success ? [url as string] : [];
+  });
+  return { status, kind, summary, urls };
+}
+
+/** 止まった NDF の結果を、画面へ返す失敗の種類に分ける。種類と summary の文で見分け、当たらなければ cli_failed */
+const STOPPED_PROBLEMS: readonly { kind: string; summary: RegExp; problem: AuthLoginProblem }[] = [
+  { kind: "precondition", summary: /PATH に無い/, problem: "cli_missing" },
+  { kind: "precondition", summary: /期限切れ/, problem: "expired" },
+  { kind: "refused", summary: /ログインが通らなかった/, problem: "rejected" },
+  { kind: "invalid", summary: /認可コード/, problem: "rejected" },
+  { kind: "refused", summary: /が使っている/, problem: "account_in_use" },
+];
+export function stoppedProblem(result: NdfResult): AuthLoginProblem {
+  return STOPPED_PROBLEMS.find((p) => p.kind === result.kind && p.summary.test(result.summary))?.problem ?? "cli_failed";
 }
 
 type StatusOutput = {
@@ -168,14 +203,35 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     if (result.code !== 0) throw new LoginFailure(result.code === ACCOUNT_IN_USE ? "account_in_use" : "cli_failed");
   };
 
-  // Claude アカウントの 1 段目。認可の URL を出し、公開鍵を添えて知らせる
+  /** ndf relay account add の結果 JSON を読む。CLI が無ければ cli_missing、形か終了コードが食い違えば ndf_mismatch */
+  const readNdf = (result: CommandResult): NdfResult => {
+    if (result.code === CLI_MISSING) throw new LoginFailure("cli_missing");
+    const read = ndfResultOf(result.stdout);
+    if (read === null || (read.status === "ok") !== (result.code === 0)) {
+      deps.onProblem("ndf_result_mismatch");
+      throw new LoginFailure("ndf_mismatch");
+    }
+    return read;
+  };
+  const stopped = (read: NdfResult): LoginFailure => {
+    const problem = stoppedProblem(read);
+    if (problem === "cli_failed") deps.onProblem(`ndf_stopped_${read.kind ?? "unknown"}`);
+    return new LoginFailure(problem);
+  };
+
+  // Claude アカウントの 1 段目。NDF は認可の URL を items に載せ、コードの入力を待って input_missing（終了コード 3）で止まる。
+  // URL と公開鍵を添えて知らせる
   const claudeUrl = async (login: MachineAuthLogin, name: string, signal: AbortSignal): Promise<void> => {
     const key = await createOpeningKey();
     const result = await run(["login", "claude-url", name], { id: login.login_id, signal });
     if (signal.aborted) throw new LoginFailure("cancelled");
-    if (result.code !== 0) throw new LoginFailure(result.code === CLI_MISSING ? "cli_missing" : "cli_failed");
-    const url = urlIn(`${result.stdout}\n${result.stderr}`);
-    if (url === null) throw new LoginFailure("cli_failed");
+    const read = readNdf(result);
+    if (read.status === "stopped" && read.kind !== "input_missing") throw stopped(read);
+    const url = read.urls[0];
+    if (url === undefined) {
+      deps.onProblem("ndf_result_mismatch");
+      throw new LoginFailure("ndf_mismatch");
+    }
     keys.set(login.login_id, { key, name, until: deps.now() + LOGIN_MS });
     report({ login_id: login.login_id, kind: "waiting", url, user_code: null, public_key: key.publicKey });
   };
@@ -195,7 +251,9 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       throw new LoginFailure("rejected");
     }
     const result = await run(["login", "claude-code", held.name], { id: login.login_id, signal, input: `${code}\n` });
-    if (result.code !== 0) throw new LoginFailure(result.code === CLI_MISSING ? "cli_missing" : "rejected");
+    // 違うコードは refused、待ちが無いか期限切れは precondition で止まる
+    const read = readNdf(result);
+    if (read.status === "stopped") throw stopped(read);
     report({ login_id: login.login_id, kind: "succeeded" });
   };
 

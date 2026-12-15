@@ -78,6 +78,12 @@
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
+      "term": "NDF の結果 JSON",
+      "context": "local",
+      "meaning": "NDF のコマンドが標準出力へ 1 行で出す結果。成功（`ok`）か止まった（`stopped`）か・要約・項目の一覧を持ち、止まったときは止まった理由（`cause.kind`）を添える。nd ランタイムは画面からの認証で、終了コードでなくこれを読んで進みと失敗の種類を決める",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "プロジェクト",
       "context": "project",
       "meaning": "主リポジトリ 1 つとサブリポジトリ 0 以上の集まり。1 つのチームに割り当てる",
