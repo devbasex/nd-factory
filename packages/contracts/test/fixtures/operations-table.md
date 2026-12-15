@@ -70,6 +70,7 @@
 | `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
 | `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_registrations.confirm_code` | `/v1/machine_registrations/confirm_code` | F33 | 依頼と材料の読み出しだけ（`machine_registrations.get`） | `human_only` | 書く |
 | `machine_downloads.list` | `/v1/machine_downloads/list` | F18 | ツール | — | 読む（read） |
 | `local_sessions.list` | `/v1/local_sessions/list` | F27 | ツール | — | 読む（read） |
 | `local_messages.list` | `/v1/local_messages/list` | F27 | ツール | — | 読む（read） |
@@ -84,6 +85,7 @@
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
+| `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.create` | `/v1/ndf_auth_logins/create` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.code` | `/v1/ndf_auth_logins/code` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |

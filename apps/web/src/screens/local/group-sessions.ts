@@ -5,14 +5,22 @@ import type { ListRow } from "../../app/operations.ts";
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
+type ContainerRow = ListRow<"session_containers.list">;
 
 // 置き場の ID の短い形の字数
 const SHORT_ID = 12;
 
+/** 画面で名前を付けたセッションの会話は、その名前で出す。コンテナの中の `ndf run` の会話は、自分の名前のままにする */
+export function withGivenName(row: SessionRow, containers: readonly ContainerRow[]): SessionRow {
+  if (row.role !== "organizer") return row;
+  const name = containers.find((c) => c.machine_id === row.machine_id && c.session_id === row.container_id)?.name ?? null;
+  return name === null ? row : { ...row, name };
+}
+
 export type SessionData = {
   key: string;
   row: SessionRow;
-  // ラッパーの名前、無ければ最後の人の発言、それも無ければ起動の時刻（nameIsStartedAt が真）
+  // ラッパーの名前（画面で付けた名前があればそれ）、無ければ最後の人の発言、それも無ければ起動の時刻（nameIsStartedAt が真）
   name: string;
   nameIsStartedAt: boolean;
   lastHuman: string | null;

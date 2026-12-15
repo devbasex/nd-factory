@@ -17,6 +17,7 @@ const AUTHS = (machineId: unknown) => ({
       { kind: "claude", name: "main", state: "ready", usage_percent: 10, resets_at: null },
     ],
     reported_at: "2026-01-03T00:00:00.000Z",
+    running_sessions: 0,
     logins: [],
   },
 });
@@ -32,7 +33,7 @@ function freshWorld(teams: readonly unknown[]): LocalWorld {
     "local_sessions.list": listOf([]),
     "session_containers.list": listOf([]),
     "github_installations.list": listOf([]),
-    "ndf_auths.get": { ok: true, item: { machine_id: world.machine["machine_id"], statuses: [], reported_at: null, logins: [] } },
+    "ndf_auths.get": { ok: true, item: { machine_id: world.machine["machine_id"], statuses: [], reported_at: null, running_sessions: 0, logins: [] } },
     "teams.create": { ok: true, item: { team_id: TEAM } },
   };
   return world;
@@ -71,8 +72,8 @@ test("最初の 1 人は、5 つのステップを今の状態から進め、終
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "open");
   await expect(step(page, "session")).toContainText("「GitHub と接続」を済ませると進められます");
 
-  // 3. マシンを登録（設定の「自分のマシン」の登録の項目へ移る）
-  await expect(step(page, "machine").getByRole("link", { name: "マシンを登録する" })).toHaveAttribute("href", "/me/machines?item=register");
+  // 3. マシンを登録（設定から開くのと同じ R20 へ移る）
+  await expect(step(page, "machine").getByRole("link", { name: "マシンを登録する" })).toHaveAttribute("href", "/me/machines/new");
 
   // 設定の画面で 2〜4 を済ませた後に戻ると、最初のセッションへ進める
   world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"] }]);

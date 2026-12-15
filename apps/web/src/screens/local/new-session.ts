@@ -8,12 +8,18 @@ type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /** マシンを選べない理由。null は選べる */
-export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "teamOff";
+export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "authReading" | "authMissing" | "teamOff";
+
+/** 必須の NDF の認証がそろっているか。reading は読んでいる途中、unknown は読めなかった */
+export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
 
 export type MachineChoice = { machine: MachineRow; block: MachineBlock | null };
 
-// 理由は、直す順（つながる → 動作環境 → 使用するチーム）の最初の 1 つだけを出す
-function blockOf(machine: MachineRow, teamId: string | null): MachineBlock | null {
+/**
+ * マシンを使えない理由。直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
+ * teamId が null なら使用するチームを、auth が unknown なら NDF の認証を見ない
+ */
+export function machineBlock(machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null {
   if (machine.state === "pending" || machine.state === "suspended") return machine.state;
   if (machine.state !== "online") return "offline";
   if (machine.paused) return "paused";
@@ -23,16 +29,19 @@ function blockOf(machine: MachineRow, teamId: string | null): MachineBlock | nul
   if (containers === null) return "dockerUnknown";
   if (containers === "docker_unavailable") return "dockerUnavailable";
   if (containers === "docker_too_old") return "dockerTooOld";
+  // 読めなかったときは止めない。足りなければ、準備の段階が失敗として出す
+  if (auth === "reading") return "authReading";
+  if (auth === "missing") return "authMissing";
   const enabled = machine.enabled_team_ids ?? null;
   if (teamId !== null && enabled !== null && !enabled.includes(teamId)) return "teamOff";
   return null;
 }
 
 /** 選べるマシンを、空いているメモリの多い順に先に並べ、選べないマシンを理由と後に並べる。teamId はプロジェクトのチーム */
-export function machineChoices(machines: readonly MachineRow[], teamId: string | null): MachineChoice[] {
+export function machineChoices(machines: readonly MachineRow[], teamId: string | null, authOf: (machineId: string) => MachineAuth): MachineChoice[] {
   const free = (m: MachineRow) => m.free_memory_bytes ?? -1;
   return machines
-    .map((machine) => ({ machine, block: blockOf(machine, teamId) }))
+    .map((machine) => ({ machine, block: machineBlock(machine, teamId, authOf(machine.machine_id)) }))
     .sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || free(b.machine) - free(a.machine) || a.machine.name.localeCompare(b.machine.name));
 }
 
@@ -46,6 +55,8 @@ export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
   dockerUnknown: "local.start.block.dockerUnknown",
   dockerUnavailable: "local.start.block.dockerUnavailable",
   dockerTooOld: "local.start.block.dockerTooOld",
+  authReading: "local.start.block.authReading",
+  authMissing: "local.start.block.authMissing",
   teamOff: "local.start.block.teamOff",
 };
 
@@ -81,6 +92,18 @@ export type SituationFacts = {
 };
 
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** 前のセッションのクローンで分かった、リポジトリの値。branches はいちばん新しく始めたセッションのもの。知らせたものが無ければ、ndf は null で候補は空 */
+export function knownRepository(containers: readonly ContainerRow[], repository: string): { ndf: boolean | null; branches: readonly string[] } {
+  // repository_facts は、この項目ができる前に端末へ置いた写しには無い
+  const known = containers
+    .filter((c) => sameRepo(c.repository, repository) && (c.repository_facts ?? null) !== null)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .flatMap((c) => (c.repository_facts === null ? [] : [c.repository_facts]));
+  const [latest] = known;
+  // 設定は後から足すものなので、1 つでもあると知らせていれば、ある
+  return latest === undefined ? { ndf: null, branches: [] } : { ndf: known.some((f) => f.ndf), branches: latest.branches };
+}
 
 /** 状態を、ほかのセッションの様子 → NDF の設定 → Issue の順に決める。決めるのに要る値が読めなければ unknown */
 export function repoSituation({ self, containers, ndf, openIssues }: SituationFacts): RepoSituation {

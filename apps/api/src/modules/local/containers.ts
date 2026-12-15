@@ -45,7 +45,7 @@ const readContainer = async (db: Db, machineId: string, sessionId: string): Prom
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -102,7 +102,21 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at }) => ({ machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at }));
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, repository_facts, state, step, problem, unsaved, created_at, updated_at }) => ({
+      machine_id,
+      session_id,
+      project_id,
+      repository,
+      branch,
+      name: name ?? null,
+      repository_facts: repository_facts ?? null,
+      state,
+      step,
+      problem,
+      unsaved,
+      created_at,
+      updated_at,
+    }));
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
@@ -121,7 +135,7 @@ const queuesListHandler: Handler = async (raw, ctx) => {
   return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at }], next_cursor: null }, writes: [] };
 };
 
-type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string };
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string };
 
 const createHandler: Handler = async (raw, ctx) => {
   const item = raw as CreateItem;
@@ -139,6 +153,7 @@ const createHandler: Handler = async (raw, ctx) => {
     team_id: can.teamId,
     repository: can.repository,
     branch: item.branch ?? null,
+    ...(item.name === undefined ? {} : { name: item.name }),
     state: "preparing",
     step: "image",
     problem: null,
@@ -174,9 +189,14 @@ const stop = (row: SessionContainerRow, now: string): HandlerOutput => {
 /** 止める書き込み。もう止めているか消しているセッションには書かない */
 export const stopWrites = (row: SessionContainerRow, now: string): readonly TransactItem[] => stop(row, now).writes;
 
+const isActive = (row: SessionContainerRow): boolean => row.state === "preparing" || row.state === "resuming" || row.state === "running";
+
+// このマシンで動いているか準備しているセッションの数
+export const countActiveContainers = async (db: Db, machineId: string): Promise<number> => (await readContainers(db, machineId)).filter(isActive).length;
+
 // オフにしたチームの、動いているか準備しているセッションを止める書き込み
 export async function stopTeamContainers(ctx: HandlerContext, machineId: string, teamId: string): Promise<readonly TransactItem[]> {
-  const rows = (await readContainers(ctx.db, machineId)).filter((row) => row.team_id === teamId && (row.state === "preparing" || row.state === "resuming" || row.state === "running"));
+  const rows = (await readContainers(ctx.db, machineId)).filter((row) => row.team_id === teamId && isActive(row));
   return rows.flatMap((row) => stopWrites(row, ctx.clock.iso()));
 }
 
@@ -257,7 +277,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport): Patch | "
     case "step":
       return { step: report.step };
     case "running":
-      return row.instruction === "start" ? { ...ENDED, state: "running" } : null;
+      return row.instruction === "start" ? { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }) } : null;
     case "stopped":
       return row.instruction === "stop" ? { ...ENDED, state: "stopped" } : null;
     case "deleted":

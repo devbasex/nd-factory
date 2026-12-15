@@ -146,7 +146,7 @@ describe("roleFor", () => {
   });
 
   it("ほかのルートは役割で出し分けず unknown", () => {
-    for (const route of ["R1", "R2", "R6", "R14", "R16", "R17", "R18", "R19"] as const) {
+    for (const route of ["R1", "R2", "R6", "R14", "R16", "R17", "R18", "R19", "R20"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
   });

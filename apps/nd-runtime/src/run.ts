@@ -1203,19 +1203,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
-  /** NDF の認証のログインを受け取り、裏で進める */
+  /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
   const doAuthLogins = async (): Promise<Step> => {
     lastRequestAtMs = now();
     lastRequestKind = "auth_logins";
     authLoginsDue = false;
-    const result = await sendSigned("auth_logins/list", {}, ctx);
+    const result = await sendSigned("auth_logins/list", { removals: true }, ctx);
     const response = result.kind === "ok" ? authLoginsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
       authLoginsDue = result.kind !== "ok" && result.kind !== "rejected";
       return handleFailure(failed);
     }
-    ndfAuths.accept(response.data.logins);
+    ndfAuths.accept(response.data.logins, response.data.cancelled);
     await afterOk();
     return {};
   };

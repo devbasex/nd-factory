@@ -1,14 +1,17 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { SESSION_NAME_MAX } from "@nd-factory/contracts/rows/local";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
+import { readNdfAuths } from "../setup/setup-feed.ts";
+import { authsReady } from "../setup/setup-steps.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
-import { BLOCK_KEYS, freeGb, machineChoices } from "./new-session.ts";
+import { BLOCK_KEYS, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
@@ -19,6 +22,26 @@ export const NewSessionWriterContext = createContext<{ client: RouteClient<"R2">
 
 /** 準備の段階を出す会話の場所。会話がまだ無いので、置き場と会話の ID の両方にセッションのコンテナの ID を入れる */
 export const preparingPath = (machineId: string, sessionId: string): string => generatePath(routePath("R17"), { machineId, containerId: sessionId, sessionId });
+
+// ダイアログを開いている間に 1 回、自分のマシンの NDF の認証を読む
+function useMachineAuths(client: RouteClient<"R2">, machineIds: readonly string[], online: boolean): (machineId: string) => MachineAuth {
+  const [read, setRead] = useState<{ key: string; auths: ReadonlyMap<string, MachineAuth> } | null>(null);
+  // 一覧は 5 秒ごとに新しい配列で届くので、ID が変わったときだけ読み直す
+  const key = machineIds.join(",");
+  useEffect(() => {
+    if (!online || key === "") return;
+    let alive = true;
+    void readNdfAuths(client, key.split(",")).then(
+      (found) => alive && setRead({ key, auths: new Map([...found].map(([id, value]) => [id, authsReady(value) ? "ready" : "missing"])) }),
+      () => alive && setRead({ key, auths: new Map() }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, key, online]);
+  if (!online) return () => "unknown";
+  return (machineId) => (read?.key === key ? (read.auths.get(machineId) ?? "unknown") : "reading");
+}
 
 export type NewSessionDialogProps = {
   open: boolean;
@@ -49,7 +72,10 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const [repository, setRepository] = useState("");
   const repo = repositories.find((r) => r.github_repo === repository)?.github_repo ?? repositories[0]?.github_repo ?? "";
   const [branch, setBranch] = useState("");
-  const choices = machineChoices(feed.machines, project?.team_id ?? null);
+  const [name, setName] = useState("");
+  const known = knownRepository(feed.containers, repo);
+  const authOf = useMachineAuths(client, feed.machines.map((m) => m.machine_id), online);
+  const choices = machineChoices(feed.machines, project?.team_id ?? null, authOf);
   const [machineId, setMachineId] = useState("");
   // 選んだマシンが選べなくなったら、空きの多いマシンへ戻す
   const machine = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null);
@@ -58,7 +84,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
 
   const start = () => {
     if (project === undefined || repo === "" || machine === undefined || !online || action.busy) return;
-    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }) };
+    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }), ...(name.trim() === "" ? {} : { name: name.trim() }) };
     action.run("session_containers.create", values, { ids: { project_id: project.project_id } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId !== "string") return;
@@ -101,8 +127,17 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
             </Link>
           </p>
         ) : null}
-        <TextField label={t("local.start.branch")} value={branch} onChange={setBranch} />
-        <p className="nd-note">{t("local.start.branchNote")}</p>
+        {known.ndf === false ? (
+          <p className="nd-note" data-part="ndf-missing">
+            {t("local.start.ndfMissing")}
+          </p>
+        ) : null}
+        <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
+        <p className="nd-note">{t("local.start.nameNote")}</p>
+        <TextField label={t("local.start.branch")} value={branch} onChange={setBranch} suggestions={known.branches} />
+        <p className="nd-note" data-part="branch-note">
+          {t("local.start.branchNote")} {known.branches.length === 0 ? t("local.start.branchesUnknown") : null}
+        </p>
         <SelectField
           label={t("local.start.machine")}
           value={machine?.machine.machine_id ?? ""}
@@ -115,10 +150,22 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
         />
         <ul className="nd-note" data-part="machine-blocks">
           {choices.flatMap(({ machine: m, block }) =>
-            block === null ? [] : [<li key={m.machine_id} data-machine-block={block}>{`${m.name}: ${t(BLOCK_KEYS[block])}`}</li>],
+            block === null ? [] : [
+                  <li key={m.machine_id} data-machine-block={block}>
+                    {`${m.name}: ${t(BLOCK_KEYS[block])}`}
+                    {block === "authMissing" ? (
+                      <>
+                        {" "}
+                        <Link to={machineSettingsPath(m.machine_id, "auth")} onClick={onClose}>
+                          {t("local.start.fixAuth")}
+                        </Link>
+                      </>
+                    ) : null}
+                  </li>,
+                ],
           )}
         </ul>
-        {machine === undefined ? (
+        {machine === undefined && !choices.some((c) => c.block === "authReading") ? (
           <p className="nd-note" data-part="no-machines">
             {t("local.start.noMachines")}{" "}
             <Link to={routePath("R19")} onClick={onClose}>

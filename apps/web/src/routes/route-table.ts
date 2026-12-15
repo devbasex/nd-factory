@@ -27,7 +27,8 @@ const ROWS: Row[] = [
   ["R16", "/approvals", "main", "approvals", true],
   ["R17", "/m/:machineId/c/:containerId/sessions/:sessionId", "main", "localSession", true],
   ["R18", "/setup", "main", "setup", false],
-  ["R19", "/me/machines", "me", "machines", false],
+  ["R19", "/me/machines", "me", "machines", true],
+  ["R20", "/me/machines/new", "me", "machineNew", false],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -65,10 +66,10 @@ const MOVED_PROJECT = /^\/p\/([^/]+)\/settings\/?$/;
 // プロジェクトのページ（R3・R4・R5。#632）。どれもセッションの一覧へ移す
 const MOVED_TO_SESSIONS = /^\/p\/([^/]+)(?:\/start|\/sprints\/[^/]+)?\/?$/;
 
-// 設定の「自分のマシン」で、そのマシンの環境の項目（版と更新の手順）を開く path
-export function machineSettingsPath(machineId: string | undefined): string {
+// 設定の「自分のマシン」で、そのマシンの項目（動作環境か NDF の認証）を開く path
+export function machineSettingsPath(machineId: string | undefined, item: "environment" | "auth" = "environment"): string {
   if (machineId === undefined) return routePath("R19");
-  return `${routePath("R19")}?${new URLSearchParams({ machine: machineId, item: "environment" }).toString()}`;
+  return `${routePath("R19")}?${new URLSearchParams({ machine: machineId, item }).toString()}`;
 }
 
 export function isMapPath(pathname: string): boolean {

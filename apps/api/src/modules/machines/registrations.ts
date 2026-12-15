@@ -25,6 +25,8 @@ const CODE_LIFETIME_MS = 600_000;
 const ROW_KEEP_MS = 86_400_000;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
+// 確認コードを打つ段でない（まだ見つかっていない・期限切れ・登録が終わったか閉じた）
+const NOT_CONFIRMING = { ok: false, status: 409, reason: "registration_not_confirming" } as const;
 const LIMIT_REACHED = { ok: false, status: 409, reason: "machine_limit_reached" } as const;
 
 type CodeParts = { readonly userId: Id<"usr">; readonly machineId: Id<"mch">; readonly secret: string };
@@ -125,6 +127,25 @@ export function machineRegistrationsGetHandler(deps: MachineDeps): Handler {
         },
       },
       writes: [],
+    };
+  };
+}
+
+// 見つかったマシンの確認コードを作り直して返す。画面を読み直して確認コードが消えた人が、同じ登録を続けるために呼ぶ。
+// 前の確認コードは使えなくなる。違えた回数は戻さないので、試せる回数は 1 回の登録で 3 回のまま
+export function machineRegistrationsConfirmCodeHandler(): Handler {
+  return async (item, ctx): Promise<HandlerOutput> => {
+    if (ctx.principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
+    const machineId = parseId("mch", String((item as Record<string, unknown>)["machine_id"]));
+    const row = machineId === null ? null : await readRegistration(ctx.db, ctx.principal.userId, machineId);
+    if (row === null) return { result: NOT_FOUND, writes: [] };
+    if (stepOf(row, null, ctx.clock.epochMs()) !== "found") return { result: NOT_CONFIRMING, writes: [] };
+    const confirm = newConfirmCode();
+    return {
+      result: { ok: true, item: { machine_id: row.machine_id, confirm_code: confirm } },
+      writes: [updateRegistration(row, { confirm_sha256: confirmDigest(row.machine_id, confirm) })],
+      // 端末の確認と並んだら、登録の段が進んだものとして断る
+      conflicts: [{ result: NOT_CONFIRMING }],
     };
   };
 }

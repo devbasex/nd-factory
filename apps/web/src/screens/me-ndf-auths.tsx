@@ -7,6 +7,7 @@ import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ExternalLinkDialog } from "../ui/external-link-dialog.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -15,7 +16,7 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
-// R19 の「NDF の認証」の項目（#626。machines.md の「画面からの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直す。
+// R19 の「NDF の認証」の項目（#626。machines.md の「画面からの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直し、認証を 1 つずつ外す。
 // 認証コードは、マシンが出した公開鍵でこのブラウザーの中で暗号化してから送り、平文はこの部品の入力欄の外へ出さない（送ったら消す）。
 // ログインの途中は、マシンが URL とコードを出すまで間隔ごとに読み直す
 
@@ -47,6 +48,8 @@ const PROBLEM_KEYS: Record<NonNullable<Login["problem"]>, MessageKey> = {
   cli_failed: "settings.machines.auth.problems.cli_failed",
 };
 
+const REMOVAL_PROBLEM_KEYS: Partial<typeof PROBLEM_KEYS> = { expired: "settings.machines.auth.removalProblems.expired", account_in_use: "settings.machines.auth.removalProblems.account_in_use" };
+
 /** マシンの NDF の認証を読む。マシンがまだ無ければ読まない（null） */
 export function useNdfAuths(client: RouteClient<"R19">, io: ScreenIo, machineId: string | null, pollMs = POLL_MS): { value: NdfAuths | null; reload: () => void } {
   const spec = useMemo(
@@ -62,7 +65,8 @@ export function useNdfAuths(client: RouteClient<"R19">, io: ScreenIo, machineId:
   const read = useScreenRead(spec, client, io);
   const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const { reload } = read;
-  const polling = value?.logins.some((login) => OPEN_STATES.has(login.state)) === true;
+  const online = io.online();
+  const polling = online && value?.logins.some((login) => OPEN_STATES.has(login.state)) === true;
   useEffect(() => {
     if (!polling) return;
     const timer = setInterval(reload, pollMs);
@@ -97,15 +101,23 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const online = io.online();
   const [name, setName] = useState("");
+  const [removing, setRemoving] = useState<{ kind: Kind; name: string | null } | null>(null);
   const start = (kind: Kind, account?: string) =>
     action.run("ndf_auth_logins.create", { kind, ...(account === undefined ? {} : { name: account }) }, { ids: { machine_id: machineId } }, "settings.machines.auth.started");
-  if (value === null) return <p className="nd-note">{t("common.loading")}</p>;
+  const remove = () => {
+    if (removing === null) return;
+    action.run("ndf_auths.delete", { kind: removing.kind, ...(removing.name === null ? {} : { name: removing.name }) }, { ids: { machine_id: machineId } }, "settings.machines.auth.removalStarted");
+    setRemoving(null);
+  };
+  // ログインのコードを端末に残さないよう、写しに置かない。つながらずに開いたら、その旨を出す
+  if (value === null) return <p className="nd-note">{t(online ? "common.loading" : "state.offlineNotCached")}</p>;
   const open = value.logins.filter((login) => OPEN_STATES.has(login.state));
   // 最後に閉じたログイン（成功・失敗の知らせ）。種類と名前ごとに新しい 1 つだけ
   const latest = (kind: Kind, account: string | null) => value.logins.find((login) => login.kind === kind && login.name === account) ?? null;
   const row = (kind: Kind) => {
     const statuses = value.statuses.filter((s) => s.kind === kind);
     const status = kind === "claude" ? null : (statuses[0] ?? null);
+    const unset = status === null || status.state === "unset";
     const busy = open.some((login) => login.kind === kind && (kind !== "claude" || login.name === null));
     const last = kind === "claude" ? null : latest(kind, null);
     return (
@@ -115,11 +127,18 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
         </p>
         <p className="nd-note">{t(KIND_KEYS[kind].lead)}</p>
         {kind === "claude" ? (
-          <ClaudeAccounts statuses={statuses} logins={value.logins} busy={action.busy} online={online} onRelogin={(account) => start("claude", account)} />
+          <ClaudeAccounts statuses={statuses} logins={value.logins} busy={action.busy} online={online} onRelogin={(account) => start("claude", account)} onRemove={(account) => setRemoving({ kind, name: account })} />
         ) : busy ? null : (
-          <Button needsConnection={!online} disabled={action.busy} onClick={() => start(kind)}>
-            {t(status?.state === "unset" || status === null ? "settings.machines.auth.set" : "settings.machines.auth.retry")}
-          </Button>
+          <>
+            <Button needsConnection={!online} disabled={action.busy} onClick={() => start(kind)}>
+              {t(unset ? "settings.machines.auth.set" : "settings.machines.auth.retry")}
+            </Button>
+            {unset ? null : (
+              <Button needsConnection={!online} disabled={action.busy} onClick={() => setRemoving({ kind, name: null })}>
+                {t("settings.machines.auth.remove")}
+              </Button>
+            )}
+          </>
         )}
         {last !== null && !OPEN_STATES.has(last.state) ? <LoginResult login={last} /> : null}
       </li>
@@ -129,9 +148,9 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
     <div className="nd-machine-item" data-part="ndf-auths">
       <p className="nd-note">{t("settings.machines.auth.lead")}</p>
       <ActionNotes action={action} online={online} />
-      {open.map((login) => (
-        <OpenLogin key={login.login_id} login={login} client={client} io={io} machineId={machineId} reload={reload} />
-      ))}
+      {open.map((login) =>
+        login.removal ? <OpenRemoval key={login.login_id} login={login} /> : <OpenLogin key={login.login_id} login={login} client={client} io={io} machineId={machineId} reload={reload} />,
+      )}
       <h3>{t("settings.machines.auth.required")}</h3>
       <ul>{REQUIRED.map(row)}</ul>
       <div data-part="ndf-auth-add">
@@ -153,13 +172,27 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
       <ul>{OPTIONAL.map(row)}</ul>
       <h3>{t("settings.machines.auth.perProject")}</h3>
       <p className="nd-note">{t("settings.machines.auth.perProjectLead")}</p>
+      <ConfirmDialog
+        open={removing !== null}
+        title={t("settings.machines.auth.removeTitle")}
+        body={t("settings.machines.auth.removeBody", { name: removing === null ? "" : titleOf(t, removing) })}
+        confirmLabel={t("settings.machines.auth.remove")}
+        onConfirm={remove}
+        onClose={() => setRemoving(null)}
+      >
+        {value.running_sessions === 0 ? null : (
+          <p role="alert">{t(removing?.kind === "claude" ? "settings.machines.auth.removeRunningClaude" : "settings.machines.auth.removeRunning", { count: value.running_sessions })}</p>
+        )}
+      </ConfirmDialog>
       <BlindDialog action={action} />
     </div>
   );
 }
 
-// 登録した Claude アカウントの一覧。名前・状態・使用率と戻る時刻と、再ログイン
-function ClaudeAccounts({ statuses, logins, busy, online, onRelogin }: { statuses: readonly Status[]; logins: readonly Login[]; busy: boolean; online: boolean; onRelogin: (name: string) => void }) {
+const titleOf = (t: ReturnType<typeof useI18n>["t"], { kind, name }: { kind: Kind; name: string | null }): string => (name === null ? t(KIND_KEYS[kind].title) : `${t(KIND_KEYS[kind].title)} ${name}`);
+
+// 登録した Claude アカウントの一覧。名前・状態・使用率と、再ログインと外すボタン
+function ClaudeAccounts({ statuses, logins, busy, online, onRelogin, onRemove }: { statuses: readonly Status[]; logins: readonly Login[]; busy: boolean; online: boolean; onRelogin: (name: string) => void; onRemove: (name: string) => void }) {
   const { t } = useI18n();
   if (statuses.length === 0) return <p className="nd-note">{t("settings.machines.auth.noAccounts")}</p>;
   return (
@@ -173,9 +206,14 @@ function ClaudeAccounts({ statuses, logins, busy, online, onRelogin }: { statuse
             <StatusBadge tone={STATE_TONES[s.state]} labelKey={STATE_KEYS[s.state]} /> <strong>{account}</strong>
             {s.usage_percent === null ? null : <span className="nd-note"> {t("settings.machines.auth.usage", { percent: s.usage_percent })}</span>}
             {working ? null : (
-              <Button variant={s.state === "relogin" ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={() => onRelogin(account)}>
-                {t("settings.machines.auth.relogin")}
-              </Button>
+              <>
+                <Button variant={s.state === "relogin" ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={() => onRelogin(account)}>
+                  {t("settings.machines.auth.relogin")}
+                </Button>
+                <Button needsConnection={!online} disabled={busy} onClick={() => onRemove(account)}>
+                  {t("settings.machines.auth.remove")}
+                </Button>
+              </>
             )}
             {last !== null && !OPEN_STATES.has(last.state) ? <LoginResult login={last} /> : null}
           </li>
@@ -187,11 +225,22 @@ function ClaudeAccounts({ statuses, logins, busy, online, onRelogin }: { statuse
 
 function LoginResult({ login }: { login: Login }) {
   const { t } = useI18n();
-  if (login.state === "succeeded") return <p className="nd-note">{t("settings.machines.auth.succeeded")}</p>;
+  if (login.state === "succeeded") return <p className="nd-note">{t(login.removal ? "settings.machines.auth.removed" : "settings.machines.auth.succeeded")}</p>;
+  const problem = login.problem ?? "cli_failed";
   return (
     <p className="nd-note" role="alert">
-      {t(login.problem === null ? "settings.machines.auth.problems.cli_failed" : PROBLEM_KEYS[login.problem])}
+      {t(login.removal ? (REMOVAL_PROBLEM_KEYS[problem] ?? "settings.machines.auth.removalProblems.failed") : PROBLEM_KEYS[problem])}
     </p>
+  );
+}
+
+// マシンが進めている、認証を外す指示 1 つ。取り消せない
+function OpenRemoval({ login }: { login: Login }) {
+  const { t } = useI18n();
+  return (
+    <section className="nd-machine-item" data-part="ndf-auth-removal">
+      <p className="nd-note">{t("settings.machines.auth.removing", { name: titleOf(t, login) })}</p>
+    </section>
   );
 }
 
@@ -215,7 +264,7 @@ function OpenLogin({ login, client, io, machineId, reload }: { login: Login; cli
       setSealing(false);
     }
   };
-  const title = login.name === null ? t(KIND_KEYS[login.kind].title) : `${t(KIND_KEYS[login.kind].title)} ${login.name}`;
+  const title = titleOf(t, login);
   return (
     <section className="nd-machine-item" data-part="ndf-auth-login" data-state={login.state} aria-label={title}>
       <p>

@@ -54,6 +54,20 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.instructions()).toEqual([]);
   });
 
+  it("付けた名前と、マシンが知らせたリポジトリの値を一覧に返す。再開で知らせが無ければ前の値を残す", async () => {
+    const at = setup();
+    const named = (await at.create({ name: "ログインの改善" })).item["session_id"] as string;
+    expect(await at.list()).toMatchObject([{ name: "ログインの改善", repository_facts: null }]);
+    const facts = { ndf: false, branches: ["main", "feature/login"] };
+    await at.report(named, { kind: "running", repository: facts });
+    expect(await at.list()).toMatchObject([{ repository_facts: facts }]);
+    await at.change("stop", named);
+    await at.report(named, { kind: "stopped" });
+    await at.change("resume", named);
+    await at.report(named, { kind: "running" });
+    expect(await at.list()).toMatchObject([{ name: "ログインの改善", repository_facts: facts }]);
+  });
+
   it("止めて、再開する。同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     const session = await at.running();

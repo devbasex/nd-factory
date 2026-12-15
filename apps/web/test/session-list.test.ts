@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { barFacts, byMachine, byState, inTeam, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
+import { withGivenName } from "../src/screens/local/group-sessions.ts";
+import { barFacts, byMachine, byState, containersWithoutSession, inTeam, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
 
 // 枠の一覧・チームの切り替え・下端の帯の中身の決め方
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 type RunRow = ListRow<"local_runs.list">;
+type ContainerRow = ListRow<"session_containers.list">;
 
 const AT = "2026-01-02T12:00:00.000Z";
 const NOW = Date.parse(AT);
@@ -58,6 +60,45 @@ describe("一覧の状態", () => {
       ["pc", 1, ["asking", "none"], ["ended"]],
       ["z", 1, ["waiting"], []],
     ]);
+  });
+});
+
+describe("セッションのコンテナの状態", () => {
+  const SES = "ses_1";
+  const held = (state: ContainerRow["state"]) => [{ machine_id: "pc", session_id: SES, project_id: "prj_a", repository: "acme/web", branch: "run/7", name: null, state, step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT }] as unknown as ContainerRow[];
+  const talk = (kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) => inState(kind, { session_id: "talk", container_id: SES, place_state: "running", ...over });
+  const stateOf = (sessions: SessionRow[], state: ContainerRow["state"], running = false) =>
+    Object.fromEntries(listed(sessions, { containers: held(state), queueRunning: new Set(running ? [`pc/${SES}`] : []) }).map((row) => [row.row.session_id, row.state]));
+
+  it("キューに実行中の Issue があるセッションは、会話が待っていても終わっていても実行中にする。人を待つものは要対応のままにする", () => {
+    expect(stateOf([talk("waiting")], "running")).toEqual({ talk: "idle" });
+    expect(stateOf([talk("waiting")], "running", true)).toEqual({ talk: "running" });
+    expect(stateOf([talk("ended")], "running", true)).toEqual({ talk: "running" });
+    expect(stateOf([talk("asking")], "running", true)).toEqual({ talk: "attention" });
+    // 止まったコンテナのキューは動いていない
+    expect(stateOf([talk("waiting")], "stopped", true)).toEqual({ talk: "stopped" });
+  });
+
+  it("停止中はコンテナの状態だけで決め、会話の届いた場所の値を見ない。準備の途中は実行中にする", () => {
+    expect(stateOf([talk("working")], "stopped")).toEqual({ talk: "stopped" });
+    expect(stateOf([talk("working")], "failed")).toEqual({ talk: "stopped" });
+    expect(stateOf([talk("waiting", { place_state: "stopped" })], "running")).toEqual({ talk: "idle" });
+    expect(stateOf([talk("ended", { place_state: "stopped" })], "resuming")).toEqual({ talk: "running" });
+  });
+
+  it("同じコンテナで始め直した会話では、最後に始まったものだけにコンテナとキューの動きを当てる", () => {
+    const past = talk("ended", { session_id: "past", started_at: "2026-01-01T00:00:00.000Z" });
+    expect(stateOf([past, talk("waiting")], "running", true)).toEqual({ talk: "running", past: "stopped" });
+  });
+
+  it("会話のまだ無いセッションは、準備の途中なら実行中、失敗なら停止中の行にし、会話ができたら出さない", () => {
+    const bare = (state: ContainerRow["state"], sessions: SessionRow[] = []) => containersWithoutSession({ machines: [machine("pc")], sessions, containers: held(state) });
+    expect(bare("preparing").map((row) => [row.row.container_id, row.row.session_id, row.name, row.branch, row.state])).toEqual([[SES, SES, "acme/web", "run/7", "running"]]);
+    expect(bare("failed")[0]!.state).toBe("stopped");
+    // 画面で名前を付けていれば、会話ができる前からその名前で出す
+    const named = held("preparing").map((c) => ({ ...c, name: "ログインの改善" }));
+    expect(containersWithoutSession({ machines: [machine("pc")], sessions: [], containers: named }).map((row) => row.name)).toEqual(["ログインの改善"]);
+    expect(bare("running", [talk("waiting")])).toEqual([]);
   });
 });
 
@@ -135,5 +176,13 @@ describe("下端の帯の値", () => {
     // 日本では 1 月 2 日の 5 時
     expect(facts([], runs, undefined, "Asia/Tokyo").merged).toEqual({ count: 3, usd: 7.5 });
     expect(facts([], []).merged).toBeNull();
+  });
+});
+
+describe("画面で付けた名前", () => {
+  const containers = [{ machine_id: "pc", session_id: "ses_1", name: "ログインの改善" }, { machine_id: "pc", session_id: "ses_2", name: null }] as unknown as ListRow<"session_containers.list">[];
+  it("名前を付けたセッションの会話だけを、その名前で出す", () => {
+    const names = [session("a", { container_id: "ses_1" }), session("run", { container_id: "ses_1", role: "conductor" }), session("b", { container_id: "ses_2" }), session("host")].map((row) => withGivenName(row, containers).name);
+    expect(names).toEqual(["ログインの改善", "run", "b", "host"]);
   });
 });
