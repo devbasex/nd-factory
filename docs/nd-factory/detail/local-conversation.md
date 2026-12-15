@@ -2,8 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/e2e/side-steady.spec.ts"
-  - "apps/web/test/session-nav-redraw.test.tsx"
 ---
 # 手元の会話の画面
 
