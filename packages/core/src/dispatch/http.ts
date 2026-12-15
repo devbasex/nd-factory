@@ -1,5 +1,6 @@
 import { operationByRoute } from "@nd-factory/contracts/operations";
 import { bodyFaultOf, itemFingerprintOf } from "@nd-factory/contracts/request-body";
+import { DELEGATION_TOKEN_PREFIX } from "@nd-factory/contracts/tokens";
 import type { AuditChannel } from "../audit.ts";
 import type { CallEndpoint, DispatchResult, HttpEvent, HttpResponse, OperationCall, Problem, RequestFault } from "./types.ts";
 
@@ -34,7 +35,7 @@ function bearerOf(event: HttpEvent): string | null {
 
 // 入口は token の種類と受けた HTTP の経路だけで決める（頭書きで変えられない）。主体は dispatch の認証で決まる
 function channelOf(endpoint: CallEndpoint, token: string | null): AuditChannel {
-  if (endpoint === "user") return token?.startsWith("ndfd_") === true ? "api" : "screen";
+  if (endpoint === "user") return token?.startsWith(DELEGATION_TOKEN_PREFIX) === true ? "api" : "screen";
   return endpoint;
 }
 

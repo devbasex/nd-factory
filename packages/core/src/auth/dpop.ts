@@ -567,6 +567,7 @@ async function notifyOwner(
     options.log?.warn("DPoP の照合の通知を書けない", {
       row: verdict.row,
       reason: verdict.reason,
+      // log.ts の errorNameOf は読まない。反映の検査（infra の bundleDeployGuard）が dpop.ts を node: の組み込みだけで束ねるため
       error: error instanceof Error ? error.name : "unknown",
     });
   }

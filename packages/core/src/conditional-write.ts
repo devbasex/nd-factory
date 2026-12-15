@@ -3,7 +3,7 @@ import { rowReplaceOf, writeRow, type RowCodec, type Stored, type StoredIdentity
 import pRetry from "p-retry";
 import { v4 } from "uuid";
 import type { Db, Row, RowKey, TableName } from "./db.ts";
-import type { Logger } from "./log.ts";
+import { errorNameOf, type Logger } from "./log.ts";
 import { classifyFailure, isRetryableCancellation } from "./retry.ts";
 
 // 条件つきの書き込み。条件と更新は構造の値（Condition・Update）で組み、DynamoDB の式の文字列へはこのモジュールの
@@ -301,6 +301,9 @@ function updateText(update: Update, ph: Placeholders): string {
   return clauses.join(" ");
 }
 
+// 更新を渡せば UpdateExpression を必ず返す（空の更新は WriteSpecError を投げる）
+export function expressionsOf(condition: Condition, update: Update): Expressions & { readonly UpdateExpression: string };
+export function expressionsOf(condition: Condition, update?: Update): Expressions;
 export function expressionsOf(condition: Condition, update?: Update): Expressions {
   const ph = new Placeholders();
   const ConditionExpression = conditionText(condition, ph);
@@ -399,7 +402,7 @@ export async function writeAtomically(db: Db, items: readonly TransactItem[], lo
     else log?.info("書き込みの条件が外れた", { ...summary, result: "conflict", failed: outcome.failed.map((f) => f.onConflict) });
     return outcome;
   } catch (error) {
-    const name = error instanceof Error ? error.name : "unknown";
+    const name = errorNameOf(error);
     const cls = classifyFailure(error);
     if (cls === "rejected") {
       // 届かないのでなく表が断った。再実行しても通らないため「届かない」と言わず、元の例外のまま投げる
