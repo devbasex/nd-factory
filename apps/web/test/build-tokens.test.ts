@@ -39,13 +39,16 @@ describe("buildTokens", () => {
 // 文字と背景の対比（WCAG 2.2 の AA）。画面で重ねる組を並べ、明暗の両方の値で測る（#616 の受け入れ条件 4）
 describe("色の対比", () => {
   const TONES = ["waiting", "running", "done", "stopped", "failed", "neutral", "pending", "approve"];
-  const GROUNDS = ["ground", "surface", "side", "selected", "hover"];
+  // primary.soft は設定の開いた項目の見出しの帯（#709）
+  const GROUNDS = ["ground", "surface", "side", "selected", "hover", "primary.soft"];
   const TEXTS: [string, string][] = [
     ...GROUNDS.flatMap((bg): [string, string][] => [["text", bg], ["muted", bg], ["link", bg]]),
     ["header.text", "header.bg"],
     ["header.muted", "header.bg"],
     ["primary.text", "primary.bg"],
     ["muted", "tone.neutral.bg"],
+    // 要対応の項目を開いたときの、帯の上の状態の印と文字
+    ["tone.failed.text", "primary.soft"],
     ...TONES.map((tone): [string, string] => [`tone.${tone}.text`, `tone.${tone}.bg`]),
   ];
   type Node = { $value?: string; [key: string]: unknown };

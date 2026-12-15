@@ -12,6 +12,7 @@
   --color-header-text: #f9fafb;
   --color-header-muted: #d6d3cb;
   --color-header-border: #55534d;
+  --color-primary-soft: #f6e6dd;
   --color-primary-bg: #b04f2c;
   --color-primary-text: #ffffff;
   --color-focus: #2563eb;
@@ -73,6 +74,7 @@
     --color-header-text: #f9fafb;
     --color-header-muted: #d6d3cb;
     --color-header-border: #55534d;
+    --color-primary-soft: #45332b;
     --color-primary-bg: #eb9a7b;
     --color-primary-text: #262624;
     --color-focus: #93c5fd;

@@ -489,3 +489,81 @@ test("設定の 3 つの区分で、開いた項目の中身の左端が項目�
     }
   }
 });
+
+// 開いた項目の見出しの帯と中身のカード（#709）。描いた色から、帯の背景・閉じた見出しの背景・カードの枠と背景・開閉の印の向き・
+// 帯とカードの上の文字の対比を測る
+function measureAccordion(id: string) {
+  const luminance = (rgb: string) => {
+    const [r, g, b] = (rgb.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => Number(v) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const contrast = (a: string, b: string) => {
+    const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return Math.round(((light! + 0.05) / (dark! + 0.05)) * 100) / 100;
+  };
+  // 変数の値を色に解いて比べる
+  const resolve = (value: string) => {
+    const probe = document.createElement("span");
+    probe.style.color = value;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  };
+  const row = document.querySelector(`main [data-item="${id}"]`)!;
+  const head = row.querySelector(".nd-settings-head")!;
+  const body = row.querySelector(".nd-settings-body")!;
+  const card = getComputedStyle(row);
+  const band = getComputedStyle(head).backgroundColor;
+  const closed = [...document.querySelectorAll('main .nd-settings-head[aria-expanded="false"]')].map((el) => getComputedStyle(el).backgroundColor);
+  const texts = [...head.querySelectorAll("strong, small")].map((el) => contrast(getComputedStyle(el).color, band));
+  const bodyTexts = [...body.querySelectorAll("p, label, dt, dd, li, strong")]
+    .filter((el) => el.checkVisibility() && getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)")
+    .map((el) => contrast(getComputedStyle(el).color, card.backgroundColor));
+  return {
+    band: band === resolve("var(--color-primary-soft)"),
+    closedTransparent: closed.every((c) => c === "rgba(0, 0, 0, 0)"),
+    cardBorder: card.borderTopColor === resolve("var(--color-border)") && parseFloat(card.borderTopLeftRadius) > 0,
+    cardSurface: card.backgroundColor === resolve("var(--color-surface)"),
+    chevronOpen: getComputedStyle(head, "::after").transform,
+    chevronClosed: [...document.querySelectorAll('main .nd-settings-head[aria-expanded="false"]')].map((el) => getComputedStyle(el, "::after").transform)[0],
+    lowText: [...texts, ...bodyTexts].filter((ratio) => ratio < 4.5),
+  };
+}
+
+test("設定の開いた項目は、見出しの帯に色が付き、中身は枠と角丸のカードになり、明暗の両方で文字の対比が AA を満たし、崩れない（#709）", async ({ page }) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    for (const url of SETTINGS_TABS) {
+      await page.goto(url);
+      const first = main(page).locator("[data-item]").first();
+      await expect(first).toBeVisible();
+      const id = (await first.getAttribute("data-item"))!;
+      const head = first.locator(".nd-settings-head");
+      await expect(head).toHaveAttribute("aria-expanded", "false");
+      await head.click();
+      await expect(head).toHaveAttribute("aria-expanded", "true");
+      await expect(first.locator(".nd-settings-body .nd-spinner")).toHaveCount(0);
+      // ホバーの色の移りを待たずに測るため、ポインターを見出しの外へ出す
+      await page.mouse.move(0, 0);
+      const measured = await page.evaluate(measureAccordion, id);
+      const label = `${colorScheme} ${url}`;
+      expect({ label, ...measured, chevron: measured.chevronOpen !== measured.chevronClosed }).toEqual({
+        label,
+        band: true,
+        closedTransparent: true,
+        cardBorder: true,
+        cardSurface: true,
+        chevronOpen: measured.chevronOpen,
+        chevronClosed: measured.chevronClosed,
+        chevron: true,
+        lowText: [],
+      });
+      expect(await overflowingLabels(page), label).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), label).toBe(true);
+      // もう一度押すと閉じ、帯の色が消える
+      await head.click();
+      await expect(head).toHaveAttribute("aria-expanded", "false");
+    }
+  }
+});
