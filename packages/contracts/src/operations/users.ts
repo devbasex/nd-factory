@@ -56,8 +56,19 @@ const LINK_INVALID = { code: "link_invalid", status: 409, when: "always" } as co
 // どちらも state は login_links.create が返した流れの ID
 const LOGIN_EXCHANGE_ITEM = z.strictObject({ state: uuidValue, code: z.string().min(1).max(2048), idempotency_key: uuidValue });
 const LOGIN_CONFIRM_ITEM = z.strictObject({ state: uuidValue, confirm: z.literal(true), idempotency_key: uuidValue });
-// つなぐ候補のアカウントと、結んだかどうか。交換は候補（linked: false）を、確定は結んだログイン（linked: true）を返す。表示の名前は IdP が返したメールアドレス
-const loginsCreateResult = z.strictObject({ idp, account_label: z.string().max(254), linked: z.boolean() });
+// ログインの移しを止める、移しの元の利用者に残っているもの（#720）。teams: チームの席・machines: PC（登録の途中と削除待ちを含む）・
+// logins: ほかのログインか、連携の解除の予約・delegations: 委任・notices: 通知・other: そのほかの行
+const MOVE_BLOCKERS = ["teams", "machines", "logins", "delegations", "notices", "other"] as const;
+
+// つなぐ候補のアカウントと、結んだかどうか。交換は候補（linked: false）を、確定は結んだログイン（linked: true）を返す。表示の名前は IdP が返したメールアドレス。
+// move は、つなぐアカウントが別の利用者に結ばれているときだけ交換が返す。remaining が空なら、確定でログインを今の利用者へ移し、元の利用者を消す。
+// 空でなければ確定を断る（409 login_not_movable）
+const loginsCreateResult = z.strictObject({
+  idp,
+  account_label: z.string().max(254),
+  linked: z.boolean(),
+  move: z.strictObject({ remaining: z.array(z.enum(MOVE_BLOCKERS)).max(MOVE_BLOCKERS.length) }).optional(),
+});
 
 const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
 const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
@@ -136,15 +147,25 @@ export const USER_OPERATIONS = [
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }, {
     item: z.union([LOGIN_EXCHANGE_ITEM, LOGIN_CONFIRM_ITEM]),
     sameTarget: "item",
-    // account_unidentifiable: IdP がメールアドレスを返さず、利用者がどのアカウントかを確かめられない。already_linked: 選んだ IdP で既につないだアカウントが返った
-    reasons: [LINK_INVALID, { code: "already_linked", status: 409, when: "always" }, { code: "account_unidentifiable", status: 409, when: "always" }],
+    // account_unidentifiable: IdP がメールアドレスを返さず、利用者がどのアカウントかを確かめられない。already_linked: 選んだ IdP で既につないだアカウントが返った。
+    // login_not_movable: 別の利用者に結ばれたアカウントで、その利用者にチームや PC などが残っているため、ログインを移さない（#720）
+    reasons: [
+      LINK_INVALID,
+      { code: "already_linked", status: 409, when: "always" },
+      { code: "account_unidentifiable", status: 409, when: "always" },
+      { code: "login_not_movable", status: 409, when: "always" },
+    ],
     result: okItem(loginsCreateResult),
     examples: {
       normal: [
         { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false } },
         { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: true } },
       ],
-      edge: [],
+      // 別の空の利用者に結ばれたアカウント（移せる）と、チームと PC が残る利用者に結ばれたアカウント（移せない）
+      edge: [
+        { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false, move: { remaining: [] } } },
+        { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false, move: { remaining: ["teams", "machines"] } } },
+      ],
     },
   }),
   // ログインを外す処理の中で Cognito を呼ぶ（要求の中で外へ働きかける）

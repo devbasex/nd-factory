@@ -334,8 +334,9 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     const state = await fromCache(true);
     // token を取り直せない間は、読み直して続けられるように URL を保つ
     if (state.kind === "restore_unavailable") return state;
-    // 認可コードを履歴と再読み込みに残さない
-    deps.history.replaceState(null, "", routePath("R14"));
+    // 認可コードを履歴と再読み込みに残さない。確認のダイアログはサインイン方法の項目の中に出るので、その項目を開いた R14 へ置き換える
+    // （閉じた項目の中で開くと、見えないダイアログが画面を操作できなくする）
+    deps.history.replaceState(null, "", `${routePath("R14")}?item=logins`);
     return state.kind === "ready" ? { ...state, linkReturn: url.search } : state;
   }
 

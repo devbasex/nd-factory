@@ -149,7 +149,7 @@ export function buildRelink(login: CognitoLogin, read: RelinkRead, _nowIso: stri
 }
 
 // ログインをつなぐ確定の書き込み。この順の 5 件を 1 つのトランザクションで確定する（データの文書の logins.create の行）。
-// [0] 流れの行を、読んだ version と「state が verified・期限の前」を条件に used へ書き換える（candidate_* と code_verifier は消し、表示の名前と交換の冪等キーは残す）。
+// [0] 流れの行を、読んだ version と「state が verified・期限の前」を条件に used へ書き換える（candidate_*（candidate_owner_id を含む）と code_verifier は消し、表示の名前と交換の冪等キーは残す）。
 // [1] ログインの組・[2] IdP の主体の一意の行・[3] つなぐ主体の対応の行を、行が無いときだけ書く。
 // [4] 利用者の行を、読んだ version を条件に login_count を 1 足した行全体で置き換える（外れたら dispatch がハンドラーを呼び直し、読み直した行へ足す）。
 // idempotencyKey は確定のアイテムの冪等キー（流れの行に残し、送り直しへ同じ成功を返す）、emailVerified は確定の直前に利用者プールから読んだ検証済みの印
@@ -159,7 +159,7 @@ export function buildLink(link: Loaded<LoginLinkRow>, user: Loaded<UserRow>, now
   if (candidate_sub === undefined || candidate_username === undefined || candidate_idp === undefined || candidate_subject === undefined || candidate_auth_time === undefined) {
     throw new Error("確定する流れの行に、つなぐ主体が無い");
   }
-  const { candidate_sub: _s, candidate_username: _u, candidate_idp: _i, candidate_subject: _j, candidate_auth_time: _a, code_verifier: _v, ...kept } = row;
+  const { candidate_sub: _s, candidate_username: _u, candidate_idp: _i, candidate_subject: _j, candidate_auth_time: _a, candidate_owner_id: _o, code_verifier: _v, ...kept } = row;
   const used: LoginLinkRow = {
     ...kept,
     state: "used",

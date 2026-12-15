@@ -326,6 +326,25 @@ describe("サインイン方法を連携する", () => {
     expect(dialog()).toBeNull();
   });
 
+  it("空の利用者に結ばれたアカウントは、統合して空の利用者を削除することを確認のダイアログに出す", async () => {
+    const link = linkOf({ ...READY, move: { remaining: [] } });
+    meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(dialog()?.textContent).toContain("あなたのユーザーへ統合"));
+    click(dialogButton("連携する"));
+    await until(() => expect(link.confirm).toHaveBeenCalledWith("flow-1"));
+  });
+
+  it("移しの元にチームや PC が残っていれば、確定の操作を出さずに残っているものを並べ、流れを取り下げる", async () => {
+    const link = linkOf({ ...READY, move: { remaining: ["teams", "machines"] } });
+    const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(host.querySelector('[data-part="link-blocked"]')).not.toBeNull());
+    const items = [...host.querySelectorAll('[data-part="link-blocked"] li')].map((li) => li.textContent);
+    expect(items).toEqual(["チーム", "PC"]);
+    expect(dialogButton("連携する")).toBeUndefined();
+    await until(() => expect(link.cancel).toHaveBeenCalledWith("flow-1"));
+    expect(link.confirm).not.toHaveBeenCalled();
+  });
+
   it("表示の名前が空なら確定の操作を出さない", async () => {
     meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf({ ...READY, accountLabel: "" }) });
     await until(() => expect(document.body.textContent).toContain("メールアドレス"));
@@ -352,6 +371,7 @@ describe("サインイン方法を連携する", () => {
   it.each([
     ["already_linked", "別のアカウント"],
     ["account_unidentifiable", "メールアドレス"],
+    ["login_not_movable", "統合できません"],
     ["link_invalid", "連携をやり直してください"],
     ["cancelled", "連携をキャンセルしました"],
     ["refused", "連携できませんでした。もう一度連携をやり直してください"],

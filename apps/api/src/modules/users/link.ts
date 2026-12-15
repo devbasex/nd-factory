@@ -3,13 +3,14 @@ import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
 import { itemFingerprintOf } from "@nd-factory/contracts/request-body";
 import { rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { loginLinkCodec, userCodec, type LoginLinkRow } from "@nd-factory/contracts/rows/users";
+import { loginLinkCodec, userCodec, type LoginLinkRow, type UserRow } from "@nd-factory/contracts/rows/users";
 import { cond, putIfAbsent, replaceIfVersion, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Row } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput, WriteConflict } from "@nd-factory/core/dispatch";
-import { newCodeVerifier, newIdempotencyKey } from "@nd-factory/core/ids";
+import { newCodeVerifier, newIdempotencyKey, type Id } from "@nd-factory/core/ids";
 import type { UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
+import { buildMove, readMove, remainingOf, type MoveBlocker } from "./move.ts";
 import { buildLink, type Loaded } from "./writes.ts";
 
 // login_links.create・logins.create（詳細設計「利用者のモジュール」、全体の詳細設計の verifyLoginToLink の (1)〜(5)）。
@@ -25,8 +26,9 @@ const RETURN_PATH = "/me/logins/return";
 const failure = (status: number, reason: string) => ({ ok: false, status, reason }) as const;
 const LINK_INVALID = failure(409, "link_invalid");
 const ALREADY_LINKED = failure(409, "already_linked");
+const NOT_MOVABLE = failure(409, "login_not_movable");
 
-const reject = (reason: "link_invalid" | "already_linked" | "account_unidentifiable"): HandlerOutput => ({ result: failure(409, reason), writes: [] });
+const reject = (reason: "link_invalid" | "already_linked" | "account_unidentifiable" | "login_not_movable"): HandlerOutput => ({ result: failure(409, reason), writes: [] });
 
 const redirectUriOf = (deps: UserModuleDeps): string => `${deps.config.webOrigin}${RETURN_PATH}`;
 
@@ -101,21 +103,30 @@ export const loginsCreateHandler =
       deps.log?.info("連携の流れを断った", { result: "rejected", reason: "link_invalid" });
       return reject("link_invalid");
     }
-    return "confirm" in input ? confirmed(deps, ctx, link, input) : exchanged(deps, link, input);
+    return "confirm" in input ? confirmed(deps, ctx, link, input) : exchanged(deps, ctx, link, input);
   };
 
-// 確認待ちの結果（交換のアイテムの成功の形）。結んでいない
-const pending = (row: LoginLinkRow, accountLabel: string): HandlerOutput => ({ result: { ok: true, item: { idp: row.idp, account_label: accountLabel, linked: false } }, writes: [] });
+// 確認待ちの結果（交換のアイテムの成功の形）。結んでいない。remaining は、つなぐアカウントが別の利用者に結ばれているときだけ持つ（ログインの移し）
+const pending = (row: LoginLinkRow, accountLabel: string, remaining?: readonly MoveBlocker[]): HandlerOutput => ({
+  result: { ok: true, item: { idp: row.idp, account_label: accountLabel, linked: false, ...(remaining === undefined ? {} : { move: { remaining } }) } },
+  writes: [],
+});
+
+// 移しの元の利用者に残っているもの。verified の行が移しの元を持たなければ undefined
+const remainingFor = async (ctx: HandlerContext, row: LoginLinkRow): Promise<MoveBlocker[] | undefined> =>
+  row.candidate_owner_id === undefined || row.candidate_idp === undefined || row.candidate_subject === undefined
+    ? undefined
+    : remainingOf(ctx.db, row.candidate_owner_id as Id<"usr">, { idp: row.candidate_idp, subject: row.candidate_subject });
 
 // 交換のアイテム: open の流れを認可コードの交換と照合で verified へ進める。verified と used の行は、同じ冪等キーの送り直しへ初回の確認待ちを返す
-async function exchanged(deps: UserModuleDeps, link: Loaded<LoginLinkRow>, input: ExchangeItem): Promise<HandlerOutput> {
+async function exchanged(deps: UserModuleDeps, ctx: HandlerContext, link: Loaded<LoginLinkRow>, input: ExchangeItem): Promise<HandlerOutput> {
   const row = link.row;
   const nowMs = deps.clock.epochMs();
   if (row.state !== "open") {
     if (row.exchange_idempotency_key !== input.idempotency_key || row.account_label === undefined) return reject("link_invalid");
     // 冪等の行が先に消えた後の同じ鍵の別の中身を、元のアカウントの確認待ちで受けない
     if (row.exchange_fingerprint !== (await itemFingerprintOf(input))) return { result: failure(422, "idempotency_key_reused"), writes: [] };
-    return pending(row, row.account_label);
+    return pending(row, row.account_label, row.state === "verified" ? await remainingFor(ctx, row) : undefined);
   }
   if (Date.parse(row.expires_at) <= nowMs || row.code_verifier === undefined) {
     deps.log?.info("連携の交換を断った", { result: "rejected", reason: "link_expired" });
@@ -132,7 +143,12 @@ async function exchanged(deps: UserModuleDeps, link: Loaded<LoginLinkRow>, input
     if (verdict.reason === "unavailable") throw new Error("つなぐログインの照合の依存先に届かない");
     return reject(verdict.reason);
   }
-  const { login } = verdict;
+  const { login, owner } = verdict;
+  // 今の利用者に既に結んだアカウント
+  if (owner === row.user_id) {
+    deps.log?.info("連携の交換を断った", { result: "rejected", reason: "already_linked" });
+    return reject("already_linked");
+  }
   const { code_verifier: _verifier, ...kept } = row;
   const next: LoginLinkRow = {
     ...kept,
@@ -144,6 +160,7 @@ async function exchanged(deps: UserModuleDeps, link: Loaded<LoginLinkRow>, input
     candidate_idp: login.idp,
     candidate_subject: login.subject,
     candidate_auth_time: new Date(login.authTime * 1000).toISOString(),
+    ...(owner === undefined ? {} : { candidate_owner_id: owner }),
     account_label: verdict.accountLabel,
     // 確定の期限（expires_at）は変えず、送り直しの結果を残す長さへ延ばす
     expire_at: expireAtSeconds(nowMs + IDEMPOTENCY_TTL_SECONDS * 1000),
@@ -157,8 +174,10 @@ async function exchanged(deps: UserModuleDeps, link: Loaded<LoginLinkRow>, input
     extra: cond.and(cond.eq("state", "open"), cond.gt("expires_at", deps.clock.iso())),
     onConflict: "state_mismatch",
   });
-  deps.log?.info("連携の交換を処理した", { result: "verified", idp: login.idp });
-  return { ...pending(row, verdict.accountLabel), writes: [write], conflicts: [{ result: LINK_INVALID }] };
+  // 別の利用者に結ばれたアカウントは、移しの元に残っているものを返す（空でなければ確定で断る）。利用者の ID は出さず、残っているものの種類だけを出す
+  const remaining = owner === undefined ? undefined : await remainingOf(ctx.db, owner, login);
+  deps.log?.info("連携の交換を処理した", { result: "verified", idp: login.idp, ...(remaining === undefined ? {} : { move_remaining: remaining }) });
+  return { ...pending(row, verdict.accountLabel, remaining), writes: [write], conflicts: [{ result: LINK_INVALID }] };
 }
 
 // 確定のアイテム: 候補の利用者が利用者プールに残っていることを確かめ、結ぶ 5 件を返す
@@ -181,9 +200,38 @@ async function confirmed(deps: UserModuleDeps, ctx: HandlerContext, link: Loaded
   }
   const user = await load(ctx.db, userCodec, { pk: `USER#${row.user_id}`, sk: "USER" });
   if (user === null) throw new Error("利用者の行が無い");
-  const writes = buildLink(link, user, deps.clock.iso(), { idempotencyKey: input.idempotency_key, emailVerified: candidate.emailVerified });
+  const settled = { idempotencyKey: input.idempotency_key, emailVerified: candidate.emailVerified };
+  if (row.candidate_owner_id !== undefined) return moved(deps, ctx, link, user, settled);
+  const writes = buildLink(link, user, deps.clock.iso(), settled);
   // 並べた件の番号: 流れの行・ログインの組・一意の行・対応の行・利用者の行。利用者の行は外れたら組み直す
   const conflicts: (WriteConflict | undefined)[] = [{ result: LINK_INVALID }, { result: ALREADY_LINKED }, { result: ALREADY_LINKED }, { result: LINK_INVALID }, undefined];
   deps.log?.info("連携を確定した", { result: "linked", idp: row.candidate_idp });
   return { result: linked(row.account_label, row.candidate_idp), writes, conflicts };
+}
+
+// 確定のアイテムのうち、別の利用者に結ばれたアカウントのもの（ログインの移し）。確定の時に元の利用者が空かを読み直し、空でなければ 409 login_not_movable。
+// 移す主体・メールアドレス・元の利用者の ID はログに出さない
+async function moved(
+  deps: UserModuleDeps,
+  ctx: HandlerContext,
+  link: Loaded<LoginLinkRow>,
+  user: Loaded<UserRow>,
+  settled: { readonly idempotencyKey: string; readonly emailVerified: boolean },
+): Promise<HandlerOutput> {
+  const row = link.row;
+  const remaining = (await remainingFor(ctx, row)) ?? [];
+  if (remaining.length > 0) {
+    deps.log?.info("ログインの移しを断った", { result: "rejected", reason: "login_not_movable", remaining });
+    return reject("login_not_movable");
+  }
+  const read = await readMove(ctx.db, row);
+  if (read === null || row.account_label === undefined || row.candidate_idp === undefined) {
+    deps.log?.info("ログインの移しを断った", { result: "rejected", reason: "owner_changed" });
+    return reject("link_invalid");
+  }
+  const writes = buildMove(link, user, read, deps.clock.iso(), settled);
+  // 並べた件の番号: 流れの行・ログインの組・一意の行・対応の行・利用者の行・元のログインの組・元の利用者の行・元の解除の予約の無いこと
+  const conflicts: (WriteConflict | undefined)[] = [{ result: LINK_INVALID }, { result: ALREADY_LINKED }, { result: LINK_INVALID }, { result: LINK_INVALID }, undefined, { result: LINK_INVALID }, { result: LINK_INVALID }, { result: NOT_MOVABLE }];
+  deps.log?.info("ログインを移した", { result: "moved", idp: row.candidate_idp });
+  return { result: { ok: true, item: { idp: row.candidate_idp, account_label: row.account_label, linked: true } }, writes, conflicts };
 }

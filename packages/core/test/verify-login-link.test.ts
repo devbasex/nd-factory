@@ -187,18 +187,25 @@ describe("verifyLoginToLink: link_invalid（流れを外れた戻り）", () => 
   });
 });
 
-describe("verifyLoginToLink: already_linked", () => {
-  it("対応の行がある主体で、選んだ IdP と同じなら already_linked（別のアカウントを選び直す案内）", async () => {
-    const { deps } = setup({ bindings: { "link-sub-1": { userId: "usr_01890a5d-ac96-774b-bcce-000000000001", boundAuthTime: "2026-11-20T00:00:00.000Z" } } });
-    await expect(verifyLoginToLink(cognitoToken(), expected, deps)).resolves.toEqual({ ok: false, reason: "already_linked" });
+describe("verifyLoginToLink: 結んである主体（#720 のログインの移し）", () => {
+  const OWNER = "usr_01890a5d-ac96-774b-bcce-000000000001";
+  it("対応の行がある主体は断らず、結んである利用者を owner に返す（今の利用者か・移せるかは呼び手が決める）", async () => {
+    const { deps } = setup({ bindings: { "link-sub-1": { userId: OWNER, boundAuthTime: "2026-11-20T00:00:00.000Z" } } });
+    await expect(verifyLoginToLink(cognitoToken(), expected, deps)).resolves.toMatchObject({ ok: true, owner: OWNER, accountLabel: "ops.admin@example.com" });
   });
 
-  it("既に結んだ主体は、メールアドレスが無くても already_linked（account_unidentifiable より先）", async () => {
+  it("結んでいない主体は owner を持たない", async () => {
+    const { deps } = setup();
+    const verdict = await verifyLoginToLink(cognitoToken(), expected, deps);
+    expect(verdict.ok && Object.hasOwn(verdict, "owner")).toBe(false);
+  });
+
+  it("結んである主体でも、メールアドレスが無ければ account_unidentifiable（移す前に、だれのアカウントかを確かめられない）", async () => {
     const { deps } = setup({
       identities: { "github_link-sub-1": { ...GITHUB_USER, email: null } },
-      bindings: { "link-sub-1": { userId: "usr_01890a5d-ac96-774b-bcce-000000000001", boundAuthTime: "2026-11-20T00:00:00.000Z" } },
+      bindings: { "link-sub-1": { userId: OWNER, boundAuthTime: "2026-11-20T00:00:00.000Z" } },
     });
-    await expect(verifyLoginToLink(cognitoToken(), expected, deps)).resolves.toEqual({ ok: false, reason: "already_linked" });
+    await expect(verifyLoginToLink(cognitoToken(), expected, deps)).resolves.toEqual({ ok: false, reason: "account_unidentifiable" });
   });
 });
 

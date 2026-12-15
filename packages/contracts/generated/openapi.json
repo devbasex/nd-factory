@@ -8337,6 +8337,30 @@
                   },
                   "linked": {
                     "type": "boolean"
+                  },
+                  "move": {
+                    "type": "object",
+                    "properties": {
+                      "remaining": {
+                        "maxItems": 6,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "teams",
+                            "machines",
+                            "logins",
+                            "delegations",
+                            "notices",
+                            "other"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "remaining"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -8630,6 +8654,35 @@
                   "reason": {
                     "type": "string",
                     "const": "account_unidentifiable"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "login_not_movable"
                   },
                   "fields": {
                     "type": "array",
