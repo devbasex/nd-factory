@@ -259,9 +259,14 @@ function ClaudeAccounts({ statuses, logins, busy, online, onRelogin, onRemove }:
 function LoginResult({ login }: { login: Login }) {
   const { t } = useI18n();
   if (login.state === "succeeded") {
-    return (
+    // 成功は行の状態のラベルが示すので、見た目には重ねず、読み上げにだけ伝える（#711）
+    return login.removal ? (
       <p className="nd-note" role="status">
-        {login.removal ? t("settings.machines.auth.removed") : <StatusBadge tone="done" labelKey="settings.states.done" />}
+        {t("settings.machines.auth.removed")}
+      </p>
+    ) : (
+      <p className="nd-visually-hidden" role="status">
+        {t("settings.machines.auth.succeeded")}
       </p>
     );
   }

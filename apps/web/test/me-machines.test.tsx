@@ -939,7 +939,7 @@ describe("R19 の NDF の認証（#626）", () => {
       expect(panel(host)!.textContent).not.toContain("ログインを進められませんでした");
       unmountAll();
       const done = opened([github({ state: "succeeded" })]).host;
-      await until(() => expect(panel(done)?.querySelector('[data-part="ndf-auth-github"] [role="status"]')?.textContent).toContain("✓設定済み"));
+      await until(() => expect(panel(done)?.querySelector('[data-part="ndf-auth-github"]')?.textContent).toContain("✓設定済み"));
       expect(panel(done)!.querySelector('[data-part="working"]')).toBeNull();
     });
 
@@ -947,6 +947,19 @@ describe("R19 の NDF の認証（#626）", () => {
       const { host } = opened([github({ removal: true })]);
       await until(() => expect(host.querySelector('[data-part="ndf-auth-removal"] [data-part="working"]')?.textContent).toContain("GitHub"));
     });
+  });
+
+  it("Claude アカウントと GitHub のログインが成功すると、どの行にも「設定済み」は 1 つだけ出て、成功は読み上げに伝わる（#711）", async () => {
+    const logins = [login({ state: "succeeded", url: null }), login({ login_id: LOGIN.replace(/1$/, "2"), kind: "github", name: null, state: "succeeded", url: null })];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, logins }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-account"]')).not.toBeNull());
+    for (const row of [panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, panel(host)!.querySelector('[data-part="ndf-auth-github"]')!]) {
+      expect(row.textContent!.split("設定済み")).toHaveLength(2);
+      const status = row.querySelector<HTMLElement>('[role="status"]');
+      // 文言の出典: i18n/ja.json の settings.machines.auth.succeeded
+      expect(status?.textContent).toBe("ログインしました。");
+      expect(status?.className).toBe("nd-visually-hidden");
+    }
   });
 
   it("外した認証は未設定になり、外せなかったアカウントは理由を出す。外している間は取り消しを出さない", async () => {
