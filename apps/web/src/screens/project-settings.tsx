@@ -1,10 +1,11 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { useCallback, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { documentsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
@@ -99,6 +100,7 @@ function RepositoriesSection({ project, repositories, owner, action, client, io,
   const { t } = useI18n();
   const online = io.online();
   const sorted = [...repositories].sort((a, b) => Number(b.primary) - Number(a.primary));
+  const [editing, setEditing] = useState<string | null>(null);
   const remove = (row: Repository) =>
     action.run("repositories.remove", {}, { ids: { repo_id: row.repo_id, project_id: project.project_id } }, "screens.projectSettings.states.removed");
 
@@ -110,11 +112,18 @@ function RepositoriesSection({ project, repositories, owner, action, client, io,
           <li key={r.repo_id} className="nd-queue-row" data-repository={r.github_repo}>
             <span>{r.github_repo}</span>
             <span className="nd-note">{t(r.primary ? "screens.projectSettings.items.primary" : "screens.projectSettings.items.sub")}</span>
+            <Link to={documentsPath(project.project_id, { repo: r.github_repo })}>{t("screens.projectSettings.actions.readDocuments")}</Link>
+            {owner ? (
+              <Button aria-expanded={editing === r.repo_id} onClick={() => setEditing(editing === r.repo_id ? null : r.repo_id)}>
+                {t("screens.projectSettings.actions.documentPlaces")}
+              </Button>
+            ) : null}
             {owner && !r.primary ? (
               <Button needsConnection={!online} disabled={action.busy} onClick={() => remove(r)}>
                 {t("screens.projectSettings.actions.remove")}
               </Button>
             ) : null}
+            {editing === r.repo_id ? <DocumentPlaces repository={r} action={action} online={online} onSaved={() => setEditing(null)} /> : null}
           </li>
         ))}
       </ul>
@@ -122,6 +131,37 @@ function RepositoriesSection({ project, repositories, owner, action, client, io,
         <AddRepository key={project.team_id} project={project} registered={repositories} action={action} client={client} io={io} returnTo={returnTo} />
       ) : null}
     </section>
+  );
+}
+
+// 文書ビューアが読むブランチと文書の置き場（documents.md）。空のブランチは、リポジトリの既定のブランチを読む
+function DocumentPlaces({ repository, action, online, onSaved }: { repository: Repository; action: SettingsAction; online: boolean; onSaved: () => void }) {
+  const { t } = useI18n();
+  const [branch, setBranch] = useState(repository.doc_branch ?? "");
+  const [places, setPlaces] = useState(repository.doc_paths.join(", "));
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const save = () => {
+    // 末尾の / は付けても付けなくてもよい
+    const paths = places.split(",").map((place) => place.trim().replace(/(?<=.)\/+$/, "")).filter((place) => place !== "");
+    const values = { doc_branch: branch.trim() === "" ? null : branch.trim(), doc_paths: paths };
+    const invalid = fieldErrorsOf(checkFields("repositories.update", values));
+    if (invalid !== null) {
+      setErrors(invalid);
+      return;
+    }
+    setErrors({});
+    action.run("repositories.update", values, { ids: { repo_id: repository.repo_id, project_id: repository.project_id } }, "screens.projectSettings.states.documentPlacesSaved", onSaved);
+  };
+  return (
+    <div data-part="document-places">
+      <TextField label={t("fields.repositories_update.doc_branch.label")} value={branch} onChange={setBranch} errorKey={errors["doc_branch"]} />
+      <TextField label={t("fields.repositories_update.doc_paths.label")} value={places} onChange={setPlaces} errorKey={errors["doc_paths"]} />
+      <p>
+        <Button needsConnection={!online} disabled={action.busy} onClick={save}>
+          {t("screens.projectSettings.actions.saveDocumentPlaces")}
+        </Button>
+      </p>
+    </div>
   );
 }
 

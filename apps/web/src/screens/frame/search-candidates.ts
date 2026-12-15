@@ -2,7 +2,7 @@ import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { routePath, titleKeyOf } from "../../routes/route-table.ts";
+import { documentsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { byNameOrder } from "../local/group-sessions.ts";
 import { RUN_STATE_KEYS } from "../local/run-list.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
@@ -112,6 +112,15 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
         label: name,
         detail: teamNames.get(team_id) ?? "",
         go: { teamList: team_id },
+      }),
+    ),
+    ...projects.map(
+      ({ project_id, team_id, name }): Candidate => ({
+        id: `documents:${project_id}`,
+        kind: "project",
+        label: t("frame.search.documents", { project: name }),
+        detail: teamNames.get(team_id) ?? "",
+        go: { to: documentsPath(project_id, {}) },
       }),
     ),
     ...issues,

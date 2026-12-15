@@ -1,6 +1,7 @@
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
+import { DOCUMENT_OPERATIONS } from "./documents.ts";
 import { EXECUTION_OPERATIONS } from "./execution.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
@@ -25,6 +26,7 @@ export const OPERATIONS = [
   ...USER_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
+  ...DOCUMENT_OPERATIONS,
   ...DECISION_OPERATIONS,
   ...NOTICE_OPERATIONS,
   ...DELEGATION_OPERATIONS,

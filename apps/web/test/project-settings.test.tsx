@@ -387,6 +387,40 @@ describe("プロジェクトの設定（R8）", () => {
     expect(named("repositories.remove")[0]!.item).toEqual({ repo_id: REPOSITORIES[1]!["repo_id"], project_id: PROJECT_ID });
   });
 
+  it("リポジトリの行から、そのリポジトリの文書を開ける。メンバーにも出す", async () => {
+    const { host } = settingsScreen(handlerOf(), { role: "member" });
+    await rowsReady(host);
+    expect([...section(host, "repositories").querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+      `/p/${PROJECT_ID}/docs?repo=acme%2Fweb`,
+      `/p/${PROJECT_ID}/docs?repo=acme%2Fui`,
+    ]);
+  });
+
+  it("持ち主は、文書を読むブランチと置き場を保存できる。空のブランチは既定のブランチとして送る", async () => {
+    const { host, named } = settingsScreen(handlerOf());
+    await rowsReady(host);
+    const repos = section(host, "repositories");
+    click(buttonNamed(repos, "文書の場所"));
+    const fields = () => [...repos.querySelectorAll('[data-part="document-places"] input')];
+    typeInto(fields()[0], "");
+    typeInto(fields()[1], "docs/guide/, design");
+    click(buttonNamed(repos, "保存"));
+    await until(() => expect(named("repositories.update")).toHaveLength(1));
+    expect(named("repositories.update")[0]!.item).toMatchObject({ repo_id: REPOSITORIES[0]!["repo_id"], project_id: PROJECT_ID, doc_branch: null, doc_paths: ["docs/guide", "design"] });
+    await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("文書の場所を保存しました"));
+  });
+
+  it.each(["", "../secret", "/etc"])("正しくない文書の置き場（%j）は、欄に文言を出して送らない", async (places) => {
+    const { host, named } = settingsScreen(handlerOf());
+    await rowsReady(host);
+    const repos = section(host, "repositories");
+    click(buttonNamed(repos, "文書の場所"));
+    typeInto(repos.querySelectorAll('[data-part="document-places"] input')[1], places);
+    click(buttonNamed(repos, "保存"));
+    expect(repos.querySelector('[data-part="document-places"]')?.textContent).toMatch(/文書のフォルダー(を 1 つ以上|は、docs)/);
+    expect(named("repositories.update")).toHaveLength(0);
+  });
+
   it("メンバーには操作を出さず、名前・リポジトリ・割り当てたチーム・移す先と状態を読むだけ。導入は読まない", async () => {
     const { host, calls } = settingsScreen(handlerOf(), { role: "member" });
     await rowsReady(host);

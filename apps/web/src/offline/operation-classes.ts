@@ -46,6 +46,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "github_installations.verify": ONLINE,
   "github_installations.link": ONLINE,
   "repositories.add": ONLINE,
+  "repositories.update": ONLINE,
   "repositories.remove": ONLINE,
   "notification_targets.create": ONLINE,
   "notification_targets.update": ONLINE,

@@ -764,19 +764,19 @@
       "term": "文書ビューア",
       "context": "project",
       "meaning": "プロジェクトのリポジトリにある仕様書・設計書（Markdown と HTML）を、GitHub App の導入で読み、nd-factory の画面に出す機能",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/documents.md"
     },
     {
       "term": "文書の置き場",
       "context": "project",
       "meaning": "文書ビューアが文書を探す、リポジトリの中のディレクトリ。リポジトリごとに持ち主が決め、既定は docs",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/documents.md"
     },
     {
       "term": "文書の版",
       "context": "project",
       "meaning": "文書ビューアで読むコミット。ブランチ・タグ・Pull Request・コミットのどれかで指し、読み始めたときのコミットに決まる",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/documents.md"
     }
   ]
 }

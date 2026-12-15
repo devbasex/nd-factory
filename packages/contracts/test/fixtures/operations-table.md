@@ -37,6 +37,7 @@
 | `github_installations.link` | `/v1/github_installations/link` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `repositories.list` | `/v1/repositories/list` | F5 | ツール | — | 読む（read） |
 | `repositories.add` | `/v1/repositories/add` | F5 | ツール | — | 書く（manage、全部か無か） |
+| `repositories.update` | `/v1/repositories/update` | F5・F38 | ツール | — | 書く（manage） |
 | `repositories.remove` | `/v1/repositories/remove` | F5 | ツール | — | 書く（manage） |
 | `project_transfers.list` | `/v1/project_transfers/list` | F6 | ツール | — | 読む（read） |
 | `project_transfers.create` | `/v1/project_transfers/create` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
@@ -44,6 +45,8 @@
 | `project_transfers.delete` | `/v1/project_transfers/delete` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
 | `projects.close` | `/v1/projects/close` | F6 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
 | `issue_candidates.list` | `/v1/issue_candidates/list` | F8 | ツール | — | 読む（read） |
+| `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
+| `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
 | `waiting_counts.get` | `/v1/waiting_counts/get` | F7・F14 | ツール | — | 読む（read） |
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |
@@ -140,6 +143,7 @@
 | --- | --- |
 | F1〜F3（`sessions.*`・`users.*`・`login_links.*`・`logins.*`・`teams.*`・`seats.*`・`invitations.*`） | #4 |
 | F4〜F6・F8（`projects.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
+| F38（`documents.*`） | #721 |
 | F17（`execution_settings.*`・`model_keys.*`）と、ランナー向けの 6 つの HTTP のルート（オーガナイザーのルートを除く） | #6 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |

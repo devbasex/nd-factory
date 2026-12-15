@@ -8,6 +8,9 @@ import {
   calendarMonth,
   currencyCode,
   githubIssueRef,
+  gitBranch,
+  repoDirectory,
+  repoPath,
   githubRepo,
   itemsArray,
   languageTag,
@@ -323,5 +326,19 @@ describe("理由のコード", () => {
       ["audit_unavailable", 503],
       ["too_many_requests", 429],
     ]);
+  });
+});
+
+describe("リポジトリのブランチとパス（#721）", () => {
+  it("根からのパスだけを通し、上へ抜ける段・空の段・絶対パスを拒む", () => {
+    for (const path of ["docs/design.md", ".github/README.md", "docs/..a/b.md", "文書/設計 書.md", "a"]) expect([path, repoPath.safeParse(path).success]).toEqual([path, true]);
+    for (const path of ["", "/docs", "docs/", "a//b", "../a", "a/../b", "./a", "a/.", "a\\b", "."]) expect([path, repoPath.safeParse(path).success]).toEqual([path, false]);
+    expect(repoDirectory.safeParse(".").success).toBe(true);
+    expect(repoDirectory.safeParse("..").success).toBe(false);
+  });
+
+  it("ブランチの名前に、Git の版の式になる文字を通さない", () => {
+    expect(gitBranch.safeParse("docs/v1").success).toBe(true);
+    for (const name of ["", "a b", "main~1", "main^", "HEAD:docs"]) expect([name, gitBranch.safeParse(name).success]).toEqual([name, false]);
   });
 });

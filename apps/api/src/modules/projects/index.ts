@@ -4,14 +4,15 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { issueCandidatesListHandler } from "./candidates.ts";
+import { createDocumentHandlers } from "./documents.ts";
 import { executionSettingsGetHandler, executionSettingsUpdateHandler } from "./execution-settings.ts";
 import type { GithubApp } from "./github-app.ts";
 import { installationsLinkHandler, installationsListHandler, installationsStartHandler, installationsVerifyHandler } from "./installations.ts";
 import { projectsCreateHandler, projectsGetHandler, projectsListHandler, projectsUpdateHandler } from "./projects.ts";
 import { projectsCloseHandler, transfersAcceptHandler, transfersCreateHandler, transfersDeleteHandler, transfersListHandler } from "./transfers.ts";
-import { repositoriesAddHandler, repositoriesListHandler, repositoriesRemoveHandler } from "./repositories.ts";
+import { repositoriesAddHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
 
-// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・閉じる）・F8（Issue の候補）と、F17 の実行の場所の設定の操作のハンドラーを組む
+// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・閉じる）・F8（Issue の候補）・F38（文書ビューア）と、F17 の実行の場所の設定の操作のハンドラーを組む
 
 export type ProjectModuleDeps = {
   readonly clock: Clock;
@@ -37,6 +38,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "github_installations.link": installationsLinkHandler(deps),
     "repositories.list": repositoriesListHandler(deps),
     "repositories.add": repositoriesAddHandler(deps),
+    "repositories.update": repositoriesUpdateHandler,
     "repositories.remove": repositoriesRemoveHandler(deps),
     "project_transfers.list": transfersListHandler(deps),
     "project_transfers.create": transfersCreateHandler(deps),
@@ -44,6 +46,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "project_transfers.delete": transfersDeleteHandler(deps),
     "projects.close": projectsCloseHandler(deps),
     "issue_candidates.list": issueCandidatesListHandler(deps),
+    ...createDocumentHandlers(deps),
     "execution_settings.get": executionSettingsGetHandler,
     "execution_settings.update": executionSettingsUpdateHandler,
   };

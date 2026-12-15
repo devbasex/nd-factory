@@ -32,7 +32,7 @@ function isLocalHost(hostname: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
 }
 
-/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く） @internal */
+/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く） */
 export function resolveLink(href: string, policy: LinkPolicy, origin: string): ResolvedLink | null {
   let url: URL;
   try {
@@ -163,7 +163,7 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (hr
 // origin はアプリのオリジン。省けば今のページのオリジン。copyCode を渡すと、コードのブロックにコピーのボタンを置く
 export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin, copyCode = false, autolink }: DocumentBodyProps) {
   const [confirming, setConfirming] = useState<string | null>(null);
-  const tree = parse(markdown);
+  const tree = parseMarkdown(markdown);
   return (
     <div className="nd-document">
       {tree === null ? (
@@ -177,7 +177,8 @@ export function DocumentBody({ markdown, links = "app-or-github", origin = windo
   );
 }
 
-function parse(markdown: string): Root | null {
+/** Markdown を構文木にする。解析が投げたら null */
+export function parseMarkdown(markdown: string): Root | null {
   try {
     return fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
   } catch {

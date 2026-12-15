@@ -27,6 +27,8 @@ import invitationsAccept from "@nd-factory/contracts/generated/dummy/invitations
 import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations.create.json";
 import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations.delete.json";
 import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
+import documentsGet from "@nd-factory/contracts/generated/dummy/documents.get.json";
+import documentsList from "@nd-factory/contracts/generated/dummy/documents.list.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
 import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messages.list.json";
@@ -76,6 +78,7 @@ import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.updat
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
+import repositoriesUpdate from "@nd-factory/contracts/generated/dummy/repositories.update.json";
 import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
 import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
 import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
@@ -160,6 +163,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "github_installations.link": githubInstallationsLink as DummyDoc,
   "repositories.list": repositoriesList as DummyDoc,
   "repositories.add": repositoriesAdd as DummyDoc,
+  "repositories.update": repositoriesUpdate as DummyDoc,
   "repositories.remove": repositoriesRemove as DummyDoc,
   "project_transfers.create": projectTransfersCreate as DummyDoc,
   "project_transfers.delete": projectTransfersDelete as DummyDoc,
@@ -177,6 +181,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "approvals.answer": approvalsAnswer as DummyDoc,
   "usage_records.list": usageRecordsList as DummyDoc,
   "issue_candidates.list": issueCandidatesList as DummyDoc,
+  "documents.list": documentsList as DummyDoc,
+  "documents.get": documentsGet as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,

@@ -95,6 +95,8 @@ describe("候補", () => {
     const items = ["name", "members", "github", "projects", "usage", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);
     expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
+    expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);
+    expect(toOf("documents:prj_a")).toBe("/p/prj_a/docs");
     expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals"]);
     expect(toOf("action:create-project/team_a")).toBe("/t/team_a?item=projects&new=1");
     // やめたルート（R8・R10〜R13）と、URL の # の節へは移さない
@@ -118,7 +120,7 @@ describe("絞り込み", () => {
   const found = (query: string) => findCandidates(all(), query).groups.flatMap((group) => ids(group.items));
 
   it("空白で区切った語をすべて含むものを、全角と半角・大文字と小文字を分けずに探す", () => {
-    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/host/site-1", "project:prj_b", "issue:mch_1/site#8/1"]);
+    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/host/site-1", "project:prj_b", "documents:prj_b", "issue:mch_1/site#8/1"]);
     expect(found("通知")).toEqual(["setting:/me?item=notifications"]);
     expect(found("無い名前")).toEqual([]);
   });

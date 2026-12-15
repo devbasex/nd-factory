@@ -204,6 +204,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/repositories/update",
+    "operation": "repositories.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/repositories/remove",
     "operation": "repositories.remove",
     "endpoint": "user"
@@ -248,6 +255,20 @@
     "method": "POST",
     "path": "/v1/issue_candidates/list",
     "operation": "issue_candidates.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/documents/list",
+    "operation": "documents.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/documents/get",
+    "operation": "documents.get",
     "endpoint": "user"
   },
 

@@ -23,6 +23,7 @@ import { teamChoices } from "../screens/local/session-list.ts";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { Bell } from "../screens/frame/bell.tsx";
+import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
@@ -67,6 +68,9 @@ import {
 // 設定の「チーム」（R9）は、オフラインで読めず開く回数も少ないので、分けて読み込む。中の項目の画面もさらに分ける。
 // 分けたチャンクも Service Worker が事前に保存する
 const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.tsx")).TeamScreen }));
+
+// 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
+const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
 
 export type AppDeps = {
   i18n: I18n;
@@ -336,6 +340,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R18: (p) => <SetupRoute {...p} />,
   R19: routed("R19", MachinesScreen),
   R20: routed("R20", MachineRegisterScreen),
+  R22: routed("R22", DocumentsScreen),
 };
 
 // 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。
@@ -444,6 +449,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
+  const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
   // 席を失ったチームを選んだままなら「すべてのチーム」にする
@@ -462,7 +468,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
     <NewSessionWriterContext value={writer}>
     <AppFrame
-      view={route.id === "R2" ? "list" : "main"}
+      // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
+      view={route.id === "R2" || (route.id === "R22" && !new URLSearchParams(search).has("path")) ? "list" : "main"}
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
@@ -487,7 +494,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
       bell={<Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />}
       side={
-        <SessionNav
+        route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
           teamId={teamId}
           onAllTeams={() => choice.setTeam(null)}
@@ -511,7 +518,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
         {(used) => (
           <Suspense fallback={<Loading />}>
-            <Body route={route} deps={deps} state={state} frame={frame} online={online} io={used} params={params} />
+            <DocumentSideContext value={documentSide}>
+              <Body route={route} deps={deps} state={state} frame={frame} online={online} io={used} params={params} />
+            </DocumentSideContext>
           </Suspense>
         )}
       </GuardedScreen>

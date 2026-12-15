@@ -1,0 +1,78 @@
+import { Link } from "react-router";
+import type { ListRow } from "../../app/operations.ts";
+import { useI18n } from "../../i18n/context.ts";
+import { routePath } from "../../routes/route-table.ts";
+import { SelectField } from "../../ui/select-field.tsx";
+
+export type DocumentSet = ListRow<"documents.list">;
+type Entry = DocumentSet["documents"][number];
+export type DocumentRow = Extract<Entry, { kind: "document" }>;
+
+export const documentsOf = (set: DocumentSet): DocumentRow[] => set.documents.filter((entry) => entry.kind === "document");
+
+type Props = {
+  repositories: readonly string[];
+  repository: string;
+  onRepository: (repository: string) => void;
+  // 読み込み中と、読めないときは null
+  set: DocumentSet | null;
+  current: string | null;
+  documentTo: (path: string) => string;
+};
+
+function Rows({ entries, current, documentTo }: { entries: readonly Entry[] } & Pick<Props, "current" | "documentTo">) {
+  const { t } = useI18n();
+  return (
+    <ul>
+      {entries.map((entry, index) => (
+        <li key={index} data-depth={entry.depth}>
+          {entry.kind === "document" ? (
+            <Link to={documentTo(entry.path)} aria-current={entry.path === current ? "page" : undefined}>
+              {entry.title}
+            </Link>
+          ) : entry.kind === "group" ? (
+            <strong>{entry.title}</strong>
+          ) : (
+            <span className="nd-note" data-missing={entry.path}>
+              {t("screens.documents.list.missing", { title: entry.title })}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// 枠の左の列に出す、文書の一覧
+export function DocumentList({ repositories, repository, onRepository, set, current, documentTo }: Props) {
+  const { t } = useI18n();
+  const listed = set?.documents.filter((entry) => entry.kind !== "document" || entry.listed) ?? [];
+  const rest = set === null ? [] : documentsOf(set).filter((entry) => !entry.listed);
+  const notes = set === null ? [] : [
+    ...set.outline_errors.map((path) => t("screens.documents.list.outlineError", { path })),
+    ...(set.truncated ? [t("screens.documents.list.truncated")] : []),
+    ...(set.untitled > 0 ? [t("screens.documents.list.untitled", { count: set.untitled })] : []),
+  ];
+  return (
+    <nav className="nd-docs-list" aria-label={t("screens.documents.list.title")}>
+      <Link className="nd-link-block" to={routePath("R2")} state={{ showList: true }}>
+        {t("screens.documents.list.back")}
+      </Link>
+      {repositories.length < 2 ? null : (
+        <SelectField label={t("screens.documents.list.repository")} value={repository} options={repositories.map((name) => ({ value: name, label: name }))} onChange={onRepository} />
+      )}
+      {notes.map((note) => (
+        <p key={note} className="nd-note" role="note">
+          {note}
+        </p>
+      ))}
+      <Rows entries={listed} current={current} documentTo={documentTo} />
+      {rest.length === 0 ? null : (
+        <>
+          <h2>{t("screens.documents.list.unlisted")}</h2>
+          <Rows entries={rest} current={current} documentTo={documentTo} />
+        </>
+      )}
+    </nav>
+  );
+}

@@ -29,6 +29,7 @@ const ROWS: Row[] = [
   ["R18", "/setup", "main", "setup", false],
   ["R19", "/me/machines", "me", "machines", true],
   ["R20", "/me/machines/new", "me", "machineNew", false],
+  ["R22", "/p/:projectId/docs", "project", "documents", false],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -70,6 +71,12 @@ const MOVED_TO_SESSIONS = /^\/p\/([^/]+)(?:\/start|\/sprints\/[^/]+)?\/?$/;
 export function machineSettingsPath(machineId: string | undefined, item: "environment" | "auth" = "environment"): string {
   if (machineId === undefined) return routePath("R19");
   return `${routePath("R19")}?${new URLSearchParams({ machine: machineId, item }).toString()}`;
+}
+
+/** プロジェクトの文書を開く path。リポジトリと文書のパスを省くと、主のリポジトリの最初の文書を開く */
+export function documentsPath(projectId: string, query: { readonly repo?: string; readonly path?: string }, hash = ""): string {
+  const search = new URLSearchParams(query).toString();
+  return `${routePath("R22").replace(":projectId", encodeURIComponent(projectId))}${search === "" ? "" : `?${search}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
 }
 
 export function isMapPath(pathname: string): boolean {

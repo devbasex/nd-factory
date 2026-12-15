@@ -36,6 +36,7 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R17: "target",
   R6: "target",
   R9: "target",
+  R22: "target",
   R14: "setting",
   // セットアップは枠の一覧から決める。何も済んでいなければ空、一覧を読めなければ読めなかったときの表示になる
   R18: "feed",

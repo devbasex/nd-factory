@@ -1,6 +1,14 @@
 ---
 covers:
-  - "apps/api/src/modules/projects/**"
+  - "apps/api/src/modules/projects/candidates.ts"
+  - "apps/api/src/modules/projects/execution-settings.ts"
+  - "apps/api/src/modules/projects/github-app.ts"
+  - "apps/api/src/modules/projects/index.ts"
+  - "apps/api/src/modules/projects/installations.ts"
+  - "apps/api/src/modules/projects/projects.ts"
+  - "apps/api/src/modules/projects/repositories.ts"
+  - "apps/api/src/modules/projects/rows.ts"
+  - "apps/api/src/modules/projects/transfers.ts"
   - "apps/api/src/modules/teams/**"
   - "apps/api/src/modules/users/index.ts"
   - "apps/api/src/modules/users/load.ts"
@@ -127,7 +135,7 @@ App には、使う機能ができたものだけを付ける。権限を足す�
 | 権限 | 今 | 理由 |
 | --- | --- | --- |
 | Metadata の読み取り | 付ける | 導入に入るリポジトリの名前を読む。GitHub がどの App にも必ず求める |
-| Contents の読み取り | [文書ビューア](web-screens.md#文書ビューア)を作るときに足す | 文書の中身を読む。token はリポジトリ 1 つに絞って発行する |
+| Contents の読み取り | 要る（人が GitHub の設定で足す） | [文書ビューア](documents.md)が、文書の中身を読む。token はリポジトリ 1 つに絞って発行する |
 | Contents の書き込み | ホステッドの実行が push するときに足す | ブランチを作って push する |
 | Pull requests・Checks・Commit statuses の読み取り | 付ける | 承認資料に、Pull Request の変更の量と CI の結果を出す。権限が無い間は「GitHub から読めませんでした」と出し、答えは止めない |
 | Pull requests の書き込み | ホステッドの実行が Pull Request を出すときに足す | 作る |
