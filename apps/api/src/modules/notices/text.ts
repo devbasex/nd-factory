@@ -23,11 +23,11 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
 const TEXT: Record<Language, Record<Message["kind"], (issues: string) => string>> = {
   ja: {
     approval: (issues) => `承認を待っています${issues}。回答するまで進みません`,
-    question: () => "質問が回答を待っています。回答するまで会話は進みません",
+    question: () => "質問への回答を待っています。回答するまで会話は進みません",
     sprint_finished: (issues) => `スプリントが終わりました${issues}`,
     sprint_stopped: (issues) => `Issue が停止しました${issues}。続きから再開するには確認が必要です`,
     cap_reached: () => "月の上限額に達しました",
-    test: () => "通知のテストです",
+    test: () => "テスト通知です",
   },
   en: {
     approval: (issues) => `Waiting for your approval${issues}. Nothing moves until you answer`,

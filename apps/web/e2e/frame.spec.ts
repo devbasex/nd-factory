@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { overflowingLabels } from "./support/measure.ts";
 
 // 枠の動き（docs/nd-factory/detail/web-routes.md の「ナビゲーション」と web-foundation.md の「端末の幅」）。
 // キーボードでの移動・下端の帯・設定の区分のタブ・横にしたスマートフォン
@@ -45,7 +46,8 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await expect(button).toBeFocused();
   // 会話はチームが分からず、セッションのコンテナはプロジェクトのリポジトリから分かる
   await expect(rows(page)).toHaveCount(2);
-  await tabTo(page, page.getByRole("button", { name: "すべてのチームを出す" }));
+  await tabTo(page, page.getByRole("button", { name: "すべてのチームを表示" }));
+  expect(await overflowingLabels(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(rows(page)).toHaveCount(4);
 

@@ -14,7 +14,7 @@ for (const [scenario, state] of [
 ] as const) {
   test(`scenario=${scenario} は ${state} の状態を出す`, async ({ page }) => {
     await page.goto(`${LIST}?scenario=${scenario}`);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("承認待ちの一覧");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("対応待ちの一覧");
     await expect(page.locator(main).first()).toHaveAttribute("data-state", state);
   });
 }

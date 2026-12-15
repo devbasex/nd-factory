@@ -140,7 +140,7 @@ test("R2 のマシンに ndf run で流している Issue を出し、切れ目�
   await byMachine(page);
   await page.getByText("ndf run の Issue 2 件").click();
   await expect(page.locator('[data-run="101"]')).toContainText("工程: build");
-  await expect(page.locator('[data-run="102"]')).toContainText("止まった工程: check");
+  await expect(page.locator('[data-run="102"]')).toContainText("停止した工程: check");
   expect(await fits(page)).toBe(true);
 });
 

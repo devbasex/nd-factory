@@ -22,7 +22,7 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 画面には、登録するマシンの OS（macOS・Linux・Windows の WSL2）ごとのコマンドが 1 つ出る。Node.js 24 以上を入れたうえで、登録するマシンのターミナルに貼る。コマンドは、配布物の取得と SHA-256 の照合・端末キーの作成・登録・常駐サービス（`install`）・Claude Code の hook（`hook-install`）までを続けて行う。途中で登録先のアカウントが出たら、自分のものかを確かめ、画面に出ている 6 桁の確認コードをターミナルに打つ。自分で始めた登録でなければ、何も打たずに Enter を押す。何も登録せず、作った端末キーと取った配布物を消して終わる。コマンドは 10 分の間に 1 回だけ使え、確認コードを 3 回違えると使えなくなる。そのときは画面の「コードを作り直す」を押す。途中で画面を読み直しても、登録は続く。コマンドを打つ前なら「コードを作り直す」を、マシンが見つかった後なら「確認コードを出し直す」を押し、新しい確認コードを打つ。登録済みのマシンで打つと、同じアカウントなら常駐サービスと hook を入れ直す（更新）。別のアカウントに登録済みなら、何も変えずに止まる。
 
-前の手順で入れる（画面の「前の手順で登録する」）ときは、出る 3 つの手順のとおりに進める。
+前の手順で入れる（画面の「以前の方法で登録する」）ときは、出る 3 つの手順のとおりに進める。
 
 1. nd ランタイムのファイル（`nd-runtime.mjs`）を取り、画面に出る SHA-256 と照合する（macOS は `shasum -a 256 nd-runtime.mjs`、Linux・WSL2 は `sha256sum nd-runtime.mjs`）
 2. `node nd-runtime.mjs init` を打ち、出たフィンガープリントとマシンの名前を画面に入れる
@@ -232,7 +232,7 @@ volumes:
 
 ### 2.3 設置の手順（`nd-relay-container-setup.sh`）
 
-次の中身を、開発コンテナの定義の隣（例: `.devcontainer/nd-relay-container-setup.sh`）に置く。マシンの登録の画面（R20）の「前の手順で登録する」にも同じ中身が出る。2 回目からは、最初に作ったコンテナの ID をそのまま使う。
+次の中身を、開発コンテナの定義の隣（例: `.devcontainer/nd-relay-container-setup.sh`）に置く。マシンの登録の画面（R20）の「以前の方法で登録する」にも同じ中身が出る。2 回目からは、最初に作ったコンテナの ID をそのまま使う。
 
 ```sh
 #!/bin/sh
@@ -280,7 +280,7 @@ if [ -L "$link" ]; then
   old=$(readlink -f "$link" || true)
   if [ -n "$old" ] && [ -d "$old" ] && [ "$old" != "$(readlink -f "$dir/projects")" ]; then
     cp -a "$old/." "$dir/projects/"
-    echo "会話ログを $old からコピーしました（$old は消していません）"
+    echo "会話ログを $old からコピーしました（$old は残しています）"
   fi
 elif [ -d "$link" ]; then
   # ふつうのディレクトリのとき: 写した後、元は消さずに名前を変えて控えとして残す
@@ -353,7 +353,7 @@ restore)
   tar -xf -
   ;;
 *)
-  echo "save か restore を付けてください" >&2
+  echo "引数に save か restore を指定してください" >&2
   exit 2
   ;;
 esac
@@ -383,7 +383,7 @@ esac
   backup="$HOME/nd-relay-logs-dev.tar"
   logs=$(cat nd-relay-logs.sh)
   if [ -e "$backup" ]; then
-    echo "前回の控え $backup が残っています。会話ログを戻し終えていれば消し、まだなら別の名前に変更して残してから、もう一度実行してください" >&2
+    echo "前回の退避ファイル $backup が残っています。会話ログを復元済みなら削除し、まだなら別の名前に変更してから、もう一度実行してください" >&2
     exit 1
   fi
   docker exec --user vscode dev sh -c "$logs" sh save > "$backup.part"
@@ -402,7 +402,7 @@ esac
   logs=$(cat nd-relay-logs.sh)
   docker exec -i --user vscode dev sh -c "$logs" sh restore < "$backup"
   docker exec -i --user vscode dev sh -s < nd-relay-container-setup.sh
-  echo "会話ログを戻しました。控えは $backup にあります"
+  echo "会話ログを復元しました。退避ファイルは $backup にあります"
 )
 ```
 
@@ -417,7 +417,7 @@ esac
   backup="$HOME/nd-relay-logs-dev.tar"
   logs=$(cat nd-relay-logs.sh)
   if [ -e "$backup" ]; then
-    echo "前回の控え $backup が残っています。会話ログを戻し終えていれば消し、まだなら別の名前に変更して残してから、もう一度実行してください" >&2
+    echo "前回の退避ファイル $backup が残っています。会話ログを復元済みなら削除し、まだなら別の名前に変更してから、もう一度実行してください" >&2
     exit 1
   fi
   old=$(docker compose ps -aq dev)
@@ -430,7 +430,7 @@ esac
   docker compose up -d dev
   if [ -n "$old" ]; then
     docker compose exec -T dev sh -c "$logs" sh restore < "$backup"
-    echo "会話ログを戻しました。控えは $backup にあります"
+    echo "会話ログを復元しました。退避ファイルは $backup にあります"
   fi
   docker compose exec -T dev sh -s < nd-relay-container-setup.sh
   docker compose exec dev bash
@@ -622,6 +622,6 @@ aws dynamodb get-item --profile <profile の名前> \
 | 設置の手順が「マウントされていません」で止まる | 開発コンテナの定義に 2.2 の数行を足して、コンテナを作り直したか。作り直す前に、2.4 の手順で会話ログを退避する |
 | 画面にあるはずのセッションが出ない | `nd-runtime status` で、そのセッションが「読めない」ならその理由（4. の表）。「送らない（ND_RUNTIME_NO_RELAY）」なら起動のときの環境変数。一覧に無ければ、hook を入れた後に始めた会話か。一時停止中なら `resume` |
 | 「nd ランタイムを更新してください」 | 5. の手順で更新する |
-| 「送る量の上限に達しています」 | しばらく待つ（会話は手元に残り、上限が戻ると続きから届く）。続くときは、長い出力を繰り返すセッションが無いかを `nd-runtime status` で見る。上限の値は設置した人が設置の設定で変えられる |
+| 「送る量の上限に達しています」 | しばらく待つ（会話は手元に残り、上限がリセットされると続きから届く）。続くときは、長い出力を繰り返すセッションが無いかを `nd-runtime status` で見る。上限の値は設置した人が設置の設定で変えられる |
 
 Secure Enclave を使えないとき・TPM の権限の対処は、端末キーを作る `init` の実装のときにこの文書へ足す。systemd の linger などの常駐サービスの対処は、「1.4 OS ごとの対処」にある。

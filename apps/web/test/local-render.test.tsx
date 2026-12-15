@@ -356,14 +356,14 @@ describe("UnitView の種類ごとの描き方", () => {
     const load = vi.fn().mockResolvedValueOnce(["元の行の文"]).mockResolvedValueOnce(null);
     const { host } = view(human("a"), { sources: { load } });
     expect(load).not.toHaveBeenCalled();
-    click(buttonNamed(host, "元の行を出す"));
+    click(buttonNamed(host, "元の行を表示"));
     await act(async () => {});
     expect(host.textContent).toContain("元の行の文");
     const missing = view(human("b"), { sources: { load } }).host;
-    click(buttonNamed(missing, "元の行を出す"));
+    click(buttonNamed(missing, "元の行を表示"));
     await act(async () => {});
-    expect(missing.textContent).toContain("この行は持っていません。以前のメッセージを読み込むと表示できます");
-    expect(view(human("c"), { sources: NO_SOURCES }).host.textContent).not.toContain("元の行を出す");
+    expect(missing.textContent).toContain("この行はまだ読み込んでいません。以前のメッセージを読み込むと表示できます");
+    expect(view(human("c"), { sources: NO_SOURCES }).host.textContent).not.toContain("元の行を表示");
   });
 });
 
@@ -467,18 +467,18 @@ describe("画像", () => {
   it("SVG と描かない種類は読まず、`<img>` も出さない", () => {
     const load = vi.fn();
     const { host } = render(<ImageView image={ref("image/svg+xml")} images={{ load }} />);
-    expect(host.textContent).toContain("画像（image/svg+xml。この画面では描きません）");
+    expect(host.textContent).toContain("画像（image/svg+xml。この画面では表示できません）");
     expect(host.querySelector("img, button")).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
 
-  it("読めなければ「画像を描けませんでした」を出し、もう 1 度押せる", async () => {
+  it("読めなければ「画像を表示できませんでした」を出し、もう 1 度押せる", async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error("壊れた")).mockResolvedValueOnce(new Blob(["x"]));
     Object.assign(URL, { createObjectURL: () => "blob:acme/2", revokeObjectURL: () => {} });
     const { host } = render(<ImageView image={ref("image/webp")} images={{ load }} />);
     click(buttonNamed(host, "画像を表示"));
     await act(async () => {});
-    expect(host.textContent).toContain("画像を描けませんでした");
+    expect(host.textContent).toContain("画像を表示できませんでした");
     click(buttonNamed(host, "画像を表示"));
     await act(async () => {});
     expect(host.querySelector("img")).not.toBeNull();

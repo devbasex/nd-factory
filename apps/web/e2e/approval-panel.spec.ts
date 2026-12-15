@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
-import { smallTargets } from "./support/measure.ts";
+import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
 
 // 会話の承認カードと、承認資料のパネル（#623）。4 つの入口・資料が変わったとき・狭い幅での答え・つながらないとき
@@ -173,8 +173,9 @@ test("リリースの確認は、利用者への影響・バージョンの理�
   await card(page).getByRole("link", { name: "承認資料を読む" }).click();
   await expect(panel(page)).toContainText("利用者への影響");
   await expect(panel(page)).toContainText("機能の追加に当たる");
-  await panel(page).getByRole("button", { name: "含まれる PR 1" }).click();
+  await panel(page).getByRole("button", { name: "含まれる Pull Request 1" }).click();
   await expect(panel(page)).toContainText("#36 請求の一覧を月で絞り込めるようにする");
+  expect(await overflowingLabels(page)).toEqual([]);
 });
 
 test.describe("端末の写し", () => {

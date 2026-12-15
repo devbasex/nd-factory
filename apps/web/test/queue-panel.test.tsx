@@ -192,7 +192,7 @@ describe("実行の詳細", () => {
     expect(check).toContain("6 分 52 秒");
     expect(check).toContain("やり直し 3 回");
     expect(check).toContain("1 failed, 210 passed");
-    expect(check).toContain("前の方は切ってあります");
+    expect(check).toContain("先頭部分は省略しています");
     expect(host.querySelector('[data-step="next"]')?.textContent).toContain("brand_new");
     expect(host.textContent).toContain("一覧を直す");
     expect(host.textContent).toContain("$2.00");

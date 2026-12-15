@@ -246,10 +246,10 @@ describe("承認の詳細（R6）", () => {
     expect(await linkOf(MERGE)).toBeUndefined();
   });
 
-  it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ「無し」と出す", async () => {
+  it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ「なし」と出す", async () => {
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);
-    expect([...host.querySelectorAll("dt")].find((d) => d.textContent === "Pull Request")?.nextElementSibling?.textContent).toBe("無し");
+    expect([...host.querySelectorAll("dt")].find((d) => d.textContent === "Pull Request")?.nextElementSibling?.textContent).toBe("なし");
     click(buttonNamed(host, "差分"));
     expect(host.querySelector("[data-diff]")?.textContent?.trimEnd()).toBe(((DESIGN["material"] as Row)["diff"] as string).trimEnd());
     click(buttonNamed(host, "確認結果"));
@@ -278,7 +278,7 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     const told = (name: string) => host.querySelector(`[data-item="${name}"]`);
     expect(told("behavior_change")?.getAttribute("data-told")).toBe("known");
-    expect(told("impact")?.textContent).toBe("無し: 文書だけの変更");
+    expect(told("impact")?.textContent).toBe("なし: 文書だけの変更");
     expect(told("unverified")?.textContent).toBe("取得できませんでした: 回答が途中で切れた");
     // 取れなくても、見つかった分は出す
     expect(host.querySelector("[data-material]")?.textContent).toContain("問題が起きたときの影響: 遅くなる");
@@ -303,7 +303,7 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     const text = host.querySelector("[data-material]")!.textContent;
     for (const part of ["利用者への影響", "請求の一覧を、月で絞り込める", "バージョンの理由", "機能の追加に当たる", "取得できませんでした: 判断の回答に書かれていなかった"]) expect(text).toContain(part);
-    click(buttonNamed(host, "含まれる PR 1"));
+    click(buttonNamed(host, "含まれる Pull Request 1"));
     expect(host.querySelector('[data-item="included_pulls"]')?.textContent).toContain("#36");
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
   });
@@ -351,7 +351,7 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     expect(host.querySelector("[data-material]")).not.toBeNull();
     expect(host.querySelector("[data-answers]")).toBeNull();
-    expect(host.querySelector("[data-owner-only]")?.textContent).toContain("PC のオーナーだけ");
+    expect(host.querySelector("[data-owner-only]")?.textContent).toContain("PC を登録した人だけ");
   });
 
   it("起票の依頼は、送信先・公開範囲・題・本文・ラベルを出し、答えは「起票する」と「起票しない」の 2 つだけ", async () => {
@@ -401,7 +401,7 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     expect(host.querySelector("[data-answers]")).toBeNull();
     expect(host.textContent).toContain("この依頼はもう回答を待っていません");
-    expect(host.textContent).toContain("取り消した");
+    expect(host.textContent).toContain("取り消し済み");
   });
 
   it("409 version_mismatch は「承認資料が変わりました」と新しい資料を出し、もう一度押せる", async () => {

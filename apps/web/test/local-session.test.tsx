@@ -341,9 +341,9 @@ describe("LocalSession", () => {
     expect(text(host)).toContain("会話ログのファイルが切り替わりました");
   });
 
-  it("conductor の会話では「Issue の実行の会話は読むだけです」が出る", async () => {
+  it("conductor の会話では「Issue の実行の会話は閲覧のみできます」が出る", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ role: "conductor" }) }));
-    expect(text(host)).toContain("Issue の実行の会話は読むだけです");
+    expect(text(host)).toContain("Issue の実行の会話は閲覧のみできます");
   });
 
   it("organizer の会話では「読むだけです」を出さない", async () => {
@@ -645,7 +645,7 @@ describe("手元の問いに画面から答える（#400）", () => {
     click(option(host, "API"));
     await press(host, "回答を送信");
     expect(sent(world)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: QUESTION, answers: ["案 A", "API, 文書"] }]);
-    expect(host.textContent).toContain("PC へ渡す前");
+    expect(host.textContent).toContain("PC への送信待ち");
     expect(buttonNamed(host, "回答を送信")).toBeUndefined();
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
     await advance(2000);
@@ -761,7 +761,7 @@ describe("会話の文", () => {
     expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: null, answers: ["テストも足して"] }]);
     expect(textarea(host)?.value).toBe("");
     expect(shown(host)).toEqual([["テストも足して", "pending"]]);
-    expect(host.textContent).toContain("待っています");
+    expect(host.textContent).toContain("PC への送信待ち");
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
     await advance(2000);
     expect(host.textContent).toContain("PC の Claude Code へ渡しました");

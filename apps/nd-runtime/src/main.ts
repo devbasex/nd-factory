@@ -26,7 +26,7 @@ export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? _
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>]
                                              画面に出たコマンド 1 つで、端末キー・登録・常駐サービス・hook までを終える
-  init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作成する
+  init [--new-key [--force]]                 端末キーを OS のキーの保管庫に作成する
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
                                              登録トークンを標準入力で受け、最初のハートビートを送る
   run                                        常駐して、PC の会話を画面へ送る（常駐サービスが実行する）
@@ -36,8 +36,8 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   install [--yes] [--config-dir <パス>]... [--run-repo <パス>]... [--tool <名前>]... [--session-titles <on|off>]
                                              常駐サービスとしてインストールする（--config-dir は読む設定のディレクトリを、
                                              --run-repo は ndf run の進み具合を送るリポジトリを、
-                                             --tool はサービスの PATH に道具を追加する。
-                                             --session-titles は会話の今の状況のタイトルを作成するか。既定は on）
+                                             --tool はサービスの PATH にツールを追加する。
+                                             --session-titles は会話の状況を表すタイトルを自動で作成するか。既定は on）
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   hook-install                               Claude Code の hook をインストールする（これから始める会話を画面と連携する）
   hook-uninstall                             Claude Code の hook をアンインストールする

@@ -4,7 +4,7 @@ import { attentionCounts, attentionOf, SettingsPlaceContext, type Attention } fr
 import { type SettingsItem, SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 設定の 3 区分の枠（#621）。要対応の数え方・タブの件数・次にする対応・項目の行
+// 設定の 3 区分の枠（#621）。要対応の数え方・タブの件数・次に必要な対応・項目の行
 
 type Machine = ListRow<"machines.list">;
 const machine = (over: Partial<Machine> = {}) =>

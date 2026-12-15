@@ -58,7 +58,7 @@ test("図を描き、描けない図は理由とソースを出し、ほかの�
   await expect(page.locator('[data-diagram="drawn"]')).toHaveCount(2, { timeout: 30_000 });
   const failed = page.locator('[data-diagram="failed"]');
   await expect(failed).toHaveCount(1);
-  await expect(failed.getByRole("note")).toContainText("描けませんでした");
+  await expect(failed.getByRole("note")).toContainText("表示できませんでした");
   await expect(failed.locator("pre")).toContainText("A --> --> ((");
   // 描けた画像が、元の大きさを超えずに出ている
   const [natural, shown] = await page.locator('[data-diagram="drawn"] img').first().evaluate((img: HTMLImageElement) => [img.naturalWidth, img.getBoundingClientRect().width]);

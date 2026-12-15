@@ -79,7 +79,7 @@ describe("起動のときの再開と専用の戻り先", () => {
     const done = await load(signingOut(env.port, signin), () => document.querySelector('[data-part="signout-notice"]') !== null);
 
     const notices = [...done.querySelectorAll('[data-part="signout-notice"]')].map((n) => n.textContent);
-    expect(notices).toEqual([`ログインの連携は解除されていません（${t("errors.reason.last_login")}）。サインインし直して、自分の設定で確認してください`]);
+    expect(notices).toEqual([`サインイン方法の連携は解除されていません（${t("errors.reason.last_login")}）。サインインし直して、自分の設定で確認してください`]);
     expect(done.querySelector('[data-state="signin"]')).not.toBeNull();
     expect(done.textContent).toContain(t("signout.idpHint"));
     expect(localStorage.getItem(SIGNOUT_FLAG_KEY)).toBeNull();

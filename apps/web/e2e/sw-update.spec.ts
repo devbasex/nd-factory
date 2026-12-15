@@ -9,7 +9,7 @@ test.skip(({ viewport }) => viewport?.width !== 1280);
 
 const OLD = "https://api.example.com";
 const NEW = "https://api2.example.com";
-const WAITING = "ログインの設定を待っています";
+const WAITING = "サインインの設定を待っています";
 
 let delivery: Delivery;
 let versions: Release[];
