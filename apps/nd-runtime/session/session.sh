@@ -51,6 +51,10 @@ init | auth-init)
   install -d -m 700 -o node -g node "/nd-relay/$id"
   ;;
 
+# Claude アカウントのログインの待ち（NDF が 1 段目で裏に残す claude auth login）を、2 段目まで生かしておくコンテナの本体。
+# 1 段目と 2 段目は docker exec でこのコンテナへ打つ。$2 秒（ログインの期限）で終わり、コンテナごと待ちを消す
+hold) exec sleep "$2" ;;
+
 # 認証ボリュームだけをマウントした一時のコンテナで、NDF の認証のログインの CLI を動かす（machines.md の「画面からの認証」）。
 # URL とコードは出力へ出す。Claude アカウントの認証コードは標準入力の 1 行で受け、引数・環境変数・ファイルに置かない。CLI が無ければ 127
 login)

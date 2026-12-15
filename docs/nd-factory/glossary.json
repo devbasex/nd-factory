@@ -397,6 +397,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "ログインの待ちのコンテナ",
+      "context": "execution",
+      "meaning": "画面からの Claude アカウントの追加で、NDF が 1 段目で残す認証コードの待ちを 2 段目まで生かしておく、認証ボリュームだけをマウントしたコンテナ。ログイン 1 回に 1 つで、2 段とも `docker exec` で打つ。2 段目が済むか・取り消すか・10 分の期限で消え、nd ランタイムを起こし直した後の残りも消す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "登録コード",
       "context": "execution",
       "meaning": "手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの",

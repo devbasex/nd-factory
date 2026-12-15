@@ -12,12 +12,14 @@ const URL_ = "https://claude.example.com/oauth/authorize?code=true&state=example
 // 作り物の認証コード
 const PLAIN = "example-auth-code-0123456789#example-state";
 const T0 = Date.parse("2026-12-10T03:04:05.000Z");
+const HOLD = `nd-auth-${LOGIN}`;
 
 type Call = { args: readonly string[]; input: string | undefined };
 
 function setup(
   answer: (command: readonly string[], input: string | undefined) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" }),
   authArgs: NdfAuthDeps["authArgs"] = async (command) => [...command],
+  holds: () => Promise<string[] | null> = async () => [],
 ) {
   const calls: Call[] = [];
   const problems: string[] = [];
@@ -26,6 +28,13 @@ function setup(
   const auths = createNdfAuthManager({
     // authArgs は session.sh の command をそのまま返す（docker の前の引数は session-containers.ts が作る）
     authArgs,
+    // 待ちを残すコンテナの起動と、そこへ打つ docker exec は、名前と command だけを並べる
+    authHoldArgs: async (name, seconds, onImage) => {
+      const built = await authArgs(["hold", String(seconds)], true, name, onImage);
+      return built === null ? [] : ["run", name, ...built];
+    },
+    authExecArgs: (name, command) => ["exec", name, ...command],
+    authHolds: holds,
     docker: async (args, opts) => {
       calls.push({ args, input: opts?.input });
       return answer(args, opts?.input);
@@ -52,15 +61,20 @@ const sample = (name: keyof typeof added.samples): CommandResult => ({ code: add
 const ndfSteps =
   (code: keyof typeof added.samples = "code_succeeded", url: CommandResult = sample("url_waiting")) =>
   (command: readonly string[]): CommandResult =>
-    command[1] === "claude-url" ? url : command[1] === "claude-code" ? sample(code) : { code: 0, stdout: "{}", stderr: "" };
+    command.includes("claude-url") ? url : command.includes("claude-code") ? sample(code) : { code: 0, stdout: "{}", stderr: "" };
 const urlStep = ndfSteps();
 
 describe("Claude アカウントのログイン", () => {
-  it("1 段目で URL と公開鍵を知らせ、受け取った暗号文をすぐ受け取ったと知らせてから開き、認証コードを標準入力だけで 2 段目へ渡す", async () => {
+  it("1 段目で URL と公開鍵を知らせ、受け取った暗号文をすぐ受け取ったと知らせてから開き、認証コードを標準入力だけで、1 段目と同じコンテナの 2 段目へ渡す", async () => {
     const at = setup(urlStep);
     at.auths.accept([at.login()]);
     await at.auths.idle();
-    expect(at.calls.map((c) => c.args)).toEqual([["login", "claude-url", "main"]]);
+    // 同じ名前の残りを消してから、期限（10 分）で終わる待ちのコンテナを起動し、そこへ 1 段目を打つ。待ちに進んだらコンテナを残す
+    expect(at.calls.map((c) => c.args)).toEqual([
+      ["rm", "--force", HOLD],
+      ["run", HOLD, "hold", "600"],
+      ["exec", HOLD, "login", "claude-url", "main"],
+    ]);
     const waiting = at.auths.reports()[0];
     expect(waiting).toMatchObject({ login_id: LOGIN, kind: "waiting", url: URL_, user_code: null });
     const publicKey = waiting?.kind === "waiting" ? (waiting.public_key ?? "") : "";
@@ -69,13 +83,15 @@ describe("Claude アカウントのログイン", () => {
     at.auths.accept([at.login({ state: "sent", sealed: await sealCode(publicKey, PLAIN) })]);
     await at.auths.idle();
     expect(at.auths.reports().map((r) => r.kind)).toEqual(["received", "succeeded"]);
-    const second = at.calls[1];
-    expect(second).toEqual({ args: ["login", "claude-code", "main"], input: `${PLAIN}\n` });
+    expect(at.calls.slice(3)).toEqual([
+      { args: ["exec", HOLD, "login", "claude-code", "main"], input: `${PLAIN}\n` },
+      // 待ちは使い回せないので、済んだらコンテナを消し、状態を読み直す
+      { args: ["rm", "--force", HOLD], input: undefined },
+      { args: ["status"], input: undefined },
+    ]);
     // 平文は引数に無い
     expect(JSON.stringify(at.calls.map((c) => c.args))).not.toContain(PLAIN);
     expect(JSON.stringify(at.auths.reports())).not.toContain(PLAIN);
-    // 終わった後に状態を読み直す
-    expect(at.calls[2]?.args).toEqual(["status"]);
   });
 
   it.each([
@@ -94,6 +110,33 @@ describe("Claude アカウントのログイン", () => {
       { login_id: LOGIN, kind: "received" },
       { login_id: LOGIN, kind: "failed", problem },
     ]);
+    // 失敗しても、待ちのコンテナを消す
+    expect(at.calls.at(-1)?.args).toEqual(["rm", "--force", HOLD]);
+  });
+
+  it("待ちのコンテナが期限で消えていたら、2 段目は expired を知らせる", async () => {
+    const at = setup((command) => (command.includes("claude-code") ? { code: 1, stdout: "", stderr: `Error response from daemon: No such container: ${HOLD}` } : urlStep(command)));
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    const waiting = at.auths.reports()[0];
+    at.auths.sent(at.auths.reports(), undefined);
+    at.auths.accept([at.login({ state: "sent", sealed: await sealCode(waiting?.kind === "waiting" ? (waiting.public_key ?? "") : "", PLAIN) })]);
+    await at.auths.idle();
+    expect(at.auths.reports().at(-1)).toEqual({ login_id: LOGIN, kind: "failed", problem: "expired" });
+  });
+
+  it("1 段目が待ちに進めなければ、待ちのコンテナを残さない。起動できなければ CLI を打たない", async () => {
+    const stoppedFirst = setup(ndfSteps("code_succeeded", { code: 1, stdout: JSON.stringify({ tool: "relay", status: "stopped", summary: "登録済み: main", items: [], metrics: {}, cause: { kind: "refused", detail: "x" } }), stderr: "" }));
+    stoppedFirst.auths.accept([stoppedFirst.login()]);
+    await stoppedFirst.auths.idle();
+    expect(stoppedFirst.calls.at(-1)?.args).toEqual(["rm", "--force", HOLD]);
+
+    const notStarted = setup((command) => (command[0] === "run" ? { code: 125, stdout: "", stderr: "Conflict" } : urlStep(command)));
+    notStarted.auths.accept([notStarted.login()]);
+    await notStarted.auths.idle();
+    expect(notStarted.calls.some((c) => c.args[0] === "exec")).toBe(false);
+    expect(notStarted.calls.at(-1)?.args).toEqual(["rm", "--force", HOLD]);
+    expect(notStarted.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_failed" }]);
   });
 
   it("1 段目が終了コード 3 と input_missing を返したら、items の URL で待ちに進む。終了コード 0 で URL があっても同じ", async () => {
@@ -138,7 +181,9 @@ describe("Claude アカウントのログイン", () => {
       { login_id: LOGIN, kind: "received" },
       { login_id: LOGIN, kind: "failed", problem: "cli_failed" },
     ]);
-    expect(at.calls.some((c) => c.args[1] === "claude-code")).toBe(false);
+    expect(at.calls.some((c) => c.args.includes("claude-code"))).toBe(false);
+    // 開けない 2 段目でも、待ちのコンテナを消す
+    expect(at.calls.at(-1)?.args).toEqual(["rm", "--force", HOLD]);
   });
 
   it("処理中と、知らせを送る前のログインは二重に受けない", async () => {
@@ -148,7 +193,7 @@ describe("Claude アカウントのログイン", () => {
     await at.auths.idle();
     at.auths.accept([at.login()]);
     await at.auths.idle();
-    expect(at.calls).toHaveLength(1);
+    expect(at.calls.filter((c) => c.args.includes("claude-url"))).toHaveLength(1);
   });
 });
 
@@ -351,6 +396,8 @@ describe("取り消しと、認証を外す指示", () => {
     at.auths.accept([], [LOGIN]);
     await at.auths.idle();
     expect(at.auths.reports()).toEqual([CANCELLED]);
+    // 待ちのコンテナを消す
+    expect(commands(at)).toContain(`rm --force ${HOLD}`);
     at.auths.sent(at.auths.reports(), undefined);
     at.auths.accept([at.login({ state: "sent", sealed })]);
     await at.auths.idle();
@@ -381,6 +428,35 @@ describe("取り消しと、認証を外す指示", () => {
     await at.auths.idle();
     expect(commands(at)).toEqual(["logout claude main"]);
     expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem }]);
+  });
+});
+
+describe("nd ランタイムを起こし直した後", () => {
+  it("最初の読み直しで、前の nd ランタイムが残した待ちのコンテナを消す。進めているログインの分と、2 回目からは消さない", async () => {
+    const OLD = "nd-auth-aul_01935b4e-7c2a-7d10-8f3e-00000000e800";
+    const at = setup(urlStep, undefined, async () => [OLD, HOLD]);
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    at.auths.refresh();
+    await at.auths.idle();
+    const removed = at.calls.filter((c) => c.args[0] === "rm").map((c) => c.args[2]);
+    expect(removed).toEqual([HOLD, OLD]);
+    at.clock.ms += 20 * 60_000;
+    at.auths.refresh();
+    await at.auths.idle();
+    expect(at.calls.filter((c) => c.args[0] === "rm")).toHaveLength(2);
+  });
+
+  it("Docker を読めなければ、次の回に消し直す", async () => {
+    let listed: string[] | null = null;
+    const at = setup(undefined, undefined, async () => listed);
+    at.auths.refresh();
+    await at.auths.idle();
+    listed = [HOLD];
+    at.clock.ms += 20 * 60_000;
+    at.auths.refresh();
+    await at.auths.idle();
+    expect(at.calls.filter((c) => c.args[0] === "rm").map((c) => c.args[2])).toEqual([HOLD]);
   });
 });
 

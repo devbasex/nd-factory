@@ -437,6 +437,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     docker: collector.docker,
     stream: deps.dockerStream ?? createStreamRunner("docker"),
     authArgs: (command, build, name, onImage) => sessionContainers.authArgs(command, build, name, onImage),
+    authHoldArgs: (name, seconds, onImage) => sessionContainers.authHoldArgs(name, seconds, onImage),
+    authExecArgs: (name, command) => sessionContainers.authExecArgs(name, command),
+    authHolds: () => sessionContainers.authHolds(),
     now,
     onReport: () => waker.wake(),
     // 理由のコードだけを残す。URL・コード・認証コードは書かない
