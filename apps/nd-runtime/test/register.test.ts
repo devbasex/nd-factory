@@ -62,7 +62,7 @@ describe("registerCommand", () => {
     server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 60 }));
     const result = await register({ api: server.origin, stdin: "ndfm_broken\n" });
     expect(result.code).toBe(2);
-    expect(result.err.join("\n")).toContain("登録の token の形が違います");
+    expect(result.err.join("\n")).toContain("登録トークンの形式が違います");
     expect(server.requests).toHaveLength(0);
     expect((await readState(dir))!.token).toBeUndefined();
   });

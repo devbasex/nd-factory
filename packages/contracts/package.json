@@ -37,7 +37,8 @@
     "./generated/dummy/*": "./generated/dummy/*",
     "./db-prep": "./src/db-prep.ts",
     "./api-timing": "./src/api-timing.ts",
-    "./api-env": "./src/api-env.ts"
+    "./api-env": "./src/api-env.ts",
+    "./wording": "./src/wording.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

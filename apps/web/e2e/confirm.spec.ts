@@ -53,11 +53,11 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   const approvals = [OPEN, CLOSED, CHANGED];
   await cacheApprovals(page, approvals);
   await context.setOffline(true);
-  await expect(banner(page)).toContainText("つながっていません");
+  await expect(banner(page)).toContainText("オフライン");
   for (const id of approvals) {
     await waitingRow(page, id).getByRole("link").click();
     await requestChanges(page);
-    await expect(main(page)).toContainText("つながってから確定");
+    await expect(main(page)).toContainText("オンラインになってから確定");
     await expect(main(page).locator("[data-answered]")).toHaveCount(0);
     await page.goBack();
   }
@@ -75,7 +75,7 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await expect(main(page).locator("[data-answered]")).toContainText("却下");
   await page.goBack();
   await waitingRow(page, CLOSED).getByRole("link").click();
-  await expect(main(page)).toContainText("この依頼はもう答えを待っていません");
+  await expect(main(page)).toContainText("この依頼はもう回答を待っていません");
   await expect(main(page).locator("[data-answered]")).toHaveCount(0);
   await page.goBack();
   await waitingRow(page, CHANGED).getByRole("link").click();
@@ -119,15 +119,15 @@ test("つながっていないとき、つながってから押す操作は押�
   await page.goBack();
   await expect(send).toBeDisabled();
   // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない
-  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "送る", exact: true }) }).getByText("つながると使えます")).toBeVisible();
-  await expect(send).toHaveAccessibleDescription("つながると使えます");
+  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "送る", exact: true }) }).getByText("オンラインになると使えます")).toBeVisible();
+  await expect(send).toHaveAccessibleDescription("オンラインになると使えます");
   // 承認待ちの一覧で依頼の行を押すと、通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
   await bell.click();
   await expect(unread(OPEN)).toBeVisible();
   await waitingRow(page, OPEN).getByRole("link").click();
   await page.goBack();
-  await expect(banner(page)).toContainText("つながっていません");
+  await expect(banner(page)).toContainText("オフライン");
   expect(await sentWith(page, "ntc_")).toEqual([]);
 
   await context.setOffline(false);
@@ -137,7 +137,7 @@ test("つながっていないとき、つながってから押す操作は押�
 test("connection=pending は確定待ちが 1 件ある状態で、取り下げると消える", async ({ page }) => {
   await page.goto(`${DUMMY}/p/${PROJECT_A}/approvals/${OPEN}?connection=pending`);
   await expect(banner(page)).toContainText("確定待ち 1 件");
-  await expect(main(page)).toContainText("つながってから確定");
+  await expect(main(page)).toContainText("オンラインになってから確定");
   await button(page, "取り下げる").click();
   await expect(page.getByText("確定待ち 1 件")).toHaveCount(0);
   await expect(button(page, "承認")).toBeVisible();
@@ -150,11 +150,11 @@ test("connection=offline で押した確定待ちは、開き直しても残る"
   await expect(button(page, "承認")).toBeVisible();
   await expect.poll(() => snapshotCount(page, "approval")).toBe(1);
   await page.goto(`${detail}?connection=offline`);
-  await expect(banner(page)).toContainText("つながっていません");
+  await expect(banner(page)).toContainText("オフライン");
   await button(page, "承認").click();
   await expect(banner(page)).toContainText("確定待ち 1 件");
-  await expect(main(page)).toContainText("つながってから確定");
+  await expect(main(page)).toContainText("オンラインになってから確定");
   await page.reload();
   await expect(banner(page)).toContainText("確定待ち 1 件");
-  await expect(main(page)).toContainText("つながってから確定");
+  await expect(main(page)).toContainText("オンラインになってから確定");
 });

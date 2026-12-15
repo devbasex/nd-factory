@@ -85,7 +85,7 @@ describe("statusCommand", () => {
     const text = fake.out.join("\n");
     expect(text).toContain(MACHINE_ID);
     expect(text).toContain("キーの保存先 file");
-    expect(text).toContain("常駐: 動いています（版 0.1.0");
+    expect(text).toContain("常駐: 動いています（バージョン 0.1.0");
     expect(text).toContain("  ホスト:");
     expect(text).toContain("w-org（オーガナイザー・organizer）: 送っている・status あり");
     expect(text).toContain("w-quiet（秘密の作業・conductor）: 送らない（ND_RUNTIME_NO_RELAY）");
@@ -93,7 +93,7 @@ describe("statusCommand", () => {
     expect(text).toContain("コンテナ c1-aaaaaa（開発 1）:");
     expect(text).toContain("収集コンテナ: running");
     expect(text).toContain("c1-aaaaaa（開発 1）: 動いている（最後に変わった時刻 2026-12-10T01:04:00.000Z）");
-    expect(text).toContain("最後に送った時刻: 2026-12-10T01:05:00.000Z・最後にサービスが受けた時刻: 2026-12-10T01:05:00.000Z");
+    expect(text).toContain("最終送信: 2026-12-10T01:05:00.000Z・サービスの最終受信: 2026-12-10T01:05:00.000Z");
     expect(text).toContain(`ログ: ${join(dir, "logs")}`);
     expect(text).not.toContain(TOKEN.split(".")[2]!);
     expect(text).not.toContain("server-nonce-0001");
@@ -110,9 +110,9 @@ describe("statusCommand", () => {
   });
 
   it.each([
-    ["version", "知らない status_version"],
+    ["version", "未対応の status_version"],
     ["not_found", "ndf が見つからない"],
-    ["too_old", "ndf が古く、--status を知らない"],
+    ["too_old", "ndf が古く、--status に対応していない"],
     ["timeout", "時間内に返らない"],
   ] as const)("ndf run の進み具合を読むリポジトリごとに、送る件数と、送らない理由を出す（%s）", async (reason, label) => {
     await registered();
@@ -122,7 +122,7 @@ describe("statusCommand", () => {
     await statusCommand(dir, { json: false }, fake.io);
     const text = fake.out.join("\n");
     expect(text).toContain("/work/acme-app: 2 件を送る");
-    expect(text).toContain("#103: 送らない（出力の形が、知っている形と違う）");
+    expect(text).toContain("#103: 送らない（出力の形式が、対応している形式と違う）");
     expect(text).toContain(`ndf run --status: 送らない（${label}`);
   });
 
@@ -190,7 +190,7 @@ describe("statusCommand", () => {
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     const text = fake.out.join("\n");
-    expect(text).toContain("nd ランタイムを更新してください（必要な版 0.2.0）");
+    expect(text).toContain("nd ランタイムを更新してください（必要なバージョン 0.2.0）");
     expect(text).toContain(`送る量の上限で待っています（storage_limit、再開 ${until}）`);
   });
 

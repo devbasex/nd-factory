@@ -83,7 +83,7 @@ test("旧い版のタブは新しい版を反映した後も自分の版のチ�
   expect(await status(next, b.lazyChunk)).toBe(200);
 });
 
-const switchButton = (page: Page) => page.getByRole("button", { name: "新しい版に切り替える" });
+const switchButton = (page: Page) => page.getByRole("button", { name: "新しいバージョンに切り替える" });
 const status = (page: Page, path: string) => page.evaluate(async (url) => (await fetch(url)).status, path);
 // 読み直すと消える印
 const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { ndMark: true }));

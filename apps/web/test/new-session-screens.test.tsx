@@ -104,7 +104,7 @@ describe("新しいセッションのダイアログ", () => {
     expect(select.value).toBe("mch_acme-big");
     expect([...select.options].filter((o) => o.disabled).map((o) => o.value)).toEqual(["mch_acme-off", "mch_acme-old"]);
     const reasons = [...host.querySelectorAll("[data-machine-block]")].map((li) => li.textContent);
-    expect(reasons).toEqual(["acme-off: このチームでの使用がオフです", "acme-old: Docker が古いです（26 以降が要ります）"]);
+    expect(reasons).toEqual(["acme-off: このチームでの使用がオフです", "acme-old: Docker が古いです（26 以降が必要です）"]);
     // 公開リポジトリでは、書き込み権限のある人の Issue だけを開発すると知らせる
     expect(host.querySelector('[data-part="public-note"]')?.textContent).toContain("書き込み権限のある人が作成した Issue だけ");
     expect(host.querySelector('a[href="/t/team_a?item=projects&new=1"]')).not.toBeNull();
@@ -113,7 +113,7 @@ describe("新しいセッションのダイアログ", () => {
   it("選べるマシンが無ければ、マシンの設定へ案内する", async () => {
     const { host } = await show(feedOf({ machines: [machine("acme-pc", { state: "offline" })] as never }));
     expect(host.querySelector('[data-part="no-machines"]')).not.toBeNull();
-    expect(host.querySelector('[data-machine-block="offline"]')?.textContent).toBe("acme-pc: つながっていません");
+    expect(host.querySelector('[data-machine-block="offline"]')?.textContent).toBe("acme-pc: オフライン");
   });
 
   it("必須の認証がそろっていないマシンでは始められず、理由と直す画面へのリンクを出す", async () => {
@@ -134,7 +134,7 @@ describe("新しいセッションのダイアログ", () => {
   it("ブランチの候補を読めないときも、名前を書いて始められる", async () => {
     const { host, field, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => null);
     expect(host.querySelector("datalist")).toBeNull();
-    expect(host.querySelector('[data-part="branch-note"]')?.textContent).toContain("名前を書いて始められます");
+    expect(host.querySelector('[data-part="branch-note"]')?.textContent).toContain("名前を入力して始められます");
     typeInto(field("ブランチ"), "feature/login");
     expect(await start()).toEqual([expect.objectContaining({ machine_id: MACHINE, repository: "acme/web", branch: "feature/login" })]);
   });

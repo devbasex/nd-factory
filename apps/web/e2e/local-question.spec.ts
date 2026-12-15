@@ -53,10 +53,10 @@ test("説明と見本と直前の本文のリンクが出て、複数の問い�
   // 直前の本文はカードのすぐ上に続き、#番号はセッションのリポジトリの Issue を指す
   await page.getByRole("button", { name: "#108" }).first().click();
   await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/issues/108");
-  await page.getByRole("dialog").getByRole("button", { name: "やめる" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).click();
   await card.getByRole("button", { name: "src/invoice/list.ts:42" }).click();
   await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
-  await page.getByRole("dialog").getByRole("button", { name: "やめる" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).click();
   await expect(card.getByRole("button", { name: "#12" })).toHaveCount(0);
 
   // 下書きは入力欄に入るだけで、答えは送らない
@@ -66,8 +66,8 @@ test("説明と見本と直前の本文のリンクが出て、複数の問い�
   await card.getByRole("radio", { name: "古い順" }).check();
   await card.getByRole("checkbox", { name: "設計書" }).check();
   await card.getByRole("checkbox", { name: "実装" }).check();
-  await card.getByRole("textbox", { name: "ほかの答えを書く" }).nth(1).fill("e2e の見本");
-  await card.getByRole("button", { name: "答えを送る" }).click();
+  await card.getByRole("textbox", { name: "ほかの回答を入力する" }).nth(1).fill("e2e の見本");
+  await card.getByRole("button", { name: "回答を送信" }).click();
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
     expect.objectContaining({ question_id: QUESTION, answers: ["古い順", "実装, 設計書, e2e の見本"] }),
   ]);

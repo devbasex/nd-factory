@@ -72,7 +72,7 @@ describe("HeldListDialog", () => {
     const { host } = setup([item()]);
     await settle();
     expect(host.textContent).toContain("サーバーが受け付けませんでした");
-    expect(host.textContent).toContain("承認の依頼に答える");
+    expect(host.textContent).toContain("承認の依頼に回答する");
     expect(host.querySelector("time")).not.toBeNull();
     expect(host.textContent).toContain("作り物のコメント");
   });
@@ -97,7 +97,7 @@ describe("HeldListDialog", () => {
     await settle();
     click(buttonNamed(host, "破棄する"));
     expect(dialog(host)?.textContent).toContain("破棄すると元に戻せません");
-    click(buttonNamed(dialog(host)!, "やめる"));
+    click(buttonNamed(dialog(host)!, "キャンセル"));
     expect(store.discard).not.toHaveBeenCalled();
 
     click(buttonNamed(host, "破棄する"));
@@ -124,7 +124,7 @@ describe("HeldListDialog", () => {
     const { host, props } = setup([], { quarantined: { items: [{ answerTag: "q-1", kind: "queued" }], discard } });
     await settle();
     expect(host.textContent).toContain("内容を読めません");
-    expect(host.textContent).toContain("キャッシュして送る");
+    expect(host.textContent).toContain("オフラインで保存した操作");
     click(buttonNamed(host, "破棄する"));
     click(buttonNamed(dialog(host)!, "破棄する"));
     await settle();

@@ -89,14 +89,14 @@ test("下端の帯に、つながりとマシンの起動中の数を出し、�
   await expect(bar.locator('[data-fact="connection"]')).toContainText("接続中");
   await expect(bar.locator('[data-fact="machine"]').first()).toHaveText("acme-pc-1 起動中 4");
   await context.setOffline(true);
-  await expect(bar.locator("[data-fact]")).toHaveText(["○ つながっていません"]);
+  await expect(bar.locator("[data-fact]")).toHaveText(["○ オフライン"]);
 });
 
 test("設定の 3 つの区分をタブで行き来し、今の区分に印を付ける（#621）", async ({ page }) => {
   const tabs = page.locator(".nd-settings-tabs a");
   await page.goto(`${DUMMY}${TEAM_PATH}`);
   await expect(page.locator('main [data-state="loading"]')).toHaveCount(0);
-  await expect(tabs).toHaveText([/^自分/, /^自分のマシン/, /^チーム/]);
+  await expect(tabs).toHaveText([/^自分/, /^所有PC/, /^チーム/]);
   expect(await tabs.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual(["/me", "/me/machines", TEAM_PATH]);
   await expect(page.locator('.nd-settings-tabs [aria-current="page"]')).toHaveAttribute("data-tab", "team");
   await tabs.nth(1).click();

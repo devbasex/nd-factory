@@ -27,7 +27,7 @@ test("つながらないまま手元の会話を開き直すと、端末のキ�
   await expect(flow).not.toContainText("発言 10。");
   // つながっていたときに出ていた分が、そのまま出る
   await expect(flow.locator("article")).toHaveCount(online);
-  const note = page.getByText("これより前は、つながると読めます");
+  const note = page.getByText("これより前は、オンラインになると表示できます");
   await expect(note).toBeVisible();
   // 注記は、出ている分より前に置く
   expect(await note.evaluate((el) => (el.compareDocumentPosition(document.querySelector("main .nd-chat-flow")!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)).toBe(true);

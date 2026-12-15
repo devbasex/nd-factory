@@ -127,7 +127,7 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
     io.err(`一時停止の印を書けません: ${reasonOf(error)}`);
     return 1;
   }
-  io.out("一時停止しました。再開するまで会話を送りません（マシンが動いていることだけを送ります）");
+  io.out("一時停止しました。再開するまで会話を送りません（PC が動いていることだけを送ります）");
   return 0;
 }
 
@@ -249,12 +249,12 @@ const CONTAINER_STATE_LABEL: Record<SnapshotContainer["state"], string> = { runn
 
 const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = {
   repo_missing: "リポジトリのディレクトリが無い",
-  not_found: "ndf が見つからない。NDF 12.2.2 以降を入れ、install を打ち直す",
-  too_old: "ndf が古く、--status を知らない。NDF を 12.2.2 以降に上げる",
+  not_found: "ndf が見つからない。NDF 12.2.2 以降をインストールし、install をもう一度実行する",
+  too_old: "ndf が古く、--status に対応していない。NDF を 12.2.2 以降に上げる",
   timeout: "時間内に返らない",
-  failed: "コマンドが失敗した。リポジトリで同じコマンドを打つと理由が出る",
-  version: "知らない status_version。nd ランタイムを更新する",
-  shape: "出力の形が、知っている形と違う",
+  failed: "コマンドが失敗した。リポジトリで同じコマンドを実行すると理由が出る",
+  version: "未対応の status_version。nd ランタイムを更新する",
+  shape: "出力の形式が、対応している形式と違う",
 };
 
 /** 常駐サービスの確かめ方（OS ごと） */
@@ -266,7 +266,7 @@ function serviceHint(io: Io): string {
 export async function statusCommand(dir: string, opts: { json: boolean }, io: Io): Promise<number> {
   const state = await readState(dir);
   if (state?.machine_id === undefined) {
-    io.err("まだ登録していません。init と register を打ってください");
+    io.err("まだ登録していません。init と register を実行してください");
     return 1;
   }
   const running = await lockOwnerAlive(dir);
@@ -311,19 +311,19 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
   }
 
   const r = report.registration;
-  io.out(`登録: マシン ${r.machine_id}・接続先 ${r.api ?? "（無し）"}・マシンの状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（無し）"}`);
+  io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（無し）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（無し）"}`);
   if (running) {
-    io.out(`常駐: 動いています（版 ${report.runtime.version ?? "（不明）"}${report.runtime.started_at === null ? "" : `、起動 ${report.runtime.started_at}`}）`);
+    io.out(`常駐: 動いています（バージョン ${report.runtime.version ?? "（不明）"}${report.runtime.started_at === null ? "" : `、起動 ${report.runtime.started_at}`}）`);
   } else {
-    io.out(`常駐: nd ランタイムが動いていません。常駐サービスを確かめてください: ${serviceHint(io)}`);
+    io.out(`常駐: nd ランタイムが動いていません。常駐サービスを確認してください: ${serviceHint(io)}`);
     if (report.runtime.stopped !== null) io.out(`  止まった理由: ${report.runtime.stopped.reason}（終了コード ${report.runtime.stopped.exit_code}）`);
   }
   io.out(report.paused === null ? "一時停止: していません" : `一時停止: 一時停止中（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
   if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
-  if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register を打ち直してください）");
-  if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要な版 ${report.outdated.min_version}）`);
+  if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register をもう一度実行してください）");
+  if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要なバージョン ${report.outdated.min_version}）`);
   if (limited !== null) io.out(`量の上限: 送る量の上限で待っています（${limited.kind}、再開 ${limited.until}）`);
-  io.out(`最後に送った時刻: ${report.last_request_at ?? "（まだ無い）"}・最後にサービスが受けた時刻: ${report.last_ok_at ?? "（まだ無い）"}`);
+  io.out(`最終送信: ${report.last_request_at ?? "（まだ無い）"}・サービスの最終受信: ${report.last_ok_at ?? "（まだ無い）"}`);
   if (running) {
     io.out("セッション:");
     const places = [...new Set(report.sessions.map((s) => s.container_id))];

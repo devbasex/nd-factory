@@ -61,19 +61,19 @@ test("最初の 1 人は、5 つのステップを今の状態から進め、終
 
   // 1. チームを作成（設定と同じダイアログ）。作っても R9 へ移らず、次のステップを出す
   world.replies["teams.list"] = listOf([OWNER]);
-  await step(page, "team").getByRole("button", { name: "チームを作る" }).click();
-  await page.getByRole("dialog", { name: "チームを作る" }).getByRole("button", { name: "作る" }).click();
+  await step(page, "team").getByRole("button", { name: "チームを作成" }).click();
+  await page.getByRole("dialog", { name: "チームを作成" }).getByRole("button", { name: "作成" }).click();
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(page).toHaveURL(/\/setup$/);
 
   // 2. GitHub と接続。承認を待つ間も、マシンの登録へ進める。最初のセッションは待つ
   await expect(step(page, "github")).toHaveAttribute("data-step-state", "open");
-  await expect(step(page, "github").getByRole("link", { name: "GitHub と接続する" })).toHaveAttribute("href", `/t/${TEAM}?item=github`);
+  await expect(step(page, "github").getByRole("link", { name: "GitHub App 連携を設定する" })).toHaveAttribute("href", `/t/${TEAM}?item=github`);
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "open");
-  await expect(step(page, "session")).toContainText("「GitHub と接続」を済ませると進められます");
+  await expect(step(page, "session")).toContainText("「GitHub App 連携」を済ませると進められます");
 
   // 3. マシンを登録（設定から開くのと同じ R20 へ移る）
-  await expect(step(page, "machine").getByRole("link", { name: "マシンを登録する" })).toHaveAttribute("href", "/me/machines/new");
+  await expect(step(page, "machine").getByRole("link", { name: "PC を登録する" })).toHaveAttribute("href", "/me/machines/new");
 
   // 設定の画面で 2〜4 を済ませた後に戻ると、最初のセッションへ進める
   world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"] }]);

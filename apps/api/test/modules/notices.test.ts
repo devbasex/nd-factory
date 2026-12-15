@@ -1,5 +1,7 @@
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { noticeKind } from "@nd-factory/contracts/rows/notices";
+import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import type { DynamoDBStreamEvent } from "aws-lambda";
@@ -102,10 +104,10 @@ describe("人を待つものを知らせる（S5-1）", () => {
     const push = s.sent.find((r) => r.url === phone.item.endpoint);
     expect(push?.headers.get("content-encoding")).toBe("aes128gcm");
     expect(push?.headers.get("authorization")).toContain(VAPID.publicKey);
-    expect(phone.open(push?.body as Buffer)).toEqual({ body: "承認を待っています（#12）。答えるまで進みません", url, tag: notice?.["notice_id"], kind: "approval" });
+    expect(phone.open(push?.body as Buffer)).toEqual({ body: "承認を待っています（#12）。回答するまで進みません", url, tag: notice?.["notice_id"], kind: "approval" });
     // 設定が切なら、本文は種類と課題の番号の 1 文と ID だけの URL で、名前も Issue の題も持たない
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
-    expect(JSON.parse(slack)).toEqual({ text: `承認を待っています（#12）。答えるまで進みません\n${url}` });
+    expect(JSON.parse(slack)).toEqual({ text: `承認を待っています（#12）。回答するまで進みません\n${url}` });
     for (const name of ["acme-web", "acme/Web", ISSUE_TITLE]) expect(slack).not.toContain(name);
     expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "sent", attempts: 1 }, { state: "sent", attempts: 1 }]);
 
@@ -126,7 +128,7 @@ describe("人を待つものを知らせる（S5-1）", () => {
     await s.requestApproval();
     await s.deliver();
     const opened = phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer) as { body: string };
-    expect(opened.body).toBe("承認を待っています（#12）。答えるまで進みません\nacme-web");
+    expect(opened.body).toBe("承認を待っています（#12）。回答するまで進みません\nacme-web");
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
     expect(slack).not.toContain("acme-web");
     for (const text of [opened.body, slack]) for (const hidden of ["acme/", ISSUE_TITLE]) expect(text).not.toContain(hidden);
@@ -139,7 +141,7 @@ describe("人を待つものを知らせる（S5-1）", () => {
     const [row] = s.rows();
     s.w.table.seed("notices", { ...row, kind: "sprint_stopped", target_id: `spr_${uuid(0x77)}` } as never);
     await s.deliver();
-    expect(JSON.parse(String(s.sent[0]?.body))).toEqual({ text: `課題が止まりました（#12）。続きから流すには確かめが要ります\n${ORIGIN}/?notice=${String(row?.["notice_id"])}` });
+    expect(JSON.parse(String(s.sent[0]?.body))).toEqual({ text: `Issue が停止しました（#12）。続きから再開するには確認が必要です\n${ORIGIN}/?notice=${String(row?.["notice_id"])}` });
     const list = await s.w.read(human(OWNER), "notices.list", {});
     expect(list.items).toMatchObject([{ kind: "sprint_stopped", target_id: `spr_${uuid(0x77)}` }]);
     expect((OPERATIONS.find((op) => op.name === "notices.list")?.result as z.ZodType).safeParse(list).error).toBeUndefined();
@@ -175,8 +177,8 @@ describe("通知の文（#606）", () => {
   const same = (text: string) => text;
 
   it.each([
-    ["ja", "approval", [123], "承認を待っています（#123）。答えるまで進みません"],
-    ["ja", "sprint_stopped", [123, 4], "課題が止まりました（#123 ほか 1 件）。続きから流すには確かめが要ります"],
+    ["ja", "approval", [123], "承認を待っています（#123）。回答するまで進みません"],
+    ["ja", "sprint_stopped", [123, 4], "Issue が停止しました（#123 ほか 1 件）。続きから再開するには確認が必要です"],
     ["ja", "sprint_finished", [123, 4, 5], "スプリントが終わりました（#123 ほか 2 件）"],
     ["en", "approval", [123], "Waiting for your approval (#123). Nothing moves until you answer"],
     ["en", "sprint_stopped", [123, 4], "Work has stopped (#123 and 1 more). Check it before you resume"],
@@ -189,9 +191,13 @@ describe("通知の文（#606）", () => {
     }
   });
 
+  it.each([...noticeKind.options, "test" as const])("ja の %s の文に、言い換えた前の語（#690）が残っていない", (kind) => {
+    expect(retiredWordsIn(messageText(message(kind, [123, 4]), "ja", {}, same))).toEqual([]);
+  });
+
   it("番号の無い前の版の通知と、題の無い通知でも文が崩れない", () => {
-    expect(messageText({ kind: "approval", url: ORIGIN, tag: "t" }, "ja", { show_details: true }, same)).toBe("承認を待っています。答えるまで進みません");
-    expect(messageText(message("approval", [1]), "ja", { show_details: true }, same)).toBe("承認を待っています（#1）。答えるまで進みません\nacme-web");
+    expect(messageText({ kind: "approval", url: ORIGIN, tag: "t" }, "ja", { show_details: true }, same)).toBe("承認を待っています。回答するまで進みません");
+    expect(messageText(message("approval", [1]), "ja", { show_details: true }, same)).toBe("承認を待っています（#1）。回答するまで進みません\nacme-web");
   });
 
   it("題の改行と見えない文字は空白にし、Slack では書式・メンション・リンクとして読まれる文字を残さない", () => {

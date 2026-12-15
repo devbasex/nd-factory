@@ -22,10 +22,10 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
 // sprint_ の 2 つは、廃止したスプリントの通知（#632）。廃止の前にできて、まだ送っていない通知だけが使う
 const TEXT: Record<Language, Record<Message["kind"], (issues: string) => string>> = {
   ja: {
-    approval: (issues) => `承認を待っています${issues}。答えるまで進みません`,
-    question: () => "質問が回答を待っています。答えるまで会話は進みません",
+    approval: (issues) => `承認を待っています${issues}。回答するまで進みません`,
+    question: () => "質問が回答を待っています。回答するまで会話は進みません",
     sprint_finished: (issues) => `スプリントが終わりました${issues}`,
-    sprint_stopped: (issues) => `課題が止まりました${issues}。続きから流すには確かめが要ります`,
+    sprint_stopped: (issues) => `Issue が停止しました${issues}。続きから再開するには確認が必要です`,
     cap_reached: () => "月の上限額に達しました",
     test: () => "通知のテストです",
   },

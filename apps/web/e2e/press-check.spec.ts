@@ -38,10 +38,10 @@ async function createTeam(page: Page, world: LocalWorld, name: string): Promise<
   const before = created(world).length;
   const opener = page.locator(".nd-teams > button");
   if ((await opener.getAttribute("aria-expanded")) !== "true") await opener.click();
-  await page.locator(".nd-teams").getByRole("button", { name: "チームを作る" }).click();
-  const dialog = page.getByRole("dialog", { name: "チームを作る" });
+  await page.locator(".nd-teams").getByRole("button", { name: "チームを作成" }).click();
+  const dialog = page.getByRole("dialog", { name: "チームを作成" });
   await dialog.getByRole("textbox").fill(name);
-  await dialog.getByRole("button", { name: "作る", exact: true }).click();
+  await dialog.getByRole("button", { name: "作成", exact: true }).click();
   await expect.poll(() => created(world).length, { timeout: 10_000 }).toBe(before + 1);
   expect(created(world).at(-1)).toBe(name);
   await expect(page.getByRole("dialog")).toHaveCount(0);

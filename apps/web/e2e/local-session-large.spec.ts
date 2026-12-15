@@ -67,7 +67,7 @@ test("30 MB の会話を、応答を受けてから 2 秒以内に末尾から�
 
   // 古い分を読んでも、見えていた最初の単位の位置が変わらない（画面に見えている最初の単位の、画面の上端からの位置を比べる）。
   // 押す前に、ボタンを画面に入れておく（押すときのスクロールで、測る前の位置が動かないように）
-  const older = page.getByRole("button", { name: "古い分を読む" });
+  const older = page.getByRole("button", { name: "以前のメッセージを読み込む" });
   await older.scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);
   const marker = await flow.locator("article").evaluateAll((all) => {

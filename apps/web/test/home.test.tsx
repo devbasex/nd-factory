@@ -97,7 +97,7 @@ describe("最初の画面（R2）", () => {
     unmountAll();
     const { host, call, frameCall } = show({ teams: [], device: false });
     expect(host.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe("マイチーム");
-    click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "作る"));
+    click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "作成"));
     // 端末の記録が無い作り物でも、同じ名前のチームが無いと一覧で確かめて、聞かずに送る
     await vi.waitFor(() => expect(call).toHaveBeenCalled());
     expect(frameCall.mock.calls[0]![0]).toBe("teams.list");
@@ -110,13 +110,13 @@ describe("最初の画面（R2）", () => {
   describe("端末のデータを使えないタブのチームの作成", () => {
     const dialogText = (host: HTMLElement) => host.querySelector('[role="dialog"]')?.textContent ?? "";
     const dialogButtons = (host: HTMLElement) => [...host.querySelectorAll('[role="dialog"] button')].map((b) => b.textContent);
-    const press = (host: HTMLElement) => click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "作る"));
+    const press = (host: HTMLElement) => click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "作成"));
 
     it("同じ名前のチームがあれば、その名前と作られた時刻と「開く」「やめる」「もう 1 つ作る」を出し、開くとそのチームへ移る", async () => {
       const { host, call, path } = show({ teams: [], device: false, listed: [{ team_id: "team_c", name: "マイチーム", my_role: "owner" }], createdAt: new Date(NOW - 60_000).toISOString() });
       press(host);
-      await vi.waitFor(() => expect(dialogText(host)).toContain("「マイチーム」という名前のチームが、1 分前に作られています"));
-      expect(dialogButtons(host)).toEqual(["そのチームを開く", "やめる", "もう 1 つ作る"]);
+      await vi.waitFor(() => expect(dialogText(host)).toContain("「マイチーム」という名前のチームが、1 分前に作成されています"));
+      expect(dialogButtons(host)).toEqual(["そのチームを開く", "キャンセル", "もう 1 つ作成"]);
       // 作る操作は送っていない（読んだのは作られた時刻の teams.get だけ）
       expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.get"]);
       expect(dialogText(host)).not.toMatch(/端末のデータ|二重に届/);
@@ -128,14 +128,14 @@ describe("最初の画面（R2）", () => {
       const listed = [{ team_id: "team_c", name: "マイチーム", my_role: "owner" }];
       const first = show({ teams: [], device: false, listed });
       press(first.host);
-      await vi.waitFor(() => expect(buttonNamed(first.host, "もう 1 つ作る")).toBeDefined());
-      click(buttonNamed(first.host, "もう 1 つ作る"));
+      await vi.waitFor(() => expect(buttonNamed(first.host, "もう 1 つ作成")).toBeDefined());
+      click(buttonNamed(first.host, "もう 1 つ作成"));
       await vi.waitFor(() => expect(first.call.mock.calls.map((c) => c[0])).toEqual(["teams.get", "teams.create"]));
       unmountAll();
       const second = show({ teams: [], device: false, listed });
       press(second.host);
-      await vi.waitFor(() => expect(buttonNamed(second.host, "もう 1 つ作る")).toBeDefined());
-      click(buttonNamed(second.host, "やめる"));
+      await vi.waitFor(() => expect(buttonNamed(second.host, "もう 1 つ作成")).toBeDefined());
+      click(buttonNamed(second.host, "キャンセル"));
       await settle();
       expect(second.host.querySelector('[role="dialog"]')).toBeNull();
       expect(second.call.mock.calls.map((c) => c[0])).toEqual(["teams.get"]);
@@ -144,8 +144,8 @@ describe("最初の画面（R2）", () => {
     it("一覧を読み直せなければ、確かめられない理由を示して聞く", async () => {
       const { host, call } = show({ teams: [], device: false, listed: null });
       press(host);
-      await vi.waitFor(() => expect(dialogText(host)).toContain("チームの一覧を読めず、同じ名前のチームが無いかを確かめられません"));
-      expect(dialogButtons(host)).toEqual(["やめる", "作る"]);
+      await vi.waitFor(() => expect(dialogText(host)).toContain("チームの一覧を読めず、同じ名前のチームが無いかを確認できません"));
+      expect(dialogButtons(host)).toEqual(["キャンセル", "作成"]);
       expect(call).not.toHaveBeenCalled();
       press(host);
       await vi.waitFor(() => expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.create"]));
@@ -171,7 +171,7 @@ describe("アカウント欄", () => {
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
-      ["マシン", "/me/machines"],
+      ["所有PC", "/me/machines"],
       ["acme-lab", "/t/team_a"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
@@ -197,7 +197,7 @@ describe("下端の帯", () => {
   });
 
   it("取れない値は 0 と見せず、出さない", () => {
-    expect(texts(render(<StatusLine online={false} facts={null} />).host)).toEqual(["○ つながっていません"]);
+    expect(texts(render(<StatusLine online={false} facts={null} />).host)).toEqual(["○ オフライン"]);
     expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [], merged: null }} />).host)).toEqual(["● 接続中"]);
   });
 });

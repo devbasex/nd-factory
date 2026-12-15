@@ -143,7 +143,7 @@ test("どの幅でも、理由を書いて却下できる。理由が空なら�
   await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
   await button(page, "却下").click();
   await button(page, "却下を確定する").click();
-  await expect(panel(page)).toContainText("却下する理由を書いてください");
+  await expect(panel(page)).toContainText("却下する理由を入力してください");
   expect(answers(world)).toEqual([]);
   await expect(panel(page).getByLabel("理由", { exact: true })).toBeInViewport();
   await panel(page).getByLabel("理由", { exact: true }).fill("作り物の理由");

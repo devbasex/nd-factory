@@ -155,7 +155,7 @@ async function expectCombo(page: Page, url: string, expected: Expectation): Prom
   await expect(target, `${expected.view} ${url}`).toBeVisible();
   if (expected.view === "error") await expect(target.getByRole("button", { name: "もう一度" }), url).toBeVisible();
   if (expected.view === "notFound") await expect(target, url).toContainText("見つからないか、見る権限がありません");
-  if (expected.view === "offlineNotCached") await expect(target, url).toContainText("つながると読めます");
+  if (expected.view === "offlineNotCached") await expect(target, url).toContainText("オンラインになると表示できます");
 
   if (!expected.framed) return;
   const banner = page.locator(".nd-banner");
@@ -163,7 +163,7 @@ async function expectCombo(page: Page, url: string, expected: Expectation): Prom
     await expect(banner, `帯 ${url}`).toHaveCount(0);
     return;
   }
-  if (expected.offline) await expect(banner, `帯 ${url}`).toContainText("つながっていません");
+  if (expected.offline) await expect(banner, `帯 ${url}`).toContainText("オフライン");
   if (expected.pending > 0) await expect(banner, `帯 ${url}`).toContainText(`確定待ち ${expected.pending} 件`);
 }
 

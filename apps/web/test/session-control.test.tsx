@@ -43,12 +43,12 @@ describe("停止・再開・削除のボタン", () => {
   it("つながらないときと、マシンが止まっているときは押せず、理由を出す", () => {
     const stopped = container({ state: "stopped" });
     const offline = show(stopped, machine(), false);
-    expect([buttons(offline), reason(offline)]).toEqual([[["resume", true], ["delete", true]], "つながると使えます"]);
+    expect([buttons(offline), reason(offline)]).toEqual([[["resume", true], ["delete", true]], "オンラインになると使えます"]);
     const down = show(stopped, machine({ state: "offline" }));
-    expect([buttons(down), reason(down)]).toEqual([[["resume", true], ["delete", true]], "つながっていません"]);
+    expect([buttons(down), reason(down)]).toEqual([[["resume", true], ["delete", true]], "オフライン"]);
     const paused = show(container(), machine({ paused: true }));
     expect([buttons(paused), reason(paused)]).toEqual([[["stop", true], ["delete", true]], "一時停止しています"]);
-    expect(reason(show(container(), null))).toBe("つながっていません");
+    expect(reason(show(container(), null))).toBe("オフライン");
   });
 
   it("チームでの使用がオフでも、停止と削除はできる", () => {

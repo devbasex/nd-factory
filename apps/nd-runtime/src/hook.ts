@@ -142,7 +142,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     await writeFileAtomic(path, JSON.stringify(file), 0o600);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
-    io.err("nd ランタイム: この会話を画面とつなぐファイルを読み書きできませんでした");
+    io.err("nd ランタイム: この会話を画面と連携するファイルを読み書きできませんでした");
   }
   return 0;
 }
@@ -251,7 +251,7 @@ async function readSettings(io: Io): Promise<SettingsFile | null> {
   }
   const hooks = isObject(value) ? (value["hooks"] ?? {}) : null;
   if (!isObject(value) || !isObject(hooks) || HOOK_EVENTS.some((event) => hooks[event] !== undefined && !Array.isArray(hooks[event]))) {
-    io.err(`設定のファイルの形が読めないので、何も変えていません: ${written}`);
+    io.err(`設定のファイルの形が読めないので、何も変更していません: ${written}`);
     return null;
   }
   // リンクのときは、リンクを残して指す先を書き換える
@@ -276,15 +276,15 @@ export async function hookInstallCommand(io: Io): Promise<number> {
   if ((await sha256OfFile(io.scriptPath)) !== (await sha256OfFileOrNull(runtime))) {
     // 常駐サービスが使う写しは、起こし直しまで行う install だけが置き換える
     if (isRegistered(await readState(dir))) {
-      io.err("先に同じ nd-runtime.mjs で install を打ってください");
+      io.err("先に同じ nd-runtime.mjs で install を実行してください");
       return 1;
     }
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(runtime, await readFile(io.scriptPath), 0o600);
   }
   await writeSettings(file, withHook(file.value, `${shellQuote(await stableNodePath(io))} ${shellQuote(runtime)} hook`));
-  io.out(`Claude Code の hook を入れました: ${file.path}`);
-  io.out(`これから始める会話を画面へ送り、画面から文を送ることと、Claude Code の問いに答えることができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。外すには hook-uninstall を打ちます`);
+  io.out(`Claude Code の hook をインストールしました: ${file.path}`);
+  io.out(`これから始める会話を画面へ送り、画面からメッセージを送信することと、Claude Code の質問に回答することができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。アンインストールするには hook-uninstall を実行します`);
   return 0;
 }
 
@@ -294,12 +294,12 @@ export async function hookUninstallCommand(io: Io): Promise<number> {
   if (file === null) return 1;
   const value = withoutHook(file.value);
   if (value === file.value) {
-    io.out("Claude Code の hook は入っていません。やることはありません");
+    io.out("Claude Code の hook はインストールされていません。やることはありません");
     return 0;
   }
   // 残るものが無ければ、hook を入れたときに作ったファイルなので消す
   if (Object.keys(value).length === 0) await rm(file.path);
   else await writeSettings(file, value);
-  io.out(`Claude Code の hook を外しました: ${file.path}`);
+  io.out(`Claude Code の hook をアンインストールしました: ${file.path}`);
   return 0;
 }

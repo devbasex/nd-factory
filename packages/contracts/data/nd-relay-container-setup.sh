@@ -43,7 +43,7 @@ if [ -L "$link" ]; then
   old=$(readlink -f "$link" || true)
   if [ -n "$old" ] && [ -d "$old" ] && [ "$old" != "$(readlink -f "$dir/projects")" ]; then
     cp -a "$old/." "$dir/projects/"
-    echo "会話ログを $old から写しました（$old は消していません）"
+    echo "会話ログを $old からコピーしました（$old は消していません）"
   fi
 elif [ -d "$link" ]; then
   # ふつうのディレクトリのとき: 写した後、元は消さずに名前を変えて控えとして残す
@@ -65,6 +65,6 @@ for acct in "$HOME"/.claude/ndf/accounts/*/; do
   cp -a "$p/." "$dir/accounts/$a/projects/"
   mv "$p" "$p.before-nd-relay.$(date +%Y%m%d%H%M%S)"
   ln -sfn "$dir/accounts/$a/projects" "$p"
-  echo "アカウント $a の会話ログをボリュームへ写しました（元は $p.before-nd-relay.<日時> に残しています）"
+  echo "アカウント $a の会話ログをボリュームへコピーしました（元は $p.before-nd-relay.<日時> に残しています）"
 done
 echo "コンテナの ID: $id"
