@@ -6,7 +6,6 @@ covers:
   - "apps/nd-runtime/scripts/**"
   - "apps/nd-runtime/session/**"
   - "apps/nd-runtime/src/**"
-  - "apps/nd-runtime/test/ndf-auths.test.ts"
   - "apps/api/src/modules/local/**"
   - "apps/api/src/entries/local-purge-fn.ts"
   - "apps/api/src/entries/machine-socket-fn.ts"
