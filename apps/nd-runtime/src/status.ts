@@ -4,7 +4,6 @@ import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
-import type { RunRepo } from "./ndf-runs.ts";
 import { acquireLock, isErrno, lockOwnerAlive, readState, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
@@ -27,7 +26,7 @@ const pauseRecord = z.object({
   paused_at: z.number(),
   /** 再開の時刻（ミリ秒）。無ければまだ止めている */
   resumed_at: z.number().optional(),
-  /** 送らない範囲へ変換を終えた置き場（`host` と開発コンテナの ID） */
+  /** 送らない範囲へ変換を終えた置き場（コンテナの ID） */
   converted: z.array(z.string()),
 });
 export type PauseRecord = z.infer<typeof pauseRecord>;
@@ -217,8 +216,6 @@ export type RuntimeSnapshot = {
   /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`） */
   collector: string;
   containers: SnapshotContainer[];
-  /** `ndf run` の進み具合を読むリポジトリごとの、送る件数と読めない理由 */
-  run_repos: RunRepo[];
   log_dir: string;
   /** ログを書けなかった */
   log_error: boolean;
@@ -246,16 +243,6 @@ async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
 
 const SESSION_STATE_LABEL: Record<SnapshotSession["state"], string> = { sending: "送っている", no_relay: "送らない（ND_RUNTIME_NO_RELAY）", rejected: "読めない" };
 const CONTAINER_STATE_LABEL: Record<SnapshotContainer["state"], string> = { running: "動いている", stopped: "止まっている", removed: "消えた" };
-
-const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = {
-  repo_missing: "リポジトリのディレクトリが無い",
-  not_found: "ndf が見つからない。NDF 12.2.2 以降をインストールし、install をもう一度実行する",
-  too_old: "ndf が古く、--status に対応していない。NDF を 12.2.2 以降に上げる",
-  timeout: "時間内に返らない",
-  failed: "コマンドが失敗した。リポジトリで同じコマンドを実行すると理由が出る",
-  version: "未対応の status_version。nd ランタイムを更新する",
-  shape: "出力の形式が、対応している形式と違う",
-};
 
 /** 常駐サービスの確かめ方（OS ごと） */
 function serviceHint(io: Io): string {
@@ -301,7 +288,6 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     last_ok_at: live?.last_ok_at ?? null,
     sessions: live?.sessions ?? [],
     collector: { state: live?.collector ?? null, containers: live?.containers ?? [] },
-    run_repos: live?.run_repos ?? [],
     log_dir: join(dir, LOG_DIR),
     log_error: live?.log_error ?? false,
   };
@@ -331,7 +317,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     for (const place of places) {
       const inPlace = report.sessions.filter((s) => s.container_id === place);
       const name = inPlace.find((s) => s.container_name !== undefined)?.container_name;
-      io.out(place === "host" ? "  ホスト:" : `  コンテナ ${place}${name === undefined ? "" : `（${name}）`}:`);
+      io.out(`  コンテナ ${place}${name === undefined ? "" : `（${name}）`}:`);
       for (const s of inPlace) {
         const label = s.state === "rejected" ? `${SESSION_STATE_LABEL.rejected}（${s.reason ?? "不明"}）` : SESSION_STATE_LABEL[s.state];
         const who = [s.name, s.role].filter((v) => v !== undefined && v !== "").join("・");
@@ -342,11 +328,6 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     io.out(`収集コンテナ: ${report.collector.state ?? "（不明）"}`);
     for (const c of report.collector.containers) {
       io.out(`  ${c.container_id}${c.container_name === undefined ? "" : `（${c.container_name}）`}: ${CONTAINER_STATE_LABEL[c.state]}（最後に変わった時刻 ${c.changed_at}）`);
-    }
-    if (report.run_repos.length > 0) io.out("ndf run の進み具合:");
-    for (const repo of report.run_repos) {
-      io.out(`  ${repo.path}: ${repo.sending} 件を送る`);
-      for (const r of repo.rejected) io.out(`    ${r.item}: 送らない（${RUN_REJECT_LABEL[r.reason]}）`);
     }
   }
   io.out(`ログ: ${report.log_dir}${report.log_error ? "（ログを書けません）" : ""}`);

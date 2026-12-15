@@ -505,7 +505,7 @@
     {
       "term": "手元の会話",
       "context": "local",
-      "meaning": "1 台のマシンの、Claude Code の 1 本の会話。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ。画面では「セッション」と出す",
+      "meaning": "手元のマシンのコンテナの中で動く、Claude Code の 1 本の会話。PC のシェルで直に起動した会話は含まない。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ。画面では「セッション」と出す",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -523,7 +523,7 @@
     {
       "term": "共有ディレクトリ",
       "context": "local",
-      "meaning": "利用者の状態ディレクトリの下（Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/relay/`、macOS は `~/Library/Application Support/nd-runtime/relay/`）に nd ランタイムの設置が作るディレクトリ。利用者の OS ユーザーだけが読み書きする（0700）。Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが画面からの入力を置く（`in/`）",
+      "meaning": "名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -553,7 +553,7 @@
     {
       "term": "Claude セッション",
       "context": "local",
-      "meaning": "人が画面で見て、指示し、承認と質問に答える単位。1 つのコンテナの中の Claude Code の会話と、そのコンテナのキューをまとめて指す。nd ランタイムが作っていないコンテナと手元の端末の会話は、会話 1 本を 1 つと数える。紛れない所では「セッション」と略す。サインインのセッション（`sessions.create`）とは別のもの",
+      "meaning": "人が画面で見て、指示し、承認と質問に答える単位。1 つのコンテナの中の Claude Code の会話と、そのコンテナのキューをまとめて指す。利用者が作った開発コンテナでは、会話 1 本を 1 つと数える。紛れない所では「セッション」と略す。サインインのセッション（`sessions.create`）とは別のもの",
       "deprecated": [
         "手元のオーガナイザー"
       ],

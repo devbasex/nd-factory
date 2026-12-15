@@ -1,4 +1,4 @@
-import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 // 偽の共有ディレクトリ（machines.md の「会話が届くまで」のセッションファイルの形）と、偽のホームの会話ログを一時のディレクトリに作る。
@@ -18,33 +18,18 @@ export type SessionFileInput = {
 };
 
 export type FakeHome = {
-  /** ホームのディレクトリ */
+  /** PC のホームのディレクトリ */
   home: string;
-  /** 共有ディレクトリ（`sessions/` を含む。状態ディレクトリの `relay/`） */
+  /** 開発コンテナの共有ディレクトリ（`/nd-relay/<コンテナの ID>`。`sessions/` を含む） */
   relay: string;
-  /** `<home>/.claude` */
-  claude: string;
-  /** `<home>/.claude/projects` */
+  /** その中の会話ログの置き場（`projects/`） */
   projects: string;
 };
 
-/** 偽のホームと共有ディレクトリを作る。`<home>/.claude/projects/-work-app` ができる */
-export async function makeHome(root: string, stateDir: string): Promise<FakeHome> {
-  const home = join(root, "home");
-  const claude = join(home, ".claude");
-  const projects = join(claude, "projects");
-  const relay = join(stateDir, "relay");
-  await mkdir(join(projects, "-work-app"), { recursive: true });
-  await mkdir(join(relay, "sessions"), { recursive: true });
-  return { home, relay, claude, projects };
-}
-
-/** アカウントのディレクトリを作る。`projectsLink` が真なら、`projects` は `~/.claude/projects` へのリンク。偽なら実のディレクトリ */
-export async function makeAccount(fake: FakeHome, name: string, projectsLink: boolean): Promise<string> {
-  const dir = join(fake.claude, "ndf", "accounts", name);
-  await mkdir(dir, { recursive: true });
-  if (projectsLink) await symlink(fake.projects, join(dir, "projects"));
-  else await mkdir(join(dir, "projects", "-work-app"), { recursive: true });
+/** コンテナの中のアカウントのディレクトリを作る。`projects` はアカウントだけの実のディレクトリ */
+export async function makeAccount(fake: FakeHome, name: string): Promise<string> {
+  const dir = join(fake.relay, "accounts", name);
+  await mkdir(join(dir, "projects", "-work-app"), { recursive: true });
   return dir;
 }
 

@@ -38,7 +38,7 @@ type World = { titles: TitleManager; calls: Called[]; problems: string[]; change
 
 /** `answers` は、モデルが順に返す値。関数なら投げる・終了コードを変えるのに使う */
 function world(answers: (string | (() => CommandResult))[] = [], over: { records?: TitleRecord[]; containerId?: string } = {}): World {
-  const containerId = over.containerId ?? "host";
+  const containerId = over.containerId ?? "c0";
   const calls: Called[] = [];
   const problems: string[] = [];
   let changes = 0;
@@ -268,7 +268,7 @@ describe("今の状況のタイトル", () => {
 
   it("止める設定では呼ばず、前に作ったタイトルも使わない", async () => {
     await writeFile(path, aiTitle("要約"));
-    const w = world([], { records: [{ container_id: "host", session_id: "w-org", title: "前に作った題", asked_at: START - MINUTE, called_at: START - MINUTE }] });
+    const w = world([], { records: [{ container_id: "c0", session_id: "w-org", title: "前に作った題", asked_at: START - MINUTE, called_at: START - MINUTE }] });
     await turn("見本: 新しい話題です");
     await w.poll();
     expect(w.title()).toBe("前に作った題");

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHUNK_LIMIT, TAIL_BYTES } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { continuesFrom, readChunk, tailDigest, watchFiles } from "../src/tail.ts";
+import { readChunk, tailDigest, watchFiles } from "../src/tail.ts";
 import { jsonlLine } from "./fixtures/sessions.ts";
 import { waitUntil } from "./fixtures/wait.ts";
 
@@ -126,44 +126,6 @@ describe("tailDigest", () => {
     await writeFile(path, body);
     const end = body.length - Buffer.byteLength(jsonlLine(3, 10));
     expect(await tailDigest(path, end)).toBe(sha(body.subarray(end - TAIL_BYTES, end)));
-  });
-});
-
-describe("continuesFrom", () => {
-  const prevBody = Buffer.from(jsonlLine(1, 2000) + jsonlLine(2, 2000) + jsonlLine(3, 2000));
-
-  async function prevOf(path: string): Promise<{ offset: number; tailSha256: string }> {
-    await writeFile(path, prevBody);
-    return { offset: prevBody.length, tailSha256: await tailDigest(path, prevBody.length) };
-  }
-
-  it("前の会話ログをそのまま写して行を足したファイルで真", async () => {
-    const prev = await prevOf(join(root, "old.jsonl"));
-    await writeFile(join(root, "new.jsonl"), Buffer.concat([prevBody, Buffer.from(jsonlLine(4))]));
-    expect(await continuesFrom(join(root, "new.jsonl"), prev)).toBe(true);
-  });
-
-  it("写した直後で、大きさが送信済みのオフセットとちょうど同じでも真", async () => {
-    const prev = await prevOf(join(root, "old.jsonl"));
-    await writeFile(join(root, "new.jsonl"), prevBody);
-    expect(await continuesFrom(join(root, "new.jsonl"), prev)).toBe(true);
-  });
-
-  it("送信済みの範囲が 4,096 バイトより短くても判定できる", async () => {
-    const short = Buffer.from(jsonlLine(1));
-    await writeFile(join(root, "old.jsonl"), short);
-    const prev = { offset: short.length, tailSha256: await tailDigest(join(root, "old.jsonl"), short.length) };
-    await writeFile(join(root, "new.jsonl"), Buffer.concat([short, Buffer.from(jsonlLine(2))]));
-    expect(await continuesFrom(join(root, "new.jsonl"), prev)).toBe(true);
-  });
-
-  it("頭が違うファイルと、送信済みのオフセットより短いファイルと、読めないファイルで偽", async () => {
-    const prev = await prevOf(join(root, "old.jsonl"));
-    await writeFile(join(root, "other.jsonl"), Buffer.concat([prevBody.subarray(0, prevBody.length - 3), Buffer.from("x"), prevBody.subarray(prevBody.length - 2)]));
-    expect(await continuesFrom(join(root, "other.jsonl"), prev)).toBe(false);
-    await writeFile(join(root, "short.jsonl"), prevBody.subarray(0, prevBody.length - 1));
-    expect(await continuesFrom(join(root, "short.jsonl"), prev)).toBe(false);
-    expect(await continuesFrom(join(root, "none.jsonl"), prev)).toBe(false);
   });
 });
 

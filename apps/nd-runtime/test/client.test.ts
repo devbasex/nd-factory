@@ -33,7 +33,6 @@ afterEach(async () => {
 
 async function seed(api: string, over: Partial<RuntimeState> = {}): Promise<void> {
   await writeState(dir, {
-    extra_config_dirs: [],
     api,
     token: TOKEN,
     machine_state: "pending",
@@ -228,7 +227,7 @@ describe("sendSigned", () => {
   });
 
   it("状態に接続先か token か端末キーが無ければ送らずに止める", async () => {
-    await writeState(dir, { extra_config_dirs: [] });
+    await writeState(dir, {});
     expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject({ kind: "stopped", exitCode: 1, reason: "not_registered" });
   });
 });
