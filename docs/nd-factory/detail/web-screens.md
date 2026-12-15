@@ -8,7 +8,6 @@ covers:
   - "apps/web/src/screens/project-settings.tsx"
   - "apps/web/src/screens/usage.tsx"
   - "apps/web/src/screens/me-machines.tsx"
-  - "apps/web/test/me-machines.test.tsx"
   - "apps/web/src/screens/settings/**"
   - "apps/web/src/screens/shared/currency.ts"
   - "apps/web/src/screens/shared/form.ts"
