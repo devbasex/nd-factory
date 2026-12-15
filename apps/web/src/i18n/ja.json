@@ -2176,8 +2176,8 @@
           "codex": "クロスレビューのレビュー担当に使います。",
           "kiro": "クロスレビューのレビュー担当に使います。"
         },
-        "relogin": "再ログイン",
-        "set": "設定",
+        "relogin": "ログインし直す",
+        "set": "設定する",
         "retry": "やり直す",
         "reloginValue": "{{name}} の再ログインが必要です",
         "requiredLeft": "必須の認証が残っています",
@@ -2232,7 +2232,10 @@
         "waitingApproval": "{{name}} での許可を待っています",
         "noResponse": "PC から応答がありません",
         "noResponseHelp": "PC が起動しているか、インターネットに接続しているかを確認してから、やり直してください。",
-        "preparingValue": "準備中"
+        "preparingValue": "準備中",
+        "reloginNeeded": "再ログインが必要",
+        "removingValue": "削除中",
+        "add": "追加"
       },
       "containers": "コンテナ",
       "containersNone": "セッションを開始すると、自動で作成されます",
