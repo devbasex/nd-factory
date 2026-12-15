@@ -167,7 +167,7 @@ aws cloudformation describe-stack-events --profile <profile> \
 
    | 項目 | 値 |
    | --- | --- |
-   | Callback URL | `<画面の URL>/github/return` |
+   | Callback URL | `<画面の URL>/github/return`。独自のドメインを付けたら変える（[setup.md の「画面の独自のドメイン」](setup.md#画面の独自のドメイン)） |
    | Request user authorization (OAuth) during installation | 有効。入れた後の戻りに、本人を確かめる `code` が付く |
    | Webhook の Active | 無効 |
    | 権限 | Repository permissions の Metadata・Issues・Pull requests・Checks・Commit statuses の読み取りだけ。前の版で作った App には足りないものを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、Issues が無ければ会話の開始の画面に Issue の候補が出ず、ほかの 3 つが無ければ承認の詳細に変更の量と CI の結果が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |

@@ -539,8 +539,9 @@ export type SealedCode = z.infer<typeof sealedCode>;
 export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
 export type AuthLoginState = z.infer<typeof authLoginState>;
 // 失敗の種類。expired 10 分を過ぎた・cancelled 画面で取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せないか外せない・
-// cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった・image_failed 初回の準備（コンテナのイメージの組み立て）に失敗した
-export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed", "image_failed"]);
+// cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった・image_failed 初回の準備（コンテナのイメージの組み立て）に失敗した・
+// ndf_mismatch NDF の結果 JSON の形が nd ランタイムの読む形と違う
+export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed", "image_failed", "ndf_mismatch"]);
 export type AuthLoginProblem = z.infer<typeof authLoginProblem>;
 // ログインの期限（秒）。ログインのプロセスも 10 分で終わる。マシンが準備を知らせている間は、知らせるたびに延ばし、URL を出した時点から数え直す（#691）
 export const AUTH_LOGIN_TTL_SECONDS = 600;

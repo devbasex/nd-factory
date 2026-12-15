@@ -5,11 +5,13 @@ import type { MessageKey } from "../i18n/translate.ts";
 import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
-import { useSettingsAction } from "./shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { BlindDialog } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
 // 設定の「チーム」（R9）の GitHub との接続の項目の、GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
-// チームに許すものを選んでから結ぶ。始める・確かめる・結ぶはどれも、つながってから押す操作
+// チームに許すものを選んでから結ぶ。始める・確かめる・結ぶはどれも、つながってから押す操作。
+// 照合できない間の印で止めた押下は確認のダイアログを通して送り、結果の分からない件は確かめ直す操作を出す
 
 type Installation = ListRow<"github_installations.list">;
 
@@ -37,9 +39,16 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed", reload: () => undefined });
   const ids = { ids: { team_id: teamId } };
+  // 最後に押した操作の文言と後の処理。結果の分からない件を確かめ直して確定したら、同じに当てる
+  const pressed = useRef<{ done: MessageKey; onConfirmed: (item: Record<string, unknown>) => void } | null>(null);
+  const run: SettingsAction["run"] = (op, values, ctx, done, onConfirmed = () => undefined) => {
+    pressed.current = { done, onConfirmed };
+    action.run(op, values, ctx, done, onConfirmed);
+  };
+  const recheck = () => (pressed.current === null ? action.recheck() : action.recheckAs(pressed.current.done, pressed.current.onConfirmed));
 
   const start = (entry: (typeof ENTRIES)[number]["url"]) =>
-    action.run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
+    run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
       const { state, [entry]: url } = item;
       if (typeof state !== "string" || typeof url !== "string") return;
       saveGithubFlow(window.sessionStorage, teamId, state);
@@ -55,7 +64,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     }
     const { state, code, installationId } = returned;
     const values = { state, code, ...(installationId === undefined ? {} : { installation_id: installationId }) };
-    action.run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => setVerified(item as Verified));
+    run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => setVerified(item as Verified));
   };
   // 戻りの受け取りは、画面の送信の口がそろった後の 1 度だけ（認可コードは送り直せない）
   const received = useRef(false);
@@ -71,7 +80,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
       installation_id: candidate.installation_id,
       repository_ids: candidate.repositories.map((r) => r.repository_id).filter((id) => !excluded.has(id)),
     };
-    action.run("github_installations.link", values, ids, "screens.projectNew.github.linked", () => {
+    run("github_installations.link", values, ids, "screens.projectNew.github.linked", () => {
       setVerified(null);
       onLinked();
     });
@@ -84,6 +93,13 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
       {action.note === null ? null : (
         <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="github-note">
           {t(action.note.key)}
+        </p>
+      )}
+      {action.left === null ? null : (
+        <p>
+          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={recheck}>
+            {t("write.resume.recheck")}
+          </Button>
         </p>
       )}
       {verified === null ? (
@@ -118,6 +134,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
           </fieldset>
         ))
       )}
+      <BlindDialog action={action} />
     </section>
   );
 }

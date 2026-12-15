@@ -1,0 +1,25 @@
+{
+  "_comment": "ndf relay account add（1 段目）と --code -（2 段目）が返す終了コードと標準出力の見本。NDF 12.2.7 を偽の claude と打って取った（code_succeeded だけは NDF のコードの result.result の形から組んだ）。URL・時刻・メールは作り物に置き換えた",
+  "samples": {
+    "url_waiting": {
+      "exit": 3,
+      "stdout": "{\"tool\": \"relay\", \"status\": \"stopped\", \"summary\": \"認可の URL: https://claude.example.com/oauth/authorize?code=true&state=example をブラウザで開き、出た認可コードを 2026-12-10T03:14:05Z までに渡す: printf '%s\\\\n' '<コード>' | ndf relay account add main --code -\", \"items\": [{\"name\": \"main\", \"kind\": \"oauth\", \"url\": \"https://claude.example.com/oauth/authorize?code=true&state=example\", \"expires_at\": \"2026-12-10T03:14:05Z\"}], \"metrics\": {}, \"cause\": {\"kind\": \"input_missing\", \"detail\": \"認可の URL: https://claude.example.com/oauth/authorize?code=true&state=example をブラウザで開き、出た認可コードを 2026-12-10T03:14:05Z までに渡す: printf '%s\\\\n' '<コード>' | ndf relay account add main --code -\"}}"
+    },
+    "code_succeeded": {
+      "exit": 0,
+      "stdout": "{\"tool\": \"relay\", \"status\": \"ok\", \"summary\": \"登録した: main（ops@example.com）\", \"items\": [{\"name\": \"main\", \"kind\": \"oauth\", \"email\": \"ops@example.com\", \"org_name\": null}], \"metrics\": {}}"
+    },
+    "code_rejected": {
+      "exit": 1,
+      "stdout": "{\"tool\": \"relay\", \"status\": \"stopped\", \"summary\": \"ログインが通らなかった。登録しない\", \"items\": [], \"metrics\": {}, \"cause\": {\"kind\": \"refused\", \"detail\": \"ログインが通らなかった。登録しない\"}}"
+    },
+    "code_expired": {
+      "exit": 3,
+      "stdout": "{\"tool\": \"relay\", \"status\": \"stopped\", \"summary\": \"登録の途中の状態が無いか期限切れ。先に ndf relay account add main を --code なしで打つ\", \"items\": [], \"metrics\": {}, \"cause\": {\"kind\": \"precondition\", \"detail\": \"登録の途中の状態が無いか期限切れ。先に ndf relay account add main を --code なしで打つ\"}}"
+    },
+    "code_login_ended": {
+      "exit": 1,
+      "stdout": "{\"tool\": \"relay\", \"status\": \"stopped\", \"summary\": \"待機中のログイン（claude auth login）が認可コードを受ける前に終わっていた（ブラウザの認可で終わったか、止められた）。登録していない。ndf relay account add main を --code なしで実行し直し、出た URL で認可したコードを --code で渡す\", \"items\": [], \"metrics\": {}, \"cause\": {\"kind\": \"refused\", \"detail\": \"待機中のログイン（claude auth login）が認可コードを受ける前に終わっていた（ブラウザの認可で終わったか、止められた）。登録していない。ndf relay account add main を --code なしで実行し直し、出た URL で認可したコードを --code で渡す\"}}"
+    }
+  }
+}

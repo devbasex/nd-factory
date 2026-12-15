@@ -4,7 +4,6 @@ import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -17,6 +16,7 @@ import { INSTALLATION_STATES } from "./project-new-github.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
+import { BlindDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・
 // リポジトリの候補（主を 1 つ、サブを 0 以上）（web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、
@@ -186,14 +186,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
     <>
       <h2>{t("routes.projectNew.title")}</h2>
       {body}
-      <ConfirmDialog
-        open={action.blind}
-        title={t("write.blind.title")}
-        body={t("write.blind.body")}
-        confirmLabel={t("write.blind.action")}
-        onConfirm={action.sendBlind}
-        onClose={action.dropBlind}
-      />
+      <BlindDialog action={action} />
     </>
   );
 }

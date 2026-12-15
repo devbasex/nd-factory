@@ -27369,7 +27369,8 @@
                                 "account_in_use",
                                 "cli_missing",
                                 "cli_failed",
-                                "image_failed"
+                                "image_failed",
+                                "ndf_mismatch"
                               ]
                             },
                             {
