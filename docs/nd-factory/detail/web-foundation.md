@@ -20,7 +20,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/test/build-tokens.test.ts"
 ---
 # 画面の土台
 
