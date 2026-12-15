@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { describe, expect, it } from "vitest";
-import type { CommandResult } from "../src/command.ts";
 import { parseProcStat, processStart } from "../src/processes.ts";
 
 describe("processStart", () => {
@@ -20,19 +19,5 @@ describe("processStart", () => {
     expect(parseProcStat(stat("S"))).toEqual({ pid: 12, started: "345" });
     expect(parseProcStat(stat("Z"))).toBeNull();
     expect(parseProcStat("")).toBeNull();
-  });
-
-  it("macOS では ps の時刻を、時刻帯と言語を決めて読む。ps が失敗したときは、無いと言わずに投げる", async () => {
-    const calls: string[][] = [];
-    const read = (result: Partial<CommandResult>) =>
-      processStart(12, "darwin", async (args) => {
-        calls.push([...args]);
-        return { code: 0, stdout: "", stderr: "", ...result };
-      });
-    expect(await read({ stdout: "Ss+  Thu Dec 10 01:00:00 2026    \n" })).toBe("Thu Dec 10 01:00:00 2026");
-    expect(calls[0]).toEqual(["TZ=UTC", "LC_ALL=C", "ps", "-p", "12", "-o", "stat=,lstart="]);
-    expect(await read({ stdout: "Z    Thu Dec 10 01:00:00 2026\n" })).toBeNull();
-    expect(await read({ code: 1 })).toBeNull();
-    await expect(read({ code: 1, stderr: "ps: not permitted" })).rejects.toThrow();
   });
 });

@@ -60,7 +60,7 @@ export function createIsolatedDockerRunner(dir: string, env: NodeJS.ProcessEnv, 
   let ready: Promise<CommandRunner> | null = null;
   const runner = async (): Promise<CommandRunner> => {
     ready ??= prepareDockerConfig(dir, env, home).then(
-      (config) => createCommandRunner("docker", "SIGKILL", { ...env, DOCKER_CONFIG: config }),
+      (config) => createCommandRunner("docker", { ...env, DOCKER_CONFIG: config }),
       (error: unknown) => {
         ready = null;
         throw error;

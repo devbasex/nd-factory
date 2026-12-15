@@ -96,7 +96,7 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
   });
 
   it("保護を読めなければ間を空けて試し直し、読めないままなら署名しない", async () => {
-    expect(await run({ status: [403, 200] })).toMatchObject({ value: expect.stringMatching(/^0\.3\.0,/), waits: [2_000] });
+    expect(await run({ status: [403, 200] })).toMatchObject({ value: expect.stringMatching(/^0\.5\.0,/), waits: [2_000] });
     const never = await run({ status: [404] });
     expect(never.value).toBe("");
     expect(never.requests).toHaveLength(4);

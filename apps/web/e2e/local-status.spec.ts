@@ -2,10 +2,10 @@ import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-sta
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { createRuntimeRig, type RuntimeRig } from "./support/nd-runtime.ts";
+import { createRuntimeRig, PC_SESSION, type RuntimeRig } from "./support/nd-runtime.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// セッションの status の見せ方（#399 の受け入れ条件 12）。statusline が書く形のファイルを偽の共有ディレクトリに置き、
+// セッションの status の見せ方（#399 の受け入れ条件 12）。statusline が書く形のファイルを偽の開発コンテナの共有ディレクトリに置き、
 // 本物の nd ランタイムが送った値を、サーバーの代わりの作り物が行に写して画面へ返す
 
 const SESSION = "organizer-1";
@@ -78,6 +78,13 @@ test("statusline のファイルの値が nd ランタイムを経て R17 の見
   else await expect(account).toHaveText("acme-dev 5 時間 96% 7 日 41%");
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
+});
+
+test("nd ランタイムは開発コンテナの会話だけを送り、PC のシェルで始めた会話は送らない", async () => {
+  await rig.start();
+  await expect.poll(() => [...new Set(rig.reported)], { timeout: 15_000 }).toEqual([SESSION]);
+  await expect.poll(() => rig.chunks.map((chunk) => chunk.session_id), { timeout: 15_000 }).toEqual([SESSION]);
+  expect(rig.reported).not.toContain(PC_SESSION);
 });
 
 test("最後の更新から 5 分を過ぎた値は、R17 に「6 分前の値」と出て注意の色が付かず、下端の帯には出ない", async ({ page }) => {

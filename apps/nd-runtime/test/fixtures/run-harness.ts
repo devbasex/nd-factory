@@ -1,9 +1,9 @@
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JWK } from "jose";
 import { SEND_AT_FILE } from "../../src/client.ts";
-import { createCollectorContext, type DockerRunner } from "../../src/collect.ts";
+import { createCollectorContext } from "../../src/collect.ts";
 import { createDeviceKey } from "../../src/keystore.ts";
 import type { RuntimeLogger } from "../../src/logs.ts";
 import { createLogger } from "@nd-factory/core/log";
@@ -12,21 +12,24 @@ import { readState, writeState, type RuntimeState } from "../../src/state.ts";
 import { fakeIo, MACHINE_ID, TOKEN, type FakeIo } from "../support.ts";
 import { createFakeClock, type FakeClock } from "./clock.ts";
 import { startMachineServer, type MachineServer, type MachineServerOptions } from "./machine-server.ts";
-import { makeHome, type FakeHome } from "./sessions.ts";
+import { fakeDocker, makeContainer, type FakeDocker } from "./collector.ts";
+import type { FakeHome } from "./sessions.ts";
 
 // `run` を、一時のディレクトリ・偽の HTTP のサーバー・手で進める時計で動かす道具。
 // 待ちは時計の上でだけ起こり、次に解ける待ちの時刻へ時計を飛ばして進める（何十秒もの間隔を、本物の待ちなしで試す）
 
 export const START_MS = Date.parse("2026-12-10T01:00:00Z");
 
-/** 収集コンテナを起こしていない Docker（既定。本物の docker を打たない） */
-export const noCollectorDocker: DockerRunner = async () => ({ code: 1, stdout: "", stderr: "Error: No such object: nd-relay-collector" });
+/** 会話の置き場にする開発コンテナの ID（Docker のコンテナの ID は `d1`） */
+export const CONTAINER_ID = "c1";
 
 export type Harness = {
   root: string;
   dir: string;
   jwk: JWK;
   fake: FakeHome;
+  /** 既定の偽の docker。動いている開発コンテナは `c1` だけ */
+  docker: FakeDocker;
   server: MachineServer;
   clock: FakeClock;
   io: FakeIo;
@@ -63,9 +66,14 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
   const server = await startMachineServer({ ...opts.server });
   // 受けた時刻を時計で記録する（フェイクのサーバーは時計を知らないので、経路の数が増えたときに今の時刻を足す）
   const jwk = await createDeviceKey("file", dir);
-  const fake = await makeHome(root, dir);
+  const volume = join(root, "nd-relay");
+  const container = await makeContainer(volume, CONTAINER_ID, { dockerId: "d1" });
+  const fake: FakeHome = { home: join(root, "home"), relay: container.dir, projects: container.projects };
+  await mkdir(fake.home, { recursive: true });
+  // 収集コンテナへ写す配布物
+  await writeFile(join(dir, "nd-runtime.mjs"), "export {};\n");
+  const docker = fakeDocker(volume, { ps: ["d1 running"] });
   await writeState(dir, {
-    extra_config_dirs: [],
     api: server.origin,
     token: TOKEN,
     machine_id: MACHINE_ID,
@@ -119,6 +127,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
     dir,
     jwk,
     fake,
+    docker,
     server,
     clock,
     io,
@@ -131,7 +140,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
         signal: abort.signal,
         nowMs,
         sleep,
-        collector: createCollectorContext(noCollectorDocker, {}, join(dir, "nd-runtime.mjs")),
+        collector: createCollectorContext(docker.run, {}, join(dir, "nd-runtime.mjs")),
         logger: testLogger(io),
         // 本物の claude を呼ばない
         titleEnv: async () => ({ code: 1, stdout: "", stderr: "" }),

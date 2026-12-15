@@ -24,7 +24,7 @@ export type QuestionAnswer = z.infer<typeof answerFile>;
 export type AnswerInput = MachineInput & { question_id: string };
 type FileKind = "open" | "answer" | "result";
 
-export const questionsDir = (relayDir: string): string => join(relayDir, QUESTIONS_DIR);
+const questionsDir = (relayDir: string): string => join(relayDir, QUESTIONS_DIR);
 const fileOf = (relayDir: string, sessionId: string, questionId: string, kind: FileKind): string => join(questionsDir(relayDir), `${sessionId}.${questionId}.${kind}`);
 
 /** 共有ディレクトリの JSON のファイルを読む。無い・読めない・形が違うときは null */

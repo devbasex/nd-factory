@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { keyStorage, machineState } from "@nd-factory/contracts/rows/local";
+import { HOST_CONTAINER_ID, keyStorage, machineState } from "@nd-factory/contracts/rows/local";
 import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
@@ -65,12 +65,8 @@ const runtimeStateSchema = z.looseObject({
   titles: z.array(titleRecordSchema).optional().catch(undefined),
   /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
   session_titles: z.boolean().optional(),
-  /** `install --config-dir` が足した設定のディレクトリの実パス */
-  extra_config_dirs: z.array(z.string()).default([]),
-  /** `install --run-repo` が足した、`ndf run` の進み具合を読むリポジトリの実パス */
-  run_repos: z.array(z.string()).optional(),
-  /** `install --tool` が足した道具の名前。`install` のたびに場所を探し直す */
-  tools: z.array(z.string()).optional(),
+  /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */
+  extra_config_dirs: z.array(z.string()).optional(),
   /** 接続先（API の origin。`register --api` の値） */
   api: z.string().optional(),
   machine_id: z.string().optional(),
@@ -96,6 +92,20 @@ const runtimeStateSchema = z.looseObject({
 });
 
 export type RuntimeState = z.infer<typeof runtimeStateSchema>;
+
+/** 0.2 台までが書いた、PC の会話の記録と `install` の設定を除く。`run` が起動のときに使う */
+export function withoutHostRecords(state: RuntimeState): RuntimeState {
+  const { extra_config_dirs: _dirs, run_repos: _repos, tools: _tools, transcripts, status_sent, paused_ranges, reported_sessions, titles, ...rest } = state;
+  const inContainer = ({ container_id }: { container_id: string }): boolean => container_id !== HOST_CONTAINER_ID;
+  return {
+    ...rest,
+    ...(transcripts === undefined ? {} : { transcripts: transcripts.filter(inContainer) }),
+    ...(status_sent === undefined ? {} : { status_sent: status_sent.filter(inContainer) }),
+    ...(paused_ranges === undefined ? {} : { paused_ranges: paused_ranges.filter(inContainer) }),
+    ...(reported_sessions === undefined ? {} : { reported_sessions: reported_sessions.filter(({ session }) => inContainer(session)) }),
+    ...(titles === undefined ? {} : { titles: titles.filter(inContainer) }),
+  };
+}
 
 export const STATE_FILE = "state.json";
 const LOCK_RETRY_MS = 20;
@@ -301,4 +311,13 @@ export function sleep(ms: number): Promise<void> {
 
 export function isErrno(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
+}
+
+export async function readTextOrNull(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return null;
+    throw error;
+  }
 }

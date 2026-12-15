@@ -31,7 +31,7 @@ export type SendView = {
   roundRemaining: boolean;
   /** `wake` を受けてから、まだ要求を送っていない */
   wakePending: boolean;
-  /** 2xx のハートビートでまだ知らせていないセッションファイルか、開いている問いの変化か、変わった `ndf run` の進み具合がある */
+  /** 2xx のハートビートでまだ知らせていないセッションファイルか、開いている問いの変化か、変わったセッションのキューか承認待ちがある */
   unreported: boolean;
   /** 画面からの入力があると知らされて、まだ受け取っていない */
   inputsDue: boolean;

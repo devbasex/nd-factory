@@ -1,5 +1,5 @@
 import { lstat, readdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { isErrno, type PausedRange, type TranscriptRecord } from "./state.ts";
 
 // 一時停止で送らない範囲（設計書の決定 26）。会話ログごと（置き場と会話ログのファイル名の組）に持ち、ラッパーの ID に結びつけない。
@@ -68,23 +68,6 @@ export function nextPause(ranges: readonly PausedRange[], key: RangeKey, offset:
   if (next === undefined) return { kind: "none" };
   if (offset < next.start) return { kind: "until", limit: next.start, end: next.end };
   return next.end === null ? { kind: "blocked" } : { kind: "skip", end: next.end };
-}
-
-/**
- * ホストの会話ログの大きさと inode を見る（本文は開かない）。ファイルが無くても、置き場の `projects` ごと見えないとき
- * （ホームがまだマウントされていないなど）は、会話ログが無くなったとはみなさない
- */
-export async function probeHostLog(path: string): Promise<LogProbe> {
-  try {
-    const info = await lstat(path);
-    return info.isFile() ? { kind: "present", ino: info.ino, size: info.size } : { kind: "unreadable" };
-  } catch (error) {
-    if (!isErrno(error, "ENOENT")) return { kind: "unreadable" };
-  }
-  // サブエージェントの会話ログは、プロジェクトのディレクトリの 2 段下（`<会話の ID>/subagents/`）にある
-  const projectDir = basename(dirname(path)) === "subagents" ? dirname(dirname(dirname(path))) : dirname(path);
-  const projects = await lstat(dirname(projectDir)).catch(() => null);
-  return projects === null ? { kind: "unreadable" } : { kind: "missing" };
 }
 
 /** 会話ログの大きさと、最後に書かれた時刻・作られた時刻（ミリ秒） */

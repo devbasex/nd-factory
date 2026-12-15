@@ -27,21 +27,19 @@ export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? _
 
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>]
-                                             画面に出たコマンド 1 つで、端末キー・登録・常駐サービス・hook までを終える
+                                             画面に出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える
   init [--new-key [--force]]                 端末キーを OS のキーの保管庫に作成する
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
                                              登録トークンを標準入力で受け、最初のハートビートを送る
-  run                                        常駐して、PC の会話を画面へ送る（常駐サービスが実行する）
+  run                                        常駐して、コンテナの中の会話を画面へ送る（常駐サービスが実行する）
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
   pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
-  install [--yes] [--config-dir <パス>]... [--run-repo <パス>]... [--tool <名前>]... [--session-titles <on|off>]
-                                             常駐サービスとしてインストールする（--config-dir は読む設定のディレクトリを、
-                                             --run-repo は ndf run の進み具合を送るリポジトリを、
-                                             --tool はサービスの PATH にツールを追加する。
-                                             --session-titles は会話の状況を表すタイトルを自動で作成するか。既定は on）
+  install [--yes] [--session-titles <on|off>]
+                                             常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
+                                             （--session-titles は会話の状況を表すタイトルを自動で作成するか。既定は on）
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
-  hook-install                               Claude Code の hook をインストールする（これから始める会話を画面と連携する）
+  hook-install                               開発コンテナの中で、Claude Code の hook をインストールする（これから始める会話を画面と連携する）
   hook-uninstall                             Claude Code の hook をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -96,18 +94,14 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await collectCommand(root, io.stdin, deps.stdout ?? process.stdout);
       }
       case "install": {
-        const many = { type: "string", multiple: true } as const;
-        const args = parseOrNull(rest, { yes: { type: "boolean" }, "config-dir": many, "run-repo": many, tool: many, "session-titles": { type: "string" } }, io);
+        const args = parseOrNull(rest, { yes: { type: "boolean" }, "session-titles": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         const titles = args["session-titles"];
         if (titles !== undefined && titles !== "on" && titles !== "off") {
           io.err("--session-titles は on か off です");
           return EXIT_USAGE;
         }
-        return await installCommand(
-          { yes: args.yes === true, configDirs: args["config-dir"] ?? [], runRepos: args["run-repo"] ?? [], tools: args.tool ?? [], sessionTitles: titles === undefined ? null : titles === "on" },
-          io,
-        );
+        return await installCommand({ yes: args.yes === true, sessionTitles: titles === undefined ? null : titles === "on" }, io);
       }
       case "uninstall": {
         const args = parseOrNull(rest, { yes: { type: "boolean" }, purge: { type: "boolean" } }, io);
@@ -177,7 +171,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
       case "hook-uninstall": {
         const args = parseOrNull(rest, {}, io);
         if (args === null) return EXIT_USAGE;
-        return command === "hook-install" ? await hookInstallCommand(io) : await hookUninstallCommand(io);
+        return command === "hook-install" ? await hookInstallCommand(io, deps.relayRoot) : await hookUninstallCommand(io, deps.relayRoot);
       }
       default:
         io.err(command === undefined ? "コマンドを指定してください" : `未対応のコマンドです: ${command}`);
@@ -204,7 +198,7 @@ async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Pr
   }
 }
 
-function parseOrNull<T extends Record<string, { type: "boolean" | "string"; multiple?: boolean }>>(
+function parseOrNull<T extends Record<string, { type: "boolean" | "string" }>>(
   args: readonly string[],
   options: T,
   io: Io,

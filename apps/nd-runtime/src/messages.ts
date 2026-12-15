@@ -17,7 +17,7 @@ type FileKind = "idle" | "busy" | "message" | "handed";
 /** 文を待つ長さの上限（ミリ秒）。hook の時間切れ（24 時間）より先に、待っている印を自分で消す */
 const WAIT_LIMIT_MS = 86_340_000;
 
-export const messagesDir = (relayDir: string): string => join(relayDir, MESSAGES_DIR);
+const messagesDir = (relayDir: string): string => join(relayDir, MESSAGES_DIR);
 const fileOf = (relayDir: string, sessionId: string, kind: FileKind): string => join(messagesDir(relayDir), `${sessionId}.${kind}`);
 const isDirectory = async (path: string): Promise<boolean> => (await lstat(path).catch(() => null))?.isDirectory() === true;
 
@@ -49,7 +49,7 @@ export async function putMessage(relayDir: string, sessionId: string, message: S
     const waiting = await lstat(path("idle")).catch(() => null);
     if (waiting?.isFile() !== true) return await messageStateOf(relayDir, sessionId);
     await writeFileAtomic(path("message"), JSON.stringify(message), 0o600);
-    // 収集コンテナは root で書くので、待っている hook の利用者が読めるようにする。ホストでは、その前に hook が受け取っていることがある
+    // 収集コンテナは root で書くので、待っている hook の利用者が読めるようにする。その前に hook が受け取っていることがある
     await lchown(path("message"), waiting.uid, waiting.gid).catch(() => undefined);
     // 置く間に端末で作業が始まっていたら引き取る。先に hook が受け取っていれば handed が残る
     if (!(await exists(path("idle")))) await rm(path("message"), { force: true });
