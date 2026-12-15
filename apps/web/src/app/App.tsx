@@ -4,7 +4,7 @@ import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts"
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { MachineRegisterScreen } from "../screens/me-machine-setup.tsx";
 import { MachinesScreen } from "../screens/me-machines.tsx";
-import { attentionOf, SettingsPlaceContext } from "../screens/settings/attention.ts";
+import { attentionOf, type HeaderTeam, SettingsPlaceContext } from "../screens/settings/attention.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
@@ -435,6 +435,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
   const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
+  const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
   // 席を失ったチームを選んだままなら「すべてのチーム」にする
@@ -443,8 +444,14 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
   const attention = attentionOf({ teams: source.teams, machines: feed.kind === "ready" ? feed.machines : null });
   const settingsTeam = teamId ?? source.teams?.[0]?.team_id ?? null;
+  // ヘッダーで人が選んだときだけ、設定の「チーム」をそのチームへ移す（選びの値の変化は、読み込みでも起きる）
+  const pickTeam = (next: string | null) => {
+    choice.setTeam(next);
+    setPicked((before) => ({ teamId: next, count: (before?.count ?? 0) + 1 }));
+  };
+  const header: HeaderTeam = { selected: teamId, picked, select: choice.setTeam };
   return (
-    <SettingsPlaceContext value={{ attention, teamId: settingsTeam }}>
+    <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
     <NewSessionWriterContext value={writer}>
     <AppFrame
       view={route.id === "R2" ? "list" : "main"}
@@ -452,7 +459,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
           selected={teamId}
-          onSelect={choice.setTeam}
+          onSelect={pickTeam}
           owned={owned}
           createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
         />

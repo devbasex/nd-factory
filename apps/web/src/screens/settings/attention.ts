@@ -51,6 +51,15 @@ export function attentionCounts(list: readonly Attention[]): Readonly<Record<Set
   return counts;
 }
 
+/** ヘッダーのチームの切り替え。設定の「チーム」が、開いているチームとそろえるのに使う */
+export type HeaderTeam = {
+  // ヘッダーで選んでいるチーム。null は「すべてのチーム」
+  selected: string | null;
+  // ヘッダーで人が最後に選んだチームと、選んだ回数（同じ選びを 2 度目と見分ける）。まだ選んでいなければ null
+  picked: { teamId: string | null; count: number } | null;
+  select: (teamId: string | null) => void;
+};
+
 /** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）。設定の区分の画面が読む */
-export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null };
+export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null; header?: HeaderTeam };
 export const SettingsPlaceContext = createContext<SettingsPlace>({ attention: [], teamId: null });

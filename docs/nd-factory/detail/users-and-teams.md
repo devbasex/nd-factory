@@ -8,6 +8,7 @@ covers:
   - "apps/web/src/app/github-flow.ts"
   - "apps/web/src/screens/project-new-github.tsx"
   - "apps/web/src/screens/team.tsx"
+  - "apps/web/test/team-screen.test.tsx"
   - "apps/web/src/screens/team-create.tsx"
   - "apps/web/src/screens/me.tsx"
 ---

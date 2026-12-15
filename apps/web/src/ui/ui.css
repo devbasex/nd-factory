@@ -915,6 +915,19 @@ textarea {
   position: static;
   margin-inline-start: var(--space-1);
 }
+/* 設定の「チーム」の一番上のチームの切り替え。狭い幅でも名前を切らずに折り返す */
+.nd-settings-team {
+  margin-block-end: var(--space-3);
+}
+.nd-settings-team .nd-menu-text,
+.nd-settings-team .nd-menu-panel li > button > span {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nd-settings-team > .nd-menu-panel {
+  inline-size: min(20rem, calc(100vw - 2 * var(--space-4)));
+}
 .nd-settings-items {
   list-style: none;
   margin: 0;

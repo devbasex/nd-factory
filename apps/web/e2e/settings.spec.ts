@@ -1,6 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
+import { listOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 
 // 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「自分」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
 // 「チーム」（R9）。項目は ?item= で開いて操作する（#621）。
@@ -320,6 +322,69 @@ test("R9 で受け入れ待ちの割り当てを受け入れると、確認の�
   await expect(dialog).toContainText("acme-lab の「acme-api」");
   await dialog.getByRole("button", { name: "受け入れる", exact: true }).click();
   await expect(note(page)).toHaveText("割り当てを受け入れました");
+});
+
+// 設定の「チーム」の一番上のチームの切り替えと、ヘッダーとのそろえ方（#684）
+const picker = (page: Page) => main(page).locator('[data-part="team-select"]');
+const headerTeams = (page: Page) => page.locator(".nd-teams");
+
+test("R9 は 2 つのチームを設定の中で切り替え、開いている項目を保つ。選んだチームをヘッダーとそろえ、「すべてのチーム」のときはヘッダーを替えない", async ({ page }) => {
+  await page.goto(`${teamUrl}?item=members`);
+  await expect(picker(page).locator(".nd-menu-button")).toHaveText("acmeオーナー");
+  await picker(page).locator(".nd-menu-button").click();
+  await expect(picker(page).locator("[data-team]")).toHaveText(["acmeオーナー", "acme-labオーナー"]);
+  await picker(page).locator(`[data-team="${TEAM_B}"]`).click();
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=members`);
+  await expect(picker(page).locator(".nd-menu-button")).toHaveText("acme-labオーナー");
+  await expect(main(page).locator('[data-item="members"] > button')).toHaveAttribute("aria-expanded", "true");
+  // ヘッダーは「すべてのチーム」のまま
+  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText("すべてのチーム");
+
+  // ヘッダーで選ぶと、設定もそのチームへ移る
+  await headerTeams(page).locator(".nd-menu-button").click();
+  await headerTeams(page).locator(`[data-team="${TEAM_A}"]`).click();
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}?item=members`);
+  await expect(picker(page).locator(".nd-menu-button")).toHaveText("acmeオーナー");
+
+  // ヘッダーでチームを選んでいれば、設定で替えるとヘッダーも替わる
+  await picker(page).locator(".nd-menu-button").click();
+  await picker(page).locator(`[data-team="${TEAM_B}"]`).click();
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=members`);
+  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText("acme-lab");
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+// 席のあるチームが 1 つだけで、名前が長い利用者。作り物の API から返す
+const LONG_NAME = `acme-${"long".repeat(20)}`;
+const ONE_TEAM = { team_id: TEAM_A, name: LONG_NAME, my_role: "owner" };
+
+test("R9 はチームが 1 つでも名前と役割と「チームを作る」を出し、幅 390 px でも名前を切らずに出す", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await stubNetwork(page, {
+    loginReady: true,
+    finishLogin: true,
+    samples: true,
+    answer: (op) =>
+      op === "teams.list"
+        ? { status: 200, json: [listOf([ONE_TEAM])] }
+        : op === "teams.get"
+          ? { status: 200, json: [{ ok: true, item: { team_id: TEAM_A, name: LONG_NAME, version: 1, created_at: "2026-01-01T00:00:00.000Z" } }] }
+          : undefined,
+  });
+  await signIn(page, `/t/${TEAM_A}?item=members`);
+  // 読み終わると、読み込み中に出した切り替えを描き直すので、読み終えてから測る
+  await expect(main(page).locator('[data-state="rows"]').first()).toBeVisible();
+  const current = picker(page).locator(".nd-menu-button");
+  await expect(current).toHaveText(`${LONG_NAME}オーナー`);
+  // 名前は折り返して、はみ出さずに読める。見えてから測る（見えない要素の幅は 0 で、測っても確かめにならない）
+  const text = current.locator(".nd-menu-text");
+  await expect(text).toBeVisible();
+  expect(await text.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await current.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
+  await current.click();
+  await expect(picker(page).locator("[data-team]")).toHaveText([`${LONG_NAME}オーナー`]);
+  await expect(picker(page).getByRole("button", { name: "チームを作る", exact: true })).toBeVisible();
+  await expect(picker(page).getByRole("button", { name: "すべてのチーム" })).toHaveCount(0);
 });
 
 // 設定の「チーム」の利用量と上限・監査ログ（旧 R12・R13。#28 の受け入れ条件 18）。見本のチームの値
