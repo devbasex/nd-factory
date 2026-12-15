@@ -38,6 +38,7 @@
   "issue_candidates.list": "issue_candidates.list.json",
   "documents.list": "documents.list.json",
   "documents.get": "documents.get.json",
+  "documents.search": "documents.search.json",
   "waiting_counts.get": "waiting_counts.get.json",
   "approvals.list": "approvals.list.json",
   "approvals.get": "approvals.get.json",

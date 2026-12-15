@@ -292,7 +292,7 @@
       "issue_not_open": "No open issue was found. Check the number",
       "documents_unreadable": "The GitHub App cannot read this repository. A team owner needs to approve the app's Contents read permission on GitHub and install it on the repository",
       "github_rate_limited": "The GitHub rate limit was reached. Try again later (up to an hour)",
-      "version_not_found": "The branch to read was not found. Check \"Document location\" in the project settings",
+      "version_not_found": "The version to read was not found. Check the branch, tag, pull request, or commit, or \"Document location\" in the project settings",
       "document_not_found": "This document was not found. It may have been moved or deleted",
       "document_too_large": "This document is too large to open here",
       "document_not_text": "This document cannot be read as text",
@@ -488,7 +488,8 @@
         "review": "Review findings",
         "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
         "count_one": "{{count}}",
-        "count_other": "{{count}}"
+        "count_other": "{{count}}",
+        "readDocuments": "Read the documents in this pull request"
       },
       "words": {
         "approved": "Approve",
@@ -1204,7 +1205,6 @@
       "next": "Next",
       "openGithub": "Open on GitHub",
       "openFirst": "Open the first document",
-      "htmlSource": "HTML documents are shown as source",
       "empty": "No documents. Check the branch and folders under \"Document location\" in the project settings",
       "image": {
         "none": "Image",
@@ -1227,7 +1227,44 @@
         "outlineError": "{{path}} is not valid, so documents are sorted by path",
         "truncated": "There are too many documents, so only some are listed. Narrow the document folders in the project settings",
         "untitled_one": "{{count}} document is shown by file name",
-        "untitled_other": "{{count}} documents are shown by file name"
+        "untitled_other": "{{count}} documents are shown by file name",
+        "changed": "Changed",
+        "changesTruncated": "This pull request has many changes or is being updated, so some \"Changed\" marks and documents outside the document folders are missing"
+      },
+      "fromFork": "This pull request comes from a fork. The document may have been written by someone outside the team",
+      "view": {
+        "label": "HTML view",
+        "rendered": "Rendered",
+        "source": "Source"
+      },
+      "ref": {
+        "title": "Choose a version",
+        "kind": "Version by",
+        "open": "Read this version",
+        "openDefault": "Open the branch in the project settings",
+        "kinds": {
+          "default": "Latest on the configured branch",
+          "branch": "Branch",
+          "tag": "Tag",
+          "pr": "Pull request",
+          "commit": "Commit"
+        },
+        "values": {
+          "branch": "Branch name",
+          "tag": "Tag name",
+          "pr": "Pull request number",
+          "commit": "Commit SHA (40 characters)"
+        }
+      },
+      "search": {
+        "label": "Search documents in this version",
+        "submit": "Search",
+        "clear": "Clear search",
+        "count_one": "{{count}} document",
+        "count_other": "{{count}} documents",
+        "truncated": "There are too many results, so only some are shown. Add words to narrow the search",
+        "unsearched_one": "The full text of {{count}} document was not searched",
+        "unsearched_other": "The full text of {{count}} documents was not searched"
       }
     }
   },

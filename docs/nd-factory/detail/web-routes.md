@@ -128,7 +128,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R18 `/setup` | サインイン直後のセットアップ。5 つのステップ（招待された人は 4 つ）を今の状態から出し、チームの作成のほかは設定と同じ画面へ移す。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
 | R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる | F18・F27・F34・F35 | `machines.list`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_downloads.list`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読める |
 | R20 `/me/machines/new` | マシンの登録。コマンド・接続の確認・動作環境・完了の順に進み、読み直しても `?machine=<登録の ID>` の続きが出る。前の手順の登録は `?legacy=<段>` で開く | F18・F33 | `machine_downloads.list`・`machines.create`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | 読めない |
-| R22 `/p/:projectId/docs` | プロジェクトの文書。枠の左の列を文書の一覧に替える。中身は [文書ビューア](documents.md) | F38 | `repositories.list`・`documents.list`・`documents.get` | 読めない |
+| R22 `/p/:projectId/docs` | プロジェクトの文書。枠の左の列を文書の一覧に替える。中身は [文書ビューア](documents.md) | F38 | `repositories.list`・`documents.list`・`documents.get`・`documents.search` | 読めない |
 
 ルートの行に無い操作を画面が呼ぶと、型の検査と実行の両方で落ちる。設計に無い操作を画面が黙って増やせない。1 つの操作を足すときは、この表と contracts の操作の定義の両方に足す。機能の列も、その行の操作が受け持つ機能と合うことをテストが確かめる。
 

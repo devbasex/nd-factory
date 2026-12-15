@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
 import { DocumentSideContext } from "../src/screens/documents/side-slot.ts";
-import { click, NOW, render, unmountAll } from "./support/render.tsx";
+import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // R22 プロジェクトの文書（docs/nd-factory/detail/documents.md の「画面」）
 
@@ -14,13 +14,14 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 
 const repository = (github_repo: string, primary: boolean) => ({ repo_id: `repo_${github_repo}`, project_id: PROJECT_ID, github_repo, primary, doc_branch: null, doc_paths: ["docs"] });
-const doc = (path: string, title: string, over: Row = {}) => ({ kind: "document", depth: 0, title, path, format: "markdown", size: 10, listed: true, ...over });
+const doc = (path: string, title: string, over: Row = {}) => ({ kind: "document", depth: 0, title, path, format: "markdown", size: 10, listed: true, changed: false, ...over });
 const SET = {
   project_id: PROJECT_ID,
   repository: "acme/web",
   branch: "main",
   commit: COMMIT,
   committed_at: "2026-01-02T03:04:05.000Z",
+  pull_request: null as Row | null,
   documents: [doc("docs/a.md", "要求"), { kind: "group", depth: 0, title: "詳細" }, doc("docs/b.md", "構成", { depth: 1 }), { kind: "missing", depth: 0, title: "消えた章", path: "docs/x.md" }, doc("docs/z.md", "メモ", { listed: false })],
   outline_errors: [] as string[],
   truncated: false,
@@ -128,10 +129,68 @@ describe("プロジェクトの文書", () => {
     expect([...host.querySelectorAll(".nd-docs-contents a")].map((a) => a.textContent)).toEqual(["要求の題", "目的"]);
   });
 
-  it("HTML の文書は、要素にせずソースの文字で出す", async () => {
-    const { body } = await open("?repo=acme/web&path=docs/z.md");
-    expect(body?.querySelector("h1")).toBeNull();
-    expect(body?.textContent).toContain("<h1>そのまま</h1>");
+  it("HTML の文書は、初めは別の origin の枠に描き、ソースの文字へ切り替えられる", async () => {
+    const { host } = await open("?repo=acme/web&path=docs/z.md");
+    const frame = host.querySelector("iframe")!;
+    expect(frame.getAttribute("sandbox")).not.toMatch(/allow-(scripts|same-origin|forms)/);
+    expect(frame.getAttribute("srcdoc")).toContain("<h1>そのまま</h1>");
+    click([...host.querySelectorAll("button")].find((b) => b.textContent === "ソース"));
+    await settle();
+    expect(host.querySelector("iframe")).toBeNull();
+    expect(host.querySelector(".nd-docs-body")?.textContent).toBe("<h1>そのまま</h1>");
+    expect(host.querySelector("output")?.textContent).toContain("view=source");
+    click([...host.querySelectorAll("button")].find((b) => b.textContent === "表示"));
+    await settle();
+    expect(host.querySelector("iframe")).not.toBeNull();
+  });
+
+  it("選んだ版で読み直し、本文のリンクと前後の文書も同じ版で開く", async () => {
+    const { side, host, calls } = await open("?repo=acme/web&path=docs/a.md");
+    const kind = [...side.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "tag"))!;
+    act(() => {
+      kind.value = "tag";
+      kind.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    typeInto(side.querySelector(".nd-docs-ref input")!, " v1.0 ");
+    act(() => side.querySelector<HTMLFormElement>(".nd-docs-ref form")!.requestSubmit());
+    await settle();
+    expect(host.querySelector("output")?.textContent).toBe(`/p/${PROJECT_ID}/docs?repo=acme%2Fweb&ref=tag%3Av1.0&path=docs%2Fa.md`);
+    expect(calls.filter((c) => c.name === "documents.list").at(-1)?.item).toEqual({ project_id: PROJECT_ID, repository: "acme/web", ref: "tag:v1.0" });
+    expect(host.querySelector('a[rel="next"]')?.getAttribute("href")).toContain("ref=tag%3Av1.0");
+    expect([...host.querySelectorAll(".nd-docs-body a")].find((a) => a.textContent === "構成へ")?.getAttribute("href")).toContain("ref=tag%3Av1.0");
+  });
+
+  it("Pull Request の版は、変えた文書を先に開いて印を付け、フォークからなら知らせる", async () => {
+    const pull = { ...SET, branch: null, pull_request: { number: 7, from_fork: true, changes_truncated: true }, documents: [doc("docs/a.md", "要求"), doc("docs/b.md", "構成", { changed: true })] };
+    const { host, side, calls } = await open("?repo=acme/web&ref=pr:7", { "documents.list": () => list([pull]) });
+    expect(host.querySelector("[data-document]")?.getAttribute("data-document")).toBe("docs/b.md");
+    expect(calls.at(-1)).toEqual({ name: "documents.get", item: { project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, path: "docs/b.md", pull_request: 7 } });
+    expect(side.querySelector('a[aria-current="page"]')?.textContent).toBe("構成変更あり");
+    expect(host.querySelector(".nd-docs-version")?.textContent).toContain("Pull Request #7");
+    expect(host.querySelector('.nd-docs [role="note"]')?.textContent).toContain("フォーク");
+    expect(side.querySelector('[role="note"]')?.textContent).toContain("一部欠けています");
+  });
+
+  it("無い版なら、設定のブランチへ戻る道を出す", async () => {
+    const { host } = await open("?repo=acme/web&ref=branch:gone", { "documents.list": () => refused(409, "version_not_found") });
+    expect([...host.querySelectorAll("a")].find((a) => a.textContent === "プロジェクトの設定のブランチで開く")?.getAttribute("href")).toBe(`/p/${PROJECT_ID}/docs?repo=acme%2Fweb`);
+  });
+
+  it("開いている版を検索し、当たった文書を開ける。検索の語は URL に載せない", async () => {
+    const found = { matches: [{ title: "構成", path: "docs/b.md", format: "markdown", excerpt: { before: "前の", hit: "語", after: "の後" } }], truncated: false, unsearched: 3 };
+    const { side, host, calls } = await open("", { "documents.search": (item) => ({ ok: true, item: { ...item, ...found } }) });
+    typeInto(side.querySelector('input[type="search"]')!, "語");
+    act(() => side.querySelector<HTMLFormElement>('[role="search"]')!.requestSubmit());
+    await settle();
+    expect(calls.at(-1)).toEqual({ name: "documents.search", item: { project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, query: "語" } });
+    expect(side.querySelector("mark")?.textContent).toBe("語");
+    expect(side.querySelector(".nd-docs-search")?.textContent).toContain("3 件は、本文の全体を検索できていません");
+    click(side.querySelector(".nd-docs-match"));
+    await settle();
+    expect(host.querySelector(".nd-docs-body h2")?.textContent).toBe("構成の題");
+    expect(host.querySelector("output")?.textContent).toBe(`/p/${PROJECT_ID}/docs?repo=acme%2Fweb&path=docs%2Fb.md`);
+    // 文書を移っても、結果は残る
+    expect(side.querySelector("mark")).not.toBeNull();
   });
 
   it("リポジトリを選び替えると、そのリポジトリの文書を読む", async () => {

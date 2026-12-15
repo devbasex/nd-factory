@@ -50,6 +50,12 @@ export const gitBranch = z.string().max(255).regex(/^[^\s~^:?*[\\]+$/);
 // コミットの SHA。短い値は受けない。GitHub は、フォークにしか無いコミットも、短い SHA だけで元のリポジトリの名前で返す
 export const commitSha = z.string().regex(/^[0-9a-f]{40}$/);
 
+// 文書の版の書き方（docs/nd-factory/detail/documents.md の「どの版を読むか」）。ブランチ・タグ・Pull Request の番号・コミットの SHA
+export const documentRef = z
+  .string()
+  .max(262)
+  .regex(/^(?:(?:branch|tag):[^\s~^:?*[\\]+|pr:[1-9]\d{0,8}|commit:[0-9a-f]{40})$/);
+
 // リポジトリの根からのパス。先頭と末尾の /、空の段、「.」と「..」の段を含まない。1 段は 255 文字まで、32 段まで
 const PATH_SEGMENT = String.raw`\.{0,2}[^\/\\.\x00-\x1f][^\/\\\x00-\x1f]{0,252}`;
 const REPO_PATH = String.raw`${PATH_SEGMENT}(?:\/${PATH_SEGMENT}){0,31}`;

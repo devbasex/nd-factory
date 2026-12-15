@@ -76,6 +76,7 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "issue_candidates.list",
   "documents.list",
   "documents.get",
+  "documents.search",
 ];
 // 同じく api-fn へ経路をつなぐ、実行の場所の操作（#6）
 export const EXECUTION_OPERATIONS: readonly string[] = ["execution_settings.get", "execution_settings.update"];

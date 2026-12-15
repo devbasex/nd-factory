@@ -292,7 +292,7 @@
       "issue_not_open": "開いている Issue が見つかりません。番号を確認してください",
       "documents_unreadable": "GitHub App がこのリポジトリの中身を読めません。チームのオーナーが、GitHub で App の Contents の読み取り権限を承認し、対象のリポジトリにインストールしてください",
       "github_rate_limited": "GitHub の呼び出しの上限に達しました。時間をおいて（長くて 1 時間）読み直してください",
-      "version_not_found": "文書を読むブランチが見つかりません。プロジェクトの設定の「文書の場所」を確認してください",
+      "version_not_found": "文書を読むバージョンが見つかりません。ブランチ・タグ・Pull Request・コミットの指定か、プロジェクトの設定の「文書の場所」を確認してください",
       "document_not_found": "この文書は見つかりません。移動したか、削除された可能性があります",
       "document_too_large": "この文書は大きすぎるため、ここでは開けません",
       "document_not_text": "この文書は文字として読めないため、ここでは開けません",
@@ -488,7 +488,8 @@
         "review": "レビューの指摘",
         "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
         "count_one": "{{count}} 件",
-        "count_other": "{{count}} 件"
+        "count_other": "{{count}} 件",
+        "readDocuments": "この Pull Request の文書を読む"
       },
       "words": {
         "approved": "承認",
@@ -1204,7 +1205,6 @@
       "next": "次の文書",
       "openGithub": "GitHub で開く",
       "openFirst": "最初の文書を開く",
-      "htmlSource": "HTML の文書は、ソースのまま表示しています",
       "empty": "文書がありません。プロジェクトの設定の「文書の場所」で、読むブランチと文書のフォルダーを確認してください",
       "image": {
         "none": "画像",
@@ -1227,7 +1227,44 @@
         "outlineError": "{{path}} の形が正しくないので、パスの順で並べています",
         "truncated": "文書が多いため、一部だけを並べています。プロジェクトの設定で文書のフォルダーを絞ってください",
         "untitled_one": "{{count}} 件は、ファイルの名前で表示しています",
-        "untitled_other": "{{count}} 件は、ファイルの名前で表示しています"
+        "untitled_other": "{{count}} 件は、ファイルの名前で表示しています",
+        "changed": "変更あり",
+        "changesTruncated": "この Pull Request は変更が多いか更新の途中のため、「変更あり」の印と、文書のフォルダーの外の文書が一部欠けています"
+      },
+      "fromFork": "フォークからの Pull Request です。チームの外の人が書いた文書かもしれません",
+      "view": {
+        "label": "HTML の表示",
+        "rendered": "表示",
+        "source": "ソース"
+      },
+      "ref": {
+        "title": "バージョンを選ぶ",
+        "kind": "指し方",
+        "open": "このバージョンを読む",
+        "openDefault": "プロジェクトの設定のブランチで開く",
+        "kinds": {
+          "default": "設定のブランチの最新",
+          "branch": "ブランチ",
+          "tag": "タグ",
+          "pr": "Pull Request",
+          "commit": "コミット"
+        },
+        "values": {
+          "branch": "ブランチの名前",
+          "tag": "タグの名前",
+          "pr": "Pull Request の番号",
+          "commit": "コミットの SHA（40 文字）"
+        }
+      },
+      "search": {
+        "label": "このバージョンの文書を検索",
+        "submit": "検索",
+        "clear": "検索をキャンセル",
+        "count_one": "{{count}} 件の文書",
+        "count_other": "{{count}} 件の文書",
+        "truncated": "件数が多いため、一部だけを表示しています。語を追加して絞ってください",
+        "unsearched_one": "{{count}} 件は、本文の全体を検索できていません",
+        "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
       }
     }
   },

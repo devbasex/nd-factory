@@ -29,6 +29,7 @@ import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations
 import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import documentsGet from "@nd-factory/contracts/generated/dummy/documents.get.json";
 import documentsList from "@nd-factory/contracts/generated/dummy/documents.list.json";
+import documentsSearch from "@nd-factory/contracts/generated/dummy/documents.search.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
 import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messages.list.json";
@@ -183,6 +184,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "issue_candidates.list": issueCandidatesList as DummyDoc,
   "documents.list": documentsList as DummyDoc,
   "documents.get": documentsGet as DummyDoc,
+  "documents.search": documentsSearch as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,

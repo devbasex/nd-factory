@@ -47,6 +47,7 @@
 | `issue_candidates.list` | `/v1/issue_candidates/list` | F8 | ツール | — | 読む（read） |
 | `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
+| `documents.search` | `/v1/documents/search` | F38 | ツール | — | 読む（read） |
 | `waiting_counts.get` | `/v1/waiting_counts/get` | F7・F14 | ツール | — | 読む（read） |
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |

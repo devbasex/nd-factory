@@ -274,6 +274,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/documents/search",
+    "operation": "documents.search",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/waiting_counts/get",
     "operation": "waiting_counts.get",
     "endpoint": "user"

@@ -1,8 +1,10 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useState } from "react";
+import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { documentsPath } from "../../routes/route-table.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
@@ -240,8 +242,15 @@ function Related({ approval }: { approval: Approval }) {
   );
 }
 
+// 設計の承認の Pull Request の版の文書を開く path。Pull Request の無い承認と、ほかの承認は null
+function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approval): string | null {
+  const [, repo, number] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
+  return gate !== "design" || repo === undefined ? null : documentsPath(project_id, { repo, ref: `pr:${number}` });
+}
+
 function Overview({ approval }: { approval: Approval }) {
   const { t } = useI18n();
+  const documents = pullDocumentsPath(approval);
   const { material, gate } = approval;
   const merge = material?.merge ?? null;
   const target = [
@@ -255,6 +264,13 @@ function Overview({ approval }: { approval: Approval }) {
         <h3>{t("screens.approvalDetail.items.decide")}</h3>
         {gate === "issue_request" ? null : <p>{t(DECIDE_KEYS[gate])}</p>}
         {target.length === 0 ? null : <DetailList items={target} />}
+        {documents === null ? null : (
+          <p>
+            <Link className="nd-inline" to={documents}>
+              {t("screens.approvalDetail.items.readDocuments")}
+            </Link>
+          </p>
+        )}
       </section>
       {material === null || material.summary === null ? null : (
         <section>

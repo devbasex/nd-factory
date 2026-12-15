@@ -232,6 +232,20 @@ describe("承認の詳細（R6）", () => {
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
   });
 
+  it("設計の承認は、その Pull Request の版の文書を開くリンクを出す。Pull Request の無い承認と、マージの承認には出さない", async () => {
+    const pr = MERGE["pull_request"];
+    const linkOf = async (row: Row) => {
+      const { host } = screen({ rows: [row] });
+      await ready(host);
+      const link = [...host.querySelectorAll("a")].find((a) => a.textContent === "この Pull Request の文書を読む");
+      unmountAll();
+      return link?.getAttribute("href");
+    };
+    expect(await linkOf({ ...DESIGN, pull_request: pr })).toBe(`/p/${DESIGN["project_id"]}/docs?repo=acme%2Fapi&ref=pr%3A36`);
+    expect(await linkOf(DESIGN)).toBeUndefined();
+    expect(await linkOf(MERGE)).toBeUndefined();
+  });
+
   it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ「無し」と出す", async () => {
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);

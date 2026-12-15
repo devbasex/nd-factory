@@ -61,6 +61,7 @@ const GENERATED = [
   `${DUMMY_DIR}/issue_candidates.list.json`,
   `${DUMMY_DIR}/documents.list.json`,
   `${DUMMY_DIR}/documents.get.json`,
+  `${DUMMY_DIR}/documents.search.json`,
   `${DUMMY_DIR}/waiting_counts.get.json`,
   `${DUMMY_DIR}/approvals.list.json`,
   `${DUMMY_DIR}/approvals.get.json`,
