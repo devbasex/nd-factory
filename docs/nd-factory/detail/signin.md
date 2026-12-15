@@ -20,11 +20,6 @@ covers:
   - "apps/web/src/offline/signout-flag.ts"
   - "apps/web/src/offline/unlink-outcome.ts"
   - "apps/web/src/screens/signin.tsx"
-  - "apps/api/test/modules/users-move.test.ts"
-  - "packages/core/test/verify-login-link.test.ts"
-  - "apps/web/test/boot.test.ts"
-  - "apps/web/test/link-flow.test.ts"
-  - "apps/web/e2e/login-move.spec.ts"
 ---
 # サインインとログイン
 

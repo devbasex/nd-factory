@@ -296,6 +296,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 主題 | 文書 |
 | --- | --- |
 | 画面の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
+| 文書ビューア | [detail/web-screens.md](detail/web-screens.md#文書ビューア) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
@@ -346,6 +347,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 動いている。同時実行の上限は [ランナー](detail/runner.md#同時実行の上限) にある |
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
+| F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | これから（[文書ビューア](detail/web-screens.md#文書ビューア)） |
 
 F9・F10・F13 は欠番で、使い回さない。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

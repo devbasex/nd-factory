@@ -342,7 +342,7 @@
     {
       "term": "ログインの移し",
       "context": "identity",
-      "meaning": "別の空の利用者に結ばれた連携ログインを、つなぐ流れで認証し直して今の利用者へ移し、空の利用者を消すこと（`logins.create`）。移しの元に席・PC などが残っていれば、残っているものを示して断る（409 `login_not_movable`）。画面では「統合」と出す",
+      "meaning": "別の空の利用者に結ばれた連携ログインを、つなぐ流れで認証し直して今の利用者へ移し、空の利用者を消すこと（`logins.create`）。移しの元に席・PC などが残っていれば、残っているものを示して拒む（409 `login_not_movable`）。画面では「統合」と出す",
       "source": "docs/nd-factory/detail/signin.md"
     },
     {
@@ -753,6 +753,24 @@
       "context": "platform",
       "meaning": "端末のデータを使えないタブか、ほかのタブが端末のデータを使わずに送った結果の分からない操作が残る間。冪等キーつきで版の照合を持たない操作を押すと、前に送った同じ操作が残っていないかを端末で照合できないので、画面が操作の扱い（聞かずに送る・一覧を読み直してから送る・聞く）に従って、送ってよいかを決める",
       "source": "docs/nd-factory/detail/web-data.md"
+    },
+    {
+      "term": "文書ビューア",
+      "context": "project",
+      "meaning": "プロジェクトのリポジトリにある仕様書・設計書（Markdown と HTML）を、GitHub App の導入で読み、nd-factory の画面に出す機能",
+      "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "文書の置き場",
+      "context": "project",
+      "meaning": "文書ビューアが文書を探す、リポジトリの中のディレクトリ。リポジトリごとに持ち主が決め、既定は docs",
+      "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "文書の版",
+      "context": "project",
+      "meaning": "文書ビューアで読むコミット。ブランチ・タグ・Pull Request・コミットのどれかで指し、読み始めたときのコミットに決まる",
+      "source": "docs/nd-factory/detail/web-screens.md"
     }
   ]
 }

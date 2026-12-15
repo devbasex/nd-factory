@@ -10,7 +10,6 @@ covers:
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/team-create.tsx"
   - "apps/web/src/screens/me.tsx"
-  - "apps/web/test/me-screen.test.tsx"
 ---
 # 利用者とチーム
 
@@ -128,7 +127,8 @@ App には、使う機能ができたものだけを付ける。権限を足す�
 | 権限 | 今 | 理由 |
 | --- | --- | --- |
 | Metadata の読み取り | 付ける | 導入に入るリポジトリの名前を読む。GitHub がどの App にも必ず求める |
-| Contents の読み書き | ホステッドの実行が push するときに足す | ブランチを作って push する |
+| Contents の読み取り | [文書ビューア](web-screens.md#文書ビューア)を作るときに足す | 文書の中身を読む。token はリポジトリ 1 つに絞って発行する |
+| Contents の書き込み | ホステッドの実行が push するときに足す | ブランチを作って push する |
 | Pull requests・Checks・Commit statuses の読み取り | 付ける | 承認資料に、Pull Request の変更の量と CI の結果を出す。権限が無い間は「GitHub から読めませんでした」と出し、答えは止めない |
 | Pull requests の書き込み | ホステッドの実行が Pull Request を出すときに足す | 作る |
 | Issues の読み取り | 付ける | 開始の画面が勧める Issue の候補を読む。番号・題・マイルストーン・起票した人だけで、本文は受け取らない |
