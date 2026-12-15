@@ -38,7 +38,8 @@
     "./db-prep": "./src/db-prep.ts",
     "./api-timing": "./src/api-timing.ts",
     "./api-env": "./src/api-env.ts",
-    "./wording": "./src/wording.ts"
+    "./wording": "./src/wording.ts",
+    "./document-outline": "./src/document-outline.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

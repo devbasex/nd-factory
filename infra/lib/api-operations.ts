@@ -54,7 +54,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_auth_logins.cancel",
 ];
 
-// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）と、Issue の候補の一覧
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）
 export const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -66,6 +66,7 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "github_installations.link",
   "repositories.list",
   "repositories.add",
+  "repositories.update",
   "repositories.remove",
   "project_transfers.list",
   "project_transfers.create",
@@ -73,6 +74,8 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "project_transfers.delete",
   "projects.close",
   "issue_candidates.list",
+  "documents.list",
+  "documents.get",
 ];
 // 同じく api-fn へ経路をつなぐ、実行の場所の操作（#6）
 export const EXECUTION_OPERATIONS: readonly string[] = ["execution_settings.get", "execution_settings.update"];

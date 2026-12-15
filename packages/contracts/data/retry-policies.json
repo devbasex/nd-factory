@@ -18,6 +18,14 @@
     "backoff_limit_ms": 5000,
     "max_retry_after_ms": 5000
   },
+  "http-github-read": {
+    "kind": "http",
+    "limit": 1,
+    "timeout_ms": 4000,
+    "total_timeout_ms": 7000,
+    "backoff_limit_ms": 1000,
+    "max_retry_after_ms": 1000
+  },
   "runner-to-api": {
     "kind": "http",
     "limit": 5,

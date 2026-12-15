@@ -42,6 +42,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 25 | 承認と通知 | [detail/decisions.md](detail/decisions.md) |
 | 26 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 27 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
+| 28 | 文書ビューア | [detail/documents.md](detail/documents.md) |
 
 まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。用語の意味は [用語集](glossary.md) にある。
 

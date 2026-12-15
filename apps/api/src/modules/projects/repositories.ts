@@ -1,3 +1,4 @@
+import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
 import { projectCodec, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { cond, deleteIfVersion, replaceRead } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -8,7 +9,7 @@ import { allowedRepositories } from "./installations.ts";
 import { repositoryToCreate } from "./projects.ts";
 import { load, loadAll, type Loaded, ownedProject, projectPk, projectUnchanged } from "./rows.ts";
 
-// repositories.list・repositories.add・repositories.remove
+// repositories.list・repositories.add・repositories.update・repositories.remove
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
@@ -19,7 +20,15 @@ export const repositoriesListHandler =
   async (raw, ctx) => {
     const item = raw as { readonly project_id: string; readonly limit?: number; readonly cursor?: string };
     const page = pageOf(await repositoriesOf(ctx.db, item.project_id), (r) => r.row.repo_id, item);
-    const items = page.items.map(({ row }) => ({ repo_id: row.repo_id, project_id: row.project_id, github_repo: row.github_repo, primary: row.primary, added_at: row.added_at }));
+    const items = page.items.map(({ row }) => ({
+      repo_id: row.repo_id,
+      project_id: row.project_id,
+      github_repo: row.github_repo,
+      primary: row.primary,
+      added_at: row.added_at,
+      doc_branch: row.doc_branch ?? null,
+      doc_paths: row.doc_paths ?? DEFAULT_DOC_PATHS,
+    }));
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
@@ -55,6 +64,20 @@ export const repositoriesAddHandler =
       : projectUnchanged(project);
     return { result: { ok: true, item: { repo_id: repoId, project_id: item.project_id } }, writes: [write, projectWrite, owned.seatCheck] };
   };
+
+export const repositoriesUpdateHandler: Handler = async (raw, ctx) => {
+  const item = raw as { readonly project_id: string; readonly repo_id: string; readonly doc_branch: string | null; readonly doc_paths: string[] };
+  const owned = await ownedProject(ctx, item.project_id);
+  if (!owned.ok) return owned.refused;
+  const repository = await load(ctx.db, repositoryCodec, { pk: projectPk(item.project_id), sk: `REPO#${item.repo_id}` });
+  if (repository === null) return refuse(404, "not_found");
+  const { doc_branch: _branch, ...kept } = repository.row;
+  const next = { ...kept, ...(item.doc_branch === null ? {} : { doc_branch: item.doc_branch }), doc_paths: item.doc_paths };
+  return {
+    result: { ok: true, item: { repo_id: item.repo_id, project_id: item.project_id } },
+    writes: [replaceRead({ table: "projects", codec: repositoryCodec, read: repository, next, onConflict: "rebuild" }), projectUnchanged(owned.project), owned.seatCheck],
+  };
+};
 
 export const repositoriesRemoveHandler =
   (_deps: ProjectModuleDeps): Handler =>

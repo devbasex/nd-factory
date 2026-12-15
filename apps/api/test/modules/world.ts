@@ -56,7 +56,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -93,7 +93,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   machine(MEMBER_MCH, MEMBER);
 
   const scope = createApiScope(db);
-  const github = options.issues === undefined && options.pullRequest === undefined ? null : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }) } as GithubApp);
+  const github = options.github ?? (options.issues === undefined && options.pullRequest === undefined ? null : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }) } as GithubApp));
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const deps: DispatchDeps = {
     operations: OPERATIONS,

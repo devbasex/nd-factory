@@ -170,7 +170,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_auth_logins.cancel",
 ];
 
-/** #5 と #285 が api-fn へつなぐ受け口 user の 16 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */
+/** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */
 const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -182,6 +182,7 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "github_installations.link",
   "repositories.list",
   "repositories.add",
+  "repositories.update",
   "repositories.remove",
   "project_transfers.list",
   "project_transfers.create",
@@ -194,8 +195,8 @@ const PROJECT_OPERATIONS: readonly string[] = [
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-/** Issue の候補と実行の場所の 3 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
-const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "execution_settings.get", "execution_settings.update"];
+/** Issue の候補・文書ビューア・実行の場所の 5 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
+const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "execution_settings.get", "execution_settings.update"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
@@ -203,7 +204,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
     endpoint: "user",
     deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出しと設定の 3 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },

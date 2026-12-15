@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_DOC_PATHS, docBranch, docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
@@ -63,6 +64,9 @@ const repositoryListRow = z.strictObject({
   github_repo: githubRepo,
   primary: z.boolean(),
   added_at: at,
+  // 文書ビューアが読むブランチ（null は既定のブランチ）と文書の置き場
+  doc_branch: docBranch,
+  doc_paths: docPaths,
 });
 type RepositoryListRow = z.infer<typeof repositoryListRow>;
 
@@ -117,6 +121,8 @@ const repository = (n: number, over: Partial<RepositoryListRow>): RepositoryList
   github_repo: "acme/web",
   primary: false,
   added_at: "2026-01-01T00:00:00.000Z",
+  doc_branch: null,
+  doc_paths: [...DEFAULT_DOC_PATHS],
   ...over,
 });
 
@@ -163,6 +169,9 @@ const CREATE_FIELDS = z.strictObject({
 
 // リポジトリを足す入力欄（R8）。足すのはサブのリポジトリで、主は作るときに決める
 const ADD_FIELDS = z.strictObject({ github_repo: githubRepo });
+
+// 文書の読み方を変える入力欄（R9 のプロジェクトの項目）
+const REPOSITORY_UPDATE_FIELDS = z.strictObject({ doc_branch: docBranch, doc_paths: docPaths });
 
 // 画面を通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
 const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
@@ -404,7 +413,10 @@ export const PROJECT_OPERATIONS = [
     examples: {
       normal: [list(REPOSITORIES)],
       edge: [list([repository(4, { github_repo: `${"o".repeat(39)}/${"r".repeat(100)}`, primary: true })])],
-      after: { "repositories.add": ADDED_REPOSITORIES },
+      after: {
+        "repositories.add": ADDED_REPOSITORIES,
+        "repositories.update": Object.fromEntries([...REPOSITORIES, ...ADDED_REPOSITORIES].map((row) => [row.repo_id, { row: { ...row, doc_branch: "docs", doc_paths: ["docs", "design"] } }])),
+      },
     },
   }),
   write("repositories.add", ["F5"], "manage", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: REPOSITORIES_ADD_MAX_ITEMS } }, {
@@ -416,6 +428,15 @@ export const PROJECT_OPERATIONS = [
     result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
     after: [{ read: "repositories.list", target: "result.item.repo_id" }],
     examples: { normal: ADDED_REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
+  }),
+  // 照合の値を持たない。後から保存した値で置き換える
+  write("repositories.update", ["F5", "F38"], "manage", OWNER_ONLY, {
+    fields: REPOSITORY_UPDATE_FIELDS,
+    item: itemWith(REPOSITORY_UPDATE_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
+    sameTarget: ["repo_id"],
+    result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
+    after: [{ read: "repositories.list", target: "item.repo_id" }],
+    examples: { normal: REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
   }),
   // 外した行は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）。主は外せない
   write("repositories.remove", ["F5"], "manage", OWNER_ONLY, {

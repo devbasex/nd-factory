@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
+import { docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
-import { githubRepo, utcDateTime } from "../values.ts";
+import { gitBranch, githubRepo, utcDateTime } from "../values.ts";
 import { expireAt, identifier, overwriteRow, type RowKey, seqKey, uuid, versionlessRow } from "./common.ts";
 
 // db-projects の行（プロジェクト・割り当て・リポジトリ・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
@@ -68,6 +69,9 @@ export const repositoryRow = overwriteRow(1, {
   installation_id: z.int().min(1),
   primary: z.boolean(),
   added_at: utcDateTime,
+  // 文書ビューアが読むブランチと文書の置き場（#721）。無ければ、リポジトリの既定のブランチと DEFAULT_DOC_PATHS
+  doc_branch: gitBranch.optional(),
+  doc_paths: docPaths.optional(),
 });
 export type RepositoryRow = z.infer<typeof repositoryRow>;
 export const repositoryKey = (row: RepositoryRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `REPO#${row.repo_id}` });

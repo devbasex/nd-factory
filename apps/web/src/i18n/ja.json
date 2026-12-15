@@ -77,7 +77,8 @@
       "found_one": "{{count}} 件",
       "found_other": "{{count}} 件",
       "none": "見つかりません",
-      "truncated": "種類ごとに {{count}} 件まで出しています。文字を追加すると絞り込めます"
+      "truncated": "種類ごとに {{count}} 件まで出しています。文字を追加すると絞り込めます",
+      "documents": "{{project}} の文書"
     }
   },
   "boot": {
@@ -171,6 +172,9 @@
     },
     "setup": {
       "title": "セットアップ"
+    },
+    "documents": {
+      "title": "文書"
     }
   },
   "state": {
@@ -278,6 +282,12 @@
       "repo_not_in_project": "このプロジェクトに登録していないリポジトリです。プロジェクトの設定でリポジトリを追加してください",
       "issues_unreadable": "GitHub App がこのリポジトリの Issue を読めません。GitHub で App の Issue の読み取り権限を承認し、対象のリポジトリにインストールしてください",
       "issue_not_open": "開いている Issue が見つかりません。番号を確認してください",
+      "documents_unreadable": "GitHub App がこのリポジトリの中身を読めません。チームのオーナーが、GitHub で App の Contents の読み取り権限を承認し、対象のリポジトリにインストールしてください",
+      "github_rate_limited": "GitHub の呼び出しの上限に達しました。時間をおいて（長くて 1 時間）読み直してください",
+      "version_not_found": "文書を読むブランチが見つかりません。プロジェクトの設定の「文書の場所」を確認してください",
+      "document_not_found": "この文書は見つかりません。移動したか、削除された可能性があります",
+      "document_too_large": "この文書は大きすぎるため、ここでは開けません",
+      "document_not_text": "この文書は文字として読めないため、ここでは開けません",
       "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
       "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
       "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
@@ -828,7 +838,10 @@
         "remove": "削除",
         "transfer": "移管",
         "withdraw": "移管を取り消す",
-        "close": "閉じる"
+        "close": "閉じる",
+        "readDocuments": "文書を読む",
+        "documentPlaces": "文書の場所",
+        "saveDocumentPlaces": "保存"
       },
       "transfer": {
         "title": "別のチームへ移管しますか",
@@ -851,7 +864,8 @@
         "transferred": "移管を始めました",
         "withdrawn": "移管を取り消しました",
         "created": "プロジェクトを作成しました",
-        "failed": "処理できませんでした"
+        "failed": "処理できませんでした",
+        "documentPlacesSaved": "文書の場所を保存しました"
       }
     },
     "projectNew": {
@@ -1163,6 +1177,40 @@
         "left_one": "あと {{count}} ステップ",
         "left_other": "あと {{count}} ステップ"
       }
+    },
+    "documents": {
+      "footnotes": "脚注",
+      "contents": "この文書の見出し",
+      "neighbors": "前後の文書",
+      "previous": "前の文書",
+      "next": "次の文書",
+      "openGithub": "GitHub で開く",
+      "openFirst": "最初の文書を開く",
+      "htmlSource": "HTML の文書は、ソースのまま表示しています",
+      "empty": "文書がありません。プロジェクトの設定の「文書の場所」で、読むブランチと文書のフォルダーを確認してください",
+      "image": {
+        "none": "画像",
+        "open": "（画像を開く）"
+      },
+      "diagram": {
+        "alt": "図",
+        "drawing": "図を描いています",
+        "source": "ソースを表示",
+        "syntax": "この図は描けませんでした。ソースをそのまま表示しています",
+        "timeout": "時間内に描けなかったので、ソースをそのまま表示しています",
+        "unavailable": "図を描く部品を読み込めなかったので、ソースをそのまま表示しています"
+      },
+      "list": {
+        "title": "文書の一覧",
+        "back": "セッションへ戻る",
+        "repository": "リポジトリ",
+        "missing": "{{title}}（このバージョンにはありません）",
+        "unlisted": "目次に無い文書",
+        "outlineError": "{{path}} の形が正しくないので、パスの順で並べています",
+        "truncated": "文書が多いため、一部だけを並べています。プロジェクトの設定で文書のフォルダーを絞ってください",
+        "untitled_one": "{{count}} 件は、ファイルの名前で表示しています",
+        "untitled_other": "{{count}} 件は、ファイルの名前で表示しています"
+      }
     }
   },
   "fields": {
@@ -1317,6 +1365,20 @@
         "label": "追加するリポジトリ",
         "required": "追加するリポジトリを選んでください",
         "invalid": "追加するリポジトリを選び直してください"
+      }
+    },
+    "repositories_update": {
+      "doc_branch": {
+        "label": "読むブランチ（空なら既定のブランチ）",
+        "tooLong": "ブランチの名前が長すぎます",
+        "invalid": "ブランチの名前を入力し直してください"
+      },
+      "doc_paths": {
+        "label": "文書のフォルダー（複数はカンマで区切る。「.」はリポジトリの根）",
+        "required": "文書のフォルダーを入力してください",
+        "tooFew": "文書のフォルダーを 1 つ以上入力してください",
+        "tooMany": "文書のフォルダーが多すぎます",
+        "invalid": "文書のフォルダーは、docs/guide のようにリポジトリの根からのパスで入力してください"
       }
     },
     "repositories_remove": {

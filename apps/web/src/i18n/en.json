@@ -77,7 +77,8 @@
       "found_one": "{{count}} result",
       "found_other": "{{count}} results",
       "none": "No results",
-      "truncated": "Showing up to {{count}} per type. Type more to narrow down"
+      "truncated": "Showing up to {{count}} per type. Type more to narrow down",
+      "documents": "Documents of {{project}}"
     }
   },
   "boot": {
@@ -171,6 +172,9 @@
     },
     "setup": {
       "title": "Setup"
+    },
+    "documents": {
+      "title": "Documents"
     }
   },
   "state": {
@@ -278,6 +282,12 @@
       "repo_not_in_project": "This repository is not in the project. Add it in the project settings",
       "issues_unreadable": "The GitHub App cannot read issues in this repository. Approve its issue read permission on GitHub and include the repository",
       "issue_not_open": "No open issue was found. Check the number",
+      "documents_unreadable": "The GitHub App cannot read this repository. A team owner needs to approve the app's Contents read permission on GitHub and install it on the repository",
+      "github_rate_limited": "The GitHub rate limit was reached. Try again later (up to an hour)",
+      "version_not_found": "The branch to read was not found. Check \"Document location\" in the project settings",
+      "document_not_found": "This document was not found. It may have been moved or deleted",
+      "document_too_large": "This document is too large to open here",
+      "document_not_text": "This document cannot be read as text",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
       "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
@@ -828,7 +838,10 @@
         "remove": "Remove",
         "transfer": "Move",
         "withdraw": "Withdraw",
-        "close": "Close"
+        "close": "Close",
+        "readDocuments": "Read documents",
+        "documentPlaces": "Document location",
+        "saveDocumentPlaces": "Save"
       },
       "transfer": {
         "title": "Move the assignment?",
@@ -851,7 +864,8 @@
         "transferred": "Started moving the assignment",
         "withdrawn": "Withdrew the move",
         "created": "Created the project",
-        "failed": "Could not process"
+        "failed": "Could not process",
+        "documentPlacesSaved": "Document location saved"
       }
     },
     "projectNew": {
@@ -1163,6 +1177,40 @@
         "left_one": "{{count}} step left",
         "left_other": "{{count}} steps left"
       }
+    },
+    "documents": {
+      "footnotes": "Footnotes",
+      "contents": "On this page",
+      "neighbors": "Previous and next documents",
+      "previous": "Previous",
+      "next": "Next",
+      "openGithub": "Open on GitHub",
+      "openFirst": "Open the first document",
+      "htmlSource": "HTML documents are shown as source",
+      "empty": "No documents. Check the branch and folders under \"Document location\" in the project settings",
+      "image": {
+        "none": "Image",
+        "open": "(open image)"
+      },
+      "diagram": {
+        "alt": "Diagram",
+        "drawing": "Drawing the diagram",
+        "source": "Show source",
+        "syntax": "This diagram could not be drawn. Its source is shown instead",
+        "timeout": "This diagram took too long to draw. Its source is shown instead",
+        "unavailable": "The diagram library could not be loaded. The source is shown instead"
+      },
+      "list": {
+        "title": "Documents",
+        "back": "Back to sessions",
+        "repository": "Repository",
+        "missing": "{{title}} (not in this version)",
+        "unlisted": "Not in the table of contents",
+        "outlineError": "{{path}} is not valid, so documents are sorted by path",
+        "truncated": "There are too many documents, so only some are listed. Narrow the document folders in the project settings",
+        "untitled_one": "{{count}} document is shown by file name",
+        "untitled_other": "{{count}} documents are shown by file name"
+      }
     }
   },
   "fields": {
@@ -1317,6 +1365,20 @@
         "label": "Repository to add",
         "required": "Choose a repository to add",
         "invalid": "Choose the repository again"
+      }
+    },
+    "repositories_update": {
+      "doc_branch": {
+        "label": "Branch to read (empty for the default branch)",
+        "tooLong": "The branch name is too long",
+        "invalid": "Enter the branch name again"
+      },
+      "doc_paths": {
+        "label": "Document folders (separate with commas; \".\" is the repository root)",
+        "required": "Enter a document folder",
+        "tooFew": "Enter at least one document folder",
+        "tooMany": "Too many document folders",
+        "invalid": "Enter paths from the repository root, such as docs/guide"
       }
     },
     "repositories_remove": {
