@@ -246,13 +246,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/waiting_counts/get",
-    "operation": "waiting_counts.get",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/issue_candidates/list",
     "operation": "issue_candidates.list",
     "endpoint": "user"
@@ -260,50 +253,8 @@
 
   {
     "method": "POST",
-    "path": "/v1/sprints/create",
-    "operation": "sprints.create",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/sprints/list",
-    "operation": "sprints.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/sprints/get",
-    "operation": "sprints.get",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/lanes/list",
-    "operation": "lanes.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/progress_events/list",
-    "operation": "progress_events.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/lanes/resume",
-    "operation": "lanes.resume",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/sprints/cancel",
-    "operation": "sprints.cancel",
+    "path": "/v1/waiting_counts/get",
+    "operation": "waiting_counts.get",
     "endpoint": "user"
   },
 
@@ -325,13 +276,6 @@
     "method": "POST",
     "path": "/v1/approvals/answer",
     "operation": "approvals.answer",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/stopped_issues/list",
-    "operation": "stopped_issues.list",
     "endpoint": "user"
   },
 
@@ -491,6 +435,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_registrations/confirm_code",
+    "operation": "machine_registrations.confirm_code",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_downloads/list",
     "operation": "machine_downloads.list",
     "endpoint": "user"
@@ -584,6 +535,13 @@
     "method": "POST",
     "path": "/v1/ndf_auths/get",
     "operation": "ndf_auths.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_auths/delete",
+    "operation": "ndf_auths.delete",
     "endpoint": "user"
   },
 
@@ -778,22 +736,22 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/lane_instructions/list",
-    "operation": "machine.lane_instructions.list",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/lane_instruction_results/create",
-    "operation": "machine.lane_instruction_results.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/machine/approvals/create",
     "operation": "machine.approvals.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/approval_answers/list",
+    "operation": "machine.approval_answers.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/approval_answer_results/create",
+    "operation": "machine.approval_answer_results.create",
     "endpoint": "machine"
   },
 

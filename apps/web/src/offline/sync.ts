@@ -43,8 +43,6 @@ export type ScreenRead =
   | {
       kind: "ok";
       snapshots: Snapshot[];
-      // 全ページ読めた一覧。返らなかった行を消す
-      lists: { scope: { kind: SnapshotKind; projectId: string }; ids: string[] }[];
       // アイテムの 404 を受けた対象
       missing: { kind: SnapshotKind; targetId: string; projectId: string }[];
     }
@@ -309,7 +307,6 @@ export function createSync(d: SyncDeps): Sync {
     let dropped = false;
     let recheck = false;
     for (const snapshot of read.snapshots) if ((await replace(owner, snapshot, fetchSeq)) !== "written") dropped = true;
-    for (const list of read.lists) await d.cache.recordList(await guardOf(owner), list.scope, list.ids, fetchSeq);
     for (const target of read.missing) {
       const result = await missing(owner, target, fetchSeq);
       if (result === "session") throw new Stop("持ち主の照合が外れた");

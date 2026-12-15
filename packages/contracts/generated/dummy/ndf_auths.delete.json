@@ -1,12 +1,39 @@
 {
-  "operation": "sprints.cancel",
+  "operation": "ndf_auths.delete",
   "normal": [
     {
       "ok": true,
       "item": {
-        "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
-        "state": "canceled",
-        "version": 2
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e820",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e821",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e822",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e823",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e824",
+        "state": "requested"
       }
     }
   ],
@@ -51,7 +78,12 @@
     {
       "ok": false,
       "status": 409,
-      "reason": "lane_running"
+      "reason": "login_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "auth_name_required"
     }
   ],
   "byRole": null,

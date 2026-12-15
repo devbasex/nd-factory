@@ -162,7 +162,7 @@ const itemsOf = (result: DispatchResult) => (result.kind === "items" ? result.it
 const auditRows = (table: FakeTable) => table.rows("audit");
 const summaryRows = (table: FakeTable) => auditRows(table).filter((row) => row["item_index"] === undefined);
 const elementRows = (table: FakeTable) => auditRows(table).filter((row) => row["item_index"] !== undefined);
-const stateWrites = (table: FakeTable, name = "sprints") => table.transactions.filter((t) => t.some((i) => i.table === name));
+const stateWrites = (table: FakeTable, name = "notices") => table.transactions.filter((t) => t.some((i) => i.table === name));
 const shapeOf = (t: readonly TransactItem[]) => t.map((i) => `${i.table}:${i.op}`);
 const guardsOf = (t: readonly TransactItem[]) => t.filter((i) => i.table === "users" && i.op === "check");
 
@@ -171,7 +171,7 @@ const BULK_ITEMS = [
   { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
   { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
 ];
-const seedNoteTwo = (table: FakeTable) => table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+const seedNoteTwo = (table: FakeTable) => table.seed("notices", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
 // 2 つの借りを取るまでは足り、その後は要約の分（と slack）しか残らない残り時間。借りを手放せない
 const leaseOnlyRemaining = (table: FakeTable, slack = 0) => () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : slack);
 
@@ -228,9 +228,9 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
     ]);
     expect(stateWrites(table)).toHaveLength(2);
     for (const transaction of stateWrites(table)) {
-      expect(shapeOf(transaction)).toEqual(["sprints:put", "audit:put", "idempotency:put", "users:check", "users:check"]);
+      expect(shapeOf(transaction)).toEqual(["notices:put", "audit:put", "idempotency:put", "users:check", "users:check"]);
     }
-    expect(table.rows("sprints")).toHaveLength(2);
+    expect(table.rows("notices")).toHaveLength(2);
     expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["settled", "settled"]);
     expect(elementRows(table)).toHaveLength(2);
     expect(summaryRows(table)).toHaveLength(1);
@@ -239,7 +239,7 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
 
   it("要素の記録を書けないと 503 audit_unavailable を返し、状態も書かれず、残りの要素を処理しない", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 1, title: "before" });
+    table.seed("notices", { ...NOTE_KEY(P_A), schema_version: 1, version: 1, title: "before" });
     table.failNext("unavailable");
     // notes.rename の同じ対象の決まりは project_id のため、2 つ目は別の対象を指す（同じ対象なら本文の検査の 400 になる）
     const result = await dispatch(
@@ -250,7 +250,7 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
       deps,
     );
     expect(result).toEqual(problem(503, "audit_unavailable"));
-    expect(table.row("sprints", NOTE_KEY(P_A))).toMatchObject({ title: "before", version: 1 });
+    expect(table.row("notices", NOTE_KEY(P_A))).toMatchObject({ title: "before", version: 1 });
     // 失敗した要素の確定と要約の行だけ
     expect(table.transactions).toHaveLength(2);
     expect(summaryRows(table)[0]).toMatchObject({ result: { outcome: "rejected", status: 503, reasons: ["audit_unavailable"] } });
@@ -280,7 +280,7 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
 
   it("版が合わない要素は 409 version_mismatch で、要素の記録の行も書かない", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "before" });
+    table.seed("notices", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "before" });
     const result = await dispatch(call("notes.rename", [{ project_id: P_A, title: "after", version: 1 }]), deps);
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "version_mismatch" }]);
     expect(elementRows(table)).toHaveLength(0);
@@ -325,14 +325,14 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
 
   it("認証の後に要求元のセッションが取り消されたら、要素を書かずに 409 state_mismatch（ハンドラーの理由より先）", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "before" });
+    table.seed("notices", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "before" });
     const racing: Handler = async (item, ctx) => {
       revoke(table);
       return noteHandlers["notes.rename"]!(item, ctx);
     };
     const result = await dispatch(call("notes.rename", [{ project_id: P_A, title: "after", version: 1 }], viaToken(HUMAN_TOKEN)), { ...deps, handlers: withHandler("notes.rename", racing) });
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
-    expect(table.row("sprints", NOTE_KEY(P_A))).toMatchObject({ title: "before" });
+    expect(table.row("notices", NOTE_KEY(P_A))).toMatchObject({ title: "before" });
   });
 
   it("要求元のログインを結び直した（bound_auth_time が違う）後の書き込みは 409 state_mismatch", async () => {
@@ -340,7 +340,7 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
     table.seed("users", bindingRow(SUB, OWNER, "2026-11-21T03:04:00.000Z"));
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "x", idempotency_key: IDEM_1 }]), deps);
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
-    expect(table.rows("sprints")).toHaveLength(0);
+    expect(table.rows("notices")).toHaveLength(0);
   });
 
   it("要素ごとの操作は要素ごとに照らし、照らしの前に確定した要素は確定のまま残る", async () => {
@@ -362,7 +362,7 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
       { ok: true, item: { title: "one" } },
       { ok: false, status: 409, reason: "state_mismatch" },
     ]);
-    expect(table.rows("sprints")).toHaveLength(1);
+    expect(table.rows("notices")).toHaveLength(1);
   });
 
   it("要求元のログインそのものを外す書き込みは、件を足さずにその条件へ要求元の条件を AND で足す", async () => {
@@ -385,7 +385,7 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
   it("全部か無かの操作は 1 つのトランザクションに 1 回だけ足し、外れたらどの要素も 409 state_mismatch", async () => {
     const ok = setup();
     await dispatch(call("notes.import", [{ project_id: P_A, title: "one" }, { project_id: P_A, title: "two" }]), ok.deps);
-    expect(shapeOf(stateWrites(ok.table)[0] ?? [])).toEqual(["sprints:put", "audit:put", "sprints:put", "audit:put", "users:check", "users:check"]);
+    expect(shapeOf(stateWrites(ok.table)[0] ?? [])).toEqual(["notices:put", "audit:put", "notices:put", "audit:put", "users:check", "users:check"]);
 
     const ng = setup();
     revoke(ng.table);
@@ -394,7 +394,7 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
       { ok: false, status: 409, reason: "state_mismatch" },
       { ok: false, status: 409, reason: "state_mismatch" },
     ]);
-    expect(ng.table.rows("sprints")).toHaveLength(0);
+    expect(ng.table.rows("notices")).toHaveLength(0);
   });
 });
 
@@ -715,7 +715,7 @@ describe("dispatch: 要素ごとの判定", () => {
       deps,
     );
     expect(result).toEqual(problem(503, "unavailable"));
-    expect(table.rows("sprints")).toHaveLength(1);
+    expect(table.rows("notices")).toHaveLength(1);
     expect(lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ level: "error", error: "TypeError", request_id: "req-1" }));
   });
 
@@ -729,7 +729,7 @@ describe("dispatch: 要素ごとの判定", () => {
       { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
     ];
     await expect(dispatch(call("notes.create", items, { remainingMs: () => left-- }), short.deps)).resolves.toEqual(problem(503, "unavailable"));
-    expect(short.table.rows("sprints")).toHaveLength(1);
+    expect(short.table.rows("notices")).toHaveLength(1);
   });
 
   it("読む操作は要約の行を書けないと値を返さず 503 audit_unavailable", async () => {
@@ -764,12 +764,12 @@ describe("dispatch: 全部か無か", () => {
       { ok: false, status: 409, reason: "not_applied" },
       { ok: false, status: 400, reason: "item_invalid", fields: ["/1/title"] },
     ]);
-    expect(table.rows("sprints")).toHaveLength(0);
+    expect(table.rows("notices")).toHaveLength(0);
   });
 
   it("確定の条件が外れた要素はその理由、ほかの要素は 409 not_applied", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    table.seed("notices", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
     const result = await dispatch(
       call("notes.import", [
         { project_id: P_A, title: "one" },
@@ -781,7 +781,7 @@ describe("dispatch: 全部か無か", () => {
       { ok: false, status: 409, reason: "not_applied" },
       { ok: false, status: 409, reason: "state_mismatch" },
     ]);
-    expect(table.rows("sprints")).toHaveLength(1);
+    expect(table.rows("notices")).toHaveLength(1);
   });
 });
 
@@ -999,7 +999,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       { ok: false, status: 409, reason: "state_mismatch" },
       { ok: false, status: 409, reason: "state_mismatch" },
     ]);
-    expect(ng.table.rows("sprints")).toHaveLength(0);
+    expect(ng.table.rows("notices")).toHaveLength(0);
   });
 
   it("全部か無かで確定しなければ、借りた冪等の鍵を手放し、直した送り直しの要素は in_progress にも 422 にもならない", async () => {
@@ -1081,9 +1081,9 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       return {
         result: { ok: true, item: { title: note.title } },
         writes: [
-          putIfAbsent({ table: "sprints", item: { ...eventKey, schema_version: 1, version: 1, title: note.title }, onConflict: "return_existing" }),
+          putIfAbsent({ table: "notices", item: { ...eventKey, schema_version: 1, version: 1, title: note.title }, onConflict: "return_existing" }),
           replaceIfVersion({
-            table: "sprints",
+            table: "notices",
             item: { ...NOTE_KEY(P_A), schema_version: 1, title: note.title },
             version: 1,
             incarnation: NOTE_INCARNATION,
@@ -1095,11 +1095,11 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       };
     };
     const { table, deps } = setup({ handlers: withHandler("notes.create", event) });
-    table.seed("sprints", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
-    table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 1, title: "before" });
+    table.seed("notices", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
+    table.seed("notices", { ...NOTE_KEY(P_A), schema_version: 1, version: 1, title: "before" });
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "again", idempotency_key: IDEM_1 }]), deps);
     expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "stored" } }]);
-    expect(table.row("sprints", NOTE_KEY(P_A))).toMatchObject({ title: "before", version: 1 });
+    expect(table.row("notices", NOTE_KEY(P_A))).toMatchObject({ title: "before", version: 1 });
     expect(table.rows("idempotency")[0]).toMatchObject({ state: "settled", result: { ok: true, item: { title: "stored" } } });
   });
 
@@ -1110,9 +1110,9 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       return {
         result: { ok: true, item: { title: note.title } },
         writes: [
-          putIfAbsent({ table: "sprints", item: { ...eventKey, schema_version: 1, version: 1, title: note.title }, onConflict: "return_existing" }),
+          putIfAbsent({ table: "notices", item: { ...eventKey, schema_version: 1, version: 1, title: note.title }, onConflict: "return_existing" }),
           replaceIfVersion({
-            table: "sprints",
+            table: "notices",
             item: { ...NOTE_KEY(P_A), schema_version: 1, title: note.title },
             version: 1,
             incarnation: NOTE_INCARNATION,
@@ -1125,22 +1125,22 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     };
     const { table, deps } = setup({ handlers: withHandler("notes.create", event) });
     // 先に確定した要求が事象を足し、付随する行の版も進めた
-    table.seed("sprints", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
-    table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "stored" });
+    table.seed("notices", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
+    table.seed("notices", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "stored" });
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "again", idempotency_key: IDEM_1 }]), deps);
     expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "stored" } }]);
-    expect(table.row("sprints", NOTE_KEY(P_A))).toMatchObject({ title: "stored", version: 2 });
+    expect(table.row("notices", NOTE_KEY(P_A))).toMatchObject({ title: "stored", version: 2 });
   });
 
   it("同じ連番の再送でも、要求元の照らしが外れたら既にある行の結果より先に 409 state_mismatch", async () => {
     const eventKey = { pk: `PROJECT#${P_A}`, sk: "EVENT#1" };
     const event: Handler = async (item) => ({
       result: { ok: true, item: { title: (item as { title: string }).title } },
-      writes: [putIfAbsent({ table: "sprints", item: { ...eventKey, schema_version: 1, version: 1, title: "x" }, onConflict: "return_existing" })],
+      writes: [putIfAbsent({ table: "notices", item: { ...eventKey, schema_version: 1, version: 1, title: "x" }, onConflict: "return_existing" })],
       conflicts: [{ existing: (row) => ({ ok: true, item: { title: String(row?.["title"]) } }) }],
     });
     const { table, deps } = setup({ handlers: withHandler("notes.create", event) });
-    table.seed("sprints", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
+    table.seed("notices", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
     revoke(table);
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "again", idempotency_key: IDEM_1 }]), deps);
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
@@ -1362,15 +1362,15 @@ function counting(table: FakeTable, raceOn: (call: number, name: string) => bool
   const handler: Handler = async (item, ctx) => {
     const name = (item as { title: string }).title;
     calls.push(name);
-    const raw: StoredRow | null = await ctx.db.get("sprints", counterKey(name), true);
+    const raw: StoredRow | null = await ctx.db.get("notices", counterKey(name), true);
     const count = Number(raw?.["count"]);
     const version = Number(raw?.["version"]);
-    if (raceOn(calls.filter((n) => n === name).length, name)) table.seed("sprints", counterRow(name, count + 1, version + 1));
+    if (raceOn(calls.filter((n) => n === name).length, name)) table.seed("notices", counterRow(name, count + 1, version + 1));
     return {
       result: { ok: true, item: { title: name } },
       writes: [
         replaceIfVersion({
-          table: "sprints",
+          table: "notices",
           item: { ...counterKey(name), schema_version: 1, count: count + 1 },
           version,
           incarnation: NOTE_INCARNATION,
@@ -1387,13 +1387,13 @@ function counting(table: FakeTable, raceOn: (call: number, name: string) => bool
 describe("dispatch: 確定の後の仕事（afterCommit）", () => {
   it("確定した後に 1 回だけ呼び、失敗しても結果を変えない。組み直した回と、確定しなかった要素では呼ばない", async () => {
     const { table, deps, lines } = setup();
-    table.seed("sprints", counterRow("a", 5, 1));
+    table.seed("notices", counterRow("a", 5, 1));
     const { handler } = counting(table, (n) => n === 1);
     const seen: unknown[] = [];
     const after: Handler = async (item, ctx) => ({
       ...(await handler(item, ctx)),
       afterCommit: async () => {
-        seen.push(table.row("sprints", counterKey("a"))?.["count"]);
+        seen.push(table.row("notices", counterKey("a"))?.["count"]);
         throw new Error("届かない");
       },
     });
@@ -1413,13 +1413,13 @@ describe("dispatch: 確定の後の仕事（afterCommit）", () => {
 describe("dispatch: 組み直し（rebuild）", () => {
   it("外れた件がどれも rebuild の件なら、ハンドラーを借りた冪等の鍵のまま呼び直し（行を読み直す）、組み直したトランザクションが確定する", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", counterRow("a", 5, 1));
+    table.seed("notices", counterRow("a", 5, 1));
     const { calls, handler } = counting(table, (n) => n === 1);
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: withHandler("notes.create", handler) });
     expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "a" } }]);
     expect(calls).toEqual(["a", "a"]);
     // 並んだ書き手の 1 と、読み直した行に足した 1
-    expect(table.row("sprints", counterKey("a"))).toMatchObject({ count: 7, version: 3 });
+    expect(table.row("notices", counterKey("a"))).toMatchObject({ count: 7, version: 3 });
     // 借りは 1 回だけ（借りの version 1 を済みで 2 にした）で、取り直していない
     const [leased] = table.rows("idempotency");
     expect(leased).toMatchObject({ state: "settled", version: 2, owner_request_id: "req-1" });
@@ -1429,14 +1429,14 @@ describe("dispatch: 組み直し（rebuild）", () => {
 
   it(`${DISPATCH_REBUILD_LIMIT} 回目の組み直しで確定し、${DISPATCH_REBUILD_LIMIT + 1} 回目は打たずに要求全体の 503 unavailable で warn を残す`, async () => {
     const ok = setup();
-    ok.table.seed("sprints", counterRow("a", 0, 1));
+    ok.table.seed("notices", counterRow("a", 0, 1));
     const last = counting(ok.table, (n) => n <= DISPATCH_REBUILD_LIMIT);
     const done = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...ok.deps, handlers: withHandler("notes.create", last.handler) });
     expect(itemsOf(done)).toEqual([{ ok: true, item: { title: "a" } }]);
     expect(last.calls).toHaveLength(DISPATCH_REBUILD_LIMIT + 1);
 
     const ng = setup();
-    ng.table.seed("sprints", counterRow("a", 0, 1));
+    ng.table.seed("notices", counterRow("a", 0, 1));
     const always = counting(ng.table, () => true);
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...ng.deps, handlers: withHandler("notes.create", always.handler) });
     expect(result).toEqual(problem(503, "unavailable"));
@@ -1447,7 +1447,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
 
   it("組み直しの前に残り時間を照らし、予備の時間を下回れば組み直さずに 503 unavailable", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", counterRow("a", 0, 1));
+    table.seed("notices", counterRow("a", 0, 1));
     const { calls, handler } = counting(table, () => true);
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }], { remainingMs: () => (calls.length === 0 ? DISPATCH_RESERVE_MS : DISPATCH_RESERVE_MS - 1) }), {
       ...deps,
@@ -1459,11 +1459,11 @@ describe("dispatch: 組み直し（rebuild）", () => {
 
   it("version_mismatch の件と一緒に外れると組み直さず、409 version_mismatch", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", counterRow("a", 0, 1));
-    table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "before" });
+    table.seed("notices", counterRow("a", 0, 1));
+    table.seed("notices", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "before" });
     const stale = (): TransactItem[] => [
       replaceIfVersion({
-        table: "sprints",
+        table: "notices",
         item: { ...NOTE_KEY(P_A), schema_version: 1, title: "after" },
         version: 1,
         incarnation: NOTE_INCARNATION,
@@ -1479,7 +1479,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
 
   it("要求元の照らしと一緒に外れると組み直さず、409 state_mismatch", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", counterRow("a", 0, 1));
+    table.seed("notices", counterRow("a", 0, 1));
     const { calls, handler } = counting(table, () => {
       revoke(table);
       return true;
@@ -1491,7 +1491,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
 
   it("冪等の鍵の済みの行と一緒に外れる（借りを取り直された）と組み直さず、409 in_progress", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", counterRow("a", 0, 1));
+    table.seed("notices", counterRow("a", 0, 1));
     const { calls, handler } = counting(table, () => {
       // 借りの行を別の要求が取り直した（version が進んだ）
       const [leased] = table.rows("idempotency");
@@ -1505,7 +1505,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
 
   it("表が断った理由（ValidationError）と条件の外れが同じ取り消しに並ぶと、組み直さずに 503 unavailable", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", counterRow("a", 0, 1));
+    table.seed("notices", counterRow("a", 0, 1));
     const { calls, handler } = counting(table, () => {
       table.failNext("invalid_with_conflict");
       return true;
@@ -1513,13 +1513,13 @@ describe("dispatch: 組み直し（rebuild）", () => {
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: withHandler("notes.create", handler) });
     expect(result).toEqual(problem(503, "unavailable"));
     expect(calls).toEqual(["a"]);
-    expect(table.row("sprints", counterKey("a"))).toMatchObject({ count: 1, version: 2 });
+    expect(table.row("notices", counterKey("a"))).toMatchObject({ count: 1, version: 2 });
   });
 
   it("全部か無かでは外れた件を返した要素のハンドラーだけを呼び直し、外れていない要素の書き込みはそのまま使う", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", counterRow("a", 0, 1));
-    table.seed("sprints", counterRow("b", 0, 1));
+    table.seed("notices", counterRow("a", 0, 1));
+    table.seed("notices", counterRow("b", 0, 1));
     const { calls, handler } = counting(table, (n, name) => name === "b" && n === 1);
     const result = await dispatch(call("notes.import", [{ project_id: P_A, title: "a" }, { project_id: P_A, title: "b" }]), { ...deps, handlers: withHandler("notes.import", handler) });
     expect(itemsOf(result)).toEqual([
@@ -1527,8 +1527,8 @@ describe("dispatch: 組み直し（rebuild）", () => {
       { ok: true, item: { title: "b" } },
     ]);
     expect(calls).toEqual(["a", "b", "b"]);
-    expect(table.row("sprints", counterKey("a"))).toMatchObject({ count: 1, version: 2 });
-    expect(table.row("sprints", counterKey("b"))).toMatchObject({ count: 2, version: 3 });
+    expect(table.row("notices", counterKey("a"))).toMatchObject({ count: 1, version: 2 });
+    expect(table.row("notices", counterKey("b"))).toMatchObject({ count: 2, version: 3 });
   });
 });
 
@@ -1661,7 +1661,7 @@ describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106�
 
   it("組み直しの呼び直しでは同じ attemptId を渡す（アイテムごとの操作）", async () => {
     const s = setup();
-    s.table.seed("sprints", counterRow("a", 5, 1));
+    s.table.seed("notices", counterRow("a", 5, 1));
     const counter = counting(s.table, (n) => n === 1);
     const { ids, handler } = recording(counter.handler);
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...s.deps, handlers: withHandler("notes.create", handler) });
@@ -1672,8 +1672,8 @@ describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106�
 
   it("組み直しの呼び直しでは同じ attemptId を渡す（全部か無かの操作）", async () => {
     const s = setup();
-    s.table.seed("sprints", counterRow("a", 5, 1));
-    s.table.seed("sprints", counterRow("b", 5, 1));
+    s.table.seed("notices", counterRow("a", 5, 1));
+    s.table.seed("notices", counterRow("b", 5, 1));
     const counter = counting(s.table, (n, name) => n === 1 && name === "a");
     const { log: seen, handler } = recordingHandler(counter.handler, (item, ctx): [string, string] => [(item as { title: string }).title, ctx.attemptId]);
     const result = await dispatch(call("notes.import", [{ project_id: P_A, title: "a" }, { project_id: P_A, title: "b" }]), { ...s.deps, handlers: withHandler("notes.import", handler) });
@@ -1693,7 +1693,7 @@ describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106�
     const handler: Handler = async (item, ctx) => {
       ids.push(ctx.attemptId);
       const title = (item as { title: string }).title;
-      const writes = [putIfAbsent({ table: "sprints", item: { ...NOTE_KEY(P_A), schema_version: 1, title }, onConflict: "state_mismatch" })];
+      const writes = [putIfAbsent({ table: "notices", item: { ...NOTE_KEY(P_A), schema_version: 1, title }, onConflict: "state_mismatch" })];
       // 結果の形に合わない値を置いても、unsettled なら形を照らさない
       return unsettled ? { result: { ok: true, item: { nope: 1 } }, writes, unsettled: true } : { result: { ok: true, item: { title } }, writes };
     };

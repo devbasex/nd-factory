@@ -10,7 +10,7 @@ type ContainerRow = ListRow<"session_containers.list">;
 // 置き場の ID の短い形の字数
 const SHORT_ID = 12;
 
-/** 画面で名前を付けたセッションの会話は、その名前をタイトルにする（nd ランタイムが決めたタイトルより先に使う）。コンテナの中のレーンの会話は、自分の名前のままにする */
+/** 画面で名前を付けたセッションの会話は、その名前をタイトルにする（nd ランタイムが決めたタイトルより先に使う）。コンテナの中の `ndf run` の会話は、自分の名前のままにする */
 export function withGivenName(row: SessionRow, containers: readonly ContainerRow[]): SessionRow {
   if (row.role !== "organizer") return row;
   const name = containers.find((c) => c.machine_id === row.machine_id && c.session_id === row.container_id)?.name ?? null;
@@ -69,7 +69,7 @@ export const timeOf = (iso: string | null): number => (iso === null ? 0 : Date.p
 const latestOf = (times: readonly (string | null)[]): string | null =>
   times.reduce<string | null>((latest, at) => (at !== null && timeOf(at) > timeOf(latest) ? at : latest), null);
 
-// オーガナイザーを先に、レーンを後に、それぞれ最後に受けた時刻の新しい順
+// オーガナイザーを先に、Issue の実行（conductor）を後に、それぞれ最後に受けた時刻の新しい順
 const byRoleThenTime = (a: SessionData, b: SessionData): number =>
   Number(a.row.role === "conductor") - Number(b.row.role === "conductor") || timeOf(b.row.last_chunk_at) - timeOf(a.row.last_chunk_at);
 

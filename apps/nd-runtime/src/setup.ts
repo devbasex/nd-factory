@@ -69,7 +69,7 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのまま写してください");
     return 2;
   }
-  const missing = await missingPrerequisites(io, deps);
+  const missing = missingPrerequisites(io, deps);
   if (missing.length > 0) {
     for (const line of missing) io.err(line);
     io.err("直してから、画面のコマンドをもう一度打ってください。何も変えていません");
@@ -186,8 +186,8 @@ async function installAll(io: Io): Promise<number> {
   return await hookInstallCommand(io);
 }
 
-/** 足りないもの（Node.js の版・tmux）と直し方。足りていれば空 */
-async function missingPrerequisites(io: Io, deps: SetupDeps): Promise<string[]> {
+/** 足りないもの（Node.js の版）と直し方。足りていれば空 */
+function missingPrerequisites(io: Io, deps: SetupDeps): string[] {
   const lines: string[] = [];
   const major = Number((deps.nodeVersion ?? process.versions.node).split(".")[0]);
   const mac = io.platform === "darwin";
@@ -195,8 +195,6 @@ async function missingPrerequisites(io: Io, deps: SetupDeps): Promise<string[]> 
   if (!Number.isFinite(major) || major < NODE_MAJOR_MIN) {
     lines.push(`Node.js ${NODE_MAJOR_MIN} 以上が要ります（今は ${deps.nodeVersion ?? process.versions.node}）。${mac ? "brew install node" : "https://nodejs.org/ の手順"} で入れてください`);
   }
-  const tmux = await io.exec("tmux", ["-V"]).catch(() => null);
-  if (tmux === null || tmux.code !== 0) lines.push(`tmux が要ります。${mac ? "brew install tmux" : "sudo apt install tmux"} などで入れてください`);
   return lines;
 }
 

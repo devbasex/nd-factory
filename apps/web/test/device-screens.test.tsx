@@ -59,7 +59,7 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
 
 describe("枠と端末のデータ", () => {
   it("帯の件数は端末のデータから出し、「内容を確認する」で保留の一覧を開く", async () => {
-    window.history.replaceState(null, "", "/p/prj_1");
+    window.history.replaceState(null, "", "/approvals");
     const fake = fakeView({
       pending: [{ answerTag: "tag", operation: "approvals.answer", targetId: "apr_1", deadline: "2026-01-02T00:00:00.000Z" }],
       held: 2,

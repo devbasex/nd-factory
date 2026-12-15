@@ -269,7 +269,7 @@ describe("runnerTokenClaims", () => {
   const prj = "prj_01890a5d-ac96-774b-bcce-000000000002";
   const runner = { aud: "lane", exp: 1_800_000_000, token_use: "lane", sub: lane, project_id: prj, generation: 2 };
 
-  it("ランナーの主張は宛先 lane・用途 exchange か lane・レーンの ID・プロジェクトの ID・整数の世代を持つ", () => {
+  it("ランナーの主張は宛先 lane・用途 exchange か lane・実行の ID・プロジェクトの ID・整数の世代を持つ", () => {
     expect(runnerTokenClaims.safeParse(runner).success).toBe(true);
     expect(runnerTokenClaims.safeParse({ ...runner, token_use: "exchange", iat: 1 }).success).toBe(true);
     for (const over of [{ aud: "acme-other" }, { token_use: "completion" }, { sub: prj }, { project_id: lane }, { generation: 1.5 }, { generation: "2" }, { exp: "1" }]) {

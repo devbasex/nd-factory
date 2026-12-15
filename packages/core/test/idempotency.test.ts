@@ -39,7 +39,7 @@ function leasedOf(claimed: IdempotencyClaim) {
 
 const claim = (over: Partial<IdempotencyClaimInput> = {}): IdempotencyClaimInput => ({
   principalKey: "usr_01890a5d-ac96-774b-bcce-b302099a8057",
-  operation: "sprints.create",
+  operation: "reports.create",
   key: "4a6f1f0e-1f8b-4c7e-9a52-6b8f0f0e1f8b",
   fingerprint: "a".repeat(64),
   requestId: "req-1",
@@ -88,7 +88,7 @@ describe("claimIdempotency", () => {
     const leased = leasedOf(await claimIdempotency(table.db, claim(), clock));
     const { pk: _pk, ...stored } = table.row("idempotency", idempotencyKeyOf(claim())) ?? {};
     expect(leased).toEqual(stored);
-    expect(leased).toMatchObject({ version: 1, state: "leased", principal_key: claim().principalKey, operation: "sprints.create", key: claim().key });
+    expect(leased).toMatchObject({ version: 1, state: "leased", principal_key: claim().principalKey, operation: "reports.create", key: claim().key });
   });
 
   it("処理中は in_progress、中身の違いは reused", async () => {
@@ -178,7 +178,7 @@ describe("claimIdempotency", () => {
       pk: key.pk,
       schema_version: 1,
       principal_key: claim().principalKey,
-      operation: "sprints.create",
+      operation: "reports.create",
       key: claim().key,
       fingerprint: "a".repeat(64),
       state: "leased",
@@ -211,7 +211,7 @@ describe("claimIdempotency", () => {
     const table = fakeTable();
     const { clock } = clockAt(T0);
     const leased = leasedOf(await claimIdempotency(table.db, claim(), clock));
-    const result = { ok: true, item: { sprint_id: "spr_01890a5d-ac96-774b-bcce-b302099a8057" } };
+    const result = { ok: true, item: { message_id: "msg_01890a5d-ac96-774b-bcce-b302099a8057" } };
     expect(await writeAtomically(table.db, [settleIdempotency(leased, result, NO_ONCE_ONLY, clock)])).toEqual({ ok: true });
     expect(await claimIdempotency(table.db, claim({ requestId: "req-2" }), clock)).toEqual({ kind: "replay", result });
   });
@@ -380,7 +380,7 @@ describe("readIdempotency", () => {
     const log: Logger = { info: record("info"), warn: record("warn"), error: record("error"), child: () => log };
     const { table, clock } = await tableWith(SUCCESS);
     await readIdempotency(table.db, claim(), clock, log);
-    expect(lines).toEqual([{ level: "info", message: "冪等キーの行を読んだ", fields: { operation: "sprints.create", result: "replay" } }]);
+    expect(lines).toEqual([{ level: "info", message: "冪等キーの行を読んだ", fields: { operation: "reports.create", result: "replay" } }]);
 
     lines.length = 0;
     const broken = fakeTable();

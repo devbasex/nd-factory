@@ -107,7 +107,7 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
     others: [
       sessionRow({ session_id: "organizer-2", name: `acme-second-${"x".repeat(80)}` }),
       sessionRow({ session_id: "organizer-3", container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running" }),
-      sessionRow({ session_id: "lane-7", container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", name: "acme-lane-7", role: "conductor" }),
+      sessionRow({ session_id: "run-7", container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", name: "acme-run-7", role: "conductor" }),
       sessionRow({ session_id: "organizer-4", container_id: "dev-2-d4e5f6", place: { kind: "container", name: "dev-2" }, place_state: "stopped", name: "acme-old" }),
     ],
     replies: {
@@ -159,8 +159,8 @@ test("マシン別の一覧は、ホストと 2 つのコンテナの行とマ�
   for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
-  await listed(page, "lane-7").getByRole("link").click();
-  await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/lane-7$/);
+  await listed(page, "run-7").getByRole("link").click();
+  await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/run-7$/);
 });
 
 test("収集コンテナが動いていなければ、マシン別の一覧にホストの会話は届いていると出す", async ({ page }) => {

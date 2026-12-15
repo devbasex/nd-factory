@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, LANE_REPOS_MAX, laneReport, MACHINE_CONCURRENCY_MAX } from "../rows/local.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -17,7 +17,7 @@ const { read, human } = ownedBy("#7");
 const { human: humanTeams } = ownedBy("#620");
 const { human: humanConcurrency } = ownedBy("#628");
 
-// プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開する・続けるときの理由
+// プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
 export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
 
 const placeRow = z.strictObject({
@@ -26,12 +26,6 @@ const placeRow = z.strictObject({
   state: z.enum(["running", "stopped", "removed"]),
   last_seen_at: at,
   removed_at: at.nullable(),
-});
-
-// レーンを流すための用意。行とハートビートの形（laneReport）は知らない項目を落として読むので、結果では厳しい形にする
-const laneRow = z.strictObject({
-  ...laneReport.shape,
-  repos: z.array(z.strictObject(laneReport.shape.repos.element.shape)).max(LANE_REPOS_MAX),
 });
 
 // 手元のマシンの 1 行（画面 R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
@@ -59,8 +53,6 @@ const machineRow = z.strictObject({
   max_stored_bytes: z.int().min(1),
   // 集めているコンテナの一覧（決定 24）
   places: z.array(placeRow).max(32),
-  // レーンを流すための用意（最後のハートビートの値）。まだ知らせていなければ null
-  lanes: laneRow.nullable(),
   // 使用するチーム。まだ選んでいなければ null（所属するすべてのチーム）
   enabled_team_ids: z.array(idOf("team")).nullable(),
   // セッションのコンテナを動かせるか（最後のハートビートの値）。まだ知らせていなければ null
@@ -92,7 +84,6 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   stored_bytes_30d: 1_048_576,
   max_stored_bytes: 1_073_741_824,
   places: [{ container_id: "dev-1-a1b2c3", container_name: "dev-1", state: "running", last_seen_at: "2026-01-02T23:58:00.000Z", removed_at: null }],
-  lanes: { repos: [], max_lanes: 2, problems: [] },
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 8_589_934_592,
@@ -103,14 +94,14 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
 });
 
 const MACHINES: MachineRow[] = [
-  machine(1, { container_concurrency: 3, machine_concurrency: 12, lanes: { repos: [{ repo: "acme/web", concurrency: 2 }, { repo: "acme/api", concurrency: null }], max_lanes: 2, problems: [] } }),
-  machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [], lanes: { repos: [{ repo: "acme/web", concurrency: 1 }], max_lanes: 2, problems: ["tmux_missing", "ndf_missing"] } }),
+  machine(1, { container_concurrency: 3, machine_concurrency: 12 }),
+  machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [] }),
   machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];
 
 // 登録で作るマシン（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
 const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
-  machine(0x10 + k, { name: `acme-new-${k + 1}`, state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [], lanes: null }),
+  machine(0x10 + k, { name: `acme-new-${k + 1}`, state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] }),
 );
 
 // 登録の入力欄。フィンガープリントは端末キーの公開鍵のもの（STD160 の jkt）。チームの ID を受けない
@@ -135,7 +126,7 @@ export const MACHINE_OPERATIONS = [
     rowId: "machine_id",
     examples: {
       normal: [list(MACHINES)],
-      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [], lanes: null })])],
+      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })])],
       after: { "machines.create": CREATED },
     },
   }),

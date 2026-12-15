@@ -80,8 +80,8 @@ describe("createDb", () => {
     await db.transactWrite([
       put,
       replaceIfVersion({
-        table: "sprints",
-        item: { pk: "PROJECT#p", sk: "SPRINT#s", schema_version: 1, state: "stopped" },
+        table: "projects",
+        item: { pk: "PROJECT#p", sk: "MESSAGE#s", schema_version: 1, state: "stopped" },
         version: 2,
         incarnation,
         expect: { version: { kind: "value", value: 2 }, incarnation: { kind: "value", value: incarnation } },
@@ -101,8 +101,8 @@ describe("createDb", () => {
         },
         {
           Put: {
-            TableName: "acme-dev-db-sprints",
-            Item: { pk: "PROJECT#p", sk: "SPRINT#s", schema_version: 1, state: "stopped", version: 3, incarnation },
+            TableName: "acme-dev-db-projects",
+            Item: { pk: "PROJECT#p", sk: "MESSAGE#s", schema_version: 1, state: "stopped", version: 3, incarnation },
             ConditionExpression: "(attribute_exists(#n0) AND #n1 = :v0 AND #n2 = :v1)",
             ExpressionAttributeNames: { "#n0": "pk", "#n1": "version", "#n2": "incarnation" },
             ExpressionAttributeValues: { ":v0": 2, ":v1": incarnation },

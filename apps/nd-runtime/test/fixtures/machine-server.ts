@@ -1,4 +1,4 @@
-import { approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type LaneInstruction, type LaneInstructionResult, laneInstructionResultsRequest, type MachineInput, type SessionInstruction, type SessionApprovalRequest, type SessionReport, type WantedApproval, sessionReportsRequest, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput, type SessionInstruction, type SessionReport, type WantedApproval, sessionReportsRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
@@ -31,20 +31,18 @@ export type MachineServer = {
   offsets: Map<string, number>;
   /** 画面からの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
   inputs: MachineInput[];
-  /** 応答の `lanes`（進みを知らせてほしいレーン） */
-  lanes: WatchedLane[];
   inputResults: InputResult[];
-  /** レーンの指示（本物のサーバーと同じく、結果を受けるまで返す）と、受けた結果 */
-  instructions: LaneInstruction[];
-  laneResults: LaneInstructionResult[];
+  /** 承認への答え（渡せなかった結果を受けるまで返す）と、受けた結果 */
+  answers: ApprovalAnswer[];
+  answerResults: ApprovalAnswerResult[];
   /** セッションのコンテナの指示（終わりの知らせを受けるまで返す）と、受けた知らせ */
   sessionInstructions: SessionInstruction[];
   sessionReports: SessionReport[];
   /** セッションのコンテナの指示に添える、使用するチーム */
   enabledTeams: string[];
-  /** 受けた承認資料。受けた課題は、応答の `lanes` の `approvals_wanted` から外れる */
-  approvals: (ApprovalRequest | SessionApprovalRequest)[];
-  /** 応答の `approvals_wanted`（資料を求めるセッションの承認） */
+  /** 受けた承認資料 */
+  approvals: ApprovalRequest[];
+  /** 応答の `approvals_wanted`（資料を求める承認）。資料を受けると外れる */
   wantedApprovals: WantedApproval[];
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
@@ -63,10 +61,9 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     streams: new Map(),
     offsets: new Map(),
     inputs: [],
-    lanes: [],
     inputResults: [],
-    instructions: [],
-    laneResults: [],
+    answers: [],
+    answerResults: [],
     sessionInstructions: [],
     sessionReports: [],
     enabledTeams: [],
@@ -97,7 +94,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.lanes.length === 0 ? {} : { lanes: server.lanes }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.instructions.length === 0 ? {} : { has_lane_instructions: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
     }
     if (req.path.endsWith("/approvals/create")) {
       const parsed = approvalRequest.safeParse(json);
@@ -108,14 +105,13 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const { data } = parsed;
       server.approvals.push(data);
       server.wantedApprovals = server.wantedApprovals.filter((w) => w.digest !== data.digest);
-      server.lanes = server.lanes.map(({ approvals_wanted: _wanted, ...lane }) => lane);
       return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
     }
-    if (req.path.endsWith("/lane_instructions/list")) return reply(res, 200, { instructions: server.instructions, request_interval_seconds: opts.interval ?? 2 });
-    if (req.path.endsWith("/lane_instruction_results/create")) {
-      const { results } = laneInstructionResultsRequest.parse(json);
-      server.laneResults.push(...results);
-      server.instructions = server.instructions.filter((i) => !results.some((r) => ("answer_id" in r ? "answer_id" in i && r.answer_id === i.answer_id : "lane_id" in i && r.lane_id === i.lane_id)));
+    if (req.path.endsWith("/approval_answers/list")) return reply(res, 200, { answers: server.answers, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/approval_answer_results/create")) {
+      const { results } = approvalAnswerResultsRequest.parse(json);
+      server.answerResults.push(...results);
+      server.answers = server.answers.filter((i) => !results.some((r) => r.answer_id === i.answer_id));
       return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });

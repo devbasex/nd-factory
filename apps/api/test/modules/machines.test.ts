@@ -512,7 +512,7 @@ describe("machineView", () => {
 
 describe("localLimitsOf", () => {
   it("環境変数が無ければ既定を返す", () => {
-    expect(localLimitsOf({})).toEqual(LIMITS);
+    expect(localLimitsOf({})).toEqual({ ...LIMITS, minRuntimeVersion: "0.2.0" });
   });
 
   it("環境変数の値を読む", () => {

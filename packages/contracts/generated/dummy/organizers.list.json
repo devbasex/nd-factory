@@ -77,7 +77,7 @@
         {
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c005",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "title": "古いレーンを片づける",
+          "title": "古い作業場所を片づける",
           "state": "ended",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -326,7 +326,7 @@
         "row": {
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c005",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "title": "古いレーンを片づける",
+          "title": "古い作業場所を片づける",
           "state": "ended",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -528,7 +528,7 @@
         "row": {
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c005",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "title": "古いレーンを片づける",
+          "title": "古い作業場所を片づける",
           "state": "active",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -708,7 +708,7 @@
           {
             "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c005",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-            "title": "古いレーンを片づける",
+            "title": "古い作業場所を片づける",
             "state": "ended",
             "stop_reason": null,
             "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",

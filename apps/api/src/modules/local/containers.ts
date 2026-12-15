@@ -38,7 +38,7 @@ const NOT_FOUND = refuse(404, "not_found");
 const STATE_MISMATCH = refuse(409, "state_mismatch");
 const accepted = (row: Pick<SessionContainerRow, "session_id" | "state">, writes: readonly TransactItem[] = []): HandlerOutput => ({ result: { ok: true, item: { session_id: row.session_id, state: row.state } }, writes });
 
-const readContainers = async (db: Db, machineId: string): Promise<SessionContainerRow[]> => (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local")).map((l) => l.row);
+export const readContainers = async (db: Db, machineId: string): Promise<SessionContainerRow[]> => (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local")).map((l) => l.row);
 const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
 
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
@@ -58,9 +58,9 @@ const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactI
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない
-function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id">, ctx: HandlerContext): HandlerOutput {
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id">, now: string): HandlerOutput {
   const next = { problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
-  return accepted({ ...row, ...next }, [patched(row, next, ctx.clock.iso())]);
+  return accepted({ ...row, ...next }, [patched(row, next, now)]);
 }
 
 type Startable = { readonly teamId: string; readonly repository: string; readonly checks: readonly TransactItem[] };
@@ -81,7 +81,8 @@ async function startable(ctx: HandlerContext, machine: MachineRow, projectId: st
     // GitHub の綴りにそろえる
     repository: registered.row.github_repo,
     checks: [
-      { table: "projects", op: "check", key: { pk: projectPk(projectId), sk: "PROJECT" }, condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress")), onConflict: "rebuild" },
+      // 版を上げて、プロジェクトを閉じる操作と並んで通らないようにする（閉じる側は、動いているセッションを数えた後の版を条件にする）
+      { table: "projects", op: "update", key: { pk: projectPk(projectId), sk: "PROJECT" }, update: [{ kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress")), onConflict: "rebuild" },
       // 登録の解除と並んで始めない（解除の後に、誰も受け取らない指示を残さない）
       { table: "local", op: "check", key: { pk: `USER#${machine.user_id}`, sk: `MACHINE#${machine.machine_id}` }, condition: cond.and(cond.eq("state", "online"), teamsUnchanged(machine)), onConflict: "rebuild" },
     ],
@@ -179,16 +180,24 @@ const changeHandler =
     return machine === null || row === null ? NOT_FOUND : change(row, ctx, machine, item);
   };
 
-const stop = (row: SessionContainerRow, ctx: HandlerContext): HandlerOutput => {
+const stop = (row: SessionContainerRow, now: string): HandlerOutput => {
   if (row.state === "deleting") return STATE_MISMATCH;
   if (row.state === "stopping" || row.state === "stopped") return accepted(row);
-  return instruct(row, { state: "stopping", step: "stop", instruction: "stop" }, ctx);
+  return instruct(row, { state: "stopping", step: "stop", instruction: "stop" }, now);
 };
+
+/** 止める書き込み。もう止めているか消しているセッションには書かない */
+export const stopWrites = (row: SessionContainerRow, now: string): readonly TransactItem[] => stop(row, now).writes;
+
+const isActive = (row: SessionContainerRow): boolean => row.state === "preparing" || row.state === "resuming" || row.state === "running";
+
+// このマシンで動いているか準備しているセッションの数
+export const countActiveContainers = async (db: Db, machineId: string): Promise<number> => (await readContainers(db, machineId)).filter(isActive).length;
 
 // オフにしたチームの、動いているか準備しているセッションを止める書き込み
 export async function stopTeamContainers(ctx: HandlerContext, machineId: string, teamId: string): Promise<readonly TransactItem[]> {
-  const rows = (await readContainers(ctx.db, machineId)).filter((row) => row.team_id === teamId && (row.state === "preparing" || row.state === "resuming" || row.state === "running"));
-  return rows.flatMap((row) => stop(row, ctx).writes);
+  const rows = (await readContainers(ctx.db, machineId)).filter((row) => row.team_id === teamId && isActive(row));
+  return rows.flatMap((row) => stopWrites(row, ctx.clock.iso()));
 }
 
 const resume: Change = async (row, ctx, machine) => {
@@ -197,7 +206,7 @@ const resume: Change = async (row, ctx, machine) => {
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   // 止めている間にプロジェクトのチームが移ることがある
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId }, ctx);
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId }, ctx.clock.iso());
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
@@ -205,14 +214,14 @@ const resume: Change = async (row, ctx, machine) => {
 const remove: Change = (row, ctx, _machine, item) => {
   const confirmed = item.confirmed ?? null;
   if (row.state === "deleting" && sameValue(row.confirmed, confirmed)) return accepted(row);
-  return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed }, ctx);
+  return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed }, ctx.clock.iso());
 };
 
 export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_containers.list": listHandler(deps),
   "session_queues.list": queuesListHandler,
   "session_containers.create": createHandler,
-  "session_containers.stop": changeHandler(stop),
+  "session_containers.stop": changeHandler((row, ctx) => stop(row, ctx.clock.iso())),
   "session_containers.resume": changeHandler(resume),
   "session_containers.delete": changeHandler(remove),
 });

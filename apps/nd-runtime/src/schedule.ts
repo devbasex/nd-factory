@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "instructions" | "lane_results" | "session_instructions" | "session_reports" | "auth_logins" | "auth_reports" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "auth_logins" | "auth_reports" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
@@ -37,11 +37,11 @@ export type SendView = {
   inputsDue: boolean;
   /** まだ返していない、入力の結果がある */
   resultsDue: boolean;
-  /** レーンの指示があると知らされて、まだ受け取っていない。下の 2 つと合わせ、会話を送らない設定（`paused` が真）でも送る。一時停止の間は偽にして渡す */
-  instructionsDue: boolean;
-  /** まだ送っていない、レーンの指示の結果がある */
-  laneResultsDue: boolean;
-  /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。レーンの指示と同じ扱いにする */
+  /** 承認への答えがあると知らされて、まだ受け取っていない。下の 2 つと合わせ、会話を送らない設定（`paused` が真）でも送る。一時停止の間は偽にして渡す */
+  answersDue: boolean;
+  /** まだ送っていない、渡せなかった答えの結果がある */
+  answerResultsDue: boolean;
+  /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。承認への答えと同じ扱いにする */
   sessionInstructionsDue: boolean;
   /** まだ送っていない、セッションのコンテナの知らせがある */
   sessionReportsDue: boolean;
@@ -71,8 +71,8 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
   const nextHeartbeatAt = s.lastHeartbeatAtMs === null ? nowMs : s.lastHeartbeatAtMs + HEARTBEAT_INTERVAL_MS;
 
   if (sinceHeartbeat < HEARTBEAT_MAX_DELAY_MS) {
-    if (s.laneResultsDue) return go("lane_results");
-    if (s.instructionsDue) return go("instructions");
+    if (s.answerResultsDue) return go("answer_results");
+    if (s.answersDue) return go("answers");
     if (s.sessionReportsDue) return go("session_reports");
     if (s.sessionInstructionsDue) return go("session_instructions");
     // 画面の人が待っているので、承認資料より先に送る

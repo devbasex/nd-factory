@@ -2,10 +2,10 @@ import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
-import { machineRegistrationsCreateHandler, machineRegistrationsGetHandler, setupCommandsOf } from "../../src/modules/machines/registrations.ts";
+import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler, setupCommandsOf } from "../../src/modules/machines/registrations.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
-import { laneMachineRoutes } from "../../src/modules/sprints/index.ts";
+import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { API_URL, bodyOf, heartbeatBody, machineRowNow, makeKey, MCH, newEnv, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
 
 // コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面の 2 つの操作のハンドラーを直に呼び、マシンの 2 つの経路は本物の
@@ -30,6 +30,13 @@ async function issue(e: Env): Promise<Issued> {
 async function stepOf(e: Env, machineId: string): Promise<Record<string, unknown>> {
   const out = await machineRegistrationsGetHandler(e.deps)({ machine_id: machineId }, ctxOf(e));
   return (out.result as unknown as { item: Record<string, unknown> }).item;
+}
+
+async function reissue(e: Env, machineId: string, userId: string = OWNER): Promise<{ result: Record<string, unknown>; code: string }> {
+  const out = await machineRegistrationsConfirmCodeHandler()({ machine_id: machineId, idempotency_key: "0193a1b2-0000-7000-8000-000000000002" }, ctxOf(e, userId));
+  if (out.writes.length > 0 && !(await writeAtomically(e.deps.db, out.writes)).ok) throw new Error("確認コードを書けない");
+  const result = out.result as unknown as Record<string, unknown>;
+  return { result, code: String((result["item"] as Record<string, unknown> | undefined)?.["confirm_code"]) };
 }
 
 const claimBody = (key: KeyPair, over: Record<string, unknown> = {}) => ({ name: "acme-linux", os: "linux", key_storage: "file", registration_jwk: key.jwk, ...over });
@@ -156,21 +163,67 @@ describe("コマンド 1 つの登録", () => {
     expect(out.result).toMatchObject({ ok: false, status: 404 });
   });
 
-  it("登録コードと確認コードと token をログに出さない", async () => {
-    const lines: string[] = [];
-    const base = await newEnv();
-    const deps = { ...base.deps, logFor: (context: Parameters<typeof base.deps.logFor>[0]) => createLogger(context, (line) => void lines.push(line)) };
-    const e: Env = { ...base, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(base.localDeps), laneMachineRoutes) };
+  it("見つかった後に確認コードを出し直すと、新しいコードで登録が終わり、前のコードは使えない", async () => {
+    const e = await newEnv();
+    const key = await makeKey();
+    const issued = await issue(e);
+    await claim(e, issued.code, key);
+    const again = await reissue(e, issued.machine_id);
+    expect(again.code).toMatch(/^\d{6}$/);
+    // 100 万分の 1 で前のコードと同じ値になるので、違うときだけ前のコードを試す
+    if (again.code !== issued.confirm_code) expect(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))["reason"]).toBe("confirm_code_mismatch");
+    expect(bodyOf(await confirm(e, issued.code, key, again.code))["result"]).toBe("registered");
+    expect((await stepOf(e, issued.machine_id))["step"]).toBe("installing");
+  });
+
+  it("確認コードを出し直しても、違えた回数と期限は戻らない", async () => {
+    const e = await newEnv();
     const key = await makeKey();
     const issued = await issue(e);
     await claim(e, issued.code, key);
     await confirm(e, issued.code, key, wrong(issued.confirm_code));
-    const token = String(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))["token"]);
+    const before = await stepOf(e, issued.machine_id);
+    const again = await reissue(e, issued.machine_id);
+    expect(await stepOf(e, issued.machine_id)).toEqual(before);
+    await confirm(e, issued.code, key, wrong(again.code));
+    expect(bodyOf(await confirm(e, issued.code, key, wrong(again.code)))["reason"]).toBe("registration_closed");
+    expect((await stepOf(e, issued.machine_id))["step"]).toBe("failed");
+  });
+
+  it("見つかる前・期限切れ・登録の後と、ほかの人には、確認コードを出し直さない", async () => {
+    const e = await newEnv();
+    const key = await makeKey();
+    const issued = await issue(e);
+    const refused = { ok: false, status: 409, reason: "registration_not_confirming" };
+    expect((await reissue(e, issued.machine_id)).result).toEqual(refused);
+    await claim(e, issued.code, key);
+    expect((await reissue(e, issued.machine_id, OTHER)).result).toMatchObject({ ok: false, status: 404 });
+    await confirm(e, issued.code, key, issued.confirm_code);
+    expect((await reissue(e, issued.machine_id)).result).toEqual(refused);
+
+    const late = await issue(e);
+    await claim(e, late.code, await makeKey());
+    e.clock.ms += 600_001;
+    expect((await reissue(e, late.machine_id)).result).toEqual(refused);
+  });
+
+  it("登録コードと確認コードと token をログに出さない", async () => {
+    const lines: string[] = [];
+    const base = await newEnv();
+    const deps = { ...base.deps, logFor: (context: Parameters<typeof base.deps.logFor>[0]) => createLogger(context, (line) => void lines.push(line)) };
+    const e: Env = { ...base, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(base.localDeps), approvalMachineRoutes) };
+    const key = await makeKey();
+    const issued = await issue(e);
+    await claim(e, issued.code, key);
+    await confirm(e, issued.code, key, wrong(issued.confirm_code));
+    const again = await reissue(e, issued.machine_id);
+    const token = String(bodyOf(await confirm(e, issued.code, key, again.code))["token"]);
     const secret = issued.code.slice(issued.code.lastIndexOf(".") + 1);
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
       expect(line).not.toContain(secret);
       expect(line).not.toContain(issued.confirm_code);
+      expect(line).not.toContain(again.code);
       expect(line).not.toContain(token.slice(token.lastIndexOf(".") + 1));
     }
   });

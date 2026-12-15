@@ -73,13 +73,15 @@ const sessionRow = (over: Row = {}): Row => ({
 const inContainer = (id: string, name: string, over: Row = {}): Row =>
   sessionRow({ container_id: id, place: { kind: "container", name }, place_state: "running", ...over });
 
-function clientOf(machines: Row[], sessions: Row[], runs: Row[], repositories: Row[]) {
+function clientOf(machines: Row[], sessions: Row[], runs: Row[], repositories: Row[], containers: Row[] = [], queues: Row[] = []) {
   const client = {
     call: async (name: string) => {
       if (name === "machines.list") return reply(list(machines));
       if (name === "local_sessions.list") return reply(list(sessions));
       if (name === "local_runs.list") return reply(list(runs));
       if (name === "repositories.list") return reply(list(repositories));
+      if (name === "session_containers.list") return reply(list(containers));
+      if (name === "session_queues.list") return reply(list(queues));
       return reply(list([]));
     },
   };
@@ -117,10 +119,10 @@ function Probe({ client, device, teams, projects }: { client: unknown; device: S
 
 type Team = { team_id: string; name: string };
 type Project = { project_id: string; team_id: string };
-type Given = { machines?: Row[]; sessions?: Row[]; runs?: Row[]; device?: ScreenDevice | null; teams?: Team[]; projects?: Project[]; repositories?: Row[] };
+type Given = { machines?: Row[]; sessions?: Row[]; runs?: Row[]; device?: ScreenDevice | null; teams?: Team[]; projects?: Project[]; repositories?: Row[]; containers?: Row[]; queues?: Row[] };
 
-function show({ machines = [machineRow()], sessions = [], runs = [], device = null, teams = [], projects = [], repositories = [] }: Given) {
-  const { client } = clientOf(machines, sessions, runs, repositories);
+function show({ machines = [machineRow()], sessions = [], runs = [], device = null, teams = [], projects = [], repositories = [], containers = [], queues = [] }: Given) {
+  const { client } = clientOf(machines, sessions, runs, repositories, containers, queues);
   return render(<Probe client={client} device={device} teams={teams} projects={projects} />);
 }
 
@@ -165,16 +167,31 @@ describe("枠のセッションの一覧", () => {
     expect([...folded.querySelectorAll('[data-part="stopped-by"]')].map((e) => e.textContent)).toEqual(["会話は終了", "コンテナが停止中 （2026/02/01 まで読めます）"]);
   });
 
+  it("キューに実行中の Issue があるセッションを実行中に出し、会話のまだ無いセッションも準備の途中として並べる（#667）", async () => {
+    const [ses, bare] = ["ses_01935b4e-7c2a-7d10-8f3e-00000000e401", "ses_01935b4e-7c2a-7d10-8f3e-00000000e402"];
+    const held = (session_id: string, state: string): Row => ({ machine_id: MACHINE, session_id, project_id: "prj_a", repository: "acme/web", branch: null, state, step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT });
+    const item = { kind: "issue", repo: "web", name: "#101", result: "running", reason: null, title: null, position: null, waits: null };
+    const queue = { status_version: "1", state: "running", concurrency: 2, running: 1, items: [item], runs: [] };
+    const { host } = show({
+      sessions: [inContainer(ses, "web", { session_id: "talk", state: { kind: "waiting", at: AT } })],
+      containers: [held(ses, "running"), held(bare, "preparing")],
+      queues: [{ machine_id: MACHINE, session_id: ses, queue, received_at: AT }],
+    });
+    await until(() => expect(groups(host)).toEqual([["running", ["talk", bare]]]));
+    expect(host.querySelector(`[data-local-session="${bare}"] a`)!.getAttribute("href")).toBe(`/m/${MACHINE}/c/${bare}/sessions/${bare}`);
+    expect(host.querySelector(`[data-local-session="${bare}"] [data-part="container-state"]`)!.textContent).toBe("準備しています");
+  });
+
   it("行に、名前・マシンと置き場・ブランチ・チーム・時刻を出し、押すと会話（R17）を開く", async () => {
     const { host } = show({
-      sessions: [inContainer("dev-1-a1b2c3", "dev-1", { session_id: "lane-1", role: "conductor", name: "lane", ...ofRepository("web") })],
+      sessions: [inContainer("dev-1-a1b2c3", "dev-1", { session_id: "impl-1", role: "conductor", name: "impl", ...ofRepository("web") })],
       teams: [{ team_id: "team_a", name: "acme" }],
       projects: [{ project_id: "prj_a", team_id: "team_a" }],
       repositories: [{ project_id: "prj_a", github_repo: "acme/web" }],
     });
     await until(() => expect(host.querySelector('[data-part="team"]')?.textContent).toBe("acme"));
-    expect(rowLinks(host).map((a) => a.getAttribute("href"))).toEqual([`/m/${MACHINE}/c/dev-1-a1b2c3/sessions/lane-1`]);
-    for (const part of ["lane", "acme-pc › dev-1", "run/7", "レーン"]) expect(rowLinks(host)[0]!.textContent).toContain(part);
+    expect(rowLinks(host).map((a) => a.getAttribute("href"))).toEqual([`/m/${MACHINE}/c/dev-1-a1b2c3/sessions/impl-1`]);
+    for (const part of ["impl", "acme-pc › dev-1", "run/7", "Issue の実行"]) expect(rowLinks(host)[0]!.textContent).toContain(part);
     expect(rowLinks(host)[0]!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
   });
 

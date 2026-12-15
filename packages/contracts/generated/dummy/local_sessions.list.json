@@ -49,11 +49,11 @@
             "name": "dev-1"
           },
           "place_state": "running",
-          "session_id": "lane-7",
+          "session_id": "run-7",
           "agent_id": null,
           "parent_file_id": null,
           "tool_use_id": null,
-          "name": "acme-lane-7",
+          "name": "acme-run-7",
           "title": null,
           "role": "conductor",
           "started_at": "2026-01-02T00:00:00.000Z",

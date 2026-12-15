@@ -5,13 +5,13 @@ import { authorize, visibleProjectIds, type AuthzDecision, type ItemAuthz } from
 import { createLogger } from "../src/log.ts";
 import {
   delegationsCreate,
-  machineLanesPull,
+  machineRunsPull,
   projectsGet,
   projectsRename,
   questionsAnswer,
   runnerEventsAppend,
   sessionsCreate,
-  sprintsCreate,
+  reportsCreate,
   teamsRename,
 } from "./fixtures/operations.ts";
 import { fakeScope, seedWorld } from "./fakes/scope.ts";
@@ -181,9 +181,9 @@ describe("authorize: 委任", () => {
   it("委任の種類が操作の印より弱いと要求全体の 403 scope_insufficient", async () => {
     const table = world();
     const scope = fakeScope(table);
-    expect(await authorize(delegation(OWNER, [P_A], "read"), sprintsCreate, [{ project_id: P_A }], scope)).toEqual({ reject: "scope_insufficient" });
+    expect(await authorize(delegation(OWNER, [P_A], "read"), reportsCreate, [{ project_id: P_A }], scope)).toEqual({ reject: "scope_insufficient" });
     expect(await authorize(delegation(OWNER, [P_A], "run"), projectsRename, [{ project_id: P_A }], scope)).toEqual({ reject: "scope_insufficient" });
-    expect(items(await authorize(delegation(OWNER, [P_A], "run"), sprintsCreate, [{ project_id: P_A }], scope))[0]).toMatchObject({ decision: "allow" });
+    expect(items(await authorize(delegation(OWNER, [P_A], "run"), reportsCreate, [{ project_id: P_A }], scope))[0]).toMatchObject({ decision: "allow" });
   });
 
   it("要素だけ人だけのものは委任に 403 human_only、人には allow、見えない要素は 404 のまま", async () => {
@@ -206,7 +206,7 @@ describe("authorize: 委任", () => {
 describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リグレッション）", () => {
   const KINDS = ["read", "run", "manage"] as const;
   // 操作の表の印（委任の種類）ごとの作り物の操作。manage は持ち主だけの操作なので、持ち主の委任で呼ぶ
-  const opsByKind = { read: projectsGet, run: sprintsCreate, manage: projectsRename } as const;
+  const opsByKind = { read: projectsGet, run: reportsCreate, manage: projectsRename } as const;
   const RANK = { read: 0, run: 1, manage: 2 } as const;
 
   it("委任の種類が操作の印以上なら要求全体では断らず、足りなければ要求全体の 403 scope_insufficient（範囲の並びが 1 件でも 2 件でも同じ）", async () => {
@@ -243,7 +243,7 @@ describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リ�
   it("利用者向けでない経路（ランナー・手元のマシン向け）は、委任の種類によらず要求全体の 403 scope_insufficient", async () => {
     const table = world();
     for (const held of KINDS) {
-      for (const op of [runnerEventsAppend, machineLanesPull]) {
+      for (const op of [runnerEventsAppend, machineRunsPull]) {
         const scope = fakeScope(table);
         expect(await authorize(delegation(OWNER, [P_A], held), op, [{ project_id: P_A }], scope), `${held} の委任で ${op.name}`).toEqual({ reject: "scope_insufficient" });
         expect(scope.calls).toEqual([]);
@@ -424,7 +424,7 @@ describe("authorize: チームと本人の対象", () => {
 describe("authorize: ランナー・手元のマシン・DB セットアップ関数・GitHub・見回り", () => {
   const runner: Principal = { kind: "runner", laneId: LANE, projectId: P_A, generation: 1 };
 
-  it("ランナーは自分向けの経路の、自分のレーンのプロジェクトの要素だけ", async () => {
+  it("ランナーは自分向けの経路の、自分の実行のプロジェクトの要素だけ", async () => {
     const table = world();
     const scope = fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A }] });
     expect(items(await authorize(runner, runnerEventsAppend, [{ project_id: P_A }], scope))).toEqual([{ decision: "allow", projectId: P_A, role: null }]);
@@ -432,12 +432,12 @@ describe("authorize: ランナー・手元のマシン・DB セットアップ�
     expect(await authorize(runner, projectsGet, [{ project_id: P_A }], scope)).toEqual({ reject: "scope_insufficient" });
   });
 
-  it("手元のマシンは自分に割り当てたレーンのプロジェクトだけ", async () => {
+  it("手元のマシンは自分に割り当てた実行のプロジェクトだけ", async () => {
     const table = world();
     const machine: Principal = { kind: "machine", userId: OWNER, machineId: MACHINE };
     const scope = fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A, machineId: MACHINE }] });
     expect(await visibleProjectIds(machine, scope)).toEqual([P_A]);
-    expect(items(await authorize(machine, machineLanesPull, [{ project_id: P_B }], scope))).toEqual([NOT_FOUND]);
+    expect(items(await authorize(machine, machineRunsPull, [{ project_id: P_B }], scope))).toEqual([NOT_FOUND]);
   });
 
   it("DB セットアップ関数は呼び出しで渡されたプロジェクトだけが見え、操作の表の操作を呼べない", async () => {
@@ -491,7 +491,7 @@ describe("visibleProjectIds", () => {
     expect(await visibleProjectIds(delegation(OWNER, [P_A, P_B, P_A]), scope)).toEqual([P_A]);
   });
 
-  it("ランナーは自分のレーンのプロジェクトだけ（ほかのレーンを返しても入れない）", async () => {
+  it("ランナーは自分の実行のプロジェクトだけ（ほかの実行を返しても入れない）", async () => {
     const table = world();
     const runner: Principal = { kind: "runner", laneId: LANE, projectId: P_A, generation: 1 };
     expect(await visibleProjectIds(runner, fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A }] }))).toEqual([P_A]);

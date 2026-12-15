@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Server } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "../src/command.ts";
-import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, readReleases, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
+import { githubRepoOf, readNdfRuns, readReleases, readRunApprovals, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
 import { pauseCommand } from "../src/status.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
@@ -126,54 +126,7 @@ describe("readNdfRuns", () => {
   });
 });
 
-describe("レーンの課題の進み", () => {
-  const LANE = { lane_id: "lane_01890a5d-ac96-774b-bcce-000000000001" as const, generation: 2, repository: "acme/App", issues: [1, 2] };
-
-  it("result と unmet を訳さずに、レーンの番号の分だけを選ぶ。知らない版は版だけを載せる", async () => {
-    const read = await readNdfRuns(returns(output([item(1, { result: "paused" }), item(2, { result: "partial", unmet: ["実機で確かめる"] }), item(3)])), [repo], NOW);
-    const named = (repository: string | null) => read.statuses.map((s) => ({ ...s, repository }));
-    const items = [
-      { issue: 1, result: "paused", step: "build", pr: null, reason: null, unmet: [], usd: 0, updated_at: "2026-12-13T14:49:26.000Z" },
-      { issue: 2, result: "partial", step: "build", pr: null, reason: null, unmet: ["実機で確かめる"], usd: 0, updated_at: "2026-12-13T14:49:26.000Z" },
-    ];
-    expect(laneRunsOf([LANE], named("acme/app"))).toEqual([{ lane_id: LANE.lane_id, generation: 2, status_version: "1", items }]);
-    expect(laneRunsOf([LANE], named("acme/other"))).toEqual([]);
-    const unknown = await readNdfRuns(returns(output([item(1)], "2.0")), [repo], NOW);
-    expect(laneRunsOf([LANE], unknown.statuses.map((s) => ({ ...s, repository: "acme/App" })))).toEqual([{ lane_id: LANE.lane_id, generation: 2, status_version: '"2.0"', items: [] }]);
-  });
-
-  it("始める前に止まった理由を、種類の値のまま読む。知らない種類も通し、添える値の形が違えばそれだけを落とす。無い NDF では載せない（#605）", async () => {
-    // NDF 12.2.7 の、Issue の記録が無く止まりの記録だけがある行の形
-    const row = (n: number, stop: object) => item(n, { result: "stopped", mode: null, step: null, reason: "理由の文", usd: 0, started_at: null, updated_at: "2026-12-13T14:50:00+00:00", stop: { issue: n, detail: "理由の文", at: "2026-12-13T14:50:00+00:00", ...stop } });
-    const { statuses } = await readNdfRuns(
-      returns(
-        output([
-          row(1, { kind: "login_missing", config_dir: "/home/acme/.claude" }),
-          row(2, { kind: "usage_limit", resets_at: "2026-12-14T05:00+09:00" }),
-          row(3, { kind: "usage_limit", resets_at: null }),
-          row(4, { kind: "input_wait", attach: "tmux -L acme attach" }),
-          row(5, { kind: "relaunch_limit", limit: 3, exit_code: 1 }),
-          row(6, { kind: "stopped_by_moon", config_dir: 1 }),
-          item(7, { result: "stopped", stop: "x" }),
-          item(8),
-        ]),
-      ),
-      [repo],
-      NOW,
-    );
-    const base = { detail: "理由の文", at: "2026-12-13T14:50:00.000Z" };
-    expect(statuses[0]?.items.map((i) => i.stop)).toEqual([
-      { ...base, kind: "login_missing", config_dir: "/home/acme/.claude" },
-      { ...base, kind: "usage_limit", resets_at: "2026-12-13T20:00:00.000Z" },
-      { ...base, kind: "usage_limit" },
-      { ...base, kind: "input_wait", attach: "tmux -L acme attach" },
-      { ...base, kind: "relaunch_limit" },
-      { ...base, kind: "stopped_by_moon" },
-      undefined,
-      undefined,
-    ]);
-  });
-
+describe("githubRepoOf", () => {
   it.each([
     ["https://github.com/acme/app.git", "acme/app"],
     ["git@github.com:acme/app.git", "acme/app"],
@@ -182,19 +135,6 @@ describe("レーンの課題の進み", () => {
     ["", null],
   ])("origin の %s を %s と読む", async (url, expected) => {
     expect(await githubRepoOf(returns(ok(`${url}\n`)), repo)).toBe(expected);
-  });
-
-  it("応答がレーンを指したら、毎回のハートビートに進みを載せる。消えたら載せない", async () => {
-    h = await createHarness({ state: { run_repos: [repo] } });
-    h.server.lanes = [LANE];
-    h.start({ ndf: returns(output([item(1), item(9)])), git: returns(ok("git@github.com:acme/app.git\n")) });
-    const beats = () => h!.server.heartbeats.filter((beat) => beat.lane_runs !== undefined);
-    await h.runUntil(() => beats().length >= 2);
-    expect(beats()[0]?.lane_runs).toMatchObject([{ lane_id: LANE.lane_id, generation: 2, status_version: "1", items: [{ issue: 1, result: "running" }] }]);
-    expect(h.server.invalid).toBe(0);
-    h.server.lanes = [];
-    await h.runFor(130_000);
-    expect(h.server.heartbeats.at(-1)?.lane_runs).toBeUndefined();
   });
 });
 
@@ -210,8 +150,8 @@ const MERGE = { what: "本番へのマージ", pulls: ["https://github.com/acme/
 
 describe("承認資料", () => {
   const approvalsOf = async (over: Record<string, unknown>) => {
-    const { statuses } = await readNdfRuns(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN, ...over })])), [repo], NOW);
-    return { digest: statuses[0]?.items[0]?.approval_digest, approval: statuses[0]?.approvals[0] };
+    const [approval] = (await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN, ...over })])), repo)) ?? [];
+    return { digest: approval?.digest, approval };
   };
 
   it("設計の承認と本番へのマージの承認を、承認資料の項目にする", async () => {
@@ -221,6 +161,7 @@ describe("承認資料", () => {
       step: "approve_design",
       what: "設計の方針",
       digest: design.digest,
+      pr: null,
       material: { summary: DESIGN.summary, diff: DESIGN.diff, design_review: { skipped: null, rounds: 1, findings: DESIGN.design_review.findings }, merge: null, unknown_fields: [], truncated: [] },
     });
     const { what: _what, ...merge } = MERGE;
@@ -309,34 +250,9 @@ describe("承認資料", () => {
     expect(await approvalsOf({ approval: "x" })).toEqual({ digest: undefined, approval: undefined });
   });
 
-  it("サーバーが求めた承認資料を 1 回送り、求められていなければ送らない", async () => {
-    const LANE = { lane_id: "lane_01890a5d-ac96-774b-bcce-000000000001" as const, generation: 2, repository: "acme/App", issues: [1] };
-    h = await createHarness({ state: { run_repos: [repo] } });
-    h.server.lanes = [LANE];
-    h.start({ ndf: returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN })])), git: returns(ok("git@github.com:acme/app.git\n")) });
-    const digest = () => h!.server.heartbeats.at(-1)?.lane_runs?.[0]?.items[0]?.approval_digest;
-    await h.runUntil(() => digest() !== undefined);
-    expect(h.server.approvals).toEqual([]);
-    h.server.lanes = [{ ...LANE, approvals_wanted: [1] }];
-    await h.runUntil(() => h!.server.approvals.length > 0);
-    await h.runFor(130_000);
-    expect(h.server.approvals).toEqual([expect.objectContaining({ lane_id: LANE.lane_id, generation: 2, issue: 1, step: "approve_design", digest: digest() })]);
-    expect(h.server.invalid).toBe(0);
-  });
-});
-
-describe("ndfLaneProblem", () => {
-  it.each([
-    [null, returns(ok("usage: ndf run [--detach] [--status] [--stop]\n"))],
-    ["ndf_too_old", returns(ok("usage: ndf run [--status]\n"))],
-    ["ndf_too_old", returns(ok("usage: ndf run [--status] [--detach]\n"))],
-    ["ndf_failed", returns({ code: 2, stdout: TOO_OLD, stderr: "" })],
-    ["ndf_failed", fails("ETIMEDOUT")],
-    ["ndf_missing", fails("ENOENT")],
-  ] as [string | null, CommandRunner][])("ndf run --help の出力から、画面から流せない理由（%s）を出す", async (problem, ndf) => {
-    const calls: unknown[] = [];
-    expect(await ndfLaneProblem(async (args, opts) => (calls.push(args), await ndf(args, opts)))).toBe(problem);
-    expect(calls).toEqual([["run", "--help"]]);
+  it("知らない版か、ndf を読めなければ null を返す", async () => {
+    expect(await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN })], "2.0")), repo)).toBeNull();
+    expect(await readRunApprovals(fails("ETIMEDOUT"), repo)).toBeNull();
   });
 });
 
@@ -353,56 +269,6 @@ describe("createCommandRunner", () => {
   });
 });
 
-describe("runCommand: レーンを流すための用意", () => {
-  const lanesOf = () => h!.server.heartbeats.flatMap((beat) => (beat.lanes === undefined ? [] : [beat.lanes]));
-
-  it("許したリポジトリの名前だけを送り、パスと --run-repo だけのリポジトリは送らない。tmux・ndf が消えると、次のハートビートで理由を送る。一時停止の間は載せない", async () => {
-    const tmux = join(root, "tmux");
-    await writeFile(tmux, "", { mode: 0o755 });
-    let ndfFound = true;
-    const only = join(root, "acme-run-only");
-    await mkdir(only);
-    h = await createHarness({ server: { interval: 60 }, state: { run_repos: [only], lane_repos: [{ path: repo, repo: "acme/web", concurrency: 2 }] } });
-    h.io.io.env.PATH = root;
-    const listen = vi.spyOn(Server.prototype, "listen");
-    h.start({
-      ndf: async (args) => {
-        if (!ndfFound) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-        return args.includes("--help") ? ok("usage: ndf run [--stop] [--detach]") : output([]);
-      },
-    });
-    await h.runUntil(() => lanesOf().length > 0);
-    expect(lanesOf()[0]).toEqual({ repos: [{ repo: "acme/web", concurrency: 2 }], max_lanes: 2, problems: [] });
-
-    await rm(tmux);
-    ndfFound = false;
-    const goneAt = h.clock.now();
-    await h.runUntil(() => lanesOf().at(-1)!.problems.length > 0);
-    expect(lanesOf().at(-1)!.problems).toEqual(["tmux_missing", "ndf_missing"]);
-    expect(h.clock.now() - goneAt).toBeLessThanOrEqual(65_000);
-
-    await pauseCommand(h.dir, h.io.io, { nowMs: h.clock.now });
-    await h.runUntil(() => h!.server.heartbeats.at(-1)?.paused === true);
-    expect(h.server.heartbeats.at(-1)?.lanes).toBeUndefined();
-
-    const sentBodies = h.server.http.requests.map((request) => request.body.toString("utf8")).join("\n");
-    expect(sentBodies).not.toContain(root);
-    expect(sentBodies).not.toContain("acme-run-only");
-    // サービスへは自分からつなぐだけで、待ち受けのポートを開かない
-    expect(listen).not.toHaveBeenCalled();
-    listen.mockRestore();
-  });
-
-  it("許したリポジトリが無ければ ndf を打たず、空のまま知らせる", async () => {
-    const ndf = vi.fn(returns(ok("")));
-    h = await createHarness({ state: { run_repos: [] } });
-    h.start({ ndf });
-    await h.runUntil(() => h!.server.heartbeats.length > 1);
-    expect(lanesOf()[0]).toEqual({ repos: [], max_lanes: 2, problems: [] });
-    expect(ndf).not.toHaveBeenCalled();
-  });
-});
-
 describe("runCommand: ndf run の進み具合", () => {
   const sent = () => h!.server.heartbeats.flatMap((beat) => (beat.runs === undefined ? [] : [beat.runs]));
 
@@ -410,6 +276,7 @@ describe("runCommand: ndf run の進み具合", () => {
     let now = output([item(1)]);
     let calls = 0;
     h = await createHarness({ server: { interval: 60 }, state: { run_repos: [repo] } });
+    const listen = vi.spyOn(Server.prototype, "listen");
     h.start({
       ndf: async () => {
         calls += 1;
@@ -434,6 +301,20 @@ describe("runCommand: ndf run の進み具合", () => {
     await h.runFor(130_000);
     expect(h.server.heartbeats.at(-1)?.paused).toBe(true);
     expect(sent()).toHaveLength(2);
+
+    expect(h.server.http.requests.map((request) => request.body.toString("utf8")).join("\n")).not.toContain(root);
+    // サービスへは自分からつなぐだけで、待ち受けのポートを開かない
+    expect(listen).not.toHaveBeenCalled();
+    listen.mockRestore();
+  });
+
+  it("リポジトリを足していなければ ndf を打たず、空のまま知らせる", async () => {
+    const ndf = vi.fn(returns(ok("")));
+    h = await createHarness({ state: { run_repos: [] } });
+    h.start({ ndf });
+    await h.runUntil(() => h!.server.heartbeats.length > 1);
+    expect(sent()[0]).toEqual([]);
+    expect(ndf).not.toHaveBeenCalled();
   });
 
   it.each([...FAILURES, ["返らない", () => new Promise<never>(() => undefined)] as [string, CommandRunner]])("ndf を読めない間（%s）も、会話の送信は止まらない", async (reason, ndf) => {

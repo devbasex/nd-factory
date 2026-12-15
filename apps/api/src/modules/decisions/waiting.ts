@@ -4,6 +4,9 @@ import { load } from "../projects/rows.ts";
 
 export const loadApproval = (db: Db, projectId: string, approvalId: string) => load(db, approvalCodec, approvalKey({ project_id: projectId, approval_id: approvalId }), "decisions");
 
+/** 依頼の今の状態。廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無いので、答える前のものも取り消しとして見せる（#632） */
+export const stateOf = (row: ApprovalRow): ApprovalRow["state"] => (row.origin === undefined && row.state === "waiting" ? "canceled" : row.state);
+
 // 待っている依頼。索引は候補を出すだけで、行を強い整合で読み直す（決定 14）
 export async function waitingApprovals(db: Db, projectId: string): Promise<ApprovalRow[]> {
   const out: ApprovalRow[] = [];
@@ -11,7 +14,7 @@ export async function waitingApprovals(db: Db, projectId: string): Promise<Appro
   do {
     const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.queryIndex("decisions", "waiting", { partition: { column: "project_id", value: projectId } }, { startKey });
     const rows = await Promise.all(page.items.map((r) => loadApproval(db, projectId, String(r["approval_id"]))));
-    out.push(...rows.flatMap((r) => (r?.row.state === "waiting" ? [r.row] : [])));
+    out.push(...rows.flatMap((r) => (r !== null && stateOf(r.row) === "waiting" ? [r.row] : [])));
     startKey = page.lastKey;
   } while (startKey !== null);
   return out;

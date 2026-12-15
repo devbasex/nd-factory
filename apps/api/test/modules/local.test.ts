@@ -21,7 +21,7 @@ import { tailCodec } from "@nd-factory/contracts/rows/local";
 import { createMachineHandler, machineTargetOf } from "../../src/modules/machines/index.ts";
 import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
-import { laneMachineRoutes } from "../../src/modules/sprints/index.ts";
+import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
 
 // 手元の会話を読める主体の判定（I30）と、保存した量の数え方
 
@@ -537,7 +537,7 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
 
   function seedFour(e: Env) {
     // ホストと 2 つのコンテナの 4 本の会話に、チャンクとサブエージェントの会話を付ける
-    for (const [container, wrapper] of [["host", "organizer-1"], ["dev-1", "lane-1"], ["dev-1", "lane-2"], ["dev-2", "lane-3"]] as const) {
+    for (const [container, wrapper] of [["host", "organizer-1"], ["dev-1", "run-1"], ["dev-1", "run-2"], ["dev-2", "run-3"]] as const) {
       seedSession(e, { container_id: container, session_id: wrapper });
       seedChunks(e, [base, base + 1, base + 2], { container_id: container, session_id: wrapper });
       seedSession(e, { container_id: container, session_id: wrapper, agent_id: "agent1", parent_file_id: FILE_A, tool_use_id: "toolu_1" });
@@ -550,7 +550,7 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     seedFour(e);
     e.queries.length = 0;
     const rows = await readSessions(e.deps.db, MCH);
-    expect(rows.map((r) => `${r.container_id}/${r.session_id}`)).toEqual(["dev-1/lane-1", "dev-1/lane-2", "dev-2/lane-3", "host/organizer-1"]);
+    expect(rows.map((r) => `${r.container_id}/${r.session_id}`)).toEqual(["dev-1/run-1", "dev-1/run-2", "dev-2/run-3", "host/organizer-1"]);
     expect(rows.every((r) => r.agent_id === undefined)).toBe(true);
     expect(e.queries).toHaveLength(5);
   });
@@ -618,10 +618,10 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
   it("readStatuses は TTL を過ぎた行を除き、<コンテナの ID>#<ラッパーの ID> から行への写像を返す", async () => {
     const e = env();
     e.table.seed("local", writeRow(statusCodec, statusOf("host", "organizer-1")));
-    e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "lane-1")));
-    e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "lane-2", { expire_at: SEC(NOW) })));
+    e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-1")));
+    e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-2", { expire_at: SEC(NOW) })));
     const map = await readStatuses(e.deps.db, MCH, NOW);
-    expect([...map.keys()].sort()).toEqual(["dev-1#lane-1", "host#organizer-1"]);
+    expect([...map.keys()].sort()).toEqual(["dev-1#run-1", "host#organizer-1"]);
   });
 });
 
@@ -646,19 +646,19 @@ describe("localSessionsListHandler", () => {
       ] })),
     );
     seedSession(e);
-    seedSession(e, { container_id: "dev-1", container_name: "dev-1", session_id: "lane-1", role: "conductor" });
-    seedSession(e, { container_id: "dev-2", session_id: "lane-2", role: "conductor" });
-    seedSession(e, { container_id: "dev-9", session_id: "lane-9", role: "conductor" });
+    seedSession(e, { container_id: "dev-1", container_name: "dev-1", session_id: "run-1", role: "conductor" });
+    seedSession(e, { container_id: "dev-2", session_id: "run-2", role: "conductor" });
+    seedSession(e, { container_id: "dev-9", session_id: "run-9", role: "conductor" });
     seedSession(e, { agent_id: "agent1" });
     e.table.seed("local", writeRow(statusCodec, statusOf("host", "organizer-1")));
     const out = await listSessions(e);
     const byKey = new Map(out.items.map((i) => [keyOf(i), i]));
-    expect([...byKey.keys()].sort()).toEqual(["dev-1/lane-1", "dev-2/lane-2", "dev-9/lane-9", "host/organizer-1"]);
+    expect([...byKey.keys()].sort()).toEqual(["dev-1/run-1", "dev-2/run-2", "dev-9/run-9", "host/organizer-1"]);
     expect(byKey.get("host/organizer-1")).toMatchObject({ place: { kind: "host", name: null }, place_state: "online", agent_id: null, parent_file_id: null, tool_use_id: null, status_received_at: "2026-12-11T03:03:10.000Z" });
     expect((byKey.get("host/organizer-1")?.status as { model: { id: string } }).model.id).toBe("claude-sonnet-5-5");
-    expect(byKey.get("dev-1/lane-1")).toMatchObject({ place: { kind: "container", name: "dev-1" }, place_state: "running", status: null, status_received_at: null });
-    expect(byKey.get("dev-2/lane-2")).toMatchObject({ place: { kind: "container", name: null }, place_state: "removed" });
-    expect(byKey.get("dev-9/lane-9")).toMatchObject({ place_state: "unknown" });
+    expect(byKey.get("dev-1/run-1")).toMatchObject({ place: { kind: "container", name: "dev-1" }, place_state: "running", status: null, status_received_at: null });
+    expect(byKey.get("dev-2/run-2")).toMatchObject({ place: { kind: "container", name: null }, place_state: "removed" });
+    expect(byKey.get("dev-9/run-9")).toMatchObject({ place_state: "unknown" });
     expect(out.next_cursor).toBeNull();
   });
 
@@ -761,7 +761,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel"].map((name) => [name, { kind: "none" }]));
   });
 });
 
@@ -1322,7 +1322,7 @@ describe("messagesCreate のログと操作の記録", () => {
   it("操作の記録とログに本文が無い", async () => {
     const lines: string[] = [];
     const s = await online();
-    const handler = createMachineHandler({ ...s.e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(s.e.localDeps), laneMachineRoutes);
+    const handler = createMachineHandler({ ...s.e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(s.e.localDeps), approvalMachineRoutes);
     const bodyText = "acme-body-marker-0123456789";
     const content = utf8(`{"type":"user","message":"${bodyText}"}\n`);
     const chunk = sliceChunk(HOST, FILE(1), content, 0, content.length);

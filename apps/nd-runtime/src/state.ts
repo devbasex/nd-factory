@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { keyStorage, laneReport, machineState } from "@nd-factory/contracts/rows/local";
+import { keyStorage, machineState } from "@nd-factory/contracts/rows/local";
 import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
@@ -56,10 +56,6 @@ const pausedRangeSchema = z.looseObject({
 });
 export type PausedRange = z.infer<typeof pausedRangeSchema>;
 
-/** `install --lane-repo` で画面から流すことを許したリポジトリ。`path` はクローンの根の実パスで、サービスへ送らない */
-const laneRepoSchema = laneReport.shape.repos.element.extend({ path: z.string() });
-export type LaneRepo = z.infer<typeof laneRepoSchema>;
-
 const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
@@ -73,8 +69,6 @@ const runtimeStateSchema = z.looseObject({
   extra_config_dirs: z.array(z.string()).default([]),
   /** `install --run-repo` が足した、`ndf run` の進み具合を読むリポジトリの実パス */
   run_repos: z.array(z.string()).optional(),
-  /** 画面から流すことを許したリポジトリ。`run_repos` に足しただけでは入らない */
-  lane_repos: z.array(laneRepoSchema).optional(),
   /** `install --tool` が足した道具の名前。`install` のたびに場所を探し直す */
   tools: z.array(z.string()).optional(),
   /** 接続先（API の origin。`register --api` の値） */

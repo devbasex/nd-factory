@@ -12,11 +12,11 @@ const usd = (amount_minor: number) => ({ amount_minor, currency: "USD" });
 
 const limited: PlanRow = { name: "acme_small", places: ["hosted"], inference: ["managed"], concurrency: 2, monthly_cap: usd(10_000) };
 
-const input = (over: Partial<UsageInput> = {}): UsageInput => ({ moment: "start", place: "hosted", inference: "managed", used: usd(0), cap: null, runningLanes: 0, ...over });
+const input = (over: Partial<UsageInput> = {}): UsageInput => ({ moment: "start", place: "hosted", inference: "managed", used: usd(0), cap: null, running: 0, ...over });
 
 describe("judgeUsage", () => {
   it("上限の内なら allowed", () => {
-    for (const moment of ["start", "assign", "segment_boundary"] as const) expect(judgeUsage(input({ moment, used: usd(9_999), runningLanes: 1 }), limited)).toEqual({ allowed: true });
+    for (const moment of ["start", "assign", "segment_boundary"] as const) expect(judgeUsage(input({ moment, used: usd(9_999), running: 1 }), limited)).toEqual({ allowed: true });
   });
 
   it("使った額が上限額ちょうどで monthly_cap_reached。始めるでは待っても解けず、区間の境では待てば解ける", () => {
@@ -35,8 +35,8 @@ describe("judgeUsage", () => {
   });
 
   it("同時の数がちょうど満ちると concurrency_full（待てば解ける）", () => {
-    expect(judgeUsage(input({ moment: "assign", runningLanes: 1 }), limited)).toEqual({ allowed: true });
-    expect(judgeUsage(input({ moment: "assign", runningLanes: 2 }), limited)).toEqual({ allowed: false, reason: "concurrency_full", waitable: true });
+    expect(judgeUsage(input({ moment: "assign", running: 1 }), limited)).toEqual({ allowed: true });
+    expect(judgeUsage(input({ moment: "assign", running: 2 }), limited)).toEqual({ allowed: false, reason: "concurrency_full", waitable: true });
   });
 
   it("使った額と上限額の通貨が違うと currency_mismatch（換算しない）", () => {
@@ -47,7 +47,7 @@ describe("judgeUsage", () => {
   it("上限なしの行は同時の数と上限額を照らさない", () => {
     const unlimited = PLANS.find((p) => p.name === "unlimited");
     if (unlimited === undefined) throw new Error("上限なしの行が無い");
-    expect(judgeUsage(input({ moment: "assign", runningLanes: 1_000 }), unlimited)).toEqual({ allowed: true });
+    expect(judgeUsage(input({ moment: "assign", running: 1_000 }), unlimited)).toEqual({ allowed: true });
     expect(judgeUsage(input({ place: "machine", inference: "byok", used: usd(10 ** 9) }), unlimited)).toEqual({ allowed: true });
     // 持ち主が決めた上限額は上限なしの行でも効く
     expect(judgeUsage(input({ used: usd(100), cap: usd(100) }), unlimited)).toMatchObject({ reason: "monthly_cap_reached" });

@@ -69,3 +69,41 @@ export function BlindDialog({ action }: { action: SettingsAction }) {
     />
   );
 }
+
+// 書き込みの結果の文言と、結果の分からない件が残ったときの「確かめ直す」「新しく送る」
+export function WriteNotes({ action, online, onAnew }: { action: SettingsAction; online: boolean; onAnew: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <ActionNotes action={action} online={online} />
+      {action.left === null ? null : (
+        <p>
+          <Button needsConnection={!online} disabled={action.busy} onClick={onAnew}>
+            {t("write.resume.anew")}
+          </Button>
+        </p>
+      )}
+    </>
+  );
+}
+
+// 新しいキーで送る前の確認。照合できない間の印で止めた押下と、残った件があるときの「新しく送る」
+export function WriteDialogs({ action, anew, onAnew, onClose }: { action: SettingsAction; anew: boolean; onAnew: () => void; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <BlindDialog action={action} />
+      <ConfirmDialog
+        open={anew}
+        title={t("write.resume.title")}
+        body={t("write.resume.body")}
+        confirmLabel={t("write.resume.anew")}
+        onConfirm={() => {
+          onClose();
+          onAnew();
+        }}
+        onClose={onClose}
+      />
+    </>
+  );
+}

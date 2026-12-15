@@ -40,42 +40,39 @@ test("R14 は、つなぐアカウントを確認のダイアログで出し、�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("R19 のマシンの登録は、コマンドを 1 つ出し、閉じた後の画面に出さない（#619）", async ({ page }) => {
+test("R19 の「マシンを登録」は R20 を開いてコマンドを 1 つ出し、離れた後の画面に出さない（#619・#668）", async ({ page }) => {
   await page.goto(`${DUMMY}/me/machines`);
-  const section = page.locator('main [data-part="local-machines"]');
-  await section.getByRole("button", { name: "マシンを登録", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.locator('[data-step="waiting"]')).toContainText("nd-runtime setup");
-  const command = (await dialog.locator("pre code").textContent()) ?? "";
+  await page.locator('main [data-part="local-machines"]').getByRole("button", { name: "マシンを登録", exact: true }).click();
+  const screen = page.locator('main [data-part="machine-register"]');
+  await expect(screen.locator('[data-step="waiting"]')).toContainText("nd-runtime setup");
+  const command = (await screen.locator("pre code").textContent()) ?? "";
   expect(command).not.toBe("");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
-  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await screen.getByRole("link", { name: "自分のマシンに戻る" }).click();
+  await expect(page.locator('main [data-part="local-machines"]')).toBeVisible();
   expect(await page.content()).not.toContain(command);
 });
 
-test("R19 の手元のマシンの前の手順の登録は 3 つの手順で token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
-  await page.goto(`${DUMMY}/me/machines`);
-  const section = page.locator('main [data-part="local-machines"]');
-  await expect(section.locator('[data-part="machine-select"] option')).toHaveCount(3);
-  await section.getByRole("button", { name: "マシンを登録", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "前の手順で登録する", exact: true }).click();
-  await expect(dialog.locator('[data-step="1"]')).toContainText("SHA-256");
+test("R20 の前の手順の登録は 3 つの手順で token を 1 度だけ出し、離れた後の画面に出さない", async ({ page }) => {
+  await page.goto(`${DUMMY}/me/machines/new`);
+  const screen = page.locator('main [data-part="machine-register"]');
+  await screen.getByRole("button", { name: "前の手順で登録する", exact: true }).click();
+  await expect(screen.locator('[data-step="1"]')).toContainText("SHA-256");
   expect(await smallTargets(page)).toEqual([]);
-  await dialog.getByRole("button", { name: "次へ", exact: true }).click();
-  await dialog.getByLabel("フィンガープリント").fill("SHA256:example");
-  await dialog.getByLabel("マシンの名前").fill("acme-pc");
-  await dialog.getByRole("button", { name: "登録の token を発行", exact: true }).click();
-  const token = (await dialog.locator('[data-part="token"]').textContent()) ?? "";
+  await screen.getByRole("button", { name: "次へ", exact: true }).click();
+  await screen.getByLabel("フィンガープリント").fill("SHA256:example");
+  await screen.getByLabel("マシンの名前").fill("acme-pc");
+  await screen.getByRole("button", { name: "登録の token を発行", exact: true }).click();
+  const token = (await screen.locator('[data-part="token"]').textContent()) ?? "";
   expect(token).not.toBe("");
-  await expect(dialog).toContainText("nd-runtime register");
-  await expect(dialog).toContainText("ND_RUNTIME_NO_RELAY");
+  await expect(screen).toContainText("nd-runtime register");
+  await expect(screen).toContainText("ND_RUNTIME_NO_RELAY");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
-  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(page.url()).not.toContain(token);
+  await screen.getByRole("link", { name: "自分のマシンに戻る" }).click();
+  await expect(page.locator('main [data-part="local-machines"]')).toBeVisible();
   expect(await page.content()).not.toContain(token);
 });
 
@@ -193,7 +190,7 @@ for (const [reason, text] of [
     await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
     await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("終わっていないスプリント 2 件を取り消します");
+    await expect(dialog).toContainText("動いているセッション 2 件を止めます");
     await dialog.getByRole("button", { name: "移す", exact: true }).click();
     await expect(item(page, "projects").getByRole("alert")).toHaveText(text);
     // 確定していないので、移す先は無いままで、もう一度移せる
@@ -336,7 +333,7 @@ test("利用量と上限で月間上限額を今月の使った額より小さ�
   await main(page).getByLabel("月間上限額", { exact: true }).fill("100");
   await button(page, "上限額を保存する").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("今月はこの後スプリントを始められなくなります");
+  await expect(dialog).toContainText("サービスが費用を払う実行を、今月はこの後始められなくなります");
   // 「やめる」なら保存しない
   await dialog.getByRole("button", { name: "やめる", exact: true }).click();
   await expect(dialog).toHaveCount(0);

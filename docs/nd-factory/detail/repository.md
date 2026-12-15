@@ -46,7 +46,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | 用語集の各語の `deprecated`（替える語がある語） | `.ndf/glossary.json` の `check.paths`。一式の文書・新しいモック・画面のコード |
 | `.ndf/glossary.json` の `check.banned.words` | 同じ設定の `check.banned.paths` |
 
-どちらも、`check.banned.exclude` のファイルは見ない。今の画面を廃止するまで、古い語の残る文書と画面のコードを、ファイルごとにここへ挙げてある。新しく作るファイルは挙げない。古い語が無くなったファイルは、無くした Pull Request で一覧から外し、残りは [廃止の最後の段](sprints.md#段取り) で外す。`apps/web/src/i18n/ja.json` も廃止までは見ないので、新しい画面の文はレビューで [語の表](web-foundation.md#語) と照らす。
+どちらも、`check.banned.exclude` のファイルは見ない。挙げるのは、用語集から作る表（使わない語の列を持つ）と、もう直さない前のモックだけである。新しく作るファイルは挙げない。
 
 ## 決めたことと理由
 

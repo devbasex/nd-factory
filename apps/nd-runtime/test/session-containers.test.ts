@@ -1,15 +1,19 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { env } from "node:process";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { sessionReport, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createClock } from "@nd-factory/core/clock";
+import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createSessionManager, refuseUnsafeArgs, sessionNames, type SessionManager } from "../src/session-containers.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { readState } from "../src/state.ts";
+import { createHarness, type Harness, START_MS } from "./fixtures/run-harness.ts";
 import { MACHINE_ID, TOKEN } from "./support.ts";
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
@@ -361,7 +365,7 @@ describe("コンテナに渡すもの（I29）", () => {
 
   it("組み立てるイメージの Dockerfile に、秘密を受け取る所が無い", async () => {
     const text = await readFile(new URL("../session/Dockerfile", import.meta.url), "utf8");
-    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
+    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CODEX_VERSION", "KIRO_CLI_VERSION", "KIRO_CLI_SHA256_AARCH64", "KIRO_CLI_SHA256_X86_64", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
   });
 });
 
@@ -411,10 +415,47 @@ describe("runCommand: セッションのコンテナの指示", () => {
     await h.runUntil(() => server.approvals.length > 0);
     await h.runFor(130_000);
     expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: 12, pr: 80, step: "approve_merge", digest })]);
-    server.instructions = [{ kind: "session_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest, word: "approved", reason: null }];
+    server.answers = [{ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest, word: "approved", reason: null }];
     await h.runUntil(() => ran.length > 0);
     expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "run", "12", "--approve", "--detach"]);
+    // もう待っていない承認への答えは打たず、渡せなかったことを知らせる
+    server.answers = [{ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a2", container_id: SES, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null }];
+    await h.runUntil(() => server.answerResults.length > 0);
+    expect(server.answerResults).toMatchObject([{ answer_id: "01890a5d-ac96-774b-bcce-0000000000a2", state: "failed", reason: "approval_changed" }]);
+    expect(ran).toHaveLength(1);
     expect(server.invalid).toBe(0);
+  });
+
+  it("応答を検証できない間は、新しい指示を実行せず、動いているものを止めない。検証できたら、報告してから続ける", async () => {
+    const time = { now: () => START_MS };
+    const api = await makeInstallation(createClock(() => time.now()));
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, response_trust: { key: api.key } } });
+    const { server, clock } = h;
+    time.now = () => clock.now();
+    server.signer = api.sign;
+    const docker = fakeDocker();
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
+
+    // 署名できない相手が、止める指示を返す
+    server.signer = null;
+    server.sessionInstructions = [instruction({ generation: 2, kind: "stop" })];
+    const before = server.paths.length;
+    await h.runFor(1_800_000);
+    expect(server.paths.length).toBeGreaterThan(before);
+    expect(server.paths.slice(before)).not.toContain("/v1/machine/session_instructions/list");
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
+    expect((await readState(h.dir))?.response_unverified).toBe(true);
+
+    server.signer = api.sign;
+    server.heartbeats.length = 0;
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "stopped") && server.heartbeats.length >= 2);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(false);
+    expect(server.heartbeats[0]?.reports).toEqual(["response_unverified"]);
+    expect(server.heartbeats.at(-1)?.reports).toBeUndefined();
   });
 
   it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、画面の回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
@@ -465,7 +506,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: null, pr: null, step: "ask", what: question.question, digest })]);
     expect(server.approvals[0]).not.toHaveProperty("asker");
     expect(server.approvals[0]?.material.ask).toMatchObject({ question_id: question.id, options: [{ label: "足す" }, { label: "足さない" }], recommendation: question.recommendation, asked_at: "2026-12-13T14:00:00.000Z" });
-    server.instructions = [{ kind: "ask_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: null, digest, question_id: question.id, option: "足さない", note: null, by: "acme-dev" }];
+    server.answers = [{ kind: "ask", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: null, digest, question_id: question.id, option: "足さない", note: null, by: "acme-dev" }];
     await h.runUntil(() => ran.length > 0);
     expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "ask", "answer", question.id, "--option=足さない", "--by=acme-dev"]);
     expect(server.invalid).toBe(0);
@@ -514,6 +555,73 @@ describe("session.sh", () => {
     ["非公開で、だれの Issue でも流す設定", "echo true", ALL, 0],
   ])("clone: %s", async (_name, gh, settings, code) => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
+  });
+
+  describe("認証を外す・状態を読む", () => {
+    const NDF = {
+      ok: 'rm -rf "$HOME/.claude/ndf/accounts/$4"',
+      in_use: `echo '{"cause":{"kind":"refused"}}'; exit 1`,
+      locked: `echo '{"cause":{"kind":"store_in_use"}}'; exit 1`,
+    };
+    /** 一時のホームに作り物の認証情報を置き、偽の CLI で手順を打つ */
+    const auth = async (args: string[], ndf = NDF.ok) => {
+      const bin = join(root, "bin");
+      await mkdir(bin, { recursive: true });
+      // どの CLI も、相手の側の取り消しに失敗する
+      for (const name of ["gh", "codex", "kiro-cli"]) await writeFile(join(bin, name), '#!/bin/sh\ncase "$*" in *logout*) exit 1 ;; esac\n', { mode: 0o755 });
+      await writeFile(join(bin, "timeout"), '#!/bin/sh\nshift\nexec "$@"\n', { mode: 0o755 });
+      await writeFile(join(bin, "ndf"), `#!/bin/bash\n[ "$3" = list ] && echo '{"items":[]}' && exit 0\n${ndf}\n`, { mode: 0o755 });
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      return await new Promise<{ code: number; stdout: string }>((resolve) =>
+        execFile("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root } }, (error, stdout) => resolve({ code: error === null ? 0 : Number(error.code), stdout })),
+      );
+    };
+    const put = async (path: string, text: string) => {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), text);
+    };
+    const statuses = async () => JSON.parse((await auth(["status"])).stdout) as Record<string, unknown>;
+    const has = async (path: string) => await readFile(join(root, path)).then(() => true, () => false);
+
+    it("相手の側の取り消しに失敗しても、GitHub と Codex の認証情報を消し、状態が未設定になる", async () => {
+      await put(".config/gh/hosts.yml", "github.com:\n    oauth_token: example\n");
+      await put(".codex/auth.json", "{}");
+      expect(await statuses()).toMatchObject({ github: "ready", codex: "ready", kiro: "unset" });
+      expect((await auth(["logout", "github"])).code).toBe(0);
+      expect((await auth(["logout", "codex"])).code).toBe(0);
+      expect([await has(".config/gh/hosts.yml"), await has(".codex/auth.json")]).toEqual([false, false]);
+      expect(await statuses()).toMatchObject({ github: "unset", codex: "unset" });
+      // もう無いものを外しても失敗しない
+      expect((await auth(["logout", "github"])).code).toBe(0);
+    });
+
+    it("Kiro は、認証の行を消し、消した値をファイルに残さない", async () => {
+      const db = ".local/share/kiro-cli/data.sqlite3";
+      await put(db, "");
+      const sql = new DatabaseSync(join(root, db));
+      sql.exec("CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT); INSERT INTO auth_kv VALUES ('kirocli:odic:token', 'example-kiro-token')");
+      sql.close();
+      expect(await statuses()).toMatchObject({ kiro: "ready" });
+      expect((await auth(["logout", "kiro"])).code).toBe(0);
+      expect(await readFile(join(root, db), "latin1")).not.toContain("example-kiro-token");
+      expect(await statuses()).toMatchObject({ kiro: "unset" });
+    });
+
+    it("CLI が作っただけのファイルがあっても、未設定とみなす", async () => {
+      await put(".codex/tmp/lock", "x");
+      await put(".config/gh/config.yml", "version: 1\n");
+      expect(await statuses()).toMatchObject({ github: "unset", codex: "unset", kiro: "unset" });
+    });
+
+    it.each([
+      ["使うセッションが無い", NDF.ok, 0, false],
+      ["使うセッションが動いている", NDF.in_use, 16, true],
+      ["ほかの理由で外せない", NDF.locked, 1, true],
+    ])("Claude アカウント: %s", async (_name, ndf, code, left) => {
+      await put(".claude/ndf/accounts/main/account.json", "{}");
+      expect((await auth(["logout", "claude", "main"], ndf)).code).toBe(code);
+      expect(await has(".claude/ndf/accounts/main/account.json")).toBe(left);
+    });
   });
 
   it("clone: 本物の git のリポジトリから、NDF の設定の有無とリモートのブランチを答える", async () => {

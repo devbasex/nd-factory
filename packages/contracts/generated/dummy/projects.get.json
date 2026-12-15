@@ -9,7 +9,7 @@
         "name": "acme-web",
         "version": 1,
         "transfer": null,
-        "unfinished_sprints": 2
+        "running_sessions": 2
       }
     }
   ],
@@ -33,7 +33,7 @@
           "state": "stopping",
           "created_at": "2026-01-02T03:00:00.000Z"
         },
-        "unfinished_sprints": 999
+        "running_sessions": 999
       }
     }
   ],
@@ -65,7 +65,7 @@
           "name": "acme-new-1",
           "version": 1,
           "transfer": null,
-          "unfinished_sprints": 0
+          "running_sessions": 0
         }
       },
       {
@@ -76,7 +76,7 @@
           "name": "acme-new-2",
           "version": 1,
           "transfer": null,
-          "unfinished_sprints": 0
+          "running_sessions": 0
         }
       },
       {
@@ -87,7 +87,7 @@
           "name": "acme-new-3",
           "version": 1,
           "transfer": null,
-          "unfinished_sprints": 0
+          "running_sessions": 0
         }
       },
       {
@@ -98,7 +98,7 @@
           "name": "acme-new-4",
           "version": 1,
           "transfer": null,
-          "unfinished_sprints": 0
+          "running_sessions": 0
         }
       },
       {
@@ -109,7 +109,7 @@
           "name": "acme-new-5",
           "version": 1,
           "transfer": null,
-          "unfinished_sprints": 0
+          "running_sessions": 0
         }
       }
     ],
@@ -122,7 +122,7 @@
           "name": "acme-web-renamed",
           "version": 2,
           "transfer": null,
-          "unfinished_sprints": 2
+          "running_sessions": 2
         }
       },
       {
@@ -133,7 +133,7 @@
           "name": "acme-api-renamed",
           "version": 2,
           "transfer": null,
-          "unfinished_sprints": 1
+          "running_sessions": 1
         }
       }
     ],
@@ -152,7 +152,7 @@
             "state": "stopping",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "unfinished_sprints": 2
+          "running_sessions": 2
         }
       },
       {
@@ -169,7 +169,7 @@
             "state": "stopping",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "unfinished_sprints": 1
+          "running_sessions": 1
         }
       }
     ],
@@ -188,7 +188,7 @@
             "state": "withdrawn",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "unfinished_sprints": 2
+          "running_sessions": 2
         }
       },
       {
@@ -205,7 +205,7 @@
             "state": "withdrawn",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "unfinished_sprints": 1
+          "running_sessions": 1
         }
       }
     ]

@@ -109,8 +109,7 @@ describe("compareContract", () => {
   });
 
   it("1: 打つ引数がスキーマから消えるか、値の形が変わると、打つものごとに食い違う", () => {
-    expect(compared(contract((args) => delete args["--detach"]))).toEqual(["1 start", "1 start", "1 approve", "1 reject"]);
-    expect(compared(contract((args) => delete args["--stop"]))).toEqual(["1 stop"]);
+    expect(compared(contract((args) => delete args["--detach"]))).toEqual(["1 approve", "1 reject"]);
     expect(compared(contract((args) => delete args["--status"]))).toEqual(["1 status"]);
     expect(compared(contract((args) => void (args["--reject"] = { type: "boolean" })))).toEqual(["1 reject"]);
     expect(compared(contract((args) => void (args["--reject"] = { type: "string", enum: ["no"] })))).toEqual(["1 reject"]);

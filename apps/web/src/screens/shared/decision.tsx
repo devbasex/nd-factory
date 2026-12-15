@@ -1,10 +1,8 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { generatePath, Link } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
-import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
@@ -19,7 +17,7 @@ import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.
 export type PendingEntry = { answerTag: string; deadline: string };
 
 // この対象の確定待ちの 1 件。端末のデータを使えないときは無い。件が無くなったら（送ったか保留になった）読み直す。
-// 後の送信が拒まれていれば、その理由を onRejected へ渡して読み直す。スプリントの取り消し（R5）も使う
+// 後の送信が拒まれていれば、その理由を onRejected へ渡して読み直す。プロジェクトの設定も使う
 export function usePendingEntry(
   device: ScreenIo["device"],
   targetId: string,
@@ -257,11 +255,8 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
   );
 }
 
-// プロジェクトの名前。枠の場所の一覧にあれば出し、無ければ ID を出す（この画面の操作の表に projects.list は無い）
-export function projectNameOf(frame: FrameState, projectId: string): string {
-  const to = generatePath(routePath("R3"), { projectId });
-  return frame.places?.find((p) => p.to === to)?.name ?? projectId;
-}
+// プロジェクトの名前。枠の projects.list にあれば出し、無ければ ID を出す（この画面の操作の表に projects.list は無い）
+export const projectNameOf = (frame: FrameState, projectId: string): string => frame.projectNames.get(projectId) ?? projectId;
 
 export function Waiting({ since, now }: { since: string | null; now: number }) {
   const { t, locale, timeZone } = useI18n();
@@ -272,11 +267,6 @@ export function Waiting({ since, now }: { since: string | null; now: number }) {
       <span className="nd-note">{t("screens.approvals.items.waitingFor", { time: formatElapsed(since, now, { locale, timeZone }) })}</span>
     </>
   );
-}
-
-export function SprintLink({ projectId, sprintId }: { projectId: string; sprintId: string }): ReactNode {
-  const { t } = useI18n();
-  return <Link to={generatePath(routePath("R5"), { projectId, sprintId })}>{t("screens.decision.items.openSprint")}</Link>;
 }
 
 type ReasonFieldProps = { id: string; label: string; value: string; onChange: (value: string) => void; errorKey: MessageKey | undefined };

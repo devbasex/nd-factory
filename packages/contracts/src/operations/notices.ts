@@ -6,7 +6,7 @@ import { destinationKind, destinationState, noticeKind } from "../rows/notices.t
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
-import { APPROVAL_A, list, one, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, list, one, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
 // F14・F15: 知らせ・通知先（#286）
 const { read, write, human } = ownedBy("#286");
@@ -16,7 +16,7 @@ const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
   kind: noticeKind,
-  // 依頼・スプリントの ID
+  // 承認の依頼の ID。spr は、届いてある廃止したスプリントの通知だけが持つ（rows/notices.ts）
   target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: at,
   // 空は未読
@@ -34,11 +34,11 @@ const notice = (n: number, over: Partial<NoticeListRow>): NoticeListRow => ({
   ...over,
 });
 
-// 新しい順。承認と止まったスプリントは未読、終わったスプリントは既読
+// 新しい順。承認と質問は未読、廃止したスプリントの前の通知は既読
 const NOTICES: NoticeListRow[] = [
   notice(1, {}),
-  notice(2, { kind: "sprint_stopped", target_id: SPRINT_A }),
-  notice(3, { project_id: PROJECT_B, kind: "sprint_finished", target_id: SPRINT_A, read_at: "2026-01-02T00:30:00.000Z" }),
+  notice(2, { kind: "question", target_id: `apr_${uuid(0xd072)}`, project_id: PROJECT_B }),
+  notice(3, { project_id: PROJECT_B, kind: "sprint_finished", target_id: `spr_${uuid(0xd001)}`, read_at: "2026-01-02T00:30:00.000Z" }),
 ];
 
 // 通知先の行。宛先の値は返さない。画面は fingerprint（宛先の値の SHA-256）で、この端末の購読がもう登録してあるかを見分ける
@@ -48,7 +48,7 @@ const targetRow = z.strictObject({
   last4: z.string().min(1).max(4),
   fingerprint: sha256Hex,
   state: destinationState,
-  // 詳しい内容（プロジェクトの名前と課題の題）を文に出すか
+  // 詳しい内容（プロジェクトの名前と Issue の題）を文に出すか
   show_details: z.boolean(),
   created_at: at,
 });

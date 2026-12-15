@@ -799,6 +799,31 @@ textarea {
   background: var(--color-selected);
   box-shadow: inset 3px 0 0 var(--color-primary-bg);
 }
+/* 行の操作。一覧の列は狭く、重ねると端が切れるので、開いた中身は行の下に並べる */
+.nd-sessions li:has(> .nd-session-menu) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.nd-control-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-session-menu {
+  display: contents;
+}
+.nd-session-menu > .nd-menu-button {
+  inline-size: auto;
+  border-color: transparent;
+  background: none;
+}
+.nd-session-menu > .nd-menu-panel {
+  position: static;
+  grid-column: 1 / -1;
+  inline-size: auto;
+}
 .nd-session-name {
   font-weight: 600;
 }
@@ -1077,7 +1102,7 @@ textarea {
   flex: 1 1 100%;
 }
 
-/* 行の中の入れ子の一覧（レーンの課題など）は、行の幅いっぱいに次の段へ送る */
+/* 行の中の入れ子の一覧は、行の幅いっぱいに次の段へ送る */
 .nd-queue-row > ul {
   flex-basis: 100%;
   margin-block: 0;
@@ -1386,6 +1411,8 @@ textarea {
 .nd-local-actions {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-1);
   margin-inline-start: auto;
 }
@@ -1606,6 +1633,7 @@ textarea {
 /* サインイン直後のセットアップ（R18）。ステップを番号付きで縦に並べ、進められるステップだけ中身を開く */
 .nd-setup-steps {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   padding: 0;
   list-style: none;

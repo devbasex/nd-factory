@@ -95,7 +95,7 @@ function world(options: { github?: boolean } = {}) {
   const scope = createApiScope(table.db);
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", visibleProjects: (p) => visibleProjectIds(p, scope), stopSprints: async () => {}, log }),
+    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", visibleProjects: (p) => visibleProjectIds(p, scope), log }),
     scope,
     auth: {} as AuthSetup,
     db: table.db,
@@ -232,7 +232,7 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     const projectId = await w.created(["acme/repo-1"]);
     const rows = w.table.transactions.at(-2)!.concat(w.table.transactions.at(-1)!).filter((i) => i.table === "projects" && i.op === "put").map((i) => i.key.sk?.split("#")[0]);
     expect(rows.sort()).toEqual(["ASSIGN", "PROJECT", "REPO", "REPO"]);
-    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, unfinished_sprints: 0 } });
+    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 0 } });
     const repositories = (await w.one(human(MEMBER), "repositories.list", { project_id: projectId })).items;
     expect(repositories.map((r) => [r.github_repo, r.primary]).sort()).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
     expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web" }], next_cursor: null });
@@ -317,7 +317,7 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect(await w.one(human(OWNER), "projects.get", { project_id: projectId })).toMatchObject({ item: { name: "renamed" } });
   });
 
-  it("I3: 割り当ての操作は、委任とレーンの token では 403 になる", async () => {
+  it("I3: 割り当ての操作は、委任とランナーの token では 403 になる", async () => {
     const w = world();
     const projectId = await w.created();
     const item = { team_id: TEAM, name: "acme", primary_repository: "acme/Web", idempotency_key: w.key() };

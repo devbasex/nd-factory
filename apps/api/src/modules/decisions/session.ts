@@ -1,4 +1,4 @@
-import type { HeartbeatContainers, LaneInstruction, LaneInstructionResult, SessionApprovalRequest, WaitingPlace, WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { answerCodec, answerKey, approvalCodec, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
@@ -6,16 +6,15 @@ import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactIt
 import type { Db } from "@nd-factory/core/db";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
-import { noticeWrites } from "../notices/create.ts";
+import { noticeWrites, numberOf } from "../notices/create.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
-import { numberOf } from "../sprints/state.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { readMaterial } from "./material.ts";
 import { loadApproval } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
-// レーンの課題の行が無いので、「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
+// 「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
 
 // `ndf ask` の質問の工程の名前（nd ランタイムの session-asks.ts と同じ）
 const ASK_STEP = "ask";
@@ -42,12 +41,15 @@ async function close(db: Db, { open, approval }: Open, reachable: boolean, log: 
   await writeAtomically(db, writes, log);
 }
 
-/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、依頼の無い承認の資料を求める */
-export async function sessionApprovalsHeartbeat(
+export type ApprovalsHeartbeat = { readonly approvals_wanted?: WantedApproval[]; readonly has_approval_answers?: true };
+
+/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、依頼の無い承認の資料を求める。一覧が無い一時停止の間は、何も変えない */
+async function approvalsHeartbeat(
   db: Db,
-  input: { readonly machineId: string; readonly waiting: readonly WaitingPlace[]; readonly containers: HeartbeatContainers["sessions"]; readonly log: Logger },
-): Promise<{ readonly wanted: readonly WantedApproval[]; readonly answered: boolean }> {
+  input: { readonly machineId: string; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly log: Logger },
+): Promise<ApprovalsHeartbeat> {
   const { machineId, waiting, containers, log } = input;
+  if (waiting === undefined) return {};
   const opens = await openApprovals(db, machineId);
   const kept: Open[] = [];
   for (const found of opens) {
@@ -59,11 +61,12 @@ export async function sessionApprovalsHeartbeat(
     else kept.push(found);
   }
   const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
-  return { wanted, answered: kept.some(({ approval }) => approval !== null && undelivered(approval.row)) };
+  const answered = kept.some(({ approval }) => approval !== null && undelivered(approval.row));
+  return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}) };
 }
 
 /** 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、書かずに recorded を返す */
-export async function createSessionApproval(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SessionApprovalRequest, clock: Clock, log: Logger): Promise<"recorded" | "closed"> {
+async function createApproval(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger): Promise<"recorded" | "closed"> {
   const { container_id, repository, digest } = request;
   const { machine_id, user_id: owner_id } = machine;
   const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local");
@@ -92,9 +95,9 @@ export async function createSessionApproval(db: Db, machine: Pick<MachineRow, "m
   throw new Error("セッションの承認の依頼を書けない");
 }
 
-/** 確定した答えの指示。待ちが解けるまで、同じ答えを何度でも返す */
-export async function sessionAnswerInstructions(db: Db, machineId: string, log: Logger): Promise<LaneInstruction[]> {
-  const out: LaneInstruction[] = [];
+/** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す */
+async function approvalAnswers(db: Db, machineId: string, log: Logger): Promise<ApprovalAnswer[]> {
+  const out: ApprovalAnswer[] = [];
   for (const { approval } of await openApprovals(db, machineId)) {
     const origin = approval?.row.origin;
     if (approval === null || origin === undefined || !undelivered(approval.row)) continue;
@@ -112,14 +115,14 @@ export async function sessionAnswerInstructions(db: Db, machineId: string, log: 
     const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest };
     if (word === "reply") {
       const by = (await displayNameOf(db, answer.row.answered_by.user_id as Id<"usr">)) || answer.row.answered_by.user_id;
-      out.push({ ...place, kind: "ask_answer", question_id: question!.question_id, option: answer.row.option ?? null, note: answer.row.reason ?? null, by: by.slice(0, 100) });
-    } else out.push({ ...place, kind: "session_answer", word, reason: answer.row.reason ?? null });
+      out.push({ ...place, kind: "ask", question_id: question!.question_id, option: answer.row.option ?? null, note: answer.row.reason ?? null, by: by.slice(0, 100) });
+    } else out.push({ ...place, kind: "approval", word, reason: answer.row.reason ?? null });
   }
-  return out;
+  return out.slice(0, APPROVAL_ANSWERS_MAX);
 }
 
 /** 渡せなかった答え。依頼を理由と一緒に待ちへ戻し、もう一度答えられるようにする */
-export async function sessionAnswerFailed(db: Db, machineId: MachineRow["machine_id"], result: Extract<LaneInstructionResult, { state: "session_answer_failed" }>, now: string, log: Logger): Promise<"recorded" | "closed"> {
+async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result: ApprovalAnswerResult, now: string, log: Logger): Promise<"recorded" | "closed"> {
   const open = await load(db, openApprovalCodec, openApprovalKey({ machine_id: machineId, container_id: result.container_id, digest: result.digest }), "decisions");
   const approval = open === null ? null : await loadApproval(db, open.row.project_id, open.row.approval_id);
   if (approval === null || approval.row.state !== "answered" || approval.row.answer_id !== result.answer_id) return "closed";
@@ -138,3 +141,7 @@ export async function sessionWaits(db: Db, row: ApprovalRow): Promise<Loaded<Ope
   const open = await load(db, openApprovalCodec, openApprovalKey({ ...row.origin, digest: row.material_digest }), "decisions");
   return open?.row.approval_id === row.approval_id ? open : null;
 }
+
+/** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組 */
+export const approvalMachineRoutes = { heartbeat: approvalsHeartbeat, create: createApproval, answers: approvalAnswers, answerFailed };
+export type ApprovalMachineRoutes = typeof approvalMachineRoutes;
