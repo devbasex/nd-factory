@@ -39,13 +39,17 @@ export class GithubContentsError extends Error {
   }
 }
 
-// リポジトリ 1 つと contents: read だけに絞った token の読み手。読めなければ GithubContentsError を投げる
+// リポジトリ 1 つと、読む中身に要る権限だけに絞った token の読み手。読めなければ GithubContentsError を投げる
 export type GithubContents = {
   // GraphQL の repository の下の値。selection は repository { … } の中身で、$owner と $name のほかの変数を params で宣言する
   query(selection: string, params?: string, variables?: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>>>;
   // REST の /repos/<リポジトリ> の下の値
   get(path: string): Promise<Readonly<Record<string, unknown>>>;
 };
+
+// 中身だけを読むか、Pull Request の変えたファイルも読むか
+export type ContentsScope = "contents" | "contents_and_pulls";
+const CONTENTS_PERMISSIONS: Readonly<Record<ContentsScope, object>> = { contents: { contents: "read" }, contents_and_pulls: { contents: "read", pull_requests: "read" } };
 
 export type GithubApp = {
   readonly clientId: string;
@@ -64,7 +68,7 @@ export type GithubApp = {
   // Pull Request の変更の量と検査の結果。無い番号なら null
   pullRequest(installationId: number, repository: string, number: number): Promise<GithubPullRequest | null | Unreadable>;
   // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
-  contents(installationId: number, repository: string): Promise<GithubContents>;
+  contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
 };
 
 export type GithubAppConfig = { readonly appId: string; readonly clientId: string; readonly slug: string; readonly clientSecretId: string; readonly privateKeyId: string };
@@ -219,14 +223,13 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
 
   const contentsTokens = new Map<string, { readonly token: string; readonly until: number }>();
 
-  async function contentsToken(installationId: number, repository: string): Promise<string> {
-    const key = `${installationId}/${repository}`;
+  async function contentsToken(key: string, installationId: number, repository: string, permissions: object): Promise<string> {
     const hit = contentsTokens.get(key);
     if (hit !== undefined && deps.clock.epochMs() < hit.until) return hit.token;
     const jwt = appJwt(config.appId, await secretOf(config.privateKeyId), deps.clock.epochMs());
-    const scope = { repositories: [repository.split("/")[1]], permissions: { contents: "read" } };
+    const narrowed = { repositories: [repository.split("/")[1]], permissions };
     // 導入の範囲に無いリポジトリと、App に無い権限を、GitHub は 422 で拒む
-    const { token } = contentsBody(await call("post", `/app/installations/${installationId}/access_tokens`, jwt, scope, "http-github-read"), () => contentsTokens.delete(key));
+    const { token } = contentsBody(await call("post", `/app/installations/${installationId}/access_tokens`, jwt, narrowed, "http-github-read"), () => contentsTokens.delete(key));
     if (typeof token !== "string") throw new Error("GitHub の導入の token の形が違う");
     contentsTokens.set(key, { token, until: deps.clock.epochMs() + INSTALLATION_TOKEN_CACHE_MS });
     return token;
@@ -236,9 +239,10 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     clientId: config.clientId,
     slug: config.slug,
 
-    async contents(installationId, repository) {
-      const token = await contentsToken(installationId, repository);
-      const forget = () => void contentsTokens.delete(`${installationId}/${repository}`);
+    async contents(installationId, repository, scope) {
+      const key = `${installationId}/${repository}/${scope}`;
+      const token = await contentsToken(key, installationId, repository, CONTENTS_PERMISSIONS[scope]);
+      const forget = () => void contentsTokens.delete(key);
       const [owner, name] = repository.split("/");
       return {
         async query(selection, params = "", variables = {}) {

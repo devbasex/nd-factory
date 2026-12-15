@@ -1207,6 +1207,37 @@
       }
     ],
 
+    "documents.search": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "documents_unreadable",
+        "status": 409
+      },
+      {
+        "code": "github_rate_limited",
+        "status": 503
+      },
+      {
+        "code": "version_not_found",
+        "status": 409
+      }
+    ],
+
     "waiting_counts.get": [
       {
         "code": "item_invalid",

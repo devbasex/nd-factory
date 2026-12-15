@@ -39,6 +39,7 @@ const SHAPED: readonly string[] = [
   "repositories.remove",
   "documents.list",
   "documents.get",
+  "documents.search",
   "project_transfers.create",
   "project_transfers.delete",
   "projects.close",
@@ -178,12 +179,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 97 と自分向けの 24 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(97);
+  it("利用者向けの 98 と自分向けの 24 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(98);
     expect(SELF_ROUTES).toHaveLength(24);
-    expect(userOps).toHaveLength(97);
+    expect(userOps).toHaveLength(98);
     expect(selfOps).toHaveLength(24);
-    expect(OPERATIONS).toHaveLength(121);
+    expect(OPERATIONS).toHaveLength(122);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

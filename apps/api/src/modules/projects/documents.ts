@@ -7,17 +7,21 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { failed } from "../teams/rules.ts";
 import { type ByteCache, createByteCache } from "./byte-cache.ts";
+import { excerptOf, foldedOf, searchableOf } from "./document-search.ts";
 import { titleOf } from "./document-title.ts";
-import { type GithubContents, GithubContentsError } from "./github-app.ts";
+import { type ContentsScope, type GithubContents, GithubContentsError } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { loadAll, projectPk } from "./rows.ts";
 
-// documents.list・documents.get（docs/nd-factory/detail/documents.md）。
+// documents.list・documents.get・documents.search（docs/nd-factory/detail/documents.md）。
 // リポジトリの中身は GitHub が正本で、表にも S3 にも置かない。控えるのは、内容で決まる ID（コミット・ツリー・本文）で引くものだけ
 
 type ListOp = Extract<(typeof OPERATIONS)[number], { name: "documents.list" }>;
 type DocumentSet = Extract<ResultOf<ListOp>, { ok: true }>["items"][number];
 type Entry = DocumentSet["documents"][number];
+type DocumentEntry = Extract<Entry, { kind: "document" }>;
+type SearchOp = Extract<(typeof OPERATIONS)[number], { name: "documents.search" }>;
+type SearchResult = Extract<ResultOf<SearchOp>, { ok: true }>["item"];
 type Format = "markdown" | "html";
 type File = { readonly path: string; readonly oid: string; readonly size: number };
 
@@ -25,12 +29,16 @@ const FORMATS: Readonly<Record<string, Format>> = { md: "markdown", markdown: "m
 // 1 つの文書の上限。Lambda の応答の上限（6 MB）に収める
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 const MAX_DOCUMENTS = 1000;
-// 題を読むために本文を読む文書の上限
+// 題と検索のために本文を読む文書の上限
 const MAX_TITLED = 300;
 const MAX_TITLED_BYTES = 5 * 1024 * 1024;
 // 1 回の GraphQL でまとめて読む本文の上限
 const BATCH_DOCUMENTS = 50;
 const BATCH_BYTES = 1024 * 1024;
+// Pull Request の変えたファイルを読む上限（1 回の GraphQL で 100 件。API の関数の 10 秒に収める）
+const CHANGES_PER_PAGE = 100;
+const MAX_CHANGE_PAGES = 5;
+const MAX_MATCHES = 50;
 const CACHE_BYTES = 32 * 1024 * 1024;
 
 const refuse = (reason: string, status = 409): HandlerOutput => ({ result: failed(status, reason), writes: [] });
@@ -52,26 +60,88 @@ async function repositoryNamed(db: Db, projectId: string, name: string): Promise
   return rows.find(({ row }) => row.github_repo.toLowerCase() === name.toLowerCase())?.row ?? null;
 }
 
-type Head = { readonly branch: string; readonly commit: string; readonly committedAt: string; readonly trees: readonly (string | null)[] };
+// 読む版。expression は Git の版の式で、null は既定のブランチ。branch はブランチの版のときだけ持つ
+type Version = { readonly expression: string | null; readonly branch: string | null; readonly pull: number | null };
 
-// 読むブランチの先頭のコミットと、文書の置き場ごとのツリーの ID。ブランチが無ければ null、この版に無い置き場は ID が null
-async function headOf(github: GithubContents, branch: string | undefined, places: readonly string[]): Promise<Head | null> {
+const branchVersion = (branch: string): Version => ({ expression: `refs/heads/${branch}`, branch, pull: null });
+
+// 版の書き方（contracts の documentRef）を解く。省くと、持ち主の決めたブランチ
+function versionOf(text: string | undefined, branch: string | undefined): Version {
+  if (text === undefined) return branch === undefined ? { expression: null, branch: null, pull: null } : branchVersion(branch);
+  const at = text.indexOf(":");
+  const [kind, value] = [text.slice(0, at), text.slice(at + 1)];
+  if (kind === "branch") return branchVersion(value);
+  if (kind === "tag") return { expression: `refs/tags/${value}`, branch: null, pull: null };
+  if (kind === "pr") return { expression: `refs/pull/${value}/head`, branch: null, pull: Number(value) };
+  return { expression: value, branch: null, pull: null };
+}
+
+// Pull Request。changed は足したか変えたファイルのパス
+type Pull = { readonly number: number; readonly fromFork: boolean; readonly changed: readonly string[]; readonly truncated: boolean };
+type Head = { readonly branch: string | null; readonly commit: string; readonly committedAt: string; readonly trees: readonly (string | null)[]; readonly pull: Pull | null };
+
+const FILES = `files(first: ${CHANGES_PER_PAGE}, after: $after) { nodes { path changeType } pageInfo { hasNextPage endCursor } }`;
+
+// 変えたファイルの 1 ページ目から続きを読む。Pull Request の先頭が開くコミットと違えば、変えたファイルの対応が取れないので使わない
+async function pullOf(github: GithubContents, number: number, first: Readonly<Record<string, unknown>>, commit: string): Promise<Pull> {
+  const fromFork = first["isCrossRepository"] === true;
+  if (first["headRefOid"] !== commit) return { number, fromFork, changed: [], truncated: true };
+  const changed: string[] = [];
+  let page = recordOf(first["files"]);
+  for (let read = 1; ; read += 1) {
+    if (!Array.isArray(page["nodes"])) throw unexpected();
+    changed.push(...page["nodes"].map(recordOf).filter((file) => file["changeType"] !== "DELETED").map((file) => textOf(file["path"])));
+    const { hasNextPage, endCursor } = recordOf(page["pageInfo"]);
+    if (hasNextPage !== true) return { number, fromFork, changed, truncated: false };
+    if (read === MAX_CHANGE_PAGES) return { number, fromFork, changed, truncated: true };
+    const next = await github.query(`pull: pullRequest(number: $number) { ${FILES} }`, ", $number: Int!, $after: String", { number, after: endCursor });
+    page = recordOf(recordOf(next["pull"])["files"]);
+  }
+}
+
+// 版のコミットと、文書の置き場ごとのツリーの ID。版が無ければ null、この版に無い置き場は ID が null
+async function headOf(github: GithubContents, version: Version, places: readonly string[]): Promise<Head | null> {
   const directories = places.flatMap((place, k) => (place === "." ? [] : [[`p${k}`, place] as const]));
   const files = directories.map(([name]) => `${name}: file(path: $${name}) { object { ... on Tree { oid } } }`).join(" ");
-  const ref = branch === undefined ? "defaultBranchRef" : "ref(qualifiedName: $ref)";
+  const fields = `... on Commit { oid committedDate tree { oid } ${files} }`;
+  const { expression, pull } = version;
   const found = await github.query(
-    `head: ${ref} { name target { ... on Commit { oid committedDate tree { oid } ${files} } } }`,
-    `${branch === undefined ? "" : ", $ref: String!"}${directories.map(([name]) => `, $${name}: String!`).join("")}`,
-    { ...Object.fromEntries(directories), ...(branch === undefined ? {} : { ref: `refs/heads/${branch}` }) },
+    [
+      expression === null ? `head: defaultBranchRef { name target { ${fields} } }` : `head: object(expression: $version) { ${fields} }`,
+      ...(pull === null ? [] : [`pull: pullRequest(number: $number) { headRefOid isCrossRepository ${FILES} }`]),
+    ].join(" "),
+    [...(expression === null ? [] : [", $version: String!"]), ...(pull === null ? [] : [", $number: Int!, $after: String"]), ...directories.map(([name]) => `, $${name}: String!`)].join(""),
+    // 注釈つきのタグは、指すコミットまでたどる
+    { ...Object.fromEntries(directories), ...(expression === null ? {} : { version: `${expression}^{commit}` }), ...(pull === null ? {} : { number: pull, after: null }) },
   );
-  if (found["head"] === null) return null;
-  const { name, target } = recordOf(found["head"]);
-  const commit = recordOf(target);
+  if (found["head"] == null || (pull !== null && found["pull"] == null)) return null;
+  const head = recordOf(found["head"]);
+  const commit = recordOf(expression === null ? head["target"] : head);
   const trees = places.map((place, k) => {
     const oid = recordOf(place === "." ? commit["tree"] : recordOf(commit[`p${k}`])["object"])["oid"];
     return typeof oid === "string" ? oid : null;
   });
-  return { branch: textOf(name), commit: textOf(commit["oid"]), committedAt: new Date(textOf(commit["committedDate"])).toISOString(), trees };
+  const oid = textOf(commit["oid"]);
+  return {
+    branch: expression === null ? textOf(head["name"]) : version.branch,
+    commit: oid,
+    committedAt: new Date(textOf(commit["committedDate"])).toISOString(),
+    trees,
+    pull: pull === null ? null : await pullOf(github, pull, recordOf(found["pull"]), oid),
+  };
+}
+
+// Pull Request が変えた、文書の置き場の外の文書のパス
+const outsidePathsOf = (pull: Pull, places: readonly string[]): string[] => pull.changed.filter((path) => formatOf(path) !== null && repoPath.safeParse(path).success && !isWithin(path, places));
+
+async function filesAt(github: GithubContents, commit: string, paths: readonly string[]): Promise<File[]> {
+  if (paths.length === 0) return [];
+  const variables = Object.fromEntries(paths.map((path, k) => [`f${k}`, `${commit}:${path}`]));
+  const found = await github.query(paths.map((_, k) => `f${k}: object(expression: $f${k}) { ... on Blob { oid byteSize } }`).join(" "), paths.map((_, k) => `, $f${k}: String!`).join(""), variables);
+  return paths.flatMap((path, k) => {
+    const { oid, byteSize } = recordOf(found[`f${k}`]);
+    return typeof oid === "string" ? [{ path, oid, size: Number(byteSize) }] : [];
+  });
 }
 
 type Tree = { readonly files: readonly File[]; readonly truncated: boolean };
@@ -93,9 +163,13 @@ async function treeOf(github: GithubContents, oid: string, cache: ByteCache): Pr
   return found;
 }
 
-// 本文をまとめて読む。文字でない本文は入らない。GitHub が途中で切った大きな本文は、題だけに使い、控えない
-async function bodiesOf(github: GithubContents, files: readonly File[], cache: ByteCache): Promise<ReadonlyMap<string, string>> {
+// 本文の ID で引く本文。partial は、GitHub が途中で切った本文の ID
+type Bodies = { readonly texts: ReadonlyMap<string, string>; readonly partial: ReadonlySet<string> };
+
+// 本文をまとめて読む。文字でない本文は入らない。途中で切れた大きな本文は控えない
+async function bodiesOf(github: GithubContents, files: readonly File[], cache: ByteCache): Promise<Bodies> {
   const bodies = new Map<string, string>();
+  const partial = new Set<string>();
   const wanted = new Map<string, File>();
   for (const file of files) {
     const hit = cache.get(`blob:${file.oid}`);
@@ -121,11 +195,12 @@ async function bodiesOf(github: GithubContents, files: readonly File[], cache: B
         const { text, isTruncated } = recordOf(found[`b${k}`]);
         if (typeof text !== "string") return;
         bodies.set(oid, text);
-        if (isTruncated !== true) cache.set(`blob:${oid}`, text);
+        if (isTruncated === true) partial.add(oid);
+        else cache.set(`blob:${oid}`, text);
       });
     }),
   );
-  return bodies;
+  return { texts: bodies, partial };
 }
 
 function outlineOf(text: string | undefined): readonly OutlineNode[] | null {
@@ -141,7 +216,7 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 const byPath = (a: File, b: File): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
 // 目次の順に並べ、目次に無い文書を後ろに足す。目次が無ければ（null）パスの順
-function entriesOf(files: readonly File[], outline: readonly OutlineNode[] | null, directory: string, titleFor: (file: File) => string): { listed: Entry[]; rest: Entry[] } {
+function entriesOf(files: readonly File[], outline: readonly OutlineNode[] | null, directory: string, rowOf: (file: File, depth: number, listed: boolean, title?: string) => Entry): { listed: Entry[]; rest: Entry[] } {
   const left = new Map([...files].sort(byPath).map((file) => [file.path, file]));
   const listed: Entry[] = [];
   const add = (nodes: readonly OutlineNode[], depth: number): void => {
@@ -149,7 +224,7 @@ function entriesOf(files: readonly File[], outline: readonly OutlineNode[] | nul
       const path = relative === undefined ? undefined : `${directory}${relative}`;
       const file = path === undefined ? undefined : left.get(path);
       if (file !== undefined) {
-        listed.push({ kind: "document", depth, title: title ?? titleFor(file), path: file.path, format: formatOf(file.path)!, size: file.size, listed: true });
+        listed.push(rowOf(file, depth, true, title));
         left.delete(file.path);
       } else if (path !== undefined) listed.push({ kind: "missing", depth, title: title ?? baseName(path), path });
       else if (title !== undefined) listed.push({ kind: "group", depth, title });
@@ -157,7 +232,7 @@ function entriesOf(files: readonly File[], outline: readonly OutlineNode[] | nul
     }
   };
   if (outline !== null) add(outline, 0);
-  const rest = [...left.values()].map((file): Entry => ({ kind: "document", depth: 0, title: titleFor(file), path: file.path, format: formatOf(file.path)!, size: file.size, listed: outline === null }));
+  const rest = [...left.values()].map((file) => rowOf(file, 0, outline === null));
   return outline === null ? { listed: rest, rest: [] } : { listed, rest };
 }
 
@@ -170,79 +245,144 @@ async function reading(
   deps: ProjectModuleDeps,
   db: Db,
   item: { readonly project_id: string; readonly repository: string },
+  scope: ContentsScope,
   read: (github: GithubContents, repository: RepositoryRow) => Promise<HandlerOutput>,
 ): Promise<HandlerOutput> {
   const repository = await repositoryNamed(db, item.project_id, item.repository);
   if (repository === null) return refuse("repo_not_in_project");
   if (deps.github === null) return refuse("documents_unreadable");
   try {
-    return await read(await deps.github.contents(repository.installation_id, repository.github_repo), repository);
+    return await read(await deps.github.contents(repository.installation_id, repository.github_repo, scope), repository);
   } catch (error) {
     if (!(error instanceof GithubContentsError)) throw error;
     return error.cause === "rate" ? refuse("github_rate_limited", 503) : refuse("documents_unreadable");
   }
 }
 
-export function createDocumentHandlers(deps: ProjectModuleDeps): Readonly<Record<"documents.list" | "documents.get", Handler>> {
+type Reading = { readonly set: DocumentSet; readonly oids: ReadonlyMap<string, string>; readonly bodies: Bodies };
+
+const scopeOf = (pull: number | null | undefined): ContentsScope => (pull == null ? "contents" : "contents_and_pulls");
+const outsideKey = (repository: RepositoryRow, commit: string, pull: number): string => `outside:${repository.github_repo}@${commit}#${pull}`;
+
+// 1 つの版の文書の一覧と、題のために読んだ本文。版が無ければ null
+async function readingOf(github: GithubContents, repository: RepositoryRow, version: Version, cache: ByteCache): Promise<Reading | null> {
+  const places = placesOf(repository);
+  const head = await headOf(github, version, places);
+  if (head === null) return null;
+
+  const outsidePaths = head.pull === null ? [] : outsidePathsOf(head.pull, places);
+  if (head.pull !== null && outsidePaths.length > 0) cache.set(outsideKey(repository, head.commit, head.pull.number), JSON.stringify(outsidePaths));
+  const [outside, ...trees] = await Promise.all([
+    filesAt(github, head.commit, outsidePaths),
+    ...head.trees.map(async (oid): Promise<Tree> => (oid === null ? { files: [], truncated: false } : treeOf(github, oid, cache))),
+  ]);
+  // 重なる置き場（docs と docs/api など）の文書は、先の置き場にだけ出す
+  const seen = new Set<string>();
+  let room = MAX_DOCUMENTS - outside.length;
+  let truncated = trees.some((tree) => tree.truncated);
+  const perPlace = places.map((place, k) => {
+    // 制御文字などの入った名前は、URL と API の形に載らないので出さない
+    const files = trees[k]!.files.map((file) => ({ ...file, path: `${directoryOf(place)}${file.path}` })).filter(({ path }) => repoPath.safeParse(path).success);
+    const fresh = files.filter((file) => formatOf(file.path) !== null && !seen.has(file.path)).sort(byPath);
+    for (const { path } of fresh) seen.add(path);
+    const documents = fresh.slice(0, room);
+    if (documents.length < fresh.length) truncated = true;
+    room -= documents.length;
+    return { directory: directoryOf(place), documents, outline: files.find((file) => file.path === `${directoryOf(place)}${OUTLINE_FILE}`) };
+  });
+
+  const documents = [...outside, ...perPlace.flatMap((place) => place.documents)];
+  let bytes = 0;
+  const titled = documents.slice(0, MAX_TITLED).filter((file) => (bytes += file.size) <= MAX_TITLED_BYTES);
+  const bodies = await bodiesOf(github, [...perPlace.flatMap(({ outline }) => (outline === undefined ? [] : [outline])), ...titled], cache);
+  const changed = new Set(head.pull?.changed);
+  const rowOf = (file: File, depth: number, listed: boolean, title?: string): DocumentEntry => {
+    const format = formatOf(file.path)!;
+    return { kind: "document", depth, title: title ?? titleOf(format, bodies.texts.get(file.oid) ?? "") ?? baseName(file.path), path: file.path, format, size: file.size, listed, changed: changed.has(file.path) };
+  };
+
+  const outlineErrors: string[] = [];
+  const sections = perPlace.map(({ directory, documents: files, outline }) => {
+    const nodes = outline === undefined ? null : outlineOf(bodies.texts.get(outline.oid));
+    if (outline !== undefined && nodes === null) outlineErrors.push(outline.path);
+    return entriesOf(files, nodes, directory, rowOf);
+  });
+  const oids = new Map(documents.map(({ path, oid }) => [path, oid]));
+  cache.set(`commit:${repository.github_repo}@${head.commit}`, JSON.stringify([...oids]));
+  const set: DocumentSet = {
+    project_id: repository.project_id,
+    repository: repository.github_repo,
+    branch: head.branch,
+    commit: head.commit,
+    committed_at: head.committedAt,
+    pull_request: head.pull === null ? null : { number: head.pull.number, from_fork: head.pull.fromFork, changes_truncated: head.pull.truncated },
+    documents: [...sections.flatMap((s) => s.listed), ...sections.flatMap((s) => s.rest), ...outside.sort(byPath).map((file) => rowOf(file, 0, false))],
+    outline_errors: outlineErrors,
+    truncated,
+    untitled: documents.length - titled.length,
+  };
+  return { set, oids, bodies };
+}
+
+// 題・パス・本文に、続いた文字で当たる文書。題かパスに当たったものを先に並べる
+function searchIn({ set, oids, bodies }: Reading, query: string): Pick<SearchResult, "matches" | "truncated" | "unsearched"> {
+  const wanted = foldedOf(query);
+  const documents = set.documents.filter((entry) => entry.kind === "document");
+  const named: SearchResult["matches"] = [];
+  const inBody: SearchResult["matches"] = [];
+  let unsearched = 0;
+  for (const { title, path, format } of documents) {
+    const oid = oids.get(path)!;
+    const text = bodies.texts.get(oid);
+    if (text === undefined || bodies.partial.has(oid)) unsearched += 1;
+    const excerpt = text === undefined ? null : excerptOf(searchableOf(format, text), wanted);
+    if (foldedOf(title).includes(wanted) || foldedOf(path).includes(wanted)) named.push({ title, path, format, excerpt });
+    else if (excerpt !== null) inBody.push({ title, path, format, excerpt });
+  }
+  const matches = [...named, ...inBody];
+  return { matches: matches.slice(0, MAX_MATCHES), truncated: matches.length > MAX_MATCHES, unsearched };
+}
+
+type Opened = { readonly project_id: string; readonly repository: string; readonly commit: string; readonly pull_request?: number };
+
+export function createDocumentHandlers(deps: ProjectModuleDeps): Readonly<Record<"documents.list" | "documents.get" | "documents.search", Handler>> {
   const cache = createByteCache(CACHE_BYTES);
+
+  // 開いている版の Pull Request が変えた、文書の置き場の外の文書か。一覧を返した関数の控えが無ければ、GitHub に聞き直す
+  const isChangedOutside = async (github: GithubContents, repository: RepositoryRow, { commit, pull_request: pull }: Opened, path: string): Promise<boolean> => {
+    if (pull === undefined || formatOf(path) === null) return false;
+    const known = cache.get(outsideKey(repository, commit, pull));
+    if (known !== undefined) return (JSON.parse(known) as string[]).includes(path);
+    const head = await headOf(github, { expression: commit, branch: null, pull }, []);
+    return head?.pull != null && outsidePathsOf(head.pull, placesOf(repository)).includes(path);
+  };
 
   return {
     "documents.list": async (raw, ctx) => {
-      const item = raw as { readonly project_id: string; readonly repository: string };
-      return reading(deps, ctx.db, item, async (github, repository) => {
-        const places = placesOf(repository);
-        const head = await headOf(github, repository.doc_branch, places);
-        if (head === null) return refuse("version_not_found");
+      const item = raw as { readonly project_id: string; readonly repository: string; readonly ref?: string };
+      const { pull } = versionOf(item.ref, undefined);
+      return reading(deps, ctx.db, item, scopeOf(pull), async (github, repository) => {
+        const found = await readingOf(github, repository, versionOf(item.ref, repository.doc_branch), cache);
+        return found === null ? refuse("version_not_found") : { result: { ok: true, items: [found.set], next_cursor: null }, writes: [] };
+      });
+    },
 
-        const trees = await Promise.all(head.trees.map((oid) => (oid === null ? { files: [], truncated: false } : treeOf(github, oid, cache))));
-        // 重なる置き場（docs と docs/api など）の文書は、先の置き場にだけ出す
-        const seen = new Set<string>();
-        let room = MAX_DOCUMENTS;
-        let truncated = trees.some((tree) => tree.truncated);
-        const perPlace = places.map((place, k) => {
-          // 制御文字などの入った名前は、URL と API の形に載らないので出さない
-          const files = trees[k]!.files.map((file) => ({ ...file, path: `${directoryOf(place)}${file.path}` })).filter(({ path }) => repoPath.safeParse(path).success);
-          const fresh = files.filter((file) => formatOf(file.path) !== null && !seen.has(file.path)).sort(byPath);
-          for (const { path } of fresh) seen.add(path);
-          const documents = fresh.slice(0, room);
-          if (documents.length < fresh.length) truncated = true;
-          room -= documents.length;
-          return { directory: directoryOf(place), documents, outline: files.find((file) => file.path === `${directoryOf(place)}${OUTLINE_FILE}`) };
-        });
-
-        const documents = perPlace.flatMap((place) => place.documents);
-        let bytes = 0;
-        const titled = documents.slice(0, MAX_TITLED).filter((file) => (bytes += file.size) <= MAX_TITLED_BYTES);
-        const bodies = await bodiesOf(github, [...perPlace.flatMap(({ outline }) => (outline === undefined ? [] : [outline])), ...titled], cache);
-        const titleFor = (file: File): string => titleOf(formatOf(file.path)!, bodies.get(file.oid) ?? "") ?? baseName(file.path);
-
-        const outlineErrors: string[] = [];
-        const sections = perPlace.map(({ directory, documents: files, outline }) => {
-          const nodes = outline === undefined ? null : outlineOf(bodies.get(outline.oid));
-          if (outline !== undefined && nodes === null) outlineErrors.push(outline.path);
-          return entriesOf(files, nodes, directory, titleFor);
-        });
-        cache.set(`commit:${repository.github_repo}@${head.commit}`, JSON.stringify(documents.map(({ path, oid }) => [path, oid])));
-        const set: DocumentSet = {
-          project_id: item.project_id,
-          repository: repository.github_repo,
-          branch: head.branch,
-          commit: head.commit,
-          committed_at: head.committedAt,
-          documents: [...sections.flatMap((s) => s.listed), ...sections.flatMap((s) => s.rest)],
-          outline_errors: outlineErrors,
-          truncated,
-          untitled: documents.length - titled.length,
-        };
-        return { result: { ok: true, items: [set], next_cursor: null }, writes: [] };
+    "documents.search": async (raw, ctx) => {
+      const item = raw as Opened & { readonly query: string };
+      const { commit, pull_request: pull } = item;
+      return reading(deps, ctx.db, item, scopeOf(pull), async (github, repository) => {
+        const found = await readingOf(github, repository, { expression: commit, branch: null, pull: pull ?? null }, cache);
+        if (found === null) return refuse("version_not_found");
+        const result: SearchResult = { project_id: item.project_id, repository: repository.github_repo, commit, ...searchIn(found, item.query) };
+        return { result: { ok: true, item: result }, writes: [] };
       });
     },
 
     "documents.get": async (raw, ctx) => {
-      const item = raw as { readonly project_id: string; readonly repository: string; readonly commit: string; readonly path: string };
-      return reading(deps, ctx.db, item, async (github, repository) => {
+      const item = raw as Opened & { readonly path: string };
+      return reading(deps, ctx.db, item, scopeOf(item.pull_request), async (github, repository) => {
         // GitHub を見られないメンバーに、文書でないファイルを見せない
-        if (!isWithin(item.path, placesOf(repository))) return refuse("document_not_found");
+        if (!isWithin(item.path, placesOf(repository)) && !(await isChangedOutside(github, repository, item, item.path))) return refuse("document_not_found");
         const answer = (text: string): HandlerOutput => ({
           result: { ok: true, item: { project_id: item.project_id, repository: repository.github_repo, commit: item.commit, path: item.path, format: formatOf(item.path), text } },
           writes: [],

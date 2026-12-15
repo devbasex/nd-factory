@@ -3,20 +3,25 @@ import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { createByteCache } from "../../src/modules/projects/byte-cache.ts";
+import { excerptOf, foldedOf, searchableOf } from "../../src/modules/projects/document-search.ts";
 import { titleOf } from "../../src/modules/projects/document-title.ts";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, id, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, world } from "./world.ts";
 
-// documents.list・documents.get・repositories.update。振り分けと本物のハンドラーと GitHub の読み手を、偽の GitHub の応答の上で動かす
+// documents.list・documents.get・documents.search・repositories.update。振り分けと本物のハンドラーと GitHub の読み手を、偽の GitHub の応答の上で動かす
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 const COMMIT = "a".repeat(40);
 const oidOf = (text: string) => createHash("sha1").update(text).digest("hex");
 
 type Repo = { branches: Record<string, Record<string, string>>; defaultBranch: string };
+// 偽の Pull Request。ref は branches のキー。files は変えたファイルと種類
+type FakePull = { files: Record<string, string>; fork?: boolean; head?: string };
+// main のほかの版のコミットは、名前から決まる
+const commitOf = (ref: string) => (ref === "main" ? COMMIT : oidOf(ref));
 
 // 偽の GitHub。readable に無いリポジトリの token を 422 で拒む（App の導入の範囲の外か、権限の不足）
-function setup(files: Record<string, string>, over: { branches?: Repo["branches"]; readable?: string[]; isTruncated?: boolean } = {}) {
+function setup(files: Record<string, string>, over: { branches?: Repo["branches"]; pulls?: Record<number, FakePull>; readable?: string[]; isTruncated?: boolean } = {}) {
   const repo: Repo = { branches: { main: files, ...over.branches }, defaultBranch: "main" };
   const readable = new Set(over.readable ?? ["Web"]);
   const requests: { path: string; body: { query?: string; repositories?: string[]; permissions?: object } }[] = [];
@@ -32,6 +37,23 @@ function setup(files: Record<string, string>, over: { branches?: Repo["branches"
   };
   const blobs = () => new Map(Object.values(repo.branches).flatMap((all) => Object.values(all).map((text) => [oidOf(text), text] as const)));
   const blob = (text: string) => ({ oid: oidOf(text), byteSize: Buffer.byteLength(text), isBinary: text.includes("\0"), isTruncated: over.isTruncated === true, text: text.includes("\0") ? null : over.isTruncated === true ? text.slice(0, 5) : text });
+  const fileAt = (expression: string) => {
+    const [commit, path] = [expression.slice(0, 40), expression.slice(41)];
+    const text = Object.entries(repo.branches).find(([ref]) => commitOf(ref) === commit)?.[1][path];
+    return text === undefined ? null : blob(text);
+  };
+  // 変えたファイルの 1 ページ。続きの印は、次に読むファイルの番号
+  const pullAt = (number: number, after: string | null) => {
+    const pull = over.pulls?.[number];
+    if (pull === undefined) return null;
+    const start = Number(after ?? 0);
+    const changed = Object.entries(pull.files).map(([path, changeType]) => ({ path, changeType }));
+    return {
+      headRefOid: pull.head ?? commitOf(`refs/pull/${number}/head`),
+      isCrossRepository: pull.fork === true,
+      files: { nodes: changed.slice(start, start + 100), pageInfo: { hasNextPage: changed.length > start + 100, endCursor: String(start + 100) } },
+    };
+  };
   const fetch = async (input: Request): Promise<Response> => {
     const { pathname } = new URL(input.url);
     const body = (input.method === "POST" ? await input.json() : {}) as { query?: string; variables?: Record<string, string>; repositories?: string[]; permissions?: object };
@@ -44,16 +66,20 @@ function setup(files: Record<string, string>, over: { branches?: Repo["branches"
     if (raw) return Response.json({ content: Buffer.from(blobs().get(raw[1]!)!).toString("base64") });
     const { query = "", variables = {} } = body;
     if (query.includes("head:")) {
-      const branch = variables["ref"] === undefined ? repo.defaultBranch : variables["ref"].replace("refs/heads/", "");
-      if (repo.branches[branch] === undefined) return Response.json({ data: { repository: { head: null } } });
+      const asked = variables["version"]?.replace("^{commit}", "").replace("refs/heads/", "");
+      const branch = asked === undefined ? repo.defaultBranch : (Object.keys(repo.branches).find((ref) => ref === asked || commitOf(ref) === asked) ?? asked);
+      const pull = query.includes("pull:") ? pullAt(Number(variables["number"]), null) : undefined;
+      if (repo.branches[branch] === undefined || pull === null) return Response.json({ data: { repository: { head: null } }, errors: [{ type: "NOT_FOUND" }] });
       const places = Object.entries(variables).filter(([name]) => /^p\d+$/.test(name)).map(([name, dir]) => [name, treeOid(branch, dir)] as const);
-      const target = { oid: COMMIT, committedDate: "2026-12-01T09:00:00+09:00", tree: { oid: treeOid(branch, "") }, ...Object.fromEntries(places.map(([name, oid]) => [name, oid === null ? null : { object: { oid } }])) };
-      return Response.json({ data: { repository: { head: { name: branch, target } } }, ...(places.some(([, oid]) => oid === null) ? { errors: [{ type: "NOT_FOUND", path: ["repository", "head", "target", "p0"] }] } : {}) });
+      const target = { oid: commitOf(branch), committedDate: "2026-12-01T09:00:00+09:00", tree: { oid: treeOid(branch, "") }, ...Object.fromEntries(places.map(([name, oid]) => [name, oid === null ? null : { object: { oid } }])) };
+      const head = asked === undefined ? { name: branch, target } : target;
+      return Response.json({ data: { repository: { head, ...(pull === undefined ? {} : { pull }) } }, ...(places.some(([, oid]) => oid === null) ? { errors: [{ type: "NOT_FOUND", path: ["repository", "head", "target", "p0"] }] } : {}) });
     }
-    if (query.includes("file:")) {
-      const text = repo.branches["main"]![variables["expression"]!.replace(`${COMMIT}:`, "")];
-      return Response.json({ data: { repository: { file: text === undefined ? null : blob(text) } } });
+    if (query.includes("pull:")) return Response.json({ data: { repository: { pull: pullAt(Number(variables["number"]), variables["after"] ?? null) } } });
+    if (query.includes("f0:")) {
+      return Response.json({ data: { repository: Object.fromEntries(Object.entries(variables).filter(([name]) => /^f\d+$/.test(name)).map(([name, expression]) => [name, fileAt(expression)])) } });
     }
+    if (query.includes("file:")) return Response.json({ data: { repository: { file: fileAt(variables["expression"]!) } } });
     const asked = [...query.matchAll(/(b\d+): object\(oid: "([0-9a-f]+)"\)/g)];
     return Response.json({ data: { repository: Object.fromEntries(asked.map(([, name, oid]) => [name, blob(blobs().get(oid!)!)])) } });
   };
@@ -65,7 +91,8 @@ function setup(files: Record<string, string>, over: { branches?: Repo["branches"
   const w = world({ github });
   const list = (who = human(MEMBER), item: object = {}) => w.read(who, "documents.list", { project_id: PRJ, repository: "acme/web", ...item });
   const get = (path: string, who = human(MEMBER), item: object = {}) => w.read(who, "documents.get", { project_id: PRJ, repository: "acme/web", commit: COMMIT, path, ...item });
-  return { w, list, get, requests, lines, now, readable, limit: () => (limited = true) };
+  const search = (query: string, item: object = {}, who = human(MEMBER)) => w.read(who, "documents.search", { project_id: PRJ, repository: "acme/web", commit: COMMIT, query, ...item });
+  return { w, list, get, search, requests, lines, now, readable, limit: () => (limited = true) };
 }
 
 const FILES = { "docs/b.md": "---\ntitle: x\n---\n```\n# コード\n```\n## `B` の **設計**\n", "docs/a.md": "# A\n", "docs/page.html": "<!doctype html><title>ページ &amp; 表</title>", "docs/image.png": "x", "src/index.ts": "secret", "README.md": "# 根\n" };
@@ -82,10 +109,11 @@ describe("文書の一覧（#721）", () => {
           branch: "main",
           commit: COMMIT,
           committed_at: "2026-12-01T00:00:00.000Z",
+          pull_request: null,
           documents: [
-            { kind: "document", depth: 0, title: "A", path: "docs/a.md", format: "markdown", size: 4, listed: true },
-            { kind: "document", depth: 0, title: "B の 設計", path: "docs/b.md", format: "markdown", size: Buffer.byteLength(FILES["docs/b.md"]), listed: true },
-            { kind: "document", depth: 0, title: "ページ & 表", path: "docs/page.html", format: "html", size: Buffer.byteLength(FILES["docs/page.html"]), listed: true },
+            { kind: "document", depth: 0, title: "A", path: "docs/a.md", format: "markdown", size: 4, listed: true, changed: false },
+            { kind: "document", depth: 0, title: "B の 設計", path: "docs/b.md", format: "markdown", size: Buffer.byteLength(FILES["docs/b.md"]), listed: true, changed: false },
+            { kind: "document", depth: 0, title: "ページ & 表", path: "docs/page.html", format: "html", size: Buffer.byteLength(FILES["docs/page.html"]), listed: true, changed: false },
           ],
           outline_errors: [],
           truncated: false,
@@ -136,6 +164,119 @@ describe("文書の一覧（#721）", () => {
     // null で既定のブランチへ戻る
     expect(await update(OWNER, { doc_branch: null, doc_paths: ["nothing"] })).toMatchObject({ ok: true });
     expect((await list()).items[0]).toMatchObject({ branch: "main", documents: [] });
+  });
+});
+
+describe("文書の版（#721）", () => {
+  const versions = () =>
+    setup(FILES, {
+      branches: {
+        "design/x": { "docs/a.md": "# 案 X\n" },
+        "refs/tags/v1.0": { "docs/a.md": "# 1.0 の A\n" },
+        "refs/pull/7/head": { ...FILES, "docs/a.md": "# 直した A\n", "packages/ui/README.md": "# 部品の設計\n", "src/index.ts": "changed" },
+      },
+      pulls: { 7: { files: { "docs/a.md": "MODIFIED", "packages/ui/README.md": "ADDED", "src/index.ts": "MODIFIED", "docs/old.md": "DELETED" } } },
+    });
+
+  it.each([
+    ["branch:design/x", "design/x", commitOf("design/x"), "案 X"],
+    ["tag:v1.0", null, commitOf("refs/tags/v1.0"), "1.0 の A"],
+    ["pr:7", null, commitOf("refs/pull/7/head"), "直した A"],
+    [`commit:${commitOf("design/x")}`, null, commitOf("design/x"), "案 X"],
+  ])("%s の版の一覧を、その版のコミットで返し、本文もそのコミットから読む", async (version, branch, commit, title) => {
+    const { list, get } = versions();
+    const set = (await list(human(MEMBER), { ref: version })).items[0]!;
+    expect(set).toMatchObject({ branch, commit });
+    expect((set["documents"] as object[])[0]).toMatchObject({ path: "docs/a.md", title });
+    expect((await get("docs/a.md", human(MEMBER), { commit })).item).toMatchObject({ text: `# ${title}\n` });
+  });
+
+  it.each(["main", "commit:abcdef0", "branch:", "branch:a^{tree}", "tag:v1:docs", "pr:0", "pr:7/merge"])("書き方の合わない版 %s を拒み、GitHub を呼ばない", async (version) => {
+    const { list, requests } = versions();
+    expect(await list(human(MEMBER), { ref: version })).toMatchObject(refusal(400, "item_invalid"));
+    expect(requests).toEqual([]);
+  });
+
+  it.each(["branch:gone", "tag:gone", "pr:99", `commit:${"f".repeat(40)}`])("無い版 %s は version_not_found", async (version) => {
+    expect(await versions().list(human(MEMBER), { ref: version })).toMatchObject(refusal(409, "version_not_found"));
+  });
+
+  it("Pull Request の版は、変えた文書に印を付け、置き場の外の変えた文書も並べる。ほかの版では読めない", async () => {
+    const { list, get, requests } = versions();
+    const set = (await list(human(MEMBER), { ref: "pr:7" })).items[0]!;
+    expect(set["pull_request"]).toEqual({ number: 7, from_fork: false, changes_truncated: false });
+    expect(set["documents"]).toMatchObject([
+      { path: "docs/a.md", changed: true, listed: true },
+      { path: "docs/b.md", changed: false },
+      { path: "docs/page.html", changed: false },
+      { path: "packages/ui/README.md", title: "部品の設計", changed: true, listed: false },
+    ]);
+    expect(requests[0]!.body).toEqual({ repositories: ["Web"], permissions: { contents: "read", pull_requests: "read" } });
+    const commit = commitOf("refs/pull/7/head");
+    const inPull = { commit, pull_request: 7 };
+    expect(await get("packages/ui/README.md", human(MEMBER), inPull)).toMatchObject({ ok: true });
+    expect(await get("packages/ui/README.md", human(MEMBER), { commit })).toMatchObject(refusal(409, "document_not_found"));
+    expect(await get("src/index.ts", human(MEMBER), inPull)).toMatchObject(refusal(409, "document_not_found"));
+    expect(await get("README.md", human(MEMBER), inPull)).toMatchObject(refusal(409, "document_not_found"));
+    // 一覧を返していない関数でも、GitHub に聞き直して読める
+    expect(await versions().get("packages/ui/README.md", human(MEMBER), inPull)).toMatchObject({ ok: true });
+    // Pull Request の先頭でないコミットは、番号を添えても置き場の外を読めない
+    expect(await versions().get("README.md", human(MEMBER), { commit: COMMIT, pull_request: 7 })).toMatchObject(refusal(409, "document_not_found"));
+  });
+
+  it("フォークからの Pull Request と、変えたファイルを読み切れないことを伝える", async () => {
+    const many = Object.fromEntries(Array.from({ length: 501 }, (_, k) => [`src/${k}.ts`, "ADDED"]));
+    const head = "refs/pull/8/head";
+    const inPull = (pull: FakePull) => setup(FILES, { branches: { [head]: FILES }, pulls: { 8: pull } }).list(human(MEMBER), { ref: "pr:8" });
+    expect((await inPull({ files: { ...many, "docs/a.md": "MODIFIED" }, fork: true })).items[0]).toMatchObject({ pull_request: { from_fork: true, changes_truncated: true } });
+    // 100 件を超えても、続きのページまで読む
+    expect((await inPull({ files: { ...Object.fromEntries(Object.entries(many).slice(0, 150)), "docs/a.md": "MODIFIED" } })).items[0]).toMatchObject({ pull_request: { changes_truncated: false }, documents: [{ path: "docs/a.md", changed: true }, {}, {}] });
+    // 読む間に Pull Request が進んだら、変えたファイルを当てない
+    expect((await inPull({ files: { "docs/a.md": "MODIFIED" }, head: COMMIT })).items[0]).toMatchObject({ pull_request: { changes_truncated: true }, documents: [{ changed: false }, {}, {}] });
+  });
+});
+
+describe("文書の検索（#721）", () => {
+  it("題・パス・本文を、全角と半角・大文字と小文字を区別せずに探し、題とパスに当たった文書を先に並べる", async () => {
+    const { search, lines } = setup({ "docs/1.md": "# 一\nＡＰＩ の\nﾃﾞｰﾀ を読む\n", "docs/api.md": "# 二\n", "docs/3.md": "# 三\n" });
+    expect((await search("api")).item).toMatchObject({ commit: COMMIT, matches: [{ path: "docs/api.md", excerpt: null }, { path: "docs/1.md", title: "一", excerpt: { before: "# 一 ", hit: "API", after: " の データ を読む" } }], truncated: false, unsearched: 0 });
+    expect((await search("の データ")).item).toMatchObject({ matches: [{ path: "docs/1.md" }] });
+    expect((await search("無い語")).item).toMatchObject({ matches: [] });
+    expect(await search("　 ")).toMatchObject(refusal(400, "item_invalid"));
+    // 検索の語をログに残さない
+    expect(lines.join("\n")).not.toContain("無い語");
+  });
+
+  it("本文を読む上限を超えた文書は、ファイルの名前とパスだけを探し、件数を返す。当たりは 50 件まで", async () => {
+    const many = Object.fromEntries(Array.from({ length: 302 }, (_, k) => [`docs/${String(k).padStart(4, "0")}.md`, `# 題 ${k}\n共通の語`]));
+    const { search } = setup(many);
+    const found = (await search("共通の語")).item as { matches: unknown[] };
+    expect(found).toMatchObject({ truncated: true, unsearched: 2 });
+    expect(found.matches).toHaveLength(50);
+    expect((await search("0301")).item).toMatchObject({ matches: [{ path: "docs/0301.md", excerpt: null }], truncated: false });
+  });
+
+  it("開いている版だけを探し、チームの席の無い人と、App の読めないリポジトリを拒む", async () => {
+    const other = { "docs/a.md": "# 別の版の語\n" };
+    const { search } = setup(FILES, { branches: { other } });
+    expect((await search("別の版の語")).item).toMatchObject({ matches: [] });
+    expect((await search("別の版の語", { commit: commitOf("other") })).item).toMatchObject({ matches: [{ path: "docs/a.md" }] });
+    expect(await search("A", { commit: "f".repeat(40) })).toMatchObject(refusal(409, "version_not_found"));
+    expect(await search("A", {}, human(OUTSIDER))).toMatchObject(refusal(404, "not_found"));
+    expect(await setup(FILES, { readable: [] }).search("A")).toMatchObject(refusal(409, "documents_unreadable"));
+  });
+
+  it("HTML は画面に出る文字だけを探す", () => {
+    const html = '<!doctype html><style>.api{}</style><SCRIPT>const secret = "<b>";</SCRIPT><!-- memo --><p class="x">設<b>計</b>の &#x8a9e; &amp; 1 < 2</p><p>次</p>';
+    expect(searchableOf("html", html)).toBe("設計の 語 & 1 < 2 次");
+    // 閉じていない要素があっても終わる
+    expect(searchableOf("html", "前<script>隠す")).toBe("前");
+    expect(searchableOf("html", "前<p")).toBe("前");
+  });
+
+  it("抜粋は、当たった所の前後を短く切る", () => {
+    const text = searchableOf("markdown", `${"前".repeat(100)}Target${"後".repeat(100)}`);
+    expect(excerptOf(text, foldedOf("ｔＡＲＧＥＴ"))).toEqual({ before: "前".repeat(40), hit: "Target", after: "後".repeat(80) });
   });
 });
 

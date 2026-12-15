@@ -8,6 +8,7 @@ import {
   calendarMonth,
   currencyCode,
   githubIssueRef,
+  documentRef,
   gitBranch,
   repoDirectory,
   repoPath,
@@ -335,6 +336,11 @@ describe("リポジトリのブランチとパス（#721）", () => {
     for (const path of ["", "/docs", "docs/", "a//b", "../a", "a/../b", "./a", "a/.", "a\\b", "."]) expect([path, repoPath.safeParse(path).success]).toEqual([path, false]);
     expect(repoDirectory.safeParse(".").success).toBe(true);
     expect(repoDirectory.safeParse("..").success).toBe(false);
+  });
+
+  it("文書の版は、ブランチ・タグ・Pull Request の番号・40 文字の SHA だけを通す", () => {
+    for (const text of ["branch:docs/v1", "tag:ndf--v1.0", "pr:12", `commit:${"a".repeat(40)}`]) expect([text, documentRef.safeParse(text).success]).toEqual([text, true]);
+    for (const text of ["", "main", "branch:", "branch:a:b", "branch:a^{tree}", "pr:0", "pr:1/merge", "commit:abcdef0"]) expect([text, documentRef.safeParse(text).success]).toEqual([text, false]);
   });
 
   it("ブランチの名前に、Git の版の式になる文字を通さない", () => {

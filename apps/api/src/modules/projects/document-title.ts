@@ -6,7 +6,16 @@ import { gfm } from "micromark-extension-gfm";
 // 文書の名前にする、本文の最初の見出し。一覧を開くたびに数百件を読むので、本文の全体は構文木にせず、見出しの行だけを解く
 
 const MAX_TITLE = 300;
-const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
+const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
+
+/** HTML の文字の参照を文字に戻す。よく使う名前と、番号だけを扱う */
+export function decodeEntities(text: string): string {
+  return text.replace(/&(?:(amp|lt|gt|quot|nbsp)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (whole, name: string | undefined, decimal: string | undefined, hex: string | undefined) => {
+    if (name !== undefined) return ENTITIES[name.toLowerCase()]!;
+    const code = decimal === undefined ? Number.parseInt(hex!, 16) : Number(decimal);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
 
 const plain = (node: Nodes): string => ("value" in node ? (node.type === "html" ? "" : node.value) : "children" in node ? (node.children as Nodes[]).map(plain).join("") : "");
 
@@ -24,8 +33,7 @@ function markdownHeading(text: string): string {
 }
 
 function htmlTitle(text: string): string {
-  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(text)?.[1] ?? "";
-  return title.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name]!);
+  return decodeEntities(/<title[^>]*>([^<]*)<\/title>/i.exec(text)?.[1] ?? "");
 }
 
 /** 文書の名前。見出しか <title> が無ければ null */

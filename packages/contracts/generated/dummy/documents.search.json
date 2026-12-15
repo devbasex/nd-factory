@@ -1,0 +1,89 @@
+{
+  "operation": "documents.search",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "repository": "acme/web",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "matches": [
+          {
+            "title": "acme-web の設計",
+            "path": "docs/design.md",
+            "format": "markdown",
+            "excerpt": {
+              "before": "nd-factory の画面で読む",
+              "hit": "見本",
+              "after": "の文書である。"
+            }
+          }
+        ],
+        "truncated": false,
+        "unsearched": 0
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "repository": "acme/web",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "matches": [
+          {
+            "title": "acme-web の設計",
+            "path": "docs/design.md",
+            "format": "markdown",
+            "excerpt": null
+          }
+        ],
+        "truncated": true,
+        "unsearched": 700
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repo_not_in_project"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "documents_unreadable"
+    },
+    {
+      "ok": false,
+      "status": 503,
+      "reason": "github_rate_limited"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_not_found"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

@@ -2067,6 +2067,40 @@ li[data-step-state="done"] .nd-setup-no {
   border: 0;
   visibility: hidden;
 }
+/* HTML の文書の枠。中身の高さを測れないので、画面の残りの高さにして中で送る。
+   背景を書かない HTML は黒い字を白い紙に描く前提なので、暗い配色の画面でも白の上に描く */
+.nd-docs-html {
+  display: block;
+  inline-size: 100%;
+  block-size: max(24rem, calc(100dvh - var(--nd-top-space) - 10rem));
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-docs-view {
+  max-inline-size: 16rem;
+  margin-block-end: var(--space-2);
+}
+.nd-docs-changed {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: var(--font-size-note);
+  color: var(--color-tone-waiting-text);
+}
+.nd-docs-search,
+.nd-docs-ref {
+  margin-block: var(--space-2);
+}
+.nd-docs-search .nd-button-box,
+.nd-docs-ref .nd-button-box {
+  margin-block-start: var(--space-2);
+  margin-inline-end: var(--space-2);
+}
+.nd-docs-list li > .nd-docs-match {
+  flex-direction: column;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
 .nd-docs-neighbors {
   display: grid;
   grid-template-columns: 1fr 1fr;

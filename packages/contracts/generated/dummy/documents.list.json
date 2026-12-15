@@ -10,6 +10,7 @@
           "branch": "main",
           "commit": "0123456789abcdef0123456789abcdef01234567",
           "committed_at": "2026-01-02T00:00:00.000Z",
+          "pull_request": null,
           "documents": [
             {
               "kind": "document",
@@ -18,7 +19,8 @@
               "path": "docs/design.md",
               "format": "markdown",
               "size": 420,
-              "listed": true
+              "listed": true,
+              "changed": false
             },
             {
               "kind": "group",
@@ -32,7 +34,8 @@
               "path": "docs/detail/api.md",
               "format": "markdown",
               "size": 180,
-              "listed": true
+              "listed": true,
+              "changed": false
             },
             {
               "kind": "missing",
@@ -47,7 +50,8 @@
               "path": "docs/notes.md",
               "format": "markdown",
               "size": 90,
-              "listed": false
+              "listed": false,
+              "changed": false
             }
           ],
           "outline_errors": [],
@@ -73,6 +77,11 @@
           "branch": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "commit": "0123456789abcdef0123456789abcdef01234567",
           "committed_at": "2026-01-02T00:00:00.000Z",
+          "pull_request": {
+            "number": 999999999,
+            "from_fork": true,
+            "changes_truncated": true
+          },
           "documents": [
             {
               "kind": "document",
@@ -81,7 +90,8 @@
               "path": "docs/design.md",
               "format": "markdown",
               "size": 420,
-              "listed": true
+              "listed": true,
+              "changed": false
             },
             {
               "kind": "group",
@@ -95,7 +105,8 @@
               "path": "docs/detail/api.md",
               "format": "markdown",
               "size": 180,
-              "listed": true
+              "listed": true,
+              "changed": false
             },
             {
               "kind": "missing",
@@ -110,7 +121,8 @@
               "path": "docs/notes.md",
               "format": "markdown",
               "size": 90,
-              "listed": false
+              "listed": false,
+              "changed": false
             }
           ],
           "outline_errors": [
