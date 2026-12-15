@@ -5,7 +5,6 @@ covers:
   - "apps/api/src/modules/projects/document-title.ts"
   - "apps/api/src/modules/projects/documents.ts"
   - "apps/web/src/screens/documents/**"
-  - "apps/web/test/documents-*"
   - "packages/contracts/src/operations/documents.ts"
 ---
 # 文書ビューア
