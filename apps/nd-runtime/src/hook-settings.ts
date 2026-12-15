@@ -1,0 +1,178 @@
+import { lstat, mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
+import type { Io } from "./io.ts";
+import { readTextOrNull, writeFileAtomic } from "./state.ts";
+
+// Claude Code の settings.json に、nd ランタイムを呼ぶ hook を入れる・外す部分。入れるのはコンテナの中だけで、PC では前の版が入れたものを外す。
+// ほかの hook と設定は変えない
+
+const HOOK_TIMEOUT_SECONDS = 10;
+export const QUESTION_TOOL = "AskUserQuestion";
+/** 画面からの答えと文を待つ hook の時間切れ（秒） */
+const WAIT_TIMEOUT_SECONDS = 86_400;
+type HookEntry = { matcher?: string; timeout: number; wait?: true };
+const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
+/** 会話を止めずに裏で待ち、終了コード 2 で文を渡す（asyncRewake）。作業が終わった所（起動・作業の終わり・Esc）で待ち始める */
+const WAIT: HookEntry = { timeout: WAIT_TIMEOUT_SECONDS, wait: true };
+/** 入れる hook。PermissionRequest は、端末に問いを出したまま画面の答えを待つので、長く待てるようにする */
+const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
+  SessionStart: [SHORT, WAIT],
+  SessionEnd: [SHORT],
+  PermissionRequest: [{ matcher: QUESTION_TOOL, timeout: WAIT_TIMEOUT_SECONDS }],
+  PostToolUse: [{ matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS }],
+  UserPromptSubmit: [SHORT],
+  Stop: [WAIT],
+  Interrupt: [WAIT],
+};
+const HOOK_EVENTS = Object.keys(HOOKS);
+
+type Json = Record<string, unknown>;
+type HookGroup = { hooks: unknown[] };
+
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const isGroup = (value: unknown): value is HookGroup => isObject(value) && Array.isArray(value["hooks"]);
+
+/** hook のコマンドが、外すものか */
+export type OwnCommand = (command: string) => boolean;
+const RUNTIME_HOOK = /nd-runtime\.mjs'? hook(?: wait)?$/;
+/** nd ランタイムが入れた hook のコマンド（`hookCommandLine` の形）。どの写しを呼ぶかは見ない */
+export const anyRuntimeHook: OwnCommand = (command) => RUNTIME_HOOK.test(command);
+/** 写し `runtime` を呼ぶ hook だけ。`~/.claude` をコンテナと共有している人の、コンテナ用の hook は当たらない */
+export const hookCalling = (runtime: string): OwnCommand => {
+  const call = ` ${shellQuote(runtime)} hook`;
+  return (command) => command.endsWith(call) || command.endsWith(`${call} wait`);
+};
+export const hookCommandLine = (nodePath: string, runtime: string): string => `${shellQuote(nodePath)} ${shellQuote(runtime)} hook`;
+
+/** 設定から `isOwn` の hook だけを除く。除くものが無ければ渡した値をそのまま返す。除いて空になった入れ物も消し、ほかの hook と設定は変えない */
+function withoutHook(settings: Json, isOwn: OwnCommand): Json {
+  const isOwnHook = (value: unknown): boolean => isObject(value) && typeof value["command"] === "string" && isOwn(value["command"]);
+  const hooks = settings["hooks"];
+  if (!isObject(hooks)) return settings;
+  const next = { ...hooks };
+  let removed = false;
+  for (const event of HOOK_EVENTS) {
+    const groups = next[event];
+    if (!Array.isArray(groups) || !groups.some((group) => isGroup(group) && group.hooks.some(isOwnHook))) continue;
+    removed = true;
+    const kept = groups.flatMap((group: unknown) => {
+      if (!isGroup(group) || !group.hooks.some(isOwnHook)) return [group];
+      const others = group.hooks.filter((hook) => !isOwnHook(hook));
+      return others.length === 0 ? [] : [{ ...group, hooks: others }];
+    });
+    if (kept.length === 0) delete next[event];
+    else next[event] = kept;
+  }
+  if (!removed) return settings;
+  if (Object.keys(next).length > 0) return { ...settings, hooks: next };
+  const { hooks: _emptied, ...rest } = settings;
+  return rest;
+}
+
+function withHook(settings: Json, command: string): Json {
+  const base = withoutHook(settings, anyRuntimeHook);
+  const hooks: Json = { ...(base["hooks"] as Json | undefined) };
+  for (const event of HOOK_EVENTS) {
+    const own = (HOOKS[event] ?? []).map(({ timeout, wait, ...group }) => ({
+      ...group,
+      hooks: [wait === true ? { type: "command", command: `${command} wait`, timeout, asyncRewake: true } : { type: "command", command, timeout }],
+    }));
+    hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), ...own];
+  }
+  return { ...base, hooks };
+}
+
+type SettingsFile = { path: string; text: string | null; value: Json; linked: boolean };
+
+/** Claude Code の既定の設定のディレクトリ */
+const defaultConfigDir = (home: string): string => join(home, ".claude");
+
+/** 利用者が使っている settings.json（`CLAUDE_CONFIG_DIR`、無ければ `~/.claude` の下）のパス */
+export function currentSettingsPath(io: Io): string {
+  const configDir = io.env.CLAUDE_CONFIG_DIR;
+  return join(configDir === undefined || configDir === "" ? defaultConfigDir(io.home) : configDir, "settings.json");
+}
+
+/** settings.json を読む。直せない形なら、案内を出して null */
+async function readSettings(written: string, io: Io): Promise<SettingsFile | null> {
+  const text = await readTextOrNull(written);
+  if (text === null) return { path: written, text, value: {}, linked: false };
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = null;
+  }
+  const hooks = isObject(value) ? (value["hooks"] ?? {}) : null;
+  if (!isObject(value) || !isObject(hooks) || HOOK_EVENTS.some((event) => hooks[event] !== undefined && !Array.isArray(hooks[event]))) {
+    io.err(`設定のファイルの形が読めないので、変更していません: ${written}`);
+    return null;
+  }
+  // リンクのときは、リンクを残して指す先を書き換える
+  return { path: await realpath(written), text, value, linked: (await lstat(written)).isSymbolicLink() };
+}
+
+/** 字下げ・末尾の改行・権限を元のファイルに合わせて書く。元が無ければ 0600 で作る */
+async function writeSettings(file: SettingsFile, value: Json): Promise<void> {
+  const text = file.text ?? "\n";
+  const indent = /^[ \t]+(?=")/m.exec(text)?.[0] ?? "  ";
+  const mode = file.text === null ? 0o600 : (await stat(file.path)).mode & 0o777;
+  await mkdir(dirname(file.path), { recursive: true });
+  await writeFileAtomic(file.path, JSON.stringify(value, null, indent) + (text.endsWith("\n") ? "\n" : ""), mode);
+}
+
+/** hook を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null */
+export async function prepareHook(written: string, io: Io): Promise<((command: string) => Promise<string>) | null> {
+  const file = await readSettings(written, io);
+  if (file === null) return null;
+  return async (command) => {
+    await writeSettings(file, withHook(file.value, command));
+    return file.path;
+  };
+}
+
+/** settings.json から `isOwn` の hook だけを外す。外したファイルのパスを返す。外すものが無ければ `none`、読めない形なら `unreadable` */
+export async function removeHook(written: string, isOwn: OwnCommand, io: Io): Promise<{ removed: string } | "none" | "unreadable"> {
+  const file = await readSettings(written, io);
+  if (file === null) return "unreadable";
+  const value = withoutHook(file.value, isOwn);
+  if (value === file.value) return "none";
+  // 残るものが無ければ、hook を入れたときに作ったファイルなので消す。リンクなら、指す先を失わせない
+  if (Object.keys(value).length === 0 && !file.linked) await rm(file.path);
+  else await writeSettings(file, value);
+  return { removed: file.path };
+}
+
+/**
+ * PC の Claude Code の設定のうち、写し `runtime` を呼ぶ hook がある settings.json のパス（指す先が同じものは 1 つにする）。
+ * 見るのは、既定の `~/.claude`・打ったときの `CLAUDE_CONFIG_DIR` と `NDF_SHARED_CONFIG_DIR`・それぞれの下の NDF のアカウント・`extraDirs`。
+ * 読めない設定は、パスを知らせて飛ばす
+ */
+export async function settingsWithHook(io: Io, runtime: string, extraDirs: readonly string[]): Promise<string[]> {
+  const isOwn = hookCalling(runtime);
+  const roots = [defaultConfigDir(io.home), io.env.CLAUDE_CONFIG_DIR, io.env.NDF_SHARED_CONFIG_DIR].filter((dir): dir is string => dir !== undefined && isAbsolute(dir));
+  const dirs = [...roots, ...extraDirs];
+  for (const root of roots) {
+    const accounts = join(root, "ndf", "accounts");
+    dirs.push(...(await readdir(accounts).catch(() => [])).map((name) => join(accounts, name)));
+  }
+  const seen = new Set<string>();
+  const found: string[] = [];
+  for (const dir of dirs) {
+    const written = join(dir, "settings.json");
+    const real = await realpath(written).catch(() => null);
+    if (real === null || seen.has(real)) continue;
+    seen.add(real);
+    try {
+      const file = await readSettings(written, io);
+      if (file !== null && withoutHook(file.value, isOwn) !== file.value) found.push(written);
+    } catch {
+      io.err(`設定のファイルを読めないので、変更していません: ${written}`);
+    }
+  }
+  return found;
+}
+
+function shellQuote(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}

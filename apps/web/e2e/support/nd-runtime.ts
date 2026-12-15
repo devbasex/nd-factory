@@ -7,12 +7,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ChunkRequest, chunkRequest, type HeartbeatRequest, heartbeatRequest, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 
-// 本物の nd ランタイムを子プロセスで動かし、偽の共有ディレクトリから偽のエンドポイント machine へ送らせる道具。
+// 本物の nd ランタイムを子プロセスで動かし、偽の開発コンテナの会話を、偽の docker を通して読ませ、偽のエンドポイント machine へ送らせる道具。
+// 本物の docker は打たない（PATH に偽の docker だけを置く）。PC のシェルで始めた会話も置き、送られないことを確かめられるようにする。
 // apps/* どうしは import しないので、入口のファイルはパスで渡す。ホームと状態ディレクトリは一時のディレクトリに置き、手元のものを読まない
 
 const ENTRY = new URL("../../../nd-runtime/src/main.ts", import.meta.url).href;
 // 配布物の入口（nd-runtime の scripts/bundle.ts）と同じ呼び方をする
 const RUNNER = `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode = await main(process.argv.slice(1), process.env);\n`;
+/** 偽の docker（CommonJS のスクリプト）。収集コンテナの中の `collect` は、`relayRoot` を /nd-relay として本物のコードで動かす */
+const fakeDocker = (relayRoot: string): string => {
+  const collect = `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode = await main(["collect"], process.env, { relayRoot: ${JSON.stringify(relayRoot)} });\n`;
+  return `#!${process.execPath}
+const [command, flag, ...rest] = process.argv.slice(2);
+if (command === "inspect") console.log("true");
+else if (command === "ps" && rest.includes("{{.ID}} {{.State}}")) console.log("d1 running");
+else if (command === "exec" && flag === "-i") process.exitCode = require("node:child_process").spawnSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(collect)}], { stdio: "inherit" }).status ?? 1;
+`;
+};
+/** 会話を置く開発コンテナ */
+const CONTAINER_ID = "acme-dev";
+/** PC のシェルで始めた会話（0.2 台までが読んでいた場所に置く） */
+export const PC_SESSION = "pc-session-1";
+
 // 作り物の登録の token（秘密の部分は 43 字）
 const TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7000-8000-00000000000b.${"s".repeat(43)}`;
 
@@ -21,7 +37,9 @@ export type RuntimeRig = {
   statuses: StatusItem[];
   /** 受けたチャンク（受けた順） */
   chunks: ChunkRequest["chunks"];
-  /** ラッパーが書くセッションファイルと会話ログを置く */
+  /** ハートビートに載った会話の ID（受けた順） */
+  reported: string[];
+  /** 開発コンテナの hook が書くセッションファイルと、会話ログを置く */
   addSession(id: string, transcript: string): Promise<void>;
   /** statusline が書く形の status のファイルを、上書きで置く */
   writeStatus(id: string, status: unknown): Promise<void>;
@@ -38,16 +56,31 @@ async function replaceFile(path: string, content: string): Promise<void> {
 export async function createRuntimeRig(): Promise<RuntimeRig> {
   const root = await realpath(await mkdtemp(join(tmpdir(), "nd-web-e2e-")));
   const home = join(root, "home");
-  const projects = join(home, ".claude", "projects", "-work-app");
-  // 手元の PATH を渡さないので、docker を打たず、収集コンテナは「使っていない」になる
-  const env: NodeJS.ProcessEnv = { HOME: home, XDG_STATE_HOME: join(root, "state"), PATH: join(root, "bin") };
-  const relay =
-    process.platform === "darwin" ? join(home, "Library", "Application Support", "nd-runtime", "relay") : join(root, "state", "nd-runtime", "relay");
-  const sessions = join(relay, "sessions");
-  for (const dir of [projects, sessions]) await mkdir(dir, { recursive: true });
+  const relayRoot = join(root, "nd-relay");
+  const container = join(relayRoot, CONTAINER_ID);
+  const projects = join(container, "projects", "-work-app");
+  const sessions = join(container, "sessions");
+  const bin = join(root, "bin");
+  const env: NodeJS.ProcessEnv = { HOME: home, XDG_STATE_HOME: join(root, "state"), PATH: bin };
+  const state = process.platform === "darwin" ? join(home, "Library", "Application Support", "nd-runtime") : join(root, "state", "nd-runtime");
+  const pcProjects = join(home, ".claude", "projects", "-work-app");
+  for (const dir of [projects, sessions, join(container, "accounts"), bin, pcProjects, join(state, "relay", "sessions")]) await mkdir(dir, { recursive: true });
+  await writeFile(join(container, "container.json"), JSON.stringify({ docker_container_id: "d1", name: CONTAINER_ID }));
+  await writeFile(join(bin, "docker"), fakeDocker(relayRoot), { mode: 0o755 });
+  // 収集コンテナへ写す配布物
+  await writeFile(join(state, "nd-runtime.mjs"), "export {};\n");
+
+  const putSession = async (id: string, transcript: string, at: { projects: string; sessions: string; containerId: string }): Promise<void> => {
+    const path = join(at.projects, `${id}.jsonl`);
+    await writeFile(path, transcript);
+    const session = { session_id: id, name: "acme-organizer", role: "organizer", started_at: new Date().toISOString(), ndf_version: "11.4.1", container_id: at.containerId, transcript_path: path };
+    await replaceFile(join(at.sessions, `${id}.json`), JSON.stringify(session));
+  };
+  await putSession(PC_SESSION, "{}\n", { projects: pcProjects, sessions: join(state, "relay", "sessions"), containerId: "host" });
 
   const statuses: StatusItem[] = [];
   const chunks: ChunkRequest["chunks"] = [];
+  const reported: string[] = [];
   const log: string[] = [];
   const server = createServer((req, res) => {
     const parts: Buffer[] = [];
@@ -63,6 +96,7 @@ export async function createRuntimeRig(): Promise<RuntimeRig> {
       }
       const body: HeartbeatRequest | ChunkRequest = parsed.data;
       statuses.push(...(body.statuses ?? []));
+      if ("sessions" in body) reported.push(...body.sessions.map((session) => session.session_id));
       const received = "chunks" in body ? body.chunks : [];
       chunks.push(...received);
       const results = received.map((chunk) => ({ result: "stored", next_offset: chunk.offset + chunk.length }));
@@ -90,12 +124,8 @@ export async function createRuntimeRig(): Promise<RuntimeRig> {
   return {
     statuses,
     chunks,
-    addSession: async (id, transcript) => {
-      const path = join(projects, `${id}.jsonl`);
-      await writeFile(path, transcript);
-      const session = { session_id: id, name: "acme-organizer", role: "organizer", started_at: new Date().toISOString(), ndf_version: "11.4.1", transcript_path: path };
-      await replaceFile(join(sessions, `${id}.json`), JSON.stringify(session));
-    },
+    reported,
+    addSession: (id, transcript) => putSession(id, transcript, { projects, sessions, containerId: CONTAINER_ID }),
     writeStatus: (id, status) => replaceFile(join(sessions, `${id}.status.json`), JSON.stringify(status)),
     start: async () => {
       await runToEnd(["init"]);

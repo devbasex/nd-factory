@@ -36,7 +36,6 @@ const CONVERSATION = "会話の中身の見本の文";
 
 async function registered(): Promise<void> {
   await writeState(dir, {
-    extra_config_dirs: [],
     api: "https://api.example.com",
     token: TOKEN,
     machine_id: MACHINE_ID,
@@ -61,14 +60,13 @@ function sampleSnapshot(over: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
     last_request_at: "2026-12-10T01:05:00.000Z",
     last_ok_at: "2026-12-10T01:05:00.000Z",
     sessions: [
-      { container_id: "host", session_id: "w-org", name: "オーガナイザー", role: "organizer", state: "sending", has_status: true, transcript_path: "/home/u/.claude/projects/p/a.jsonl" },
-      { container_id: "host", session_id: "w-quiet", name: "秘密の作業", role: "conductor", state: "no_relay" },
-      { container_id: "host", session_id: "w-bad", state: "rejected", reason: "config_dir_not_allowed" },
+      { container_id: "c0-aaaaaa", session_id: "w-org", name: "オーガナイザー", role: "organizer", state: "sending", has_status: true, transcript_path: "/nd-relay/c0-aaaaaa/projects/p/a.jsonl" },
+      { container_id: "c0-aaaaaa", session_id: "w-quiet", name: "秘密の作業", role: "conductor", state: "no_relay" },
+      { container_id: "c0-aaaaaa", session_id: "w-bad", state: "rejected", reason: "outside_volume" },
       { container_id: "c1-aaaaaa", container_name: "開発 1", session_id: "w-c1", name: "実装", role: "conductor", state: "sending", has_status: false },
     ],
     collector: "running",
     containers: [{ container_id: "c1-aaaaaa", container_name: "開発 1", state: "running", changed_at: "2026-12-10T01:04:00.000Z" }],
-    run_repos: [],
     log_dir: join(dir, "logs"),
     log_error: false,
     ...over,
@@ -86,10 +84,10 @@ describe("statusCommand", () => {
     expect(text).toContain(MACHINE_ID);
     expect(text).toContain("キーの保存先 file");
     expect(text).toContain("常駐: 動いています（バージョン 0.1.0");
-    expect(text).toContain("  ホスト:");
+    expect(text).toContain("コンテナ c0-aaaaaa:");
     expect(text).toContain("w-org（オーガナイザー・organizer）: 送っている・status あり");
     expect(text).toContain("w-quiet（秘密の作業・conductor）: 送らない（ND_RUNTIME_NO_RELAY）");
-    expect(text).toContain("w-bad: 読めない（config_dir_not_allowed）");
+    expect(text).toContain("w-bad: 読めない（outside_volume）");
     expect(text).toContain("コンテナ c1-aaaaaa（開発 1）:");
     expect(text).toContain("収集コンテナ: running");
     expect(text).toContain("c1-aaaaaa（開発 1）: 動いている（最後に変わった時刻 2026-12-10T01:04:00.000Z）");
@@ -107,23 +105,6 @@ describe("statusCommand", () => {
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
-  });
-
-  it.each([
-    ["version", "未対応の status_version"],
-    ["not_found", "ndf が見つからない"],
-    ["too_old", "ndf が古く、--status に対応していない"],
-    ["timeout", "時間内に返らない"],
-  ] as const)("ndf run の進み具合を読むリポジトリごとに、送る件数と、送らない理由を出す（%s）", async (reason, label) => {
-    await registered();
-    await runAlive();
-    await writeRuntimeStatus(dir, sampleSnapshot({ run_repos: [{ path: "/work/acme-app", sending: 2, rejected: [{ item: "#103", reason: "shape" }, { item: "ndf run --status", reason }] }] }));
-    const fake = fakeIo({ home: root });
-    await statusCommand(dir, { json: false }, fake.io);
-    const text = fake.out.join("\n");
-    expect(text).toContain("/work/acme-app: 2 件を送る");
-    expect(text).toContain("#103: 送らない（出力の形式が、対応している形式と違う）");
-    expect(text).toContain(`ndf run --status: 送らない（${label}`);
   });
 
   it("--json は同じ中身を JSON で出す", async () => {
@@ -314,7 +295,7 @@ describe("updatePauseLog", () => {
   it("記録の追加・再開の時刻・変換を 20 回ずつ並行して走らせても、記録が欠けず、同じ記録が 2 つにならない", async () => {
     const add = (i: number) => updatePauseLog(dir, (records) => [...records, { paused_at: i, converted: [] }]);
     const resume = (i: number) => updatePauseLog(dir, (records) => records.map((r) => (r.resumed_at === undefined ? { ...r, resumed_at: 1_000 + i } : r)));
-    const convert = () => updatePauseLog(dir, (records) => records.map((r): PauseRecord => (r.resumed_at !== undefined && !r.converted.includes("host") ? { ...r, converted: [...r.converted, "host"] } : r)));
+    const convert = () => updatePauseLog(dir, (records) => records.map((r): PauseRecord => (r.resumed_at !== undefined && !r.converted.includes("c0-aaaaaa") ? { ...r, converted: [...r.converted, "c0-aaaaaa"] } : r)));
     const jobs: Promise<unknown>[] = [];
     for (let i = 0; i < 20; i += 1) jobs.push(add(i), resume(i), convert());
     await Promise.all(jobs);

@@ -115,7 +115,7 @@ export function parseSessionFile(json: unknown, idFromName: string, containerId:
   const parsed = sessionFileSchema.safeParse(json);
   if (!parsed.success || parsed.data.session_id !== idFromName) return unreadable;
   const file = parsed.data;
-  // ホストのセッションファイルのコンテナの ID は `host`。開発コンテナでは置かれたディレクトリの名前と合わなければ読まない
+  // 置かれたディレクトリの名前と合わなければ読まない
   const declared = file.container_id;
   if (declared !== undefined && declared !== containerId) return { containerId, sessionId: idFromName, skipped: "container_mismatch" };
   return {
@@ -183,47 +183,6 @@ export async function readStatusFile(path: string): Promise<StatusFileResult> {
   }
 }
 
-export type ProjectsRootResult = { ok: true; root: string } | { ok: false; reason: "config_dir_not_allowed" | "config_dir_missing" };
-
-/**
- * セッションファイルの `config_dir`（無ければ `<home>/.claude`）の実パスが、許す設定のディレクトリ
- * （`<home>/.claude`・`<home>/.claude/ndf/accounts/<アカウント>` のすぐ下の 1 段・`extra`）のどれかと等しいかを確認し、
- * `<config_dir>/projects` の実パスを返す（決定 23）
- */
-export async function hostProjectsRoot(configDir: string | undefined, home: string, extra: readonly string[]): Promise<ProjectsRootResult> {
-  const base = configDir ?? join(home, ".claude");
-  if (!isAbsolute(base) || base.split(/[\\/]/).includes("..")) return { ok: false, reason: "config_dir_not_allowed" };
-  const real = await realpathOrNull(base);
-  if (real === null) return { ok: false, reason: "config_dir_missing" };
-
-  const allowedExact = [join(home, ".claude"), ...extra];
-  let allowed = false;
-  for (const candidate of allowedExact) {
-    if ((await realpathOrNull(candidate)) === real) allowed = true;
-  }
-  if (!allowed) {
-    const accountsReal = await realpathOrNull(join(home, ".claude", "ndf", "accounts"));
-    if (accountsReal !== null && real.startsWith(accountsReal + sep) && !real.slice(accountsReal.length + 1).includes(sep)) allowed = true;
-  }
-  if (!allowed) return { ok: false, reason: "config_dir_not_allowed" };
-
-  const projects = await realpathOrNull(join(real, "projects"));
-  if (projects === null) return { ok: false, reason: "config_dir_missing" };
-  return { ok: true, root: projects };
-}
-
-/** ホストの会話ログの置き場の全体（`hostProjectsRoot` が許す設定のディレクトリの `projects` の実パス。重なりは除く） */
-export async function hostProjectsRoots(home: string, extra: readonly string[]): Promise<readonly string[]> {
-  const accounts = join(home, ".claude", "ndf", "accounts");
-  const names = await readdir(accounts).catch(() => []);
-  const roots = new Set<string>();
-  for (const configDir of [join(home, ".claude"), ...names.map((name) => join(accounts, name)), ...extra]) {
-    const result = await hostProjectsRoot(configDir, home, extra);
-    if (result.ok) roots.add(result.root);
-  }
-  return [...roots];
-}
-
 async function realpathOrNull(path: string): Promise<string | null> {
   try {
     return await realpath(path);
@@ -261,7 +220,7 @@ export async function checkTranscriptPath(path: string, projectsRoots: readonly 
 }
 
 /** 本体の会話ログに対応する、サブエージェントの会話ログの置き場（`<会話の ID>/subagents/`） */
-export const subagentsDir = (bodyPath: string): string => join(dirname(bodyPath), basename(bodyPath, ".jsonl"), "subagents");
+const subagentsDir = (bodyPath: string): string => join(dirname(bodyPath), basename(bodyPath, ".jsonl"), "subagents");
 
 export type SubagentLog = {
   agentId: string;

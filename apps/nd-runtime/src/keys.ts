@@ -113,7 +113,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
 
   // 作り直したときは、前のキーの登録（マシン・token・サーバーの値）をすべて外す。登録し直す
   const next: RuntimeState = {
-    extra_config_dirs: state?.extra_config_dirs ?? [],
+    ...(state?.extra_config_dirs === undefined ? {} : { extra_config_dirs: state.extra_config_dirs }),
     // 持ち主が止めた設定を、鍵の作り直しで戻さない
     ...(state?.session_titles === undefined ? {} : { session_titles: state.session_titles }),
     ...(state?.api === undefined ? {} : { api: state.api }),

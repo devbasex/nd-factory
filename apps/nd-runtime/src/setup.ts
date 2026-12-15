@@ -15,7 +15,6 @@ import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import type { JWK } from "jose";
 import { REQUEST_NONCE_HEADER } from "./client.ts";
-import { hookInstallCommand } from "./hook.ts";
 import { installCommand } from "./install.ts";
 import type { Io } from "./io.ts";
 import { initCommand, machineIdOf, type KeysDeps } from "./keys.ts";
@@ -23,9 +22,9 @@ import { KEY_FILES, loadSigner } from "./keystore.ts";
 import { parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
 
-// `setup`: 画面に出たコマンド 1 つで、端末キー・登録・常駐サービス・hook までを終える（machines.md の「コマンド 1 つの登録」）。
+// `setup`: 画面に出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える（machines.md の「コマンド 1 つの登録」）。
 // 登録先のアカウントを出し、画面にだけ出ている確認コードを打ってもらう。確認コードの値は端末に出さない。
-// token を受けるまでは常駐サービスも hook も入れず、やめたときは、この回に作ったキーと配布物を消す。
+// token を受けるまでは常駐サービスを入れず、やめたときは、この回に作ったキーと配布物を消す。
 // 登録コード・確認コード・token はログにも表示にも出さない
 
 export type SetupOptions = {
@@ -42,7 +41,7 @@ export type SetupDeps = RegisterDeps &
     nodeVersion?: string;
     /** WSL2 かを見るためのファイル（既定 /proc/version） */
     procVersion?: string;
-    /** 常駐サービスと hook を入れる（テストが差し替える）。既定は install と hook-install */
+    /** 常駐サービスを入れる（テストが差し替える）。既定は install */
     install?: (io: Io) => Promise<number>;
   };
 
@@ -84,7 +83,7 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     io.err("登録し直すには、前のアカウントの画面で登録を解除してから、uninstall --purge を実行してください");
     return 1;
   }
-  const existingMachineId = registeredOwner === undefined ? undefined : machineIdOf(before ?? { extra_config_dirs: [] });
+  const existingMachineId = registeredOwner === undefined ? undefined : machineIdOf(before ?? {});
 
   // 端末キーが無ければ作る。この回に作ったものは、やめたときに消す
   const created = { key: false, dir: false };
@@ -127,7 +126,7 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   io.out("");
   io.out(`このPCを${account}アカウントに${claim.data.update ? "登録し直します（更新）" : "登録します"}。接続先: ${api}`);
   io.out("登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります");
-  io.out("続けて、常駐サービスと Claude Code の hook をインストールします（管理者の権限は使いません）。hook は、これから始める会話を画面へ送ります");
+  io.out("続けて、常駐サービスをインストールします（管理者の権限は使いません）。このPCの Claude Code の設定には何も追加しません");
   io.out("自分で始めた登録でなければ、何も入力せずに Enter を押してキャンセルしてください");
 
   for (;;) {
@@ -166,24 +165,18 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
       await writeState(dir, rest);
       io.out("登録しました");
     } else {
-      io.out("登録済みの PC です。常駐サービスと hook をインストールし直します");
+      io.out("登録済みの PC です。常駐サービスをインストールし直します");
     }
     break;
   }
 
-  const installed = await (deps.install ?? installAll)(io);
+  const installed = await (deps.install ?? ((target: Io) => installCommand({ yes: true }, target)))(io);
   if (installed !== 0) {
-    io.err("登録は完了しています。上の表示に従って直し、install と hook-install を実行してください");
+    io.err("登録は完了しています。上の表示に従って直し、install を実行してください");
     return installed;
   }
   io.out("終わりました。画面に戻ってください");
   return 0;
-}
-
-async function installAll(io: Io): Promise<number> {
-  const service = await installCommand({ yes: true, configDirs: [] }, io);
-  if (service !== 0) return service;
-  return await hookInstallCommand(io);
 }
 
 /** 足りないもの（Node.js の版）と直し方。足りていれば空 */

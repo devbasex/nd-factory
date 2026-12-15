@@ -8,7 +8,6 @@ import { main } from "../src/main.ts";
 import { listQuestions, putAnswer } from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
 import { processStart } from "../src/processes.ts";
-import { writeState } from "../src/state.ts";
 import { fakeIo, homebrewNode, type FakeIo } from "./support.ts";
 
 const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
@@ -16,17 +15,26 @@ const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
 let home: string;
 let state: string;
 let relayRoot: string;
+let relayDir: string;
 let settings: string;
 beforeEach(async () => {
   home = await realpath(await mkdtemp(join(tmpdir(), "nd-runtime-hook-")));
   state = join(home, ".local", "state", "nd-runtime");
   relayRoot = join(home, "nd-relay");
   settings = join(home, ".claude", "settings.json");
+  relayDir = join(relayRoot, "dev-1");
   await mkdir(join(home, ".claude", "projects"), { recursive: true });
+  // 設置の手順を済ませた開発コンテナの中
+  await mkdir(relayDir, { recursive: true });
+  await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
+  await writeFile(join(home, ".config", "nd-relay", "container-id"), "dev-1\n");
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
+
+/** 設置の手順を済ませていない所（PC）にする */
+const outsideContainer = (): Promise<void> => rm(join(home, ".config", "nd-relay"), { recursive: true });
 
 /** 配布物の代わりのファイルから、コマンドを 1 回打つ */
 async function run(
@@ -48,26 +56,25 @@ describe("hook", () => {
   it("SessionStart の入力から listSessions が読めるセッションファイルを書き、SessionEnd で消す。標準出力には何も出さない", async () => {
     const started = await run("hook", { stdin: input() });
     expect([started.code, started.out, started.err]).toEqual([0, [], []]);
-    const relay = join(state, "relay");
-    expect(await listSessions(relay, "host")).toEqual([
-      { containerId: "host", sessionId: SESSION, name: "app", role: "organizer", startedAt: expect.any(String), transcriptPath: transcript() },
+    expect(await listSessions(relayDir, "dev-1")).toEqual([
+      { containerId: "dev-1", sessionId: SESSION, name: "app", role: "organizer", startedAt: expect.any(String), transcriptPath: transcript() },
     ]);
     expect((await run("hook", { stdin: input({ hook_event_name: "SessionEnd", reason: "other" }) })).code).toBe(0);
-    expect(await listSessions(relay, "host")).toEqual([]);
+    expect(await listSessions(relayDir, "dev-1")).toEqual([]);
   });
 
   it("ND_RUNTIME_NO_RELAY を付けて起動した会話は、送らない印（relay: false）を持つ", async () => {
     await run("hook", { stdin: input(), env: { ND_RUNTIME_NO_RELAY: "1" } });
-    expect(await listSessions(join(state, "relay"), "host")).toMatchObject([{ sessionId: SESSION, noRelay: true }]);
+    expect(await listSessions(relayDir, "dev-1")).toMatchObject([{ sessionId: SESSION, noRelay: true }]);
   });
 
   it("CLAUDE_CONFIG_DIR を設定のディレクトリとして書き、会話の圧縮では書き直さない", async () => {
     const env = { CLAUDE_CONFIG_DIR: "/example/claude" };
     await run("hook", { stdin: input(), env });
-    const [first] = await listSessions(join(state, "relay"), "host");
+    const [first] = await listSessions(relayDir, "dev-1");
     expect(first).toMatchObject({ configDir: "/example/claude" });
     await run("hook", { stdin: input({ source: "compact", cwd: "/other" }), env });
-    expect(await listSessions(join(state, "relay"), "host")).toEqual([first]);
+    expect(await listSessions(relayDir, "dev-1")).toEqual([first]);
   });
 
   it("開発コンテナの中では、コンテナの共有ディレクトリへ、ボリュームの中の実パスで書く（会話ログがまだ無くても、root でも）", async () => {
@@ -75,8 +82,6 @@ describe("hook", () => {
     await mkdir(join(dir, "projects"), { recursive: true });
     await rm(join(home, ".claude", "projects"), { recursive: true });
     await symlink(join(dir, "projects"), join(home, ".claude", "projects"));
-    await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
-    await writeFile(join(home, ".config", "nd-relay", "container-id"), "dev-1\n");
     expect((await run("hook", { stdin: input(), uid: 0 })).code).toBe(0);
     expect(await listSessions(dir, "dev-1")).toMatchObject([
       { containerId: "dev-1", sessionId: SESSION, transcriptPath: join(dir, "projects", "-work-app", `${SESSION}.jsonl`) },
@@ -90,20 +95,34 @@ describe("hook", () => {
       expect(result.err.join("\n")).not.toContain("ひみつ");
     }
     expect(await readdir(home)).not.toContain(".local");
-    // 共有ディレクトリの場所にファイルがあり、ディレクトリを作れない
-    await mkdir(state, { recursive: true });
-    await writeFile(join(state, "relay"), "");
+    // セッションファイルの置き場にファイルがあり、ディレクトリを作れない
+    await writeFile(join(relayDir, "sessions"), "");
     expect((await run("hook", { stdin: input() })).code).toBe(0);
     expect((await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }) })).code).toBe(0);
   });
 });
 
+describe("hook: コンテナの外（PC に残った hook）", () => {
+  it("どの出来事でも、何も書かず、待たずに 0 で終わる", async () => {
+    await outsideContainer();
+    await mkdir(state, { recursive: true });
+    const question = { tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "進めますか", options: [{ label: "はい" }] }] } };
+    const env = { CLAUDE_CODE_ENTRYPOINT: "cli" };
+    for (const stdin of [input(), input({ hook_event_name: "PermissionRequest", ...question }), input({ hook_event_name: "UserPromptSubmit" }), input({ hook_event_name: "SessionEnd" }), "{"]) {
+      const result = await run("hook", { stdin, env });
+      expect([result.code, result.out, result.err]).toEqual([0, [], []]);
+    }
+    const waited = await run("hook", { args: ["wait"], stdin: input({ hook_event_name: "Stop", background_tasks: [] }), env });
+    expect([waited.code, waited.out, waited.err]).toEqual([0, [], []]);
+    expect([await readdir(state), await readdir(relayDir)]).toEqual([[], []]);
+  });
+});
+
 describe("hook: 会話の状態", () => {
-  const relay = (): string => join(state, "relay");
   const env = { CLAUDE_PID: String(process.pid), CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
   const prompt = (): string => input({ hook_event_name: "UserPromptSubmit" });
   const event = (name: string): string => input({ hook_event_name: name, background_tasks: [{}] });
-  const read = async () => (await listSessions(relay(), "host"))[0];
+  const read = async () => (await listSessions(relayDir, "dev-1"))[0];
 
   it("Claude Code のプロセスをセッションファイルに残し、UserPromptSubmit から Stop・Interrupt までを作業の途中にする（対話でない起動でも）", async () => {
     const own = { pid: process.pid, started: await processStart(process.pid) };
@@ -127,12 +146,13 @@ describe("hook: 会話の状態", () => {
     expect(await read()).not.toHaveProperty("working");
     await run("hook", { stdin: prompt(), env });
     await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }), env });
-    expect(await readdir(join(relay(), "sessions"))).toEqual([]);
+    expect(await readdir(join(relayDir, "sessions"))).toEqual([]);
   });
 
   it("起動の遅れた Stop の hook は、次の作業の印を消さない", async () => {
     await run("hook", { stdin: input(), env });
-    const before = Date.now() - 1_000;
+    // hook の始まった時刻には、このプロセスの始まった時刻が入る
+    const before = performance.timeOrigin - 1_000;
     await run("hook", { stdin: prompt(), env });
     const fake = fakeIo({ home, env, stdin: event("Stop") });
     fake.io.scriptPath = join(state, "nd-runtime.mjs");
@@ -161,11 +181,10 @@ describe("hook: Claude Code の問い", () => {
   };
   const ANSWER = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000a1", answers: ["はい", "A, B"] };
   const answersOf = (answers: readonly string[]): Record<string, string | undefined> => ({ 進めますか: answers[0], 対象は: answers[1] });
-  const relay = (): string => join(state, "relay");
   const ask = (over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: QUESTION, ...over });
   const answered = (answers: readonly string[]): string => ask({ hook_event_name: "PostToolUse", tool_response: { ...QUESTION, answers: answersOf(answers) } });
   const opened = async (): Promise<string> => await vi.waitFor(async () => {
-    const [question] = await listQuestions(relay());
+    const [question] = await listQuestions(relayDir);
     if (question?.open !== true) throw new Error("問いが開かない");
     return question.question_id;
   }, { timeout: 4_000 });
@@ -173,15 +192,15 @@ describe("hook: Claude Code の問い", () => {
   it("問いが開いている間は印を置いて待ち、画面の答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
     const waiting = run("hook", { stdin: ask() });
     const questionId = await opened();
-    await putAnswer(relay(), SESSION, questionId, ANSWER);
+    await putAnswer(relayDir, SESSION, questionId, ANSWER);
     const result = await waiting;
     expect([result.code, result.err]).toEqual([0, []]);
     expect(JSON.parse(result.out.join(""))).toEqual({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { ...QUESTION, answers: answersOf(ANSWER.answers) } } } });
     const closing = await run("hook", { stdin: answered(ANSWER.answers) });
     expect([closing.code, closing.out, closing.err]).toEqual([0, [], []]);
-    expect(await listQuestions(relay())).toEqual([{ session_id: SESSION, question_id: questionId, open: false, answer: null, result: { input_id: ANSWER.input_id, delivered: true } }]);
-    await putAnswer(relay(), SESSION, questionId, null);
-    expect(await readdir(join(relay(), "questions"))).toEqual([]);
+    expect(await listQuestions(relayDir)).toEqual([{ session_id: SESSION, question_id: questionId, open: false, answer: null, result: { input_id: ANSWER.input_id, delivered: true } }]);
+    await putAnswer(relayDir, SESSION, questionId, null);
+    expect(await readdir(join(relayDir, "questions"))).toEqual([]);
   });
 
   it("端末で先に答えると、待っている hook が何も出さずに終わり、その後の画面の答えは置けない", async () => {
@@ -190,22 +209,22 @@ describe("hook: Claude Code の問い", () => {
     await run("hook", { stdin: answered(["いいえ", "A"]) });
     const result = await waiting;
     expect([result.code, result.out, result.err]).toEqual([0, [], []]);
-    await putAnswer(relay(), SESSION, questionId, ANSWER);
-    expect(await listQuestions(relay())).toEqual([]);
+    await putAnswer(relayDir, SESSION, questionId, ANSWER);
+    expect(await listQuestions(relayDir)).toEqual([]);
   });
 
   it("画面の答えと同時に端末で違う答えが通ったときは、通らなかった結果が残る", async () => {
     const waiting = run("hook", { stdin: ask() });
-    await putAnswer(relay(), SESSION, await opened(), ANSWER);
+    await putAnswer(relayDir, SESSION, await opened(), ANSWER);
     await waiting;
     await run("hook", { stdin: answered(["いいえ", "A"]) });
-    expect(await listQuestions(relay())).toMatchObject([{ open: false, result: { input_id: ANSWER.input_id, delivered: false } }]);
+    expect(await listQuestions(relayDir)).toMatchObject([{ open: false, result: { input_id: ANSWER.input_id, delivered: false } }]);
   });
 
   it("答えの数が問いの数と違えば、通らなかった結果を残して待ち続ける", async () => {
     const waiting = run("hook", { stdin: ask() });
-    await putAnswer(relay(), SESSION, await opened(), { ...ANSWER, answers: ["はい"] });
-    await vi.waitFor(async () => expect(await listQuestions(relay())).toMatchObject([{ open: true, answer: null, result: { delivered: false } }]));
+    await putAnswer(relayDir, SESSION, await opened(), { ...ANSWER, answers: ["はい"] });
+    await vi.waitFor(async () => expect(await listQuestions(relayDir)).toMatchObject([{ open: true, answer: null, result: { delivered: false } }]));
     await run("hook", { stdin: answered(["はい", "A"]) });
     expect((await waiting).out).toEqual([]);
   });
@@ -218,7 +237,7 @@ describe("hook: Claude Code の問い", () => {
     await opened();
     abort.abort();
     expect(await waiting).toBe(0);
-    expect([fake.out, fake.err, await listQuestions(relay())]).toEqual([[], [], []]);
+    expect([fake.out, fake.err, await listQuestions(relayDir)]).toEqual([[], [], []]);
   });
 
   it("SessionEnd は、その会話の開いている問いを閉じる", async () => {
@@ -226,30 +245,29 @@ describe("hook: Claude Code の問い", () => {
     await opened();
     await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }) });
     expect((await waiting).out).toEqual([]);
-    expect(await listQuestions(relay())).toEqual([]);
+    expect(await listQuestions(relayDir)).toEqual([]);
   });
 
   it("送らない会話・ほかのツール・問いの無い入力では、印を置かずに終わる", async () => {
     await run("hook", { stdin: ask(), env: { ND_RUNTIME_NO_RELAY: "1" } });
     await run("hook", { stdin: ask({ tool_name: "Bash" }) });
     await run("hook", { stdin: ask({ tool_input: { questions: [] } }) });
-    expect(await listQuestions(relay())).toEqual([]);
+    expect(await listQuestions(relayDir)).toEqual([]);
   });
 });
 
 describe("hook: 画面から会話へ送る文", () => {
   const CLI = { CLAUDE_CODE_ENTRYPOINT: "cli" };
   const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory の画面から ops が送った）\nテストも足して" };
-  const relay = (): string => join(state, "relay");
   const event = (name: string, over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, transcript_path: transcript(), hook_event_name: name, ...over });
   const waitHook = (stdin = event("Stop", { background_tasks: [] }), env: NodeJS.ProcessEnv = CLI) => run("hook", { args: ["wait"], stdin, env });
-  const idleFile = (): string => join(relay(), "messages", `${SESSION}.idle`);
+  const idleFile = (): string => join(relayDir, "messages", `${SESSION}.idle`);
   const idle = async (other?: string): Promise<string> => await vi.waitFor(async () => {
     const token = await readFile(idleFile(), "utf8");
     if (token === other) throw new Error("次の hook が待ち始めない");
     return token;
   }, { timeout: 4_000 });
-  const put = (message: typeof MESSAGE | null = MESSAGE) => putMessage(relay(), SESSION, message);
+  const put = (message: typeof MESSAGE | null = MESSAGE) => putMessage(relayDir, SESSION, message);
 
   it("起動・作業の終わり・Esc の後に待ち、置いた文を標準エラーに出して終了コード 2 で終わる。同じ文をもう一度置いても渡らない", async () => {
     for (const stdin of [event("SessionStart", { source: "startup" }), event("Stop", { background_tasks: [] }), event("Interrupt")]) {
@@ -258,14 +276,14 @@ describe("hook: 画面から会話へ送る文", () => {
       expect(await put()).toMatchObject({ handed: null, message: MESSAGE.input_id });
       const result = await waiting;
       expect([result.code, result.out, result.err]).toEqual([2, [], [MESSAGE.text]]);
-      expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: MESSAGE.input_id }]);
+      expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: MESSAGE.input_id }]);
       const again = waitHook();
       await idle();
       expect(await put()).toMatchObject({ phase: "idle", message: null, handed: MESSAGE.input_id });
       await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
       expect((await again).code).toBe(0);
       await put(null);
-      expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+      expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
     }
   });
 
@@ -279,7 +297,7 @@ describe("hook: 画面から会話へ送る文", () => {
     await writeFile(idleFile(), "gone");
     expect(await put()).toMatchObject({ message: MESSAGE.input_id });
     await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
-    expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+    expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
   });
 
   it("次の hook が待ち始めると前の hook は終わり、文は 1 回だけ渡る", async () => {
@@ -300,7 +318,7 @@ describe("hook: 画面から会話へ送る文", () => {
     };
     expect(await late("UserPromptSubmit", 2_000, false)).toBe(0);
     expect(await late("Stop", 1_000, true)).toBe(0);
-    expect(await listMessages(relay())).toMatchObject([{ phase: "busy" }]);
+    expect(await listMessages(relayDir)).toMatchObject([{ phase: "busy" }]);
   });
 
   it("会話が終わると、文を受け取れない状態になる", async () => {
@@ -309,7 +327,7 @@ describe("hook: 画面から会話へ送る文", () => {
     await run("hook", { stdin: event("SessionEnd"), env: CLI });
     expect((await waiting).code).toBe(0);
     expect(await put()).toMatchObject({ phase: "closed", message: null });
-    expect(await listMessages(relay())).toEqual([]);
+    expect(await listMessages(relayDir)).toEqual([]);
   });
 
   it("対話でない起動（claude -p）・送らない会話・裏の作業が残る終わり・会話の圧縮では、待たずに終わる", async () => {
@@ -319,7 +337,7 @@ describe("hook: 画面から会話へ送る文", () => {
     }
     expect((await waitHook(event("Stop", { background_tasks: [{ id: "b1" }] }))).code).toBe(0);
     expect((await waitHook(event("SessionStart", { source: "compact" }))).code).toBe(0);
-    expect(await listMessages(relay())).toEqual([]);
+    expect(await listMessages(relayDir)).toEqual([]);
   });
 });
 
@@ -405,16 +423,27 @@ describe("hook-install・hook-uninstall", () => {
     }
   });
 
-  it("登録済みで、常駐サービスの写しと違う配布物から打つと、写しも設定も変えずに install を案内する", async () => {
-    await writeState(state, { extra_config_dirs: [], machine_id: "mch_example", token: "example" });
+  it("PC で hook-install を打つと、何も変えずに終了コード 1 で断り、開発コンテナの中で打つよう案内する", async () => {
+    await outsideContainer();
+    await writeFile(settings, '{"model":"opus"}');
     const result = await run("hook-install", { script });
     expect(result.code).toBe(1);
-    expect(result.err.join("\n")).toContain("install");
-    expect(await readdir(state)).toEqual(["state.json"]);
-    await expect(lstat(settings)).rejects.toThrow();
+    expect(result.err.join("\n")).toContain("開発コンテナの中で");
+    expect(await read()).toBe('{"model":"opus"}');
+    await expect(lstat(state)).rejects.toThrow();
+  });
+
+  it("PC で hook-uninstall を打つと、この PC の写しを呼ぶ hook だけを外し、コンテナ用の hook は残す", async () => {
+    await outsideContainer();
+    const groups = (runtime: string) => [{ hooks: [{ type: "command", command: `/usr/bin/node ${runtime} hook`, timeout: 10 }] }];
+    const ofContainer = groups("/home/dev/.local/state/nd-runtime/nd-runtime.mjs");
+    await writeFile(settings, JSON.stringify({ hooks: { SessionStart: [...ofContainer, ...groups(join(state, "nd-runtime.mjs"))] } }));
+    expect((await run("hook-uninstall", { script })).code).toBe(0);
+    expect(JSON.parse(await read())).toEqual({ hooks: { SessionStart: ofContainer } });
   });
 
   it("開発コンテナの外で root なら止める", async () => {
+    await outsideContainer();
     expect((await run("hook-install", { script, uid: 0 })).code).toBe(2);
   });
 });

@@ -5,7 +5,7 @@ import type { TitleScan, TitleSource } from "@nd-factory/contracts/machine-endpo
 import { cut } from "./approvals.ts";
 
 // 会話ログから、会話のタイトルの元になる値を読む（docs/nd-factory/detail/machines.md の「会話のタイトル」）。
-// ホストの会話ログは nd ランタイムが、開発コンテナの会話ログは収集コンテナが、同じ関数で読む。会話ログには書かない
+// 会話ログは収集コンテナの中で読む。会話ログには書かない
 
 const READ_BYTES = 1_048_576;
 /** 1 回に読む量の上限。続きは次の回に読む */

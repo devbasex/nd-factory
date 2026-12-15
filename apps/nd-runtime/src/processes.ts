@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { createCommandRunner, type CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
 // Claude Code のプロセスがまだあるかを確かめる部分。プロセスの番号は使い回されるので、始まった時刻の印と組にして見分ける。
@@ -21,21 +20,13 @@ export function parseProcStat(text: string): SessionProcess | null {
   return { pid, started };
 }
 
-/** このマシンのプロセスの、始まった時刻の印。プロセスが無ければ null、有無を確かめられなければ投げる */
-export async function processStart(pid: number, platform: NodeJS.Platform = process.platform, env: CommandRunner = createCommandRunner("env")): Promise<string | null> {
-  if (platform === "linux") {
-    try {
-      return parseProcStat(await readFile(`/proc/${pid}/stat`, "utf8"))?.started ?? null;
-    } catch (error) {
-      // ESRCH は、開いた後に終わったとき
-      if (isErrno(error, "ENOENT") || isErrno(error, "ESRCH")) return null;
-      throw error;
-    }
+/** コンテナの中のプロセスの、始まった時刻の印。プロセスが無ければ null、有無を確かめられなければ投げる */
+export async function processStart(pid: number): Promise<string | null> {
+  try {
+    return parseProcStat(await readFile(`/proc/${pid}/stat`, "utf8"))?.started ?? null;
+  } catch (error) {
+    // ESRCH は、開いた後に終わったとき
+    if (isErrno(error, "ENOENT") || isErrno(error, "ESRCH")) return null;
+    throw error;
   }
-  // 時刻帯と言語で文字が変わらないようにする
-  const result = await env(["TZ=UTC", "LC_ALL=C", "ps", "-p", String(pid), "-o", "stat=,lstart="], { timeoutMs: 5_000 });
-  const [, state, started] = /^\s*(\S+)\s+(.+?)\s*$/.exec(result.stdout) ?? [];
-  if (result.code === 0 && state !== undefined && started !== undefined) return state.startsWith("Z") ? null : started;
-  if (result.code === 1 && result.stdout.trim() === "" && result.stderr.trim() === "") return null;
-  throw new Error("ps を読めません");
 }

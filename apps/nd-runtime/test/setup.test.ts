@@ -99,7 +99,7 @@ const exists = (path: string) =>
   );
 
 describe("setupCommand", () => {
-  it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスと hook までを 1 回で終える", async () => {
+  it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスまでを 1 回で終える", async () => {
     const seen = await registrationServer();
     const result = await run({ answers: ["999999", CONFIRM] });
     expect(result.code).toBe(0);
@@ -112,7 +112,7 @@ describe("setupCommand", () => {
     expect(result.installs).toHaveLength(1);
     expect(result.shown).toContain("acme-owner さんのアカウントに登録します");
     expect(result.shown).toContain("画面に出ている 6 桁の確認コード");
-    expect(result.shown).toContain("hook");
+    expect(result.shown).toContain("Claude Code の設定には何も追加しません");
     // 登録コード・確認コード・token の値は端末に出さない
     expect(result.shown).not.toContain(CODE_SECRET);
     expect(result.shown).not.toContain(CONFIRM);
@@ -180,7 +180,7 @@ describe("setupCommand", () => {
     expect(await readdir(dir)).toEqual(before);
   });
 
-  it("同じアカウントに登録済みのマシンでは、キーを作り直さず、更新として常駐サービスと hook を入れ直す", async () => {
+  it("同じアカウントに登録済みのマシンでは、キーを作り直さず、更新として常駐サービスを入れ直す", async () => {
     const seen = await registrationServer({ update: true });
     await initCommand(dir, { newKey: false, force: false }, fakeIo({ home: root }).io, { probe: PROBE, helperSource: "// swift" });
     const registered = { ...(await readState(dir))!, token: TOKEN, machine_id: MACHINE_ID, machine_state: "online" as const };

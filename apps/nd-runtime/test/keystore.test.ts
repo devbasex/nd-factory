@@ -304,7 +304,7 @@ describe("initCommand", () => {
   /** 登録を終えたマシンの状態を `state.json` に重ねる */
   async function setRegistered(over: Record<string, unknown>): Promise<void> {
     const state = await readState(dir);
-    await writeState(dir, { ...state!, extra_config_dirs: [], api: "https://api.example.test", machine_id: MACHINE_ID, token: TOKEN, ...over });
+    await writeState(dir, { ...state!, api: "https://api.example.test", machine_id: MACHINE_ID, token: TOKEN, ...over });
   }
 
   it("端末キーを作り、保管庫とフィンガープリントを状態に書いて表示する", async () => {
