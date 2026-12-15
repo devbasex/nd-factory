@@ -957,7 +957,16 @@ textarea {
   /* 状態の印の幅と、印から項目名までの間隔。開いた中身の左端を項目名にそろえるのに使う */
   --nd-settings-mark-size: 1.5em;
   --nd-settings-indent: calc(var(--nd-settings-mark-size) + var(--space-2));
-  border-block-end: 1px solid var(--color-border);
+  /* 開いても項目名の位置が動かないよう、閉じた項目にも透明な枠を持たせる */
+  border: 1px solid transparent;
+  border-block-end-color: var(--color-border);
+}
+/* 開いた項目は、見出しの帯と中身をつないだカードにする */
+.nd-settings-item:has(> .nd-settings-head[aria-expanded="true"]) {
+  margin-block: var(--space-2);
+  border-color: var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
 }
 .nd-settings-head {
   display: flex;
@@ -965,13 +974,43 @@ textarea {
   gap: var(--space-2);
   inline-size: 100%;
   min-block-size: 44px;
-  padding: var(--space-2) 0;
+  padding: var(--space-2);
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition: background-color var(--motion-color);
+}
+.nd-settings-head:hover {
+  background: var(--color-hover);
+}
+.nd-settings-head:focus-visible {
+  outline-offset: -2px;
+}
+/* 開いた見出しの帯。ホバーしても帯の色は変えず、項目名の下線で示す */
+.nd-settings-head[aria-expanded="true"] {
+  border-start-start-radius: calc(var(--radius-base) - 1px);
+  border-start-end-radius: calc(var(--radius-base) - 1px);
+  background: var(--color-primary-soft);
+}
+.nd-settings-head:hover .nd-settings-name > strong {
+  text-decoration: underline;
+}
+/* 開閉の印（シェブロン）。閉じると右、開くと下を向く */
+.nd-settings-head::after {
+  content: "";
+  flex: none;
+  inline-size: 0.5em;
+  block-size: 0.5em;
+  margin-inline: var(--space-1);
+  border-block-end: 2px solid currentcolor;
+  border-inline-end: 2px solid currentcolor;
+  transform: rotate(-45deg);
+}
+.nd-settings-head[aria-expanded="true"]::after {
+  transform: rotate(45deg);
 }
 .nd-settings-name {
   display: flex;
@@ -989,9 +1028,11 @@ textarea {
 .nd-settings-item[data-item-state="action"] .nd-settings-mark {
   color: var(--color-tone-failed-text);
 }
+/* 中身の左端は、見出しの内側の余白と印の分を下げて項目名にそろえる */
 .nd-settings-body {
-  padding-block-end: var(--space-3);
-  padding-inline-start: var(--nd-settings-indent);
+  border-block-start: 1px solid var(--color-border);
+  padding: var(--space-3) var(--space-2);
+  padding-inline-start: calc(var(--space-2) + var(--nd-settings-indent));
 }
 
 /* 下端の帯。スマートフォンでは出さない */

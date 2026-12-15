@@ -51,6 +51,10 @@
       }
     },
     "primary": {
+      "soft": {
+        "$value": "#45332b",
+        "$type": "color"
+      },
       "bg": {
         "$value": "#eb9a7b",
         "$type": "color"
