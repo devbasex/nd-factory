@@ -136,3 +136,15 @@ export async function smallTargets(page: Page): Promise<string[]> {
       .map(({ e, box }) => `${e.tagName} ${e.textContent?.trim()} ${box.width}x${box.height}`);
   });
 }
+
+// 文言が枠からはみ出したボタンと見出し（#690）。省略記号で切ると決めた要素と、幅を持たない inline の要素は数えない
+export async function overflowingLabels(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const selector = 'button, summary, [role="button"], a.nd-button, h1, h2, h3, h4, h5, h6';
+    return [...document.querySelectorAll<HTMLElement>(selector)]
+      .filter((e) => e.checkVisibility() && e.clientWidth > 0)
+      .filter((e) => getComputedStyle(e).textOverflow !== "ellipsis")
+      .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
+      .map((e) => `${e.tagName} ${e.textContent?.trim()} ${e.scrollWidth}x${e.scrollHeight}>${e.clientWidth}x${e.clientHeight}`);
+  });
+}

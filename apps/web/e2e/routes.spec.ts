@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ROUTES } from "../src/routes/route-table.ts";
-import { smallTargets } from "./support/measure.ts";
+import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 画面マップの 10 本のルートと戻り先
@@ -23,11 +23,12 @@ const TITLES: Record<string, string> = {
 };
 
 for (const route of ROUTES) {
-  test(`${route.id} ${route.path} を直に開くと画面が出て、押せる要素は下限の大きさ以上で横にはみ出さない`, async ({ page }) => {
+  test(`${route.id} ${route.path} を直に開くと画面が出て、押せる要素は下限の大きさ以上で、ボタンと見出しの文言も画面も横にはみ出さない`, async ({ page }) => {
     await page.goto(`${DUMMY}${concrete(route.path)}`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[route.id]!);
     await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
     expect(await smallTargets(page)).toEqual([]);
+    expect(await overflowingLabels(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
