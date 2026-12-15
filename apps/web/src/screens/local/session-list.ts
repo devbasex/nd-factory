@@ -163,6 +163,8 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       tool_use_id: null,
       // name は、この項目ができる前に端末へ置いた写しには無い
       name: name ?? repository,
+      // 会話がまだ無いので、nd ランタイムの決めたタイトルも無い
+      title: null,
       role: "organizer",
       started_at: created_at,
       last_chunk_at: null,

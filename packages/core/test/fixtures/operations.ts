@@ -20,14 +20,14 @@ export const projectsRename = defineOperation({
 });
 
 // 委任の run から呼べる書く操作
-export const sprintsCreate = defineOperation({
+export const reportsCreate = defineOperation({
   ...pending,
-  name: "sprints.create",
+  name: "reports.create",
   features: ["F7"],
   access: "write",
   delegationKind: "run",
   idempotencyKey: true,
-  auditKeys: ["project_id", "sprint_id"],
+  auditKeys: ["project_id", "message_id"],
 });
 
 // 要素によって人だけになる操作
@@ -46,4 +46,4 @@ export const teamsRename = defineOperation({ ...pending, name: "teams.rename", f
 export const runnerEventsAppend = defineOperation({ ...pending, name: "runner.events.append", endpoint: "runner", access: "write", auditKeys: ["lane_id"] });
 
 // 手元のマシン向けの経路
-export const machineLanesPull = defineOperation({ ...pending, name: "machine.lanes.pull", endpoint: "machine", access: "read" });
+export const machineRunsPull = defineOperation({ ...pending, name: "machine.runs.pull", endpoint: "machine", access: "read" });

@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { generatePath, Navigate, RouterProvider, useLocation, useParams } from "react-router";
+import { Navigate, RouterProvider, useLocation, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { MachineRegisterScreen } from "../screens/me-machine-setup.tsx";
@@ -10,7 +10,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -31,9 +31,6 @@ import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
-import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
-import { SprintStartScreen } from "../screens/sprint-start.tsx";
-import { SprintsScreen } from "../screens/sprints.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
 import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
@@ -88,7 +85,7 @@ export type AppDeps = {
   clock?: Clock;
   // R14 の利用者の表示の出所。read はルートごとのクライアントで users.get を読む（ダミー）。無ければ起動が読んだ users.get の結果（本番）
   selfFrom?: "read";
-  // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口（ダミー）。無ければ画面は出さない
+  // R14 のサインインの手段をつなぐ流れと、今のログインの連携の解除の入口（ダミー）。無ければ画面は出さない
   linkLogin?: LinkLogin;
   unlinkCurrent?: UnlinkCurrent;
   // 本番のつなぐ入口を、起動が返した API の出所から作る。returned は起動が受けた連携の戻りの検索の値
@@ -213,29 +210,12 @@ export function useFrameData(client: RouteClient<"frame">, skip: boolean, online
   return useMemo(() => ({ teams, projects, reloadPlaces: reload }), [teams, projects, reload]);
 }
 
-const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-
-function placesOf(teams: TeamRows, projects: ProjectRows): NonNullable<FrameState["places"]> {
-  const projectsOf = (rows: ProjectRows, nested: boolean) =>
-    rows.toSorted(byName).map((p) => ({ to: generatePath(routePath("R3"), { projectId: p.project_id }), name: p.name, ...(nested ? { nested } : {}) }));
-  const held = new Set(teams.map((t) => t.team_id));
-  return [
-    ...teams.toSorted(byName).flatMap((t) => [
-      { to: generatePath(routePath("R9"), { teamId: t.team_id }), name: t.name },
-      ...projectsOf(projects.filter((p) => p.team_id === t.team_id), true),
-    ]),
-    ...projectsOf(projects.filter((p) => !held.has(p.team_id)), false),
-  ];
-}
-
-// 枠の操作の読み出しと今のルートから、場所の一覧と対象のチームの役割を作る。
-// 場所の一覧は、チームを名前順に、その下にチームのプロジェクトを名前順に並べる。チームの行の無いプロジェクトは最後に置く
+// 枠の操作の読み出しと今のルートから、プロジェクトとチームの対応と、対象のチームの役割を作る
 /** @internal */
 export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
   const { teams, projects, reloadPlaces } = source;
-  const places = teams === null && projects === null ? null : placesOf(teams ?? [], projects ?? []);
   return {
-    places,
+    projectNames: new Map((projects ?? []).map((p) => [p.project_id, p.name])),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role })),
     ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
@@ -307,8 +287,8 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
-// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの外しの入口を起動の組み立てから渡す。
-// 本番は、今のログインの外しとサインアウトを、起動が渡したサインアウトの部品で行う
+// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
+// 本番は、今のログインの連携の解除とサインアウトを、起動が渡したサインアウトの部品で行う
 function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const entry = useContext(SignoutContext);
@@ -342,9 +322,6 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
 /** ルートごとの機能の画面。R1 のほかのルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
 export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
   R2: (p) => <HomeRoute {...p} />,
-  R3: routed("R3", SprintsScreen),
-  R4: routed("R4", SprintStartScreen),
-  R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
   R9: (p) => <TeamRoute {...p} />,
   R14: (p) => <MeRoute {...p} />,
@@ -356,14 +333,24 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
 };
 
 // 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。
-// プロジェクトの設定の古い URL は、枠の projects.list でチームを引くので、読めるまで待つ。ほかは / へ移す
+// プロジェクトの古い URL は、枠の projects.list か端末の写しでチームを引くので、読めるまで待つ。ほかは / へ移す
 function MovedRoute() {
   const { pathname, search } = useLocation();
   const { projects } = useContext(FrameSourceContext);
-  const projectTeams = useMemo(() => (projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id]))), [projects]);
-  const to = movedPath(pathname, search, projectTeams);
-  if (to === "waiting") return <Loading />;
-  return <Navigate to={to ?? "/"} replace />;
+  const stored = useContext(SessionFeedContext).projects;
+  const { setTeam } = useContext(FrameChoiceContext);
+  const projectTeams = useMemo(() => {
+    const listed = projects ?? (stored.length === 0 ? null : stored);
+    return listed === null ? null : new Map(listed.map((p) => [p.project_id, p.team_id]));
+  }, [projects, stored]);
+  const moved = movedPath(pathname, search, projectTeams);
+  const teamId = moved === null || moved === "waiting" ? undefined : moved.teamId;
+  useEffect(() => {
+    if (teamId !== undefined) setTeam(teamId);
+  }, [teamId, setTeam]);
+  if (moved === "waiting") return <Loading />;
+  // チームを選び直したときは、最後に開いた会話でなく、そのチームのセッションの一覧を見せる
+  return <Navigate to={moved?.to ?? "/"} replace state={teamId === undefined ? undefined : { showList: true }} />;
 }
 
 // チームの切り替えの「チームを作る」。teams.create は枠の操作の表に無いので、R9 のクライアントで送る（R2 と同じ）
@@ -479,6 +466,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
             choice.setTeam(null);
             choice.setMode("machine");
           }}
+          onTeamList={choice.setTeam}
         />
       }
       // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
@@ -617,7 +605,7 @@ function signoutUiOf(set: (update: (view: SignoutView) => SignoutView) => void, 
   };
 }
 
-/** R14 の今のログインの外しの入口。サインインのまま止まったら、手順の途中に出した文を消す @internal */
+/** R14 の今のログインの連携の解除の入口。サインインのまま止まったら、手順の途中に出した文を消す @internal */
 export function unlinkCurrentOf(port: SignoutPort, ui: SignoutUi, clear: () => void, clock: Clock): UnlinkCurrent {
   return async (login) => {
     const item = { idp: login.idp, subject: login.subject, bound_auth_time: login.bound_auth_time, idempotency_key: newIdempotencyKey(clock) };

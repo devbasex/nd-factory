@@ -11,11 +11,10 @@ export const CONNECTIONS = ["online", "offline", "pending"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 export type Connection = (typeof CONNECTIONS)[number];
 
-// プロジェクトとスプリントは、生成した見本の ID（packages/contracts/src/operations/samples.ts）にする。
-// プロジェクトで絞る一覧のダミーは、見本に無いプロジェクトを 404 にするため（スプリントの一覧 R3 など）
+// プロジェクトは、生成した見本の ID（packages/contracts/src/operations/samples.ts）にする。
+// プロジェクトで絞る読み出しのダミーは、見本に無いプロジェクトを 404 にするため
 const SAMPLE_PARAMS: Readonly<Record<string, string>> = {
   projectId: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-  sprintId: "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
 };
 const concrete = (path: string) => path.replace(/:(\w+)/g, (_, name: string) => SAMPLE_PARAMS[name] ?? "x_1");
 

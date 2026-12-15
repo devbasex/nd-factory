@@ -21,11 +21,11 @@ const transcript = (name = "s1"): string => join(fake.projects, "-work-app", `${
 describe("listSessions", () => {
   it("役割が organizer と conductor のセッションファイルを、コンテナの ID を付けて返す。*.status.json を読まない", async () => {
     await writeSessionFile(fake.relay, { id: "w-org", role: "organizer", transcriptPath: transcript("a") });
-    await writeSessionFile(fake.relay, { id: "w-lane", role: "conductor", transcriptPath: transcript("b") });
+    await writeSessionFile(fake.relay, { id: "w-impl", role: "conductor", transcriptPath: transcript("b") });
     await writeStatusFile(fake.relay, "w-org", sampleStatus());
     const list = await listSessions(fake.relay, "host");
     expect(list.map((s) => [s.containerId, s.sessionId, "role" in s ? s.role : null])).toEqual([
-      ["host", "w-lane", "conductor"],
+      ["host", "w-impl", "conductor"],
       ["host", "w-org", "organizer"],
     ]);
     expect(list.every((s) => !isSkipped(s))).toBe(true);

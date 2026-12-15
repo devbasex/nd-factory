@@ -7,10 +7,13 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { sessionReport, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createClock } from "@nd-factory/core/clock";
+import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createSessionManager, refuseUnsafeArgs, sessionNames, type SessionManager } from "../src/session-containers.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { readState } from "../src/state.ts";
+import { createHarness, type Harness, START_MS } from "./fixtures/run-harness.ts";
 import { MACHINE_ID, TOKEN } from "./support.ts";
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
@@ -442,10 +445,47 @@ describe("runCommand: セッションのコンテナの指示", () => {
     await h.runUntil(() => server.approvals.length > 0);
     await h.runFor(130_000);
     expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: 12, pr: 80, step: "approve_merge", digest })]);
-    server.instructions = [{ kind: "session_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest, word: "approved", reason: null }];
+    server.answers = [{ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest, word: "approved", reason: null }];
     await h.runUntil(() => ran.length > 0);
     expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "run", "12", "--approve", "--detach"]);
+    // もう待っていない承認への答えは打たず、渡せなかったことを知らせる
+    server.answers = [{ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a2", container_id: SES, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null }];
+    await h.runUntil(() => server.answerResults.length > 0);
+    expect(server.answerResults).toMatchObject([{ answer_id: "01890a5d-ac96-774b-bcce-0000000000a2", state: "failed", reason: "approval_changed" }]);
+    expect(ran).toHaveLength(1);
     expect(server.invalid).toBe(0);
+  });
+
+  it("応答を検証できない間は、新しい指示を実行せず、動いているものを止めない。検証できたら、報告してから続ける", async () => {
+    const time = { now: () => START_MS };
+    const api = await makeInstallation(createClock(() => time.now()));
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, response_trust: { key: api.key } } });
+    const { server, clock } = h;
+    time.now = () => clock.now();
+    server.signer = api.sign;
+    const docker = fakeDocker();
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
+
+    // 署名できない相手が、止める指示を返す
+    server.signer = null;
+    server.sessionInstructions = [instruction({ generation: 2, kind: "stop" })];
+    const before = server.paths.length;
+    await h.runFor(1_800_000);
+    expect(server.paths.length).toBeGreaterThan(before);
+    expect(server.paths.slice(before)).not.toContain("/v1/machine/session_instructions/list");
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
+    expect((await readState(h.dir))?.response_unverified).toBe(true);
+
+    server.signer = api.sign;
+    server.heartbeats.length = 0;
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "stopped") && server.heartbeats.length >= 2);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(false);
+    expect(server.heartbeats[0]?.reports).toEqual(["response_unverified"]);
+    expect(server.heartbeats.at(-1)?.reports).toBeUndefined();
   });
 
   it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、画面の回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
@@ -496,7 +536,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: null, pr: null, step: "ask", what: question.question, digest })]);
     expect(server.approvals[0]).not.toHaveProperty("asker");
     expect(server.approvals[0]?.material.ask).toMatchObject({ question_id: question.id, options: [{ label: "足す" }, { label: "足さない" }], recommendation: question.recommendation, asked_at: "2026-12-13T14:00:00.000Z" });
-    server.instructions = [{ kind: "ask_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: null, digest, question_id: question.id, option: "足さない", note: null, by: "acme-dev" }];
+    server.answers = [{ kind: "ask", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: null, digest, question_id: question.id, option: "足さない", note: null, by: "acme-dev" }];
     await h.runUntil(() => ran.length > 0);
     expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "ask", "answer", question.id, "--option=足さない", "--by=acme-dev"]);
     expect(server.invalid).toBe(0);

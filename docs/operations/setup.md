@@ -177,7 +177,7 @@ DB の用意の関数は、プロジェクトの役割のパスワードを SCRA
 - 既にあるクラスタ（この値を持たない版のスタックで作ったもの・群をスタックの外で書き換えたもの）は、この値を持つ版を反映した後（設置のコマンドの `deploy` か反映のパイプライン）に、次の順で書き込みのインスタンスを再起動して実効値を確かめる。スタックは再起動しない。各コマンドの末尾には、反映した先の `--profile <profile> --region <region>` を付ける（例では「…」と略す）
 
 1. 書き込みのインスタンスと群の反映の状態を読む: `aws rds describe-db-clusters --db-cluster-identifier <prefix>-<environment>-progress-db --query 'DBClusters[0].DBClusterMembers[?IsClusterWriter].[DBInstanceIdentifier,DBClusterParameterGroupStatus]' …`。状態が `pending-reboot` なら 2 へ進む。`in-sync` でも 3 で実効値を確かめる
-2. 書き込みのインスタンスを再起動し、使えるまで待つ: `aws rds reboot-db-instance --db-instance-identifier <1 の名前> …` の後に `aws rds wait db-instance-available --db-instance-identifier <1 の名前> …`。再起動の間は進行表の DB へ接続できないため、ホステッドのレーンが動いていない時間に打つ
+2. 書き込みのインスタンスを再起動し、使えるまで待つ: `aws rds reboot-db-instance --db-instance-identifier <1 の名前> …` の後に `aws rds wait db-instance-available --db-instance-identifier <1 の名前> …`。再起動の間は進行表の DB へ接続できないため、ホステッドの実行が動いていない時間に打つ
 3. 1 を打ち直して状態が `in-sync` であることを読み、実効値を読む: `aws rds-data execute-statement --resource-arn <クラスタの ARN> --secret-arn <管理の役割の秘密の器の ARN> --database postgres --sql "SHOW rds.restrict_password_commands" …` が `on` を返すことを確かめる。一時停止の後は `DatabaseResumingException` が返るため、間を置いて打ち直す。`off` なら群の値がスタックの値と合っているかを確かめて 2 から打ち直す
 
 実効値が `on` になるまで、プロジェクトの役割のパスワードの差し替えを始めない（始めても関数が止まり、保留が残る）。

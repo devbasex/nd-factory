@@ -6,7 +6,7 @@ import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
-import type { LaneHeartbeat, LaneMachineRoutes } from "../sprints/machine.ts";
+import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
@@ -71,7 +71,7 @@ export async function ownerNameOf(deps: Pick<MachineEndpointDeps, "db">, auth: P
   }
 }
 
-export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
+export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
   const parsed = heartbeatRequest.safeParse(body);
   if (!parsed.success) return { kind: "invalid" };
   const request = parsed.data;
@@ -95,7 +95,6 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const also: TransactItem[] = [];
   if (!request.paused) {
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
-    if (request.lanes !== undefined) set["lanes"] = request.lanes;
     if (request.containers !== undefined) set["containers"] = request.containers.state;
     if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
     also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
@@ -120,13 +119,13 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   if (outcome === "conflict") return { kind: "conflict" };
   if (outcome === "invalid") return { kind: "invalid" };
 
-  // 要求の照合と記録が確定した後に、レーンごとの別のトランザクションで書く。失敗しても差し替えた token は返す
+  // 要求の照合と記録が確定した後に、承認の依頼ごとの別のトランザクションで書く。失敗しても差し替えた token は返す
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
-  let laneReply: LaneHeartbeat = {};
+  let approvalsReply: ApprovalsHeartbeat = {};
   try {
-    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], waiting: request.approvals_waiting, containers: request.containers?.sessions, paused: request.paused, nowMs, log: context.log });
+    approvalsReply = await approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, log: context.log });
   } catch (error) {
-    context.log.error("レーンの進みを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+    context.log.error("承認の依頼を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
 
   let hasSessionInstructions = false;
@@ -152,7 +151,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(deps.socketUrl === null ? {} : { socket_url: deps.socketUrl }),
       ...(first && ownerName !== null ? { owner_name: ownerName } : {}),
       ...(hasInputs ? { has_inputs: true } : {}),
-      ...laneReply,
+      ...approvalsReply,
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },

@@ -1,14 +1,12 @@
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.json";
-import stoppedIssuesListDoc from "@nd-factory/contracts/generated/dummy/stopped_issues.list.json";
-import sprintsListDoc from "@nd-factory/contracts/generated/dummy/sprints.list.json";
 import organizersListDoc from "@nd-factory/contracts/generated/dummy/organizers.list.json";
 import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App, type AppDeps, type FrameSource, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
+import { App, type AppDeps, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
 import type { FrameState } from "../src/app/operations.ts";
 import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
@@ -284,14 +282,10 @@ describe("useFrameData", () => {
     return { seen, move: (r: RouteId, p: RouteParams) => view.rerender(<Probe route={r} params={p} />) };
   }
 
-  it("場所の一覧を枠の操作の結果から作る", async () => {
-    const { seen } = probe(sender(), "R3", { projectId: PROJECT });
-    await vi.waitFor(() => expect(seen.frame?.places).toHaveLength(3));
-    expect(seen.frame?.places).toEqual([
-      { to: `/t/${TEAM_A}`, name: "acme" },
-      { to: `/p/${PROJECT}`, name: "acme-web", nested: true },
-      { to: `/t/${TEAM_B}`, name: "acme-lab" },
-    ]);
+  it("プロジェクトの名前と割り当てたチームを、枠の操作の結果から作る", async () => {
+    const { seen } = probe(sender(), "R2", {});
+    await vi.waitFor(() => expect(seen.frame?.projectNames).toEqual(new Map([[PROJECT, "acme-web"]])));
+    expect(seen.frame?.projectTeams).toEqual(new Map([[PROJECT, TEAM_A]]));
   });
 
   it("前に開いたチームと役割が違っても、対象のチームの役割を渡す。対象の行が 2 ページ目にあっても読んでから決める", async () => {
@@ -302,18 +296,8 @@ describe("useFrameData", () => {
     // プロジェクトの項目は、前に開いたチームでなく、プロジェクトの割り当て先のチームで決める
     expect(seen.frame?.role({ team_id: TEAM_A })).toBe("owner");
     // 役割で出し分けないルートでは unknown
-    move("R3", { projectId: PROJECT });
+    move("R2", {});
     expect(seen.frame?.role(null)).toBe("unknown");
-  });
-
-  it("一覧はチームを名前順、その下にプロジェクトを名前順に並べ、チームの見えないプロジェクトを最後に置く", () => {
-    const team = (team_id: string, name: string) => ({ team_id, name, my_role: "owner" });
-    const project = (project_id: string, team_id: string, name: string) => ({ project_id, team_id, name });
-    const source = {
-      teams: [team("t-b", "beta"), team("t-a", "acme")],
-      projects: [project("p-x", "t-x", "alone"), project("p-2", "t-a", "web"), project("p-1", "t-a", "api"), project("p-3", "t-b", "lab")],
-    } as unknown as FrameSource;
-    expect(frameStateOf(source, "R2", {}).places?.map((p) => `${p.nested ? "- " : ""}${p.name}`)).toEqual(["acme", "- api", "- web", "beta", "- lab", "alone"]);
   });
 
   it("teams.list の全ページを読むまでは役割を unknown にする", async () => {
@@ -329,17 +313,32 @@ describe("useFrameData", () => {
       },
     });
     const { seen } = probe(send, "R9", { teamId: TEAM_A });
-    await vi.waitFor(() => expect(seen.frame?.places).toEqual([{ to: `/p/${PROJECT}`, name: "acme-web" }]));
+    await vi.waitFor(() => expect(seen.frame?.projectNames.get(PROJECT)).toBe("acme-web"));
     expect(seen.frame?.role(null)).toBe("unknown");
     await act(async () => release?.());
     await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
   });
 
-  it("読めないときは場所の一覧と役割を出さない", async () => {
+  it("プロジェクトのページの古い URL は、ヘッダーのチームをそのプロジェクトのチームに替えて、セッションの一覧へ移す（#632）", async () => {
+    window.history.replaceState(null, "", `/p/${PROJECT}/sprints/spr_1`);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(host);
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
+    await act(async () => root.render(<App deps={deps({ sender: () => sender() })} state={ready} />));
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/"));
+    click(host.querySelector(".nd-teams > button"));
+    await vi.waitFor(() => expect(host.querySelector('.nd-teams [aria-pressed="true"]')?.getAttribute("data-team")).toBe(TEAM_A));
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("読めないときはプロジェクトの名前と役割を出さない", async () => {
     const down: ApiSender = async () => ({ kind: "network", owner: OWNER });
     const { seen } = probe(sender({ "teams.list": down, "projects.list": down }), "R9", { teamId: TEAM_A });
     await settle();
-    expect(seen.frame?.places).toBeNull();
+    expect(seen.frame?.projectNames.size).toBe(0);
     expect(seen.frame?.role(null)).toBe("unknown");
   });
 
@@ -428,7 +427,7 @@ function chatIo(device: ScreenDevice | null = null, now = NOW): ScreenIo {
 
 const ORGANIZERS = (organizersListDoc as unknown as { normal: [{ items: { organizer_id: string; state: string; created_by: string }[] }] }).normal[0].items;
 const listReply = (items: unknown[]) => [{ ok: true, items, next_cursor: null }];
-const FRAME = { places: null, projectTeams: null, teams: null, role: () => "unknown" as const };
+const FRAME = { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" as const };
 // 非同期の段（Web Crypto の要約など）を挟む処理が終わるまで、描き直しを流しながら待つ
 async function until(check: () => void): Promise<void> {
   for (let i = 0; i < 50; i++) {
@@ -465,8 +464,6 @@ function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
   const docs: Record<string, unknown> = {
     "approvals.list": approvalsListDoc,
-    "stopped_issues.list": stoppedIssuesListDoc,
-    "sprints.list": sprintsListDoc,
     "organizers.list": organizersListDoc,
   };
   const client = {
@@ -504,17 +501,15 @@ const rowIdsIn = (host: HTMLElement, section: string) =>
 describe("承認待ちの一覧（R16）", () => {
   beforeEach(installLocks);
 
-  it("止まったオーガナイザー・人を待つもの・止まった課題・動いているスプリントの順に節を出し、人を待つものは待ち始めた古い順に並べる", async () => {
+  it("止まったオーガナイザー・人を待つものの順に節を出し、人を待つものは待ち始めた古い順に並べる", async () => {
     const { host, calls } = approvalsScreen();
-    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting", "stopped-issues", "sprints"]));
+    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting"]));
     expect(rowIdsIn(host, "waiting")).toEqual(WAITING.map(idOfWaiting));
     const stopped = ORGANIZERS.filter((o) => o.state === "stopped" && o.created_by === SAMPLE_SELF_ID);
     expect(rowIdsIn(host, "stopped")).toEqual(stopped.map((o) => o.organizer_id));
     expect(host.querySelector('[data-section="stopped"]')?.textContent).toContain("使える量の上限で止まりました");
     // オーガナイザーの会話の画面は無いので、行からは開かない
     expect(host.querySelector('[data-section="stopped"] a')).toBeNull();
-    const sprints = allRows(sprintsListDoc).filter((s) => s["state"] === "running" || s["state"] === "stopped");
-    expect(new Set(rowIdsIn(host, "sprints"))).toEqual(new Set(sprints.map((s) => s["sprint_id"])));
     // 節の読み出しは、プロジェクトごとのアイテムで送る
     expect(calls.find((c) => c.name === "approvals.list")?.items).toEqual(
       PROJECT_ROWS.map((p) => ({ state: "waiting", project_ids: [p.project_id] })),
@@ -533,16 +528,6 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row().textContent).toContain("待って");
     expect(row().textContent).toContain(approval["organizer_title"] as string);
     expect(row().querySelector("a")?.getAttribute("href")).toBe(`/p/${approval["project_id"] as string}/approvals/${approval["approval_id"] as string}`);
-  });
-
-  it("止まった課題は、課題・プロジェクト・止まった理由を出し、行はスプリントの詳細へのリンクになる", async () => {
-    const { host } = approvalsScreen();
-    const issue = allRows(stoppedIssuesListDoc)[0]!;
-    await until(() => expect(rowIdsIn(host, "stopped-issues")).toEqual([issue["issue"]]));
-    const row = host.querySelector('[data-section="stopped-issues"] [data-row]')!;
-    expect(row.textContent).toContain("acme-web");
-    expect(row.textContent).toContain(issue["stop_text"] as string);
-    expect(row.querySelector("a")?.getAttribute("href")).toBe(`/p/${issue["project_id"] as string}/sprints/${issue["sprint_id"] as string}`);
   });
 
   it("待ち時間は、画面の口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
@@ -595,9 +580,11 @@ describe("承認待ちの一覧（R16）", () => {
     expect(host.textContent).not.toContain(failed.name);
   });
 
-  it("止まったオーガナイザーと止まった課題が 0 件なら節ごと出さず、人を待つものが 0 なら節の中に 1 行を出す", async () => {
-    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list", "stopped_issues.list"] });
-    await until(() => expect(sectionsIn(host)).toEqual(["waiting", "sprints"]));
+  it("止まったオーガナイザーが 0 件なら節ごと出さず、人を待つものが 0 なら節の中に 1 行を出す", async () => {
+    const none = approvalsScreen({ empty: ["organizers.list"] });
+    await until(() => expect(sectionsIn(none.host)).toEqual(["waiting"]));
+    const { host } = approvalsScreen({ empty: ["approvals.list"] });
+    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting"]));
     expect(host.querySelector('[data-section="waiting"]')?.textContent).toContain("人を待つものはありません");
   });
 
@@ -609,17 +596,16 @@ describe("承認待ちの一覧（R16）", () => {
   });
 
   it("どの節も 0 件なら、空の状態を出す", async () => {
-    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list", "stopped_issues.list", "sprints.list"] });
+    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list"] });
     await until(() => expect(host.querySelector('[data-state="empty"]')).not.toBeNull());
     expect(sectionsIn(host)).toEqual([]);
   });
 
   it("つながっていなければ、場所の一覧の写しからプロジェクトの名前と絞り込みを出す", async () => {
+    const approvals = PROJECT_ROWS.map((p, i) => ({ ...WAITING[0]!, approval_id: `apr_${i}`, project_id: p.project_id }));
     const snapshots = new Map<string, unknown>([
       ["places/places", { teams: [], projects: PROJECT_ROWS.map((p) => ({ project_id: p.project_id, team_id: p.team_id, name: p.name })) }],
-      ...PROJECT_ROWS.map(
-        (p) => [`approvals-list/waiting:${p.project_id}`, { "approvals.list": rowsByProject(approvalsListDoc, { project_ids: [p.project_id] }) }] as const,
-      ),
+      ...approvals.map((a) => [`approvals-list/waiting:${a.project_id}`, [a]] as const),
     ]);
     const device = {
       readSnapshot: async (kind: string, targetId: string) => {
@@ -640,11 +626,10 @@ describe("承認待ちの一覧（R16）", () => {
         projects={async () => ({ kind: "temporary" })}
       />,
     );
-    const approvals = allRows(approvalsListDoc);
     await until(() => expect(host.querySelector("select")).not.toBeNull());
     for (const row of approvals) {
-      const name = PROJECT_ROWS.find((p) => p.project_id === row["project_id"])!.name;
-      expect(host.querySelector(`[data-row="${row["approval_id"] as string}"]`)?.textContent).toContain(name);
+      const name = PROJECT_ROWS.find((p) => p.project_id === row.project_id)!.name;
+      expect(host.querySelector(`[data-row="${row.approval_id}"]`)?.textContent).toContain(name);
     }
   });
 
@@ -658,7 +643,7 @@ describe("承認待ちの一覧（R16）", () => {
 
   it("プロジェクトで絞ると、そのプロジェクトの行だけを出す", async () => {
     const { host } = approvalsScreen();
-    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting", "stopped-issues", "sprints"]));
+    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting"]));
     const select = host.querySelector("select")!;
     const only = PROJECT_ROWS[1]!.project_id;
     act(() => {
@@ -666,6 +651,6 @@ describe("承認待ちの一覧（R16）", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(rowIdsIn(host, "waiting")).toEqual(WAITING.filter((r) => r["project_id"] === only).map(idOfWaiting));
-    expect(sectionsIn(host)).toEqual(["waiting", "sprints"]);
+    expect(sectionsIn(host)).toEqual(["waiting"]);
   });
 });

@@ -118,78 +118,6 @@
    "title": "［古い］R2 /（PC）",
    "page": "foundation"
   },
-  "R03Phone.dc.html": {
-   "x": 0,
-   "y": 2800,
-   "w": 390,
-   "h": 844,
-   "title": "［古い］R3 /p/:projectId（スマートフォン）",
-   "page": "foundation"
-  },
-  "R03Tablet.dc.html": {
-   "x": 470,
-   "y": 2800,
-   "w": 834,
-   "h": 1112,
-   "title": "［古い］R3 /p/:projectId（タブレット）",
-   "page": "foundation"
-  },
-  "R03Pc.dc.html": {
-   "x": 1384,
-   "y": 2800,
-   "w": 1440,
-   "h": 900,
-   "title": "［古い］R3 /p/:projectId（PC）",
-   "page": "foundation"
-  },
-  "R04Phone.dc.html": {
-   "x": 0,
-   "y": 4200,
-   "w": 390,
-   "h": 844,
-   "title": "［古い］R4 /p/:projectId/start（スマートフォン）",
-   "page": "foundation"
-  },
-  "R04Tablet.dc.html": {
-   "x": 470,
-   "y": 4200,
-   "w": 834,
-   "h": 1112,
-   "title": "［古い］R4 /p/:projectId/start（タブレット）",
-   "page": "foundation"
-  },
-  "R04Pc.dc.html": {
-   "x": 1384,
-   "y": 4200,
-   "w": 1440,
-   "h": 900,
-   "title": "［古い］R4 /p/:projectId/start（PC）",
-   "page": "foundation"
-  },
-  "R05Phone.dc.html": {
-   "x": 0,
-   "y": 5600,
-   "w": 390,
-   "h": 844,
-   "title": "［古い］R5 /p/:projectId/sprints/:sprintId（スマートフォン）",
-   "page": "foundation"
-  },
-  "R05Tablet.dc.html": {
-   "x": 470,
-   "y": 5600,
-   "w": 834,
-   "h": 1112,
-   "title": "［古い］R5 /p/:projectId/sprints/:sprintId（タブレット）",
-   "page": "foundation"
-  },
-  "R05Pc.dc.html": {
-   "x": 1384,
-   "y": 5600,
-   "w": 1440,
-   "h": 900,
-   "title": "［古い］R5 /p/:projectId/sprints/:sprintId（PC）",
-   "page": "foundation"
-  },
   "R06Phone.dc.html": {
    "x": 0,
    "y": 7000,
@@ -654,15 +582,6 @@
   "R02Phone.dc.html",
   "R02Tablet.dc.html",
   "R02Pc.dc.html",
-  "R03Phone.dc.html",
-  "R03Tablet.dc.html",
-  "R03Pc.dc.html",
-  "R04Phone.dc.html",
-  "R04Tablet.dc.html",
-  "R04Pc.dc.html",
-  "R05Phone.dc.html",
-  "R05Tablet.dc.html",
-  "R05Pc.dc.html",
   "R06Phone.dc.html",
   "R06Tablet.dc.html",
   "R06Pc.dc.html",
@@ -764,30 +683,6 @@
    "x": 0,
    "y": 1220,
    "text": "R2 / オーガナイザー（一覧と最後に開いた会話）",
-   "kind": "title1",
-   "maxW": 2824,
-   "page": "foundation"
-  },
-  "fd-row-r03": {
-   "x": 0,
-   "y": 2620,
-   "text": "R3 /p/:projectId スプリントの一覧",
-   "kind": "title1",
-   "maxW": 2824,
-   "page": "foundation"
-  },
-  "fd-row-r04": {
-   "x": 0,
-   "y": 4020,
-   "text": "R4 /p/:projectId/start スプリントを始める",
-   "kind": "title1",
-   "maxW": 2824,
-   "page": "foundation"
-  },
-  "fd-row-r05": {
-   "x": 0,
-   "y": 5420,
-   "text": "R5 /p/:projectId/sprints/:sprintId スプリントの詳細",
    "kind": "title1",
    "maxW": 2824,
    "page": "foundation"

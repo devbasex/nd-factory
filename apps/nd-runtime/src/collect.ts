@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
+import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
 import { listMessages, putMessage } from "./messages.ts";
@@ -12,6 +12,8 @@ import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
+import { scanTitle } from "./title-source.ts";
+import type { TitleRequest } from "./titles.ts";
 
 // 開発コンテナの会話ログを集める部分（設計書の決定 13・23・24）。
 // ホストの `run` は、名前つきボリューム nd-relay をマウントした収集コンテナへ、送る回ごとに `docker exec` を 1 回だけ打つ（collectOnce）。
@@ -238,6 +240,16 @@ export async function messageOnce(ctx: CollectorContext, session: { container_id
   }
 }
 
+/** 開発コンテナの会話ログの続きを読み、タイトルの元になる値をパスごとに返す。収集コンテナを使えなければ空 */
+export async function titlesOnce(ctx: CollectorContext, requests: readonly TitleRequest[]): Promise<ReadonlyMap<string, TitleScan>> {
+  try {
+    const response = await execCollector(ctx, { op: "titles", logs: requests.map(({ containerId, path, scan, skip }) => ({ container_id: containerId, path, scan, skip: [...skip] })) });
+    return new Map(response.op === "titles" ? response.scans.map(({ path, scan }) => [path, scan]) : []);
+  } catch {
+    return new Map();
+  }
+}
+
 // ---- 収集コンテナの中 ----
 
 /**
@@ -400,6 +412,17 @@ async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: 
   return reads;
 }
 
+/** 会話ログの続きを順に読む。開けない・置き場の外のものは返さない */
+async function collectTitles(root: string, logs: Extract<CollectRequest, { op: "titles" }>["logs"]): Promise<Extract<CollectResponse, { op: "titles" }>["scans"]> {
+  const scans: { path: string; scan: TitleScan }[] = [];
+  for (const { container_id, path, scan, skip } of logs) {
+    const check = await checkTranscriptPath(path, await containerProjectsRoots(root, container_id));
+    const next = check.ok ? await scanTitle(check.path, scan, container_id, skip).catch(() => null) : null;
+    if (next !== null) scans.push({ path, scan: next });
+  }
+  return scans;
+}
+
 /** `cursors` の 1 つを読む。返さないときは null。読めなければ投げる（呼ぶ側がその会話ログだけを飛ばす） */
 async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<CollectRead | null> {
   const check = await checkTranscriptPath(cursor.path, roots);
@@ -421,7 +444,7 @@ async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<Col
 
 /**
  * 収集コンテナの中でだけ動く。標準入力の `collectRequest` を読み、`op: "collect"` なら `root`（/nd-relay）の下のコンテナごとの
- * セッションファイル・status・問いと文の状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "message"` なら会話へ文を置き、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
+ * セッションファイル・status・問いと文の状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "message"` なら会話へ文を置き、`op: "titles"` ならタイトルの元になる値を返し、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
  * 1 つのコンテナのディレクトリを読めなくても、そのコンテナのセッションに `unreadable` を付けて、ほかのコンテナは続ける。
  * 終了コード: 0 正常・2 入力の形の誤り
  */
@@ -447,6 +470,8 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
   } else if (request.op === "message") {
     const known = (await containerDirs(root)).includes(request.container_id);
     response = { op: "message", state: known ? await putMessage(join(root, request.container_id), request.session_id, request.message) : null };
+  } else if (request.op === "titles") {
+    response = { op: "titles", scans: await collectTitles(root, request.logs) };
   } else {
     const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
     for (const id of await containerDirs(root)) {

@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
 import { access, chmod, constants, lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
-import { laneReport, LANE_REPOS_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { ExecResult, Io } from "./io.ts";
 import { createCommandRunner, type CommandRunner } from "./command.ts";
 import { readNdfRuns } from "./ndf-runs.ts";
-import { isErrno, readState, sleep, stateDir, updateState, writeFileAtomic, type LaneRepo, type RuntimeState } from "./state.ts";
+import { isErrno, readState, sleep, stateDir, updateState, writeFileAtomic, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
 // 何を行うかは `installPlan` が副作用なしに並べ、`installCommand` が表示して確認を受けてから順に行う
@@ -79,7 +78,7 @@ export type InstallPaths = {
   bundleSha256: string;
   /** Linux で `XDG_STATE_HOME` を使って入れたときの値。サービスにも同じ値を渡す */
   xdgStateHome: string | null;
-  /** この回に `state.json` の設定（`extra_config_dirs`・`run_repos`・`lane_repos`・`tools`）を変える */
+  /** この回に `state.json` の設定（`extra_config_dirs`・`run_repos`・`tools`・`session_titles`）を変える */
   configChanged: boolean;
   current: InstallCurrent;
 };
@@ -174,7 +173,7 @@ function linuxService(paths: InstallPaths, runtimeCopy: string): { path: string;
     "RestartSec=10",
     // 終了コード 3（登録し直しが要る）と 4（更新が要る）は、起こし直しても同じ失敗になる
     "RestartPreventExitStatus=3 4",
-    // 既定（control-group）では、サービスを止めたときに、切り離して流している ndf run の tmux のサーバーも止まる
+    // 既定（control-group）では、0.1.x がサービスの中から切り離して始めた ndf run が残っていると、入れ替えの起こし直しで止まる
     "KillMode=process",
   ];
   if (paths.xdgStateHome !== null) lines.push(`Environment=${systemdQuote(`XDG_STATE_HOME=${paths.xdgStateHome}`)}`);
@@ -251,10 +250,9 @@ type InstallOptions = {
   yes: boolean;
   configDirs: readonly string[];
   runRepos?: readonly string[];
-  /** 画面から流すことを許すリポジトリと、そのリポジトリで同時に進める課題の数（null は今の値のまま） */
-  laneRepos?: readonly string[];
-  concurrency?: number | null;
   tools?: readonly string[];
+  /** 今の状況のタイトルを作るか。省くと今の値のまま */
+  sessionTitles?: boolean | null;
 };
 
 export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
@@ -263,11 +261,6 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     dir = stateDir(io.platform, io.env, io.home);
   } catch (error) {
     io.err(errorMessage(error));
-    return 1;
-  }
-  // 無いまま更新を進めると、サービスの起こし直しで課題が止まるマシンになる。前に入れたサービスには触れずに止まる
-  if ((await findCommandDirs(io, "tmux")).length === 0) {
-    io.err(`tmux が PATH に見つかりません。${io.platform === "darwin" ? "brew install tmux" : "sudo apt install tmux"} などで入れてから、install をもう一度打ってください。何も変えていません`);
     return 1;
   }
   const state = await readState(dir);
@@ -279,15 +272,15 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   const configDirs = await newDirectories(opts.configDirs, state.extra_config_dirs, "設定のディレクトリ", io);
   const runRepos = await newDirectories(opts.runRepos ?? [], state.run_repos ?? [], "リポジトリ", io);
   if (configDirs === null || runRepos === null) return 2;
-  const laneRepos = await changedLaneRepos(opts.laneRepos ?? [], opts.concurrency ?? null, state.lane_repos ?? [], io);
-  if (laneRepos === null) return 2;
   const badTool = (opts.tools ?? []).find((name) => !/^[\w.+-]+$/.test(name));
   if (badTool !== undefined) {
     io.err(`--tool には、パスでなくコマンドの名前を渡してください: ${badTool}`);
     return 2;
   }
   const tools = [...new Set(opts.tools ?? [])].filter((name) => !(state.tools ?? []).includes(name));
-  const configChanged = [configDirs, runRepos, laneRepos, tools].some((added) => added.length > 0);
+  const sessionTitles = opts.sessionTitles ?? null;
+  const titlesChanged = sessionTitles !== null && sessionTitles !== (state.session_titles ?? true);
+  const configChanged = titlesChanged || [configDirs, runRepos, tools].some((added) => added.length > 0);
 
   const relayDir = join(dir, "relay");
   const nodePath = await stableNodePath(io);
@@ -320,10 +313,8 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   showSteps(io, steps);
   if (configDirs.length > 0) io.out(`  - 読む設定のディレクトリを足す: ${configDirs.join(", ")}`);
   if (runRepos.length > 0) io.out(`  - ndf run の進み具合を送るリポジトリを足す: ${runRepos.join(", ")}`);
-  for (const { path, repo, concurrency } of laneRepos) {
-    io.out(`  - 画面から開発を流すことを許す: ${repo}（${path}、同時の数 ${concurrency ?? "NDF の設定のまま"}）。課題は自分の OS ユーザーの権限で動きます。知らない人が課題を書けるリポジトリは許さないでください`);
-  }
   if (tools.length > 0) io.out(`  - サービスの PATH に入れる道具を足す: ${tools.join(", ")}`);
+  if (titlesChanged) io.out(`  - 会話の今の状況のタイトルを作るのを${sessionTitles ? "始める" : "やめる"}`);
   if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
     io.out("取りやめました。何も変えていません");
     return 1;
@@ -343,8 +334,8 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
       ...latest,
       extra_config_dirs: [...latest.extra_config_dirs, ...configDirs],
       run_repos: [...(latest.run_repos ?? []), ...runRepos],
-      lane_repos: mergeLaneRepos(latest.lane_repos ?? [], laneRepos),
       tools: [...(latest.tools ?? []), ...tools],
+      ...(titlesChanged ? { session_titles: sessionTitles } : {}),
     }));
   }
   const result = await runSteps(steps, io, deps);
@@ -377,7 +368,7 @@ export async function stableNodePath(io: Io): Promise<string> {
 }
 
 /** 実行できる `command` のあるディレクトリを、PATH の順に返す */
-export async function findCommandDirs(io: Io, command: string): Promise<string[]> {
+async function findCommandDirs(io: Io, command: string): Promise<string[]> {
   const found: string[] = [];
   for (const dir of pathDirs(io)) {
     const path = join(dir, command);
@@ -432,59 +423,6 @@ async function newDirectories(given: readonly string[], known: readonly string[]
   return [...found];
 }
 
-/**
- * 許すリポジトリのうち、今の `known` から変わるもの。クローンの根でないか、`origin` が GitHub のリポジトリでなければ、理由を知らせて null。
- * 同じリポジトリをもう一度渡すと、場所と同時の数を新しい値にする
- */
-async function changedLaneRepos(given: readonly string[], concurrency: number | null, known: readonly LaneRepo[], io: Io): Promise<LaneRepo[] | null> {
-  const changed: LaneRepo[] = [];
-  for (const input of given) {
-    const path = await resolveDirectory(input);
-    if (path === null) {
-      io.err(`リポジトリが見つかりません: ${input}`);
-      return null;
-    }
-    const git = async (...args: string[]): Promise<string | null> => {
-      const result = await io.exec("git", ["-C", path, ...args]);
-      return result.code === 0 ? result.output.trim() : null;
-    };
-    // worktree とサブモジュールの根では、記録の場所がこの直下の .git にならない
-    if ((await git("rev-parse", "--absolute-git-dir")) !== join(path, ".git")) {
-      io.err(`許せません（クローンの根ではありません。worktree や下のディレクトリでなく、元のクローンの根を渡してください）: ${path}`);
-      return null;
-    }
-    const repo = githubRepoOf((await git("remote", "get-url", "origin")) ?? "");
-    if (repo === null) {
-      // origin の URL には token が入りうるので出さない
-      io.err(`許せません（origin が GitHub のリポジトリではありません）: ${path}`);
-      return null;
-    }
-    const before = known.find((entry) => sameRepo(entry.repo, repo));
-    const next = { path, repo, concurrency: concurrency ?? before?.concurrency ?? null };
-    if (before === undefined || before.path !== next.path || before.repo !== next.repo || before.concurrency !== next.concurrency) changed.push(next);
-  }
-  const merged = mergeLaneRepos(known, changed);
-  if (merged.length > LANE_REPOS_MAX) {
-    io.err(`許せるリポジトリは ${LANE_REPOS_MAX} 個までです`);
-    return null;
-  }
-  return mergeLaneRepos([], changed);
-}
-
-/** GitHub の名前は大文字と小文字を区別しない */
-const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
-
-/** `changed` を重ねる。同じリポジトリは後のものに替える */
-function mergeLaneRepos(known: readonly LaneRepo[], changed: readonly LaneRepo[]): LaneRepo[] {
-  return changed.reduce<LaneRepo[]>((all, next) => [...all.filter((entry) => !sameRepo(entry.repo, next.repo)), next], [...known]);
-}
-
-/** `origin` の URL から GitHub の `<持ち主>/<リポジトリ>`。GitHub でなければ null */
-function githubRepoOf(url: string): string | null {
-  const name = /^(?:https:\/\/(?:[^/@]*@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1];
-  return laneReport.shape.repos.element.shape.repo.safeParse(name).data ?? null;
-}
-
 type UninstallDeps = {
   /** `ndf` の実行器（既定は `ndf` のコマンドを打つ。テストは偽の実行器で差し替える） */
   ndf?: CommandRunner;
@@ -493,7 +431,7 @@ type UninstallDeps = {
 /** 流している課題の番号を出す。サービスを外しても課題は続き、画面からは見えなくなるため */
 async function showRunning(io: Io, dir: string, ndf: CommandRunner): Promise<void> {
   const state = await readState(dir);
-  const paths = [...new Set([...(state?.lane_repos ?? []).map((entry) => entry.path), ...(state?.run_repos ?? [])])];
+  const paths = state?.run_repos ?? [];
   // 読める件数に上限があるので、リポジトリごとに読む
   for (const path of paths) {
     const { runs, repos } = await readNdfRuns(ndf, [path], createClock().epochMs());

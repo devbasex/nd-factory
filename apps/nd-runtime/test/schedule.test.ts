@@ -23,8 +23,8 @@ function view(over: Partial<SendView> = {}): SendView {
     unreported: false,
     inputsDue: false,
     resultsDue: false,
-    instructionsDue: false,
-    laneResultsDue: false,
+    answersDue: false,
+    answerResultsDue: false,
     sessionInstructionsDue: false,
     sessionReportsDue: false,
     authLoginsDue: false,
@@ -47,15 +47,15 @@ describe("nextSend", () => {
     expect(nextSend(view({ ...busy, paused: true }), T0 + sec(2)).kind).toBe("wait");
   });
 
-  it("レーンの結果・指示、セッションのコンテナの知らせ・指示、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
+  it("承認への答えの結果・答え、セッションのコンテナの知らせ・指示、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
     for (const over of [{ paused: true }, { hasPending: true, inputsDue: true }]) {
-      const all = { ...over, laneResultsDue: true, instructionsDue: true, sessionReportsDue: true, sessionInstructionsDue: true, approvalDue: true };
-      const lanesDone = { ...all, laneResultsDue: false, instructionsDue: false };
-      expect(nextSend(view(all), T0 + sec(2)).kind).toBe("lane_results");
-      expect(nextSend(view({ ...all, laneResultsDue: false }), T0 + sec(2)).kind).toBe("instructions");
-      expect(nextSend(view(lanesDone), T0 + sec(2)).kind).toBe("session_reports");
-      expect(nextSend(view({ ...lanesDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_instructions");
-      expect(nextSend(view({ ...lanesDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
+      const all = { ...over, answerResultsDue: true, answersDue: true, sessionReportsDue: true, sessionInstructionsDue: true, approvalDue: true };
+      const answersDone = { ...all, answerResultsDue: false, answersDue: false };
+      expect(nextSend(view(all), T0 + sec(2)).kind).toBe("answer_results");
+      expect(nextSend(view({ ...all, answerResultsDue: false }), T0 + sec(2)).kind).toBe("answers");
+      expect(nextSend(view(answersDone), T0 + sec(2)).kind).toBe("session_reports");
+      expect(nextSend(view({ ...answersDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_instructions");
+      expect(nextSend(view({ ...answersDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
       expect(nextSend(view(all), T0 + sec(70)).kind).toBe("heartbeat");
     }
   });

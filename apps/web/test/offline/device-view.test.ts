@@ -13,7 +13,7 @@ import { drafted } from "./drafts.ts";
 beforeEach(freshIndexedDb);
 
 const found = <T>(items: T[]): ListResult<T> => ({ kind: "ok", items });
-const empty: ScreenRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
+const empty: ScreenRead = { kind: "ok", snapshots: [], missing: [] };
 
 async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}) {
   const t = await sendSetup();
@@ -58,7 +58,7 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
     })),
   };
   const view = createDeviceView(deps);
-  const draft = (targetId: string, operation = "sprints.cancel") =>
+  const draft = (targetId: string, operation = "project_transfers.create") =>
     drafted({
       operation,
       targetId,
@@ -74,10 +74,9 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
   return { ...t, view, deps, draft, connect, channel, storage, posted };
 }
 
-const sprint: Extract<ScreenRead, { kind: "ok" }> = {
+const approval: Extract<ScreenRead, { kind: "ok" }> = {
   kind: "ok",
-  snapshots: [{ kind: "sprint", targetId: "s1", value: { project_id: "p-example", name: "example" } }],
-  lists: [],
+  snapshots: [{ kind: "approval", targetId: "s1", value: { project_id: "p-example", name: "example" } }],
   missing: [],
 };
 
@@ -90,7 +89,7 @@ describe("画面と端末のデータ", () => {
     await t.view.idle();
     expect(t.writes()).toEqual([]);
     expect(t.view.snapshot().pending).toMatchObject([
-      { targetId: "q-1", operation: "sprints.cancel", deadline: new Date(NOW + 24 * 3600_000).toISOString() },
+      { targetId: "q-1", operation: "project_transfers.create", deadline: new Date(NOW + 24 * 3600_000).toISOString() },
     ]);
     expect(t.view.snapshot().results).toEqual([]);
     stop();
@@ -103,7 +102,7 @@ describe("画面と端末のデータ", () => {
     await t.connect(false);
     await t.view.press(t.draft("q-1"));
     await t.connect(true);
-    expect(t.writes()).toMatchObject([{ name: "sprints.cancel", items: [{ id: "q-1", version: 3 }] }]);
+    expect(t.writes()).toMatchObject([{ name: "project_transfers.create", items: [{ id: "q-1", version: 3 }] }]);
     expect(t.view.snapshot().pending).toEqual([]);
     expect(t.view.snapshot().results).toMatchObject([{ kind: "confirmed", targetId: "q-1" }]);
     stop();
@@ -272,12 +271,12 @@ describe("画面の読み書きの入口", () => {
     const t = await setup();
     await t.connect(true);
     const { screen } = t.view;
-    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "none" });
+    expect(await screen.readSnapshot("approval", "s1")).toEqual({ kind: "none" });
     const ticket = (await screen.begin())!;
     let shown = 0;
-    expect(await screen.apply(ticket, sprint, [{ project: "p-example" }], () => void shown++)).toBe("shown");
+    expect(await screen.apply(ticket, approval, [{ project: "p-example" }], () => void shown++)).toBe("shown");
     expect(shown).toBe(1);
-    expect(await screen.readSnapshot("sprint", "s1")).toMatchObject({
+    expect(await screen.readSnapshot("approval", "s1")).toMatchObject({
       kind: "value",
       value: { name: "example" },
       receivedAt: NOW,
@@ -290,13 +289,13 @@ describe("画面の読み書きの入口", () => {
     const t = await setup();
     await t.connect(true);
     const { screen } = t.view;
-    await screen.apply((await screen.begin())!, sprint, [{ project: "p-example" }], () => {});
+    await screen.apply((await screen.begin())!, approval, [{ project: "p-example" }], () => {});
     t.storage.set(AUTHZ_GENERATION_KEY, "7");
-    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "held" });
+    expect(await screen.readSnapshot("approval", "s1")).toEqual({ kind: "held" });
     t.storage.set(AUTHZ_GENERATION_KEY, "0");
     t.deps.readers.projects = async () => ({ kind: "temporary" });
     expect(await screen.deny((await screen.begin())!, "p-example")).toBe("held");
-    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "held" });
+    expect(await screen.readSnapshot("approval", "s1")).toEqual({ kind: "held" });
     t.db.close();
   });
 
@@ -304,10 +303,10 @@ describe("画面の読み書きの入口", () => {
     const t = await setup();
     await t.connect(true);
     const { screen } = t.view;
-    await screen.apply((await screen.begin())!, sprint, [{ project: "p-example" }], () => {});
+    await screen.apply((await screen.begin())!, approval, [{ project: "p-example" }], () => {});
     const login = (await t.db.get("login", "login"))!;
     await t.db.put("login", { ...login, fingerprintTag: "other-session" });
-    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "session" });
+    expect(await screen.readSnapshot("approval", "s1")).toEqual({ kind: "session" });
     expect(await screen.begin()).toBeNull();
     t.db.close();
   });
@@ -319,7 +318,7 @@ describe("画面の読み書きの入口", () => {
     const records = t.view.screen.records;
     const write = {
       id: "local-1",
-      operation: "sprints.create",
+      operation: "projects.create",
       userId: t.owner.userId,
       target: JSON.stringify([["project_id", "p-example"]]),
       projectId: "p-example",
@@ -331,7 +330,7 @@ describe("画面の読み書きの入口", () => {
     await t.view.idle();
     expect(t.posted.length).toBeGreaterThan(posted);
     expect(t.view.snapshot().held).toBe(1);
-    await expect(t.view.readHeld()).resolves.toMatchObject([{ holdReason: "unknown-result", operation: "sprints.create" }]);
+    await expect(t.view.readHeld()).resolves.toMatchObject([{ holdReason: "unknown-result", operation: "projects.create" }]);
     // 別のタブ（同じデータベースの別の口）からも同じ記録が返る
     await expect(records.claim({ ...write, id: "local-2" }, false)).resolves.toEqual({ kind: "existing", write });
     await records.remove(write);
@@ -353,8 +352,7 @@ describe("画面の読み書きの入口", () => {
   const conversation = (rows: unknown[]): Extract<ScreenRead, { kind: "ok" }> => ({
     kind: "ok",
     snapshots: [{ kind: "organizer-messages", targetId: "org-1", value: rows }],
-    lists: [],
-    missing: [],
+      missing: [],
   });
   const posted = () =>
     drafted({ operation: "organizer_messages.create", targetId: "org-1", projectId: "p-example", input: { kind: "question", body: "作り物の質問" } });

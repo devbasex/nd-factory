@@ -56,7 +56,8 @@ const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidat
 const ids = (rows: readonly { id: string }[], prefix = "") => rows.map((row) => row.id).filter((id) => id.startsWith(prefix));
 const toOf = (id: string, rows = all()) => {
   const go = rows.find((row) => row.id === id)?.go;
-  return go !== undefined && "to" in go ? go.to : go?.open;
+  if (go === undefined) return undefined;
+  return "to" in go ? go.to : "open" in go ? go.open : `team:${go.teamList}`;
 };
 
 afterEach(unmountAll);
@@ -133,16 +134,16 @@ describe("絞り込み", () => {
 
 describe("開いた面", () => {
   const Where = () => <p data-at="">{`${useLocation().pathname}${useLocation().search}`}</p>;
-  const show = (onMachineList = vi.fn()) => {
+  const show = (onMachineList = vi.fn(), onTeamList = vi.fn()) => {
     const { host } = render(
       <>
         <NewSessionWriterContext value={{ client: { call: vi.fn() }, io: { online: () => true } } as never}>
-          <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} />
+          <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} onTeamList={onTeamList} />
         </NewSessionWriterContext>
         <Where />
       </>,
     );
-    return { host, onMachineList, at: () => host.querySelector("[data-at]")!.textContent, input: () => host.querySelector<HTMLInputElement>('[role="combobox"]') };
+    return { host, onMachineList, onTeamList, at: () => host.querySelector("[data-at]")!.textContent, input: () => host.querySelector<HTMLInputElement>('[role="combobox"]') };
   };
   const press = (target: EventTarget, key: string, init: KeyboardEventInit = {}) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
@@ -205,6 +206,13 @@ describe("開いた面", () => {
     typeInto(again.input(), "tool #9");
     press(again.input()!, "Enter");
     expect(onMachineList).toHaveBeenCalledOnce();
+    expect(input()).toBeNull();
+  });
+  it("プロジェクトを選ぶと、そのチームのセッションの一覧にする（#632）", () => {
+    const { host, onTeamList, input } = show();
+    click(host.querySelector('[data-nav="search"]'));
+    click(host.querySelector('[data-candidate="project:prj_b"]'));
+    expect(onTeamList).toHaveBeenCalledExactlyOnceWith("team_b");
     expect(input()).toBeNull();
   });
 });

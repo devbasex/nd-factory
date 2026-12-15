@@ -54,7 +54,7 @@
     {
       "ok": false,
       "status": 409,
-      "reason": "sprints_not_finished"
+      "reason": "sessions_not_stopped"
     }
   ],
   "byRole": null,

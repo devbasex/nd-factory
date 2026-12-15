@@ -179,10 +179,29 @@ describe("下端の帯の値", () => {
   });
 });
 
-describe("画面で付けた名前", () => {
+describe("会話の名前", () => {
   const containers = [{ machine_id: "pc", session_id: "ses_1", name: "ログインの改善" }, { machine_id: "pc", session_id: "ses_2", name: null }] as unknown as ListRow<"session_containers.list">[];
-  it("名前を付けたセッションの会話だけを、その名前で出す", () => {
-    const names = [session("a", { container_id: "ses_1" }), session("lane", { container_id: "ses_1", role: "conductor" }), session("b", { container_id: "ses_2" }), session("host")].map((row) => withGivenName(row, containers).name);
-    expect(names).toEqual(["ログインの改善", "lane", "b", "host"]);
+  const nameOf = (row: SessionRow, names?: ReadonlyMap<string, string>) => {
+    const [found] = listed([withGivenName(row, containers)], names === undefined ? {} : { names });
+    return [found?.name, found?.folder];
+  };
+
+  it("画面で付けた名前・nd ランタイムの決めたタイトル・作業フォルダの名前・最後の人の発言・起動の時刻の順に使い、使わなかったフォルダの名前を残す", () => {
+    const at = { container_id: "ses_1", title: "検索の速度の調査", name: "acme-web" };
+    const said = new Map([["pc/ses_2/a", "見本: 最後の発言"]]);
+    expect(nameOf(session("a", at))).toEqual(["ログインの改善", "acme-web"]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2" }), said)).toEqual(["検索の速度の調査", "acme-web"]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null }), said)).toEqual(["acme-web", null]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null, name: "" }), said)).toEqual(["見本: 最後の発言", null]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null, name: "" }))).toEqual([AT, null]);
+  });
+
+  it("タイトルを送らない古い nd ランタイムと、前の形の端末の写しの会話は、今までの名前で出す", () => {
+    expect(nameOf(session("a", { title: null, name: "acme-web" }))).toEqual(["acme-web", null]);
+    expect(nameOf(session("a", { name: "acme-web" }))).toEqual(["acme-web", null]);
+  });
+
+  it("画面で付けた名前は、コンテナの中の `ndf run` の会話には使わない", () => {
+    expect(nameOf(session("run", { container_id: "ses_1", role: "conductor" }))).toEqual(["run", null]);
   });
 });

@@ -276,6 +276,7 @@ textarea {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+  margin-block-start: var(--space-4);
 }
 .nd-scroll {
   overflow-x: auto;
@@ -1102,7 +1103,7 @@ textarea {
   flex: 1 1 100%;
 }
 
-/* 行の中の入れ子の一覧（レーンの課題など）は、行の幅いっぱいに次の段へ送る */
+/* 行の中の入れ子の一覧は、行の幅いっぱいに次の段へ送る */
 .nd-queue-row > ul {
   flex-basis: 100%;
   margin-block: 0;

@@ -85,6 +85,7 @@ const TEAM = id("team", 2);
 export const PRJ = id("prj", 3);
 const SPR = id("spr", 4);
 const LANE = id("lane", 5);
+const SES = id("ses", 7);
 const APR = id("apr", 6);
 
 export type RowCase = {
@@ -606,9 +607,8 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       version: 1,
       incarnation: INC,
       project_id: PRJ,
-      sprint_id: SPR,
-      lane_id: LANE,
-      cost_id: costIdOf(LANE, "acme/app#1"),
+      session_id: SES,
+      cost_id: costIdOf(SES, "acme/app#1"),
       issue: "acme/app#1",
       kind: "compute",
       quantity: [{ unit: "seconds", value: 60 }],

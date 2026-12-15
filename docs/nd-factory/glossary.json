@@ -14,7 +14,7 @@
     {
       "id": "execution",
       "name": "実行",
-      "meaning": "キュー・Issue の実行・スプリント・レーン・実行の場所・推論の手段・進捗の事象"
+      "meaning": "キュー・Issue の実行・実行の場所・推論の手段・進捗の事象"
     },
     {
       "id": "judgment",
@@ -44,12 +44,12 @@
     {
       "id": "organizer",
       "name": "オーガナイザー",
-      "meaning": "AI のオーガナイザー・オーガナイザーのレーン・会話の項目・付属の画面"
+      "meaning": "AI のオーガナイザー・オーガナイザーの実行・会話の項目・付属の画面"
     },
     {
       "id": "local",
       "name": "手元の会話",
-      "meaning": "Claude セッション・手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能"
+      "meaning": "Claude セッション・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能"
     }
   ],
   "terms": [
@@ -96,33 +96,21 @@
       "source": "docs/nd-factory/design.md"
     },
     {
-      "term": "スプリント",
-      "context": "execution",
-      "meaning": "1 つのプロジェクトで、選んだ課題を NDF の工程で通す 1 回の実行。1 つ以上のレーンからなる。#632 で廃止する古い語で、新しい画面と文書には書かない",
-      "source": "docs/nd-factory/design.md"
-    },
-    {
-      "term": "レーン",
-      "context": "execution",
-      "meaning": "スプリントの中で、1 つのリポジトリの課題をまとめて 1 回の ndf run で流す単位。手元のマシンでは持ち主の権限で直に動き、止まっても同じレーンのまま続きから流せる。#632 で廃止する古い語で、新しい画面と文書には書かない",
-      "source": "docs/nd-factory/design.md"
-    },
-    {
       "term": "実行の場所",
       "context": "execution",
-      "meaning": "レーンを動かす所。ホステッド（サービスが起動するコンテナ）か手元のマシン",
+      "meaning": "Issue の実行を動かす所。ホステッド（サービスが起動するコンテナ）か手元のマシン",
       "source": "docs/nd-factory/design.md"
     },
     {
       "term": "手元のマシン",
       "context": "execution",
-      "meaning": "持ち主が登録し、nd ランタイムが ndf run を打ってレーンを流す利用者のマシン",
+      "meaning": "持ち主が登録し、nd ランタイムがセッションのコンテナを動かす利用者のマシン",
       "source": "docs/nd-factory/design.md"
     },
     {
       "term": "推論の手段",
       "context": "execution",
-      "meaning": "レーンの claude が推論を呼ぶ手段。サービスの推論（`managed`）か持ち込みのキー（`byok`）",
+      "meaning": "実行の claude が推論を呼ぶ手段。サービスの推論（`managed`）か持ち込みのキー（`byok`）",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -171,7 +159,7 @@
     {
       "term": "状態用 S3 バケット",
       "context": "platform",
-      "meaning": "承認資料の本文と、休止したレーンの NDF のファイルを置く S3 のバケット",
+      "meaning": "承認資料の本文と、休止した実行の NDF のファイルを置く S3 のバケット",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -189,7 +177,7 @@
     {
       "term": "ホーム（いま）",
       "context": "platform",
-      "meaning": "人を待つものと動いているスプリントを 1 枚に並べる、ログインの後に最初に開く画面",
+      "meaning": "人を待つものと動いている開発を 1 枚に並べる、ログインの後に最初に開く画面",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -229,21 +217,21 @@
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {
-      "term": "オーガナイザーのレーン",
+      "term": "オーガナイザーの実行",
       "context": "organizer",
-      "meaning": "AI のオーガナイザーが動くレーン。NDF を起動せず、MCP のツールを持つ claude を動かす",
+      "meaning": "AI のオーガナイザーが動く 1 回の実行。NDF を起動せず、MCP のツールを持つ claude を動かす",
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {
       "term": "会話の項目",
       "context": "organizer",
-      "meaning": "オーガナイザーの会話に追記だけで並ぶもの（人の指示・質問・起票の依頼、オーガナイザーの答え、フェーズの報告、レーンの動き、承認待ち、状態）",
+      "meaning": "オーガナイザーの会話に追記だけで並ぶもの（人の指示・質問・起票の依頼、オーガナイザーの答え、フェーズの報告、承認待ち、状態）",
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {
       "term": "付属の画面",
       "context": "organizer",
-      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（承認待ちの一覧・スプリント・承認・設定）",
+      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（承認待ちの一覧・承認・設定）",
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {
@@ -369,7 +357,7 @@
     {
       "term": "実行の設定",
       "context": "execution",
-      "meaning": "チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置く。スプリントとオーガナイザーは、始める時に実行の場所と推論の手段だけを写す。使う持ち込みのキーは写さず、ホステッドの `byok` のレーンについて、ランナーがそのときのチームの行から読む",
+      "meaning": "チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置く。ホステッドの実行とオーガナイザーは、始める時に実行の場所と推論の手段だけを写す。使う持ち込みのキーは写さず、ホステッドの `byok` の実行について、ランナーがそのときのチームの行から読む",
       "source": "docs/nd-factory/detail/users-and-teams.md"
     },
     {
@@ -381,7 +369,7 @@
     {
       "term": "推論の中継",
       "context": "execution",
-      "meaning": "claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。ホステッドのオーガナイザーのレーンと、隔離したレーンで使う",
+      "meaning": "claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。ホステッドのオーガナイザーの実行と、隔離した実行で使う",
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
@@ -457,15 +445,9 @@
       "source": "docs/nd-factory/detail/api.md"
     },
     {
-      "term": "手元のオーガナイザー",
-      "context": "local",
-      "meaning": "人が手元のマシンで自分の OS ユーザーとして起動した、NDF の並列開発のオーガナイザー（Claude Code）。サービスが立てる AI のオーガナイザーとは別である。新しい画面と文書では「Claude セッション」と書く",
-      "source": "docs/nd-factory/detail/machines.md"
-    },
-    {
       "term": "nd ランタイムの会話の機能",
       "context": "local",
-      "meaning": "手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。レーン実行の機能とは別のプロセスで動く",
+      "meaning": "手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。セッションのコンテナを動かす機能とは別のプロセスで動く",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -553,6 +535,18 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "会話のタイトル",
+      "context": "local",
+      "meaning": "一覧で会話を見分けるために、nd ランタイムが会話の状態と一緒に送る 1 行。人が会話の中で付けた名前・今の状況のタイトル・Claude Code の付けた要約の順に決める",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "今の状況のタイトル",
+      "context": "local",
+      "meaning": "nd ランタイムが、直近の発言と返答から一番軽いモデルで作る会話のタイトル。話題が変わると変わる",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "アイドル",
       "context": "local",
       "meaning": "Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける",
@@ -571,7 +565,7 @@
       "deprecated": [
         "スプリント"
       ],
-      "source": "docs/nd-factory/detail/sprints.md"
+      "source": "docs/nd-factory/detail/runner.md"
     },
     {
       "term": "Issue の実行",
@@ -580,7 +574,7 @@
       "deprecated": [
         "レーン"
       ],
-      "source": "docs/nd-factory/detail/sprints.md"
+      "source": "docs/nd-factory/detail/runner.md"
     },
     {
       "term": "待機中",
@@ -598,7 +592,7 @@
       "term": "同時実行の上限",
       "context": "execution",
       "meaning": "同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない",
-      "source": "docs/nd-factory/detail/sprints.md"
+      "source": "docs/nd-factory/detail/runner.md"
     },
     {
       "term": "使用するチーム",

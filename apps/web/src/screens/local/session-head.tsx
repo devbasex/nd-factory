@@ -29,7 +29,7 @@ const dataOfRow = (row: SessionRow): SessionData => dataOf(row, NONE, NONE);
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
   isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
 
-// 画面が作ったセッションのコンテナの ID。コンテナの名前と、中の tmux の名前が決まっている（machines.md の「セッションのコンテナ」）
+// 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（machines.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
 
 /** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
@@ -143,13 +143,14 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
   // ブランチの届いていない会話では、会話ログから取ったものを添える
   const where = session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
   const place = session.place.kind === "host" ? t("local.session.placeHost") : (session.place.name ?? session.container_id.slice(0, 12));
+  const data = dataOfRow(session);
   const asOf = machine === null ? null : stateAsOf(machine, session, now);
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
         <StatusBadge {...STATE_BADGES[state]} />
         <h1>
-          <SessionName data={dataOfRow(session)} />
+          <SessionName data={data} />
         </h1>
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
@@ -166,6 +167,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
       {control === null ? null : <ControlNotices control={control} />}
       <p className="nd-note">
         {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
+        {data.folder === null || where?.includes(data.folder) ? null : ` ・ ${data.folder}`}
         {where ? ` ・ ${where}` : null}
         {session.last_chunk_at === null ? null : (
           <>

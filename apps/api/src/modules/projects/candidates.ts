@@ -1,11 +1,11 @@
 import { repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
-import type { GithubIssue } from "../projects/github-app.ts";
-import { loadAll, projectPk } from "../projects/rows.ts";
+import type { GithubIssue } from "./github-app.ts";
+import { loadAll, projectPk } from "./rows.ts";
 import { failed } from "../teams/rules.ts";
-import type { SprintModuleDeps } from "./index.ts";
+import type { ProjectModuleDeps } from "./index.ts";
 
-// issue_candidates.list。プロジェクトに登録したリポジトリの、開いている GitHub の課題
+// issue_candidates.list。プロジェクトに登録したリポジトリの、開いている GitHub の Issue
 
 type Item = { readonly project_id: string; readonly query?: string; readonly repository?: string; readonly milestone?: string; readonly issue?: string; readonly limit?: number; readonly cursor?: string };
 
@@ -35,7 +35,7 @@ function matches(issue: GithubIssue, item: Item): boolean {
 // カーソルは「リポジトリの ID:そのリポジトリの GitHub のカーソル」。1 回の要求で 1 つのリポジトリの 1 ページだけを GitHub から読むので、
 // GitHub のページの大きさ（100 件）をそのまま返し、limit では切らない
 export const issueCandidatesListHandler =
-  (deps: SprintModuleDeps): Handler =>
+  (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Item;
     const { github } = deps;
@@ -59,7 +59,7 @@ export const issueCandidatesListHandler =
     // 途中で外したリポジトリのカーソル。続きは無い
     if (start < 0) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
     let after = item.cursor?.slice(cut + 1) || null;
-    // 読めないリポジトリは飛ばす。1 つが読めないだけで、ほかの課題を選べなくしない
+    // 読めないリポジトリは飛ばす。1 つが読めないだけで、ほかの Issue を選べなくしない
     for (let k = start; k < targets.length; k += 1) {
       const repository = targets[k] as RepositoryRow;
       const page = github === null ? "unreadable" : await github.openIssues(repository.installation_id, repository.github_repo, after);

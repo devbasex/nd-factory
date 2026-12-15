@@ -32,7 +32,7 @@ const list = (name: string): OperationDef =>
 
 export const OPS: OperationDef[] = [
   list("projects.list"),
-  write("sprints.cancel", true, [LOST]),
+  write("project_transfers.create", true, [LOST]),
   write("users.update", false),
   write("projects.close", false),
   write("organizer_messages.create", true),

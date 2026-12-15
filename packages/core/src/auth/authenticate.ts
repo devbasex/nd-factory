@@ -145,15 +145,16 @@ export type DelegationRecord = {
 // 手元のマシンの行の読んだ値（#7）
 export type MachineRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
 
-// レーンの行の読んだ値（#6）。終わったレーン・前の世代の token は断つ（I11）。
-// exchangedGeneration は引き換えの token を使い終えた世代（まだなら null）。世代ごとに持つため、世代を上げても消し直さない
+// ホステッドの 1 回の実行の行の読んだ値。終わった実行・前の世代の token は断つ（I11）。
+// exchangedGeneration は引き換えの token を使い終えた世代（まだなら null）。世代ごとに持つため、世代を上げても消し直さない。
+// lane の名前と行の読み手は、ホステッドを作る #372 が決め直すまで残す（今はどの行も返さない）
 export type LaneRecord = { readonly projectId: Id<"prj">; readonly generation: number; readonly ended: boolean; readonly exchangedGeneration: number | null };
 
 // 1 回だけの token（ランナーの引き換え）の使い終えの印:
 // authenticate は読んだ印で使い終えた token を断つだけで、印を書かない（読むだけでは同じ時の 2 つの要求を分けられない）。
 // 1 回だけを守るのはその経路のハンドラーで、返す値の書き込みと同じ writeAtomically に、印の無いときだけ印を付ける条件つきの書き込みを入れる。
 // 認証の読みの後に行が変わり得るため、その条件には authenticate が照らした状態も同じく入れ直す:
-// - ランナー: レーンが終わっておらず（終了・取り消し済みでない）、今の世代が token の世代と同じで、exchangedGeneration が token の世代でないときだけ token の世代にする
+// - ランナー: 実行が終わっておらず（終了・取り消し済みでない）、今の世代が token の世代と同じで、exchangedGeneration が token の世代でないときだけ token の世代にする
 // 条件に外れたら、authenticate の外れと同じ 401 unauthorized を返し、値を返さない
 
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
@@ -234,7 +235,7 @@ export const SESSION_REVOKED_KEEP_MS = REFRESH_TOKEN_LIFETIME_MS + ACCESS_TOKEN_
 // 結ぶ要求をその場のサインインの流れに限り、前に漏れた token や外す前のセッションの token で結べないようにする
 export const LOGIN_BIND_FRESH_MS = 300_000;
 
-// 引き換えの token を受ける経路。ほかの経路はレーンの token だけを受ける
+// 引き換えの token を受ける経路。ほかの経路は実行の token だけを受ける
 const RUNNER_EXCHANGE = "runner.exchanges.create";
 
 // session_ended の内訳（ログにだけ出す）: 取り消しの行がある・結んだ時より前のサインイン・対応の行が無い
@@ -427,7 +428,7 @@ async function runner(token: string, operation: string, deps: AuthDeps): Promise
   const checked = signedClaims(token, RUNNER_AUDIENCE, deps);
   if (!checked.ok) return checked;
   const claims = checked.value;
-  // 引き換えの経路だけ引き換えの token、ほかはレーンの token
+  // 引き換えの経路だけ引き換えの token、ほかは実行の token
   if (claims["token_use"] !== (operation === RUNNER_EXCHANGE ? "exchange" : "lane")) return unauthorized("endpoint");
   const runnerClaims = runnerClaimsOf(claims);
   const laneId = runnerClaims === null ? null : parseId("lane", runnerClaims.sub);

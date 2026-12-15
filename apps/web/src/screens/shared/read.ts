@@ -334,8 +334,6 @@ export type ReadSpec<R extends RouteId, T> = {
   reads: readonly [ReadOp<R>, ...ReadOp<R>[]];
   // 1 件にまとめて写しへ置く対象（「写しへ置く単位」の表の行）
   snapshot?: { kind: SnapshotKind; targetId: string };
-  // 全件を確かめた一覧（R3 の sprints.list）。返らなかった詳細に削除の印を付ける
-  listScope?: { kind: SnapshotKind; projectId: string; idOf: (row: unknown) => string };
   order?: "append" | "prepend";
   // R16 のプロジェクトごとの読み分け。今見られるプロジェクトを projects.list の全ページで決める
   perProject?: { projects: () => Promise<ProjectsCheck> };
@@ -399,7 +397,7 @@ async function readStored(
 // 1 つの画面の読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
 /** @internal */
 export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, results: ReadResults): OkRead {
-  const out: OkRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
+  const out: OkRead = { kind: "ok", snapshots: [], missing: [] };
   for (const group of results.groups) {
     if (group.snapshot === undefined) continue;
     const ops = [...group.parts.keys()];
@@ -413,12 +411,6 @@ export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, resu
     const parts = partsOf(ops, group.previous);
     for (const [op, part] of group.parts) if (part.kind === "ok") parts[op] = part.value;
     out.snapshots.push({ ...group.snapshot, value: snapshotValueOf(ops, parts) });
-  }
-  const scope = spec.listScope;
-  const main = results.groups[0]?.parts.get(spec.reads[0].op);
-  // 途中のページまでの一覧は渡さない
-  if (scope !== undefined && main?.kind === "ok" && main.complete && Array.isArray(main.value)) {
-    out.lists.push({ scope: { kind: scope.kind, projectId: scope.projectId }, ids: main.value.map(scope.idOf) });
   }
   return out;
 }
@@ -531,8 +523,8 @@ export function useScreenRead<R extends RouteId, T>(
   const depth = useRef({ key: "", pages: 1 });
   const [round, setRound] = useState(0);
   const key = useMemo(
-    () => JSON.stringify([spec.reads.map((r) => [r.op, r.item, r.pages, r.perProject]), spec.snapshot, spec.listScope?.projectId]),
-    [spec.reads, spec.snapshot, spec.listScope?.projectId],
+    () => JSON.stringify([spec.reads.map((r) => [r.op, r.item, r.pages, r.perProject]), spec.snapshot]),
+    [spec.reads, spec.snapshot],
   );
 
   const subscribe = useCallback(
@@ -1206,7 +1198,7 @@ function useMore<R extends RouteId, T>(
         });
         const ops = opsOf(spec);
         if (io.device !== null && "fetchSeq" in ticket && spec.snapshot !== undefined) {
-          const ok: OkRead = { kind: "ok", snapshots: [{ ...spec.snapshot, value: snapshotValueOf(ops, value) }], lists: [], missing: [] };
+          const ok: OkRead = { kind: "ok", snapshots: [{ ...spec.snapshot, value: snapshotValueOf(ops, value) }], missing: [] };
           await io.device.apply(ticket, ok, inner.projects.map((project) => ({ project })), () => {
             const gen = generation.read();
             if (gen !== null) flushSync(() => setInner(next(gen)));

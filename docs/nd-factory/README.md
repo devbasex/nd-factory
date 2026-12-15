@@ -36,8 +36,8 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 19 | リポジトリの決まりと NDF の設定 | [detail/repository.md](detail/repository.md) |
 | 20 | NDF の契約の照合 | [detail/ndf-contract.md](detail/ndf-contract.md) |
 | 21 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
-| 22 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
-| 23 | スプリントとレーン | [detail/sprints.md](detail/sprints.md) |
+| 22 | 費用の見込みと使える量の判定 | [detail/cost.md](detail/cost.md) |
+| 23 | 実行の場所 | [detail/execution.md](detail/execution.md) |
 | 24 | ランナー | [detail/runner.md](detail/runner.md) |
 | 25 | 承認と通知 | [detail/decisions.md](detail/decisions.md) |
 | 26 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |

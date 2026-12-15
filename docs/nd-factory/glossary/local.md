@@ -2,13 +2,12 @@
 
 この文書は `docs/nd-factory/glossary.json` から作る。手で直さない。索引は `docs/nd-factory/glossary.md` にある。
 
-Claude セッション・手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能
+Claude セッション・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能
 
 | 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | SSOT |
 | --- | --- | --- | --- | --- | --- |
 | 自分のマシン | — | 設定の 3 つの区分（自分・自分のマシン・チーム）の 1 つで、自分が登録したマシンを選び、登録・動作環境・登録の解除を行う所。マシンはチームでなく本人に結ぶので、チームの区分に置かない | — | — | `docs/nd-factory/detail/web-screens.md` |
-| 手元のオーガナイザー | — | 人が手元のマシンで自分の OS ユーザーとして起動した、NDF の並列開発のオーガナイザー（Claude Code）。サービスが立てる AI のオーガナイザーとは別である。新しい画面と文書では「Claude セッション」と書く | — | — | `docs/nd-factory/detail/machines.md` |
-| nd ランタイムの会話の機能 | — | 手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。レーン実行の機能とは別のプロセスで動く | — | — | `docs/nd-factory/detail/machines.md` |
+| nd ランタイムの会話の機能 | — | 手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。セッションのコンテナを動かす機能とは別のプロセスで動く | — | — | `docs/nd-factory/detail/machines.md` |
 | 手元の会話 | — | 1 台のマシンの、Claude Code の 1 本の会話。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ | — | — | `docs/nd-factory/detail/machines.md` |
 | 会話の状態 | — | 手元の会話が今どうなっているか。`asking`（答えられる問いが開いている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す | — | — | `docs/nd-factory/detail/machines.md` |
 | 手元の入力 | — | 画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ | — | — | `docs/nd-factory/detail/machines.md` |
@@ -22,6 +21,8 @@ Claude セッション・手元のオーガナイザー・手元の会話・会�
 | 開始の画面 | — | 新しいセッションの準備が終わった会話の画面に出す、最初の作業の選び方。リポジトリの状態から次にすることを 1 つ勧め、ほかの作業と並べる。押すと指示の文が入力欄に入るだけで、送らない | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 再開 | — | 停止中の Claude セッションのコンテナをもう一度動かし、会話と中断中のキューを続ける操作 | — | — | `docs/nd-factory/design.md` |
 | 要対応 | — | 人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・失敗した実行があること。設定では、直さないと開発を始められない項目があること | 返事待ち | — | `docs/nd-factory/detail/local-conversation.md` |
+| 会話のタイトル | — | 一覧で会話を見分けるために、nd ランタイムが会話の状態と一緒に送る 1 行。人が会話の中で付けた名前・今の状況のタイトル・Claude Code の付けた要約の順に決める | — | — | `docs/nd-factory/detail/machines.md` |
+| 今の状況のタイトル | — | nd ランタイムが、直近の発言と返答から一番軽いモデルで作る会話のタイトル。話題が変わると変わる | — | — | `docs/nd-factory/detail/machines.md` |
 | アイドル | — | Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 停止中 | — | Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |

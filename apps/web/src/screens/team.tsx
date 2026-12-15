@@ -340,7 +340,7 @@ function InvitationsSection({ team, invitations, owner, action, online }: Invita
   );
 }
 
-// このチームに割り当てたプロジェクト。名前はプロジェクトの画面へ、「設定」は同じ項目の中でプロジェクトの設定を開く。
+// このチームに割り当てたプロジェクト。「設定」は同じ項目の中でプロジェクトの設定を開く。
 // 持ち主にだけ、プロジェクトを作る（同じ項目の中で開く）を出す
 function ProjectsSection({ teamId, projects, owner }: { teamId: string; projects: Project[] | "loading" | "unread"; owner: boolean }) {
   const { t } = useI18n();
@@ -350,7 +350,7 @@ function ProjectsSection({ teamId, projects, owner }: { teamId: string; projects
         {Array.isArray(projects) &&
           projects.map((p) => (
             <li key={p.project_id} className="nd-queue-row" data-project={p.project_id}>
-              <Link to={generatePath(routePath("R3"), { projectId: p.project_id })}>{p.name}</Link>
+              <span>{p.name}</span>
               <Link className="nd-link-block" to={itemPath(teamId, { item: "projects", project: p.project_id })} data-open-project={p.project_id}>
                 {t(owner ? "settings.team.editProject" : "settings.team.viewProject")}
               </Link>

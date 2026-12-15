@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { keyStorage, laneReport, machineState } from "@nd-factory/contracts/rows/local";
+import { keyStorage, machineState } from "@nd-factory/contracts/rows/local";
 import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
@@ -32,6 +32,10 @@ export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
 const statusRecordSchema = z.looseObject({ container_id: z.string(), session_id: z.string(), sha256: z.string() });
 export type StatusRecord = z.infer<typeof statusRecordSchema>;
 
+/** 会話のために作ったタイトルと、材料にした最後の発言の時刻・最後にモデルを呼んだ時刻（ミリ秒）。作れていなければ `title` は null（`run` が書く） */
+const titleRecordSchema = z.object({ container_id: z.string(), session_id: z.string(), title: z.string().nullable(), asked_at: z.number().nullable(), called_at: z.number() });
+export type TitleRecord = z.infer<typeof titleRecordSchema>;
+
 /** ハートビートで最後に知らせた手元の会話と、そのときの手元の様子（`run` が書く） */
 const reportedSessionSchema = z.object({ session: heartbeatSession, signature: z.string() });
 export type ReportedSession = z.infer<typeof reportedSessionSchema>;
@@ -52,22 +56,19 @@ const pausedRangeSchema = z.looseObject({
 });
 export type PausedRange = z.infer<typeof pausedRangeSchema>;
 
-/** `install --lane-repo` で画面から流すことを許したリポジトリ。`path` はクローンの根の実パスで、サービスへ送らない */
-const laneRepoSchema = laneReport.shape.repos.element.extend({ path: z.string() });
-export type LaneRepo = z.infer<typeof laneRepoSchema>;
-
 const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
   paused_ranges: z.array(pausedRangeSchema).optional(),
   /** 別の版が書いた形なら捨てる（登録の値まで読めなくしない） */
   reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
+  titles: z.array(titleRecordSchema).optional().catch(undefined),
+  /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
+  session_titles: z.boolean().optional(),
   /** `install --config-dir` が足した設定のディレクトリの実パス */
   extra_config_dirs: z.array(z.string()).default([]),
   /** `install --run-repo` が足した、`ndf run` の進み具合を読むリポジトリの実パス */
   run_repos: z.array(z.string()).optional(),
-  /** 画面から流すことを許したリポジトリ。`run_repos` に足しただけでは入らない */
-  lane_repos: z.array(laneRepoSchema).optional(),
   /** `install --tool` が足した道具の名前。`install` のたびに場所を探し直す */
   tools: z.array(z.string()).optional(),
   /** 接続先（API の origin。`register --api` の値） */

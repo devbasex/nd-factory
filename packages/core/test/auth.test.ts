@@ -402,7 +402,7 @@ describe("authenticate: 人（Cognito の access token）", () => {
   it("主体の種類ごとの冪等の鍵は決まりの値で互いに重ならず、sessions.create の外のまだ結んでいない人は投げる", () => {
     const keys = [
       idempotencyPrincipalKey({ kind: "human", userId: USER, cognitoSub: "c", sessionId: "s", boundAuthTime: iso(NOW), authTime: NOW_SEC }, "users.update"),
-      idempotencyPrincipalKey({ kind: "delegation", userId: id("usr", 7), delegationId: DELEGATION, scope: { projectIds: [PROJECT], operations: "run" }, clientName: "acme-agent" }, "sprints.create"),
+      idempotencyPrincipalKey({ kind: "delegation", userId: id("usr", 7), delegationId: DELEGATION, scope: { projectIds: [PROJECT], operations: "run" }, clientName: "acme-agent" }, "reports.create"),
       idempotencyPrincipalKey({ kind: "runner", laneId: LANE, projectId: PROJECT, generation: 2 }, "runner.events.create"),
       idempotencyPrincipalKey({ kind: "machine", userId: USER, machineId: MACHINE }, "machines.heartbeat"),
       idempotencyPrincipalKey({ kind: "db_prep", projectId: PROJECT, prepId: PREP }, "db_prep.record"),
@@ -696,7 +696,7 @@ describe("authenticate: 委任", () => {
 describe("authenticate: 手元のマシン", () => {
   it("登録の token で手元のマシンに決まる", async () => {
     const f = machineFixture();
-    await expect(authenticate(req("machine", f.token, "machine.lanes.pull"), setup({ machine: f.record }).deps)).resolves.toEqual({
+    await expect(authenticate(req("machine", f.token, "machine.runs.pull"), setup({ machine: f.record }).deps)).resolves.toEqual({
       ok: true,
       principal: { kind: "machine", userId: USER, machineId: MACHINE },
       sessionRevokedAt: null,
@@ -723,7 +723,7 @@ describe("authenticate: 手元のマシン", () => {
 describe("authenticate: ランナー", () => {
   const lane: LaneRecord = { projectId: PROJECT, generation: 2, ended: false, exchangedGeneration: 1 };
 
-  it("レーンの token で、終わっていない同じ世代のレーンのランナーに決まる", async () => {
+  it("実行の token で、終わっていない同じ世代の実行のランナーに決まる", async () => {
     await expect(authenticate(req("runner", signedToken(laneClaims()), "runner.events.create"), setup({ lane }).deps)).resolves.toEqual({
       ok: true,
       principal: { kind: "runner", laneId: LANE, projectId: PROJECT, generation: 2 },
@@ -738,7 +738,7 @@ describe("authenticate: ランナー", () => {
     await expect(authenticate(req("runner", signedToken(laneClaims()), "runner.exchanges.create"), setup({ lane }).deps)).resolves.toEqual(UNAUTHORIZED);
   });
 
-  it("引き換えの token はその世代で引き換えた後は unauthorized で、レーンの token は通る", async () => {
+  it("引き換えの token はその世代で引き換えた後は unauthorized で、実行の token は通る", async () => {
     const exchanged = { ...lane, exchangedGeneration: 2 };
     await expect(authenticate(req("runner", signedToken(laneClaims({ token_use: "exchange" })), "runner.exchanges.create"), setup({ lane: exchanged }).deps)).resolves.toEqual(UNAUTHORIZED);
     await expect(authenticate(req("runner", signedToken(laneClaims()), "runner.events.create"), setup({ lane: exchanged }).deps)).resolves.toMatchObject({ ok: true });
@@ -764,13 +764,13 @@ describe("authenticate: ランナー", () => {
   });
 
   it.each([
-    ["終わったレーン", signedToken(laneClaims()), { ...lane, ended: true }],
+    ["終わった実行", signedToken(laneClaims()), { ...lane, ended: true }],
     ["前の世代", signedToken(laneClaims({ generation: 1 })), lane],
     ["別の鍵の署名", signedToken(laneClaims(), otherEd.privateKey), lane],
     ["宛先の違い", signedToken(laneClaims({ aud: "acme-other" })), lane],
     ["EdDSA でない", signedToken(laneClaims(), ed.privateKey, "none"), lane],
-    ["無いレーン", signedToken(laneClaims()), null],
-    ["別のプロジェクトのレーン", signedToken(laneClaims()), { ...lane, projectId: id("prj", 7) }],
+    ["無い実行", signedToken(laneClaims()), null],
+    ["別のプロジェクトの実行", signedToken(laneClaims()), { ...lane, projectId: id("prj", 7) }],
   ])("%s は unauthorized", async (_label, token, record) => {
     await expect(authenticate(req("runner", token, "runner.events.create"), setup({ lane: record }).deps)).resolves.toEqual(UNAUTHORIZED);
   });

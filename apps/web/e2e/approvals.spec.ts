@@ -3,7 +3,7 @@ import { resetDevice } from "./support/combos.ts";
 import { smallTargets } from "./support/measure.ts";
 
 // R16 承認待ちの一覧を、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 7）。
-// 見本の ID は packages/contracts/src/operations/decisions.ts・sprints.ts の見本と同じ
+// 見本の ID は packages/contracts/src/operations/decisions.ts の見本と同じ
 
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -16,16 +16,13 @@ test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("止まったオーガナイザー・人を待つもの・止まった課題・動いているスプリントの順に節を出し、人を待つものは待ち始めた古い順に並ぶ", async ({ page }) => {
+test("止まったオーガナイザー・人を待つものの順に節を出し、人を待つものは待ち始めた古い順に並ぶ", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
   await expect(section(page, "stopped")).toBeVisible();
   await expect(section(page, "waiting").locator("[data-row]").first()).toBeVisible();
-  await expect(section(page, "sprints").locator("[data-row]").first()).toBeVisible();
   expect(await page.locator("main [data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
     "stopped",
     "waiting",
-    "stopped-issues",
-    "sprints",
   ]);
   const since = await section(page, "waiting")
     .locator("[data-row]")
@@ -58,15 +55,6 @@ test("止まったオーガナイザーの行は、会話の画面が無いの�
   const row = section(page, "stopped").locator(`[data-row="${ORG_STOPPED}"]`);
   await expect(row).toBeVisible();
   await expect(row.getByRole("link")).toHaveCount(0);
-});
-
-test("動いているスプリントの行を押すと、スプリントの詳細へ移る", async ({ page }) => {
-  await page.goto(`${DUMMY}/approvals`);
-  const link = section(page, "sprints").locator("[data-row]").first().getByRole("link");
-  const href = (await link.getAttribute("href")) ?? "";
-  expect(href).toMatch(/^\/p\/prj_[^/]+\/sprints\/spr_/);
-  await link.click();
-  await expect(page).toHaveURL(`${DUMMY}${href}`);
 });
 
 const approvalUrl = (query = "") => `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}${query}`;
@@ -112,24 +100,6 @@ test("つながっていないときの承認は確定待ちになり、取り�
   expect(await smallTargets(page)).toEqual([]);
   await page.locator("main").getByRole("button", { name: "取り下げる", exact: true }).click();
   await expect(button(page, "承認")).toBeVisible();
-});
-
-test("課題を外すのは確認のダイアログの後に確定し、「この課題を外す」が答えに出る", async ({ page }) => {
-  await page.goto(approvalUrl());
-  await button(page, "この課題を外す").click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("ほかの課題は続けます");
-  await expect(page.locator("main [data-answered]")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "この課題を外す", exact: true }).click();
-  await expect(page.locator("main [data-answered]")).toContainText("この課題を外す");
-});
-
-test("止まった課題の行を押すと、スプリントの詳細へ移る", async ({ page }) => {
-  await page.goto(`${DUMMY}/approvals`);
-  const link = section(page, "stopped-issues").locator("[data-row]").first().getByRole("link");
-  await expect(link).toContainText("acme/api#9");
-  await link.click();
-  await expect(page).toHaveURL(/\/p\/prj_[^/]+\/sprints\/spr_[^/]+$/);
 });
 
 // 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空

@@ -17,13 +17,6 @@ export const requiredProjectsItem = {
   project_ids: z.array(idOf("prj")).min(1).max(PAGE_LIMIT_MAX),
 };
 
-// 1 つのスプリントで読む一覧のアイテム。プロジェクトは 1 つだけ指し、スプリントがそのプロジェクトに無ければ空の一覧を返す
-// （ほかのプロジェクトのスプリントの存在を漏らさない）
-export const sprintScopeItem = {
-  project_ids: z.array(idOf("prj")).length(1),
-  sprint_id: idOf("spr"),
-};
-
 export const pageItem = {
   limit: z.int().min(1).max(PAGE_LIMIT_MAX).optional(),
   cursor: z.string().min(1).optional(),

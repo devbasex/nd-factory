@@ -73,20 +73,20 @@ const merge = (o: Partial<Parameters<typeof mergeTimings>[0]> = {}) =>
 const merged = async () => JSON.parse(await readFile(out, "utf8")) as { project: string; scene: string }[];
 
 describe("BUDGET_SCENES", () => {
-  it("手数の目標の表の 10 行を、重ならない名前で持つ", () => {
-    expect(SCENES).toHaveLength(10);
-    expect(new Set(SCENES).size).toBe(10);
+  it("手数の目標の表の 9 行を、重ならない名前で持つ", () => {
+    expect(SCENES).toHaveLength(9);
+    expect(new Set(SCENES).size).toBe(9);
   });
 });
 
 describe("mergeTimings", () => {
-  it("3 つの幅のワーカーのファイルを 1 つにまとめ、10 場面がどの幅にもあれば通る", async () => {
+  it("3 つの幅のワーカーのファイルを 1 つにまとめ、9 場面がどの幅にもあれば通る", async () => {
     // 1 つの幅を 2 つのワーカーに分けて書く
     await putWorkers(dir, SCENES.slice(0, 6), { worker: 0 });
     await putWorkers(dir, SCENES.slice(6), { worker: 1 });
     await merge();
     const rows = await merged();
-    expect(rows).toHaveLength(30);
+    expect(rows).toHaveLength(27);
     for (const project of PROJECTS) {
       expect(new Set(rows.filter((r) => r.project === project).map((r) => r.scene))).toEqual(new Set(SCENES));
     }
@@ -108,7 +108,7 @@ describe("mergeTimings", () => {
     await expect(merge()).rejects.toThrow(`desktop / ${SCENES[0]}`);
   });
 
-  it("full では、受け持った組から注記を 1 つ消して 29 組になっても、30 組を求めて例外を投げる", async () => {
+  it("full では、受け持った組から注記を 1 つ消して 26 組になっても、27 組を求めて例外を投げる", async () => {
     const pairs = PROJECTS.flatMap((project) => SCENES.map((scene) => ({ project, scene }))).slice(1);
     await put(dir, SCHEDULED_FILE, { run: "run-now", pairs });
     await putWorkers(dir, SCENES);
@@ -159,11 +159,11 @@ describe("teardown", () => {
     expect(JSON.stringify(config.reporter)).toContain("./e2e/support/timings-reporter.ts");
   });
 
-  it("full の範囲で 30 組がそろえば通り、まとめた記録を書く", async () => {
+  it("full の範囲で 27 組がそろえば通り、まとめた記録を書く", async () => {
     await put(dir, RUN_FILE, runInfo());
     await putWorkers(dir, SCENES);
     await teardownIn(fullConfig(), { dir, out });
-    expect(await merged()).toHaveLength(30);
+    expect(await merged()).toHaveLength(27);
   });
 
   it("full のまま config.shard があると、範囲の指定の誤りとして例外を投げる", async () => {
@@ -229,11 +229,11 @@ describe("merge-timings-cli の main", () => {
     await putWorkers(shardDir(n), scenes, { run: `run-${n}`, ciRun, shard });
   }
 
-  it("同じ CI 全体の値を持つ 2 つの shard の成果物から 30 組をそろえる", async () => {
+  it("同じ CI 全体の値を持つ 2 つの shard の成果物から 27 組をそろえる", async () => {
     await putShard(1, 2, SCENES.slice(0, 4));
     await putShard(2, 2, SCENES.slice(4));
     expect(await main(["--all", "--ci-run", "ci-1", "--dir", shardDir(1), shardDir(2), "--out", out])).toBe(0);
-    expect(await merged()).toHaveLength(30);
+    expect(await merged()).toHaveLength(27);
   });
 
   it("shard が 1 つ欠けると失敗する", async () => {

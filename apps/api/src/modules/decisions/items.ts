@@ -1,11 +1,11 @@
-import type { ApprovalRequest, LaneInstructionResult } from "@nd-factory/contracts/machine-endpoint";
+import type { ApprovalAnswerResult, ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { approvalCodec, type ApprovalGate, approvalRefCodec, type ApprovalRow, materialPartCodec } from "@nd-factory/contracts/rows/decisions";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { redact } from "@nd-factory/core/redact";
 import { cleanMaterial, fitted, materialParts } from "./material.ts";
 import { cleanText } from "./urls.ts";
 
-// レーンの承認とセッションの承認が共有する、依頼の行の組み立て
+// 承認の依頼の行の組み立て
 
 // 区分は止まった工程の名前で決める。本文を読んで推し量らない
 const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release", ask: "ask" };
@@ -13,7 +13,7 @@ const TITLE_MAX = 200;
 
 /** 依頼・引き当て・資料の行を作る書き込み */
 export function approvalItems(
-  about: Pick<ApprovalRow, "approval_id" | "project_id" | "sprint_id" | "lane_id" | "origin" | "issue" | "pr">,
+  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "issue" | "pr">,
   request: Pick<ApprovalRequest, "step" | "what" | "digest" | "material">,
   now: string,
 ): TransactItem[] {
@@ -37,7 +37,7 @@ export function approvalItems(
 }
 
 /** 答えを渡せなかった依頼を、理由と一緒に待ちへ戻した行 */
-export function returnedRow(approval: ApprovalRow, result: Pick<Extract<LaneInstructionResult, { state: "answer_failed" }>, "reason" | "text">, now: string): ApprovalRow {
+export function returnedRow(approval: ApprovalRow, result: Pick<ApprovalAnswerResult, "reason" | "text">, now: string): ApprovalRow {
   const { answer_id: _answer, delivery_text: _text, ...row } = approval;
   return { ...row, state: "waiting", waiting_since: now, delivery: "failed", delivery_reason: result.reason, ...(result.text === null ? {} : { delivery_text: redact(result.text) as string }) };
 }

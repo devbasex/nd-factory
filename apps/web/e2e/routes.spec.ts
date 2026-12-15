@@ -3,17 +3,15 @@ import { ROUTES } from "../src/routes/route-table.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 画面マップの 13 本のルートと戻り先
+// 画面マップの 10 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
+const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const concrete = (path: string) => path.replace(/:\w+/g, "x_1");
 
 const TITLES: Record<string, string> = {
   R1: "サインイン",
   R2: "セッション",
-  R3: "スプリントの一覧",
-  R4: "スプリントを始める",
-  R5: "スプリントの詳細",
   R6: "承認の詳細",
   R9: "設定",
   R14: "設定",
@@ -35,7 +33,7 @@ for (const route of ROUTES) {
 }
 
 // サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 13 本の path がそれぞれの画面を出す", async ({ page }) => {
+test("本番の mode でも、サインインを挟んで 10 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
@@ -56,6 +54,17 @@ test("画面マップに無い path は、履歴を置き換えて / へ移る",
   await page.goBack();
   expect(new URL(page.url()).pathname).toBe("/me");
 });
+
+// やめた画面の古い URL（web-routes.md の「やめるルート」）。ヘッダーのチームを、そのプロジェクトのチームに切り替える（#632）
+for (const path of ["", "/start", "/sprints/spr_01935b4e-7c2a-7d10-8f3e-00000000d001"]) {
+  test(`プロジェクトのページの古い URL（/p/:projectId${path}）は、そのチームのセッションの一覧へ移る`, async ({ page }) => {
+    await page.goto(`${DUMMY}/p/${PROJECT_A}${path}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("セッション");
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(page.locator(".nd-teams > button")).toContainText("acme");
+    await expect(page.locator(".nd-teams > button")).not.toContainText("すべてのチーム");
+  });
+}
 
 // ログインをつなぐ戻り先（#4）。サインインしていなければ、認可コードを交換せずに履歴から消してサインインを出す
 test("サインインしていない端末で /me/logins/return を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {

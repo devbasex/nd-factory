@@ -217,10 +217,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         state: "done",
         value: concurrencyValue(machine, t),
         body: (
-          <>
-            <MachineConcurrency key={`${machine.machine_id}:${machine.container_concurrency}:${machine.machine_concurrency}`} machine={machine} reload={read.reload} client={client} io={io} />
-            {machine.lanes ? <LaneRepos lanes={machine.lanes} /> : null}
-          </>
+          <MachineConcurrency key={`${machine.machine_id}:${machine.container_concurrency}:${machine.machine_concurrency}`} machine={machine} reload={read.reload} client={client} io={io} />
         ),
       },
       {
@@ -461,26 +458,6 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
         </Button>
       </p>
       <BlindDialog action={action} />
-    </div>
-  );
-}
-
-// 持ち主が install --lane-repo で許したリポジトリ
-function LaneRepos({ lanes }: { lanes: Machine["lanes"] }) {
-  const { t } = useI18n();
-  // 反映の途中で、前の版の API の応答に項目が無いときも出さない
-  if (!lanes || lanes.repos.length === 0) return null;
-  return (
-    <div data-part="lane-repos">
-      <p>{t("screens.me.machines.laneRepos")}</p>
-      <ul>
-        {lanes.repos.map(({ repo, concurrency }) => (
-          <li key={repo}>
-            {repo} <span className="nd-note">{concurrency === null ? t("screens.me.machines.laneConcurrencyUnset") : t("screens.me.machines.laneConcurrency", { count: concurrency })}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="nd-note">{t("screens.me.machines.maxLanes", { count: lanes.max_lanes })}</p>
     </div>
   );
 }

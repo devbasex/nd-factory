@@ -50,13 +50,13 @@ describe("runCommand: 会話ログを読んで送る", () => {
   it("役割が organizer と conductor のセッションファイルが指す会話ログを、同じバイト列で、コンテナの ID を host にして 1 本の要求で送る", async () => {
     h = await createHarness();
     const orgContent = jsonlLine(1) + jsonlLine(2, 50);
-    const laneContent = jsonlLine(3) + jsonlLine(4, 20) + jsonlLine(5);
+    const runContent = jsonlLine(3) + jsonlLine(4, 20) + jsonlLine(5);
     await addSession(h, "w-org", { role: "organizer", content: orgContent });
-    await addSession(h, "w-lane", { role: "conductor", content: laneContent });
+    await addSession(h, "w-impl", { role: "conductor", content: runContent });
     h.start();
     await h.runUntil(() => chunkCount(h!) >= 1);
     expect(h.server.heartbeats[0]!.sessions.map((s) => [s.container_id, s.session_id, s.role]).sort()).toEqual([
-      ["host", "w-lane", "conductor"],
+      ["host", "w-impl", "conductor"],
       ["host", "w-org", "organizer"],
     ]);
     expect(h.server.heartbeats[0]!.no_organizer).toBe(false);
@@ -64,7 +64,7 @@ describe("runCommand: 会話ログを読んで送る", () => {
     expect(request.chunks).toHaveLength(2);
     expect(request.chunks.every((c) => c.container_id === "host")).toBe(true);
     expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(orgContent);
-    expect(h.server.streams.get(key("host", "w-lane"))!.toString("utf8")).toBe(laneContent);
+    expect(h.server.streams.get(key("host", "w-impl"))!.toString("utf8")).toBe(runContent);
     const org = request.chunks.find((c) => c.session_id === "w-org")!;
     expect(org).toMatchObject({ role: "organizer", offset: 0, prev_tail_sha256: "", sha256: sha(orgContent) });
   });
@@ -1939,5 +1939,95 @@ describe("runCommand: 会話の状態", () => {
     await h.runUntil(() => kind(harness, "w-c2") === "ended");
     expect(kind(harness, "w-live")).toBe("working");
     expect(h.server.invalid).toBe(0);
+  });
+});
+
+describe("runCommand: 会話のタイトル", () => {
+  const aiTitle = (title: string): string => JSON.stringify({ type: "ai-title", aiTitle: title }) + "\n";
+  const turn = (harness: Harness, text: string): string =>
+    [
+      { type: "user", timestamp: new Date(harness.clock.now()).toISOString(), message: { role: "user", content: text } },
+      { type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "見本: 終わりました" }] } },
+    ].map((row) => `${JSON.stringify(row)}\n`).join("");
+  const lastTitle = (harness: Harness): string | undefined => harness.server.heartbeats.at(-1)?.sessions.find((s) => s.session_id === "w-org")?.title;
+  const made = (result: string) => async () => ({ code: 0, stdout: JSON.stringify({ is_error: false, result }), stderr: "" });
+
+  it("送り始めより前に書かれたタイトルを会話の状態と一緒に送り、変わると次の間隔を待たずに送る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const path = await addSession(h, "w-org", { content: aiTitle("ログイン画面の改善") + jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => lastTitle(h!) === "ログイン画面の改善");
+    const asked = h.clock.now();
+    await h.stop();
+    h.start({ titleEnv: made("検索の速度の調査") });
+    await h.runFor(5_000);
+    await appendFile(path, turn(h, "検索が遅い理由を調べてください"));
+    await h.runUntil(() => lastTitle(h!) === "検索の速度の調査");
+    expect(h.clock.now() - asked).toBeLessThan(90_000);
+    // 呼び出しは会話として知らせず、ログにタイトルを出さない
+    expect(new Set(h.server.heartbeats.flatMap((b) => b.sessions.map((s) => s.session_id)))).toEqual(new Set(["w-org"]));
+    expect(h.io.err.join("\n")).not.toContain("検索");
+    expect((await readRunState(h.dir)).titles).toMatchObject([{ session_id: "w-org", title: "検索の速度の調査" }]);
+  });
+
+  it("タイトルの呼び出しが失敗しても終わらなくても、会話の送信を続ける", async () => {
+    for (const titleEnv of [
+      async () => {
+        throw new Error("見本");
+      },
+      () => new Promise<never>(() => undefined),
+    ]) {
+      h = await createHarness();
+      const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+      let called = 0;
+      h.start({
+        titleEnv: () => {
+          called += 1;
+          return titleEnv();
+        },
+      });
+      await h.runUntil(() => chunkCount(h!) >= 1);
+      await h.runFor(5_000);
+      await appendFile(path, turn(h, "見本: 新しい話題です"));
+      await h.runUntil(() => called === 1);
+      await appendFile(path, jsonlLine(2));
+      const { size } = await stat(path);
+      await h.runUntil(() => h!.server.streams.get(key("host", "w-org"))?.length === size);
+      expect(lastTitle(h)).toBeUndefined();
+      await h.cleanup();
+    }
+    h = undefined;
+  });
+
+  it("開発コンテナの会話のタイトルは、収集コンテナの中で読む", async () => {
+    h = await createHarness();
+    const root = join(h.root, "nd-relay");
+    const container = await makeContainer(root, "c1", { dockerId: "d1" });
+    await addContainerSession(container, "w-org", { content: aiTitle("コンテナの中の作業") + jsonlLine(1) });
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "x");
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => lastTitle(h!) === "コンテナの中の作業");
+    const reads = () => fake.calls.filter((call) => call.input?.includes('"op":"titles"')).length;
+    const before = reads();
+    await h.runFor(300_000);
+    // 増えていない会話ログは読み直さない
+    expect(reads()).toBe(before);
+  });
+
+  it("止めていた間に書かれたタイトルは、再開の後も送らない", async () => {
+    h = await createHarness();
+    const path = await addSession(h, "w-org", { content: aiTitle("見せてよい要約") });
+    h.start();
+    await h.runUntil(() => lastTitle(h!) === "見せてよい要約");
+    await pauseCommand(h.dir, h.io.io, { nowMs: h.clock.now });
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.paused === true);
+    await appendFile(path, aiTitle("止めた間の要約"));
+    await h.runFor(60_000);
+    await resumeCommand(h.dir, h.io.io, { nowMs: h.clock.now });
+    const { size } = await stat(path);
+    await h.runUntil(() => h!.server.chunkRequests.some((r) => r.chunks.some((c) => "gap" in c && c.offset + c.length === size)));
+    await h.runFor(120_000);
+    expect(new Set(h.server.heartbeats.flatMap((b) => b.sessions.map((s) => s.title)).filter((t) => t !== undefined))).toEqual(new Set(["見せてよい要約"]));
   });
 });

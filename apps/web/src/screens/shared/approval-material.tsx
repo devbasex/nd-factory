@@ -6,7 +6,6 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { SprintLink } from "./decision.tsx";
 import { AskMaterial } from "./ask-material.tsx";
 import { DiffText } from "./diff-text.tsx";
 
@@ -15,7 +14,7 @@ import { DiffText } from "./diff-text.tsx";
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "approvals.get" }>;
 export type Approval = Extract<ResultOf<GetOp>, { ok: true }>["item"];
-type LaneMaterial = NonNullable<Approval["material"]>;
+type RunMaterial = NonNullable<Approval["material"]>;
 
 export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
   design: "screens.approvals.kinds.design",
@@ -107,7 +106,7 @@ function ToldItem<T extends Told>({ name, told, children }: { name: string; told
 
 const AREAS = ["api", "data", "config"] as const;
 
-function Unverified({ material }: { material: LaneMaterial | null }) {
+function Unverified({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   const told = material?.unverified;
   const risks = material?.merge?.risks ?? [];
@@ -140,7 +139,7 @@ function Unverified({ material }: { material: LaneMaterial | null }) {
   );
 }
 
-function ReleaseReason({ material }: { material: LaneMaterial | null }) {
+function ReleaseReason({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   return (
     <>
@@ -168,7 +167,7 @@ function ReleaseReason({ material }: { material: LaneMaterial | null }) {
   );
 }
 
-function ChangeReason({ material }: { material: LaneMaterial | null }) {
+function ChangeReason({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   return (
     <>
@@ -211,7 +210,7 @@ function ChangeReason({ material }: { material: LaneMaterial | null }) {
 
 function Related({ approval }: { approval: Approval }) {
   const { t } = useI18n();
-  const { project_id: projectId, sprint_id: sprintId, pull_request: pr, material } = approval;
+  const { pull_request: pr, material } = approval;
   const issues = approval.issues.map(issueOf);
   const pulls = material?.merge?.pulls ?? [];
   return (
@@ -235,7 +234,6 @@ function Related({ approval }: { approval: Approval }) {
             ? []
             : [{ name: "Pull Request", value: pr === null ? t("screens.approvalDetail.items.noPullRequest") : <External href={pr.url}>{pr.url}</External> }]),
           ...(pulls.length === 0 ? [] : [{ name: t("screens.approvalDetail.items.pulls"), value: <Lines lines={pulls} /> }]),
-          ...(sprintId === null ? [] : [{ name: t("screens.decision.items.source"), value: <SprintLink projectId={projectId} sprintId={sprintId} /> }]),
         ]}
       />
     </section>
@@ -314,7 +312,7 @@ function Diff({ approval }: { approval: Approval }) {
   );
 }
 
-function IncludedPulls({ material }: { material: LaneMaterial | null }) {
+function IncludedPulls({ material }: { material: RunMaterial | null }) {
   return (
     <ToldItem name="included_pulls" told={material?.included_pulls}>
       {(pulls) => (
@@ -332,7 +330,7 @@ function IncludedPulls({ material }: { material: LaneMaterial | null }) {
 
 // ---- 確認結果 ----
 
-type Finding = NonNullable<LaneMaterial["design_review"]>["findings"][number];
+type Finding = NonNullable<RunMaterial["design_review"]>["findings"][number];
 
 function Findings({ findings }: { findings: readonly Finding[] }) {
   return (
@@ -348,7 +346,7 @@ function Findings({ findings }: { findings: readonly Finding[] }) {
 }
 
 // 設計のレビューの結果。省いたときは理由を出し、「問題なし」とは書かない
-function DesignReview({ review }: { review: NonNullable<LaneMaterial["design_review"]> }) {
+function DesignReview({ review }: { review: NonNullable<RunMaterial["design_review"]> }) {
   const { t } = useI18n();
   return (
     <section data-review="">
@@ -454,7 +452,7 @@ function Tabs({ tabs }: { tabs: readonly Tab[] }) {
   );
 }
 
-function LaneApprovalMaterial({ approval }: { approval: Approval }) {
+function RunApprovalMaterial({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const { material, pull_request: pr, gate } = approval;
   const size = material?.change_size;
@@ -495,7 +493,7 @@ export function Material({ approval }: { approval: Approval }) {
       {approval.material?.ask !== undefined ? (
         <AskMaterial ask={approval.material.ask} />
       ) : request === null ? (
-        <LaneApprovalMaterial approval={approval} />
+        <RunApprovalMaterial approval={approval} />
       ) : (
         <>
           <DetailList

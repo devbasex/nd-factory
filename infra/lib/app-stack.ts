@@ -163,7 +163,7 @@ export class AppStack extends Stack {
     const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
     // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
     const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
-    // スプリント・レーン・枠の表と、進捗の事象の表（#6）
+    // 廃止したスプリントの表（#632）。関数は読み書きしないが、保存済みのデータを消さないために残す
     const sprints = new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
     const events = new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
     // 承認の依頼・資料・答えの表（#8）
@@ -224,7 +224,7 @@ export class AppStack extends Stack {
       });
     }
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, lanes: { sprints, events, decisions, notices, teams, projects }, userFunction: fn });
+    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, userFunction: fn });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -378,7 +378,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 19 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作・承認と止まった課題の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 19 の操作・プロジェクトの 17 の操作・手元のマシンと手元の会話の 24 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
@@ -399,8 +399,8 @@ export class AppStack extends Stack {
     distribution: IDistribution;
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
-    // レーンの割り当てと進みが読み書きする表（#6）
-    lanes: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
+    shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
   }): void {
@@ -412,7 +412,7 @@ export class AppStack extends Stack {
     const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
-    // 権限は表 local・記録を書く関数への表 audit の行の追加・レーンを書く関数への grantLanes の分にしか与えない
+    // 権限は表 local・記録を書く関数への表 audit の行の追加・承認と割り当てを書く関数への grantShared の分にしか与えない
     const limits = {
       LOCAL_MAX_STORED_BYTES: String(values.maxStoredBytes),
       LOCAL_MAX_REQUESTS_PER_MINUTE: String(values.maxRequestsPerMinute),
@@ -446,17 +446,18 @@ export class AppStack extends Stack {
     key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
-    for (const fn of [apiFunction, purgeFunction]) this.grantLanes(fn, props.lanes);
+    for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
-    const projects = props.lanes.projects.table;
+    const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
   }
 
-  // レーンの割り当て・進み・マシンを失ったときの書き込みの権限（apps/api/src/modules/sprints の machine.ts）。
-  // 承認の依頼は、待ちが解けたときの取り消しを同じトランザクションで書く。通知は行を足すだけ、チームは料金プランと席を読むだけ、プロジェクトは割り当ての照らしと動いているスプリントの数だけ
-  private grantLanes(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
+  // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
+  // 通知は行を足すだけ、チームは席を読むだけ、プロジェクトは割り当ての照らしだけ。
+  // sprints と events は使わなくなったが（#632）、権限の変更は画面と API の廃止と分けて反映するので、ここではまだ外さない
+  private grantShared(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
     grantTables(fn, [tables.sprints, tables.events, tables.decisions]);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [tables.teams.table.tableArn] }));
