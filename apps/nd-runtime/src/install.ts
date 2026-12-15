@@ -91,10 +91,10 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   const steps: InstallStep[] = [];
 
   if (!current.stateDirReady) {
-    steps.push({ id: "mkdir-state", kind: "mkdir", description: `状態ディレクトリを 0700 で作る: ${paths.stateDir}`, path: paths.stateDir, mode: 0o700 });
+    steps.push({ id: "mkdir-state", kind: "mkdir", description: `状態ディレクトリを 0700 で作成する: ${paths.stateDir}`, path: paths.stateDir, mode: 0o700 });
   }
   if (!current.relayDirReady) {
-    steps.push({ id: "mkdir-relay", kind: "mkdir", description: `共有ディレクトリを 0700 で作る: ${paths.relayDir}`, path: paths.relayDir, mode: 0o700 });
+    steps.push({ id: "mkdir-relay", kind: "mkdir", description: `共有ディレクトリを 0700 で作成する: ${paths.relayDir}`, path: paths.relayDir, mode: 0o700 });
   }
   const copyDiffers = current.copySha256 !== paths.bundleSha256;
   // 初めて入れる（写しが無い）回は「置き換え」ではない
@@ -103,7 +103,7 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
     steps.push({
       id: "copy-runtime",
       kind: "copy",
-      description: `${copyReplaced ? "nd-runtime.mjs の写しを新しい配布物に置き換える" : "nd-runtime.mjs を写す"}: ${runtimeCopy}`,
+      description: `${copyReplaced ? "nd-runtime.mjs のコピーを新しい配布物に置き換える" : "nd-runtime.mjs をコピーする"}: ${runtimeCopy}`,
       from: paths.bundlePath,
       to: runtimeCopy,
     });
@@ -147,9 +147,9 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
       exec("bootstrap-service", "LaunchAgent を読み込んで起こす", "launchctl", ["bootstrap", domain, service.path]);
     } else if (serviceChanged || current.applyPending) {
       // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
-      exec("bootout-service", "読み込み済みの LaunchAgent を外す", "launchctl", ["bootout", target]);
+      exec("bootout-service", "読み込み済みの LaunchAgent をアンロードする", "launchctl", ["bootout", target]);
       // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
-      steps.push({ id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent が外れるまで待つ" });
+      steps.push({ id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" });
       exec("bootstrap-service", "LaunchAgent を読み込んで起こす", "launchctl", ["bootstrap", domain, service.path]);
     } else if (restartNeeded) {
       exec("kickstart-service", "サービスを起こし直す", "launchctl", ["kickstart", "-k", target]);
@@ -163,7 +163,7 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
 function linuxService(paths: InstallPaths, runtimeCopy: string): { path: string; content: string } {
   const lines = [
     "[Unit]",
-    "Description=nd-factory nd ランタイム（手元の会話ログをサービスへ送る）",
+    "Description=nd-factory nd ランタイム（PC の会話ログをサービスへ送る）",
     "After=network-online.target",
     "",
     "[Service]",
@@ -265,7 +265,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   }
   const state = await readState(dir);
   if (!isRegistered(state)) {
-    io.err("登録がまだ終わっていません。先に register を打ってください（手順は docs/operations/nd-runtime-setup.md）");
+    io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
     return 1;
   }
 
@@ -304,19 +304,19 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   const steps = installPlan(io.platform, paths);
 
   if (steps.length === 0 && !configChanged) {
-    io.out("nd ランタイムはすでに入っています。やることはありません");
+    io.out("nd ランタイムはすでにインストールされています。やることはありません");
     printHookLine(io, dir);
     return 0;
   }
 
   io.out("次を行います（管理者の権限は使いません）:");
   showSteps(io, steps);
-  if (configDirs.length > 0) io.out(`  - 読む設定のディレクトリを足す: ${configDirs.join(", ")}`);
-  if (runRepos.length > 0) io.out(`  - ndf run の進み具合を送るリポジトリを足す: ${runRepos.join(", ")}`);
-  if (tools.length > 0) io.out(`  - サービスの PATH に入れる道具を足す: ${tools.join(", ")}`);
-  if (titlesChanged) io.out(`  - 会話の今の状況のタイトルを作るのを${sessionTitles ? "始める" : "やめる"}`);
+  if (configDirs.length > 0) io.out(`  - 読む設定のディレクトリを追加する: ${configDirs.join(", ")}`);
+  if (runRepos.length > 0) io.out(`  - ndf run の進み具合を送るリポジトリを追加する: ${runRepos.join(", ")}`);
+  if (tools.length > 0) io.out(`  - サービスの PATH に道具を追加する: ${tools.join(", ")}`);
+  if (titlesChanged) io.out(`  - 会話の今の状況のタイトルの作成を${sessionTitles ? "開始する" : "停止する"}`);
   if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
-    io.out("取りやめました。何も変えていません");
+    io.out("キャンセルしました。何も変更していません");
     return 1;
   }
 
@@ -342,10 +342,10 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   if (!result.ok) return 1;
   if (applies) await rm(pendingPath, { force: true });
 
-  io.out("nd ランタイムを入れました");
+  io.out("nd ランタイムをインストールしました");
   printHookLine(io, dir);
   if (io.platform === "linux") {
-    io.out("ログアウトした後も動かすには、`loginctl enable-linger $USER` が要ります（docs/operations/nd-runtime-setup.md）");
+    io.out("ログアウトした後も動かすには、`loginctl enable-linger $USER` が必要です（docs/operations/nd-runtime-setup.md）");
   }
   return 0;
 }
@@ -363,7 +363,7 @@ export async function stableNodePath(io: Io): Promise<string> {
     const candidate = join(dir, "node");
     if (!UNSTABLE_PATH.test(candidate) && (await realpath(candidate).catch(() => null)) === current) return candidate;
   }
-  io.out(`Node.js のパスは ${io.execPath} を使います。Node.js を更新してこのパスが無くなったら、install と hook-install を打ち直してください`);
+  io.out(`Node.js のパスは ${io.execPath} を使います。Node.js を更新してこのパスが無くなったら、install と hook-install をもう一度実行してください`);
   return io.execPath;
 }
 
@@ -387,7 +387,7 @@ async function findToolDirs(io: Io, names: readonly string[]): Promise<string[]>
     if (dir === null) missing.push(name);
     else found.push(dir);
   }
-  if (missing.length > 0) io.out(`PATH に見つからない道具: ${missing.join(", ")}。使うものがあれば、入れてから install を打ち直してください`);
+  if (missing.length > 0) io.out(`PATH に見つからない道具: ${missing.join(", ")}。使うものがあれば、インストールしてから install をもう一度実行してください`);
   return found;
 }
 
@@ -405,7 +405,7 @@ async function findToolDir(io: Io, name: string): Promise<string | null> {
   if (first === undefined) return null;
   // 端末ごとのリンク（fnm）は、端末を閉じると消えるので、指す先を書く
   const real = await realpath(first);
-  io.out(`${name} の場所は ${join(real, name)} を使います。版で変わる場所なので、${name} か Node.js を更新したら install を打ち直してください`);
+  io.out(`${name} の場所は ${join(real, name)} を使います。バージョンで変わる場所なので、${name} か Node.js を更新したら install をもう一度実行してください`);
   return real;
 }
 
@@ -436,8 +436,8 @@ async function showRunning(io: Io, dir: string, ndf: CommandRunner): Promise<voi
   for (const path of paths) {
     const { runs, repos } = await readNdfRuns(ndf, [path], createClock().epochMs());
     const running = runs.filter((run) => run.state === "running").map((run) => `#${run.issue}`);
-    if (running.length > 0) io.out(`流している課題があります: ${path} の ${running.join(", ")}。外しても止まりませんが、画面からは見えなくなります`);
-    if (repos.some((repo) => repo.rejected.length > 0)) io.out(`流している課題があるかを確かめられませんでした: ${path}`);
+    if (running.length > 0) io.out(`実行中の Issue があります: ${path} の ${running.join(", ")}。削除しても止まりませんが、画面からは見えなくなります`);
+    if (repos.some((repo) => repo.rejected.length > 0)) io.out(`実行中の Issue があるかを確認できませんでした: ${path}`);
   }
 }
 
@@ -451,19 +451,19 @@ export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, i
   }
   const steps = await uninstallPlan(io, dir, opts.purge);
   if (steps.length === 0) {
-    io.out("nd ランタイムのサービスは入っていません。やることはありません");
+    io.out("nd ランタイムのサービスはインストールされていません。やることはありません");
     return 0;
   }
   await showRunning(io, dir, deps.ndf ?? createCommandRunner("ndf", "SIGTERM"));
   io.out("次を行います:");
   showSteps(io, steps);
   if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
-    io.out("取りやめました。何も変えていません");
+    io.out("キャンセルしました。何も変更していません");
     return 1;
   }
   const result = await runSteps(steps, io);
   if (!result.ok) return 1;
-  io.out(opts.purge ? "nd ランタイムを外し、状態ディレクトリも消しました" : `nd ランタイムのサービスを外しました（状態ディレクトリ ${dir} は残しています。消すなら --purge）`);
+  io.out(opts.purge ? "nd ランタイムをアンインストールし、状態ディレクトリも削除しました" : `nd ランタイムのサービスをアンインストールしました（状態ディレクトリ ${dir} は残しています。削除するなら --purge）`);
   return 0;
 }
 
@@ -475,7 +475,7 @@ async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<Insta
 
   if (io.platform === "darwin") {
     if (probe.loaded) {
-      steps.push({ id: "bootout-service", kind: "exec", description: "LaunchAgent を外す", command: "launchctl", args: ["bootout", `gui/${io.uid}/${LAUNCHD_LABEL}`] });
+      steps.push({ id: "bootout-service", kind: "exec", description: "LaunchAgent をアンロードする", command: "launchctl", args: ["bootout", `gui/${io.uid}/${LAUNCHD_LABEL}`] });
     }
   } else if (probe.loaded) {
     steps.push({ id: "disable-service", kind: "exec", description: "サービスを止めて無効にする", command: "systemctl", args: ["--user", "disable", "--now", SERVICE_NAME] });
@@ -557,7 +557,7 @@ async function runSteps(steps: readonly InstallStep[], io: Io, deps: InstallDeps
       io.err(errorMessage(error));
     }
     if (done.length > 0) io.err(`済ませた手順（残してあります）:\n${done.map((d) => `  - ${d}`).join("\n")}`);
-    io.err("直してから、もう一度打ってください。済んだ手順は飛ばして残りだけを行います（OS ごとの対処は docs/operations/nd-runtime-setup.md）");
+    io.err("直してから、もう一度実行してください。完了した手順は飛ばして残りだけを行います（OS ごとの対処は docs/operations/nd-runtime-setup.md）");
     return { ok: false };
   }
   return { ok: true };
@@ -592,16 +592,16 @@ async function runStep(step: InstallStep, io: Io, deps: InstallDeps): Promise<Ex
   }
 }
 
-/** LaunchAgent が外れるまで待つ。上限を過ぎても外れなければ投げる */
+/** LaunchAgent がアンロードされるまで待つ。上限を過ぎても外れなければ投げる */
 async function waitUnloaded(io: Io, wait: (ms: number) => Promise<void>): Promise<void> {
   for (let waited = 0; (await serviceProbe(io)).loaded; waited += UNLOAD_POLL_MS) {
-    if (waited >= UNLOAD_TIMEOUT_MS) throw new Error(`${UNLOAD_TIMEOUT_MS / 1000} 秒待っても、サービスが外れませんでした`);
+    if (waited >= UNLOAD_TIMEOUT_MS) throw new Error(`${UNLOAD_TIMEOUT_MS / 1000} 秒待っても、サービスがアンロードされませんでした`);
     await wait(UNLOAD_POLL_MS);
   }
 }
 
 function printHookLine(io: Io, dir: string): void {
-  io.out("Claude Code の会話を画面へ送るには、続けて次を打って hook を入れてください:");
+  io.out("Claude Code の会話を画面へ送るには、続けて次を実行して hook をインストールしてください:");
   io.out(`node ${shellQuote(join(dir, RUNTIME_FILE))} hook-install`);
 }
 

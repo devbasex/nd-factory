@@ -201,7 +201,7 @@ describe("枠のセッションの一覧", () => {
       sessions: [inState("waiting"), inState("ended"), inState("asking"), inState("working", { machine_id: OTHER })],
     });
     await until(() => expect(rowLinks(host)).toHaveLength(4));
-    click(buttonNamed(host, "マシン別"));
+    click(buttonNamed(host, "PC 別"));
     const machines = [...host.querySelectorAll("[data-machine]")];
     expect(machines.map((m) => m.querySelector("h2")!.textContent)).toEqual(["● acme-pc 起動中 2 / 全体 3", "● other-pc 起動中 1 / 全体 1"]);
     expect(idsIn(machines[0]!)).toEqual(["asking", "waiting", "ended"]);
@@ -241,7 +241,7 @@ describe("枠のセッションの一覧", () => {
       runs: [run(101, {}), run(102, { state: "stopped", step: "check", pr: 110, reason: "2 回直しても通らない", usd: 3.15 }), run(103, { state: "done", step: "close", pr: 111, usd: 4.96 })],
     });
     await until(() => expect(host.textContent).toContain("セッションがありません"));
-    click(buttonNamed(host, "マシン別"));
+    click(buttonNamed(host, "PC 別"));
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
     expect(machine.querySelector("summary")!.textContent).toBe("ndf run の Issue 3 件");
     const text = (issue: number) => machine.querySelector(`[data-run="${issue}"]`)!.textContent!;
@@ -257,17 +257,17 @@ describe("枠のセッションの一覧", () => {
     await until(() => expect(rowLinks(host)).toHaveLength(1));
     expect(groups(host)).toEqual([["running", ["organizer-1"]]]);
     const asOf = host.querySelector('[data-part="state-as-of"]')!;
-    expect(asOf.textContent).toContain("状態を確かめた時刻");
+    expect(asOf.textContent).toContain("状態を確認した時刻");
     expect(asOf.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T20:00:00.000Z");
   });
 
   it("一時停止中・送る量の上限・nd ランタイムの更新・収集コンテナの文言を、マシン別の見出しの下に出す", async () => {
     const { host } = show({ machines: [machineRow({ paused: true, quota_state: "storage_full", runtime_outdated: true, min_runtime_version: "0.2.0", collector_state: "docker_unavailable" })] });
     await until(() => expect(host.textContent).toContain("セッションがありません"));
-    click(buttonNamed(host, "マシン別"));
+    click(buttonNamed(host, "PC 別"));
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
-    expect(machine.textContent).toContain("一時停止中です。手元で `nd-runtime resume` を打つと送り始めます");
-    expect(machine.textContent).toContain("送る量の上限に達しています。手元の会話ログは残っているので、上限が戻ると続きから届きます");
+    expect(machine.textContent).toContain("一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
+    expect(machine.textContent).toContain("送る量の上限に達しています。PC の会話ログは残っているので、上限が戻ると続きから届きます");
     expect(machine.textContent).toContain("コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています");
     // 版の文言から R14 の手順へ進める
     expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);

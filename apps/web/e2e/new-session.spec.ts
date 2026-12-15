@@ -74,7 +74,7 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
   const dialog = page.getByRole("dialog", { name: "新しいセッション" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel("マシン")).toHaveValue(MACHINE);
+  await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
   await expect(dialog).toContainText("書き込み権限のある人が作成した Issue だけ");
   world.replies["session_containers.list"] = listOf([container({ step: "repository" })]);
   await dialog.getByRole("button", { name: "開始" }).click();
@@ -112,7 +112,7 @@ test("NDF の認証の足りないマシンでは始められず、直す画面�
   const dialog = page.getByRole("dialog", { name: "新しいセッション" });
   const reason = dialog.locator('[data-machine-block="authMissing"]');
   await expect(reason).toContainText("acme-pc: 必須の NDF の認証");
-  await expect(dialog.getByLabel("マシン")).not.toHaveValue(MACHINE);
+  await expect(dialog.getByLabel("PC")).not.toHaveValue(MACHINE);
   await dialog.getByRole("button", { name: "開始" }).click();
   await expect(dialog).toBeVisible();
   expect(world.calls.some((c) => c.name === "session_containers.create")).toBe(false);
@@ -131,7 +131,7 @@ test("準備に失敗したら、段階と直し方とやり直すボタンを�
   await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/${SES}`);
   await expect(page.getByRole("heading", { name: "準備に失敗しました" })).toBeVisible();
   await expect(steps(page).filter({ hasText: "リポジトリへの権限を確認" })).toHaveAttribute("data-step-state", "failed");
-  await expect(page.locator('[data-part="prep-problem"]')).toContainText("マシンの GitHub のログインが要ります");
+  await expect(page.locator('[data-part="prep-problem"]')).toContainText("PC の GitHub のログインが必要です");
   await page.getByRole("button", { name: "やり直す" }).click();
   await expect.poll(() => world.calls.some((c) => c.name === "session_containers.resume")).toBe(true);
 });

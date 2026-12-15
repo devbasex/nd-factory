@@ -194,8 +194,8 @@ const section = (host: HTMLElement, name: string) => host.querySelector<HTMLElem
 // 移す先に TEAM_B を選び、「移す」を押して確認のダイアログで確定する
 function transfer(host: HTMLElement) {
   choose(section(host, "assignment").querySelector("select"), TEAM_B);
-  click(buttonNamed(section(host, "assignment"), "移す"));
-  click(dialogButton(host, "移す"));
+  click(buttonNamed(section(host, "assignment"), "移管"));
+  click(dialogButton(host, "移管"));
 }
 
 beforeEach(() => {
@@ -210,7 +210,7 @@ afterEach(() => {
 
 describe("プロジェクトの設定（R8）", () => {
   it.each([
-    ["project_transfer_in_progress", "プロジェクトの割り当てを移している途中です"],
+    ["project_transfer_in_progress", "プロジェクトを別のチームへ移管している途中です"],
     ["credential_rotation_in_progress", "資格情報を差し替えている途中です"],
   ])("割り当てを移すで 409 %s を受けると、文言のキーで理由を出し、確定しない", async (reason, text) => {
     const { host, named } = settingsScreen(handlerOf({ "project_transfers.create": () => ({ ok: false, status: 409, reason }) }));
@@ -220,26 +220,26 @@ describe("プロジェクトの設定（R8）", () => {
     expect(named("project_transfers.create")).toHaveLength(1);
     expect(named("project_transfers.create")[0]!.item).toMatchObject({ project_id: PROJECT_ID, to_team_id: TEAM_B, version: PROJECT["version"] });
     // 確定していないので、移す先は無いままで、もう一度「移す」を押せる
-    expect(section(host, "assignment").textContent).toContain("移していません");
-    expect(buttonNamed(section(host, "assignment"), "移す")?.disabled).toBe(false);
-    expect(buttonNamed(section(host, "assignment"), "取り下げる")).toBeUndefined();
+    expect(section(host, "assignment").textContent).toContain("移管していません");
+    expect(buttonNamed(section(host, "assignment"), "移管")?.disabled).toBe(false);
+    expect(buttonNamed(section(host, "assignment"), "移管を取り消す")).toBeUndefined();
   });
 
   it("移すの確認のダイアログに、止まるセッションの数を出す。やめれば送らない", async () => {
     const { host, named } = settingsScreen(handlerOf());
     await rowsReady(host);
     choose(section(host, "assignment").querySelector("select"), TEAM_B);
-    click(buttonNamed(section(host, "assignment"), "移す"));
+    click(buttonNamed(section(host, "assignment"), "移管"));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain(`動いているセッション ${PROJECT["running_sessions"] as number} 件を止めます`);
-    click(dialogButton(host, "やめる"));
+    click(dialogButton(host, "キャンセル"));
     expect(named("project_transfers.create")).toHaveLength(0);
   });
 
   it("移す先を選ばずに「移す」を押すと入力欄の文言を出し、確認のダイアログを開かない", async () => {
     const { host } = settingsScreen(handlerOf());
     await rowsReady(host);
-    click(buttonNamed(section(host, "assignment"), "移す"));
-    expect(host.querySelector('[data-field-error="to_team_id"]')?.textContent).toBe("移す先のチームを選んでください");
+    click(buttonNamed(section(host, "assignment"), "移管"));
+    expect(host.querySelector('[data-field-error="to_team_id"]')?.textContent).toBe("移管先のチームを選んでください");
     expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
@@ -257,7 +257,7 @@ describe("プロジェクトの設定（R8）", () => {
     await rowsReady(host);
     net.online = false;
     transfer(host);
-    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    await until(() => expect(host.textContent).toContain("オンラインになってから確定"));
     expect(press).toHaveBeenCalledWith(
       expect.objectContaining({ operation: "project_transfers.create", targetId: PROJECT_ID, input: { to_team_id: TEAM_B }, check: { version: PROJECT["version"] } }),
     );
@@ -298,8 +298,8 @@ describe("プロジェクトの設定（R8）", () => {
     expect(section(host, "assignment").textContent).toContain("受け入れ待ち");
     expect(section(host, "assignment").querySelector("select")).toBeNull();
     net.online = false;
-    click(buttonNamed(section(host, "assignment"), "取り下げる"));
-    click(dialogButton(host, "取り下げる"));
+    click(buttonNamed(section(host, "assignment"), "移管を取り消す"));
+    click(dialogButton(host, "移管を取り消す"));
     await until(() =>
       expect(press).toHaveBeenCalledWith(
         expect.objectContaining({ operation: "project_transfers.delete", targetId: transferring.transfer.transfer_id, check: { version: 3 } }),
@@ -314,7 +314,7 @@ describe("プロジェクトの設定（R8）", () => {
     await rowsReady(host);
     transfer(host);
     await until(() => expect(section(host, "assignment").textContent).toContain("止めている途中"));
-    expect(host.querySelector('[data-part="note"]')?.textContent).toBe("割り当てを移し始めました");
+    expect(host.querySelector('[data-part="note"]')?.textContent).toBe("移管を始めました");
   });
 
   it("名前を変えるは、対象のバージョンを添えて送る。つながっていなければ押せない", async () => {
@@ -326,7 +326,7 @@ describe("プロジェクトの設定（R8）", () => {
       setter.call(input, "acme-web-2");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    click(buttonNamed(section(host, "name"), "名前を変える"));
+    click(buttonNamed(section(host, "name"), "名前を変更"));
     await until(() => expect(named("projects.update")).toHaveLength(1));
     expect(named("projects.update")[0]!.item).toEqual({ project_id: PROJECT_ID, name: "acme-web-2", version: PROJECT["version"] });
   });
@@ -335,19 +335,19 @@ describe("プロジェクトの設定（R8）", () => {
     const { host, named } = settingsScreen(handlerOf(), { device: deviceOf().device });
     await rowsReady(host);
     typeInto(section(host, "name").querySelector("input"), "");
-    click(buttonNamed(section(host, "name"), "名前を変える"));
-    expect(section(host, "name").textContent).toContain("名前を書いてください");
+    click(buttonNamed(section(host, "name"), "名前を変更"));
+    expect(section(host, "name").textContent).toContain("名前を入力してください");
     const repos = section(host, "repositories");
     await until(() => expect(repos.querySelector('[data-part="add"] select')).not.toBeNull());
-    click(buttonNamed(repos, "足す"));
-    expect(repos.querySelector('[data-field-error="github_repo"]')?.textContent).toBe("足すリポジトリを選んでください");
+    click(buttonNamed(repos, "追加"));
+    expect(repos.querySelector('[data-field-error="github_repo"]')?.textContent).toBe("追加するリポジトリを選んでください");
     expect(named("projects.update")).toHaveLength(0);
     expect(named("repositories.add")).toHaveLength(0);
   });
 
   it.each([
     ["閉じる", "close", null],
-    ["取り下げる", "assignment", { transfer_id: "trf_01935b4e-7c2a-7d10-8f3e-00000000a201", to_team_id: TEAM_B, to_team_name: "acme-lab", state: "waiting", created_at: "2026-01-02T03:00:00.000Z" }],
+    ["移管を取り消す", "assignment", { transfer_id: "trf_01935b4e-7c2a-7d10-8f3e-00000000a201", to_team_id: TEAM_B, to_team_name: "acme-lab", state: "waiting", created_at: "2026-01-02T03:00:00.000Z" }],
   ] as const)("「%s」の理由が長すぎると、欄に文言を出して送らない", async (button, part, transferring) => {
     const item = transferring === null ? PROJECT : { ...PROJECT, transfer: transferring };
     const { host, named } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item }) }), { device: deviceOf().device });
@@ -372,17 +372,17 @@ describe("プロジェクトの設定（R8）", () => {
     const repos = section(host, "repositories");
     const rows = [...repos.querySelectorAll<HTMLElement>("[data-repository]")];
     expect(rows.map((r) => r.dataset["repository"])).toEqual(["acme/web", "acme/ui"]);
-    expect(buttonNamed(rows[0]!, "外す")).toBeUndefined();
-    expect(buttonNamed(rows[1]!, "外す")).toBeDefined();
+    expect(buttonNamed(rows[0]!, "削除")).toBeUndefined();
+    expect(buttonNamed(rows[1]!, "削除")).toBeDefined();
     await until(() => expect(repos.querySelector('[data-part="add"] select')).not.toBeNull());
     const options = [...repos.querySelectorAll<HTMLOptionElement>('[data-part="add"] option')].map((o) => o.value);
     expect(options).toEqual(["", "acme/docs", "acme/api"]);
     choose(repos.querySelector('[data-part="add"] select'), "acme/docs");
-    click(buttonNamed(repos, "足す"));
+    click(buttonNamed(repos, "追加"));
     await until(() => expect(named("repositories.add")).toHaveLength(1));
     expect(named("repositories.add")[0]!.item).toMatchObject({ project_id: PROJECT_ID, github_repo: "acme/docs" });
-    await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("リポジトリを足しました"));
-    click(buttonNamed(rows[1]!, "外す"));
+    await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("リポジトリを追加しました"));
+    click(buttonNamed(rows[1]!, "削除"));
     await until(() => expect(named("repositories.remove")).toHaveLength(1));
     expect(named("repositories.remove")[0]!.item).toEqual({ repo_id: REPOSITORIES[1]!["repo_id"], project_id: PROJECT_ID });
   });
@@ -394,7 +394,7 @@ describe("プロジェクトの設定（R8）", () => {
     expect(section(host, "name").textContent).toContain(PROJECT["name"] as string);
     expect(section(host, "repositories").querySelectorAll("[data-repository]")).toHaveLength(2);
     expect(section(host, "assignment").textContent).toContain("acme");
-    expect(section(host, "assignment").textContent).toContain("移していません");
+    expect(section(host, "assignment").textContent).toContain("移管していません");
     expect(calls.some((c) => c.name === "github_installations.list")).toBe(false);
   });
 
@@ -495,8 +495,8 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     await rowsReady(host);
     typeName(host, "acme-new");
     click(sub(host, "acme/ui"));
-    click(buttonNamed(host, "作る"));
-    expect(host.querySelector('[data-field-error="primary_repository"]')?.textContent).toBe("主のリポジトリを 1 つ選んでください");
+    click(buttonNamed(host, "作成"));
+    expect(host.querySelector('[data-field-error="primary_repository"]')?.textContent).toBe("メインリポジトリを 1 つ選んでください");
     expect(named("projects.create")).toHaveLength(0);
   });
 
@@ -510,7 +510,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     expect(sub(host, "acme/web").checked).toBe(false);
     expect(sub(host, "acme/web").disabled).toBe(true);
     click(sub(host, "acme/ui"));
-    click(buttonNamed(host, "作る"));
+    click(buttonNamed(host, "作成"));
     await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects&project=${CREATED}`));
     expect(host.querySelector("[data-path]")?.getAttribute("data-created")).toBe("true");
     expect(named("projects.create")[0]!.item).toMatchObject({ team_id: TEAM_A, name: "acme-new", primary_repository: "acme/web", sub_repositories: ["acme/ui"] });
@@ -520,14 +520,14 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
   it("メンバーが直に開いたら、作る操作を出さずに持ち主に頼むよう案内する", async () => {
     const { host } = newScreen(handlerOf(), "member");
     await rowsReady(host);
-    expect(host.querySelector("[data-member]")?.textContent).toBe("チームの持ち主に作成を頼んでください");
-    expect(buttonNamed(host, "作る")).toBeUndefined();
+    expect(host.querySelector("[data-member]")?.textContent).toBe("チームのオーナーに作成を依頼してください");
+    expect(buttonNamed(host, "作成")).toBeUndefined();
     expect(host.querySelectorAll("input")).toHaveLength(0);
   });
 
   it("チームに GitHub App が入っていなければ、その旨を出す", async () => {
     const { host } = newScreen(handlerOf({ "github_installations.list": () => list([]) }));
-    await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toBe("このチームには GitHub App が入っていません"));
+    await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toBe("このチームはまだ GitHub App に接続していません"));
   });
 
   describe("GitHub App を結ぶ（#259。設定の「チーム」の GitHub との接続）", () => {
@@ -549,8 +549,8 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       // 認可コードは渡したら残さない
       expect(sessionStorage.getItem(GITHUB_FLOW_KEY)).toBeNull();
       click(github(host).querySelector<HTMLInputElement>('input[value="acme/ui"]')!);
-      click(buttonNamed(github(host), "選んだリポジトリを結ぶ"));
-      await until(() => expect(note(host)).toBe("GitHub App を結びました"));
+      click(buttonNamed(github(host), "選んだリポジトリを接続"));
+      await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
       expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001] });
       await until(() => expect(onLinked).toHaveBeenCalled());
     });
@@ -564,8 +564,8 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     });
 
     it.each([
-      ["?error=access_denied", "GitHub での確認が済んでいません。始め直してください"],
-      ["?setup_action=request", "組織の管理者に GitHub App の承認を頼みました。承認の後に「入れてある App を結ぶ」を押してください"],
+      ["?error=access_denied", "GitHub での確認が完了していません。始め直してください"],
+      ["?setup_action=request", "組織の管理者に GitHub App の承認を依頼しました。承認の後に「GitHub App に接続」を押してください"],
     ])("結べずに戻ったら（%s）、確かめずに案内を出す", async (search, text) => {
       returned(`${search}&state=${STATE}`);
       const { host, named } = githubScreen(handlerOf());
@@ -596,7 +596,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
 
     // GitHub との接続を始める・確かめる・結ぶは 2 回送っても結果が増えないので、照合できない間も聞かずに送る（#688）
     describe.each(BLINDED)("%s", (_tab, device) => {
-      it.each(["GitHub App を入れる", "入れてある App を結ぶ"])("「%s」はダイアログを出さずに始め、GitHub へ移る", async (label) => {
+      it.each(["GitHub App インストール", "GitHub App に接続"])("「%s」はダイアログを出さずに始め、GitHub へ移る", async (label) => {
         const { host, named } = githubScreen(handlerOf({ "github_installations.start": () => ({ ok: true, item: STARTED }) }), true, ioOf(device()));
         click(buttonNamed(github(host), label));
         // GitHub へ移る直前に、戻りを受け取るための state を残す
@@ -611,8 +611,8 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
         const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(device()));
         await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
         expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
-        click(buttonNamed(github(host), "選んだリポジトリを結ぶ"));
-        await until(() => expect(note(host)).toBe("GitHub App を結びました"));
+        click(buttonNamed(github(host), "選んだリポジトリを接続"));
+        await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
         expect(host.querySelector('[role="dialog"]')).toBeNull();
         expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001, 2002] });
         await until(() => expect(onLinked).toHaveBeenCalled());
@@ -641,10 +641,10 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       // 確かめ直すは、冪等キーの期限の内かを API の時刻で確かめてから同じキーで送る
       const io = { ...ioOf(device), readTime: async () => ({ reply: reply([]), apiNow: NOW, since: { perf: 0, wall: NOW } }) } as ScreenIo;
       const { host, named } = githubScreen(handlerOf({ "github_installations.start": () => ({ ok: true, item: STARTED }) }), true, io);
-      click(buttonNamed(github(host), "GitHub App を入れる"));
-      await until(() => expect(buttonNamed(github(host), "確かめ直す")).toBeDefined());
+      click(buttonNamed(github(host), "GitHub App インストール"));
+      await until(() => expect(buttonNamed(github(host), "確認し直す")).toBeDefined());
       expect(named("github_installations.start")).toHaveLength(0);
-      click(buttonNamed(github(host), "確かめ直す"));
+      click(buttonNamed(github(host), "確認し直す"));
       await until(() => expect(flowState()).toBe(STATE));
       expect(named("github_installations.start").map((c) => c.item["idempotency_key"])).toEqual([LEFT_KEY]);
     });
@@ -652,8 +652,8 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     it("確かめるのを断られたら理由を出し、始め直せる", async () => {
       returned(`?code=acme-code&state=${STATE}`);
       const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: false, status: 409, reason: "github_installation_not_visible" }) }));
-      await until(() => expect(note(host)).toContain("あなたの GitHub アカウントから見える導入がありません"));
-      expect(buttonNamed(github(host), "GitHub App を入れる")).toBeDefined();
+      await until(() => expect(note(host)).toContain("あなたの GitHub アカウントで使えるインストールが見つかりません"));
+      expect(buttonNamed(github(host), "GitHub App インストール")).toBeDefined();
     });
   });
 });

@@ -26,24 +26,24 @@ export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? _
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>]
                                              画面に出たコマンド 1 つで、端末キー・登録・常駐サービス・hook までを終える
-  init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作る
+  init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作成する
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
-                                             登録の token を標準入力で受け、最初のハートビートを送る
-  run                                        常駐して、手元の会話を画面へ送る（常駐サービスが打つ）
+                                             登録トークンを標準入力で受け、最初のハートビートを送る
+  run                                        常駐して、PC の会話を画面へ送る（常駐サービスが実行する）
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
-  pause                                      マシンの全体で会話を送るのを止める（ハートビートだけを送る）
+  pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   install [--yes] [--config-dir <パス>]... [--run-repo <パス>]... [--tool <名前>]... [--session-titles <on|off>]
-                                             常駐サービスとして入れる（--config-dir は読む設定のディレクトリを、
+                                             常駐サービスとしてインストールする（--config-dir は読む設定のディレクトリを、
                                              --run-repo は ndf run の進み具合を送るリポジトリを、
-                                             --tool はサービスの PATH に入れる道具を足す。
-                                             --session-titles は会話の今の状況のタイトルを作るか。既定は on）
-  uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
-  hook-install                               Claude Code の hook を入れる（これから始める会話を画面とつなぐ）
-  hook-uninstall                             Claude Code の hook を外す
-  hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面の答えと文を受ける（Claude Code の hook が打つ）
-  collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で打つ）
-  --version                                  版を出す`;
+                                             --tool はサービスの PATH に道具を追加する。
+                                             --session-titles は会話の今の状況のタイトルを作成するか。既定は on）
+  uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
+  hook-install                               Claude Code の hook をインストールする（これから始める会話を画面と連携する）
+  hook-uninstall                             Claude Code の hook をアンインストールする
+  hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
+  collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で実行する）
+  --version                                  バージョンを出す`;
 
 export type MainDeps = {
   /** 本物の `Io` の代わりに使う（テスト） */
@@ -75,7 +75,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
   // 開発コンテナの中では、root で Claude Code を動かすことがある
   const rootAllowed = command === "collect" || (isHookSetup && (await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT)) !== null);
   if (!rootAllowed && uid === 0) {
-    io.err("root（sudo）では動かしません。自分の OS ユーザーで、sudo を付けずに打ってください");
+    io.err("root（sudo）では動かしません。自分の OS ユーザーで、sudo を付けずに実行してください");
     return EXIT_USAGE;
   }
 
@@ -137,7 +137,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         if (args.api === undefined || args.code === undefined) {
-          io.err("--api と --code を指定してください。画面のコマンドをそのまま写してください");
+          io.err("--api と --code を指定してください。画面のコマンドをそのままコピーしてください");
           return EXIT_USAGE;
         }
         const distributionKey = args["distribution-key"];
@@ -172,7 +172,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return command === "hook-install" ? await hookInstallCommand(io) : await hookUninstallCommand(io);
       }
       default:
-        io.err(command === undefined ? "コマンドを指定してください" : `知らないコマンドです: ${command}`);
+        io.err(command === undefined ? "コマンドを指定してください" : `未対応のコマンドです: ${command}`);
         io.err(USAGE);
         return EXIT_USAGE;
     }

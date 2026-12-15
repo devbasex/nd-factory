@@ -78,7 +78,7 @@ test("選択肢と文で回答する。何も選ばずには送らない", async
   await open(page, world, `${SESSION}?panel=question&id=${ID}`);
   const answer = panel(page).getByRole("button", { name: "回答する", exact: true });
   await answer.click();
-  await expect(panel(page)).toContainText("選択肢を選ぶか、回答の文を書いてください");
+  await expect(panel(page)).toContainText("選択肢を選ぶか、回答の文を入力してください");
   expect(world.calls.filter((c) => c.name === "approvals.answer")).toEqual([]);
   await panel(page).getByRole("radio", { name: /足さない/ }).check();
   await panel(page).getByLabel("回答の文（任意）").fill("来週に見直す");

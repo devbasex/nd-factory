@@ -76,7 +76,7 @@ test("登録の途中で読み直しても、同じ登録の続きから完了�
 
   // コマンドを打ちに離れて、戻ったときに読み直された。待つ画面から続き、登録は作り直さない
   await page.reload();
-  await expect(screen(page).locator('[data-step="waiting"]')).toContainText("もう打ったなら、このまま待ってください");
+  await expect(screen(page).locator('[data-step="waiting"]')).toContainText("もう実行したなら、このまま待ってください");
   w.replies["machine_registrations.get"] = registration({ step: "found", name: "acme-linux", os: "linux" });
   await expect(screen(page).locator('[data-step="found"]')).toContainText("acme-linux");
 
@@ -149,7 +149,7 @@ test.describe("つながらないとき", () => {
     const before = w.calls.length;
     await page.goto("/me/machines?item=environment");
     await expect(machines.locator('[data-item="environment"] .nd-settings-body')).toContainText("acme-pc");
-    await expect(machines.getByRole("button", { name: "マシンを登録" })).toBeDisabled();
+    await expect(machines.getByRole("button", { name: "PC を登録" })).toBeDisabled();
     await machines.locator('[data-item="containers"]').getByRole("button").click();
     await expect(machines.locator("[data-place]").first()).toBeVisible();
     // コンテナの項目には、押せる操作が無い
@@ -159,7 +159,7 @@ test.describe("つながらないとき", () => {
     await machines.locator('[data-item="removal"] .nd-settings-head').click();
     await expect(machines.locator('[data-item="removal"] .nd-settings-body').getByRole("button")).toBeDisabled();
     await machines.locator('[data-item="auth"] .nd-settings-head').click();
-    await expect(machines.locator('[data-item="auth"] .nd-settings-body')).toContainText("つながると読めます");
+    await expect(machines.locator('[data-item="auth"] .nd-settings-body')).toContainText("オンラインになると表示できます");
     await expect(machines.locator('[data-item="auth"] .nd-settings-body button:enabled')).toHaveCount(0);
     expect(await fits(page)).toBe(true);
     expect(w.calls).toHaveLength(before);

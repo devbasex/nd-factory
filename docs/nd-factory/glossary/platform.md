@@ -11,7 +11,7 @@
 | スキーマの正本 | — | API の HTTP のルートと形・型・JSON Schema・MCP のツール・環境変数・終了コードを定義し、ほかの表現を生成する元（`packages/contracts/`） | — | — | `docs/nd-factory/design.md` |
 | ホーム（いま） | — | 人を待つものと動いている開発を 1 枚に並べる、ログインの後に最初に開く画面 | — | — | `docs/nd-factory/design.md` |
 | 端末のキャッシュ | — | 画面が受け取った API のレスポンスを、端末の IndexedDB に暗号化して置いた写し。つながらない間に読む | — | — | `docs/nd-factory/design.md` |
-| キャッシュして送る | — | 取り消せる操作を、先に端末のキャッシュへ映し、つながってから送る扱い | — | — | `docs/nd-factory/design.md` |
+| キャッシュして送る | — | 取り消せる操作を、先に端末のキャッシュへ映し、つながってから送る扱い。画面では「オフラインで保存した操作」と出す | — | — | `docs/nd-factory/design.md` |
 | 確定待ち | — | 取り消せない操作を、押した時点のバージョンとともに保存し、つながってからサーバーの今の状態と照合して確定する扱い | — | — | `docs/nd-factory/design.md` |
 | 資格情報の差し替え | — | 進行テーブルの DB の役割のパスワードを新しい値へ替え、古い値での接続を断つこと。プロジェクトの差し替えの番号で順を決める | — | — | `docs/nd-factory/detail/database.md` |
 | ログインのキャッシュ | — | サインインで受けた refresh token を含む利用者の値を、端末の IndexedDB に暗号化して置いたもの。タブを閉じても残り、サインアウトで消す | — | — | `docs/nd-factory/detail/signin.md` |

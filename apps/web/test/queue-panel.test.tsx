@@ -49,13 +49,13 @@ describe("状態の種類ごとの表示", () => {
     expect(groupOf(host, "acme-app/minor")).toBe("approval");
     expect(textOf(host, "acme-app/#1")).toContain("実行中");
     expect(textOf(host, "acme-app/#1")).toContain("ログインを直す");
-    expect(textOf(host, "acme-app/#2")).toContain("空き待ち");
+    expect(textOf(host, "acme-app/#2")).toContain("実行枠の空き待ち");
     expect(textOf(host, "acme-app/#2")).toContain("2 番目");
     expect(textOf(host, "acme-app/#3")).toContain("acme/app#2 の完了待ち");
-    expect(textOf(host, "acme-app/#4")).toContain("ほかのマシンが実行中");
+    expect(textOf(host, "acme-app/#4")).toContain("ほかの PC が実行中");
     expect(textOf(host, "acme-app/#5")).toContain("検査が 3 回落ちた");
     expect(textOf(host, "acme-app/#6")).toContain("承認待ち");
-    expect(textOf(host, "acme-app/#7")).toContain("確かめ待ち");
+    expect(textOf(host, "acme-app/#7")).toContain("確認待ち");
     expect(textOf(host, "acme-app/minor")).toContain("リリースの判断待ち");
   });
 

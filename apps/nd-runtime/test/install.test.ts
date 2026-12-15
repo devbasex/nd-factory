@@ -597,8 +597,8 @@ describe("installCommand", () => {
       expect(await install()).toBe(1);
       expect(waits.reduce((a, b) => a + b, 0)).toBe(30_000);
       expect(commands(f)).toEqual(["bootout"]);
-      expect(f.err.join("\n")).toContain("30 秒待っても、サービスが外れませんでした");
-      expect(f.err.join("\n")).toContain("もう一度打ってください");
+      expect(f.err.join("\n")).toContain("30 秒待っても、サービスがアンロードされませんでした");
+      expect(f.err.join("\n")).toContain("もう一度実行してください");
     });
 
     it("初めての設置では待たない", async () => {
@@ -639,7 +639,7 @@ describe("installCommand", () => {
       await symlink(cellarNode, join(fnm, "node"));
       const { content, out } = await install([other, fnm], cellarNode);
       expect(content).toContain(cellarNode);
-      expect(out).toContain("install と hook-install を打ち直してください");
+      expect(out).toContain("install と hook-install をもう一度実行してください");
     });
 
     it("サービスの設定の PATH に見つけた docker の場所を足し、実行できない docker の場所は足さない", async () => {
@@ -671,7 +671,7 @@ describe("installCommand", () => {
 
       const fallback = await install([versioned, linked], "/usr/bin/node");
       expect(fallback.content).toContain(`${versioned}:`);
-      expect(fallback.out).toContain("ndf か Node.js を更新したら install を打ち直してください");
+      expect(fallback.out).toContain("ndf か Node.js を更新したら install をもう一度実行してください");
     });
 
     it("8 つの道具と --tool の場所を PATH に入れ、見つからない名前を出す。--tool は次の install でも残る", async () => {
@@ -793,11 +793,11 @@ describe("uninstallCommand", () => {
     const asked = fakeIo({ answers: [""] });
     asked.enabled.value = true;
     expect(await uninstallCommand({ yes: false, purge: false }, asked.io, { ndf: async () => ({ code: 0, stdout, stderr: "" }) })).toBe(1);
-    expect(asked.out.join("\n")).toContain(`流している課題があります: ${home} の #12, #14。`);
+    expect(asked.out.join("\n")).toContain(`実行中の Issue があります: ${home} の #12, #14。`);
     const f = fakeIo();
     f.enabled.value = true;
     expect(await uninstallCommand({ yes: true, purge: false }, f.io, { ndf: async () => ({ code: 2, stdout: "", stderr: "" }) })).toBe(0);
-    expect(f.out.join("\n")).toContain("確かめられませんでした");
+    expect(f.out.join("\n")).toContain("確認できませんでした");
   });
 
   it("入っていなければ、止めるコマンドを打たずに終了コード 0（何度打っても同じ）", async () => {

@@ -16,10 +16,10 @@ const TITLES: Record<string, string> = {
   R9: "設定",
   R14: "設定",
   R16: "承認待ちの一覧",
-  R17: "手元の会話",
+  R17: "セッション",
   R18: "セットアップ",
   R19: "設定",
-  R20: "マシンを登録",
+  R20: "PC を登録",
 };
 
 for (const route of ROUTES) {
@@ -81,7 +81,7 @@ test("サインインした端末で、保存した流れの無い /me/logins/re
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
   await page.goto("/me/logins/return?code=a&state=b");
-  await expect(page.locator('[data-part="link-note"]')).toHaveText("つなぐ操作が無効になりました。つなぐ操作を始め直してください");
+  await expect(page.locator('[data-part="link-note"]')).toHaveText("連携の操作が無効になりました。連携をやり直してください");
   expect(page.url()).toBe(`${baseURL}/me`);
   expect(rec.api.filter((r) => r.url().includes("/logins/"))).toHaveLength(0);
 });

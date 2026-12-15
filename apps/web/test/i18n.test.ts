@@ -1,6 +1,7 @@
 import { itemReasonsOf } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
+import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
 import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed } from "../src/i18n/format.ts";
@@ -46,6 +47,28 @@ describe("createTranslator", () => {
   });
   it("ja と en のキーの集合が一致する", () => {
     expect(keys(en).sort()).toEqual(keys(ja).sort());
+  });
+});
+
+describe("ja の文言の言葉（#690）", () => {
+  const t = createTranslator("ja");
+
+  it("どの文言にも、言い換えた前の語が残っていない", () => {
+    const text = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], ja) as string;
+    expect(keys(ja).flatMap((key) => retiredWordsIn(text(key)).map((hit) => `${key}: ${hit}`))).toEqual([]);
+  });
+
+  it("オーナーが決めた名前で出す", () => {
+    expect([t("screens.team.roles.owner"), t("settings.team.roles.owner")]).toEqual(["オーナー", "オーナー"]);
+    expect([t("screens.projectNew.github.title"), t("settings.team.github"), t("screens.setup.steps.github.title")]).toEqual(["GitHub App 連携", "GitHub App 連携", "GitHub App 連携"]);
+    expect([t("screens.projectNew.github.install"), t("screens.projectNew.github.connect")]).toEqual(["GitHub App インストール", "GitHub App に接続"]);
+    expect([t("routes.machines.title"), t("settings.tabs.machines"), t("frame.account.machines"), t("screens.me.machines.title"), t("local.machines.title")]).toEqual(Array(5).fill("所有PC"));
+  });
+
+  it("同じものは、どの画面でも同じ名前で出す", () => {
+    expect([t("routes.audit.title"), t("settings.team.audit")]).toEqual(["監査ログ", "監査ログ"]);
+    expect([t("screens.me.logins.title"), t("settings.me.logins")]).toEqual(["サインイン方法", "サインイン方法"]);
+    expect(t("screens.approvalDetail.items.issues")).toBe("Issue");
   });
 });
 

@@ -59,11 +59,11 @@ describe("新しい版の知らせ", () => {
     const { host } = render(<UpdateNotice update={update} />);
     expect(host.textContent).toBe("");
     act(() => onWaiting());
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("新しい版があります");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("新しいバージョンがあります");
     expect(apply).not.toHaveBeenCalled();
-    click(buttonNamed(host, "新しい版に切り替える"));
+    click(buttonNamed(host, "新しいバージョンに切り替える"));
     await settle();
-    expect(host.textContent).toContain("書きかけの文があるので切り替えていません");
+    expect(host.textContent).toContain("入力中のメッセージがあるので切り替えていません");
   });
 
   it("表示へ戻るたびに新しい版を探し、待つ版が無いまま押したら読み直す", async () => {

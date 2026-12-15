@@ -84,7 +84,7 @@ describe("サインインの画面と自分の設定", () => {
   it("サインインのボタンは、オフラインでは押せず理由を出す", () => {
     const { host } = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline />);
     expect(buttonNamed(host, "Google でサインイン")?.disabled).toBe(true);
-    expect(host.textContent).toContain("つながると使えます");
+    expect(host.textContent).toContain("オンラインになると使えます");
   });
 
   it("本番の mode の利用者の表示は、起動が読んだ利用者の ID と、利用者の時刻帯の日時を出す", () => {
@@ -515,7 +515,7 @@ describe("承認待ちの一覧（R16）", () => {
     expect(rowIdsIn(host, "waiting")).toEqual(WAITING.map(idOfWaiting));
     const stopped = ORGANIZERS.filter((o) => o.state === "stopped" && o.created_by === SAMPLE_SELF_ID);
     expect(rowIdsIn(host, "stopped")).toEqual(stopped.map((o) => o.organizer_id));
-    expect(host.querySelector('[data-section="stopped"]')?.textContent).toContain("使える量の上限で止まりました");
+    expect(host.querySelector('[data-section="stopped"]')?.textContent).toContain("利用量の上限で止まりました");
     // オーガナイザーの会話の画面は無いので、行からは開かない
     expect(host.querySelector('[data-section="stopped"] a')).toBeNull();
     // 節の読み出しは、プロジェクトごとのアイテムで送る
@@ -573,7 +573,7 @@ describe("承認待ちの一覧（R16）", () => {
     const row = () => host.querySelector(`[data-row="${unread["target_id"] as string}"]`)!;
     await until(() => {
       expect(row().querySelector("[data-unread]")).not.toBeNull();
-      expect(row().textContent).toContain("つながってから確定");
+      expect(row().textContent).toContain("オンラインになってから確定");
     });
     click(row().querySelector("a"));
     await until(() => expect(pressed).toMatchObject([{ operation: "notices.mark_read", targetId: unread["notice_id"] }]));
@@ -593,7 +593,7 @@ describe("承認待ちの一覧（R16）", () => {
     await until(() => expect(sectionsIn(none.host)).toEqual(["waiting"]));
     const { host } = approvalsScreen({ empty: ["approvals.list"] });
     await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting"]));
-    expect(host.querySelector('[data-section="waiting"]')?.textContent).toContain("人を待つものはありません");
+    expect(host.querySelector('[data-section="waiting"]')?.textContent).toContain("対応待ちはありません");
   });
 
   it("止まったオーガナイザーを読めなければ、その節だけを「読めませんでした」にする", async () => {

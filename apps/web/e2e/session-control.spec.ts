@@ -100,7 +100,7 @@ test("未保存の変更があるセッションは、数を確かめるまで�
   const confirm = page.getByRole("dialog", { name: "未保存の変更も削除しますか" });
   await askDelete();
   await expect(confirm).toContainText("保存していない変更 2 件");
-  await confirm.getByRole("button", { name: "やめる" }).click();
+  await confirm.getByRole("button", { name: "キャンセル" }).click();
   expect(sent(world, "delete")).toHaveLength(1);
 
   // 見せた数を添えて送る。その間に数が変わっていれば、新しい数で聞き直す

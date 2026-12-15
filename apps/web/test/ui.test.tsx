@@ -90,8 +90,8 @@ describe("押すと開く面", () => {
 
 describe("状態を出す部品", () => {
   it("上の帯は h1 と説明を出す", () => {
-    const { host } = render(<TopBar title="題" description="説明" />);
-    expect(host.querySelector("h1")?.textContent).toBe("題");
+    const { host } = render(<TopBar title="タイトル" description="説明" />);
+    expect(host.querySelector("h1")?.textContent).toBe("タイトル");
     expect(host.textContent).toContain("説明");
   });
 
@@ -99,7 +99,7 @@ describe("状態を出す部品", () => {
     const onClick = vi.fn();
     const { host } = render(<Button needsConnection onClick={onClick}>送る</Button>);
     expect(buttonNamed(host, "送る")?.disabled).toBe(true);
-    expect(host.textContent).toContain("つながると使えます");
+    expect(host.textContent).toContain("オンラインになると使えます");
     click(buttonNamed(host, "送る"));
     expect(onClick).not.toHaveBeenCalled();
   });
@@ -130,7 +130,7 @@ describe("状態を出す部品", () => {
     expect(TONES).toHaveLength(7);
     const marks = TONES.map((tone) => {
       const { host } = render(<StatusBadge tone={tone} labelKey="pending.waiting" />);
-      expect(host.textContent).toContain("つながってから確定");
+      expect(host.textContent).toContain("オンラインになってから確定");
       return host.querySelector("[aria-hidden]")?.textContent;
     });
     expect(new Set(marks).size).toBe(7);
@@ -142,7 +142,7 @@ describe("状態を出す部品", () => {
       <OfflineBanner online={false} pending={2} held={1} lastReceivedAt="2026-01-02T03:04:00.000Z" />,
     );
     const banner = host.querySelector('[role="status"]');
-    expect(banner?.textContent).toContain("つながっていません");
+    expect(banner?.textContent).toContain("オフライン");
     expect(banner?.textContent).toContain("2026/01/02");
     expect(banner?.textContent).toContain("確定待ち 2 件");
     expect(banner?.textContent).toContain("送れなかった操作が 1 件あります");
@@ -162,7 +162,7 @@ describe("状態を出す部品", () => {
   it("確定待ちのバッジは期限を出し、押すと取り下げる", () => {
     const onWithdraw = vi.fn();
     const { host } = render(<PendingBadge deadline="2026-01-04T00:00:00.000Z" onWithdraw={onWithdraw} />);
-    expect(host.textContent).toContain("つながってから確定");
+    expect(host.textContent).toContain("オンラインになってから確定");
     expect(host.querySelector("time")?.getAttribute("datetime")).toBe("2026-01-04T00:00:00.000Z");
     click(buttonNamed(host, "取り下げる"));
     expect(onWithdraw).toHaveBeenCalledTimes(1);
@@ -263,7 +263,7 @@ describe("確認のダイアログ", () => {
 
   it("Tab の末尾から先頭へ、先頭の Shift+Tab から末尾へ戻る", () => {
     const { host } = render(<ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}} />);
-    const first = buttonNamed(host, "やめる")!;
+    const first = buttonNamed(host, "キャンセル")!;
     const last = buttonNamed(host, props.confirmLabel)!;
     last.focus();
     key(last, "Tab");
@@ -294,7 +294,7 @@ describe("確認のダイアログ", () => {
         <input type="checkbox" />
       </ConfirmDialog>,
     );
-    expect(document.activeElement).toBe(buttonNamed(host, "やめる"));
+    expect(document.activeElement).toBe(buttonNamed(host, "キャンセル"));
   });
 
   it("先頭が選択の欄でも、Shift+Tab で末尾へ回り、Tab で戻る", () => {

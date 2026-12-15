@@ -428,7 +428,7 @@ describe("initCommand", () => {
     expect(result.code).toBe(0);
     expect((await readState(dir))!.key_storage).toBe("file");
     const text = result.out.join("\n");
-    expect(text).toContain("secure_enclave でキーを作れませんでした");
+    expect(text).toContain("secure_enclave でキーを作成できませんでした");
     expect(text).toContain("boom: no secure enclave");
   });
 

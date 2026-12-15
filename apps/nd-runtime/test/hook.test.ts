@@ -358,11 +358,11 @@ describe("hook-install・hook-uninstall", () => {
 
   it("Homebrew の形ではリンクの側のパスを書き、古いパスの hook がある settings.json で打ち直すと hook が 1 つだけになる", async () => {
     const { cellarNode, bin, link } = await homebrewNode(home);
-    expect((await run("hook-install", { script, execPath: cellarNode })).out.join("\n")).toContain("打ち直してください");
+    expect((await run("hook-install", { script, execPath: cellarNode })).out.join("\n")).toContain("もう一度実行してください");
     expect(await read()).toContain(cellarNode);
     const again = await run("hook-install", { script, execPath: cellarNode, env: { PATH: bin } });
     expect(again.code).toBe(0);
-    expect(again.out.join("\n")).not.toContain("打ち直してください");
+    expect(again.out.join("\n")).not.toContain("もう一度実行してください");
     const hook = { type: "command", command: `${link} ${join(state, "nd-runtime.mjs")} hook`, timeout: 10 };
     const own = [{ hooks: [hook] }];
     const wait = [{ hooks: [{ ...hook, command: `${hook.command} wait`, timeout: 86_400, asyncRewake: true }] }];

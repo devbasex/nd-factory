@@ -58,7 +58,7 @@ test("欠落範囲のマーカーが、理由ごとの文で出る", async ({ pa
   pushGap(world, "paused");
   await serveLocal(page, world);
   await signIn(page, urlOf());
-  await expect(flow(page)).toContainText("この間の会話は手元に残っていません");
+  await expect(flow(page)).toContainText("この間の会話は PC に残っていません");
   await expect(flow(page)).toContainText("この間は送るのを止めていました");
 });
 
@@ -67,7 +67,7 @@ test("ハートビートが途絶えたマシンで、「つながっていま�
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);
   await signIn(page, urlOf());
-  await expect(page.getByText("マシンとつながっていません")).toBeVisible();
+  await expect(page.getByText("PC に接続できません")).toBeVisible();
   await expect(page.getByText("止まったとは限りません")).toBeVisible();
   await expect(flow(page)).toContainText("発言 1");
 });
@@ -123,8 +123,8 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
   });
 }
 
-const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が要ります）/];
-const byMachine = (page: Page) => page.getByRole("button", { name: "マシン別" }).click();
+const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が必要です）/];
+const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).click();
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 

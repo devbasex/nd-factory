@@ -198,7 +198,7 @@ describe("ベルの描き方", () => {
     expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
     const three = render(<Bell items={[item(1), item(2), item(3)]} />).host;
     expect(button(three).querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(description(three)).toBe("対応を待つもの 3 件");
+    expect(description(three)).toBe("対応待ち 3 件");
   });
 
   it("押すと一覧を開き、何を・どのセッションで・いつからかと開く場所を出す。読めていない間はありませんと出さない", () => {
@@ -217,8 +217,8 @@ describe("ベルの描き方", () => {
     expect(links[1]?.textContent).toContain("再ログイン");
 
     const unread = render(<Bell items={null} open />).host;
-    expect(unread.querySelector('[data-bell="unread"]')?.textContent).toBe("対応を待つものを読み込めていません。つながると読めます");
+    expect(unread.querySelector('[data-bell="unread"]')?.textContent).toBe("対応待ちを読み込めていません。オンラインになると表示できます");
     expect(unread.querySelector('[data-bell="empty"]')).toBeNull();
-    expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')?.textContent).toBe("対応を待つものはありません");
+    expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')?.textContent).toBe("対応待ちはありません");
   });
 });

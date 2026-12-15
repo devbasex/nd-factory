@@ -121,7 +121,7 @@ describe("ExternalLinkDialog", () => {
     const open = vi.spyOn(window, "open").mockReturnValue({} as Window);
     const onClose = vi.fn();
     const { host } = render(<ExternalLinkDialog href="https://example.com/" onClose={onClose} />);
-    click(buttonNamed(host, "やめる"));
+    click(buttonNamed(host, "キャンセル"));
     expect(open).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
@@ -184,9 +184,9 @@ describe("UnitView の種類ごとの描き方", () => {
 
   it("画面から送った文は「画面から送った文」を添え、端末で打った文には添えない", () => {
     const { host } = view({ ...base, kind: "human", text: "見本: 送った文", images: [], fromScreen: true });
-    expect(host.textContent).toContain("画面から送った文");
+    expect(host.textContent).toContain("画面から送信したメッセージ");
     expect(host.querySelector(".nd-plain")?.textContent).toBe("見本: 送った文");
-    expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送った文");
+    expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送信したメッセージ");
   });
 
   it("人の発言は 40 行を超えたら 40 行と「残り N 行を表示」で畳み、押すと全部を出す", () => {
@@ -320,9 +320,9 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(bad.textContent).toContain("読めない行");
     expect(bad.querySelector(".nd-code pre")?.textContent).toBe("{壊れた");
     const misshapen = view({ key: "r", kind: "raw", reason: "unknown_shape", type: "assistant", text: "{}" }).host;
-    expect(misshapen.textContent).toContain("知らない形の行（type: assistant）");
+    expect(misshapen.textContent).toContain("未対応の形式の行（type: assistant）");
     expect(misshapen.querySelector(".nd-code pre")?.textContent).toBe("{}");
-    expect(view({ key: "g", kind: "gap", reason: "missing" }).host.textContent).toContain("この間の会話は手元に残っていません");
+    expect(view({ key: "g", kind: "gap", reason: "missing" }).host.textContent).toContain("この間の会話は PC に残っていません");
     expect(view({ key: "g", kind: "gap", reason: "paused" }).host.textContent).toContain("この間は送るのを止めていました");
     expect(view({ key: "f", kind: "file_switch", rewritten: false }).host.textContent).toContain("切り替わりました");
   });
@@ -330,9 +330,9 @@ describe("UnitView の種類ごとの描き方", () => {
   it("知らない type の行は畳んで出し、開くと元の行が読める", () => {
     const text = '{"type":"future","x":1}';
     const { host } = view({ key: "r", kind: "raw", reason: "unknown_type", type: "future", text });
-    expect(host.textContent).toContain("知らない形の行（type: future）");
+    expect(host.textContent).toContain("未対応の形式の行（type: future）");
     expect(host.textContent).not.toContain(text);
-    click(buttonNamed(host, "知らない形の行"));
+    click(buttonNamed(host, "未対応の形式の行"));
     expect(host.querySelector(".nd-code pre")?.textContent).toBe(text);
   });
 
@@ -362,7 +362,7 @@ describe("UnitView の種類ごとの描き方", () => {
     const missing = view(human("b"), { sources: { load } }).host;
     click(buttonNamed(missing, "元の行を出す"));
     await act(async () => {});
-    expect(missing.textContent).toContain("この行は持っていません。古い分を読むと出せます");
+    expect(missing.textContent).toContain("この行は持っていません。以前のメッセージを読み込むと表示できます");
     expect(view(human("c"), { sources: NO_SOURCES }).host.textContent).not.toContain("元の行を出す");
   });
 });
@@ -403,14 +403,14 @@ describe("XSS の見本", () => {
     ["思考", (text) => assistant({ type: "thinking", text })],
     ["ツールの結果", (text) => assistant(toolUse("Bash", { command: text }, textResult(text)))],
     ["サブエージェントの報告", (text) => assistant(toolUse("Agent", { description: text }, textResult(text)))],
-    ["問い", (text) => assistant(toolUse("AskUserQuestion", { questions: [{ question: text, options: [{ label: text }] }] }))],
+    ["質問", (text) => assistant(toolUse("AskUserQuestion", { questions: [{ question: text, options: [{ label: text }] }] }))],
     ["知らない形の行", (text) => ({ key: "r", kind: "raw", reason: "unknown_shape", type: text, text })],
     ["知らない type の行", (text) => ({ key: "r", kind: "raw", reason: "unknown_type", type: text, text })],
     ["読めない行", (text) => ({ key: "r", kind: "raw", reason: "bad_json", type: null, text })],
     ["コマンドの引数", (text) => ({ ...base, kind: "command", name: text, args: text, output: text })],
     ["要約", (text) => ({ ...base, kind: "compact", summary: text })],
     ["システムの行", (text) => ({ ...base, kind: "system", level: "error", text })],
-    ["知らない形のブロック", (text) => assistant({ type: "raw_block", json: text })],
+    ["未対応の形式のブロック", (text) => assistant({ type: "raw_block", json: text })],
   ];
 
   it.each(contexts)("%s に入れても要素にも属性にもならない", (_name, make) => {
@@ -537,7 +537,7 @@ describe("サブエージェントのカード", () => {
     click(buttonNamed(host, "サブエージェント: x"));
     click(buttonNamed(host, "サブエージェントの会話"));
     expect(open).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("手元に見つかりません");
+    expect(host.textContent).toContain("PC に見つかりません");
   });
 });
 
@@ -548,20 +548,20 @@ describe("問いのカード", () => {
     const { host } = view(assistant(toolUse("AskUserQuestion", input)));
     expect(host.textContent).toContain("どちらにしますか");
     expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["案 A説明", "案 B"]);
-    expect(host.textContent).toContain("答えを待っています");
+    expect(host.textContent).toContain("回答を待っています");
     expect(host.querySelector("button, a, input, select, textarea, [role=button], [tabindex]")).toBeNull();
   });
 
   it("結果のある見本では「答えた」を出す", () => {
     const { host } = view(assistant(toolUse("AskUserQuestion", input, textResult("案 A"))));
-    expect(host.textContent).toContain("答えた");
-    expect(host.textContent).not.toContain("答えを待っています");
+    expect(host.textContent).toContain("回答済み");
+    expect(host.textContent).not.toContain("回答を待っています");
   });
 
   it("入力の形が違っても落ちない", () => {
     const block = { type: "tool_use", id: "t", name: "AskUserQuestion", input: "壊れた", result: null, resultAgentId: null } as const;
     const { host } = render(<QuestionCard block={block} />);
-    expect(host.textContent).toContain("答えを待っています");
+    expect(host.textContent).toContain("回答を待っています");
   });
 });
 
@@ -595,7 +595,7 @@ describe("問いのカードの説明・見本・リンク（#624）", () => {
     expect(buttonNamed(host, "#9")).toBeUndefined();
     click(buttonNamed(host, "#108"));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/issues/108");
-    click(buttonNamed(host, "やめる"));
+    click(buttonNamed(host, "キャンセル"));
     click(buttonNamed(host, "src/invoice/list.ts:42"));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
   });

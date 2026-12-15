@@ -173,7 +173,7 @@ test("4 つの種類が待ち始めた古い順に並び、選ぶとその承認
     `/m/${MACHINE}/c/${LOGIN_SESSION}/sessions/${LOGIN_SESSION}`,
   );
   await expect(page.locator("main")).toContainText(
-    "Claude のログインが要ります",
+    "Claude のログインが必要です",
   );
 
   // ほかの端末で答えた承認と、答えた質問は、読み直すと消える

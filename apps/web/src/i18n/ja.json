@@ -5,10 +5,10 @@
   },
   "common": {
     "retry": "もう一度",
-    "cancel": "やめる",
+    "cancel": "キャンセル",
     "back": "戻る",
     "loading": "読み込んでいます",
-    "needsConnection": "つながると使えます",
+    "needsConnection": "オンラインになると使えます",
     "close": "閉じる",
     "working": {
       "steps": "{{step}} / {{total}} 段",
@@ -32,12 +32,12 @@
     },
     "bell": {
       "name": "通知",
-      "title": "対応を待つもの",
-      "waiting_one": "対応を待つもの {{count}} 件",
-      "waiting_other": "対応を待つもの {{count}} 件",
+      "title": "対応待ち",
+      "waiting_one": "対応待ち {{count}} 件",
+      "waiting_other": "対応待ち {{count}} 件",
       "unread": "読み込めていません",
-      "unreadList": "対応を待つものを読み込めていません。つながると読めます",
-      "empty": "対応を待つものはありません",
+      "unreadList": "対応待ちを読み込めていません。オンラインになると表示できます",
+      "empty": "対応待ちはありません",
       "where": "{{session}} ・ {{machine}}",
       "kinds": {
         "approval": "承認",
@@ -49,14 +49,14 @@
     "account": {
       "title": "アカウント",
       "settings": "設定",
-      "machines": "マシン",
+      "machines": "所有PC",
       "teams": "所属チーム",
       "teamCount_one": "{{count}} チームに所属",
       "teamCount_other": "{{count}} チームに所属"
     },
     "bar": {
       "online": "接続中",
-      "offline": "つながっていません",
+      "offline": "オフライン",
       "machine_one": "{{machine}} 起動中 {{count}}",
       "machine_other": "{{machine}} 起動中 {{count}}",
       "account": "Claude アカウント",
@@ -77,7 +77,7 @@
       "found_one": "{{count}} 件",
       "found_other": "{{count}} 件",
       "none": "見つかりません",
-      "truncated": "種類ごとに {{count}} 件まで出しています。文字を足すと絞れます"
+      "truncated": "種類ごとに {{count}} 件まで出しています。文字を追加すると絞り込めます"
     }
   },
   "boot": {
@@ -90,7 +90,7 @@
     "title": "サインイン",
     "description": "サインインすると、セッションと承認待ちを開けます",
     "failed": "サインインを終えられませんでした。もう一度サインインしてください",
-    "moved": "この画面の URL が変わりました。前の URL でのサインインと、この端末に置いたデータは引き継がれません。サインインし直し、通知を受ける端末は自分の設定から通知先に足し直してください",
+    "moved": "この画面の URL が変わりました。前の URL でのサインインと、この端末に置いたデータは引き継がれません。サインインし直し、通知を受ける端末は自分の設定から通知先に追加し直してください",
     "idps": {
       "google": "Google でサインイン",
       "github": "GitHub でサインイン"
@@ -106,24 +106,24 @@
     "continue": "続ける",
     "running": "サインアウトの途中です",
     "unlinking": "ログインの連携を解除している途中です",
-    "offline": "つながるとサインアウトを続けます",
+    "offline": "オンラインになるとサインアウトを続けます",
     "blocked": "ほかのタブを閉じてください",
     "failed": "サインアウトを続けられません。もう一度試してください",
     "stuck": "サインアウトを終えられません。ブラウザーを閉じてください",
     "notice": {
       "apiUnconfirmed": "この端末のセッションを API の側で断てたことを確認できませんでした。この端末で使っていた token は 15 分の内に使えなくなります",
-      "unconfirmed": "この端末のセッションを API の側でも Cognito でも断てたことを確認できませんでした。token がこの端末の外へ写されていた場合、そのセッションは有効期限まで使えるおそれがあります",
+      "unconfirmed": "この端末のセッションを API の側でも Cognito でも断てたことを確認できませんでした。token がこの端末の外へコピーされていた場合、そのセッションは有効期限まで使えるおそれがあります",
       "notUnlinked": "ログインの連携は解除されていません（{{reason}}）。サインインし直して、自分の設定で確認してください",
       "notUnlinkedNoReason": "ログインの連携は解除されていません。サインインし直して、自分の設定で確認してください",
       "unlinkUnknown": "ログインの連携を解除できたかを確認できませんでした。サインインし直して、自分の設定で確認してください"
     },
     "unlink": {
-      "unconfirmed": "ログインの連携を解除できたかを確認できませんでした。一覧で今のサインインの手段を見てください",
+      "unconfirmed": "ログインの連携を解除できたかを確認できませんでした。一覧で今のサインイン方法を確認してください",
       "deletePending": "連携の解除が途中で止まっています。もう一度解除すると、続きから再開します"
     }
   },
   "me": {
-    "userId": "利用者の ID",
+    "userId": "ユーザー ID",
     "since": "利用を始めた日時"
   },
   "routes": {
@@ -143,16 +143,16 @@
       "title": "チーム"
     },
     "projectNew": {
-      "title": "プロジェクトを作る"
+      "title": "プロジェクトを作成"
     },
     "execution": {
-      "title": "実行の場所"
+      "title": "実行環境"
     },
     "usage": {
-      "title": "使える量と費用"
+      "title": "利用量と費用"
     },
     "audit": {
-      "title": "操作の記録"
+      "title": "監査ログ"
     },
     "me": {
       "title": "自分の設定"
@@ -161,13 +161,13 @@
       "title": "承認待ちの一覧"
     },
     "localSession": {
-      "title": "手元の会話"
+      "title": "セッション"
     },
     "machines": {
-      "title": "自分のマシン"
+      "title": "所有PC"
     },
     "machineNew": {
-      "title": "マシンを登録"
+      "title": "PC を登録"
     },
     "setup": {
       "title": "セットアップ"
@@ -178,17 +178,17 @@
     "emptyNext": "セッションの一覧へ移る",
     "notFound": "見つからないか、見る権限がありません",
     "notFoundNext": "セッションの一覧へ移る",
-    "offlineNotCached": "つながると読めます",
+    "offlineNotCached": "オンラインになると表示できます",
     "offlineNotCachedNext": "セッションの一覧へ移る"
   },
   "update": {
-    "waiting": "新しい版があります",
-    "apply": "新しい版に切り替える",
-    "writing": "書きかけの文があるので切り替えていません。どのタブの文も、送るか消すか、その画面を離れてから、もう一度押してください"
+    "waiting": "新しいバージョンがあります",
+    "apply": "新しいバージョンに切り替える",
+    "writing": "入力中のメッセージがあるので切り替えていません。どのタブのメッセージも、送信するか消すか、その画面を離れてから、もう一度押してください"
   },
   "offline": {
-    "banner": "つながっていません",
-    "lastReceived": "最後に受け取った時刻 {{time}}",
+    "banner": "オフライン",
+    "lastReceived": "最終受信 {{time}}",
     "pending_one": "確定待ち {{count}} 件",
     "pending_other": "確定待ち {{count}} 件",
     "held_one": "送れなかった操作が {{count}} 件あります",
@@ -198,7 +198,7 @@
     "rejected": "「{{operation}}」は受け付けられませんでした: {{reason}}"
   },
   "pending": {
-    "waiting": "つながってから確定",
+    "waiting": "オンラインになってから確定",
     "unknown": "結果未確認",
     "deadline": "期限 {{time}}",
     "withdraw": "取り下げる"
@@ -226,7 +226,7 @@
       "session_ended": "サインインが終わりました。サインインし直してください",
       "human_only": "この操作は、本人が画面から行ってください",
       "scope_insufficient": "この操作に必要な権限がありません",
-      "audit_unavailable": "操作の記録を残せないため、今は操作できません。しばらく待ってからやり直してください",
+      "audit_unavailable": "監査ログを残せないため、今は操作できません。しばらく待ってからやり直してください",
       "not_found": "見つからないか、見る権限がありません",
       "role_insufficient": "この操作をする役割がありません",
       "version_mismatch": "ほかで先に変わりました",
@@ -234,77 +234,77 @@
       "item_invalid": "入力の内容が正しくありません。直してからやり直してください",
       "idempotency_key_reused": "前に送った操作と内容が違います。画面を読み込み直してやり直してください",
       "in_progress": "同じ操作を処理している途中です。しばらく待ってから確認してください",
-      "last_owner": "チームの持ち主が 0 人になるため、操作できません。先に別の人を持ち主にしてください",
-      "last_login": "サインインの手段が 0 になるため、最後のログインは外せません。先に別のログインをつないでください",
+      "last_owner": "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください",
+      "last_login": "サインイン方法が 0 になるため、最後のログインの連携は解除できません。先に別のログインを連携してください",
       "login_delete_in_progress": "ほかのログインの連携の解除が進んでいます。終わってからやり直してください",
-      "link_invalid": "つなぐ操作が無効になりました。つなぐ操作を始め直してください",
-      "already_linked": "このアカウントは既にほかの利用者につながっています。IdP で別のアカウントを選び直してください",
-      "account_unidentifiable": "このアカウントはメールアドレスを返さないため、つなげません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
+      "link_invalid": "連携の操作が無効になりました。連携をやり直してください",
+      "already_linked": "このアカウントは既にほかのユーザーと連携しています。IdP で別のアカウントを選び直してください",
+      "account_unidentifiable": "このアカウントはメールアドレスを返さないため、連携できません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
       "result_unknown": "ログインの連携を解除できたか確認できませんでした。自分の設定で確認してください",
-      "invitation_accepted": "この招待は、もう受けられています",
+      "invitation_accepted": "この招待は、すでに使われています",
       "invitation_withdrawn": "この招待は、取り下げられています",
       "invitation_expired": "この招待は、期限が切れています",
       "delegation_ended": "専用の委任が切れたため止まりました",
-      "creator_lost_access": "立てた人がプロジェクトを見られなくなったため止まりました",
-      "project_transferred": "プロジェクトの割り当てが移ったため止まりました",
-      "usage_limit": "使える量の上限で止まりました",
+      "creator_lost_access": "作成者がプロジェクトを見られなくなったため止まりました",
+      "project_transferred": "プロジェクトが別のチームへ移管されたため止まりました",
+      "usage_limit": "利用量の上限で止まりました",
       "organizer_limit": "動かせるオーガナイザーの数の上限です",
       "start_failed": "起動できませんでした",
-      "machine_offline": "手元のマシンが止まっています",
+      "machine_offline": "PC に接続できません",
       "already_withdrawn": "先に取り下げられています",
       "already_delivered": "もう渡した後なので取り下げられません",
-      "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
-      "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
+      "organizer_owner_only": "オーガナイザーの作成者だけが操作できます",
+      "project_transfer_in_progress": "プロジェクトを別のチームへ移管している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
       "monthly_cap_reached": "今月の上限額に達しています",
-      "place_not_allowed": "この実行の場所は今の料金プランで使えません",
-      "inference_not_allowed": "この推論の手段は使えません",
-      "currency_mismatch": "使った額と上限額の通貨が違います",
+      "place_not_allowed": "この実行環境は今の料金プランで使えません",
+      "inference_not_allowed": "このモデルの利用方法は使えません",
+      "currency_mismatch": "利用額と上限額の通貨が違います",
       "local_readonly": "Issue の実行の会話は読むだけです",
-      "question_closed": "この問いは、手元の端末で先に答えたか、閉じられています",
-      "input_closed": "この答えは、もう渡せなかったか取り下げた後です",
-      "primary_repository_missing": "主のリポジトリを 1 つ選んでください",
-      "primary_repository_exists": "主のリポジトリは既にあります",
-      "primary_repository": "主のリポジトリは外せません",
-      "repository_not_allowed": "このリポジトリは登録できません。GitHub App を結び直し、このリポジトリを選んでください",
+      "question_closed": "この質問は、PC のターミナルで先に回答したか、閉じられています",
+      "input_closed": "この回答は、もう渡せなかったか取り下げた後です",
+      "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
+      "primary_repository_exists": "メインリポジトリは既にあります",
+      "primary_repository": "メインリポジトリは削除できません",
+      "repository_not_allowed": "このリポジトリは登録できません。GitHub App に接続し直し、このリポジトリを選んでください",
       "repository_already_added": "このリポジトリは既に登録されています",
       "organizers_not_ended": "終わっていないオーガナイザーがあるため、閉じられません。先に終えてください",
-      "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用の担当者に頼んでください",
-      "github_flow_invalid": "GitHub App を結ぶ操作が無効になりました。始め直してください",
+      "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用担当者に依頼してください",
+      "github_flow_invalid": "GitHub App 連携の操作が無効になりました。始め直してください",
       "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
-      "github_installation_not_visible": "あなたの GitHub アカウントから見える導入がありません。GitHub App を入れてから始め直してください",
+      "github_installation_not_visible": "あなたの GitHub アカウントで使えるインストールが見つかりません。GitHub App をインストールしてから始め直してください",
       "github_repositories_too_many": "GitHub App の対象のリポジトリが 1000 件を超えています。GitHub の設定で対象を絞ってから始め直してください",
       "github_repository_not_readable": "選んだリポジトリの中に、あなたが読めないものがあります。始め直してください",
-      "repo_not_in_project": "このプロジェクトに登録していないリポジトリです。プロジェクトの設定でリポジトリを足してください",
-      "issues_unreadable": "GitHub App がこのリポジトリの課題を読めません。GitHub で App の課題の読み取りの権限を承認し、対象のリポジトリに入れてください",
-      "issue_not_open": "開いている課題が見つかりません。番号を確かめてください",
-      "not_machine_owner": "自分のマシンでないか、登録を解除したマシンです。自分のマシンを選んでください",
-      "team_not_enabled": "選んだマシンでは、このプロジェクトのチームがオフです。自分の設定の手元のマシンの「使用するチーム」でオンにしてください",
-      "containers_unavailable": "選んだマシンとつながっていないか、マシンで Docker を使えません。マシンの Docker（26 以降）を起動し、nd ランタイムを新しくしてから、つながるのを待ってください",
-      "session_containers_full": "このマシンのコンテナが上限の 64 個に達しています。要らないセッションを削除してください",
-      "docker_unavailable": "マシンで Docker を使えません。Docker を起動してから、やり直してください",
-      "docker_too_old": "マシンの Docker が古いです。26 以降に上げてから、やり直してください",
-      "image_failed": "イメージを用意できませんでした。マシンのネットワークとディスクの空きを確かめてから、やり直してください",
-      "github_login_required": "マシンの GitHub のログインが要ります。認証を設定してから、やり直してください",
-      "repo_not_writable": "マシンの GitHub のアカウントに、このリポジトリへの書き込みの権限がありません。権限のあるアカウントを設定するか、権限をもらってから、やり直してください",
-      "name_taken": "同じ名前のコンテナかボリュームが、マシンに既にあります。マシンで名前を変えるか消してから、やり直してください",
-      "container_failed": "コンテナを起動できませんでした。出力を読み、マシンの Docker を直してから、やり直してください",
-      "container_missing": "コンテナがマシンから消えています。再開すると、残っているボリュームから作り直します",
-      "clone_failed": "リポジトリを取得できませんでした。ブランチの名前とネットワークを確かめてから、やり直してください",
-      "issue_authors_open": "公開リポジトリなのに、だれの Issue でも開発する設定になっています。リポジトリの .ndf/release.json の queue.authors を all から auto か write に変えてから、やり直してください",
-      "claude_login_required": "マシンの Claude のログインが要ります。認証を設定してから、やり直してください",
+      "repo_not_in_project": "このプロジェクトに登録していないリポジトリです。プロジェクトの設定でリポジトリを追加してください",
+      "issues_unreadable": "GitHub App がこのリポジトリの Issue を読めません。GitHub で App の Issue の読み取り権限を承認し、対象のリポジトリにインストールしてください",
+      "issue_not_open": "開いている Issue が見つかりません。番号を確認してください",
+      "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
+      "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
+      "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
+      "session_containers_full": "このPCのコンテナが上限の 64 個に達しています。不要なセッションを削除してください",
+      "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
+      "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
+      "image_failed": "イメージを用意できませんでした。PC のネットワークとディスクの空きを確認してから、やり直してください",
+      "github_login_required": "PC の GitHub のログインが必要です。認証を設定してから、やり直してください",
+      "repo_not_writable": "PC の GitHub のアカウントに、このリポジトリへの書き込みの権限がありません。権限のあるアカウントを設定するか、権限をもらってから、やり直してください",
+      "name_taken": "同じ名前のコンテナかボリュームが、PC に既にあります。PC で名前を変更するか削除してから、やり直してください",
+      "container_failed": "コンテナを起動できませんでした。出力を読み、PC の Docker を直してから、やり直してください",
+      "container_missing": "コンテナが PC から消えています。再開すると、残っているボリュームから再作成します",
+      "clone_failed": "リポジトリを取得できませんでした。ブランチの名前とネットワークを確認してから、やり直してください",
+      "issue_authors_open": "公開リポジトリなのに、だれの Issue でも開発する設定になっています。リポジトリの .ndf/release.json の queue.authors を all から auto か write に変更してから、やり直してください",
+      "claude_login_required": "PC の Claude のログインが必要です。認証を設定してから、やり直してください",
       "claude_failed": "Claude を起動できませんでした。出力を読んでから、再開してください",
-      "stop_failed": "コンテナを停止できませんでした。マシンの Docker を確かめてから、もう一度停止してください",
-      "delete_failed": "コンテナを削除できませんでした。マシンの Docker を確かめてから、もう一度削除してください",
-      "relaunch_limit": "ndf run が途中で落ち続け、起動し直しの回数の上限に達しました。理由を直してから、続きから流してください",
-      "machine_key_retired": "このキーは止めたキーなので登録できません。手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、新しいフィンガープリントを入れてください",
+      "stop_failed": "コンテナを停止できませんでした。PC の Docker を確認してから、もう一度停止してください",
+      "delete_failed": "コンテナを削除できませんでした。PC の Docker を確認してから、もう一度削除してください",
+      "relaunch_limit": "ndf run が途中で落ち続け、起動し直しの回数の上限に達しました。理由を直してから、続きから再開してください",
+      "machine_key_retired": "このキーは停止したキーなので登録できません。PC で `node nd-runtime.mjs init --new-key` を実行してキーを再作成し、新しいフィンガープリントを入力してください",
       "unknown": "処理できませんでした",
-      "login_in_progress": "同じ相手のログインか、認証を外す操作を進めています。終えるか取り消してから始めてください。",
-      "auth_name_required": "アカウント名を入れてください。",
+      "login_in_progress": "同じ相手のログインか、認証を削除する操作を進めています。終えるか取り消してから始めてください。",
+      "auth_name_required": "アカウント名を入力してください。",
       "login_not_waiting": "このログインは、もう認証コードを受け付けていません。やり直してください。",
       "login_closed": "このログインは、もう終わっています。",
       "sessions_not_stopped": "動いているセッションがあるため、閉じられません。先に止めてください",
-      "registration_not_confirming": "このマシンは、確認コードを待っていません。画面の表示が変わるのを待ってください。"
+      "registration_not_confirming": "このPCは、確認コードを待っていません。画面の表示が変わるのを待ってください。"
     }
   },
   "held": {
@@ -316,30 +316,30 @@
     "hidden": "対象を見る権限を確認できないため、内容は表示しません",
     "discardFailed": "破棄できませんでした",
     "kind": {
-      "queued": "キャッシュして送る",
+      "queued": "オフラインで保存した操作",
       "confirm": "確定待ち",
-      "direct": "直に送った操作"
+      "direct": "送信済みの操作"
     },
     "reason": {
-      "unmigrated": "画面の更新で送れなくなりました。内容を確かめて、必要ならもう一度操作してください",
+      "unmigrated": "画面の更新で送れなくなりました。内容を確認して、必要ならもう一度操作してください",
       "unreadable": "内容を読めないため送れません",
       "revoked": "見る権限が無くなったため送りませんでした",
       "transfer-unavailable": "受け入れできなくなったため送りませんでした",
-      "expired": "期限が過ぎたか、期限内と確かめられないため送りませんでした。もう一度操作してください",
-      "restored": "サインアウトやアカウントの切り替えの前に押した操作は、送っていません。対象を開いて今の状態を確かめてから、必要ならもう一度操作してください",
-      "unknown-result": "結果を確認できませんでした。対象を開いて今の状態を確かめてから、必要ならもう一度操作してください",
-      "rejected": "サーバーが受け付けませんでした。内容を確かめて、必要ならもう一度操作してください"
+      "expired": "期限が過ぎたか、期限内と確認できないため送りませんでした。もう一度操作してください",
+      "restored": "サインアウトやアカウントの切り替えの前に押した操作は、送っていません。対象を開いて今の状態を確認してから、必要ならもう一度操作してください",
+      "unknown-result": "結果を確認できませんでした。対象を開いて今の状態を確認してから、必要ならもう一度操作してください",
+      "rejected": "サーバーが受け付けませんでした。内容を確認して、必要ならもう一度操作してください"
     }
   },
   "operations": {
-    "users_update": "自分の設定を変える",
+    "users_update": "自分の設定を変更する",
     "notices_mark_read": "通知を既読にする",
     "organizer_messages_create": "オーガナイザーの会話へ送る",
     "organizer_messages_withdraw": "会話の項目を取り下げる",
-    "approvals_answer": "承認の依頼に答える",
-    "project_transfers_create": "割り当てを移す",
-    "project_transfers_accept": "割り当てを受け入れる",
-    "project_transfers_delete": "割り当ての移行を取り下げる",
+    "approvals_answer": "承認の依頼に回答する",
+    "project_transfers_create": "別のチームへ移管する",
+    "project_transfers_accept": "移管を受け入れる",
+    "project_transfers_delete": "移管を取り消す",
     "projects_close": "プロジェクトを閉じる",
     "unknown": "操作"
   },
@@ -354,9 +354,9 @@
   "screens": {
     "home": {
       "choose": "一覧からセッションを選んでください",
-      "start": "まだセッションがありません。登録したマシンで Claude Code を始めると、ここに出ます",
-      "register": "まだマシンがありません。マシンを登録すると、そのマシンの Claude Code の会話がここに出ます",
-      "openMachines": "マシンを登録する"
+      "start": "まだセッションがありません。登録した PC で Claude Code を始めると、ここに出ます",
+      "register": "まだ PC がありません。PC を登録すると、その PC の Claude Code の会話がここに出ます",
+      "openMachines": "PC を登録する"
     },
     "approvals": {
       "kinds": {
@@ -372,14 +372,14 @@
       },
       "items": {
         "stopped": "止まったオーガナイザー",
-        "waiting": "人を待つもの",
+        "waiting": "対応待ち",
         "allProjects": "すべて",
         "unread": "未読",
         "waitingFor": "待って {{time}}",
         "organizer": "始めたオーガナイザー: {{title}}"
       },
       "empty": {
-        "waiting": "人を待つものはありません"
+        "waiting": "対応待ちはありません"
       },
       "states": {
         "stoppedUnread": "読めませんでした",
@@ -390,55 +390,55 @@
     "decision": {
       "items": {
         "project": "プロジェクト",
-        "waitingSince": "待ち始め",
-        "answer": "答え",
-        "answeredBy": "答えた人",
-        "answeredAt": "答えた時刻",
+        "waitingSince": "待機開始",
+        "answer": "回答",
+        "answeredBy": "回答者",
+        "answeredAt": "回答日時",
         "none": "なし"
       },
       "states": {
         "changed": "承認資料が変わりました",
-        "notWaiting": "この依頼はもう答えを待っていません",
+        "notWaiting": "この依頼はもう回答を待っていません",
         "canceled": "今の状態: 取り消した",
-        "delivering": "答えは受け付けました。実行へ渡しています",
-        "checking": "確定を確かめています",
+        "delivering": "回答は受け付けました。実行へ渡しています",
+        "checking": "確定を確認しています",
         "notConfirmed": "確定していません。もう一度押せます",
-        "inProgress": "処理中か、確定したかを確かめられませんでした",
-        "unconfirmed": "確定したかを確かめられませんでした",
+        "inProgress": "処理中か、確定したかを確認できませんでした",
+        "unconfirmed": "確定したかを確認できませんでした",
         "resultUnknown": "送った操作が確定したかは分かりません",
         "failed": "確定できませんでした",
-        "willSend": "次の内容を送ります。前に答えのボタンを押した時点の内容で、その後に入力欄で変えた分は含みません"
+        "willSend": "次の内容を送ります。前に回答のボタンを押した時点の内容で、その後に入力欄で変更した分は含みません"
       }
     },
     "approvalDetail": {
       "items": {
         "repository": "リポジトリ",
-        "issues": "課題",
+        "issues": "Issue",
         "material": "承認資料",
-        "diff": "変えたファイル {{files}} 個、{{lines}} 行。",
-        "digest": "要約値 {{digest}}",
+        "diff": "変更したファイル {{files}} 個、{{lines}} 行。",
+        "digest": "ハッシュ値 {{digest}}",
         "destination": "送信先",
         "visibility": "公開範囲",
         "comparedVisibility": "比べた公開範囲",
-        "issueTitle": "題",
+        "issueTitle": "タイトル",
         "issueBody": "本文",
         "labels": "ラベル",
         "summary": "設計の要約",
         "designReview": "設計のレビュー",
-        "reviewSkipped": "レビューを省きました: {{reason}}",
+        "reviewSkipped": "レビューをスキップしました: {{reason}}",
         "reviewed": "{{rounds}} 回レビューしました。残った指摘: {{count}} 件",
         "documentDiff": "設計の文書の差分",
         "pulls": "含む Pull Request",
         "head": "先頭のコミット",
         "into": "マージ先",
         "deploysChecked": "検証環境の結果",
-        "risks": "未検証の危険",
+        "risks": "未検証のリスク",
         "reask": "もう一度承認を求めた理由",
         "noPullRequest": "無し",
-        "githubUnread": "変更の量と CI の結果は、GitHub から読めませんでした。",
-        "unknownFields": "この画面が知らない項目: {{names}}",
+        "githubUnread": "変更量と CI の結果は、GitHub から取得できませんでした。",
+        "unknownFields": "未対応の項目: {{names}}",
         "truncated": "長いため途中で切った項目: {{names}}",
-        "ownerOnly": "答えられるのは、この実行を動かしているマシンの持ち主だけです。",
+        "ownerOnly": "回答できるのは、この実行を動かしている PC のオーナーだけです。",
         "decide": "判断すること",
         "behaviorChange": "変わる動作",
         "before": "変更前",
@@ -456,7 +456,7 @@
         "fixes": "修正",
         "compatibility": "互換性",
         "levelReason": "バージョンの理由",
-        "changes": "変更の量",
+        "changes": "変更量",
         "changeSize": "ファイル {{files}} 個、+{{additions}} −{{deletions}} 行",
         "codeDiff": "コードの差分を GitHub で開く",
         "criteria": "受け入れ条件",
@@ -475,7 +475,7 @@
       "words": {
         "approved": "承認",
         "request_changes": "却下",
-        "drop": "この課題を外す",
+        "drop": "この Issue を除外する",
         "rejected": "承認しない",
         "reply": "回答"
       },
@@ -485,7 +485,7 @@
         "skipIssue": "起票しない"
       },
       "effects": {
-        "mergeRequestChanges": "本番へのマージの承認を却下すると、この課題はそこで止まります。"
+        "mergeRequestChanges": "本番へのマージの承認を却下すると、この Issue はそこで止まります。"
       },
       "ci": {
         "success": "CI は成功しました。",
@@ -498,17 +498,17 @@
         "visibility_widened": "起票しませんでした。送信先の公開範囲が広くなりました"
       },
       "delivery": {
-        "failed": "答えは NDF へ渡りませんでした。課題が先に進んだか、取り消されています",
-        "answer_unavailable": "マシンの NDF が古いか、版を確かめられないため、画面からの答えを渡せませんでした。古い版は、起動し直したときに次の承認まで通すおそれがあります。NDF を 12.2.4 以降にしてからもう一度答えるか、マシンの端末で、リポジトリへ移って次を打ってください",
-        "approval_changed": "読んだ後に承認の中身が変わったため、答えを渡しませんでした",
-        "launch_failed": "マシンで答えを渡せませんでした。もう一度答えられます"
+        "failed": "回答は NDF へ渡りませんでした。Issue が先に進んだか、取り消されています",
+        "answer_unavailable": "PC の NDF が古いか、バージョンを確認できないため、画面からの回答を渡せませんでした。古いバージョンは、起動し直したときに次の承認まで通すおそれがあります。NDF を 12.2.4 以降にしてからもう一度回答するか、PC のターミナルで、リポジトリへ移って次を実行してください",
+        "approval_changed": "読んだ後に承認の中身が変わったため、回答を渡しませんでした",
+        "launch_failed": "PC で回答を渡せませんでした。もう一度回答できます"
       },
       "decide": {
         "design": "この設計で、コードを書き始めてよいかを決めます。",
         "merge": "この変更を、本番へマージしてよいかを決めます。",
         "other": "この工程を、先へ進めてよいかを決めます。",
         "release": "この内容で、リリースしてよいかを決めます。",
-        "ask": "質問に答えて、会話の続きを決めます。"
+        "ask": "質問に回答して、会話の続きを決めます。"
       },
       "tabs": {
         "label": "承認資料の見出し",
@@ -519,10 +519,10 @@
       },
       "told": {
         "none": "無し: {{detail}}",
-        "unavailable": "取れませんでした: {{reason}}",
-        "unsupported": "この NDF は知らせません",
+        "unavailable": "取得できませんでした: {{reason}}",
+        "unsupported": "このバージョンの NDF は対応していません",
         "noneShort": "無し",
-        "unavailableShort": "取れませんでした"
+        "unavailableShort": "取得できませんでした"
       },
       "impact": {
         "api": "API",
@@ -530,7 +530,7 @@
         "config": "設定",
         "changed": "変わる",
         "unchanged": "変わらない",
-        "unchecked": "確かめていない"
+        "unchecked": "確認していない"
       }
     },
     "me": {
@@ -540,43 +540,43 @@
         "github": "GitHub"
       },
       "logins": {
-        "title": "サインインの手段",
+        "title": "サインイン方法",
         "current": "今のサインイン",
-        "remove": "外す",
-        "removeTitle": "サインインの手段を外す",
-        "removeBody": "{{idp}} でサインインできなくなります。外しますか",
-        "removeCurrentBody": "今サインインしている {{idp}} を外すと、この端末からサインアウトします。外しますか",
-        "removed": "サインインの手段を外しました",
-        "unavailable": "今はこの手段を外せません",
+        "remove": "連携を解除",
+        "removeTitle": "連携を解除",
+        "removeBody": "{{idp}} でサインインできなくなります。連携を解除しますか",
+        "removeCurrentBody": "今サインインしている {{idp}} の連携を解除すると、この端末からサインアウトします。連携を解除しますか",
+        "removed": "連携を解除しました",
+        "unavailable": "今はこの連携を解除できません",
         "blockedByOther": "{{idp}} の連携の解除が途中で止まっています。先にそのログインをもう一度解除してください",
-        "blockedBySame": "このログインの連携の解除をほかの操作が進めています。数分待ってから一覧を確かめ、残っていればもう一度解除してください",
-        "blockedDone": "ほかの操作で連携の解除が終わりました。一覧で今のサインインの手段を確かめてください"
+        "blockedBySame": "このログインの連携の解除をほかの操作が進めています。数分待ってから一覧を確認し、残っていればもう一度解除してください",
+        "blockedDone": "ほかの操作で連携の解除が終わりました。一覧で今のサインイン方法を確認してください"
       },
       "link": {
-        "action": "{{idp}} をつなぐ",
-        "title": "サインインの手段をつなぐ",
-        "body": "{{idp}} の {{account}} をつなぎます。このアカウントで合っていれば「つなぐ」を押してください",
-        "confirm": "つなぐ",
-        "linked": "サインインの手段をつなぎました",
-        "checking": "つなぐアカウントを確かめています",
-        "unavailable": "今はサインインの手段をつなげません",
-        "alreadyLinked": "このアカウントは既にほかの利用者につながっています。IdP で別のアカウントを選び直してください",
-        "accountUnidentifiable": "このアカウントはメールアドレスを返さないため、つなげません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
-        "linkInvalid": "つなぐ操作が無効になりました。つなぐ操作を始め直してください",
-        "cancelled": "つなぐのをやめました",
-        "refused": "つなげませんでした。もう一度つなぐ操作を始めてください"
+        "action": "{{idp}} と連携する",
+        "title": "サインイン方法を連携する",
+        "body": "{{idp}} の {{account}} と連携します。このアカウントで合っていれば「連携する」を押してください",
+        "confirm": "連携する",
+        "linked": "サインイン方法を連携しました",
+        "checking": "連携するアカウントを確認しています",
+        "unavailable": "今はサインイン方法を連携できません",
+        "alreadyLinked": "このアカウントは既にほかのユーザーと連携しています。IdP で別のアカウントを選び直してください",
+        "accountUnidentifiable": "このアカウントはメールアドレスを返さないため、連携できません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
+        "linkInvalid": "連携の操作が無効になりました。連携をやり直してください",
+        "cancelled": "連携をキャンセルしました",
+        "refused": "連携できませんでした。もう一度連携をやり直してください"
       },
       "delegations": {
         "title": "委任",
         "empty": "委任はまだありません",
         "issue": "委任を発行する",
         "issueTitle": "委任を発行する",
-        "issueBody": "範囲・期限・クライアントの名前を選んでください。token は発行の直後に 1 度だけ出します",
+        "issueBody": "範囲・期限・クライアント名を選んでください。token は発行の直後に 1 度だけ表示します",
         "issueConfirm": "発行する",
         "issuedTitle": "委任を発行しました",
-        "issuedBody": "token はこの 1 回だけ表示します。閉じる前に写してください",
-        "copy": "写す",
-        "copied": "写しました",
+        "issuedBody": "token はこの 1 回だけ表示します。閉じる前にコピーしてください",
+        "copy": "コピー",
+        "copied": "コピーしました",
         "tokenLost": "発行は済みましたが、token を表示できません。この委任を取り消してから発行し直してください",
         "lostNote": "token を表示できなかった委任があります。取り消してから発行し直してください",
         "revoke": "取り消す",
@@ -584,7 +584,7 @@
         "revokeBody": "{{name}} の委任を取り消します。取り消した委任は戻せません",
         "revoked": "委任を取り消しました",
         "expires": "期限",
-        "lastUsed": "最後に使った時刻",
+        "lastUsed": "最終使用",
         "unused": "まだ使っていません",
         "states": {
           "active": "有効",
@@ -592,9 +592,9 @@
           "expired": "期限切れ"
         },
         "kinds": {
-          "read": "読む",
-          "run": "動かす",
-          "manage": "管理する"
+          "read": "閲覧",
+          "run": "実行",
+          "manage": "管理"
         },
         "expiresIn": {
           "1h": "1 時間",
@@ -613,8 +613,8 @@
       },
       "targets": {
         "title": "通知先",
-        "help": "承認を待つ依頼ができたときと、NDF の質問や作業が人を待っているときに知らせます",
-        "empty": "通知先はまだありません。足すまで、どこにも知らせません",
+        "help": "承認を待つ依頼ができたときと、NDF の質問や作業が対応を待っているときに知らせます",
+        "empty": "通知先はまだありません。追加するまで、どこにも知らせません",
         "kinds": {
           "web_push": "端末の通知",
           "slack": "Slack"
@@ -625,48 +625,48 @@
           "failed": "送れませんでした"
         },
         "here": "この端末",
-        "fixPush": "購読が切れています。外してから、その端末で足し直してください",
-        "fixSlack": "Slack が宛先を受け付けませんでした。URL を直すには、外してから足し直してください",
-        "addDevice": "この端末を足す",
-        "addDeviceBody": "自分だけが使う端末で足してください。通知はロック画面に出ることがあります。出したくなければ、端末の設定でロック画面の通知を切ってください。文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
-        "addSlack": "Slack を足す",
-        "addSlackBody": "Slack で Incoming Webhook を作り、その URL を貼ってください。送り先には自分だけの DM を選んでください。チャンネルを選ぶと、参加者の全員に通知が見えます。DM でも、文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
-        "add": "足す",
-        "added": "通知先を足しました",
-        "test": "試す",
-        "tested": "試しの通知を送りました",
-        "testFailed": "試しの通知を送れませんでした",
-        "testUnknown": "試しの通知が届いたか分かりません。通知先で確かめてください。もう一度試すと、2 通届くことがあります",
+        "fixPush": "購読が切れています。削除してから、その端末で追加し直してください",
+        "fixSlack": "Slack が宛先を受け付けませんでした。URL を直すには、削除してから追加し直してください",
+        "addDevice": "この端末を追加",
+        "addDeviceBody": "自分だけが使う端末で追加してください。通知はロック画面に出ることがあります。出したくなければ、端末の設定でロック画面の通知を切ってください。文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
+        "addSlack": "Slack を追加",
+        "addSlackBody": "Slack で Incoming Webhook を作成し、その URL を貼り付けてください。送り先には自分だけの DM を選んでください。チャンネルを選ぶと、参加者の全員に通知が見えます。DM でも、文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
+        "add": "追加",
+        "added": "通知先を追加しました",
+        "test": "テスト送信",
+        "tested": "テスト通知を送りました",
+        "testFailed": "テスト通知を送れませんでした",
+        "testUnknown": "テスト通知が届いたか分かりません。通知先で確認してください。もう一度テスト送信すると、2 通届くことがあります",
         "withDetails": "詳しい内容を出す",
         "withoutDetails": "詳しい内容を出さない",
         "showDetails": "詳しい内容を出す",
         "hideDetails": "詳しい内容を出さない",
         "showDetailsTitle": "詳しい内容を出しますか",
-        "detailsRisk": "詳しい内容を出すと、プロジェクトの名前と課題の題が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます。出さなければ、種類と課題の番号だけを知らせます",
+        "detailsRisk": "詳しい内容を出すと、プロジェクトの名前と Issue のタイトルが通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます。出さなければ、種類と Issue の番号だけを知らせます",
         "detailsShown": "次の通知から、詳しい内容を出します",
         "detailsHidden": "次の通知から、詳しい内容を出しません",
-        "remove": "外す",
-        "removeTitle": "通知先を外しますか",
+        "remove": "削除",
+        "removeTitle": "通知先を削除しますか",
         "removeBody": "この通知先へ送らなくなります。通知は承認待ちの一覧に残ります",
-        "removed": "通知先を外しました",
+        "removed": "通知先を削除しました",
         "denied": "通知が許可されていません。ブラウザーの設定で、このサイトの通知を許可してください",
         "unsupported": "このブラウザーの通知には対応していません",
-        "subscribeFailed": "この端末を足せませんでした。もう一度試してください",
-        "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて足してください"
+        "subscribeFailed": "この端末を追加できませんでした。もう一度試してください",
+        "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて追加してください"
       },
       "machines": {
-        "title": "手元のマシン",
-        "register": "マシンを登録",
+        "title": "所有PC",
+        "register": "PC を登録",
         "remove": "登録を解除",
-        "empty": "手元のマシンはまだ登録していません",
+        "empty": "PC はまだ登録していません",
         "removed": "登録を解除しました",
-        "places": "集めている置き場",
+        "places": "収集元",
         "keyStorage": {
           "secure_enclave": "キーの保存先: Secure Enclave",
           "tpm": "キーの保存先: TPM",
           "file": "キーの保存先: ファイル"
         },
-        "keyInFile": "このマシンのキーはファイルに置いています（鍵の保管庫を使えませんでした）。理由の候補: Intel の Mac・WSL2・TPM が無い",
+        "keyInFile": "このPCのキーはファイルに置いています（鍵の保管庫を使えませんでした）。理由の候補: Intel の Mac・WSL2・TPM が無い",
         "collector": {
           "running": "収集コンテナ: 動いています",
           "not_running": "収集コンテナ: 動いていません",
@@ -674,13 +674,13 @@
           "not_used": "収集コンテナ: 使っていません"
         },
         "suspendedReasons": {
-          "token_reused": "登録の token が盗まれた兆候があり、止めました",
-          "owner_reported": "盗まれた・なくした・疑わしいとして外しました"
+          "token_reused": "登録トークンが盗まれた兆候があり、止めました",
+          "owner_reported": "盗まれた・なくした・疑わしいとして止めました"
         },
-        "suspendedHelp": "使い続けるには、登録を解除してから、手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、登録し直してください",
-        "statusHelp": "会話が出ないときは、手元で `nd-runtime status` を打つと、見えているセッションと読めないセッションの理由が出ます",
-        "removeTitle": "手元のマシンの登録を解除しますか",
-        "removeBody": "{{name}} の登録を解除します。このマシンの会話は読めなくなります",
+        "suspendedHelp": "使い続けるには、登録を解除してから、PC で `node nd-runtime.mjs init --new-key` を実行してキーを再作成し、登録し直してください",
+        "statusHelp": "会話が出ないときは、PC で `nd-runtime status` を実行すると、見えているセッションと読めないセッションの理由が出ます",
+        "removeTitle": "PC の登録を解除しますか",
+        "removeBody": "{{name}} の登録を解除します。このPCの会話は読めなくなります",
         "removalKinds": {
           "unselected": "選んでください",
           "no_longer_used": "使わなくなった",
@@ -688,111 +688,111 @@
         },
         "teams": {
           "title": "使用するチーム",
-          "help": "オンにしたチームのプロジェクトを、このマシンで開発できます。開始できるのは自分だけです。初めは、所属するすべてのチームがオンです。一度変えると、後から参加したチームはオフで始まります",
+          "help": "オンにしたチームのプロジェクトを、このPCで開発できます。開始できるのは自分だけです。初めは、所属するすべてのチームがオンです。一度変更すると、後から参加したチームはオフで始まります",
           "publicHelp": "公開リポジトリのキューは、書き込み権限のある人が作成した Issue だけを開発します",
           "saved": "使用するチームを保存しました",
           "off": "オフにする",
-          "offTitle": "使用するチームから外しますか",
+          "offTitle": "このチームをオフにしますか",
           "offBody": "{{machine}} で、{{team}} のプロジェクトのセッションを新しく始めることも、再開することもできなくします",
           "offKeep": "終わるまで続ける",
           "offStop": "停止する（会話と作業内容は残ります）"
         },
         "concurrency": {
           "help": "同時に実行する Issue の数です。承認待ちと失敗は数えません。",
-          "machineHelp": "マシン全体の上限は、メモリ不足などを防ぐための値です。通常は、コンテナごとの上限だけを調整してください。空にすると、既定（20 件。メモリの少ないマシンでは「Docker が使えるメモリ（GB）− 4」件）に戻します。",
+          "machineHelp": "PC 全体の上限は、メモリ不足などを防ぐための値です。通常は、コンテナごとの上限だけを調整してください。空にすると、既定（20 件。メモリの少ない PC では「Docker が使えるメモリ（GB）− 4」件）に戻します。",
           "keepRunning": "下げても、実行中のものは止めません。承認・回答・見回りで再開したものは、上限を超えても実行し、その間は新しく始めません。",
           "save": "保存",
           "saved": "同時実行の上限を保存しました",
-          "value": "コンテナごと {{container}} 件 ・ マシン全体 {{machine}} 件",
-          "valueAuto": "コンテナごと {{container}} 件 ・ マシン全体 自動"
+          "value": "コンテナごと {{container}} 件 ・ PC 全体 {{machine}} 件",
+          "valueAuto": "コンテナごと {{container}} 件 ・ PC 全体 自動"
         }
       },
       "register": {
-        "title": "手元のマシンを登録する",
+        "title": "PC を登録する",
         "updateTitle": "nd ランタイムを更新する",
         "notReady": "nd ランタイムのファイルを用意できていません",
         "step": "手順 {{step}} / 3",
-        "download": "nd ランタイムのファイル（nd-runtime.mjs）を取り、SHA-256 が次の値と同じことを照合します",
+        "download": "nd ランタイムのファイル（nd-runtime.mjs）を取得し、SHA-256 が次の値と同じことを照合します",
         "verifyMac": "macOS",
         "verifyLinux": "Linux・WSL2",
-        "update": "照合の後に次を打ちます。`init` と `register` は打ちません",
+        "update": "照合の後に次を実行します。`init` と `register` は実行しません",
         "next": "次へ",
-        "init": "自分の OS ユーザーのまま（sudo を付けずに）次を打ち、出たフィンガープリントとマシンの名前を入れます",
-        "issue": "登録の token を発行",
-        "token": "登録の token（この画面を閉じると、もう出せません）",
-        "tokenLost": "token を受け取れませんでした。一覧でこのマシンの登録を解除して、もう一度登録してください",
-        "register": "次を打ち、聞かれたら token を貼ります",
-        "install": "続けて、常駐サービスとして入れます",
-        "hook": "Claude Code の hook を入れます。この後に始めた Claude Code の会話が画面に出ます。外すには `hook-uninstall` を打ちます",
+        "init": "自分の OS ユーザーのまま（sudo を付けずに）次を実行し、出たフィンガープリントと PC の名前を入力します",
+        "issue": "登録トークンを発行",
+        "token": "登録トークン（この画面を閉じると、もう表示できません）",
+        "tokenLost": "トークンを受け取れませんでした。一覧でこのPCの登録を解除して、もう一度登録してください",
+        "register": "次を実行し、聞かれたら登録トークンを貼り付けます",
+        "install": "続けて、常駐サービスとしてインストールします",
+        "hook": "Claude Code の hook をインストールします。この後に始めた Claude Code の会話が画面に出ます。アンインストールするには `hook-uninstall` を実行します",
         "noRelay": "送りたくない会話は、次のように起動すれば送りません",
         "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
         "containerTitle": "開発コンテナを使う人向け",
-        "collector": "収集コンテナを起こします（PC で 1 回）",
-        "collectorCompose": "compose で起こすときは、次のように書きます",
-        "devcontainer": "開発コンテナの定義に足す行（devcontainer.json の場合）",
-        "devCompose": "開発コンテナの定義に足す行（compose の場合）",
+        "collector": "収集コンテナを起動します（PC で 1 回）",
+        "collectorCompose": "compose で起動するときは、次のように書きます",
+        "devcontainer": "開発コンテナの定義に追加する行（devcontainer.json の場合）",
+        "devCompose": "開発コンテナの定義に追加する行（compose の場合）",
         "script": "設置の手順（nd-relay-container-setup.sh として、開発コンテナの定義の隣に置きます）",
         "logsScript": "会話ログを退避して戻す手順（nd-relay-logs.sh として、設置の手順と同じディレクトリに置きます）",
-        "stopFirst": "定義に行を足すと、開発コンテナが作り直され、コンテナの中だけにある会話ログは消えます。作り直す前に、その開発コンテナで動いている Claude Code をすべて止め、次の手順で会話ログを PC に退避します",
-        "devcontainerSetup": "devcontainer.json の場合は、退避、作り直し、復元の順に進めます。コマンドは、2 つの手順のファイルを置いたディレクトリで、PC から打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます",
-        "devcontainerSave": "1. 作り直す前に、会話ログを退避します。初めて作る開発コンテナでは、退避と復元は要りません",
-        "devcontainerRestore": "2. 退避が終わったら、開発コンテナを作り直します。設置の手順は自動で動きます。作り直した後、Claude Code を起動する前に、会話ログを戻します。コンテナの名前が変わっていれば、dev を新しい名前にします",
-        "devComposeSetup": "compose の場合は、compose のファイルと 2 つの手順のファイルを置いたディレクトリで、PC から次を打ちます。会話ログの退避、作り直し、復元、設置を続けて行い、途中で失敗すればそこで止まります。dev は開発コンテナのサービスの名前に置き換えます。最後に、開発コンテナの中に新しいシェルが開きます",
-        "backupHelp": "退避した会話ログは、PC のホームの nd-relay-logs-dev.tar に残ります。以前の会話を画面で読めることを確かめてから消してください",
-        "containerHook": "どちらの場合も、設置の後に PC から次を打ち、開発コンテナの Claude Code に hook を入れます。コンテナを作り直したときも打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます"
+        "stopFirst": "定義に行を追加すると、開発コンテナが再作成され、コンテナの中だけにある会話ログは消えます。再作成する前に、その開発コンテナで動いている Claude Code をすべて止め、次の手順で会話ログを PC に退避します",
+        "devcontainerSetup": "devcontainer.json の場合は、退避、再作成、復元の順に進めます。コマンドは、2 つの手順のファイルを置いたディレクトリで、PC から実行します。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます",
+        "devcontainerSave": "1. 再作成する前に、会話ログを退避します。初めて作成する開発コンテナでは、退避と復元は不要です",
+        "devcontainerRestore": "2. 退避が終わったら、開発コンテナを再作成します。設置の手順は自動で動きます。再作成した後、Claude Code を起動する前に、会話ログを戻します。コンテナの名前が変わっていれば、dev を新しい名前にします",
+        "devComposeSetup": "compose の場合は、compose のファイルと 2 つの手順のファイルを置いたディレクトリで、PC から次を実行します。会話ログの退避、再作成、復元、設置を続けて行い、途中で失敗すればそこで止まります。dev は開発コンテナのサービスの名前に置き換えます。最後に、開発コンテナの中に新しいシェルが開きます",
+        "backupHelp": "退避した会話ログは、PC のホームの nd-relay-logs-dev.tar に残ります。以前の会話を画面で読めることを確認してから消してください",
+        "containerHook": "どちらの場合も、設置の後に PC から次を実行し、開発コンテナの Claude Code に hook をインストールします。コンテナを再作成したときも実行します。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます"
       },
       "setup": {
-        "osLabel": "登録するマシンの OS",
+        "osLabel": "登録する PC の OS",
         "os": {
           "macos": "macOS",
           "linux": "Linux",
           "wsl": "Windows（WSL2）"
         },
         "osHint": {
-          "macos": "普段使っているターミナルで打ってください。",
-          "linux": "登録するマシンのターミナルで打ってください（SSH でつないでも打てます）。",
-          "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで打ってください。"
+          "macos": "普段使っているターミナルで実行してください。",
+          "linux": "登録する PC のターミナルで実行してください（SSH で接続しても実行できます）。",
+          "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで実行してください。"
         },
         "prereq": {
-          "macos": "Node.js 24 以上が要ります。無ければ brew install node で入れてください。管理者の権限（sudo）は使いません。",
-          "linux": "Node.js 24 以上が要ります。無ければ https://nodejs.org/ の手順で入れてください。",
-          "wsl": "WSL の中に Node.js 24 以上が要ります。無ければ https://nodejs.org/ の手順で入れてください。"
+          "macos": "Node.js 24 以上が必要です。無ければ brew install node でインストールしてください。管理者の権限（sudo）は使いません。",
+          "linux": "Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。",
+          "wsl": "WSL の中に Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。"
         },
-        "command": "このコマンドを 1 つ打つと、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
+        "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
         "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
-        "waiting": "マシンからの接続を待っています。つながると、この表示は自分で変わります。",
-        "reissue": "コードを作り直す",
+        "waiting": "PC からの接続を待っています。接続されると、この表示は自動で変わります。",
+        "reissue": "コードを再発行",
         "legacy": "前の手順で登録する",
         "found": "{{name}}（{{os}}）が見つかりました。",
-        "typeCode": "ターミナルに、次の確認コードを打ってください。打つと登録が終わり、常駐サービスと Claude Code の hook が入ります。",
-        "grants": "登録すると、このアカウントの画面から、このマシンでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
-        "notYours": "自分で打ったコマンドでなければ、確認コードを人に伝えず、この画面を閉じてください。",
-        "installing": "常駐サービスと hook を入れています。",
-        "environment": "動作環境を確かめています。足りないものを直すと、この表示は自分で進みます。",
+        "typeCode": "ターミナルに、次の確認コードを入力してください。入力すると登録が終わり、常駐サービスと Claude Code の hook がインストールされます。",
+        "grants": "登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
+        "notYours": "自分で実行したコマンドでなければ、確認コードを人に伝えず、この画面を閉じてください。",
+        "installing": "常駐サービスと hook をインストールしています。",
+        "environment": "動作環境を確認しています。足りないものを直すと、この表示は自動で進みます。",
         "dockerMissing": "が動いていません。",
-        "dockerTooOld": "の版が古すぎます（26 以上が要ります）。",
+        "dockerTooOld": "のバージョンが古すぎます（26 以上が必要です）。",
         "dockerFix": {
-          "macos": "Docker Desktop を入れて起動してください。",
-          "linux": "Docker Engine を入れ、自分の OS ユーザーで docker を打てるようにしてください（sudo usermod -aG docker $USER の後に入り直す）。",
-          "wsl": "Windows に Docker Desktop を入れ、設定の Resources → WSL integration でこのディストリビューションをオンにしてください。"
+          "macos": "Docker Desktop をインストールして起動してください。",
+          "linux": "Docker Engine をインストールし、自分の OS ユーザーで docker を実行できるようにしてください（sudo usermod -aG docker $USER の後にログインし直す）。",
+          "wsl": "Windows に Docker Desktop をインストールし、設定の Resources → WSL integration でこのディストリビューションをオンにしてください。"
         },
         "runtimeName": "nd ランタイム",
-        "runtimeOutdated": "が古い版です。コードを作り直して、もう一度コマンドを打ってください。",
-        "done": "{{name}} を登録しました。マシンが起きている間は、自分でつながります。",
+        "runtimeOutdated": "が古いバージョンです。コードを再発行して、もう一度コマンドを実行してください。",
+        "done": "{{name}} を登録しました。PC が起動している間は、自動で接続します。",
         "updated": "{{name}} を更新しました。",
-        "expired": "コードの期限が切れました。作り直してください。",
-        "declined": "ターミナルで取りやめました。何も登録していません。",
-        "failed": "確認コードを 3 回違えたので、このコードは使えなくなりました。作り直してください。",
-        "lead": "登録するマシンのターミナルでコマンドを 1 つ打つと、自動でつながります。",
+        "expired": "コードの期限が切れました。再発行してください。",
+        "declined": "ターミナルでキャンセルしました。何も登録していません。",
+        "failed": "確認コードを 3 回間違えたので、このコードは使えなくなりました。再発行してください。",
+        "lead": "登録する PC のターミナルでコマンドを 1 つ実行すると、自動で接続します。",
         "backToSetup": "セットアップに戻る",
-        "backToMachines": "自分のマシンに戻る",
+        "backToMachines": "所有PC に戻る",
         "stages": {
-          "command": "コマンドを打つ",
-          "connect": "接続を確かめる",
-          "environment": "動作環境を確かめる"
+          "command": "コマンドを実行",
+          "connect": "接続を確認",
+          "environment": "動作環境を確認"
         },
-        "commandLost": "コマンドは 1 回だけ出すので、読み直した後は出せません。もう打ったなら、このまま待ってください。まだ打っていなければ、コードを作り直してください。",
-        "codeLost": "確認コードは 1 回だけ出すので、読み直した後は出せません。出し直して、ターミナルに打ってください。前の確認コードは使えなくなります。",
+        "commandLost": "コマンドは 1 回だけ表示するので、読み込み直した後は表示できません。もう実行したなら、このまま待ってください。まだ実行していなければ、コードを再発行してください。",
+        "codeLost": "確認コードは 1 回だけ表示するので、読み込み直した後は表示できません。表示し直して、ターミナルに入力してください。前の確認コードは使えなくなります。",
         "renewCode": "確認コードを出し直す",
         "nextAuth": "次へ: NDF の認証を設定"
       }
@@ -801,42 +801,42 @@
       "sections": {
         "name": "名前",
         "repositories": "リポジトリ",
-        "assignment": "割り当て",
+        "assignment": "所属チーム",
         "close": "プロジェクトを閉じる"
       },
       "items": {
-        "team": "割り当てたチーム",
-        "transferTo": "移す先",
-        "transferState": "移行の状態",
-        "primary": "主",
+        "team": "チーム",
+        "transferTo": "移管先",
+        "transferState": "移管の状態",
+        "primary": "メイン",
         "sub": "サブ",
-        "noTransfer": "移していません",
+        "noTransfer": "移管していません",
         "unread": "読めませんでした"
       },
       "empty": {
-        "candidates": "足せるリポジトリがありません",
-        "teams": "移す先にできるチームがありません"
+        "candidates": "追加できるリポジトリがありません",
+        "teams": "移管先にできるチームがありません"
       },
       "transferStates": {
         "stopping": "止めている途中",
         "waiting": "受け入れ待ち",
-        "withdrawn": "取り下げた後の片づけ中"
+        "withdrawn": "取り消した後の片づけ中"
       },
       "actions": {
-        "rename": "名前を変える",
-        "add": "足す",
-        "remove": "外す",
-        "transfer": "移す",
-        "withdraw": "取り下げる",
+        "rename": "名前を変更",
+        "add": "追加",
+        "remove": "削除",
+        "transfer": "移管",
+        "withdraw": "移管を取り消す",
         "close": "閉じる"
       },
       "transfer": {
-        "title": "割り当てを移しますか",
-        "body_one": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、割り当てを移し終えた後です",
-        "body_other": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、割り当てを移し終えた後です"
+        "title": "別のチームへ移管しますか",
+        "body_one": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、移管が終わった後です",
+        "body_other": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、移管が終わった後です"
       },
       "withdraw": {
-        "title": "割り当ての移行を取り下げますか",
+        "title": "移管を取り消しますか",
         "body": "止めたセッションは止まったままです。続けるには、セッションを再開してください"
       },
       "close": {
@@ -845,23 +845,23 @@
         "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。動いているセッションがあると閉じられません（今 {{count}} 件）"
       },
       "states": {
-        "renamed": "名前を変えました",
-        "added": "リポジトリを足しました",
-        "removed": "リポジトリを外しました",
-        "transferred": "割り当てを移し始めました",
-        "withdrawn": "割り当ての移行を取り下げました",
-        "created": "プロジェクトを作りました",
+        "renamed": "名前を変更しました",
+        "added": "リポジトリを追加しました",
+        "removed": "リポジトリを削除しました",
+        "transferred": "移管を始めました",
+        "withdrawn": "移管を取り消しました",
+        "created": "プロジェクトを作成しました",
         "failed": "処理できませんでした"
       }
     },
     "projectNew": {
       "sections": {
-        "installations": "GitHub App の導入",
+        "installations": "GitHub App のインストール先",
         "repositories": "リポジトリ"
       },
       "items": {
-        "team": "割り当てるチーム",
-        "primary": "主",
+        "team": "所属チーム",
+        "primary": "メイン",
         "sub": "サブ"
       },
       "installationStates": {
@@ -869,55 +869,55 @@
         "suspended": "止まっています"
       },
       "empty": {
-        "installations": "このチームには GitHub App が入っていません",
+        "installations": "このチームはまだ GitHub App に接続していません",
         "repositories": "登録できるリポジトリがありません"
       },
-      "memberNote": "チームの持ち主に作成を頼んでください",
+      "memberNote": "チームのオーナーに作成を依頼してください",
       "actions": {
-        "create": "作る"
+        "create": "作成"
       },
       "states": {
-        "failed": "作れませんでした"
+        "failed": "作成できませんでした"
       },
       "github": {
-        "title": "GitHub App を結ぶ",
-        "lead": "GitHub App をアカウントか組織に入れ、このチームで使うリポジトリを選びます",
-        "install": "GitHub App を入れる",
-        "connect": "入れてある App を結ぶ",
+        "title": "GitHub App 連携",
+        "lead": "GitHub App をアカウントか組織にインストールし、このチームで使うリポジトリを選びます",
+        "install": "GitHub App インストール",
+        "connect": "GitHub App に接続",
         "leaving": "GitHub へ移ります",
         "choose": "このチームで使うリポジトリを選んでください",
         "allow": "{{account}} のリポジトリ",
-        "link": "選んだリポジトリを結ぶ",
-        "linked": "GitHub App を結びました",
-        "cancelled": "GitHub での確認が済んでいません。始め直してください",
-        "requested": "組織の管理者に GitHub App の承認を頼みました。承認の後に「入れてある App を結ぶ」を押してください",
-        "failed": "GitHub App を結べませんでした"
+        "link": "選んだリポジトリを接続",
+        "linked": "GitHub App に接続しました",
+        "cancelled": "GitHub での確認が完了していません。始め直してください",
+        "requested": "組織の管理者に GitHub App の承認を依頼しました。承認の後に「GitHub App に接続」を押してください",
+        "failed": "GitHub App に接続できませんでした"
       }
     },
     "team": {
       "sections": {
         "name": "名前",
-        "seats": "席",
+        "seats": "メンバー",
         "invitations": "招待",
         "projects": "プロジェクト",
-        "transfers": "受け入れ待ちの割り当て",
-        "create": "チームを作る"
+        "transfers": "受け入れ待ちの移管",
+        "create": "チームを作成"
       },
       "items": {
-        "noName": "呼び名がありません（ID の末尾: {{id}}）",
+        "noName": "表示名がありません（ID の末尾: {{id}}）",
         "you": "あなた",
-        "addedAt": "加えた時刻",
+        "addedAt": "参加日時",
         "expires": "期限",
-        "from": "移す元: {{team}}",
+        "from": "移管元: {{team}}",
         "unread": "読めませんでした"
       },
       "roles": {
-        "owner": "持ち主",
+        "owner": "オーナー",
         "member": "メンバー"
       },
       "invitationStates": {
         "pending": "待っています",
-        "accepted": "受けました",
+        "accepted": "参加済み",
         "withdrawn": "取り下げました",
         "expired": "期限切れ"
       },
@@ -928,58 +928,58 @@
       "empty": {
         "invitations": "招待はありません",
         "projects": "このチームのプロジェクトはありません",
-        "transfers": "受け入れ待ちの割り当てはありません"
+        "transfers": "受け入れ待ちの移管はありません"
       },
       "actions": {
-        "rename": "名前を変える",
-        "invite": "人を招く",
-        "inviteSend": "招く",
-        "toOwner": "持ち主にする",
+        "rename": "名前を変更",
+        "invite": "メンバーを招待",
+        "inviteSend": "招待",
+        "toOwner": "オーナーにする",
         "toMember": "メンバーにする",
-        "remove": "外す",
+        "remove": "削除",
         "withdraw": "取り下げる",
         "accept": "受け入れる",
-        "createTeam": "チームを作る",
-        "create": "作る",
-        "createProject": "プロジェクトを作る",
-        "acceptInvitation": "招待を受ける",
-        "copyLink": "リンクを写す"
+        "createTeam": "チームを作成",
+        "create": "作成",
+        "createProject": "プロジェクトを作成",
+        "acceptInvitation": "招待を承認",
+        "copyLink": "リンクをコピー"
       },
       "remove": {
-        "title": "席を外しますか",
-        "body": "{{name}} はこのチームのプロジェクトを見られなくなります"
+        "title": "メンバーを削除しますか",
+        "body": "{{name}} をこのチームから削除します。このチームのプロジェクトを見られなくなります"
       },
       "withdraw": {
         "title": "招待を取り下げますか",
         "body": "{{email}} への招待のリンクは使えなくなります"
       },
       "invite": {
-        "title": "人を招く",
-        "body": "招いた人は、招待のリンクからこのチームに加わります"
+        "title": "メンバーを招待",
+        "body": "招待した人は、招待のリンクからこのチームに参加します"
       },
       "accept": {
-        "title": "割り当てを受け入れますか",
+        "title": "移管を受け入れますか",
         "body": "{{team}} の「{{project}}」を、このチームのプロジェクトにします"
       },
       "create": {
-        "title": "チームを作る",
-        "body": "作った人がチームの持ち主になります"
+        "title": "チームを作成",
+        "body": "作成した人がチームのオーナーになります"
       },
       "invitation": {
         "title": "チームへの招待",
-        "body": "招待を受けると、このチームに加わります",
+        "body": "招待を承認すると、このチームに参加します",
         "unusable": "この招待は使えません"
       },
       "states": {
-        "renamed": "名前を変えました",
-        "roleChanged": "役割を変えました",
-        "removed": "席を外しました",
-        "invited": "招きました",
+        "renamed": "名前を変更しました",
+        "roleChanged": "役割を変更しました",
+        "removed": "メンバーを削除しました",
+        "invited": "招待しました",
         "withdrawn": "招待を取り下げました",
-        "accepted": "割り当てを受け入れました",
-        "created": "チームを作りました",
-        "joined": "チームに加わりました",
-        "linkCopied": "リンクを写しました",
+        "accepted": "移管を受け入れました",
+        "created": "チームを作成しました",
+        "joined": "チームに参加しました",
+        "linkCopied": "リンクをコピーしました",
         "failed": "処理できませんでした"
       },
       "defaults": {
@@ -988,67 +988,67 @@
     },
     "execution": {
       "sections": {
-        "settings": "既定の実行の場所と推論の手段",
-        "keys": "持ち込みのキー"
+        "settings": "既定の実行環境とモデルの利用方法",
+        "keys": "自分の API キー"
       },
       "actions": {
-        "change": "変える",
-        "addKey": "キーを足す",
-        "add": "足す",
-        "remove": "外す",
+        "change": "変更",
+        "addKey": "キーを追加",
+        "add": "追加",
+        "remove": "削除",
         "machines": "自分の設定を開く"
       },
       "items": {
-        "addedAt": "足した時刻",
-        "lastUsed": "最後に使った時刻",
+        "addedAt": "追加日時",
+        "lastUsed": "最終使用",
         "neverUsed": "まだ使っていません",
-        "machineOnly": "今流せるのは手元のマシンだけです。サービスの実行環境はまだ選べません"
+        "machineOnly": "今実行できるのは所有PC だけです。サービスの実行環境はまだ選べません"
       },
       "addKey": {
-        "title": "持ち込みのキーを足す",
+        "title": "自分の API キーを追加",
         "body": "キーの値は送った後に画面に出しません。保存した後も、だれも読み出せません"
       },
       "removeKey": {
-        "title": "キーを外しますか",
-        "body": "{{provider}} のキーを外します。外したキーは使えなくなります"
+        "title": "キーを削除しますか",
+        "body": "{{provider}} のキーを削除します。削除したキーは使えなくなります"
       },
       "empty": {
-        "keys": "持ち込みのキーはまだありません"
+        "keys": "自分の API キーはまだありません"
       },
       "states": {
-        "changed": "実行の場所と推論の手段を変えました",
-        "keyAdded": "キーを足しました",
-        "keyRemoved": "キーを外しました",
+        "changed": "実行環境とモデルの利用方法を変更しました",
+        "keyAdded": "キーを追加しました",
+        "keyRemoved": "キーを削除しました",
         "failed": "保存できませんでした",
-        "keysUnread": "持ち込みのキーを読めませんでした"
+        "keysUnread": "自分の API キーを読めませんでした"
       },
-      "machinesNote": "手元のマシンは、チームでなく自分に登録します。登録と、止めたマシンの登録の解除は「自分の設定」で行います"
+      "machinesNote": "PC は、チームでなく自分に登録します。登録と、止めた PC の登録の解除は設定の「所有PC」で行います"
     },
     "usage": {
       "sections": {
-        "usage": "今月の使える量",
-        "cap": "月間上限額を変える",
+        "usage": "今月の利用量",
+        "cap": "月間上限額を変更",
         "records": "費用の記録"
       },
       "items": {
         "plan": "料金プラン",
         "month": "月（UTC）",
-        "used": "今月の使った額",
+        "used": "今月の利用額",
         "cap": "今の上限額",
         "noCap": "上限なし",
         "start": "月間上限額の判定",
         "startable": "上限に達していません",
-        "currency": "通貨: {{currency}}（チームの通貨のまま変えません）",
+        "currency": "通貨: {{currency}}（チームの通貨のまま変更しません）",
         "unread": "読めませんでした"
       },
       "actions": {
         "save": "上限額を保存する",
         "confirm": "保存する",
-        "older": "古い記録を読む"
+        "older": "以前の記録を読み込む"
       },
       "below": {
-        "title": "今月の使った額より小さい上限額です",
-        "body": "サービスが費用を払う実行を、今月はこの後始められなくなります。自分のマシンのセッションは続けられます"
+        "title": "今月の利用額より小さい上限額です",
+        "body": "サービスが費用を払う実行を、今月はこの後始められなくなります。所有PC のセッションは続けられます"
       },
       "empty": {
         "cap": "月間上限額はまだ決めていません",
@@ -1078,7 +1078,7 @@
         "api": "API",
         "mcp": "MCP",
         "runner": "ランナー",
-        "machine": "手元のマシン",
+        "machine": "所有PC",
         "github": "GitHub",
         "scheduled": "定期ジョブ",
         "db_setup": "DB セットアップ"
@@ -1090,11 +1090,11 @@
       },
       "items": {
         "system": "サービス",
-        "noName": "呼び名がありません",
+        "noName": "表示名がありません",
         "delegation": "{{name}} の委任（{{client}}）"
       },
       "actions": {
-        "older": "古い記録を読む"
+        "older": "以前の記録を読み込む"
       }
     },
     "setup": {
@@ -1116,28 +1116,28 @@
         "team": {
           "title": "チームを作成",
           "lead": "プロジェクト・メンバー・利用額は、チームごとに管理します。1 人で使う場合も作成します。",
-          "invited": "招待を受けている場合は、チームを作成せずに、オーナーから受け取った招待リンクを開いてください。"
+          "invited": "招待されている場合は、チームを作成せずに、オーナーから受け取った招待リンクを開いてください。"
         },
         "join": {
           "title": "チームに参加",
           "value": "参加するチーム: {{teams}}"
         },
         "github": {
-          "title": "GitHub と接続",
-          "lead": "GitHub App をインストールして、開発に使うリポジトリを選びます。設定の「GitHub との接続」で行い、終わったら左の「セットアップ」から戻ります。",
-          "approval": "組織にインストールできるのは管理者です。管理者でない場合は承認の依頼が送られ、承認を待つ間も、マシンの登録と NDF の認証へ進めます。",
-          "action": "GitHub と接続する"
+          "title": "GitHub App 連携",
+          "lead": "GitHub App をインストールして、開発に使うリポジトリを選びます。設定の「GitHub App 連携」で行い、終わったら左の「セットアップ」から戻ります。",
+          "approval": "組織にインストールできるのは管理者です。管理者でない場合は承認の依頼が送られ、承認を待つ間も、PC の登録と NDF の認証へ進めます。",
+          "action": "GitHub App 連携を設定する"
         },
         "machine": {
-          "title": "マシンを登録",
-          "lead": "Claude セッションは、あなたのマシンのコンテナで動きます。手元の PC か、SSH で接続できるサーバーを 1 台登録してください。",
+          "title": "PC を登録",
+          "lead": "Claude セッションは、あなたの PC のコンテナで動きます。普段使っている PC か、SSH で接続できるサーバーを 1 台登録してください。",
           "terminal": "ターミナルを使うのは、ここでコマンドを 1 つ実行するときだけです。",
-          "action": "マシンを登録する",
+          "action": "PC を登録する",
           "fix": "動作環境を直す"
         },
         "auth": {
           "title": "NDF の認証を設定",
-          "lead": "マシンの中で NDF が動くための認証です。必須は GitHub と Claude アカウントで、ブラウザーで許可するだけで設定できます。",
+          "lead": "PC の中で NDF が動くための認証です。必須は GitHub と Claude アカウントで、ブラウザーで許可するだけで設定できます。",
           "action": "認証を設定する"
         },
         "session": {
@@ -1156,7 +1156,7 @@
         "spendCap": "月間上限額を設定",
         "spendCapLead": "上限に達すると新しい実行を止めます",
         "logins": "サインイン方法を追加",
-        "loginsLead": "Google と GitHub のどちらからでも入れるようにします"
+        "loginsLead": "Google と GitHub のどちらからでもサインインできるようにします"
       },
       "entry": {
         "title": "セットアップ",
@@ -1174,17 +1174,17 @@
       },
       "body": {
         "label": "本文",
-        "required": "本文を書いてください",
+        "required": "本文を入力してください",
         "tooLong": "本文が長すぎます",
-        "invalid": "本文を書き直してください"
+        "invalid": "本文を入力し直してください"
       }
     },
     "organizer_messages_withdraw": {
       "reason": {
         "label": "取り下げる理由（任意）",
-        "required": "理由を書いてください",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "organizers_create": {
@@ -1194,46 +1194,46 @@
         "invalid": "プロジェクトを選び直してください"
       },
       "title": {
-        "label": "題",
-        "required": "題を書いてください",
-        "tooLong": "題が長すぎます",
-        "invalid": "題を書き直してください"
+        "label": "タイトル",
+        "required": "タイトルを入力してください",
+        "tooLong": "タイトルが長すぎます",
+        "invalid": "タイトルを入力し直してください"
       }
     },
     "organizers_close": {
       "reason": {
         "label": "終える理由（任意）",
-        "required": "理由を書いてください",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "approvals_answer": {
       "answer": {
-        "label": "答え",
-        "required": "答えを選んでください",
-        "tooLong": "答えが長すぎます",
-        "invalid": "答えを選び直してください"
+        "label": "回答",
+        "required": "回答を選んでください",
+        "tooLong": "回答が長すぎます",
+        "invalid": "回答を選び直してください"
       },
       "reason": {
         "label": "理由",
-        "required": "却下する理由を書いてください",
+        "required": "却下する理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       },
       "option": {
         "label": "選んだ選択肢",
-        "required": "選択肢を選ぶか、回答の文を書いてください",
+        "required": "選択肢を選ぶか、回答の文を入力してください",
         "tooLong": "選択肢の名前が長すぎます",
         "invalid": "選択肢を選び直してください"
       }
     },
     "issue_candidates_list": {
       "query": {
-        "label": "絞り込み（題と番号）",
-        "required": "絞り込む文字を書いてください",
+        "label": "絞り込み（タイトルと番号）",
+        "required": "絞り込む文字を入力してください",
         "tooLong": "絞り込む文字が長すぎます",
-        "invalid": "絞り込む文字を書き直してください"
+        "invalid": "絞り込む文字を入力し直してください"
       },
       "repository": {
         "label": "絞り込み（リポジトリ）",
@@ -1247,17 +1247,17 @@
         "invalid": "マイルストーンを選び直してください"
       },
       "issue": {
-        "label": "番号で足す（リポジトリ#番号）",
-        "required": "課題を acme/web#12 の形で書いてください",
-        "invalid": "課題を acme/web#12 の形で書いてください"
+        "label": "番号で追加（リポジトリ#番号）",
+        "required": "Issue を acme/web#12 の形で入力してください",
+        "invalid": "Issue を acme/web#12 の形で入力してください"
       }
     },
     "delegations_create": {
       "client_name": {
-        "label": "クライアントの名前",
-        "required": "クライアントの名前を書いてください",
-        "tooLong": "クライアントの名前が長すぎます",
-        "invalid": "クライアントの名前を書き直してください"
+        "label": "クライアント名",
+        "required": "クライアント名を入力してください",
+        "tooLong": "クライアント名が長すぎます",
+        "invalid": "クライアント名を入力し直してください"
       },
       "kind": {
         "label": "操作の種類",
@@ -1280,98 +1280,98 @@
     "delegations_revoke": {
       "reason": {
         "label": "取り消す理由（任意）",
-        "required": "理由を書いてください",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "projects_create": {
       "name": {
         "label": "名前",
-        "required": "名前を書いてください",
+        "required": "名前を入力してください",
         "tooLong": "名前が長すぎます",
-        "invalid": "名前を書き直してください"
+        "invalid": "名前を入力し直してください"
       },
       "primary_repository": {
-        "label": "主のリポジトリ",
-        "required": "主のリポジトリを 1 つ選んでください",
-        "invalid": "主のリポジトリを 1 つ選んでください"
+        "label": "メインリポジトリ",
+        "required": "メインリポジトリを 1 つ選んでください",
+        "invalid": "メインリポジトリを 1 つ選んでください"
       },
       "sub_repositories": {
-        "label": "サブのリポジトリ",
-        "required": "サブのリポジトリを選んでください",
-        "tooMany": "サブのリポジトリが多すぎます",
-        "invalid": "サブのリポジトリを選び直してください"
+        "label": "サブリポジトリ",
+        "required": "サブリポジトリを選んでください",
+        "tooMany": "サブリポジトリが多すぎます",
+        "invalid": "サブリポジトリを選び直してください"
       }
     },
     "projects_update": {
       "name": {
         "label": "名前",
-        "required": "名前を書いてください",
+        "required": "名前を入力してください",
         "tooLong": "名前が長すぎます",
-        "invalid": "名前を書き直してください"
+        "invalid": "名前を入力し直してください"
       }
     },
     "repositories_add": {
       "github_repo": {
-        "label": "足すリポジトリ",
-        "required": "足すリポジトリを選んでください",
-        "invalid": "足すリポジトリを選び直してください"
+        "label": "追加するリポジトリ",
+        "required": "追加するリポジトリを選んでください",
+        "invalid": "追加するリポジトリを選び直してください"
       }
     },
     "repositories_remove": {
       "reason": {
-        "label": "外す理由（任意）",
-        "required": "理由を書いてください",
+        "label": "削除する理由（任意）",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "project_transfers_create": {
       "to_team_id": {
-        "label": "移す先のチーム",
-        "required": "移す先のチームを選んでください",
-        "invalid": "移す先のチームを選び直してください"
+        "label": "移管先のチーム",
+        "required": "移管先のチームを選んでください",
+        "invalid": "移管先のチームを選び直してください"
       }
     },
     "project_transfers_delete": {
       "reason": {
-        "label": "取り下げる理由（任意）",
-        "required": "理由を書いてください",
+        "label": "取り消す理由（任意）",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "projects_close": {
       "reason": {
         "label": "閉じる理由（任意）",
-        "required": "理由を書いてください",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "teams_create": {
       "name": {
         "label": "名前",
-        "required": "名前を書いてください",
+        "required": "名前を入力してください",
         "tooLong": "名前が長すぎます",
-        "invalid": "名前を書き直してください"
+        "invalid": "名前を入力し直してください"
       }
     },
     "teams_update": {
       "name": {
         "label": "名前",
-        "required": "名前を書いてください",
+        "required": "名前を入力してください",
         "tooLong": "名前が長すぎます",
-        "invalid": "名前を書き直してください"
+        "invalid": "名前を入力し直してください"
       }
     },
     "invitations_create": {
       "email": {
         "label": "メールアドレス",
-        "required": "メールアドレスを書いてください",
+        "required": "メールアドレスを入力してください",
         "tooLong": "メールアドレスが長すぎます",
-        "invalid": "メールアドレスを書き直してください"
+        "invalid": "メールアドレスを入力し直してください"
       },
       "role": {
         "label": "役割",
@@ -1388,65 +1388,65 @@
     },
     "seats_delete": {
       "reason": {
-        "label": "外す理由（任意）",
-        "required": "理由を書いてください",
+        "label": "削除する理由（任意）",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "invitations_delete": {
       "reason": {
         "label": "取り下げる理由（任意）",
-        "required": "理由を書いてください",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "execution_settings_update": {
       "place": {
-        "label": "実行の場所",
-        "required": "実行の場所を選んでください",
-        "invalid": "実行の場所を選び直してください"
+        "label": "実行環境",
+        "required": "実行環境を選んでください",
+        "invalid": "実行環境を選び直してください"
       },
       "inference": {
-        "label": "推論の手段",
-        "required": "推論の手段を選んでください",
-        "invalid": "推論の手段を選び直してください"
+        "label": "モデルの利用方法",
+        "required": "モデルの利用方法を選んでください",
+        "invalid": "モデルの利用方法を選び直してください"
       }
     },
     "model_keys_create": {
       "provider": {
         "label": "提供元",
-        "required": "提供元を書いてください",
+        "required": "提供元を入力してください",
         "tooLong": "提供元が長すぎます",
-        "invalid": "提供元を書き直してください"
+        "invalid": "提供元を入力し直してください"
       },
       "key": {
         "label": "キー",
-        "required": "キーを書いてください",
+        "required": "キーを入力してください",
         "tooLong": "キーが長すぎます",
-        "invalid": "キーを書き直してください"
+        "invalid": "キーを入力し直してください"
       }
     },
     "model_keys_delete": {
       "reason": {
-        "label": "外す理由（任意）",
-        "required": "理由を書いてください",
+        "label": "削除する理由（任意）",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "machines_delete": {
       "removal_kind": {
-        "label": "外す理由の種類",
-        "required": "外す理由の種類を選んでください",
-        "invalid": "外す理由の種類を選び直してください"
+        "label": "解除する理由の種類",
+        "required": "解除する理由の種類を選んでください",
+        "invalid": "解除する理由の種類を選び直してください"
       },
       "reason": {
-        "label": "外す理由（任意）",
-        "required": "理由を書いてください",
+        "label": "解除する理由（任意）",
+        "required": "理由を入力してください",
         "tooLong": "理由が長すぎます",
-        "invalid": "理由を書き直してください"
+        "invalid": "理由を入力し直してください"
       }
     },
     "machine_teams_update": {
@@ -1459,19 +1459,19 @@
     "machine_concurrency_update": {
       "container": {
         "label": "コンテナごと",
-        "required": "コンテナごとの上限を書いてください",
-        "invalid": "1 から 64 までの整数を書いてください"
+        "required": "コンテナごとの上限を入力してください",
+        "invalid": "1 から 64 までの整数を入力してください"
       },
       "machine": {
-        "label": "マシン全体",
-        "invalid": "1 から 64 までの整数を書くか、空にしてください"
+        "label": "PC 全体",
+        "invalid": "1 から 64 までの整数を入力するか、空にしてください"
       }
     },
     "spend_caps_update": {
       "amount": {
         "label": "月間上限額",
-        "required": "月間上限額を書いてください",
-        "invalid": "0 以上の額を、通貨の最小の単位までで書いてください"
+        "required": "月間上限額を入力してください",
+        "invalid": "0 以上の額を、通貨の最小単位までで入力してください"
       }
     },
     "audit_records_list": {
@@ -1480,12 +1480,12 @@
         "invalid": "プロジェクトを選び直してください"
       },
       "actor": {
-        "label": "主体",
-        "invalid": "主体を選び直してください"
+        "label": "実行者",
+        "invalid": "実行者を選び直してください"
       },
       "entry": {
-        "label": "入口",
-        "invalid": "入口を選び直してください"
+        "label": "操作元",
+        "invalid": "操作元を選び直してください"
       },
       "from": {
         "label": "期間の始まり",
@@ -1498,9 +1498,9 @@
     },
     "users_update": {
       "display_name": {
-        "label": "呼び名",
-        "tooLong": "呼び名が長すぎます",
-        "invalid": "呼び名を書き直してください"
+        "label": "表示名",
+        "tooLong": "表示名が長すぎます",
+        "invalid": "表示名を入力し直してください"
       },
       "locale": {
         "label": "言語",
@@ -1508,47 +1508,47 @@
         "invalid": "言語を選び直してください"
       },
       "time_zone": {
-        "label": "時刻帯",
-        "required": "時刻帯を選んでください",
-        "tooLong": "時刻帯の名前が長すぎます",
-        "invalid": "時刻帯を選び直してください"
+        "label": "タイムゾーン",
+        "required": "タイムゾーンを選んでください",
+        "tooLong": "タイムゾーンの名前が長すぎます",
+        "invalid": "タイムゾーンを選び直してください"
       }
     },
     "machines_create": {
       "fingerprint": {
         "label": "フィンガープリント",
-        "required": "フィンガープリントを入れてください",
+        "required": "フィンガープリントを入力してください",
         "tooLong": "フィンガープリントが長すぎます",
-        "invalid": "フィンガープリントを入れ直してください"
+        "invalid": "フィンガープリントを入力し直してください"
       },
       "name": {
-        "label": "マシンの名前",
-        "required": "マシンの名前を入れてください",
-        "tooLong": "マシンの名前が長すぎます",
-        "invalid": "マシンの名前を入れ直してください"
+        "label": "PC の名前",
+        "required": "PC の名前を入力してください",
+        "tooLong": "PC の名前が長すぎます",
+        "invalid": "PC の名前を入力し直してください"
       }
     },
     "local_inputs_create": {
       "question_id": {
-        "label": "問い",
-        "required": "問いを選んでください",
-        "invalid": "この問いには答えられません"
+        "label": "質問",
+        "required": "質問を選んでください",
+        "invalid": "この質問には回答できません"
       },
       "answers": {
-        "label": "答え",
-        "required": "どの問いにも答えてください",
-        "tooShort": "どの問いにも答えてください",
-        "tooLong": "答えが長すぎます",
-        "tooMany": "答えの数が多すぎます",
-        "tooFew": "どの問いにも答えてください",
-        "invalid": "答えを書き直してください"
+        "label": "回答",
+        "required": "どの質問にも回答してください",
+        "tooShort": "どの質問にも回答してください",
+        "tooLong": "回答が長すぎます",
+        "tooMany": "回答の数が多すぎます",
+        "tooFew": "どの質問にも回答してください",
+        "invalid": "回答を入力し直してください"
       }
     },
     "notification_targets_create": {
       "webhook_url": {
         "label": "Slack の Incoming Webhook の URL",
-        "required": "URL を入れてください",
-        "invalid": "https://hooks.slack.com/services/ で始まる URL を入れてください"
+        "required": "URL を入力してください",
+        "invalid": "https://hooks.slack.com/services/ で始まる URL を入力してください"
       }
     }
   },
@@ -1556,49 +1556,49 @@
     "check": {
       "list": {
         "team": {
-          "found": "「{{name}}」という名前のチームが、{{when}}に作られています",
+          "found": "「{{name}}」という名前のチームが、{{when}}に作成されています",
           "foundNoTime": "「{{name}}」という名前のチームがあります",
-          "body": "そのチームを開くか、同じ名前のチームをもう 1 つ作るかを選んでください",
+          "body": "そのチームを開くか、同じ名前のチームをもう 1 つ作成するかを選んでください",
           "open": "そのチームを開く",
-          "another": "もう 1 つ作る",
-          "unreadableTitle": "チームの一覧を読めず、同じ名前のチームが無いかを確かめられません",
-          "unreadableBody": "一覧を読む通信が失敗しました。同じ名前のチームを前に作っていなければ、そのまま作れます",
-          "send": "作る"
+          "another": "もう 1 つ作成",
+          "unreadableTitle": "チームの一覧を読めず、同じ名前のチームが無いかを確認できません",
+          "unreadableBody": "一覧を読む通信が失敗しました。同じ名前のチームを前に作成していなければ、そのまま作成できます",
+          "send": "作成"
         },
         "project": {
-          "found": "「{{name}}」という名前のプロジェクトが、{{when}}に作られています",
+          "found": "「{{name}}」という名前のプロジェクトが、{{when}}に作成されています",
           "foundNoTime": "「{{name}}」という名前のプロジェクトが、このチームにあります",
-          "body": "そのプロジェクトを開くか、同じ名前のプロジェクトをもう 1 つ作るかを選んでください",
+          "body": "そのプロジェクトを開くか、同じ名前のプロジェクトをもう 1 つ作成するかを選んでください",
           "open": "そのプロジェクトを開く",
-          "another": "もう 1 つ作る",
-          "unreadableTitle": "プロジェクトの一覧を読めず、同じ名前のプロジェクトが無いかを確かめられません",
-          "unreadableBody": "一覧を読む通信が失敗しました。同じ名前のプロジェクトを前に作っていなければ、そのまま作れます",
-          "send": "作る"
+          "another": "もう 1 つ作成",
+          "unreadableTitle": "プロジェクトの一覧を読めず、同じ名前のプロジェクトが無いかを確認できません",
+          "unreadableBody": "一覧を読む通信が失敗しました。同じ名前のプロジェクトを前に作成していなければ、そのまま作成できます",
+          "send": "作成"
         },
         "invitation": {
           "found": "「{{name}}」への招待が、{{when}}に送られています",
-          "foundNoTime": "「{{name}}」への、まだ受けられていない招待があります",
+          "foundNoTime": "「{{name}}」への、まだ承認されていない招待があります",
           "body": "同じ宛先へ招待をもう 1 つ送るかを選んでください",
           "open": "招待の一覧を開く",
           "another": "もう 1 つ送る",
-          "unreadableTitle": "招待の一覧を読めず、同じ宛先への招待が無いかを確かめられません",
+          "unreadableTitle": "招待の一覧を読めず、同じ宛先への招待が無いかを確認できません",
           "unreadableBody": "一覧を読む通信が失敗しました。同じ宛先へ前に招待を送っていなければ、そのまま送れます",
           "send": "送る"
         }
       },
       "twice": {
-        "title": "前に同じ操作をしたかを、この画面では確かめられません",
+        "title": "前に同じ操作をしたかを、この画面では確認できません",
         "send": "送る",
         "sessions_create": "前に押していると、サインインの記録が 2 つできます。送りますか",
-        "login_links_create": "前に押していると、ログインをつなぐリンクが 2 つできます。前のリンクは使わずに閉じてください。送りますか",
-        "logins_create": "前に押していると、同じログインを 2 回つなごうとします。送りますか",
+        "login_links_create": "前に押していると、ログインを連携するリンクが 2 つできます。前のリンクは使わずに閉じてください。送りますか",
+        "logins_create": "前に押していると、同じログインを 2 回連携しようとします。送りますか",
         "notification_targets_create": "前に押していると、同じ通知先が 2 つできます。送りますか",
-        "notification_targets_test": "前に押していると、試しの通知が 2 回届きます。送りますか",
+        "notification_targets_test": "前に押していると、テスト通知が 2 回届きます。送りますか",
         "delegations_create": "前に押していると、同じ委任が 2 つできます。送りますか",
         "model_keys_create": "前に押していると、同じキーが 2 つ登録されます。送りますか",
-        "machines_create": "前に押していると、同じマシンが 2 つ登録されます。送りますか",
+        "machines_create": "前に押していると、同じ PC が 2 つ登録されます。送りますか",
         "machine_registrations_create": "前に押していると、登録のコードが 2 つ出ます。新しいコードを使ってください。送りますか",
-        "local_inputs_create": "前に押していると、同じ答えが 2 回送られます。送りますか",
+        "local_inputs_create": "前に押していると、同じ回答が 2 回送られます。送りますか",
         "session_containers_create": "前に押していると、セッションが 2 つ始まります。送りますか",
         "ndf_auth_logins_create": "前に押していると、認証のログインが 2 つ始まります。送りますか",
         "organizers_create": "前に押していると、同じ相談が 2 つできます。送りますか",
@@ -1607,10 +1607,10 @@
         "unknown": "前に押していると、この操作が 2 回行われます。送りますか"
       }
     },
-    "busy": "別のタブで、同じ操作の結果を確かめています。しばらくしてから、もう一度操作してください",
+    "busy": "別のタブで、同じ操作の結果を確認しています。しばらくしてから、もう一度操作してください",
     "resume": {
-      "note": "前に送った同じ操作の結果を、まだ確かめていません。結果を確かめ直すか、新しく送ってください",
-      "recheck": "確かめ直す",
+      "note": "前に送った同じ操作の結果を、まだ確認していません。結果を確認し直すか、新しく送ってください",
+      "recheck": "確認し直す",
       "anew": "新しく送る",
       "title": "前の操作が届いているかもしれません",
       "body": "前に送った操作がサーバーへ届いていると、新しく送った分と合わせて二重になります。新しく送りますか"
@@ -1631,8 +1631,8 @@
       "subagent": "サブエージェント: {{description}}",
       "subagentThread": "サブエージェントの会話",
       "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
-      "subagentMissing": "サブエージェントの会話は手元に見つかりません",
-      "fromScreen": "画面から送った文",
+      "subagentMissing": "サブエージェントの会話は PC に見つかりません",
+      "fromScreen": "画面から送信したメッセージ",
       "command": "コマンド /{{name}} {{args}}",
       "commandOutput": "出力",
       "compact": "ここまでの会話を要約しました",
@@ -1641,51 +1641,51 @@
       "systemWarning": "注意",
       "internal": "内部の行 {{count}} 件",
       "sidechain": "サブエージェントの会話（{{agentId}}）",
-      "rawBlock": "知らない形のブロック",
+      "rawBlock": "未対応の形式のブロック",
       "rawUnreadable": "読めない行",
-      "rawUnknown": "知らない形の行（type: {{type}}）",
+      "rawUnknown": "未対応の形式の行（type: {{type}}）",
       "fileSwitch": "会話ログのファイルが切り替わりました",
       "fileRewritten": "会話ログのファイルが書き直されました",
-      "gapMissing": "この間の会話は手元に残っていません",
+      "gapMissing": "この間の会話は PC に残っていません",
       "gapPaused": "この間は送るのを止めていました",
       "sourceShow": "元の行を出す",
-      "sourceMissing": "この行は持っていません。古い分を読むと出せます",
+      "sourceMissing": "この行は持っていません。以前のメッセージを読み込むと表示できます",
       "image": "画像（{{type}}・{{size}}）",
       "imageSkipped": "画像（{{type}}。この画面では描きません）",
       "imageShow": "画像を表示",
       "imageFailed": "画像を描けませんでした",
       "imageAlt": "会話の画像",
-      "question": "問い",
-      "questionWaiting": "答えを待っています",
-      "questionAnswered": "答えた"
+      "question": "質問",
+      "questionWaiting": "回答を待っています",
+      "questionAnswered": "回答済み"
     },
     "answer": {
-      "text": "ほかの答えを書く",
-      "send": "答えを送る",
+      "text": "ほかの回答を入力する",
+      "send": "回答を送信",
       "withdraw": "取り下げる",
-      "pending": "手元へ渡す前",
-      "claimed": "手元へ渡しています",
-      "delivered": "手元の Claude Code が受け取りました",
-      "failed": "渡せませんでした。手元の端末で先に答えたか、問いが閉じています",
-      "sent": "答えを送りました",
-      "withdrawn": "答えを取り下げました",
+      "pending": "PC へ渡す前",
+      "claimed": "PC へ渡しています",
+      "delivered": "PC の Claude Code が受け取りました",
+      "failed": "渡せませんでした。PC のターミナルで先に回答したか、質問が閉じています",
+      "sent": "回答を送信しました",
+      "withdrawn": "回答を取り下げました",
       "actionFailed": "送れませんでした",
       "ask": "質問する",
       "askDraft": "「{{question}}」について質問です。"
     },
     "session": {
-      "flow": "手元の会話",
+      "flow": "セッション",
       "roleConductor": "Issue の実行",
       "placeHost": "ホスト",
       "place": "{{machine}} › {{place}}",
-      "lastReceived": "最後に受けた時刻",
-      "lastRead": "最後に読んだ時刻",
+      "lastReceived": "最終受信",
+      "lastRead": "最終読み込み",
       "readOnly": "Issue の実行の会話は読むだけです",
       "empty": "まだ発言がありません",
-      "older": "古い分を読む",
-      "olderFailed": "古い分を読めませんでした",
-      "olderOffline": "これより前は、つながると読めます",
-      "newer": "新しい分を読む",
+      "older": "以前のメッセージを読み込む",
+      "olderFailed": "以前のメッセージを読み込めませんでした",
+      "olderOffline": "これより前は、オンラインになると表示できます",
+      "newer": "新しいメッセージを読み込む",
       "latest": "最新へ戻る",
       "unseen": "新しい発言 {{count}} 件",
       "reloading": "読み込んでいます",
@@ -1697,25 +1697,25 @@
         "other": "そのほか"
       },
       "unitAria": "{{kind}} {{at}}",
-      "stateAsOf": "状態を確かめた時刻",
+      "stateAsOf": "状態を確認した時刻",
       "toEnd": "最新の発言へ",
       "past": "過去の会話",
       "pastEmpty": "同じ場所の終わった会話はありません",
       "pastFailed": "過去の会話を読み込めませんでした",
       "terminal": "ターミナル",
-      "terminalAttach": "マシンのターミナルで次のコマンドを実行すると、このセッションの端末につながります。抜けるときは Ctrl+B の後に D を押します",
-      "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。手元の端末で動いている間は、実行せずにその端末を使ってください",
+      "terminalAttach": "PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します。抜けるときは Ctrl+B の後に D を押します",
+      "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。PC のターミナルで動いている間は、実行せずにそのターミナルを使ってください",
       "stopped": "停止中"
     },
     "notices": {
-      "offline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
-      "offlineNever": "マシンとつながっていません。手元の Claude Code が止まったとは限りません",
-      "paused": "一時停止中です。手元で `nd-runtime resume` を打つと送り始めます",
-      "quota": "送る量の上限に達しています。手元の会話ログは残っているので、上限が戻ると続きから届きます",
-      "outdated": "nd ランタイムを更新してください（{{version}} 以上が要ります）。更新するまで会話は届きません",
+      "offline": "PC に接続できません（最終受信 {{at}}）。PC の Claude Code が止まったとは限りません",
+      "offlineNever": "PC に接続できません。PC の Claude Code が止まったとは限りません",
+      "paused": "一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます",
+      "quota": "送る量の上限に達しています。PC の会話ログは残っているので、上限が戻ると続きから届きます",
+      "outdated": "nd ランタイムを更新してください（{{version}} 以上が必要です）。更新するまで会話は届きません",
       "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）。ホストの会話は届いています",
       "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
-      "responseUnverified": "{{at}} に、マシンが署名を検証できない応答を受け、使わずに捨てました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
+      "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに捨てました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
       "updateSteps": "更新の手順"
     },
     "list": {
@@ -1730,7 +1730,7 @@
       "mode": {
         "label": "一覧の並べ方",
         "state": "状態別",
-        "machine": "マシン別"
+        "machine": "PC 別"
       },
       "new": {
         "action": "新しいセッション"
@@ -1759,26 +1759,26 @@
       "repository": "リポジトリ",
       "branch": "ブランチ",
       "branchNote": "空のままなら、リポジトリの既定のブランチで始めます",
-      "machine": "マシン",
+      "machine": "PC",
       "free": "メモリ空き {{gb}} GB",
       "freeUnknown": "メモリの空きは不明",
-      "lead": "選んだマシンに専用のコンテナを作成し、Claude セッションを開始します",
+      "lead": "選んだ PC に専用のコンテナを作成し、Claude セッションを開始します",
       "publicNote": "公開リポジトリでは、リポジトリに書き込み権限のある人が作成した Issue だけを開発します",
       "createProject": "プロジェクトを作成",
       "noProjects": "このチームにはプロジェクトがありません。リポジトリを選んでプロジェクトを作成してください",
-      "noMachines": "選べるマシンがありません。マシンの設定で理由を直してください",
-      "machines": "マシンを開く",
+      "noMachines": "選べる PC がありません。PC の設定で理由を直してください",
+      "machines": "PC を開く",
       "start": "開始",
       "started": "準備を始めました",
       "block": {
-        "offline": "つながっていません",
+        "offline": "オフライン",
         "pending": "登録が終わっていません",
         "suspended": "止めています",
         "paused": "一時停止しています",
         "outdated": "nd ランタイムが古いです",
-        "dockerUnknown": "動作環境が分かりません。nd ランタイムを新しくしてください",
+        "dockerUnknown": "動作環境が分かりません。nd ランタイムを更新してください",
         "dockerUnavailable": "Docker を使えません",
-        "dockerTooOld": "Docker が古いです（26 以降が要ります）",
+        "dockerTooOld": "Docker が古いです（26 以降が必要です）",
         "authReading": "NDF の認証を確認しています",
         "authMissing": "必須の NDF の認証（GitHub と Claude アカウント）がそろっていません",
         "teamOff": "このチームでの使用がオフです"
@@ -1806,10 +1806,10 @@
           "delete": "削除"
         }
       },
-      "unknown": "リポジトリの状態を判定できませんでした。入力欄に頼みたいことを書いて送ってください",
+      "unknown": "リポジトリの状態を判定できませんでした。入力欄に依頼したいことを入力して送信してください",
       "recommended": "おすすめ",
       "others": "ほかの作業を始める",
-      "filled": "指示の文を入力欄に入れました。直してから送ってください",
+      "filled": "指示の文を入力欄に入力しました。直してから送信してください",
       "suggest": {
         "ndfMissing": {
           "heading": "このリポジトリは NDF の設定がまだありません",
@@ -1826,7 +1826,7 @@
         "openIssues": {
           "heading": "未着手の Issue があります（{{n}} 件）",
           "title": "Issue の開発を始める",
-          "note": "実行する順番の案を作り、確認してから開始します",
+          "note": "実行する順番の案を作成し、確認してから開始します",
           "prompt": "未着手の Issue を整理して、実行する順番の案を見せてください。確認後に開発を始めてください。"
         },
         "interrupted": {
@@ -1860,25 +1860,25 @@
       },
       "name": "セッションの名前",
       "nameNote": "空のままなら、作業フォルダの名前で出します",
-      "branchesUnknown": "このリポジトリのブランチの候補はまだ読めていません。名前を書いて始められます",
+      "branchesUnknown": "このリポジトリのブランチの候補はまだ読めていません。名前を入力して始められます",
       "fixAuth": "NDF の認証を設定する",
-      "ndfMissing": "このリポジトリには NDF の設定がまだありません。セッションを始めて、最初に NDF のセットアップを頼むことをお勧めします"
+      "ndfMissing": "このリポジトリには NDF の設定がまだありません。セッションを始めて、最初に NDF のセットアップを依頼することをお勧めします"
     },
     "machines": {
-      "title": "手元のマシン",
+      "title": "所有PC",
       "state": {
         "online": "オンライン",
-        "offline": "つながっていません",
+        "offline": "オフライン",
         "paused": "一時停止中",
         "pending": "登録待ち",
         "suspended": "止めた"
       },
       "noHeartbeat": "まだ受けていません",
-      "containerNote": "コンテナの区別は表示のためのものです。このマシンの会話を読めるのは、マシンを登録した人だけです",
+      "containerNote": "コンテナの区別は表示のためのものです。このPCの会話を読めるのは、PC を登録した人だけです",
       "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
     },
     "runs": {
-      "title": "ndf run で流している Issue",
+      "title": "ndf run で実行している Issue",
       "running": "進行中",
       "stopped": "止まった",
       "done": "終わった",
@@ -1906,21 +1906,21 @@
       "account": "アカウント {{account}}"
     },
     "message": {
-      "label": "手元の Claude Code へ送る文",
+      "label": "PC の Claude Code へ送るメッセージ",
       "send": "送る",
       "withdraw": "取り下げる",
-      "note": "ここに書いても許可や承認にはなりません。問いか承認のカード、または手元の端末で答えてください",
+      "note": "ここに入力しても許可や承認にはなりません。質問か承認のカード、または PC のターミナルで回答してください",
       "pending": "待っています",
-      "claimed": "手元へ渡しています",
-      "delivered": "手元の Claude Code へ渡しました",
-      "failed": "渡せませんでした。会話が終わったか、文を受け取れない起動のしかたです",
-      "required": "文を書いてください",
-      "tooLong": "文が長すぎます",
-      "sent": "文を送りました",
-      "withdrawn": "文を取り下げました",
+      "claimed": "PC へ渡しています",
+      "delivered": "PC の Claude Code へ渡しました",
+      "failed": "渡せませんでした。会話が終わったか、メッセージを受け取れない起動のしかたです",
+      "required": "メッセージを入力してください",
+      "tooLong": "メッセージが長すぎます",
+      "sent": "メッセージを送信しました",
+      "withdrawn": "メッセージを取り下げました",
       "placeholder": "Claude に返信",
       "keys": "Enter で送信、Shift+Enter で改行します。",
-      "queued": "送った文は、現在の処理が終わると渡されます。",
+      "queued": "送信したメッセージは、現在の処理が終わると渡されます。",
       "stopped": "停止中のセッションです。再開すると会話を続けられます"
     },
     "panel": {
@@ -1962,35 +1962,35 @@
       "slotsNoLimit": "同時実行 {{running}}",
       "over": "再開した Issue があるため、一時的に上限を超えています",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
-      "pausedRunning": "キューは中断しています。会話で再開を頼むか、端末で ndf queue --resume を打つと、中断したところから続きます",
-      "empty": "このセッションにはキューがありません。会話で Issue の開発を頼むか、端末で ndf queue --detach を打つと、キューが始まります。実行中と待機中の Issue がここに出ます",
+      "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf queue --resume を実行すると、中断したところから続きます",
+      "empty": "このセッションにはキューがありません。会話で Issue の開発を依頼するか、ターミナルで ndf queue --detach を実行すると、キューが始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
-      "received": "最後に読んだ時刻",
+      "received": "最終読み込み",
       "reason": "理由: {{reason}}",
       "result": {
         "running": "実行中",
         "queued": "待機中",
         "blocked": "完了待ち",
-        "locked": "ほかのマシンが実行中",
+        "locked": "ほかの PC が実行中",
         "answered": "回答を渡す前",
         "asking": "承認待ち",
         "release": "リリースの判断待ち",
         "stuck": "失敗",
         "repeated": "同じ失敗が続いたので止めた",
         "auth_stopped": "認証が切れて止まった",
-        "verifying": "確かめ待ち",
+        "verifying": "確認待ち",
         "done": "完了",
-        "lost": "途中で終わった",
+        "lost": "途中で終了",
         "paused": "中断",
-        "skipped_closed": "閉じていたので流さなかった"
+        "skipped_closed": "クローズ済みのためスキップ"
       },
       "wait": {
-        "slot": "空き待ち",
+        "slot": "実行枠の空き待ち",
         "blocked_by": "{{issues}} の完了待ち",
         "account_limit": "アカウントの上限待ち",
         "auth": "認証の直し待ち",
         "paused": "中断中",
-        "other_machine": "ほかのマシンが実行中"
+        "other_machine": "ほかの PC が実行中"
       },
       "run": {
         "back": "キューへ戻る",
@@ -1999,7 +1999,7 @@
         "updated": "最後の変化",
         "step": "今の工程: {{step}}",
         "steps": "工程",
-        "noSteps": "この版の NDF は工程ごとの経過を返しません。今の工程と状態だけを出しています",
+        "noSteps": "このバージョンの NDF は工程ごとの経過を返しません。今の工程と状態だけを出しています",
         "output": "失敗した工程の出力の末尾",
         "truncated": "前の方は切ってあります",
         "retries": "やり直し {{count}} 回",
@@ -2008,12 +2008,12 @@
         "notFound": "この実行は、セッションのキューにありません"
       },
       "step": {
-        "done": "済み",
+        "done": "完了",
         "running": "実行中",
         "failed": "失敗",
         "waiting": "承認待ち",
         "pending": "未着手",
-        "skipped": "省いた"
+        "skipped": "スキップ"
       }
     },
     "ask": {
@@ -2037,9 +2037,9 @@
         "issue": "Issue・PR",
         "output": "コマンドの出力"
       },
-      "command": "打ったコマンド: {{command}}",
-      "clipped": "上限を超えたので、抜粋を切りました",
-      "redacted": "秘密らしい値を伏せました",
+      "command": "実行したコマンド: {{command}}",
+      "clipped": "上限を超えたので、抜粋を省略しました",
+      "redacted": "機密情報の可能性がある値を隠しました",
       "openGithub": "GitHub で開く",
       "tabs": {
         "label": "判断資料の見出し",
@@ -2048,9 +2048,9 @@
         "evidence": "根拠"
       },
       "answer": "回答する",
-      "noOption": "選ばない（文だけで答える）",
+      "noOption": "選ばない（文だけで回答する）",
       "note": "回答の文（任意）",
-      "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認カードで答えてください",
+      "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認カードで回答してください",
       "answeredOption": "選んだ選択肢"
     },
     "control": {
@@ -2074,7 +2074,7 @@
         "deleting": "未保存の変更が無いかを調べて、削除しています"
       },
       "unsaved": {
-        "kept": "未保存の変更があるため、削除していません。削除するには、もう一度「削除」を押して数を確かめてください。",
+        "kept": "未保存の変更があるため、削除していません。削除するには、もう一度「削除」を押して数を確認してください。",
         "counts": "保存していない変更 {{changes}} 件 ・ push していないコミット {{commits}} 件 ・ stash {{stashes}} 件",
         "unknown": "未保存の変更の数を調べられませんでした。残っている変更があるかもしれません"
       },
@@ -2091,7 +2091,7 @@
         },
         "deleteUnsaved": {
           "title": "未保存の変更も削除しますか",
-          "body": "次の変更は失われ、元に戻せません。数が変わっていれば、削除せずにもう一度確かめます。",
+          "body": "次の変更は失われ、元に戻せません。数が変わっていれば、削除せずにもう一度確認します。",
           "action": "変更も含めて削除する"
         }
       }
@@ -2111,8 +2111,8 @@
     "attentionCount_other": "要対応 {{count}} 件",
     "attention": {
       "noTeam": "チームの作成が必要です",
-      "noMachine": "Claude セッションを動かすマシンが必要です",
-      "machine": "マシンの動作環境に対応が必要です"
+      "noMachine": "Claude セッションを動かす PC が必要です",
+      "machine": "PC の動作環境に対応が必要です"
     },
     "next": {
       "title": "次にする対応",
@@ -2122,7 +2122,7 @@
     "tabs": {
       "label": "設定の区分",
       "me": "自分",
-      "machines": "自分のマシン",
+      "machines": "所有PC",
       "team": "チーム"
     },
     "states": {
@@ -2132,7 +2132,7 @@
     },
     "me": {
       "profile": "一般",
-      "noName": "呼び名なし",
+      "noName": "表示名なし",
       "logins": "サインイン方法",
       "notifications": "通知",
       "notificationsNone": "画面を開いていないときも、承認の依頼などを受け取れます",
@@ -2147,23 +2147,23 @@
       "view": "表示",
       "leave": "抜ける",
       "leaveTitle": "チームから抜ける",
-      "leaveBody": "{{name}} から抜けます。チームのプロジェクトとセッションは見えなくなります。戻るには、もう一度招待を受けてください。最後のオーナーは抜けられません。",
+      "leaveBody": "{{name}} から抜けます。チームのプロジェクトとセッションは見えなくなります。戻るには、もう一度招待してもらってください。最後のオーナーは抜けられません。",
       "left": "チームから抜けました"
     },
     "machines": {
-      "choose": "設定するマシン",
-      "register": "マシンの登録",
-      "registerValue": "Claude セッションを動かすマシンが必要です",
-      "registerLead": "手元の PC か、SSH で接続できるサーバーを登録してください。",
+      "choose": "設定する PC",
+      "register": "PC の登録",
+      "registerValue": "Claude セッションを動かす PC が必要です",
+      "registerLead": "普段使っている PC か、SSH で接続できるサーバーを登録してください。",
       "environment": "動作環境",
       "suspended": "送信を一時停止しています",
       "auth": {
         "title": "NDF の認証",
-        "lead": "マシンの中で NDF が使うログインです。ブラウザーで許可するだけで、ターミナルの操作は要りません。認証情報はマシンの中だけに保存し、nd-factory のサーバーには保存しません。",
+        "lead": "PC の中で NDF が使うログインです。ブラウザーで許可するだけで、ターミナルの操作は不要です。認証情報は PC の中だけに保存し、nd-factory のサーバーには保存しません。",
         "required": "必須",
         "optional": "任意",
         "perProject": "プロジェクトごとの認証",
-        "perProjectLead": "AWS などのクラウドの認証は、要るプロジェクトのセッションで案内します。",
+        "perProjectLead": "AWS などのクラウドの認証は、必要なプロジェクトのセッションで案内します。",
         "kinds": {
           "github": "GitHub",
           "claude": "Claude アカウント",
@@ -2189,16 +2189,16 @@
         "addAccount": "アカウントを追加",
         "twoAccounts": "2 つ以上登録すると、利用上限に達しても別のアカウントで続けます。使うアカウントは、起動のたびに NDF が選びます。",
         "noDirectLogin": "同じ Claude アカウントを、ここでの登録と claude auth login の両方でログインしないでください。片方のログインが切れます。",
-        "started": "ログインを始めました。マシンの用意を待っています。",
+        "started": "ログインを始めました。PC の用意を待っています。",
         "enterCode": "相手の画面で次のコードを入力し、許可してください。",
         "openSite": "許可の画面を開く",
         "waitingDevice": "許可すると、自動で設定済みになります。",
         "pasteLead": "許可すると表示される認証コードを、ここに貼り付けてください。",
         "code": "認証コード",
         "sendCode": "登録",
-        "sealedNote": "認証コードはこのブラウザーで暗号化して送り、マシンだけが読めます。10 分で使えなくなります。",
-        "codeSent": "認証コードを送りました。マシンが確かめています。",
-        "checking": "PC が設定を確かめています",
+        "sealedNote": "認証コードはこのブラウザーで暗号化して送り、PC だけが読めます。10 分で使えなくなります。",
+        "codeSent": "認証コードを送りました。PC が確認しています。",
+        "checking": "PC が設定を確認しています",
         "cancelled": "ログインを取り消しました。",
         "succeeded": "ログインしました。",
         "problems": {
@@ -2206,44 +2206,44 @@
           "cancelled": "ログインを取り消しました。",
           "rejected": "認証コードが違うか、期限が切れています。やり直してください。",
           "account_in_use": "このアカウントを使うセッションが動いているため、登録し直せません。",
-          "cli_missing": "マシンのイメージに、この CLI がありません。",
-          "cli_failed": "マシンでログインを進められませんでした。やり直してください。",
-          "image_failed": "初回の準備（ログインに使うコンテナのイメージの用意）に失敗しました。PC で Docker が動いているか、ディスクの空きが足りているかを確かめて、やり直してください。",
-          "ndf_mismatch": "マシンの NDF が返した結果の形を読めませんでした。nd ランタイムと NDF の版を確かめてください。"
+          "cli_missing": "PC のイメージに、この CLI がありません。",
+          "cli_failed": "PC でログインを進められませんでした。やり直してください。",
+          "image_failed": "初回の準備（ログインに使うコンテナのイメージの用意）に失敗しました。PC で Docker が動いているか、ディスクの空きが足りているかを確認して、やり直してください。",
+          "ndf_mismatch": "PC の NDF が返した結果の形を読めませんでした。nd ランタイムと NDF のバージョンを確認してください。"
         },
-        "remove": "外す",
-        "removeTitle": "認証を外す",
-        "removeBody": "{{name}} の認証を、このマシンから消します。もう一度使うには、ログインし直してください。",
-        "removeRunning_one": "このマシンでセッションが {{count}} 件動いています。外すと、この認証を使う作業が途中で失敗します。",
-        "removeRunning_other": "このマシンでセッションが {{count}} 件動いています。外すと、この認証を使う作業が途中で失敗します。",
-        "removeRunningClaude_one": "このマシンでセッションが {{count}} 件動いています。このアカウントを使っているセッションがあれば、外さずにお知らせします。",
-        "removeRunningClaude_other": "このマシンでセッションが {{count}} 件動いています。このアカウントを使っているセッションがあれば、外さずにお知らせします。",
-        "removalStarted": "マシンに、認証を外すよう伝えました。",
-        "removing": "マシンが {{name}} の認証を外しています。",
-        "removed": "認証を外しました。",
+        "remove": "削除",
+        "removeTitle": "認証を削除",
+        "removeBody": "{{name}} の認証を、このPCから削除します。もう一度使うには、ログインし直してください。",
+        "removeRunning_one": "このPCでセッションが {{count}} 件動いています。削除すると、この認証を使う作業が途中で失敗します。",
+        "removeRunning_other": "このPCでセッションが {{count}} 件動いています。削除すると、この認証を使う作業が途中で失敗します。",
+        "removeRunningClaude_one": "このPCでセッションが {{count}} 件動いています。このアカウントを使っているセッションがあれば、削除せずにお知らせします。",
+        "removeRunningClaude_other": "このPCでセッションが {{count}} 件動いています。このアカウントを使っているセッションがあれば、削除せずにお知らせします。",
+        "removalStarted": "PC に、認証を削除するよう伝えました。",
+        "removing": "PC が {{name}} の認証を削除しています。",
+        "removed": "認証を削除しました。",
         "removalProblems": {
-          "account_in_use": "このアカウントを使うセッションが動いているため、外していません。セッションを停止してから、もう一度外してください。",
-          "expired": "10 分の間に、マシンから結果が届きませんでした。マシンがつながっているか、nd ランタイムが最新かを確かめて、もう一度外してください。",
-          "failed": "マシンで認証を外せませんでした。もう一度外してください。"
+          "account_in_use": "このアカウントを使うセッションが動いているため、削除していません。セッションを停止してから、もう一度削除してください。",
+          "expired": "10 分の間に、PC から結果が届きませんでした。PC が接続されているか、nd ランタイムが最新かを確認して、もう一度削除してください。",
+          "failed": "PC で認証を削除できませんでした。もう一度削除してください。"
         },
         "connecting": "PC に接続しています",
         "imageBuilding": "初回の準備をしています。数分かかります（2 回目からは不要です）",
         "starting": "ログインを準備しています",
         "waitingApproval": "{{name}} での許可を待っています",
         "noResponse": "PC から応答がありません",
-        "noResponseHelp": "PC が起きているか、インターネットにつながっているかを確かめてから、やり直してください。",
+        "noResponseHelp": "PC が起動しているか、インターネットに接続しているかを確認してから、やり直してください。",
         "preparingValue": "準備中"
       },
       "containers": "コンテナ",
       "containersNone": "セッションを開始すると、自動で作成されます",
-      "containersCount_one": "集めている置き場 {{count}} 件",
-      "containersCount_other": "集めている置き場 {{count}} 件",
+      "containersCount_one": "収集元 {{count}} 件",
+      "containersCount_other": "収集元 {{count}} 件",
       "limits": "同時実行の上限",
       "teams": "使用するチーム",
       "teamsNone": "使うチームがありません",
       "removal": "登録の解除",
       "removalValue": "使わなくなったとき、紛失・盗難のとき",
-      "removalLead": "解除すると、このマシンではセッションを開始できなくなります。"
+      "removalLead": "解除すると、このPCではセッションを開始できなくなります。"
     },
     "team": {
       "roles": {
@@ -2255,16 +2255,16 @@
         "body": "チームを切り替えると、この画面の書きかけの入力は消えます。",
         "confirm": "捨てて切り替える"
       },
-      "ownerOnly": "変えられるのはオーナーだけです。メンバーには、見られる項目だけを出しています。",
+      "ownerOnly": "変更できるのはオーナーだけです。メンバーには、見られる項目だけを表示しています。",
       "name": "チームの名前",
       "members": "メンバーと招待",
       "memberCount_one": "{{count}} 人",
       "memberCount_other": "{{count}} 人",
       "invitingCount_one": "招待中 {{count}} 人",
       "invitingCount_other": "招待中 {{count}} 人",
-      "github": "GitHub との接続",
+      "github": "GitHub App 連携",
       "githubNone": "プロジェクトの作成に必要です",
-      "githubMember": "チームのプロジェクトは、オーナーが接続したリポジトリを使います。メンバーの設定は要りません。",
+      "githubMember": "チームのプロジェクトは、オーナーが接続したリポジトリを使います。メンバーの設定は不要です。",
       "repositoryCount_one": "リポジトリ {{count}} 件",
       "repositoryCount_other": "リポジトリ {{count}} 件",
       "projects": "プロジェクト",
@@ -2274,7 +2274,7 @@
       "usage": "利用量と上限",
       "audit": "監査ログ",
       "auditOwner": "承認・招待・設定の変更の記録",
-      "auditMember": "自分の操作の記録"
+      "auditMember": "自分の操作だけを表示します"
     }
   },
   "copy": {

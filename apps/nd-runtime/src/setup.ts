@@ -53,26 +53,26 @@ const systemClock = createClock();
 
 export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps: SetupDeps): Promise<number> {
   if (!io.interactive) {
-    io.err("setup は人が端末で打つコマンドです。標準入力が端末でないので進みません。何も変えていません");
+    io.err("setup は人がターミナルで実行するコマンドです。標準入力がターミナルでないので進みません。何も変更していません");
     return 2;
   }
   const api = parseApi(opts.api);
   if (api === null) {
-    io.err("接続先は https の URL で指定してください（--api）。画面のコマンドをそのまま写してください");
+    io.err("接続先は https の URL で指定してください（--api）。画面のコマンドをそのままコピーしてください");
     return 2;
   }
   if (!registrationCode.safeParse(opts.code).success) {
-    io.err("登録コードの形が違います（--code）。画面のコマンドをそのまま写してください");
+    io.err("登録コードの形が違います（--code）。画面のコマンドをそのままコピーしてください");
     return 2;
   }
   if (opts.distributionKey !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(opts.distributionKey)) {
-    io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのまま写してください");
+    io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください");
     return 2;
   }
   const missing = missingPrerequisites(io, deps);
   if (missing.length > 0) {
     for (const line of missing) io.err(line);
-    io.err("直してから、画面のコマンドをもう一度打ってください。何も変えていません");
+    io.err("直してから、画面のコマンドをもう一度実行してください。何も変更していません");
     return 1;
   }
 
@@ -80,8 +80,8 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   const owner = opts.code.slice("ndfr_".length).split(".")[0];
   const registeredOwner = before?.token?.slice("ndfm_".length).split(".")[0];
   if (registeredOwner !== undefined && registeredOwner !== owner) {
-    io.err("このマシンは、別のアカウントに登録されています。何も変えていません");
-    io.err("登録し直すには、前のアカウントの画面で登録を解除してから、uninstall --purge を打ってください");
+    io.err("このPCは、別のアカウントに登録されています。何も変更していません");
+    io.err("登録し直すには、前のアカウントの画面で登録を解除してから、uninstall --purge を実行してください");
     return 1;
   }
   const existingMachineId = registeredOwner === undefined ? undefined : machineIdOf(before ?? { extra_config_dirs: [] });
@@ -96,8 +96,8 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     if (code !== 0) return code;
     created.key = true;
     state = await readState(dir);
-    if (state?.key_jwk === undefined || state.key_storage === undefined) throw new Error("端末キーを作れませんでした");
-    io.out(`端末キーを作りました（保管庫: ${state.key_storage}）。秘密鍵はこのマシンの外に出ません`);
+    if (state?.key_jwk === undefined || state.key_storage === undefined) throw new Error("端末キーを作成できませんでした");
+    io.out(`端末キーを作成しました（保管庫: ${state.key_storage}）。秘密鍵はこのPCの外に出ません`);
   }
   const cleanup = async (): Promise<void> => {
     await removeCreated(dir, created, io);
@@ -119,22 +119,22 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   }
   const claim = registrationClaimResponse.safeParse(found.body);
   if (!claim.success) {
-    io.err("接続先の応答の形が違います。nd ランタイムを画面のコマンドで取り直してください");
+    io.err("接続先の応答の形が違います。nd ランタイムを画面のコマンドで取得し直してください");
     await cleanup();
     return 1;
   }
   const account = claim.data.account === "" ? "（名前の無いアカウント）" : claim.data.account;
   io.out("");
-  io.out(`このマシンを ${account} さんのアカウントに${claim.data.update ? "登録し直します（更新）" : "登録します"}。接続先: ${api}`);
-  io.out("登録すると、このアカウントの画面から、このマシンでコンテナの起動とコマンドの実行ができるようになります");
-  io.out("続けて、常駐サービスと Claude Code の hook を入れます（管理者の権限は使いません）。hook は、これから始める会話を画面へ送ります");
-  io.out("自分で始めた登録でなければ、何も打たずに Enter を押してやめてください");
+  io.out(`このPCを ${account} さんのアカウントに${claim.data.update ? "登録し直します（更新）" : "登録します"}。接続先: ${api}`);
+  io.out("登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります");
+  io.out("続けて、常駐サービスと Claude Code の hook をインストールします（管理者の権限は使いません）。hook は、これから始める会話を画面へ送ります");
+  io.out("自分で始めた登録でなければ、何も入力せずに Enter を押してキャンセルしてください");
 
   for (;;) {
-    const answer = (await io.ask("画面に出ている 6 桁の確認コードを打ってください: ")).trim();
+    const answer = (await io.ask("画面に出ている 6 桁の確認コードを入力してください: ")).trim();
     if (answer === "" || ["n", "no"].includes(answer.toLowerCase())) {
       await sender("registration_confirmations/create", { confirm_code: null });
-      io.out("やめました。登録していません");
+      io.out("キャンセルしました。登録していません");
       await cleanup();
       return 1;
     }
@@ -166,14 +166,14 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
       await writeState(dir, rest);
       io.out("登録しました");
     } else {
-      io.out("登録済みのマシンです。常駐サービスと hook を入れ直します");
+      io.out("登録済みの PC です。常駐サービスと hook をインストールし直します");
     }
     break;
   }
 
   const installed = await (deps.install ?? installAll)(io);
   if (installed !== 0) {
-    io.err("登録は済んでいます。上の表示に従って直し、install と hook-install を打ってください");
+    io.err("登録は完了しています。上の表示に従って直し、install と hook-install を実行してください");
     return installed;
   }
   io.out("終わりました。画面に戻ってください");
@@ -191,9 +191,9 @@ function missingPrerequisites(io: Io, deps: SetupDeps): string[] {
   const lines: string[] = [];
   const major = Number((deps.nodeVersion ?? process.versions.node).split(".")[0]);
   const mac = io.platform === "darwin";
-  if (io.platform !== "darwin" && io.platform !== "linux") return [`この OS では動きません: ${io.platform}。macOS・Linux・Windows の WSL2 で打ってください`];
+  if (io.platform !== "darwin" && io.platform !== "linux") return [`この OS では動きません: ${io.platform}。macOS・Linux・Windows の WSL2 で実行してください`];
   if (!Number.isFinite(major) || major < NODE_MAJOR_MIN) {
-    lines.push(`Node.js ${NODE_MAJOR_MIN} 以上が要ります（今は ${deps.nodeVersion ?? process.versions.node}）。${mac ? "brew install node" : "https://nodejs.org/ の手順"} で入れてください`);
+    lines.push(`Node.js ${NODE_MAJOR_MIN} 以上が必要です（今は ${deps.nodeVersion ?? process.versions.node}）。${mac ? "brew install node" : "https://nodejs.org/ の手順"} でインストールしてください`);
   }
   return lines;
 }
@@ -222,9 +222,9 @@ async function removeCreated(dir: string, created: { key: boolean; dir: boolean 
   const inside = relative(dir, script);
   if (script !== "" && (inside.startsWith("..") || isAbsolute(inside))) {
     await rm(script, { force: true });
-    io.out(`作ったキーと、打った配布物（${script}）を消しました`);
+    io.out(`作成したキーと、実行した配布物（${script}）を削除しました`);
   } else if (created.key) {
-    io.out(`作ったキーを消しました（${dirname(join(dir, STATE_FILE))}）`);
+    io.out(`作成したキーを削除しました（${dirname(join(dir, STATE_FILE))}）`);
   }
 }
 
@@ -254,12 +254,12 @@ function registrationSender(dir: string, api: string, opts: SetupOptions, state:
         body: bytes as Uint8Array<ArrayBuffer>,
       });
     } catch {
-      return { ok: false, reason: "network", message: "接続先へ送れませんでした。接続を確かめて、画面のコマンドをもう一度打ってください" };
+      return { ok: false, reason: "network", message: "接続先へ送れませんでした。接続を確認して、画面のコマンドをもう一度実行してください" };
     }
     const received = new Uint8Array(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
     const verdict = await verifyResponse({ url, requestNonce, status: response.status, body: received, header: (name) => response.headers.get(name) }, trust, now());
     if (verdict.ok) trust = verdict.trust;
-    else if (trust !== null || verdict.reason !== "unsigned") return { ok: false, reason: "response_unverified", message: "応答の署名を検証できませんでした。画面のコマンドをそのまま写したかを確かめてください" };
+    else if (trust !== null || verdict.reason !== "unsigned") return { ok: false, reason: "response_unverified", message: "応答の署名を検証できませんでした。画面のコマンドをそのままコピーしたかを確認してください" };
     let json: unknown = null;
     try {
       json = JSON.parse(new TextDecoder().decode(received));
@@ -276,11 +276,11 @@ function registrationSender(dir: string, api: string, opts: SetupOptions, state:
 
 function messageOf(status: number, reason: string, json: unknown): string {
   const outdated = machineProblem.safeParse(json);
-  if (status === 426 && outdated.success && outdated.data.status === 426) return `nd ランタイムが古いです（必要な版 ${outdated.data.min_version}）。画面のコマンドをもう一度打ってください`;
-  if (reason === "registration_closed") return "この登録コードは使えません（期限切れか使用済み）。画面で「再発行」を押し、新しいコマンドを打ってください";
-  if (reason === "registration_invalid" && typeof json === "object" && json !== null && (json as Record<string, unknown>)["detail"] === "clock_skew") return "手元の時計がずれています。時計を合わせてもう一度打ってください";
-  if (reason === "registration_invalid") return "この登録コードは使えません。画面に出たコマンドをそのまま写してください";
-  if (reason === "machine_limit_reached") return "登録できるマシンの数の上限です。使っていないマシンの登録を画面で解除してください";
-  if (reason === "machine_key_retired") return "このマシンの端末キーは止められています。uninstall --purge を打ってから登録し直してください";
+  if (status === 426 && outdated.success && outdated.data.status === 426) return `nd ランタイムが古いです（必要なバージョン ${outdated.data.min_version}）。画面のコマンドをもう一度実行してください`;
+  if (reason === "registration_closed") return "この登録コードは使えません（期限切れか使用済み）。画面で「再発行」を押し、新しいコマンドを実行してください";
+  if (reason === "registration_invalid" && typeof json === "object" && json !== null && (json as Record<string, unknown>)["detail"] === "clock_skew") return "PC の時計がずれています。時計を合わせてもう一度実行してください";
+  if (reason === "registration_invalid") return "この登録コードは使えません。画面に出たコマンドをそのままコピーしてください";
+  if (reason === "machine_limit_reached") return "登録できる PC の数の上限です。使っていない PC の登録を画面で解除してください";
+  if (reason === "machine_key_retired") return "このPCの端末キーは停止されています。uninstall --purge を実行してから登録し直してください";
   return `登録を受け付けられませんでした（${status} ${reason}）。画面で登録をやり直してください`;
 }

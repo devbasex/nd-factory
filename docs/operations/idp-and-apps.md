@@ -185,7 +185,7 @@ aws cloudformation describe-stack-events --profile <profile> \
    ```
 
 4. 設定のファイルへ `"github_app": { "app": { "id": <App ID>, "client_id": "<client ID>", "slug": "<App の URL の最後の部分>" } }` を書き、アプリのスタックを反映し直す
-5. 画面の「プロジェクトを作る」から App を組織へ入れ、対象のリポジトリだけを選ぶ。GitHub から画面へ戻り、チームに許すリポジトリを選んで結ぶ
+5. 画面の「GitHub App 連携」の「GitHub App インストール」から App を組織へ入れ、対象のリポジトリだけを選ぶ。GitHub から画面へ戻り、チームに許すリポジトリを選んで「選んだリポジトリを接続」を押す
 
 秘密を作り直したら、3 と同じ形で器の値を入れ替える。API は 5 分まで前の値を使うので、古い秘密はその後に GitHub から消す。
 

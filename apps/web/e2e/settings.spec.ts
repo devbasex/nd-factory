@@ -22,36 +22,36 @@ test("R14 は、つなぐアカウントを確認のダイアログで出し、�
   // 最後の 1 つの手段には「外す」を出さない
   const google = main(page).locator('[data-login="google"]');
   await expect(google).toContainText("ops@example.com");
-  await expect(google.getByRole("button", { name: "外す" })).toHaveCount(0);
+  await expect(google.getByRole("button", { name: "連携を解除" })).toHaveCount(0);
 
   // IdP から戻った後の確認のダイアログ。「やめる」なら結ばない
-  await button(page, "GitHub をつなぐ").click();
+  await button(page, "GitHub と連携する").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("ops@example.com");
-  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(main(page).locator('[data-part="link-note"]')).toHaveCount(0);
 
   // 読み込み直しても、確認のダイアログを出し直す
-  await button(page, "GitHub をつなぐ").click();
+  await button(page, "GitHub と連携する").click();
   await expect(page.getByRole("dialog")).toContainText("ops@example.com");
   await page.reload();
   await expect(page.getByRole("dialog")).toContainText("ops@example.com");
-  await page.getByRole("dialog").getByRole("button", { name: "つなぐ", exact: true }).click();
-  await expect(main(page).locator('[data-part="link-note"]')).toHaveText("サインインの手段をつなぎました");
+  await page.getByRole("dialog").getByRole("button", { name: "連携する", exact: true }).click();
+  await expect(main(page).locator('[data-part="link-note"]')).toHaveText("サインイン方法を連携しました");
   expect(await smallTargets(page)).toEqual([]);
 });
 
 test("R19 の「マシンを登録」は R20 を開いてコマンドを 1 つ出し、離れた後の画面に出さない（#619・#668）", async ({ page }) => {
   await page.goto(`${DUMMY}/me/machines`);
-  await page.locator('main [data-part="local-machines"]').getByRole("button", { name: "マシンを登録", exact: true }).click();
+  await page.locator('main [data-part="local-machines"]').getByRole("button", { name: "PC を登録", exact: true }).click();
   const screen = page.locator('main [data-part="machine-register"]');
   await expect(screen.locator('[data-step="waiting"]')).toContainText("nd-runtime setup");
   const command = (await screen.locator("pre code").textContent()) ?? "";
   expect(command).not.toBe("");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
-  await screen.getByRole("link", { name: "自分のマシンに戻る" }).click();
+  await screen.getByRole("link", { name: "所有PC に戻る" }).click();
   await expect(page.locator('main [data-part="local-machines"]')).toBeVisible();
   expect(await page.content()).not.toContain(command);
 });
@@ -64,8 +64,8 @@ test("R20 の前の手順の登録は 3 つの手順で token を 1 度だけ出
   expect(await smallTargets(page)).toEqual([]);
   await screen.getByRole("button", { name: "次へ", exact: true }).click();
   await screen.getByLabel("フィンガープリント").fill("SHA256:example");
-  await screen.getByLabel("マシンの名前").fill("acme-pc");
-  await screen.getByRole("button", { name: "登録の token を発行", exact: true }).click();
+  await screen.getByLabel("PC の名前").fill("acme-pc");
+  await screen.getByRole("button", { name: "登録トークンを発行", exact: true }).click();
   const token = (await screen.locator('[data-part="token"]').textContent()) ?? "";
   expect(token).not.toBe("");
   await expect(screen).toContainText("nd-runtime register");
@@ -73,7 +73,7 @@ test("R20 の前の手順の登録は 3 つの手順で token を 1 度だけ出
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   expect(page.url()).not.toContain(token);
-  await screen.getByRole("link", { name: "自分のマシンに戻る" }).click();
+  await screen.getByRole("link", { name: "所有PC に戻る" }).click();
   await expect(page.locator('main [data-part="local-machines"]')).toBeVisible();
   expect(await page.content()).not.toContain(token);
 });
@@ -83,15 +83,15 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   const section = page.locator('main [data-part="notification-targets"]');
   await expect(section.locator("[data-target]")).toHaveCount(2);
   const dialog = page.getByRole("dialog");
-  const risk = /プロジェクトの名前と課題の題が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます/;
+  const risk = /プロジェクトの名前と Issue のタイトルが通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます/;
 
   // 足す: 説明が選ぶ欄より前にあり、既定は切。キーボードだけでも選べる
-  await section.getByRole("button", { name: "Slack を足す", exact: true }).click();
+  await section.getByRole("button", { name: "Slack を追加", exact: true }).click();
   const choice = dialog.getByRole("checkbox", { name: "詳しい内容を出す", exact: true });
   await expect(choice).not.toBeChecked();
   await expect(choice).toHaveAccessibleDescription(risk);
   expect((await dialog.getByText(risk).boundingBox())!.y).toBeLessThan((await choice.boundingBox())!.y);
-  await dialog.getByRole("button", { name: "やめる", exact: true }).focus();
+  await dialog.getByRole("button", { name: "キャンセル", exact: true }).focus();
   await page.keyboard.press("Shift+Tab");
   await expect(choice).toBeFocused();
   await page.keyboard.press("Space");
@@ -99,7 +99,7 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   expect(await smallTargets(page)).toEqual([]);
   await dialog.getByLabel("Slack の Incoming Webhook の URL").fill(["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/"));
   const sent = page.waitForFunction(() => document.querySelectorAll('[data-part="notification-targets"] [data-target]').length === 3);
-  await dialog.getByRole("button", { name: "足す", exact: true }).click();
+  await dialog.getByRole("button", { name: "追加", exact: true }).click();
   await sent;
 
   // 一覧: 出す前にだけ確かめ、「やめる」なら変えない
@@ -107,7 +107,7 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   const show = device.getByRole("button", { name: "詳しい内容を出す", exact: true });
   await show.click();
   await expect(dialog).toContainText(risk);
-  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(show).toBeVisible();
   await show.click();
   await dialog.getByRole("button", { name: "詳しい内容を出す", exact: true }).click();
@@ -125,7 +125,7 @@ test("R14 の委任の発行のダイアログは token を 1 度だけ出し、
   await expect(main(page).locator("[data-delegation]").first()).toBeVisible();
   await button(page, "委任を発行する").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("クライアントの名前").fill("acme-ci");
+  await dialog.getByLabel("クライアント名").fill("acme-ci");
   await dialog.getByRole("checkbox").first().check();
   await dialog.getByRole("button", { name: "発行する", exact: true }).click();
 
@@ -141,17 +141,17 @@ test("R14 で今サインインしている手段を外すと、確認の後に�
   await page.goto(`${DUMMY}/me?item=logins`);
   const google = main(page).locator('[data-login="google"]');
   await expect(google).toContainText("ops@example.com");
-  await google.getByRole("button", { name: "外す", exact: true }).click();
+  await google.getByRole("button", { name: "連携を解除", exact: true }).click();
 
   // 「やめる」なら外さず、R14 に留まる
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("この端末からサインアウトします");
-  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(`${DUMMY}/me?item=logins`);
 
-  await google.getByRole("button", { name: "外す", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "外す", exact: true }).click();
+  await google.getByRole("button", { name: "連携を解除", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "連携を解除", exact: true }).click();
   await expect(page).toHaveURL(`${DUMMY}/signin`);
   await expect(page.getByRole("button", { name: "Google でサインイン", exact: true })).toBeVisible();
 });
@@ -159,7 +159,7 @@ test("R14 で今サインインしている手段を外すと、確認の後に�
 test("R14 の所属チームから、確認の後に自分で抜ける。最後の持ち主は抜けられず、理由を出す（#621）", async ({ page }) => {
   for (const [query, text] of [
     ["", "チームから抜けました"],
-    ["&failure=last_owner", "チームの持ち主が 0 人になるため、操作できません。先に別の人を持ち主にしてください"],
+    ["&failure=last_owner", "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください"],
   ] as const) {
     await page.goto(`${DUMMY}/me?item=teams${query}`);
     const row = main(page).locator('[data-section="my-teams"] [data-team]', { hasText: "acme-lab" });
@@ -184,34 +184,34 @@ const assignment = (page: Page) => item(page, "projects").locator('[data-section
 const note = (page: Page) => main(page).locator('[data-part="note"]:visible');
 
 for (const [reason, text] of [
-  ["project_transfer_in_progress", "プロジェクトの割り当てを移している途中です"],
+  ["project_transfer_in_progress", "プロジェクトを別のチームへ移管している途中です"],
   ["credential_rotation_in_progress", "資格情報を差し替えている途中です"],
 ] as const) {
   test(`プロジェクトの設定で割り当てを移すが 409 ${reason} を受けると、理由の文言を出し、確定しない`, async ({ page }) => {
     await page.goto(`${settingsUrl}&failure=${reason}`);
-    await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
-    await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
+    await assignment(page).getByLabel("移管先のチーム").selectOption(TEAM_B);
+    await assignment(page).getByRole("button", { name: "移管", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("動いているセッション 2 件を止めます");
-    await dialog.getByRole("button", { name: "移す", exact: true }).click();
+    await dialog.getByRole("button", { name: "移管", exact: true }).click();
     await expect(item(page, "projects").getByRole("alert")).toHaveText(text);
     // 確定していないので、移す先は無いままで、もう一度移せる
-    await expect(assignment(page)).toContainText("移していません");
-    await expect(assignment(page).getByRole("button", { name: "移す", exact: true })).toBeEnabled();
-    await expect(assignment(page).getByRole("button", { name: "取り下げる", exact: true })).toHaveCount(0);
+    await expect(assignment(page)).toContainText("移管していません");
+    await expect(assignment(page).getByRole("button", { name: "移管", exact: true })).toBeEnabled();
+    await expect(assignment(page).getByRole("button", { name: "移管を取り消す", exact: true })).toHaveCount(0);
   });
 }
 
 test("プロジェクトの設定で割り当てを移すと、移す先と状態を出し、取り下げるを出す", async ({ page }) => {
   await page.goto(settingsUrl);
   await expect(assignment(page)).toContainText("acme");
-  await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
-  await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "移す", exact: true }).click();
-  await expect(note(page)).toHaveText("割り当てを移し始めました");
+  await assignment(page).getByLabel("移管先のチーム").selectOption(TEAM_B);
+  await assignment(page).getByRole("button", { name: "移管", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "移管", exact: true }).click();
+  await expect(note(page)).toHaveText("移管を始めました");
   await expect(assignment(page)).toContainText("acme-lab");
   await expect(assignment(page)).toContainText("止めている途中");
-  await expect(assignment(page).getByRole("button", { name: "取り下げる", exact: true })).toBeVisible();
+  await expect(assignment(page).getByRole("button", { name: "移管を取り消す", exact: true })).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
 });
 
@@ -220,7 +220,7 @@ test("プロジェクトの設定はメンバーに操作を出さず、読む�
   const project = item(page, "projects");
   await expect(project.locator('[data-section="name"]')).toContainText("acme-web");
   await expect(project.locator('[data-section="repositories"] [data-repository]')).toHaveCount(2);
-  await expect(assignment(page)).toContainText("移していません");
+  await expect(assignment(page)).toContainText("移管していません");
   await expect(project.locator("button, select, input, textarea")).toHaveCount(0);
 });
 
@@ -232,14 +232,14 @@ test("プロジェクトを作る欄で主のリポジトリを選ばずに作�
   await expect(project.locator("[data-candidate]")).toHaveCount(2);
   await expect(project.locator('[data-candidate="acme/web"]')).toHaveCount(0);
   await project.locator('[data-candidate="acme/api"] input[type="checkbox"]').check();
-  await button(page, "作る").click();
-  await expect(project.locator('[data-field-error="primary_repository"]')).toHaveText("主のリポジトリを 1 つ選んでください");
+  await button(page, "作成").click();
+  await expect(project.locator('[data-field-error="primary_repository"]')).toHaveText("メインリポジトリを 1 つ選んでください");
   await expect(page).toHaveURL(newUrl);
 
   await project.locator('[data-candidate="acme/docs"] input[type="radio"]').check();
-  await button(page, "作る").click();
+  await button(page, "作成").click();
   await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?item=projects&project=prj_[^&]+$`));
-  await expect(project.locator("[data-created]")).toHaveText("プロジェクトを作りました");
+  await expect(project.locator("[data-created]")).toHaveText("プロジェクトを作成しました");
   await expect(project.locator('[data-section="name"] input')).toHaveValue("acme-new-1");
 });
 
@@ -250,20 +250,20 @@ test("チームの GitHub との接続から GitHub へ移って App を入れ�
     return route.fulfill({ status: 302, headers: { location: `${DUMMY}/github/return?code=acme-code&installation_id=1001&setup_action=install&state=${state}` } });
   });
   await page.goto(`${DUMMY}/t/${TEAM_A}?item=github`);
-  await button(page, "GitHub App を入れる").click();
+  await button(page, "GitHub App インストール").click();
   const github = item(page, "github");
   await expect(github.locator('[data-link-installation="acme"] input')).toHaveCount(4);
   await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}?item=github`);
   expect(await smallTargets(page)).toEqual([]);
   await github.getByLabel("acme/api").uncheck();
-  await button(page, "選んだリポジトリを結ぶ").click();
-  await expect(github.locator('[data-part="github-note"]')).toHaveText("GitHub App を結びました");
+  await button(page, "選んだリポジトリを接続").click();
+  await expect(github.locator('[data-part="github-note"]')).toHaveText("GitHub App に接続しました");
 });
 
 test("プロジェクトを作る欄をメンバーが直に開くと、作る操作を出さずに持ち主に頼むよう案内する", async ({ page }) => {
   await page.goto(`${newUrl}&role=member`);
-  await expect(item(page, "projects").locator("[data-member]")).toHaveText("チームの持ち主に作成を頼んでください");
-  await expect(button(page, "作る")).toHaveCount(0);
+  await expect(item(page, "projects").locator("[data-member]")).toHaveText("チームのオーナーに作成を依頼してください");
+  await expect(button(page, "作成")).toHaveCount(0);
 });
 
 // R9 チーム（#28 の Task 19）。見本のチーム・席・招待（packages/contracts/src/operations/teams.ts）。
@@ -272,13 +272,13 @@ const INVITED_TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a020";
 const INVITATION = "inv_01935b4e-7c2a-7d10-8f3e-00000000b201";
 const teamUrl = `${DUMMY}/t/${TEAM_A}`;
 const teamSection = (page: Page, name: string) => main(page).locator(`[data-section="${name}"]`);
-const MANAGE = ["名前を変える", "人を招く", "外す", "メンバーにする", "持ち主にする", "取り下げる", "受け入れる", "プロジェクトを作る"];
+const MANAGE = ["名前を変更", "メンバーを招待", "削除", "メンバーにする", "オーナーにする", "取り下げる", "受け入れる", "プロジェクトを作成"];
 
 test("R9 を招待のリンクから開くと招待を受ける操作だけを出し、受けると invitation を外した R9 に移る", async ({ page }) => {
   await page.goto(`${DUMMY}/t/${INVITED_TEAM}?invitation=${INVITATION}`);
-  await expect(button(page, "招待を受ける")).toBeVisible();
+  await expect(button(page, "招待を承認")).toBeVisible();
   await expect(main(page).locator("[data-section]")).toHaveCount(0);
-  await button(page, "招待を受ける").click();
+  await button(page, "招待を承認").click();
 
   await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
@@ -304,11 +304,11 @@ test("R9 はメンバーに全員の席を出し、管理の操作を出さず�
 test("R9 の持ち主は人を招くダイアログで招き、招待の一覧に出す", async ({ page }) => {
   await page.goto(`${teamUrl}?item=members`);
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(2);
-  await button(page, "人を招く").click();
+  await button(page, "メンバーを招待").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("メールアドレス").fill("invited-1@example.com");
-  await dialog.getByRole("button", { name: "招く", exact: true }).click();
-  await expect(note(page)).toHaveText("招きました");
+  await dialog.getByRole("button", { name: "招待", exact: true }).click();
+  await expect(note(page)).toHaveText("招待しました");
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(3);
   await expect(teamSection(page, "invitations")).toContainText("invited-1@example.com");
   expect(await smallTargets(page)).toEqual([]);
@@ -321,7 +321,7 @@ test("R9 で受け入れ待ちの割り当てを受け入れると、確認の�
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("acme-lab の「acme-api」");
   await dialog.getByRole("button", { name: "受け入れる", exact: true }).click();
-  await expect(note(page)).toHaveText("割り当てを受け入れました");
+  await expect(note(page)).toHaveText("移管を受け入れました");
 });
 
 // 設定の「チーム」の一番上のチームの切り替えと、ヘッダーとのそろえ方（#684）
@@ -383,7 +383,7 @@ test("R9 はチームが 1 つでも名前と役割と「チームを作る」�
   expect(await current.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
   await current.click();
   await expect(picker(page).locator("[data-team]")).toHaveText([`${LONG_NAME}オーナー`]);
-  await expect(picker(page).getByRole("button", { name: "チームを作る", exact: true })).toBeVisible();
+  await expect(picker(page).getByRole("button", { name: "チームを作成", exact: true })).toBeVisible();
   await expect(picker(page).getByRole("button", { name: "すべてのチーム" })).toHaveCount(0);
 });
 
@@ -400,7 +400,7 @@ test("利用量と上限で月間上限額を今月の使った額より小さ�
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("サービスが費用を払う実行を、今月はこの後始められなくなります");
   // 「やめる」なら保存しない
-  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(note(page)).toHaveCount(0);
 
@@ -432,11 +432,11 @@ test("利用量と上限のメンバーには変える操作を出さず、読�
 test("監査ログは記録の項目を出し、メンバーには自分と自分の委任の記録だけを出して主体の絞り込みを出さない", async ({ page }) => {
   await page.goto(auditUrl);
   await expect(main(page).locator("[data-record]")).toHaveCount(4);
-  await expect(main(page).getByLabel("主体")).toBeVisible();
+  await expect(main(page).getByLabel("実行者")).toBeVisible();
   await page.goto(`${auditUrl}&role=member`);
   await expect(main(page).locator("[data-record]")).toHaveCount(2);
-  await expect(main(page).getByLabel("主体")).toHaveCount(0);
-  await expect(main(page).getByLabel("入口")).toBeVisible();
+  await expect(main(page).getByLabel("実行者")).toHaveCount(0);
+  await expect(main(page).getByLabel("操作元")).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
 });
 

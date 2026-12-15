@@ -20,7 +20,7 @@ save)
   fi
   # ユーザーの指定を誤ると別のホームを見るので、会話ログが 1 つも無いときは空の控えを作らずに止める
   if [ $# -eq 0 ] || [ -z "$(find "$@" -name '*.jsonl' | head -n 1)" ]; then
-    echo "$HOME/.claude に会話ログがありません。Claude Code を動かすユーザーで打っているかを確認してください" >&2
+    echo "$HOME/.claude に会話ログがありません。Claude Code を動かすユーザーで実行しているかを確認してください" >&2
     exit 1
   fi
   tar -cf - "$@"

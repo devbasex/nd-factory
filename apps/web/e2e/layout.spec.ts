@@ -85,13 +85,13 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${DUMMY}/`);
     await page.locator(".nd-teams > button").click();
-    await page.locator(".nd-teams").getByRole("button", { name: "チームを作る" }).click();
-    const dialog = page.getByRole("dialog", { name: "チームを作る" });
+    await page.locator(".nd-teams").getByRole("button", { name: "チームを作成" }).click();
+    const dialog = page.getByRole("dialog", { name: "チームを作成" });
     const name = dialog.getByRole("textbox");
     await expect(name).toBeFocused();
     expect(await actionsGap(dialog, name)).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
     // 空のまま押すと、最後がエラーの文になる
-    await dialog.getByRole("button", { name: "作る", exact: true }).click();
+    await dialog.getByRole("button", { name: "作成", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator(".nd-error"))).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
     await name.focus();
     await page.keyboard.type("acme-new");
@@ -102,7 +102,7 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const dialog = page.getByRole("dialog");
     await page.goto(`${DUMMY}/me?item=notifications`);
-    await page.getByRole("button", { name: "Slack を足す", exact: true }).click();
+    await page.getByRole("button", { name: "Slack を追加", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator("label").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
     await page.goto(`${DUMMY}/me?item=delegations`);
     await page.locator("main").getByRole("button", { name: "委任を発行する", exact: true }).click();

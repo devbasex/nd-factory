@@ -440,7 +440,7 @@ describe("runUnlinkCurrent", () => {
 
   it("案内の文は、翻訳のファイルの日本語の文になる", () => {
     const t = createTranslator("ja");
-    expect(t("signout.unlink.unconfirmed")).toBe("ログインの連携を解除できたかを確認できませんでした。一覧で今のサインインの手段を見てください");
+    expect(t("signout.unlink.unconfirmed")).toBe("ログインの連携を解除できたかを確認できませんでした。一覧で今のサインイン方法を確認してください");
     expect(t("signout.unlink.deletePending")).toBe("連携の解除が途中で止まっています。もう一度解除すると、続きから再開します");
   });
 

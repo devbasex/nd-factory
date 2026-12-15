@@ -46,7 +46,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
       io.err(`状態ファイルが無いか読めませんが、端末キーのファイルが残っています: ${leftovers.join("、")}`);
       io.err(
         "キーを上書きしないので止めます。state.json を戻してください。" +
-          "このキーの登録を画面で解除したうえで作り直すときは、上のファイルを別の場所へ移してから init を打ってください",
+          "このキーの登録を画面で解除したうえで再作成するときは、上のファイルを別の場所へ移動してから init を実行してください",
       );
       return 1;
     }
@@ -56,7 +56,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   if (existing !== null) {
     if (!opts.newKey) {
       io.err("すでにキーがあります。端末キーのフィンガープリント: " + (existing.key_fingerprint ?? "（不明）"));
-      io.err("作り直すときは --new-key を付けてください（作り直せる条件は運用の文書にあります）");
+      io.err("再作成するときは --new-key を付けてください（再作成できる条件は運用の文書にあります）");
       return 1;
     }
     // 作り直せるのは、最後に受けた状態が deleted か suspended のときと、まだ登録していない（token も最後に受けた状態も無い）ときだけ。
@@ -71,19 +71,19 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
       const machineId = knownId ?? "（不明）";
       if (!opts.force) {
         io.err(
-          `このマシン（${machineId}）は登録待ちか使用中です。先に画面で登録を解除してください。` +
-            "それでも作り直すときは --new-key --force を打ってください",
+          `このPC（${machineId}）は登録待ちか使用中です。先に画面で登録を解除してください。` +
+            "それでも再作成するときは --new-key --force を実行してください",
         );
         return 1;
       }
       if (knownId === undefined) {
-        io.err("マシンの ID が分からないので、確認つきの作り直しができません。先に画面で登録を解除してください");
+        io.err("PC の ID が分からないので、確認つきの再作成ができません。先に画面で登録を解除してください");
         return 1;
       }
-      io.out(`作り直すマシンの ID: ${machineId}`);
-      const answer = (await io.ask("作り直すには、このマシンの ID をそのまま打ち込んでください: ")).trim();
+      io.out(`再作成する PC の ID: ${machineId}`);
+      const answer = (await io.ask("再作成するには、このPCの ID をそのまま入力してください: ")).trim();
       if (answer === "" || answer !== machineId) {
-        io.err("マシンの ID が一致しないので、キーを作り直しません");
+        io.err("PC の ID が一致しないので、キーを再作成しません");
         return 1;
       }
       rekeyedWithForce = machineId;
@@ -94,7 +94,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
     deps.probe ?? createProbe({ env: io.env, dir, source: deps.helperSource ?? (await helperSource()), deps });
   const detected = await detectKeyStore(io.platform, probe);
   if (detected === "file" && io.platform === "darwin") {
-    io.out("Secure Enclave を使えないので、端末キーをファイルに置きます（Xcode のコマンドラインツールと Apple Silicon が要ります）");
+    io.out("Secure Enclave を使えないので、端末キーをファイルに置きます（Xcode のコマンドラインツールと Apple Silicon が必要です）");
   } else if (detected === "file" && io.platform === "linux") {
     io.out("TPM を使えないので、端末キーをファイルに置きます");
   }
@@ -105,7 +105,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
     jwk = await createDeviceKey(store, dir, deps);
   } catch (error) {
     if (store === "file") throw error;
-    io.out(`${store} でキーを作れませんでした（${error instanceof Error ? error.message : String(error)}）。端末キーをファイルに置きます`);
+    io.out(`${store} でキーを作成できませんでした（${error instanceof Error ? error.message : String(error)}）。端末キーをファイルに置きます`);
     store = "file";
     jwk = await createDeviceKey(store, dir, deps);
   }
@@ -133,10 +133,10 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
     );
   }
 
-  io.out(`端末キーを作りました。保管庫: ${store}`);
+  io.out(`端末キーを作成しました。保管庫: ${store}`);
   io.out(`保存先: ${join(dir, KEY_FILES[store])}`);
   io.out(`フィンガープリント: ${fingerprint}`);
-  io.out("次に、画面でマシンを登録して登録の token を取り、register を打ってください");
+  io.out("次に、画面で PC を登録して登録トークンを取得し、register を実行してください");
   return 0;
 }
 
