@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
+import { SideDivider } from "./side-divider.tsx";
 
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
@@ -12,8 +13,12 @@ export type AppFrameProps = {
   search: ReactNode;
   // ヘッダーのベル（自分の対応を待つものの一覧）
   bell: ReactNode;
-  // 左の列（セッションの一覧とアカウント欄）
+  // 左ペイン（セッションの一覧とアカウント欄）
   side: ReactNode;
+  // 左ペインの開閉と幅（px）。スマートフォンの幅では CSS が使わない
+  sidePane: { open: boolean; width: number; setWidth: (width: number) => void };
+  // ヘッダーの左端の、左ペインを開閉する操作
+  sideControls: ReactNode;
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
   banner?: ReactNode;
@@ -29,14 +34,18 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, bell, side, bar, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, bell, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
   const { t } = useI18n();
+  // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
+  const [dragging, setDragging] = useState<number | null>(null);
+  const width = dragging ?? sidePane.width;
   return (
-    <div className="nd-frame" data-view={view}>
+    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
       <header className="nd-header">
+        {sideControls}
         <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
           <Icon>
             <path d="M4 6h16M4 12h16M4 18h16" />
@@ -53,7 +62,10 @@ export function AppFrame({ view, teams, search, bell, side, bar, banner, childre
         {search}
         {bell}
       </header>
-      <div className="nd-side">{side}</div>
+      <div className="nd-side" id="side">
+        {side}
+        <SideDivider width={width} onDrag={setDragging} onWidth={sidePane.setWidth} />
+      </div>
       <div className="nd-body">
         {banner}
         <main id="main" tabIndex={-1}>

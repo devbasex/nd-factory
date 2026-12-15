@@ -701,6 +701,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "左ペイン",
+      "context": "platform",
+      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
       "term": "補助パネル",
       "context": "platform",
       "meaning": "Claude セッションの会話の横に開く欄。キュー・実行の詳細・承認資料・判断資料のどれか 1 つを出す",

@@ -1,0 +1,25 @@
+import { useEffect, useEffectEvent, useState } from "react";
+
+const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
+
+// macOS の Ctrl と文字の組は、入力欄の編集のキー（Ctrl K は行の終わりまでを消す、Ctrl B は 1 文字戻る）なので、取らない
+const isShortcut = (event: KeyboardEvent, letter: string, mac: boolean): boolean =>
+  event.key.toLowerCase() === letter && !event.altKey && !event.shiftKey && !event.isComposing && event.metaKey === mac && event.ctrlKey === !mac;
+
+/** Ctrl（macOS は ⌘）と文字の組で onPress を呼ぶ。返すのは、画面に出すキーの名前。active が偽の間は取らない */
+export function useShortcut(letter: string, onPress: () => void, active = true): string {
+  const [mac] = useState(isMac);
+  const press = useEffectEvent(onPress);
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isShortcut(event, letter, mac)) return;
+      event.preventDefault();
+      // 確認などのダイアログに答えている途中では、後ろの画面を変えず、上に重ねて開かない
+      if (document.querySelector("dialog[open]") === null) press();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [letter, mac, active]);
+  return mac ? `⌘${letter.toUpperCase()}` : `Ctrl ${letter.toUpperCase()}`;
+}

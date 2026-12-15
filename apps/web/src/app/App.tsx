@@ -23,8 +23,11 @@ import { teamChoices } from "../screens/local/session-list.ts";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { Bell } from "../screens/frame/bell.tsx";
+import { useMedia } from "../screens/documents/media.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
+import { SideControls } from "../screens/frame/side-controls.tsx";
+import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
@@ -40,6 +43,7 @@ import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
@@ -421,9 +425,12 @@ function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: S
   );
 }
 
-// 移っても残す、枠の選び方（一覧の並べ方と、選んだチーム）
-type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void };
-const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {} });
+// 左ペインを横に並べる幅（ui.css の区切りと同じ）
+const PANED = "(min-width: 640px)";
+
+// 移っても残す、枠の選び方（一覧の並べ方・選んだチーム・左ペインの開閉と幅）
+type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void; side: SidePane };
+const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, toggle: () => {}, setWidth: () => {} } });
 
 // 枠の一覧と帯の読み出し。サインイン画面を開いている間は置かず、読まない
 function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; onFeed: (feed: SessionFeed) => void }) {
@@ -441,6 +448,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
+  const paned = useMedia(PANED);
   const signout = useContext(SignoutContext);
   const deviceOpening = useContext(DeviceOpeningContext);
   const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
@@ -470,6 +478,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={route.id === "R2" || (route.id === "R22" && !new URLSearchParams(search).has("path")) ? "list" : "main"}
+      sidePane={choice.side}
+      sideControls={<SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />}
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
@@ -489,6 +499,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
             choice.setMode("machine");
           }}
           onTeamList={choice.setTeam}
+          side={paned ? choice.side : null}
         />
       }
       // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
@@ -549,7 +560,8 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [feed, setFeed] = useState(NO_FEED);
   const [mode, setMode] = useState<ListMode>("state");
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
-  const choice = useMemo(() => ({ mode, setMode, teamId, setTeam }), [mode, teamId, setTeam]);
+  const side = useSidePane();
+  const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
   const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);

@@ -866,6 +866,12 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* 左ペインの開閉の操作と分割線。スマートフォンでは出さない */
+.nd-side-control,
+.nd-side-divider {
+  display: none;
+}
+
 /* 左の列 */
 .nd-side {
   background: var(--color-side);
@@ -1157,8 +1163,18 @@ textarea {
   }
   .nd-frame {
     display: grid;
-    grid-template-columns: var(--size-side) minmax(0, 1fr);
+    /* 左ペインの幅。覚えた幅が広くても、狭い画面では本文を残す */
+    --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw));
+    grid-template-columns: var(--nd-side) minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
+  }
+  .nd-frame[data-side="closed"] {
+    --nd-side: 0px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nd-side-control {
+    display: inline-flex;
+    align-items: center;
   }
   .nd-header,
   .nd-bar {
@@ -1188,6 +1204,30 @@ textarea {
     block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height));
     padding: var(--space-2);
     border-inline-end: 1px solid var(--color-border);
+  }
+  .nd-frame[data-side="closed"] > .nd-side {
+    display: none;
+  }
+  /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
+  .nd-side-divider {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: calc(-1 * var(--space-4));
+    display: block;
+    inline-size: calc(var(--space-2) + var(--space-4));
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .nd-side-divider::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--space-2) - 2px);
+    inline-size: 3px;
+  }
+  .nd-side-divider:is(:hover, :active, :focus-visible)::after {
+    background: var(--color-focus);
   }
   .nd-sessions {
     flex: 1;
@@ -1718,7 +1758,7 @@ textarea {
 }
 @media (min-width: 640px) {
   .nd-panel {
-    inset-inline-start: var(--size-side);
+    inset-inline-start: var(--nd-side);
   }
   :root:has(.nd-composer) {
     scroll-padding-block-end: calc(var(--nd-bar-height) + 12rem);
@@ -1746,8 +1786,8 @@ textarea {
     border-inline-start: 1px solid var(--color-border);
   }
   /* 資料は読むものなので、会話 2・資料 3 の幅にする */
-  :root:has(.nd-panel[data-panel="approval"]) {
-    --size-panel: calc((100vw - var(--size-side)) * 0.6);
+  .nd-frame:has(.nd-panel[data-panel="approval"]) {
+    --size-panel: calc((100vw - var(--nd-side)) * 0.6);
   }
 }
 /* 承認カードと、承認資料。資料の下端に、質問・却下・承認を留める */

@@ -21,6 +21,12 @@
     "team": "Manage team {{name}}"
   },
   "frame": {
+    "side": {
+      "close": "Close left pane",
+      "open": "Open left pane",
+      "resize": "Left pane width",
+      "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset"
+    },
     "teams": {
       "label": "Teams",
       "all": "All teams",
