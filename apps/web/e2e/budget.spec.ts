@@ -75,10 +75,13 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     const [team, project] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "prj_01935b4e-7c2a-7d10-8f3e-00000000a101"];
     const machine = SESSION.split("/")[2];
     const at = "2026-01-02T23:59:00.000Z";
-    const container = { machine_id: machine, session_id: created, project_id: project, repository: "acme/web", branch: null, state: "preparing", step: "image", problem: null, unsaved: null, created_at: at, updated_at: at };
+    const container = { machine_id: machine, session_id: created, project_id: project, repository: "acme/web", branch: null, name: null, repository_facts: null, state: "preparing", step: "image", problem: null, unsaved: null, created_at: at, updated_at: at };
     world.replies["teams.list"] = listOf([{ team_id: team, name: "acme", my_role: "owner" }]);
     world.replies["projects.list"] = listOf([{ project_id: project, team_id: team, name: "acme-web" }]);
     world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z" }]);
+    // 必須の NDF の認証（GitHub と Claude）がそろったマシンだけを始める先に選べる
+    const ready = (kind: string) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null });
+    world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: machine, statuses: ["github", "claude"].map(ready), reported_at: at, running_sessions: 0, logins: [] } };
     world.replies["session_containers.create"] = { ok: true, item: { session_id: created, state: "preparing" } };
     Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf(world.calls.some((c) => c.name === "session_containers.create") ? [container] : []) });
     await stubNetwork(page, { loginReady: true, finishLogin: true });
