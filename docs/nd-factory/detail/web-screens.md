@@ -9,7 +9,6 @@ covers:
   - "apps/web/src/screens/usage.tsx"
   - "apps/web/src/screens/me-machines.tsx"
   - "apps/web/src/screens/settings/**"
-  - "apps/web/e2e/settings.spec.ts"
   - "apps/web/src/screens/shared/currency.ts"
   - "apps/web/src/screens/shared/form.ts"
   - "apps/web/src/screens/shared/settings-action.ts"
