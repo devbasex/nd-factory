@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { listOf } from "./support/local-server.ts";
-import { smallTargets } from "./support/measure.ts";
+import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「自分」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
@@ -467,7 +467,7 @@ function measureOpenItem(id: string) {
   return { gap: Math.abs(left - name.left), outside };
 }
 
-test("設定の 3 つの区分で、開いた項目の中身の左端が項目名にそろい、中身がはみ出さず、横のスクロールが出ない（#685）", async ({ page }) => {
+test("設定の 3 つの区分で、開いた項目の中身の左端が項目名にそろい、中身もボタンと見出しの文言もはみ出さず、横のスクロールが出ない（#685・#690）", async ({ page }) => {
   const wide = page.viewportSize()!;
   for (const width of [wide.width, 390]) {
     await page.setViewportSize({ width, height: wide.height });
@@ -483,6 +483,7 @@ test("設定の 3 つの区分で、開いた項目の中身の左端が項目�
         await expect(body.locator(".nd-spinner")).toHaveCount(0);
         const measured = await page.evaluate(measureOpenItem, id);
         expect({ width, url, id, ...measured, gap: measured.gap <= 1 }).toEqual({ width, url, id, gap: true, outside: [] });
+        expect({ width, url, id, labels: await overflowingLabels(page) }).toEqual({ width, url, id, labels: [] });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} ${url} ${id}`).toBe(true);
       }
     }
