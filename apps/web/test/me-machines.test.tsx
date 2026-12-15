@@ -787,7 +787,15 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(host.textContent).toContain("sub の再ログインが必要です");
     expect(host.textContent).toContain("要対応");
     expect(panel(host)!.textContent).toContain("使用率 42%");
-    expect(panel(host)!.textContent).toContain("claude auth login");
+  });
+
+  it("PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えると伝え、両方でのログインを止めない（#701）", async () => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths() }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)).not.toBeNull());
+    const text = panel(host)!.querySelector('[data-part="ndf-auth-claude"]')!.textContent;
+    // 文言の出典: i18n/ja.json の settings.machines.auth.separateLogin
+    expect(text).toContain("PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えます。PC のログインはそのまま使えます。");
+    expect(text).not.toContain("両方でログインしないでください");
   });
 
   it("必須の認証がそろえば設定済みになり、Claude アカウントを名前を付けて足せる", async () => {
