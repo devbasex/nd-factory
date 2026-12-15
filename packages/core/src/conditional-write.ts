@@ -301,6 +301,9 @@ function updateText(update: Update, ph: Placeholders): string {
   return clauses.join(" ");
 }
 
+// 更新を渡せば UpdateExpression を必ず返す（空の更新は WriteSpecError を投げる）
+export function expressionsOf(condition: Condition, update: Update): Expressions & { readonly UpdateExpression: string };
+export function expressionsOf(condition: Condition, update?: Update): Expressions;
 export function expressionsOf(condition: Condition, update?: Update): Expressions {
   const ph = new Placeholders();
   const ConditionExpression = conditionText(condition, ph);
