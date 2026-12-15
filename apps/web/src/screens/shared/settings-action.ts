@@ -12,7 +12,7 @@ type ActionNote = { key: MessageKey; alert: boolean };
 
 // 照合できない間に、画面が確かめても送ってよいと決められなかった押下。聞いた中身と、聞いた後に新しいキーで送る値
 type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: MessageKey; onConfirmed?: (item: Record<string, unknown>) => void };
-export type Asked = { ask: PressAsk; pressed: Pressed };
+type Asked = { ask: PressAsk; pressed: Pressed };
 
 export type SettingsAction = {
   run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: MessageKey, onConfirmed?: (item: Record<string, unknown>) => void): void;

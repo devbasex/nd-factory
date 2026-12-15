@@ -15,7 +15,7 @@ type Row = Record<string, unknown>;
 export type Found = { name: string; createdAt: string | null; open: string | null };
 
 /** 読み直しに使う口。frame は枠の一覧（teams.list・projects.list）を読むクライアントで、無ければ読めない */
-export type PressReads = {
+type PressReads = {
   frame: RouteClient<"frame"> | null;
   call: (name: string, items: readonly unknown[]) => Promise<ApiReply>;
 };
@@ -88,6 +88,7 @@ async function findInvitation(reads: PressReads, sent: Row): Promise<Found | nul
 /**
  * 画面が送る冪等キーつきの操作の扱い。冪等キーを持たない操作は送り直さず、照合できない間の押下の扱いを持たない。
  * 表に無い操作はテストが落とす（press-check.test.ts）
+ * @internal
  */
 export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   // 2 回送っても結果が増えない（同じものを消す・同じ導入を結ぶ・同じ招待を受ける・版を持つ）
