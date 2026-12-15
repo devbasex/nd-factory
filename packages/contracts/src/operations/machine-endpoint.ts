@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatus } from "../local-session-status.ts";
 import {
   agentId,
+  authLoginPhase,
   authLoginProblem,
   authPublicKey,
   authUrl,
@@ -14,6 +15,7 @@ import {
   BATCH_BODY_LIMIT,
   BATCH_MAX_CHUNKS,
   branchName,
+  imageBuildSteps,
   collectorState,
   containerHostState,
   containerId,
@@ -455,8 +457,10 @@ export type MachineAuthLogin = z.infer<typeof machineAuthLogin>;
 // cancelled は、画面で取り消し、マシンがまだ止め終えたと知らせていないログイン（failed の cancelled を知らせるまで返す）
 export const authLoginsResponse = z.strictObject({ logins: z.array(machineAuthLogin).max(NDF_AUTHS_MAX), cancelled: z.array(idOf("aul")).max(NDF_AUTHS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
-// waiting は URL を出したこと（デバイスの形はコード、暗号文を戻す種類は公開鍵を添える）、received は暗号文を受け取ったこと（サーバーは暗号文を消す）
+// waiting は URL を出したこと（デバイスの形はコード、暗号文を戻す種類は公開鍵を添える）、received は暗号文を受け取ったこと（サーバーは暗号文を消す）。
+// preparing は、受け取ったログインの URL を出す前の段階（初回の準備はイメージの組み立ての段を添える。分からなければ null）。準備の間は間隔ごとに送り直し、サーバーはそのたびに期限を延ばす
 export const authReport = z.discriminatedUnion("kind", [
+  z.strictObject({ login_id: idOf("aul"), kind: z.literal("preparing"), phase: authLoginPhase, steps: imageBuildSteps.nullable() }),
   z.strictObject({ login_id: idOf("aul"), kind: z.literal("waiting"), url: authUrl, user_code: authUserCode.nullable(), public_key: authPublicKey.nullable() }),
   z.strictObject({ login_id: idOf("aul"), kind: z.enum(["received", "succeeded"]) }),
   z.strictObject({ login_id: idOf("aul"), kind: z.literal("failed"), problem: authLoginProblem }),

@@ -35,7 +35,7 @@ const readLogins = async (db: Db, machineId: string): Promise<AuthLoginRow[]> =>
 const readLogin = async (db: Db, machineId: string, loginId: string): Promise<AuthLoginRow | null> => (await load<AuthLoginRow>(db, authLoginCodec, authLoginKey({ machine_id: machineId, login_id: loginId }), "local"))?.row ?? null;
 const readStates = async (db: Db, machineId: string): Promise<AuthStatesRow | null> => (await load<AuthStatesRow>(db, authStatesCodec, authStatesKey({ machine_id: machineId }), "local"))?.row ?? null;
 
-type Patch = Partial<Pick<AuthLoginRow, "state" | "url" | "user_code" | "public_key" | "sealed" | "problem" | "stopped">>;
+type Patch = Partial<Pick<AuthLoginRow, "state" | "url" | "user_code" | "public_key" | "sealed" | "problem" | "stopped" | "phase" | "build_steps" | "phase_reported_at" | "image_started_at" | "expire_at">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの書き込みの片方だけが通る
 const patched = (row: AuthLoginRow, patch: Patch, now: string, onConflict: TransactItem["onConflict"]): TransactItem => ({
@@ -65,6 +65,10 @@ function loginView(row: AuthLoginRow, nowMs: number) {
     user_code: expired ? null : row.user_code,
     public_key: expired ? null : row.public_key,
     problem: expired ? "expired" : row.problem,
+    phase: row.phase ?? null,
+    build_steps: row.build_steps ?? null,
+    image_started_at: row.image_started_at ?? null,
+    phase_reported_at: row.phase_reported_at ?? null,
     created_at: row.created_at,
     expires_at: new Date(row.expire_at * 1000).toISOString(),
   };
@@ -76,7 +80,8 @@ function getHandler(deps: LocalDeps): Handler {
     if (machine === null) return NOT_FOUND;
     const nowMs = ctx.clock.epochMs();
     const [logins, states, running] = await Promise.all([readLogins(ctx.db, machine.machine_id), readStates(ctx.db, machine.machine_id), countActiveContainers(ctx.db, machine.machine_id)]);
-    const fresh = logins.some((row) => (isDue(row, nowMs) || isCancelled(row, nowMs)) && nowMs - Date.parse(row.updated_at) < WAKE_WINDOW_MS);
+    // マシンが受け取って準備を知らせているログインは、起こさない（知らせるたびに updated_at が進む）
+    const fresh = logins.some((row) => (isDue(row, nowMs) || isCancelled(row, nowMs)) && row.phase === undefined && nowMs - Date.parse(row.updated_at) < WAKE_WINDOW_MS);
     if (fresh) await wakeMachines(deps, ctx.db, machine.user_id as Id<"usr">, { type: "auth", machineId: machine.machine_id });
     const item = {
       machine_id: machine.machine_id,
@@ -186,15 +191,27 @@ export async function authLoginsList(db: Db, machineId: Id<"mch">, nowMs: number
   return removals ? { logins, cancelled: rows.filter((row) => isCancelled(row, nowMs)).map((row) => row.login_id) } : { logins };
 }
 
-// 知らせを行に当てる。今の状態と合わない知らせは null
-function afterReport(row: AuthLoginRow, report: AuthReport): Patch | "same" | null {
+// 知らせた時刻から数えた、ログインの期限（秒）
+const expireFrom = (nowMs: number): number => Math.floor(nowMs / 1000) + AUTH_LOGIN_TTL_SECONDS;
+
+// 知らせを行に当てる。今の状態と合わない知らせは null。
+// 準備の知らせと URL の知らせは、期限をその時刻から数え直す。初回の準備の時間を、ログインの 10 分に含めない（#691）
+function afterReport(row: AuthLoginRow, report: AuthReport, nowMs: number): Patch | "same" | null {
   switch (report.kind) {
+    case "preparing": {
+      if (row.removal === true) return null;
+      // URL を出した後に遅れて届いた準備の知らせは、読み捨てる
+      if (row.state !== "requested") return row.state === "failed" || row.state === "succeeded" ? null : "same";
+      const now = new Date(nowMs).toISOString();
+      const startedAt = row.image_started_at ?? (report.phase === "image" ? now : undefined);
+      return { phase: report.phase, build_steps: report.steps, phase_reported_at: now, ...(startedAt === undefined ? {} : { image_started_at: startedAt }), expire_at: expireFrom(nowMs) };
+    }
     case "waiting": {
       if (row.removal === true) return null;
       if (row.state !== "requested") return row.state === "waiting" ? "same" : null;
       // 暗号文を戻す種類は公開鍵が要る
       if (SEALED_AUTH_KINDS.includes(row.kind) !== (report.public_key !== null)) return null;
-      return { state: "waiting", url: report.url, user_code: report.user_code, public_key: report.public_key };
+      return { state: "waiting", url: report.url, user_code: report.user_code, public_key: report.public_key, expire_at: expireFrom(nowMs) };
     }
     case "received":
       // 受け取ったら、すぐに暗号文を消す
@@ -227,7 +244,7 @@ export async function authReportsCreate(db: Db, machineId: Id<"mch">, body: unkn
   }
   for (const report of reports) {
     const row = await readLogin(db, machineId, report.login_id);
-    const after = row === null || isExpired(row.expire_at, nowMs) ? null : afterReport(row, report);
+    const after = row === null || isExpired(row.expire_at, nowMs) ? null : afterReport(row, report, nowMs);
     if (row === null || after === null) {
       results.push("closed");
       continue;

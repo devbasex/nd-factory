@@ -1,6 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
+import { listOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 
 // 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「自分」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
 // 「チーム」（R9）。項目は ?item= で開いて操作する（#621）。
@@ -322,6 +324,69 @@ test("R9 で受け入れ待ちの割り当てを受け入れると、確認の�
   await expect(note(page)).toHaveText("割り当てを受け入れました");
 });
 
+// 設定の「チーム」の一番上のチームの切り替えと、ヘッダーとのそろえ方（#684）
+const picker = (page: Page) => main(page).locator('[data-part="team-select"]');
+const headerTeams = (page: Page) => page.locator(".nd-teams");
+
+test("R9 は 2 つのチームを設定の中で切り替え、開いている項目を保つ。選んだチームをヘッダーとそろえ、「すべてのチーム」のときはヘッダーを替えない", async ({ page }) => {
+  await page.goto(`${teamUrl}?item=members`);
+  await expect(picker(page).locator(".nd-menu-button")).toHaveText("acmeオーナー");
+  await picker(page).locator(".nd-menu-button").click();
+  await expect(picker(page).locator("[data-team]")).toHaveText(["acmeオーナー", "acme-labオーナー"]);
+  await picker(page).locator(`[data-team="${TEAM_B}"]`).click();
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=members`);
+  await expect(picker(page).locator(".nd-menu-button")).toHaveText("acme-labオーナー");
+  await expect(main(page).locator('[data-item="members"] > button')).toHaveAttribute("aria-expanded", "true");
+  // ヘッダーは「すべてのチーム」のまま
+  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText("すべてのチーム");
+
+  // ヘッダーで選ぶと、設定もそのチームへ移る
+  await headerTeams(page).locator(".nd-menu-button").click();
+  await headerTeams(page).locator(`[data-team="${TEAM_A}"]`).click();
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}?item=members`);
+  await expect(picker(page).locator(".nd-menu-button")).toHaveText("acmeオーナー");
+
+  // ヘッダーでチームを選んでいれば、設定で替えるとヘッダーも替わる
+  await picker(page).locator(".nd-menu-button").click();
+  await picker(page).locator(`[data-team="${TEAM_B}"]`).click();
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=members`);
+  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText("acme-lab");
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+// 席のあるチームが 1 つだけで、名前が長い利用者。作り物の API から返す
+const LONG_NAME = `acme-${"long".repeat(20)}`;
+const ONE_TEAM = { team_id: TEAM_A, name: LONG_NAME, my_role: "owner" };
+
+test("R9 はチームが 1 つでも名前と役割と「チームを作る」を出し、幅 390 px でも名前を切らずに出す", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await stubNetwork(page, {
+    loginReady: true,
+    finishLogin: true,
+    samples: true,
+    answer: (op) =>
+      op === "teams.list"
+        ? { status: 200, json: [listOf([ONE_TEAM])] }
+        : op === "teams.get"
+          ? { status: 200, json: [{ ok: true, item: { team_id: TEAM_A, name: LONG_NAME, version: 1, created_at: "2026-01-01T00:00:00.000Z" } }] }
+          : undefined,
+  });
+  await signIn(page, `/t/${TEAM_A}?item=members`);
+  // 読み終わると、読み込み中に出した切り替えを描き直すので、読み終えてから測る
+  await expect(main(page).locator('[data-state="rows"]').first()).toBeVisible();
+  const current = picker(page).locator(".nd-menu-button");
+  await expect(current).toHaveText(`${LONG_NAME}オーナー`);
+  // 名前は折り返して、はみ出さずに読める。見えてから測る（見えない要素の幅は 0 で、測っても確かめにならない）
+  const text = current.locator(".nd-menu-text");
+  await expect(text).toBeVisible();
+  expect(await text.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await current.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
+  await current.click();
+  await expect(picker(page).locator("[data-team]")).toHaveText([`${LONG_NAME}オーナー`]);
+  await expect(picker(page).getByRole("button", { name: "チームを作る", exact: true })).toBeVisible();
+  await expect(picker(page).getByRole("button", { name: "すべてのチーム" })).toHaveCount(0);
+});
+
 // 設定の「チーム」の利用量と上限・監査ログ（旧 R12・R13。#28 の受け入れ条件 18）。見本のチームの値
 // （packages/contracts/src/operations/usage.ts・delegations.ts）
 const usageUrl = `${DUMMY}/t/${TEAM_A}?item=usage`;
@@ -373,4 +438,53 @@ test("監査ログは記録の項目を出し、メンバーには自分と自�
   await expect(main(page).getByLabel("主体")).toHaveCount(0);
   await expect(main(page).getByLabel("入口")).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
+});
+
+// 設定の 3 つの区分の項目をすべて開き、中身の左端が項目名の左端にそろい、中身がはみ出さないことを確かめる（#685）。
+// 幅は、この project の幅と 390 px
+const SETTINGS_TABS = [`${DUMMY}/me`, `${DUMMY}/me/machines`, teamUrl];
+
+// 開いた項目の、項目名と中身の左端の差と、中身の左右からはみ出した要素。中で横に流す欄（overflow が visible でない）の中は数えない
+function measureOpenItem(id: string) {
+  const row = document.querySelector(`main [data-item="${id}"]`)!;
+  const name = row.querySelector(".nd-settings-name")!.getBoundingClientRect();
+  const body = row.querySelector(".nd-settings-body")!;
+  const box = body.getBoundingClientRect();
+  const style = getComputedStyle(body);
+  const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+  const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+  const clipped = (el: Element) => {
+    for (let at = el.parentElement; at !== null && at !== body; at = at.parentElement) if (getComputedStyle(at).overflowX !== "visible") return true;
+    return false;
+  };
+  const outside = [...body.querySelectorAll("*")]
+    .filter((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1 || clipped(el)) return false;
+      return rect.left < left - 1 || rect.right > right + 1;
+    })
+    .map((el) => `${el.tagName.toLowerCase()}.${el.className}`);
+  return { gap: Math.abs(left - name.left), outside };
+}
+
+test("設定の 3 つの区分で、開いた項目の中身の左端が項目名にそろい、中身がはみ出さず、横のスクロールが出ない（#685）", async ({ page }) => {
+  const wide = page.viewportSize()!;
+  for (const width of [wide.width, 390]) {
+    await page.setViewportSize({ width, height: wide.height });
+    for (const url of SETTINGS_TABS) {
+      await page.goto(url);
+      await expect(main(page).locator("[data-item]").first()).toBeVisible();
+      const ids = await main(page).locator("[data-item]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-item")!));
+      for (const id of ids) {
+        await page.goto(`${url}?item=${id}`);
+        const body = main(page).locator(`[data-item="${id}"] .nd-settings-body`);
+        await expect(body).toBeVisible();
+        // 読み込み中の印は回って外接の四角が広がるので、読み終えてから測る
+        await expect(body.locator(".nd-spinner")).toHaveCount(0);
+        const measured = await page.evaluate(measureOpenItem, id);
+        expect({ width, url, id, ...measured, gap: measured.gap <= 1 }).toEqual({ width, url, id, gap: true, outside: [] });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} ${url} ${id}`).toBe(true);
+      }
+    }
+  }
 });

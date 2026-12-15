@@ -7,6 +7,7 @@ import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { MachineRegisterScreen } from "../src/screens/me-machine-setup.tsx";
+import { loginStage } from "../src/screens/me-ndf-auths.tsx";
 import { MachinesScreen } from "../src/screens/me-machines.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
@@ -862,6 +863,90 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(calls.some((c) => c.name === "ndf_auths.delete")).toBe(false);
     click(dialogButton("外す"));
     await until(() => expect(calls.find((c) => c.name === "ndf_auths.delete")?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" }));
+  });
+
+  describe("待っている間の印（#691）", () => {
+    const at = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+    const github = (over: Row) => login({ kind: "github", name: null, state: "requested", url: null, phase: null, build_steps: null, image_started_at: null, phase_reported_at: null, created_at: at(1), ...over });
+    const opened = (logins: Row[], more: Record<string, (item: Row) => unknown> = {}) =>
+      machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, logins }) }), ...more }), at: "/me/machines?item=auth" });
+    const working = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="ndf-auth-login"] [data-part="working"]');
+
+    it("段階は、受け取り・準備の知らせ・コード・確かめの順に決まり、60 秒応答が無ければ応答が無いとする", () => {
+      const base = { state: "requested", phase: null, created_at: at(0), phase_reported_at: null } as const;
+      expect(loginStage(base, NOW + 59_000)).toBe("connecting");
+      expect(loginStage(base, NOW + 60_000)).toBe("noResponse");
+      expect(loginStage({ ...base, phase: "image", phase_reported_at: at(-600) }, NOW + 610_000)).toBe("image");
+      expect(loginStage({ ...base, phase: "image", phase_reported_at: at(0) }, NOW + 60_000)).toBe("noResponse");
+      expect(loginStage({ ...base, phase: "starting", phase_reported_at: at(0) }, NOW)).toBe("starting");
+      expect(loginStage({ ...base, state: "waiting" }, NOW + 3_600_000)).toBe("code");
+      expect(loginStage({ ...base, state: "received" }, NOW)).toBe("checking");
+    });
+
+    it("PC が受け取る前は回る印と「PC に接続しています」を、項目の行には「準備中」を出す", async () => {
+      const { host } = opened([github({})]);
+      await until(() => expect(working(host)?.textContent).toContain("PC に接続しています"));
+      expect(working(host)?.getAttribute("data-indicator")).toBe("spinner");
+      expect(working(host)?.querySelector('[role="status"]')?.textContent).toBe("PC に接続しています");
+      expect(panel(host)!.querySelector('[data-part="ndf-auth-github"]')?.textContent).toContain("準備中");
+    });
+
+    it("初回の準備は、段の数のバーと経過時間と一文を出す。段の数が分からなければ回る印と経過時間を出す", async () => {
+      const { host } = opened([github({ phase: "image", build_steps: { step: 3, total: 8 }, image_started_at: at(95), phase_reported_at: at(5) })]);
+      await until(() => expect(working(host)?.textContent).toContain("初回の準備をしています。数分かかります（2 回目からは不要です）"));
+      const bar = working(host)!.querySelector("progress")!;
+      expect([bar.value, bar.max]).toEqual([3, 8]);
+      expect(working(host)!.textContent).toContain("3 / 8 段");
+      expect(working(host)!.textContent).toContain("経過 1 分 35 秒");
+      unmountAll();
+      const unknown = opened([github({ phase: "image", image_started_at: at(10), phase_reported_at: at(5) })]).host;
+      await until(() => expect(working(unknown)?.getAttribute("data-indicator")).toBe("spinner"));
+      expect(working(unknown)!.querySelector("progress")).toBeNull();
+      expect(working(unknown)!.textContent).toContain("経過 0 分 10 秒");
+    });
+
+    it("用意が済むと「ログインを準備しています」、コードが出たらその下に許可を待つ印、許可の後は確かめている印を出す", async () => {
+      const { host } = opened([github({ phase: "starting", phase_reported_at: at(1) })]);
+      await until(() => expect(working(host)?.textContent).toContain("ログインを準備しています"));
+      unmountAll();
+      const code = opened([github({ state: "waiting", user_code: "ABCD-1234", url: "https://github.com/login/device" })]).host;
+      await until(() => expect(working(code)?.textContent).toContain("GitHub での許可を待っています"));
+      expect(buttonNamed(code, "許可の画面を開く")).toBeDefined();
+      unmountAll();
+      const checking = opened([login({ state: "received", url: null })]).host;
+      await until(() => expect(working(checking)?.textContent).toContain("PC が設定を確かめています"));
+    });
+
+    it("PC から 60 秒応答が無ければ、確かめることと「やり直す」を出し、押すと取り消してから始め直す", async () => {
+      const { host, calls } = opened([github({ created_at: at(61) })], {
+        "ndf_auth_logins.cancel": () => ({ ok: true, item: { login_id: LOGIN, state: "failed" } }),
+        "ndf_auth_logins.create": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }),
+      });
+      await until(() => expect(host.querySelector('[data-part="ndf-auth-no-response"]')).not.toBeNull());
+      const alert = host.querySelector<HTMLElement>('[data-part="ndf-auth-no-response"]')!;
+      expect(alert.getAttribute("role")).toBe("alert");
+      expect(alert.textContent).toContain("PC から応答がありません");
+      expect(alert.textContent).toContain("起きているか");
+      click(buttonNamed(alert, "やり直す"));
+      await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "github" }));
+      expect(calls.findIndex((c) => c.name === "ndf_auth_logins.cancel")).toBeLessThan(calls.findIndex((c) => c.name === "ndf_auth_logins.create"));
+    });
+
+    it("初回の準備の失敗は、ログインの失敗にまとめず理由と直し方を出す。済んだら設定済みの印を出し、処理中の印を消す", async () => {
+      const { host } = opened([github({ state: "failed", problem: "image_failed" })]);
+      await until(() => expect(panel(host)?.textContent).toContain("初回の準備"));
+      expect(panel(host)!.textContent).toContain("Docker が動いているか");
+      expect(panel(host)!.textContent).not.toContain("ログインを進められませんでした");
+      unmountAll();
+      const done = opened([github({ state: "succeeded" })]).host;
+      await until(() => expect(panel(done)?.querySelector('[data-part="ndf-auth-github"] [role="status"]')?.textContent).toContain("✓設定済み"));
+      expect(panel(done)!.querySelector('[data-part="working"]')).toBeNull();
+    });
+
+    it("認証を外している間も、同じ処理中の印を出す", async () => {
+      const { host } = opened([github({ removal: true })]);
+      await until(() => expect(host.querySelector('[data-part="ndf-auth-removal"] [data-part="working"]')?.textContent).toContain("GitHub"));
+    });
   });
 
   it("外した認証は未設定になり、外せなかったアカウントは理由を出す。外している間は取り消しを出さない", async () => {

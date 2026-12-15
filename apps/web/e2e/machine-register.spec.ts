@@ -29,6 +29,10 @@ const githubLogin = (over: Record<string, unknown>) => ({
   user_code: "ABCD-1234",
   public_key: null,
   problem: null,
+  phase: null,
+  build_steps: null,
+  image_started_at: null,
+  phase_reported_at: null,
   created_at: "2026-01-03T00:00:00.000Z",
   expires_at: "2026-01-03T00:10:00.000Z",
   ...over,
@@ -109,6 +113,14 @@ test("NDF の認証の途中で読み直しても、同じログインのコー�
   w.replies["ndf_auths.get"] = auths({ logins: [githubLogin({ state: "requested", url: null, user_code: null })] });
   await start.click();
   await expect.poll(() => calls(w, "ndf_auth_logins.create")).toBe(1);
+  // 初回の準備の間は、段の数のバーと一文と経過時間を出し、行にも準備中と出す（#691）
+  const now = new Date().toISOString();
+  w.replies["ndf_auths.get"] = auths({ logins: [githubLogin({ state: "requested", url: null, user_code: null, phase: "image", build_steps: { step: 3, total: 8 }, image_started_at: now, phase_reported_at: now })] });
+  const working = page.locator('main [data-part="ndf-auth-login"] [data-part="working"]');
+  await expect(working.getByRole("status")).toHaveText("初回の準備をしています。数分かかります（2 回目からは不要です）", { timeout: 10_000 });
+  await expect(working.locator("progress")).toHaveAttribute("value", "3");
+  await expect(working).toContainText("経過");
+  await expect(github).toContainText("準備中");
   w.replies["ndf_auths.get"] = auths({ logins: [githubLogin({})] });
   await expect(page.locator('main [data-part="ndf-auth-user-code"]')).toHaveText("ABCD-1234", { timeout: 10_000 });
 

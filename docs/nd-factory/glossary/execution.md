@@ -17,6 +17,7 @@
 | セッションのコンテナ | — | 画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf queue・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | Docker のサイドカー | — | docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない | — | — | `docs/nd-factory/detail/machines.md` |
 | 認証ボリューム | — | Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする | — | — | `docs/nd-factory/detail/machines.md` |
+| ログインの待ちのコンテナ | — | 画面からの Claude アカウントの追加で、NDF が 1 段目で残す認証コードの待ちを 2 段目まで生かしておく、認証ボリュームだけをマウントしたコンテナ。ログイン 1 回に 1 つで、2 段とも `docker exec` で打つ。2 段目が済むか・取り消すか・10 分の期限で消え、nd ランタイムを起こし直した後の残りも消す | — | — | `docs/nd-factory/detail/machines.md` |
 | 登録コード | — | 手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 確認コード | — | マシンの登録で、見つかった端末が本人のものかを確認するために画面にだけ出す 6 桁の数字。ターミナルで打ってもらい、端末キーに結び付けて照合する | — | — | `docs/nd-factory/detail/machines.md` |
 | キュー | — | 1 つのコンテナの `ndf queue` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの | スプリント | — | `docs/nd-factory/detail/runner.md` |
@@ -28,3 +29,4 @@
 | 動作環境 | — | 手元のマシンでセッションを動かすために要るもの（Docker・Node.js・nd ランタイム・コンテナイメージ）と、その状態 | — | — | `docs/nd-factory/detail/web-routes.md` |
 | NDF の認証 | — | マシンの中で NDF が使う GitHub・Claude アカウント・Codex などのログイン。nd-factory へのサインインと、チームの GitHub App の導入とは別のもの | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 認証コード | — | Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する | — | — | `docs/nd-factory/detail/machines.md` |
+| 初回の準備 | — | マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを組み立てること。数分かかり、2 回目からは要らない | — | — | `docs/nd-factory/detail/machines.md` |

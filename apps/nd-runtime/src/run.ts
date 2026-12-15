@@ -428,6 +428,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     collectorName: collector.name,
     bundlePath: collector.bundlePath,
     signal,
+    now,
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
   });
@@ -435,7 +436,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const ndfAuths = createNdfAuthManager({
     docker: collector.docker,
     stream: deps.dockerStream ?? createStreamRunner("docker"),
-    authArgs: (command, build, name) => sessionContainers.authArgs(command, build, name),
+    authArgs: (command, build, name, onImage) => sessionContainers.authArgs(command, build, name, onImage),
+    authHoldArgs: (name, seconds, onImage) => sessionContainers.authHoldArgs(name, seconds, onImage),
+    authExecArgs: (name, command) => sessionContainers.authExecArgs(name, command),
+    authHolds: () => sessionContainers.authHolds(),
     now,
     onReport: () => waker.wake(),
     // 理由のコードだけを残す。URL・コード・認証コードは書かない
@@ -1093,7 +1097,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const places = await heartbeatPlaces();
     if (!muted && !paused) await checkProcesses(places ?? []);
     const containers = paused ? undefined : await sessionContainers.state();
-    if (containers?.state === "ready") ndfAuths.refresh();
+    if (containers?.state === "ready") {
+      ndfAuths.refresh();
+      // 登録が済んで Docker を使えると分かったら、セッションと認証が待たずに済むよう、イメージを裏で用意する（#691）
+      sessionContainers.prepareImage();
+    }
     const queues = paused ? [] : changedQueues();
     const body = { ...heartbeatBody(current, places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }) };
     const sentAt = now();

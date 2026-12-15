@@ -206,6 +206,26 @@ textarea {
   border-radius: 50%;
   animation: nd-spin 1s linear infinite;
 }
+.nd-working {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.nd-working > p {
+  margin: 0;
+}
+.nd-working > [data-part="working-detail"] {
+  grid-column: 2;
+}
+.nd-working .nd-spinner {
+  inline-size: 1em;
+  block-size: 1em;
+}
+.nd-working progress {
+  inline-size: 6em;
+  accent-color: var(--color-primary-bg);
+}
 @keyframes nd-spin {
   to {
     transform: rotate(1turn);
@@ -915,12 +935,28 @@ textarea {
   position: static;
   margin-inline-start: var(--space-1);
 }
+/* 設定の「チーム」の一番上のチームの切り替え。狭い幅でも名前を切らずに折り返す */
+.nd-settings-team {
+  margin-block-end: var(--space-3);
+}
+.nd-settings-team .nd-menu-text,
+.nd-settings-team .nd-menu-panel li > button > span {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nd-settings-team > .nd-menu-panel {
+  inline-size: min(20rem, calc(100vw - 2 * var(--space-4)));
+}
 .nd-settings-items {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 .nd-settings-item {
+  /* 状態の印の幅と、印から項目名までの間隔。開いた中身の左端を項目名にそろえるのに使う */
+  --nd-settings-mark-size: 1.5em;
+  --nd-settings-indent: calc(var(--nd-settings-mark-size) + var(--space-2));
   border-block-end: 1px solid var(--color-border);
 }
 .nd-settings-head {
@@ -945,7 +981,8 @@ textarea {
   overflow-wrap: anywhere;
 }
 .nd-settings-mark {
-  inline-size: 1.5em;
+  flex: none;
+  inline-size: var(--nd-settings-mark-size);
   text-align: center;
 }
 .nd-settings-item[data-item-state="action"] [data-part="item-state"],
@@ -954,6 +991,7 @@ textarea {
 }
 .nd-settings-body {
   padding-block-end: var(--space-3);
+  padding-inline-start: var(--nd-settings-indent);
 }
 
 /* 下端の帯。スマートフォンでは出さない */

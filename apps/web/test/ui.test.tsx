@@ -37,8 +37,8 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(23);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(23);
+    expect(CATALOG).toHaveLength(24);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(24);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
   });
 });

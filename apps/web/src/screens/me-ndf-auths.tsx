@@ -11,6 +11,7 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ExternalLinkDialog } from "../ui/external-link-dialog.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
+import { WorkingNote } from "../ui/working-note.tsx";
 import type { ItemState } from "./settings/settings-frame.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -18,7 +19,7 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // R19 の「NDF の認証」の項目（#626。machines.md の「画面からの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直し、認証を 1 つずつ外す。
 // 認証コードは、マシンが出した公開鍵でこのブラウザーの中で暗号化してから送り、平文はこの部品の入力欄の外へ出さない（送ったら消す）。
-// ログインの途中は、マシンが URL とコードを出すまで間隔ごとに読み直す
+// ログインの途中は、マシンが URL とコードを出すまで間隔ごとに読み直す。待っている間は、どの段階でも処理中の印と、今していることの一文を出す（#691）
 
 export type NdfAuths = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "ndf_auths.get" }>>, { ok: true }>["item"];
 type Login = NdfAuths["logins"][number];
@@ -27,6 +28,10 @@ type Kind = Status["kind"];
 
 // 読み直す間隔（ミリ秒）
 const POLL_MS = 2_000;
+// マシンからの応答がこの長さ無ければ、応答が無いと出す（ミリ秒）。nd ランタイムは準備の間 20 秒ごとに知らせ直す
+const NO_RESPONSE_MS = 60_000;
+// 応答の無さを見直す間隔（ミリ秒）
+const STAGE_TICK_MS = 5_000;
 const OPEN_STATES: ReadonlySet<Login["state"]> = new Set(["requested", "waiting", "sent", "received"]);
 const REQUIRED: readonly Kind[] = ["github", "claude"];
 const OPTIONAL: readonly Kind[] = ["codex", "kiro"];
@@ -46,9 +51,26 @@ const PROBLEM_KEYS: Record<NonNullable<Login["problem"]>, MessageKey> = {
   account_in_use: "settings.machines.auth.problems.account_in_use",
   cli_missing: "settings.machines.auth.problems.cli_missing",
   cli_failed: "settings.machines.auth.problems.cli_failed",
+  image_failed: "settings.machines.auth.problems.image_failed",
+  ndf_mismatch: "settings.machines.auth.problems.ndf_mismatch",
 };
 
 const REMOVAL_PROBLEM_KEYS: Partial<typeof PROBLEM_KEYS> = { expired: "settings.machines.auth.removalProblems.expired", account_in_use: "settings.machines.auth.removalProblems.account_in_use" };
+
+/**
+ * 進めているログインの、画面に出す段階。connecting マシンがまだ受け取っていない・noResponse マシンから 60 秒応答が無い・image 初回の準備・
+ * starting ログインの CLI を起こしている・code コードか URL が出た・checking 許可の後にマシンが確かめている。テストが段階の決め方を照合する @internal
+ */
+export type LoginStage = "connecting" | "noResponse" | "image" | "starting" | "code" | "checking";
+
+/** @internal */
+export function loginStage(login: Pick<Login, "state" | "phase" | "created_at" | "phase_reported_at">, nowMs: number): LoginStage {
+  if (login.state === "waiting") return "code";
+  if (login.state !== "requested") return "checking";
+  const heard = login.phase_reported_at ?? login.created_at;
+  if (nowMs - Date.parse(heard) >= NO_RESPONSE_MS) return "noResponse";
+  return login.phase ?? "connecting";
+}
 
 /** マシンの NDF の認証を読む。マシンがまだ無ければ読まない（null） */
 export function useNdfAuths(client: RouteClient<"R19">, io: ScreenIo, machineId: string | null, pollMs = POLL_MS): { value: NdfAuths | null; reload: () => void } {
@@ -88,6 +110,8 @@ export function ndfAuthsState(value: NdfAuths | null): ItemState | null {
 export function NdfAuthsSummary({ value }: { value: NdfAuths | null }) {
   const { t } = useI18n();
   if (value === null) return null;
+  // ダイアログを閉じても準備は続くので、項目の行にも出す
+  if (value.logins.some((login) => !login.removal && OPEN_STATES.has(login.state))) return <StatusBadge tone="running" labelKey="settings.machines.auth.preparingValue" />;
   const relogin = value.statuses.find((s) => s.state === "relogin");
   if (relogin !== undefined) return <>{t("settings.machines.auth.reloginValue", { name: relogin.name ?? t(KIND_KEYS[relogin.kind].title) })}</>;
   if (!REQUIRED.every((kind) => ready(value, kind))) return <>{t("settings.machines.auth.requiredLeft")}</>;
@@ -123,7 +147,12 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
     return (
       <li key={kind} data-part={`ndf-auth-${kind}`}>
         <p>
-          {kind === "claude" ? null : <StatusBadge tone={STATE_TONES[status?.state ?? "unset"]} labelKey={STATE_KEYS[status?.state ?? "unset"]} />} <strong>{t(KIND_KEYS[kind].title)}</strong>
+          {kind === "claude" ? null : busy ? (
+            <StatusBadge tone="running" labelKey="settings.machines.auth.preparingValue" />
+          ) : (
+            <StatusBadge tone={STATE_TONES[status?.state ?? "unset"]} labelKey={STATE_KEYS[status?.state ?? "unset"]} />
+          )}{" "}
+          <strong>{t(KIND_KEYS[kind].title)}</strong>
         </p>
         <p className="nd-note">{t(KIND_KEYS[kind].lead)}</p>
         {kind === "claude" ? (
@@ -149,7 +178,11 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
       <p className="nd-note">{t("settings.machines.auth.lead")}</p>
       <ActionNotes action={action} online={online} />
       {open.map((login) =>
-        login.removal ? <OpenRemoval key={login.login_id} login={login} /> : <OpenLogin key={login.login_id} login={login} client={client} io={io} machineId={machineId} reload={reload} />,
+        login.removal ? (
+          <OpenRemoval key={login.login_id} login={login} />
+        ) : (
+          <OpenLogin key={login.login_id} login={login} client={client} io={io} machineId={machineId} reload={reload} onRetry={() => start(login.kind, login.name ?? undefined)} />
+        ),
       )}
       <h3>{t("settings.machines.auth.required")}</h3>
       <ul>{REQUIRED.map(row)}</ul>
@@ -225,7 +258,13 @@ function ClaudeAccounts({ statuses, logins, busy, online, onRelogin, onRemove }:
 
 function LoginResult({ login }: { login: Login }) {
   const { t } = useI18n();
-  if (login.state === "succeeded") return <p className="nd-note">{t(login.removal ? "settings.machines.auth.removed" : "settings.machines.auth.succeeded")}</p>;
+  if (login.state === "succeeded") {
+    return (
+      <p className="nd-note" role="status">
+        {login.removal ? t("settings.machines.auth.removed") : <StatusBadge tone="done" labelKey="settings.states.done" />}
+      </p>
+    );
+  }
   const problem = login.problem ?? "cli_failed";
   return (
     <p className="nd-note" role="alert">
@@ -239,14 +278,22 @@ function OpenRemoval({ login }: { login: Login }) {
   const { t } = useI18n();
   return (
     <section className="nd-machine-item" data-part="ndf-auth-removal">
-      <p className="nd-note">{t("settings.machines.auth.removing", { name: titleOf(t, login) })}</p>
+      <WorkingNote label={t("settings.machines.auth.removing", { name: titleOf(t, login) })} />
     </section>
   );
 }
 
 // 進めているログイン 1 つ。マシンの用意を待ち、URL とコードを出し、Claude アカウントは認証コードを暗号化して送る
-function OpenLogin({ login, client, io, machineId, reload }: { login: Login; client: RouteClient<"R19">; io: ScreenIo; machineId: string; reload: () => void }) {
-  const { t } = useI18n();
+function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: Login; client: RouteClient<"R19">; io: ScreenIo; machineId: string; reload: () => void; onRetry: () => void }) {
+  const { t, now } = useI18n();
+  const [, setTick] = useState(0);
+  // 読み直しで値が変わらなくても、応答の無さを見直す
+  useEffect(() => {
+    if (login.state !== "requested") return;
+    const timer = setInterval(() => setTick((n) => n + 1), STAGE_TICK_MS);
+    return () => clearInterval(timer);
+  }, [login.state]);
+  const stage = loginStage(login, now());
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const online = io.online();
   const [code, setCode] = useState("");
@@ -266,12 +313,28 @@ function OpenLogin({ login, client, io, machineId, reload }: { login: Login; cli
   };
   const title = titleOf(t, login);
   return (
-    <section className="nd-machine-item" data-part="ndf-auth-login" data-state={login.state} aria-label={title}>
+    <section className="nd-machine-item" data-part="ndf-auth-login" data-state={login.state} data-stage={stage} aria-label={title}>
       <p>
         <strong>{title}</strong>
       </p>
       <ActionNotes action={action} online={online} />
-      {login.state === "requested" ? <p className="nd-note">{t("settings.machines.auth.preparing")}</p> : null}
+      {stage === "connecting" ? <WorkingNote label={t("settings.machines.auth.connecting")} /> : null}
+      {stage === "image" ? <WorkingNote label={t("settings.machines.auth.imageBuilding")} steps={login.build_steps} since={login.image_started_at} /> : null}
+      {stage === "starting" ? <WorkingNote label={t("settings.machines.auth.starting")} /> : null}
+      {stage === "noResponse" ? (
+        <div role="alert" data-part="ndf-auth-no-response">
+          <p>{t("settings.machines.auth.noResponse")}</p>
+          <p className="nd-note">{t("settings.machines.auth.noResponseHelp")}</p>
+          <Button
+            variant="primary"
+            needsConnection={!online}
+            disabled={action.busy}
+            onClick={() => action.run("ndf_auth_logins.cancel", {}, { ids }, "settings.machines.auth.cancelled", onRetry)}
+          >
+            {t("settings.machines.auth.retry")}
+          </Button>
+        </div>
+      ) : null}
       {login.state === "waiting" && login.url !== null ? (
         <>
           {login.user_code === null ? null : (
@@ -286,7 +349,10 @@ function OpenLogin({ login, client, io, machineId, reload }: { login: Login; cli
             {t("settings.machines.auth.openSite")}
           </Button>
           {login.public_key === null ? (
-            <p className="nd-note">{t("settings.machines.auth.waitingDevice")}</p>
+            <>
+              <WorkingNote label={t("settings.machines.auth.waitingApproval", { name: t(KIND_KEYS[login.kind].title) })} />
+              <p className="nd-note">{t("settings.machines.auth.waitingDevice")}</p>
+            </>
           ) : (
             <>
               <p className="nd-note">{t("settings.machines.auth.pasteLead")}</p>
@@ -299,7 +365,7 @@ function OpenLogin({ login, client, io, machineId, reload }: { login: Login; cli
           )}
         </>
       ) : null}
-      {login.state === "sent" || login.state === "received" ? <p className="nd-note">{t("settings.machines.auth.checking")}</p> : null}
+      {stage === "checking" ? <WorkingNote label={t("settings.machines.auth.checking")} /> : null}
       <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("ndf_auth_logins.cancel", {}, { ids }, "settings.machines.auth.cancelled")}>
         {t("common.cancel")}
       </Button>

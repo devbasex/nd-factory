@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { authLoginProblem, authLoginState, authPublicKey, authUrl, authUserCode, ndfAccountName, ndfAuthKind, ndfAuthStatus, NDF_AUTHS_MAX, sealedCode } from "../rows/local.ts";
+import { authLoginPhase, authLoginProblem, authLoginState, authPublicKey, authUrl, authUserCode, ndfAccountName, ndfAuthKind, ndfAuthStatus, NDF_AUTHS_MAX, imageBuildSteps, sealedCode } from "../rows/local.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
@@ -27,6 +27,12 @@ const login = z.strictObject({
   // 画面が認証コードを暗号化する公開鍵。claude で、マシンが出した後だけ
   public_key: authPublicKey.nullable(),
   problem: authLoginProblem.nullable(),
+  // URL を出す前の段階（#691）。マシンがまだ受け取っていなければ null。初回の準備（image）は、イメージの組み立ての段（分からなければ null）と始めた時刻を添える
+  phase: authLoginPhase.nullable(),
+  build_steps: imageBuildSteps.nullable(),
+  image_started_at: at.nullable(),
+  // マシンが最後に準備を知らせた時刻。画面は、受け取りも知らせも無いまま時間が経ったら、マシンが応答しないと出す
+  phase_reported_at: at.nullable(),
   created_at: at,
   expires_at: at,
 });
@@ -53,6 +59,10 @@ const loginOf = (n: number, over: Partial<Login>): Login => ({
   user_code: null,
   public_key: null,
   problem: null,
+  phase: null,
+  build_steps: null,
+  image_started_at: null,
+  phase_reported_at: null,
   created_at: "2026-01-03T00:00:00.000Z",
   expires_at: "2026-01-03T00:10:00.000Z",
   ...over,
@@ -95,7 +105,17 @@ export const NDF_AUTH_OPERATIONS = [
         }),
         one({ machine_id: MACHINE, statuses: STATUSES.slice(0, 1), reported_at: "2026-01-03T00:00:00.000Z", running_sessions: 0, logins: [loginOf(2, { state: "waiting", url: "https://github.com/login/device", user_code: "ABCD-1234" })] }),
       ],
-      edge: [one({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [loginOf(3, { kind: "claude", name: "main", state: "failed", problem: "rejected" })] })],
+      edge: [
+        one({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [loginOf(3, { kind: "claude", name: "main", state: "failed", problem: "rejected" })] }),
+        // 初回の準備中。イメージの組み立ての段を出す
+        one({
+          machine_id: MACHINE,
+          statuses: [],
+          reported_at: null,
+          running_sessions: 0,
+          logins: [loginOf(4, { phase: "image", build_steps: { step: 3, total: 8 }, image_started_at: "2026-01-03T00:00:01.000Z", phase_reported_at: "2026-01-03T00:02:00.000Z", expires_at: "2026-01-03T00:12:00.000Z" })],
+        }),
+      ],
     },
   }),
   // 設定した認証を 1 つ外す。マシンが認証ボリュームから消す。同じ相手のログインか外す指示が終わっていなければ 409。

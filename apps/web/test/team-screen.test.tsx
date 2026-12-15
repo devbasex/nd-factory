@@ -10,7 +10,7 @@ import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usersDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { useLocation } from "react-router";
+import { Route, Routes, useLocation, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps } from "../src/app/App.tsx";
 import type { BootState } from "../src/app/boot.ts";
@@ -22,6 +22,8 @@ import { createI18n } from "../src/i18n/context.ts";
 import type { Locale } from "../src/i18n/locales.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
+import type { HeaderTeam } from "../src/screens/settings/attention.ts";
+import { SettingsPlaceContext } from "../src/screens/settings/attention.ts";
 import { TeamScreen } from "../src/screens/team.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -505,11 +507,6 @@ describe("チーム（R9）", () => {
     });
   });
 
-  it("チームの区分にはチームを作る操作を置かない（自分の所属チームとヘッダーの切り替えから作る）", async () => {
-    const { host } = screen(handlerOf());
-    await rowsReady(host);
-    expect(buttonNamed(host, "チームを作る")).toBeUndefined();
-  });
 
   it("受け入れ待ちの割り当ては、止め終えたものだけ受け入れられ、確認の後に移行・受け入れ先・版を送る", async () => {
     const { host, named } = screen(handlerOf());
@@ -551,6 +548,137 @@ describe("チーム（R9）", () => {
     click(buttonNamed(seatRow(host, member["user_id"]), "持ち主にする"));
     await until(() => expect(host.textContent).toContain("つながると使えます"));
     expect(named("seats.update")).toHaveLength(0);
+  });
+});
+
+// 設定の「チーム」の一番上のチームの切り替えと、ヘッダーで選んだチームとのそろえ方（#684）。
+// ルートの teamId を URL から読み、移った先のチームで画面を作り直す
+describe("チーム（R9）のチームの切り替え", () => {
+  const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+  const ONE = [{ team_id: TEAM_ID, name: "acme", my_role: "owner" }];
+  const TWO = [...ONE, { team_id: TEAM_B, name: "acme-lab", my_role: "member" }];
+
+  function Routed({ client, io, frame }: { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState }) {
+    const params = useParams();
+    return <TeamScreen client={client} io={io} role="unknown" frame={frame} self={null} params={params as { teamId: string }} />;
+  }
+
+  function placed(options: { teams?: FrameState["teams"]; selected?: string | null; picked?: HeaderTeam["picked"] } = {}) {
+    const client = { call: async (name: string, items: readonly Row[]) => reply([handlerOf()(name, items[0]!)]) } as unknown as RouteClient<"R9">;
+    const io = ioOf(deviceOf().device);
+    const frame = { ...frameOf("owner", vi.fn()), teams: options.teams ?? TWO };
+    const select = vi.fn();
+    const draw = (picked: HeaderTeam["picked"], selected: string | null) => (
+      <SettingsPlaceContext value={{ attention: [], teamId: null, header: { selected, picked, select } }}>
+        <Routes>
+          <Route path="/t/:teamId" element={<Routed client={client} io={io} frame={frame} />} />
+        </Routes>
+        <Where />
+      </SettingsPlaceContext>
+    );
+    const view = render(draw(options.picked ?? null, options.selected === undefined ? TEAM_ID : options.selected), createI18n("ja", "UTC", () => NOW), `/t/${TEAM_ID}?item=members`);
+    // ヘッダーで選ぶと、選んでいるチームも替わる
+    return { ...view, select, pick: (picked: NonNullable<HeaderTeam["picked"]>) => view.rerender(draw(picked, picked.teamId)) };
+  }
+
+  const picker = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="team-select"]');
+  const openList = (host: HTMLElement) => click(picker(host)?.querySelector(".nd-menu-button"));
+  const chooseTeam = (host: HTMLElement, teamId: string) => {
+    openList(host);
+    click(picker(host)?.querySelector(`[data-team="${teamId}"]`));
+  };
+  const at = (host: HTMLElement) => `${where(host).dataset["path"]}${where(host).dataset["search"]}`;
+
+  it("チームが 1 つでも、一番上に名前と自分の役割を出し、一覧の末尾に「チームを作る」を置く。「すべてのチーム」は出さない", async () => {
+    const { host } = placed({ teams: ONE });
+    await rowsReady(host);
+    expect(picker(host)?.querySelector(".nd-menu-button")?.textContent).toBe("acmeオーナー");
+    openList(host);
+    expect([...picker(host)!.querySelectorAll("[data-team]")].map((b) => b.getAttribute("data-team"))).toEqual([TEAM_ID]);
+    expect(buttonNamed(picker(host)!.querySelector(".nd-menu-foot")!, "チームを作る")).toBeDefined();
+  });
+
+  it("設定の中でほかのチームを選ぶと、開いている項目を保ってそのチームへ移る", async () => {
+    const { host } = placed();
+    await rowsReady(host);
+    chooseTeam(host, TEAM_B);
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await rowsReady(host);
+    expect(picker(host)?.querySelector(".nd-menu-button")?.textContent).toBe("acme-labメンバー");
+  });
+
+  it("ヘッダーでチームを選ぶと、設定もそのチームへ移り、開いている項目を保つ", async () => {
+    const { host, pick } = placed();
+    await rowsReady(host);
+    pick({ teamId: TEAM_B, count: 1 });
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+  });
+
+  it("ヘッダーで「すべてのチーム」を選んでも、開いた時点に残っていた選びでも、設定は移らない", async () => {
+    const { host, pick } = placed({ picked: { teamId: TEAM_B, count: 1 } });
+    await rowsReady(host);
+    pick({ teamId: null, count: 2 });
+    await rowsReady(host);
+    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
+  });
+
+  it("設定でチームを替えると、ヘッダーもそのチームにする", async () => {
+    const { host, select } = placed({ selected: TEAM_ID });
+    await rowsReady(host);
+    expect(select).not.toHaveBeenCalled();
+    chooseTeam(host, TEAM_B);
+    await until(() => expect(select).toHaveBeenCalledWith(TEAM_B));
+  });
+
+  it("ヘッダーが「すべてのチーム」のときは、設定でチームを替えてもヘッダーを替えない", async () => {
+    const { host, select } = placed({ selected: null });
+    await rowsReady(host);
+    chooseTeam(host, TEAM_B);
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await rowsReady(host);
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("書きかけの入力があるときに設定で切り替えると、捨ててよいかを確かめ、やめれば留まり、捨てれば移る", async () => {
+    const { host } = placed();
+    await rowsReady(host);
+    type(section(host, "name").querySelector("input"), "acme-renamed");
+    chooseTeam(host, TEAM_B);
+    expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか");
+    click(dialogButton(host, "やめる"));
+    expect(dialog(host)).toBeNull();
+    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
+    chooseTeam(host, TEAM_B);
+    click(dialogButton(host, "捨てて切り替える"));
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+  });
+
+  it("書きかけの入力があるときにヘッダーで選ぶと、捨ててよいかを確かめ、やめればヘッダーを開いているチームへ戻す", async () => {
+    const { host, pick, select } = placed();
+    await rowsReady(host);
+    type(section(host, "name").querySelector("input"), "acme-renamed");
+    pick({ teamId: TEAM_B, count: 1 });
+    await until(() => expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか"));
+    click(dialogButton(host, "やめる"));
+    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
+    expect(select).toHaveBeenLastCalledWith(TEAM_ID);
+  });
+
+  it("書きかけの入力が無ければ、確かめずに移る", async () => {
+    const { host } = placed();
+    await rowsReady(host);
+    chooseTeam(host, TEAM_B);
+    expect(dialog(host)).toBeNull();
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+  });
+
+  it("つながらないときは、名前と役割を出したまま「チームを作る」を押せない", async () => {
+    net.online = false;
+    const { host } = placed({ teams: ONE });
+    await until(() => expect(picker(host)).not.toBeNull());
+    expect(picker(host)?.querySelector(".nd-menu-button")?.textContent).toBe("acmeオーナー");
+    openList(host);
+    expect(buttonNamed(picker(host)!.querySelector(".nd-menu-foot")!, "チームを作る")?.disabled).toBe(true);
   });
 });
 

@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
@@ -153,9 +154,9 @@ export function ControlNotices({ control }: { control: SessionControl }) {
   return (
     <>
       {progress === undefined ? null : (
-        <p className="nd-note" role="status" data-part="control-progress">
-          {t(progress)}
-        </p>
+        <div data-part="control-progress">
+          <WorkingNote label={t(progress)} />
+        </div>
       )}
       {container.state === "failed" && container.problem !== null ? (
         <p role="alert" data-part="control-problem">
