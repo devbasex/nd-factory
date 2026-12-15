@@ -10,7 +10,7 @@ import type { RowKey, StoredRow } from "../db.ts";
 import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
-import type { Logger } from "../log.ts";
+import { errorNameOf, type Logger } from "../log.ts";
 import { bodyFaultOf, itemFingerprintOf, problem } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
@@ -72,8 +72,6 @@ function operationOf(operations: readonly OperationDef[], name: string): Operati
 }
 
 const failure = (status: number, reason: string, fields?: readonly string[]): ItemResult => (fields === undefined ? { ok: false, status, reason } : { ok: false, status, reason, fields });
-
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
 
 function record(value: unknown): Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -142,7 +140,7 @@ async function finish(req: Request, result: DispatchResult): Promise<DispatchRes
     await appendAudit(req.deps.db, entryOf(req, actorOf(req, seen.principal, seen.createdUserId), summaryFields(req, result)), req.op, req.deps.clock);
     return result;
   } catch (error) {
-    req.log.error("要約の記録の行を書けない", { error: errorName(error) });
+    req.log.error("要約の記録の行を書けない", { error: errorNameOf(error) });
     return result.kind === "problem" && result.status === 503 ? result : problem(503, "audit_unavailable");
   }
 }
@@ -413,7 +411,7 @@ async function reachIdempotency<T>(c: Ctx, access: () => Promise<T>): Promise<T>
   try {
     return await access();
   } catch (error) {
-    c.req.log.error("冪等の鍵の表に届かない", { error: errorName(error) });
+    c.req.log.error("冪等の鍵の表に届かない", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
 }
@@ -452,7 +450,7 @@ async function signedOut(c: Ctx): Promise<boolean> {
   try {
     return (await c.req.deps.db.get("users", key, true)) !== null;
   } catch (error) {
-    c.req.log.error("取り消しの行を読めない", { error: errorName(error) });
+    c.req.log.error("取り消しの行を読めない", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
 }
@@ -514,7 +512,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
     });
   } catch (error) {
     if (error instanceof Halt) throw error;
-    req.log.error("ハンドラーが想定しない例外を投げた", { error: errorName(error) });
+    req.log.error("ハンドラーが想定しない例外を投げた", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
   if (requester.halted !== null) throw requester.halted;
@@ -538,7 +536,7 @@ async function existingResult(c: Ctx, h: Handled, writeIndex: number): Promise<I
   try {
     value = conflict.existing(await c.req.deps.db.get(write.table, write.key, true));
   } catch (error) {
-    c.req.log.error("既にある行から結果を組めない", { error: errorName(error) });
+    c.req.log.error("既にある行から結果を組めない", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
   return resultOf(c, value);
@@ -563,7 +561,7 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
       try {
         await h.afterCommit?.();
       } catch (error) {
-        req.log.warn("確定の後の仕事が終わらなかった", { operation: op.name, error: errorName(error) });
+        req.log.warn("確定の後の仕事が終わらなかった", { operation: op.name, error: errorNameOf(error) });
       }
       return h.result;
     }
@@ -615,7 +613,7 @@ async function releaseTaken(c: Ctx): Promise<void> {
     try {
       await writeAtomically(c.req.deps.db, [releaseIdempotency(leased)], c.req.log);
     } catch (error) {
-      c.req.log.warn("確定しなかった要素の冪等の鍵の借りを手放せない", { error: errorName(error) });
+      c.req.log.warn("確定しなかった要素の冪等の鍵の借りを手放せない", { error: errorNameOf(error) });
     }
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -744,7 +742,7 @@ async function run(req: Request): Promise<DispatchResult> {
   try {
     decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, req.log);
   } catch (error) {
-    req.log.error("認可の読み手が失敗した", { error: errorName(error) });
+    req.log.error("認可の読み手が失敗した", { error: errorNameOf(error) });
     return finish(req, problem(503, "unavailable"));
   }
   if ("reject" in decision) return finish(req, problem(403, decision.reject));
@@ -780,7 +778,7 @@ export async function dispatch(call: OperationCall, deps: DispatchDeps): Promise
     result = await run(req);
   } catch (error) {
     // 想定しない失敗は 503 にし、500 を返さない
-    log.error("振り分けで想定しない失敗", { error: errorName(error) });
+    log.error("振り分けで想定しない失敗", { error: errorNameOf(error) });
     result = await finish(req, problem(503, "unavailable"));
   }
   // 要求の終わりに 1 行。要素の中身・token・応答の値は出さない

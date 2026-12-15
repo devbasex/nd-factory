@@ -22,6 +22,11 @@ export type Logger = {
   child(fields: LogFields): Logger;
 };
 
+// ログの項目に出す例外の名前。Error でなければ unknown
+export function errorNameOf(error: unknown): string {
+  return error instanceof Error ? error.name : "unknown";
+}
+
 const UNSERIALIZABLE = "[unserializable]";
 
 // JSON にできない値（bigint・関数・symbol）を替える。redact の写しは素の物と配列と日時と原始の値だけを持つ

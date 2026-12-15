@@ -7,7 +7,7 @@ import type { Clock } from "../clock.ts";
 import { checkIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "../conditional-write.ts";
 import type { Db, Row, StoredRow } from "../db.ts";
 import { parseId, type Id } from "../ids.ts";
-import type { Logger } from "../log.ts";
+import { errorNameOf, type Logger } from "../log.ts";
 import {
   isJwtShape,
   parseDelegationToken,
@@ -402,7 +402,7 @@ async function touch(userId: Id<"usr">, delegationId: Id<"dlg">, row: Delegation
     const outcome = await writeAtomically(deps.db, [delegationUnchanged(userId, delegationId, row.stored), write], deps.log);
     if (!outcome.ok) warn({ result: "conflict" });
   } catch (error) {
-    warn({ error: error instanceof Error ? error.name : "unknown" });
+    warn({ error: errorNameOf(error) });
   }
 }
 
@@ -472,7 +472,7 @@ export async function authenticate(req: InboundRequest, deps: AuthDeps): Promise
     outcome = await decide(req, deps);
   } catch (error) {
     // 読み手が表に届かない
-    outcome = { ok: false, reason: "unavailable", cause: error instanceof Error ? error.name : "unknown" };
+    outcome = { ok: false, reason: "unavailable", cause: errorNameOf(error) };
   }
   // token・要約値・秘密の部分・JWT の項目は出さない。unauthorized の内訳はログにだけ出す
   // 受け口はログの文脈の必須の endpoint が持つ（項目に重ねて書くと field.endpoint に避けられる）

@@ -5,7 +5,7 @@ import {
   type JWK,
 } from "jose";
 import type { Clock } from "../clock.ts";
-import type { Logger } from "../log.ts";
+import { errorNameOf, type Logger } from "../log.ts";
 
 // DPoP の部品（#399 の設計書の決定 2）。nd ランタイムが proof を作り、API が手元のマシンの要求を照合する。
 // 照合は docs/nd-factory/detail/machine-security.md の「要求の検証の判定」の表の行を上から順に当て、最初に当たった行で扱いを決める。
@@ -567,7 +567,7 @@ async function notifyOwner(
     options.log?.warn("DPoP の照合の通知を書けない", {
       row: verdict.row,
       reason: verdict.reason,
-      error: error instanceof Error ? error.name : "unknown",
+      error: errorNameOf(error),
     });
   }
 }
