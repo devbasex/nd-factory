@@ -245,18 +245,21 @@ describe("デバイスの形のログイン", () => {
 
 describe("URL を出すまでの段階（#691）", () => {
   const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
-  /** イメージの組み立ての段を知らせ、`release` を呼ぶまで用意が終わらない authArgs */
+  /** イメージの組み立ての段を知らせ、`release` を呼ぶまで用意が終わらない authArgs。`started` は段を知らせたら解ける */
   const building = () => {
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    let begin = (): void => undefined;
+    const started = new Promise<void>((resolve) => (begin = resolve));
     let progress: ((p: { step: number | null; total: number | null }) => void) | undefined;
     const authArgs: NdfAuthDeps["authArgs"] = async (command, _build, _name, onImage) => {
       progress = onImage;
       onImage?.({ step: 0, total: 8 });
+      begin();
       await gate;
       return [...command];
     };
-    return { authArgs, release, step: (step: number) => progress?.({ step, total: 8 }) };
+    return { authArgs, release, started, step: (step: number) => progress?.({ step, total: 8 }) };
   };
 
   it("受け取ったら準備を知らせ、初回の準備の段を進め、用意が済むとログインの準備に移り、コードが出たら準備の知らせを残さない", async () => {
@@ -281,7 +284,8 @@ describe("URL を出すまでの段階（#691）", () => {
     const image = building();
     const at = setup(urlStep, image.authArgs);
     at.auths.accept([at.login()]);
-    await settled();
+    // 用意の前に作るキーペアは別のスレッドで進み、settled の後に終わることがあるので、用意が始まるのを待つ
+    await image.started;
     expect(at.auths.reports()).toMatchObject([{ kind: "preparing", phase: "image" }]);
     image.release();
     await at.auths.idle();
