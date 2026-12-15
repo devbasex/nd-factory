@@ -2,7 +2,6 @@
 covers:
   - "apps/api/src/modules/decisions/**"
   - "apps/api/src/modules/notices/**"
-  - "apps/api/test/modules/notices.test.ts"
   - "apps/api/src/entries/notify-fn.ts"
   - "apps/web/src/screens/me-notifications.tsx"
   - "apps/web/src/screens/shared/notice-read.ts"

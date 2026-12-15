@@ -5,8 +5,6 @@ covers:
   - "apps/web/playwright.config.ts"
   - "apps/web/tsconfig.json"
   - "apps/web/vite.config.ts"
-  - "apps/web/e2e/**"
-  - "apps/web/test/**"
   - "apps/web/public/**"
   - "apps/web/scripts/build-sw.ts"
   - "apps/web/scripts/build-tokens.ts"

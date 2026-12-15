@@ -150,7 +150,7 @@ test("ほかのタブに書きかけの文がある間は、押しても切り�
   for (const page of [first, second]) await mark(page);
 
   await switchButton(first).click();
-  await expect(first.getByText("書きかけの文があるので切り替えていません")).toBeVisible();
+  await expect(first.getByText("入力中のメッセージがあるので切り替えていません")).toBeVisible();
   expect(await cacheNames(first)).toEqual([nameOf(a), nameOf(b)].sort());
   expect(await Promise.all([first, second].map(marked))).toEqual([true, true]);
 
