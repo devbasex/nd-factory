@@ -14,7 +14,7 @@ import { TextField } from "../ui/text-field.tsx";
 import type { ItemState } from "./settings/settings-frame.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // R19 の「NDF の認証」の項目（#626。machines.md の「画面からの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直し、認証を 1 つずつ外す。
 // 認証コードは、マシンが出した公開鍵でこのブラウザーの中で暗号化してから送り、平文はこの部品の入力欄の外へ出さない（送ったら消す）。
@@ -184,7 +184,7 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
           <p role="alert">{t(removing?.kind === "claude" ? "settings.machines.auth.removeRunningClaude" : "settings.machines.auth.removeRunning", { count: value.running_sessions })}</p>
         )}
       </ConfirmDialog>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </div>
   );
 }
@@ -304,7 +304,7 @@ function OpenLogin({ login, client, io, machineId, reload }: { login: Login; cli
         {t("common.cancel")}
       </Button>
       {link === null ? null : <ExternalLinkDialog href={link} onClose={() => setLink(null)} />}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </section>
   );
 }

@@ -3,15 +3,16 @@ import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { useWriter } from "./use-writer.ts";
-import type { SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
+import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
 
 // 設定の画面（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は読み直し、
 // 確定待ちに置いた件は画面の確定待ちのバッジ（usePendingEntry）が出す
 
 type ActionNote = { key: MessageKey; alert: boolean };
 
-// 照合できない間の印で止めた押下。確認のダイアログを通してから新しいキーで送る
-type Blind = { op: string; values: unknown; ctx: SubmitContext; done: MessageKey; onConfirmed?: (item: Record<string, unknown>) => void };
+// 照合できない間に、画面が確かめても送ってよいと決められなかった押下。聞いた中身と、聞いた後に新しいキーで送る値
+type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: MessageKey; onConfirmed?: (item: Record<string, unknown>) => void };
+export type Asked = { ask: PressAsk; pressed: Pressed };
 
 export type SettingsAction = {
   run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: MessageKey, onConfirmed?: (item: Record<string, unknown>) => void): void;
@@ -25,9 +26,11 @@ export type SettingsAction = {
   recheckAs(done: MessageKey, onConfirmed?: (item: Record<string, unknown>) => void): void;
   // 残った件があっても、確認のダイアログの後に、渡した値を新しいキーで送る
   runAnew: SettingsAction["run"];
-  blind: boolean;
-  sendBlind(): void;
-  dropBlind(): void;
+  // 聞いている押下。聞いていなければ null
+  asked: Asked | null;
+  // 聞いた押下を新しいキーで送る
+  sendAsked(): void;
+  dropAsked(): void;
   setNote(note: ActionNote | null): void;
 };
 
@@ -51,10 +54,10 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   const [note, setNote] = useState<ActionNote | null>(null);
   const [rejected, setRejected] = useState<string | null>(null);
   const [left, setLeft] = useState<UnconfirmedWrite | null>(null);
-  const [blind, setBlind] = useState<Blind | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
   const onChecking = useCallback(() => setNote({ key: "screens.decision.states.checking", alert: false }), []);
 
-  const settle = (outcome: WriteOutcome, done: MessageKey, onConfirmed: Blind["onConfirmed"], pressed: Blind | null) => {
+  const settle = (outcome: WriteOutcome, done: MessageKey, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
     setLeft(null);
     setRejected(null);
     if (outcome.kind === "unconfirmed" && outcome.row === "changed" && changedIsDone) {
@@ -86,9 +89,9 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
         setNote({ key: "write.resume.note", alert: false });
         setLeft(outcome.pending);
         return;
-      case "confirm-first":
+      case "ask":
         setNote(null);
-        setBlind(pressed);
+        setAsked(pressed === null ? null : { ask: outcome.ask, pressed });
         return;
       case "busy":
         setNote({ key: "write.busy", alert: false });
@@ -106,7 +109,7 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
     }
   };
 
-  const send = async (go: () => Promise<WriteOutcome>, done: MessageKey, onConfirmed: Blind["onConfirmed"], pressed: Blind | null) => {
+  const send = async (go: () => Promise<WriteOutcome>, done: MessageKey, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
     setBusy(true);
     setNote(null);
     try {
@@ -121,7 +124,7 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   return {
     run: (op, values, base, done, onConfirmed) => {
       const ctx: SubmitContext = { ...base, onChecking };
-      const pressed: Blind = { op, values, ctx, done, ...(onConfirmed === undefined ? {} : { onConfirmed }) };
+      const pressed: Pressed = { op, values, ctx, done, ...(onConfirmed === undefined ? {} : { onConfirmed }) };
       void send(() => writer.submit(op as never, values, ctx), done, onConfirmed, pressed);
     },
     busy,
@@ -137,14 +140,14 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
     runAnew: (op, values, base, done, onConfirmed) => {
       void send(() => writer.startAnew({ op, values, ctx: { ...base, onChecking } }), done, onConfirmed, null);
     },
-    blind: blind !== null,
-    sendBlind: () => {
-      if (blind === null) return;
-      const pressed = blind;
-      setBlind(null);
+    asked,
+    sendAsked: () => {
+      if (asked === null) return;
+      const { pressed } = asked;
+      setAsked(null);
       void send(() => writer.startAnew({ op: pressed.op, values: pressed.values, ctx: pressed.ctx }), pressed.done, pressed.onConfirmed, null);
     },
-    dropBlind: () => setBlind(null),
+    dropAsked: () => setAsked(null),
     setNote,
   };
 }

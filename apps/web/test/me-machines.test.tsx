@@ -290,17 +290,16 @@ describe("R19 の自分のマシン", () => {
     ]));
   });
 
-  it("端末のデータを使えないときは、登録解除を、二重に届くかもしれない確認の後に送る", async () => {
+  // 登録の解除は 2 回送っても結果が増えないので、照合できない間も聞かずに送る（#688）
+  it("端末のデータを使えないときも、登録解除をほかのダイアログ無しに送る", async () => {
     const { host, calls } = machinesScreen({ device: null, handler: machinesHandler([machineRow()]) });
     const sent = (name: string) => calls.filter((c) => c.name === name);
     await until(() => expect(machineItem(host)).not.toBeNull());
     await pressRemove(host, "compromised");
-    await until(() => expect(dialog()?.textContent).toContain("端末のデータを使えず、二重に届かないかを確かめられません"));
-    expect(sent("machines.delete")).toHaveLength(0);
-    click(dialogButton("新しく送る"));
     await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));
     expect(sent("machines.delete")).toHaveLength(1);
     expect(sent("machines.delete")[0]!.item).toMatchObject({ machine_id: MACHINE, removal_kind: "compromised" });
+    expect(dialog()).toBeNull();
   });
 
   it("結果の分からない登録解除が残っていれば、確かめ直すか、確認の後に今の押下の値を新しいキーで送る", async () => {
@@ -501,12 +500,14 @@ describe("R20 の前の手順の登録", () => {
     expect(calls.filter((c) => c.name === "machines.create").map((c) => c.item["idempotency_key"])).toEqual([LEFT_KEY]);
   });
 
-  it("端末のデータを使えないときは、二重に届くかもしれない確認の後に送る", async () => {
+  // マシンの登録は確かめる方法が無いので、何が 2 回起きるかを書いて聞く（#688）
+  it("端末のデータを使えないときは、同じマシンが 2 つ登録されることを示して聞き、送るを押してから送る", async () => {
     const { calls } = registerScreen({ at: LEGACY, device: null, handler: machinesHandler([]) });
     await issueToken();
-    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
+    await until(() => expect(dialog()?.textContent).toContain("前に押していると、同じマシンが 2 つ登録されます"));
+    expect(dialog()?.textContent).not.toMatch(/端末のデータ|二重に届/);
     expect(calls.some((c) => c.name === "machines.create")).toBe(false);
-    click(dialogButton("新しく送る"));
+    click(dialogButton("送る"));
     await until(() => expect(step()).toBe("3"));
     expect(reg().querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
   });

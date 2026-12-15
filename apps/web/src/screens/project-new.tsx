@@ -16,7 +16,7 @@ import { INSTALLATION_STATES } from "./project-new-github.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { BlindDialog } from "./shared/settings-parts.tsx";
+import { AskDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・
 // リポジトリの候補（主を 1 つ、サブを 0 以上）（web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、
@@ -186,7 +186,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
     <>
       <h2>{t("routes.projectNew.title")}</h2>
       {body}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

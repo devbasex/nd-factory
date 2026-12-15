@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { ErrorResponse, type UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
-import { composeApp, SIGNOUT_CHANNEL, senderFor, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
+import { composeApp, DEVICE_WAIT_MS, SIGNOUT_CHANNEL, senderFor, senderWithin, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
 import { LOCALE_KEY } from "../src/i18n/locales.ts";
 import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
@@ -62,7 +62,8 @@ describe("composeApp", () => {
   it("本番の mode ではダミーを読まず、端末のデータの持ち主が違えば開かない", async () => {
     const deps = await composeApp({ window });
     const api = { baseUrl: "https://api.example.com", session: async () => null, opened: OPENED, refresh: async () => true };
-    await expect(deps.offlineData!.open(api)).rejects.toThrow();
+    // 帯で「サインインし直す」を示せるよう、持ち主が違うという理由を持って開けない
+    await expect(deps.offlineData!.open(api)).rejects.toMatchObject({ name: "DeviceUnavailable", problem: "owner" });
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
   });
 
@@ -180,6 +181,38 @@ describe("端末のデータを開いた本番の送信の口", () => {
     const store = createUnconfirmedStore({ records, blind: window.localStorage, locks: navigator.locks, wallNow: () => Date.now() });
     expect(store.blinded()).toBe(false);
     fetch.mockRestore();
+  });
+});
+
+// 開いている途中と、ほかのタブがサインインのロックを持つ間は、待つ時間に上限を置き、端末のデータを使わずに送る（#688）
+describe("senderWithin", () => {
+  afterEach(() => vi.useRealTimers());
+  const call = { name: "waiting_counts.get", items: [{}] } as never;
+  const reply = (by: string) => ({ kind: "network", owner: { userId: by, fingerprint: by } }) as never;
+
+  it("開き終えなければ上限まで待って端末のデータを使わない口で送り、開き終えた後の送信は開き直さずに端末のデータを使う", async () => {
+    vi.useFakeTimers();
+    let finish!: (device: { send: () => Promise<never> }) => void;
+    // ほかのタブがサインインのロックを持つ間、開く処理は終わらない
+    const opening = new Promise<{ send: () => Promise<never> }>((resolve) => (finish = resolve));
+    const opened = vi.fn(() => opening);
+    const device = vi.fn(async () => reply("device"));
+    const fallback = vi.fn(async () => reply("no-device"));
+    const send = senderWithin(opened, fallback, globalThis as never);
+
+    const first = send(call);
+    await vi.advanceTimersByTimeAsync(DEVICE_WAIT_MS - 1);
+    expect(fallback).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await first).toEqual(reply("no-device"));
+    expect(fallback).toHaveBeenCalledTimes(1);
+
+    // ロックが空いて開き終えると、次の送信から端末のデータの口で送る
+    finish({ send: device });
+    expect(await send(call)).toEqual(reply("device"));
+    expect(device).toHaveBeenCalledTimes(1);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(DEVICE_WAIT_MS).toBeLessThanOrEqual(5_000);
   });
 });
 

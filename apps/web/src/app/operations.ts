@@ -139,6 +139,10 @@ export type ScreenIo = {
   readTime(): Promise<TimeRead | null>;
   // 端末のデータを使えないときは null
   device: ScreenDevice | null;
+  // 端末のデータを開いている途中（ほかのタブがサインインのロックを持つ間を含む）なら真。無ければ偽とする
+  deviceWaiting?: () => boolean;
+  // 枠の一覧を読むクライアント。照合できない間の作る操作が、送る前に一覧を読み直す
+  frame?: RouteClient<"frame">;
   auth: ScreenAuth;
   clock: Clock;
 };
@@ -147,6 +151,7 @@ export type ScreenIoDeps = {
   send: ApiSender;
   online: () => boolean;
   device: ScreenDevice | null;
+  deviceWaiting?: () => boolean;
   auth: ScreenAuth;
   clock: Clock;
   // 送り方と同じ単調な時計
@@ -159,6 +164,8 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
     online: d.online,
     readTime: async () => (d.online() ? readApiTime(d.send, { perfNow: d.perfNow, wallNow: () => d.clock.epochMs() }) : null),
     device: d.device,
+    ...(d.deviceWaiting === undefined ? {} : { deviceWaiting: d.deviceWaiting }),
+    frame: frameClientOf(d.send),
     auth: d.auth,
     clock: d.clock,
   };

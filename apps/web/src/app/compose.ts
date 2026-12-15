@@ -25,6 +25,7 @@ import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
+import { type DeviceProblem, DeviceUnavailable } from "./device-problem.tsx";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
@@ -277,13 +278,45 @@ function restart(win: BrowserEnv["window"], api: ApiSource): void {
   if (!flagPresent() && api.leaving?.() !== true) win.location.reload();
 }
 
-type OpenedDevice = { db: DeviceDb | null; send: ApiSender };
+// problem は開けなかった理由。開けたら null
+type OpenedDevice = { db: DeviceDb | null; send: ApiSender; problem: DeviceProblem | null };
+
+// 端末のデータの持ち主かログインの行が、画面を開いたセッションと合わない
+class OwnerMismatch extends Error {
+  override readonly name = "OwnerMismatch";
+}
+
+/** 送る前に、端末のデータを開き終えるのを待つ上限。ほかのタブがサインインのロックを持つ間も、ここで待つのをやめる @internal */
+export const DEVICE_WAIT_MS = 3_000;
 
 /**
- * 画面を開いたセッションの端末のデータベースを 1 度だけ開き、中断した移行と隔離を片付けて、送信の口を作る。
- * 開けないか、持ち主とログインの行が今のセッションと合わなければ、端末のデータを使わない送信の口にする
+ * 端末のデータを開き終えるのを DEVICE_WAIT_MS まで待ち、開けたらその送信の口で、開き終えなければ端末のデータを使わない
+ * 送信の口で送る。開くのは裏で続け、開き終えた後の送信は端末のデータを使う（ページを開き直さない） @internal
  */
-function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: ReturnType<typeof createLogger>): (api: ApiSource) => Promise<OpenedDevice> {
+export function senderWithin(opened: () => Promise<{ send: ApiSender }>, fallback: ApiSender, timers: Pick<Window, "setTimeout" | "clearTimeout">): ApiSender {
+  return async (call) => {
+    let timer: ReturnType<Window["setTimeout"]> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = timers.setTimeout(() => resolve(null), DEVICE_WAIT_MS);
+    });
+    const device = await Promise.race([opened(), late]);
+    timers.clearTimeout(timer);
+    return (device?.send ?? fallback)(call);
+  };
+}
+
+type DeviceOpener = {
+  // 開いた結果。まだ開いていなければ開き始める
+  get(api: ApiSource): Promise<OpenedDevice>;
+  // 前に開けなかったら開き直す。開いている途中と、開けた後は同じ結果を返す
+  reopen(api: ApiSource): Promise<OpenedDevice>;
+};
+
+/**
+ * 画面を開いたセッションの端末のデータベースを開き、中断した移行と隔離を片付けて、送信の口を作る。
+ * 開けないか、持ち主とログインの行が今のセッションと合わなければ、端末のデータを使わない送信の口にし、reopen で開き直す
+ */
+function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: ReturnType<typeof createLogger>): DeviceOpener {
   async function openFor(api: ApiSource): Promise<OpenedDevice> {
     const base = { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened };
     let db: DeviceDb | null = null;
@@ -302,24 +335,35 @@ function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: Ret
       });
       const wallNow = () => createClock().epochMs();
       await DEVICE_PARTS.createCacheStore({ db, wallNow, log, notify: () => {} }).purgeExpired();
-      if (!(await DEVICE_PARTS.sessionMatches(db, { ...api.opened, flagged: flagPresent }))) throw new Error("端末のデータの持ち主が違う");
+      if (!(await DEVICE_PARTS.sessionMatches(db, { ...api.opened, flagged: flagPresent }))) throw new OwnerMismatch("端末のデータの持ち主が違う");
       let memory: SessionOwner | null = api.opened;
       DEVICE_PARTS.onForgetDeviceMemory(() => {
         memory = null;
       });
       const send = senderFor("device", { ...base, db, flagged: flagPresent, memory: () => memory, perfNow: () => performance.now(), wallNow });
-      return { db, send };
+      return { db, send, problem: null };
     } catch (error) {
-      log.warn("端末のデータを使えない", { error: error instanceof Error ? error.name : "unknown" });
+      const problem: DeviceProblem = error instanceof OwnerMismatch ? "owner" : "other";
+      log.warn("端末のデータを使えない", { error: error instanceof Error ? error.name : "unknown", problem });
       db?.close();
-      return { db: null, send: senderFor("no-device", { ...base, flagged: flagPresent }) };
+      return { db: null, send: senderFor("no-device", { ...base, flagged: flagPresent }), problem };
     }
   }
-  const opened = new WeakMap<ApiSource, Promise<OpenedDevice>>();
-  return (api) => {
-    const found = opened.get(api) ?? openFor(api);
-    opened.set(api, found);
-    return found;
+  const opened = new WeakMap<ApiSource, { result: Promise<OpenedDevice>; failed: boolean }>();
+  const start = (api: ApiSource) => {
+    const entry = { result: openFor(api), failed: false };
+    void entry.result.then((device) => {
+      entry.failed = device.db === null;
+    });
+    opened.set(api, entry);
+    return entry.result;
+  };
+  return {
+    get: (api) => opened.get(api)?.result ?? start(api),
+    reopen(api) {
+      const entry = opened.get(api);
+      return entry === undefined || entry.failed ? start(api) : entry.result;
+    },
   };
 }
 
@@ -340,12 +384,14 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
   let manager: UserManager | null = null;
   const authOf = (config: WebConfig) =>
     (manager ??= createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }));
-  const deviceOf = openDevices(win, apiFetch, log);
-  // 送る前に端末のデータを開き終え、使えるかで照合を選ぶ
-  const sender =
-    (api: ApiSource): ApiSender =>
-    async (call) =>
-      (await deviceOf(api)).send(call);
+  const devices = openDevices(win, apiFetch, log);
+  // 送る前に端末のデータを開き終えるのを上限まで待ち、使えるかで照合を選ぶ
+  const sender = (api: ApiSource): ApiSender =>
+    senderWithin(
+      () => devices.get(api),
+      senderFor("no-device", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened, flagged: flagPresent }),
+      win,
+    );
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -368,8 +414,8 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     sender,
     offlineData: {
       async open(api) {
-        const { db, send } = await deviceOf(api);
-        if (db === null) throw new Error("端末のデータを使えない");
+        const { db, send, problem } = await devices.reopen(api);
+        if (db === null) throw new DeviceUnavailable(problem ?? "other");
         return DEVICE_PARTS.createDeviceView({
           db,
           clock: createClock(),

@@ -699,6 +699,12 @@
       "context": "platform",
       "meaning": "設定のファイルの `domain` に書いた、画面を開くドメイン名。書いた設置は画面をこの名前で配り、CloudFront の既定の名前で開いた画面をこの名前へ移す",
       "source": "docs/nd-factory/detail/app-stack.md"
+    },
+    {
+      "term": "照合できない間",
+      "context": "platform",
+      "meaning": "端末のデータを使えないタブか、ほかのタブが端末のデータを使わずに送った結果の分からない操作が残る間。冪等キーつきで版の照合を持たない操作を押すと、前に送った同じ操作が残っていないかを端末で照合できないので、画面が操作の扱い（聞かずに送る・一覧を読み直してから送る・聞く）に従って、送ってよいかを決める",
+      "source": "docs/nd-factory/detail/web-data.md"
     }
   ]
 }

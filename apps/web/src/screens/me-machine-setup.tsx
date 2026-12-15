@@ -15,7 +15,7 @@ import { Command, LegacyRegister, type LegacyStep } from "./me-machine-legacy.ts
 import { SetupContext } from "./setup/setup-feed.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // R20 マシンの登録（machines.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
 // マシンが見つかると確認コードを出し、利用者がターミナルで打つ。進みは間隔ごとに読み直し、待っている → 見つかった → 常駐サービス → 動作環境 → 終わり、と自分で進む。
@@ -183,7 +183,7 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
           {t("screens.me.setup.legacy")}
         </Button>
       </p>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

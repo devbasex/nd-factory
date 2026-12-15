@@ -12,6 +12,8 @@ export type ConfirmProps = {
   onClose: () => void;
   // 確定の前に書く欄（取り消しの理由など）
   children?: ReactNode;
+  // やめると確定のほかに並べる選択肢（見つけたものを開く、など）。やめるの前に置く
+  actions?: ReactNode;
 };
 
 // 開いたときにフォーカスする入力欄。チェックボックスとラジオは書く欄でないので含めない
@@ -21,7 +23,7 @@ export function ConfirmDialog(props: ConfirmProps) {
   return props.open ? <OpenDialog {...props} /> : null;
 }
 
-function OpenDialog({ title, body, confirmLabel, onConfirm, onClose, children }: ConfirmProps) {
+function OpenDialog({ title, body, confirmLabel, onConfirm, onClose, children, actions }: ConfirmProps) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -62,6 +64,7 @@ function OpenDialog({ title, body, confirmLabel, onConfirm, onClose, children }:
       <p>{body}</p>
       {children}
       <div className="nd-dialog-actions">
+        {actions}
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button variant="primary" onClick={onConfirm}>
           {confirmLabel}

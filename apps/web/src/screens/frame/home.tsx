@@ -13,7 +13,7 @@ import { SessionFeedContext } from "../local/session-feed.ts";
 import { SetupContext } from "../setup/setup-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 
 // R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
@@ -78,7 +78,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
       {body}
       {/* 席のあるチームが 1 つも無いと分かったら、先にチームを作る */}
       {frame.teams?.length === 0 ? <CreateTeam frame={frame} action={action} online={online} defaultName={t("screens.team.defaults.name")} openAtFirst /> : null}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

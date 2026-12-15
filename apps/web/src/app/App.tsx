@@ -46,6 +46,7 @@ import { UpdateNotice } from "../ui/update-notice.tsx";
 import type { AppUpdate } from "../sw/update.ts";
 import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
+import { type DeviceProblem, DeviceProblemBanner, keepOpening } from "./device-problem.tsx";
 import { type DeviceView, EMPTY_DEVICE, withoutStored } from "./device-view.ts";
 import { runSignout, runUnlinkCurrent, type SignoutNotice, type SignoutPort, type SignoutUi } from "./signout.ts";
 import {
@@ -111,6 +112,8 @@ function useOnline(connectivity: Connectivity): boolean {
 const DeviceContext = createContext<DeviceView | undefined>(undefined);
 // 端末のデータを開いている途中か。開けなかった後は false
 const DeviceOpeningContext = createContext(false);
+// 帯で示す、端末のデータを使えない理由
+const DeviceProblemContext = createContext<DeviceProblem | null>(null);
 // R14 が保存した言語と時刻帯を、画面全体へ反映する口
 const SettingsContext = createContext<((settings: DisplaySettings) => void) | undefined>(undefined);
 // R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
@@ -122,6 +125,8 @@ const noSnapshot = () => EMPTY_DEVICE;
 // 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い
 function Banner({ online }: { online: boolean }) {
   const view = useContext(DeviceContext);
+  const problem = useContext(DeviceProblemContext);
+  const signout = useContext(SignoutContext);
   const state = useSyncExternalStore(view?.subscribe ?? noSubscribe, view?.snapshot ?? noSnapshot);
   const [open, setOpen] = useState(false);
   const changed = useCallback(() => void view?.refresh(), [view]);
@@ -143,6 +148,7 @@ function Banner({ online }: { online: boolean }) {
         notices={notices}
         onDismiss={view?.dismiss}
       />
+      <DeviceProblemBanner problem={problem} resignIn={signout} />
       {view === undefined ? null : (
         <HeldListDialog
           store={view.heldStore}
@@ -362,6 +368,7 @@ function FrameCreateTeam({ deps, state, frame, online, io }: Pick<ScreenProps, "
 // 画面の読み書きが使う口。端末のデータを開いたら作り直す
 function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
   const device = useContext(DeviceContext)?.screen ?? null;
+  const opening = useContext(DeviceOpeningContext);
   const [send] = useState(() => deps.sender(state.api));
   const [auth] = useState(() => (deps.screenAuth ?? readyAuth)(state));
   return useMemo(
@@ -370,11 +377,12 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
         send,
         online: () => deps.connectivity.online(),
         device,
+        deviceWaiting: () => opening,
         auth,
         clock: deps.clock ?? createClock(),
         perfNow: () => performance.now(),
       }),
-    [send, auth, device, deps.connectivity, deps.clock],
+    [send, auth, device, opening, deps.connectivity, deps.clock],
   );
 }
 
@@ -529,24 +537,27 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
   const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);
+  const [deviceProblem, setDeviceProblem] = useState<DeviceProblem | null>(null);
   useEffect(() => {
     if (offlineData === undefined) return;
     let stop: (() => void) | undefined;
-    let closed = false;
-    // 開けない端末では、端末のデータを使わずに続ける
-    void offlineData.open(state.api).then(
-      (view) => {
-        if (closed) return;
+    // 開けない間は端末のデータを使わずに続け、間を空けて開き直す。直らなければ帯で理由を示す
+    const stopOpening = keepOpening({
+      open: () => offlineData.open(state.api),
+      opened(view) {
         stop = view.start();
         setDevice(view);
         setDeviceOpening(false);
+        setDeviceProblem(null);
       },
-      () => {
-        if (!closed) setDeviceOpening(false);
+      failed(shown) {
+        setDeviceOpening(false);
+        setDeviceProblem(shown);
       },
-    );
+      timers: window,
+    });
     return () => {
-      closed = true;
+      stopOpening();
       stop?.();
     };
   }, [offlineData, state.api]);
@@ -564,6 +575,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   return (
     <DeviceContext value={device}>
       <DeviceOpeningContext value={deviceOpening}>
+        <DeviceProblemContext value={deviceProblem}>
         <FrameSourceContext value={frameSource}>
           <LinkContext value={linkLogin}>
             {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} onFeed={setFeed} />}
@@ -576,6 +588,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
             </SessionFeedContext>
           </LinkContext>
         </FrameSourceContext>
+        </DeviceProblemContext>
       </DeviceOpeningContext>
     </DeviceContext>
   );

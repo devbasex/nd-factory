@@ -92,6 +92,7 @@ const whole = (status: number, reason: string, retryAfter: string | null = null)
   response(status, { ok: false, status, reason }, { retryAfter });
 const NETWORK: Sent = { kind: "network", owner: OWNER };
 const INVALID = response(200, { ok: false, status: 0, reason: "response_invalid" });
+const list = (items: unknown[]) => response(200, { ok: true, results: [{ ok: true, items, next_cursor: null }] });
 
 type Call = { name: string; items: readonly Record<string, unknown>[]; options?: { timed?: { since: { perf: number; wall: number } } } };
 type Handler = (name: string, items: readonly Record<string, unknown>[], n: number) => ApiReply | Promise<ApiReply>;
@@ -445,13 +446,13 @@ describe("Writer.submit の直の送信", () => {
     expect(store.blinded()).toBe(false);
   });
 
-  it("版の照合の無い初めての操作は、端末のデータを使えればそのまま送り、使えなければ送る前に確認を求める", async () => {
+  it("版の照合の無い初めての操作は、端末のデータを使えればそのまま送り、一覧を読み直さない", async () => {
     const { io } = ioOf();
     const { client, calls } = clientOf(() => itemOk({ id: "s-1" }));
-    expect(await createProject(writerOf(client, io, { store: storeOf({ records: null }) }).writer)).toEqual({ kind: "confirm-first" });
-    expect(calls).toHaveLength(0);
-    expect(await createProject(writerOf(client, io, { store: storeOf({ records: recordsOf() }) }).writer)).toMatchObject({ kind: "confirmed" });
+    const frame = clientOf(() => list([]));
+    expect(await createProject(writerOf(client, io, { store: storeOf({ records: recordsOf() }), frame: frame.client as never }).writer)).toMatchObject({ kind: "confirmed" });
     expect(calls).toHaveLength(1);
+    expect(frame.calls).toHaveLength(0);
   });
 
   it("送り直しは、直前に読んだ時刻の読み出しを始めた時点を timed で送信の口へ渡す。初回は渡さない", async () => {
@@ -728,6 +729,99 @@ describe("送った後にセッションが替わったとき（#290）", () => 
     };
     records.rows.set(left.id, left);
     expect(await writer.recheck(left)).toEqual({ kind: "aborted" });
+  });
+});
+
+// 端末のデータを使えないタブ（照合できない間）の押下。人に聞く前に画面が確かめる（press-check.ts）
+describe("照合できない間の押下", () => {
+  const blindStore = () => storeOf({ records: null });
+  const TEAM_OPS: OperationDef[] = [
+    ...OPS,
+    op("teams.create", { idempotencyKey: true, item: z.strictObject({ name: z.string(), idempotency_key: z.string() }) }),
+    op("github_installations.start", { idempotencyKey: true, item: z.strictObject({ team_id: z.string(), idempotency_key: z.string() }) }),
+  ];
+  const createTeam = (writer: ReturnType<typeof writerOf>["writer"]) => writer.submit("teams.create", { name: "carul" }, { ids: {} });
+
+  it("同じ名前のチームが無ければ、聞かずに作る", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf(() => itemOk({ id: "x", team_id: "team_new" }));
+    const frame = clientOf(() => list([{ team_id: "team_a", name: "acme", my_role: "owner" }]));
+    const { writer } = writerOf(client, io, { store: blindStore(), frame: frame.client as never, ops: TEAM_OPS });
+    expect(await createTeam(writer)).toMatchObject({ kind: "confirmed" });
+    expect(frame.calls.map((c) => c.name)).toEqual(["teams.list"]);
+    expect(calls.map((c) => c.name)).toEqual(["teams.create"]);
+  });
+
+  it("同じ名前のチームがあれば送らず、その名前・作られた時刻・開く先を返して聞く", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf((name) => (name === "teams.get" ? itemOk({ team_id: "team_c", name: "carul", version: 1, created_at: "2026-12-15T00:00:00.000Z" }) : itemOk({ id: "x" })));
+    const frame = clientOf(() => list([{ team_id: "team_c", name: "carul", my_role: "owner" }]));
+    const { writer } = writerOf(client, io, { store: blindStore(), frame: frame.client as never, ops: TEAM_OPS });
+    expect(await createTeam(writer)).toEqual({
+      kind: "ask",
+      ask: { why: "found", words: "team", found: { name: "carul", createdAt: "2026-12-15T00:00:00.000Z", open: "/t/team_c" } },
+    });
+    expect(calls.map((c) => c.name)).toEqual(["teams.get"]);
+    // 「もう 1 つ作る」は聞かずに新しいキーで送る
+    expect(await writer.startAnew({ op: "teams.create", values: { name: "carul" }, ctx: { ids: {} } })).toMatchObject({ kind: "confirmed" });
+    expect(calls.map((c) => c.name)).toEqual(["teams.get", "teams.create"]);
+  });
+
+  it("一覧を読み直せなければ送らず、確かめられない理由を返して聞く", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf(() => itemOk({ id: "x" }));
+    const frame = clientOf(() => NETWORK);
+    const { writer } = writerOf(client, io, { store: blindStore(), frame: frame.client as never, ops: TEAM_OPS });
+    expect(await createTeam(writer)).toEqual({ kind: "ask", ask: { why: "unreadable", words: "team" } });
+    // 枠のクライアントが無くても読めないとする
+    expect(await createTeam(writerOf(client, io, { store: blindStore(), ops: TEAM_OPS }).writer)).toEqual({ kind: "ask", ask: { why: "unreadable", words: "team" } });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("同じチームの同じ名前のプロジェクトがあれば聞き、ほかのチームの同じ名前は数えない", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf(() => itemOk({ id: "x" }));
+    const rows = [{ project_id: "p-1", team_id: "t-2", name: "acme-1" }];
+    const frame = clientOf(() => list(rows));
+    const { writer } = writerOf(client, io, { store: blindStore(), frame: frame.client as never });
+    expect(await createProject(writer)).toMatchObject({ kind: "confirmed" });
+    rows.push({ project_id: "p-2", team_id: "t-1", name: "acme-1" });
+    expect(await createProject(writer)).toEqual({
+      kind: "ask",
+      ask: { why: "found", words: "project", found: { name: "acme-1", createdAt: null, open: "/t/t-1?item=projects&project=p-2" } },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("2 回送っても結果が増えない操作は、聞かずに送る", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf(() => itemOk({ id: "x" }));
+    const { writer } = writerOf(client, io, { store: blindStore(), ops: TEAM_OPS });
+    expect(await writer.submit("github_installations.start", {}, { ids: { team_id: "t-1" } })).toMatchObject({ kind: "confirmed" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("確かめる方法の無い操作は、何が 2 回起きるかを返して聞く。端末のデータを開いている途中は聞かずに送る", async () => {
+    const { client, calls } = clientOf(() => itemOk({ id: "x", token: "tok" }));
+    const unusable = ioOf({ deviceWaiting: () => false }).io;
+    expect(await writerOf(client, unusable, { store: blindStore() }).writer.submit("delegations.create", { label: "l" }, { ids: {} })).toEqual({
+      kind: "ask",
+      ask: { why: "twice", twice: "write.check.twice.delegations_create" },
+    });
+    expect(calls).toHaveLength(0);
+    const waiting = ioOf({ deviceWaiting: () => true }).io;
+    expect(await writerOf(client, waiting, { store: blindStore() }).writer.submit("delegations.create", { label: "l" }, { ids: {} })).toMatchObject({ kind: "confirmed" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("端末のデータを開いている途中に作る操作を押すと、一覧を読み直して聞かずに送る", async () => {
+    const { io } = ioOf({ deviceWaiting: () => true });
+    const { client, calls } = clientOf(() => itemOk({ id: "x" }));
+    const frame = clientOf(() => list([]));
+    const { writer } = writerOf(client, io, { store: blindStore(), frame: frame.client as never, ops: TEAM_OPS });
+    expect(await createTeam(writer)).toMatchObject({ kind: "confirmed" });
+    expect(frame.calls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
   });
 });
 

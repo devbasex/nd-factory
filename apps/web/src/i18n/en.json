@@ -1549,10 +1549,59 @@
     }
   },
   "write": {
-    "blind": {
-      "title": "Without this device's data, we cannot check for duplicates",
-      "body": "This device's data is unavailable, or an operation sent while it was unavailable is still unconfirmed. If you have not sent this operation before, you can safely send it. If you have, it may be delivered twice. Send it as new?",
-      "action": "Send as new"
+    "check": {
+      "list": {
+        "team": {
+          "found": "A team named \"{{name}}\" was created {{when}}",
+          "foundNoTime": "A team named \"{{name}}\" already exists",
+          "body": "Open that team, or create another team with the same name",
+          "open": "Open that team",
+          "another": "Create another",
+          "unreadableTitle": "Could not read the team list to check for a team with the same name",
+          "unreadableBody": "Reading the list failed. If you have not created a team with this name before, you can create it",
+          "send": "Create"
+        },
+        "project": {
+          "found": "A project named \"{{name}}\" was created {{when}}",
+          "foundNoTime": "A project named \"{{name}}\" already exists in this team",
+          "body": "Open that project, or create another project with the same name",
+          "open": "Open that project",
+          "another": "Create another",
+          "unreadableTitle": "Could not read the project list to check for a project with the same name",
+          "unreadableBody": "Reading the list failed. If you have not created a project with this name before, you can create it",
+          "send": "Create"
+        },
+        "invitation": {
+          "found": "An invitation to \"{{name}}\" was sent {{when}}",
+          "foundNoTime": "An invitation to \"{{name}}\" is still waiting to be accepted",
+          "body": "Choose whether to send another invitation to the same address",
+          "open": "Open the invitations",
+          "another": "Send another",
+          "unreadableTitle": "Could not read the invitation list to check for an invitation to the same address",
+          "unreadableBody": "Reading the list failed. If you have not invited this address before, you can send it",
+          "send": "Send"
+        }
+      },
+      "twice": {
+        "title": "This screen cannot check whether you already did this",
+        "send": "Send",
+        "sessions_create": "If you pressed this before, two sign-in records will be created. Send?",
+        "login_links_create": "If you pressed this before, two login links will be created. Close the earlier link without using it. Send?",
+        "logins_create": "If you pressed this before, the same login will be linked twice. Send?",
+        "notification_targets_create": "If you pressed this before, the same notification target will be added twice. Send?",
+        "notification_targets_test": "If you pressed this before, the test notification will arrive twice. Send?",
+        "delegations_create": "If you pressed this before, the same delegation will be created twice. Send?",
+        "model_keys_create": "If you pressed this before, the same key will be registered twice. Send?",
+        "machines_create": "If you pressed this before, the same machine will be registered twice. Send?",
+        "machine_registrations_create": "If you pressed this before, two registration codes will be issued. Use the new one. Send?",
+        "local_inputs_create": "If you pressed this before, the same answer will be sent twice. Send?",
+        "session_containers_create": "If you pressed this before, two sessions will start. Send?",
+        "ndf_auth_logins_create": "If you pressed this before, two sign-ins for the authentication will start. Send?",
+        "organizers_create": "If you pressed this before, the same consultation will be created twice. Send?",
+        "organizer_messages_create": "If you pressed this before, the same message will be sent twice. Send?",
+        "issue_requests_create": "If you pressed this before, the same issue request will be created twice. Send?",
+        "unknown": "If you pressed this before, this operation will happen twice. Send?"
+      }
     },
     "busy": "Another tab is checking the result of the same operation. Try again in a moment",
     "resume": {
@@ -2215,5 +2264,14 @@
     "message": "Copy message",
     "code": "Copy code",
     "command": "Copy command"
+  },
+  "device": {
+    "owner": {
+      "banner": "The data saved on this device belongs to a different sign-in. Sign in again to save on this device",
+      "action": "Sign in again",
+      "body": "You will be signed out, then sign in again",
+      "discards_one": "Signing in again removes {{count}} unsent operation on this device",
+      "discards_other": "Signing in again removes {{count}} unsent operations on this device"
+    }
   }
 }
