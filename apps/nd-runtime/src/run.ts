@@ -103,6 +103,7 @@ import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type
 import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
 import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
+import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { readSessionQueue } from "./session-queues.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
@@ -174,6 +175,8 @@ export type RunDeps = KeyDeps & {
   logger?: RuntimeLogger;
   /** NDF の認証のデバイスの形のログインで、出力を読みながら `docker` を打つ実行器（テストは差し替える） */
   dockerStream?: StreamRunner;
+  /** セッションのコンテナとイメージを扱う `docker` の実行器（既定は、利用者の認証情報を読まない専用の設定で打つ。`collector` を差し替えたテストは、その実行器を使う） */
+  sessionDocker?: CommandRunner;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
@@ -454,7 +457,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
-    docker: collector.docker,
+    docker: deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : collector.docker),
     collectorName: collector.name,
     bundlePath: collector.bundlePath,
     signal,

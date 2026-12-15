@@ -14,14 +14,17 @@ const T0 = Date.parse("2026-12-10T03:04:05.000Z");
 
 type Call = { args: readonly string[]; input: string | undefined };
 
-function setup(answer: (command: readonly string[], input: string | undefined) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" })) {
+function setup(
+  answer: (command: readonly string[], input: string | undefined) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" }),
+  authArgs: (command: readonly string[]) => Promise<string[] | null> = async (command) => [...command],
+) {
   const calls: Call[] = [];
   const problems: string[] = [];
   const clock = { ms: T0 };
   const streams: { args: readonly string[]; written: string[]; emit: (text: string) => void; exit: (code: number) => void }[] = [];
   const auths = createNdfAuthManager({
     // authArgs は session.sh の command をそのまま返す（docker の前の引数は session-containers.ts が作る）
-    authArgs: async (command) => [...command],
+    authArgs,
     docker: async (args, opts) => {
       calls.push({ args, input: opts?.input });
       return answer(args, opts?.input);
@@ -189,6 +192,17 @@ describe("取り消しと、認証を外す指示", () => {
   it("CLI を起動する前に取り消したログインは、起動しない", async () => {
     const at = setup();
     at.auths.accept([at.login({ kind: "kiro", name: null })]);
+    at.auths.accept([], [LOGIN]);
+    await at.auths.idle();
+    expect(at.streams).toHaveLength(0);
+    expect(at.auths.reports()).toEqual([CANCELLED]);
+  });
+
+  it("イメージの用意が終わらない間に取り消すと、用意を待たずに止め終えたと知らせ、CLI を起動しない", async () => {
+    // ログインのためのイメージの用意が返らない（状態の読み直しは返る）
+    const at = setup(undefined, async (command) => (command[0] === "login" ? await new Promise<never>(() => undefined) : [...command]));
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await settled();
     at.auths.accept([], [LOGIN]);
     await at.auths.idle();
     expect(at.streams).toHaveLength(0);

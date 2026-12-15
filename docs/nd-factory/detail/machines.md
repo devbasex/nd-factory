@@ -6,6 +6,7 @@ covers:
   - "apps/nd-runtime/scripts/**"
   - "apps/nd-runtime/session/**"
   - "apps/nd-runtime/src/**"
+  - "apps/nd-runtime/test/**"
   - "apps/api/src/modules/local/**"
   - "apps/api/src/entries/local-purge-fn.ts"
   - "apps/api/src/entries/machine-socket-fn.ts"
@@ -691,6 +692,21 @@ sequenceDiagram
 | 全部を入れて配る | Claude Code と Kiro は再配布の許しが確認できていない。NDF の版が出るたびに、数 GB を配り直す |
 | マシンですべて作る | 初回が長く、配布元の都合で失敗する所が増える。同じ中身になるとも言えない |
 | 設置ごとの ECR に置く | 設置した人の費用と権限が増える。イメージの中身は設置によらず同じである |
+
+**イメージの組み立てと取得は、利用者の Docker の認証情報を使わない**。使うイメージはすべて公開のものである。nd ランタイムは、状態ディレクトリの `docker-config/` に `credsStore`・`credHelpers`・`auths` を持たない専用の設定を作り、セッションのコンテナとイメージを扱う `docker` にだけ `DOCKER_CONFIG` で渡す（`src/docker-config.ts`）。利用者の設定からは、接続先（`currentContext` と `contexts/` への参照）・`proxies`・プラグインの置き場（`cli-plugins` と `cliPluginsExtraDirs`）だけを引き継ぐ。利用者の `config.json` とキーチェーンは読むだけで変えない。収集コンテナと、[画面からの認証](#画面からの認証) の一時のコンテナを打つ `docker` は、利用者の設定のまま打つ。
+
+理由は、macOS の Docker Desktop が Docker Hub の認証情報をキーチェーンに置く（`credsStore` が `desktop`）ことである。常駐サービスから読むと画面での許可を待って返らず、`FROM` のイメージの情報の取得で組み立てが止まった（Docker Desktop 4.74.0 で確かめた）。
+
+| 止まったときの扱い | 理由 |
+| --- | --- |
+| 組み立ての出力が 120 秒進まなければ、子の plugin と credential helper までまとめて止め（`docker` を自分のプロセスグループで起こす）、1 回だけ始め直す。それでも進まなければ `image_failed` にし、理由を画面へ返す | 止まった組み立てが、30 分の時間切れまでセッションの段階を塞がない。`docker` だけを止めると、plugin と credential helper が残る |
+| 認証のログインを、イメージの用意を待つ間に取り消すと、用意の終わりを待たずに止め終えたと知らせる。用意そのものは止めない | 用意は、ほかのログインとセッションも同じものを待っている |
+
+| 案 | 選ばない理由 |
+| --- | --- |
+| 利用者の設定のまま、止まったら打ち切るだけにする | キーチェーンの許可は常駐サービスからは出せないので、やり直しても毎回止まる |
+| 利用者の `config.json` から認証情報を外す | 利用者がほかの用途で使う認証を壊す |
+| `DOCKER_HOST` に接続先だけを渡す | TLS の鍵を使う context と、利用者の選んだ context の切り替えを引き継げない |
 
 セッションのために要るものは Docker と Node.js だけで、tmux・NDF・gh・git・uv はコンテナの中にある。ただし `install` は、今もすべてのマシンに [tmux](#tmux-を必須にする) を求める。Docker は、ボリュームの一部だけをマウントできる 26 以降にする。
 
