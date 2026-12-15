@@ -1879,7 +1879,9 @@ describe("runCommand: 会話の状態", () => {
     await harness.runUntil(() => kind(harness) === "waiting");
     // 24 時間待った hook は、自分の印を消して終わる（会話は生きている）
     await rm(join(relay, "messages", "w-org.idle"));
-    await harness.runFor(30 * 60_000);
+    // 印が消えたことで終わりとみなすなら、プロセスの無い会話と同じく 70 秒までに「終わった」になる。その何倍かを待って確かめる
+    // （模擬の時計の 1 歩ごとに本物の時間がかかるので、意味の無い長さを待たない）
+    await harness.runFor(200_000);
     expect(new Set(statesOf(harness).map((s) => s?.kind))).toEqual(new Set(["waiting"]));
     // スリープの間は何も動かず、時計だけが進む
     const before = statesOf(harness).length;
@@ -2010,7 +2012,8 @@ describe("runCommand: 会話のタイトル", () => {
     await h.runUntil(() => lastTitle(h!) === "コンテナの中の作業");
     const reads = () => fake.calls.filter((call) => call.input?.includes('"op":"titles"')).length;
     const before = reads();
-    await h.runFor(300_000);
+    // タイトルは 10 秒ごとに見る。その 6 回ぶんを待つ（模擬の時計の 1 歩ごとに本物の時間がかかるので、意味の無い長さを待たない）
+    await h.runFor(60_000);
     // 増えていない会話ログは読み直さない
     expect(reads()).toBe(before);
   });
