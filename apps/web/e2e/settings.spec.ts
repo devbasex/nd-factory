@@ -439,3 +439,52 @@ test("監査ログは記録の項目を出し、メンバーには自分と自�
   await expect(main(page).getByLabel("入口")).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
 });
+
+// 設定の 3 つの区分の項目をすべて開き、中身の左端が項目名の左端にそろい、中身がはみ出さないことを確かめる（#685）。
+// 幅は、この project の幅と 390 px
+const SETTINGS_TABS = [`${DUMMY}/me`, `${DUMMY}/me/machines`, teamUrl];
+
+// 開いた項目の、項目名と中身の左端の差と、中身の左右からはみ出した要素。中で横に流す欄（overflow が visible でない）の中は数えない
+function measureOpenItem(id: string) {
+  const row = document.querySelector(`main [data-item="${id}"]`)!;
+  const name = row.querySelector(".nd-settings-name")!.getBoundingClientRect();
+  const body = row.querySelector(".nd-settings-body")!;
+  const box = body.getBoundingClientRect();
+  const style = getComputedStyle(body);
+  const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+  const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+  const clipped = (el: Element) => {
+    for (let at = el.parentElement; at !== null && at !== body; at = at.parentElement) if (getComputedStyle(at).overflowX !== "visible") return true;
+    return false;
+  };
+  const outside = [...body.querySelectorAll("*")]
+    .filter((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1 || clipped(el)) return false;
+      return rect.left < left - 1 || rect.right > right + 1;
+    })
+    .map((el) => `${el.tagName.toLowerCase()}.${el.className}`);
+  return { gap: Math.abs(left - name.left), outside };
+}
+
+test("設定の 3 つの区分で、開いた項目の中身の左端が項目名にそろい、中身がはみ出さず、横のスクロールが出ない（#685）", async ({ page }) => {
+  const wide = page.viewportSize()!;
+  for (const width of [wide.width, 390]) {
+    await page.setViewportSize({ width, height: wide.height });
+    for (const url of SETTINGS_TABS) {
+      await page.goto(url);
+      await expect(main(page).locator("[data-item]").first()).toBeVisible();
+      const ids = await main(page).locator("[data-item]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-item")!));
+      for (const id of ids) {
+        await page.goto(`${url}?item=${id}`);
+        const body = main(page).locator(`[data-item="${id}"] .nd-settings-body`);
+        await expect(body).toBeVisible();
+        // 読み込み中の印は回って外接の四角が広がるので、読み終えてから測る
+        await expect(body.locator(".nd-spinner")).toHaveCount(0);
+        const measured = await page.evaluate(measureOpenItem, id);
+        expect({ width, url, id, ...measured, gap: measured.gap <= 1 }).toEqual({ width, url, id, gap: true, outside: [] });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} ${url} ${id}`).toBe(true);
+      }
+    }
+  }
+});
