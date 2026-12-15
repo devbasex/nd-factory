@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
-import ndRuntime from "../../apps/nd-runtime/package.json" with { type: "json" };
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
@@ -86,6 +85,8 @@ const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/m
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
+// infra は apps/* を import しない決まりなので、版の正本をパスで読む
+const ND_RUNTIME_PACKAGE = new URL("../../apps/nd-runtime/package.json", import.meta.url);
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 
@@ -576,7 +577,8 @@ export class AppStack extends Stack {
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
     // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
-    this.addMetadata(RELEASE_METADATA, { version: ndRuntime.version, sha256 });
+    const { version } = JSON.parse(readFileSync(ND_RUNTIME_PACKAGE, "utf8")) as { version: string };
+    this.addMetadata(RELEASE_METADATA, { version, sha256 });
     return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 

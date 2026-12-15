@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import ndRuntime from "../../apps/nd-runtime/package.json" with { type: "json" };
 import { AppStack } from "../lib/app-stack.ts";
 import type { AwsCli } from "../lib/deploy-guard.ts";
 import { bundleDeployGuard } from "../lib/pipeline-stack.ts";
@@ -15,6 +14,7 @@ import { GUARD } from "./guard-support.ts";
 import { BASE_SETTINGS, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 const FAKE_ACCOUNT = "123456789012";
+const ndRuntime = JSON.parse(readFileSync(new URL("../../apps/nd-runtime/package.json", import.meta.url), "utf8")) as { version: string };
 
 // nd ランタイムの配布物の署名（#700・#240）。aws と GitHub は偽で、署名の部品と検証は core の本物を通す
 
