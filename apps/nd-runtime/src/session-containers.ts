@@ -96,6 +96,8 @@ export type SessionManager = {
   sent(reports: readonly SessionReport[]): void;
   /** 受け取った指示をすべて処理し終えるまで待つ */
   idle(): Promise<void>;
+  /** 指示の処理か、イメージの用意を進めている */
+  busy(): boolean;
   /**
    * NDF の認証の CLI を、認証ボリュームだけをマウントした一時のコンテナで打つ `docker` の引数（session.sh の `command`）。
    * 認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null（組み立てない）。`name` はコンテナの名前（止めるときに使う）
@@ -609,6 +611,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     idle: async () => {
       await Promise.all(tails.values());
     },
+    busy: () => working.size > 0 || prepared === "running",
     prepareImage: () => {
       if (prepared === "running" || prepared?.ok === true || (prepared !== null && now() - prepared.at < PREPARE_RETRY_MS)) return;
       prepared = "running";

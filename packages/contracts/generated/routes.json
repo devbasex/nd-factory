@@ -449,6 +449,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_runtime/update",
+    "operation": "machine_runtime.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine_auto_update/update",
+    "operation": "machine_auto_update.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"
@@ -843,6 +857,13 @@
     "method": "POST",
     "path": "/v1/machine/auth_reports/create",
     "operation": "machine.auth_reports.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/runtime_updates/create",
+    "operation": "machine.runtime_updates.create",
     "endpoint": "machine"
   },
 

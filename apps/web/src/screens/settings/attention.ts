@@ -28,9 +28,12 @@ export type Attention = {
   machineId?: string;
 };
 
-/** マシンの動作環境が要対応か。送信の止まったマシンと、注意の知らせ（版の食い違い・量の上限など）があるマシン */
+// 入れる版があるのに、最後の更新が失敗したまま。runtime_update は、この項目ができる前に端末へ置いた写しには無い
+const updateFailed = ({ runtime_update: update }: MachineRow): boolean => update?.state?.phase === "failed" && update.available_version !== null;
+
+/** マシンの動作環境が要対応か。送信の止まったマシンと、nd ランタイムの更新に失敗したマシンと、注意の知らせ（版の食い違い・量の上限など）があるマシン */
 export function machineNeedsAction(machine: MachineRow): boolean {
-  return machine.state === "suspended" || machineNotices(machine).some((n) => n.tone === "warn");
+  return machine.state === "suspended" || updateFailed(machine) || machineNotices(machine).some((n) => n.tone === "warn");
 }
 
 /** 要対応の項目を、上に出す順（チーム → マシン）に返す。読めていない値からは数えない */

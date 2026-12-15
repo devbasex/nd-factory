@@ -2,6 +2,7 @@ import { createInterface } from "node:readline/promises";
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
+import { isAbsolute } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { collectCommand, RELAY_ROOT } from "./collect.ts";
@@ -10,12 +11,13 @@ import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
+import { EXIT_RESTART, WATCH_COMMAND, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
-import { stateDir } from "./state.ts";
+import { sleep, stateDir } from "./state.ts";
 import { pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
-// 終了コード: 0 正常・1 手元で直せる失敗・2 入力の形の誤り・3 登録し直しが要る・4 更新が要る
+// 終了コード: 0 正常・1 手元で直せる失敗・2 入力の形の誤り・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
 
@@ -145,8 +147,14 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
       case "run": {
         const args = parseOrNull(rest, {}, io);
         if (args === null) return EXIT_USAGE;
-        return await withStopSignal((signal) => runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal }));
+        const code = await withStopSignal((signal) => runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal }));
+        // 裏で進めている作業（docker の子プロセスなど）を待たずに終わり、常駐サービスに新しい版を起こさせる
+        if (code === EXIT_RESTART) process.exit(code);
+        return code;
       }
+      // 更新が自分で起こす（使い方には出さない）
+      case WATCH_COMMAND:
+        return await watchUpdate(stateDir(io.platform, io.env, io.home), io, sleep);
       case "status": {
         const args = parseOrNull(rest, { json: { type: "boolean" } }, io);
         if (args === null) return EXIT_USAGE;
@@ -214,6 +222,7 @@ function createIo(env: NodeJS.ProcessEnv): Io {
     stdin: process.stdin,
     interactive: process.stdin.isTTY === true,
     execPath: process.execPath,
+    nodePath: isAbsolute(process.argv0) ? process.argv0 : process.execPath,
     scriptPath: process.argv[1] ?? "",
     out: (line) => void process.stdout.write(`${line}\n`),
     err: (line) => void process.stderr.write(`${line}\n`),

@@ -18,10 +18,10 @@ import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { ApprovalCards, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
-import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
@@ -589,16 +589,22 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           reload={feed.reload}
         />
         <QueueBand queue={queueRow?.queue ?? null} search={location.search} session={isSession} />
-        <MachineNotices
-          notices={notices}
-          action={(notice) =>
-            notice.kind === "outdated" ? (
-              <Link className="nd-link-block" to={machineSettingsPath(machine?.machine_id)}>
+        {machine === null ? null : (
+          <MachineAlerts
+            machine={machine}
+            notices={notices}
+            client={client}
+            io={io}
+            returnTo={location.pathname}
+            reload={feed.reload}
+            steps={
+              <Link className="nd-link-block" to={machineSettingsPath(machine.machine_id)}>
                 {t("local.notices.updateSteps")}
               </Link>
-            ) : null
-          }
-        />
+            }
+            band
+          />
+        )}
         {s.readAt !== null && (!io.online() || !s.polling.online) ? (
           <p className="nd-note">
             {t("local.session.lastRead")} <TimeText iso={new Date(s.readAt).toISOString()} mode="relative" />

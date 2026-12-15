@@ -72,6 +72,8 @@
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_teams.update` | `/v1/machine_teams/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_runtime.update` | `/v1/machine_runtime/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_auto_update.update` | `/v1/machine_auto_update/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
 | `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_registrations.confirm_code` | `/v1/machine_registrations/confirm_code` | F33 | 依頼と材料の読み出しだけ（`machine_registrations.get`） | `human_only` | 書く |
@@ -134,6 +136,7 @@
 | `/v1/machine/registration_confirmations/create` |
 | `/v1/machine/auth_logins/list` |
 | `/v1/machine/auth_reports/create` |
+| `/v1/machine/runtime_updates/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -154,6 +157,7 @@
 | F34（`ndf_auths.*`・`ndf_auth_logins.*`）と、NDF の認証のログインを受け渡す 2 つのルート（`/v1/machine/auth_logins/list`・`/v1/machine/auth_reports/create`） | #626 |
 | F35 の使用するチーム（`machine_teams.*`） | #620 |
 | F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
+| F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |

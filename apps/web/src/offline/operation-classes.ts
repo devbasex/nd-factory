@@ -63,6 +63,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "machine_registrations.confirm_code": ONLINE,
   "machine_teams.update": ONLINE,
   "machine_concurrency.update": ONLINE,
+  "machine_runtime.update": ONLINE,
+  "machine_auto_update.update": ONLINE,
   "local_inputs.create": ONLINE,
   "local_inputs.withdraw": ONLINE,
   "session_containers.create": ONLINE,

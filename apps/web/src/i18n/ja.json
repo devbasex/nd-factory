@@ -328,7 +328,8 @@
       "login_not_waiting": "このログインは、もう認証コードを受け付けていません。やり直してください。",
       "login_closed": "このログインは、もう終わっています。",
       "sessions_not_stopped": "動いているセッションがあるため、アーカイブできません。先に止めてください",
-      "registration_not_confirming": "このPCは、確認コードを待っていません。画面の表示が変わるのを待ってください。"
+      "registration_not_confirming": "このPCは、確認コードを待っていません。画面の表示が変わるのを待ってください。",
+      "runtime_update_unavailable": "このPCに新しいバージョンが無いか、今のバージョンは画面から更新できません。画面を読み込み直してください"
     }
   },
   "held": {
@@ -714,6 +715,11 @@
         },
         "suspendedHelp": "使い続けるには、登録を解除してから、PC で `node nd-runtime.mjs init --new-key` を実行してキーを再作成し、登録し直してください",
         "statusHelp": "会話が出ないときは、PC で `nd-runtime status` を実行すると、見えているセッションと読めないセッションの理由が出ます",
+        "runtimeVersion": "nd ランタイムのバージョン: {{version}}",
+        "autoUpdate": {
+          "help": "新しいバージョンが出ると、動いているセッションを止めずに更新します。オフにしても、更新が必要になったときは画面で知らせます",
+          "saved": "自動の更新の設定を保存しました"
+        },
         "removeTitle": "PC の登録を解除しますか",
         "removeBody": "{{name}} の登録を解除します。このPCの会話は読めなくなります",
         "removalKinds": {
@@ -1595,6 +1601,13 @@
         "invalid": "1 から 64 までの整数を入力するか、空にしてください"
       }
     },
+    "machine_auto_update_update": {
+      "enabled": {
+        "label": "nd ランタイムを自動で更新する",
+        "required": "自動で更新するかを選んでください",
+        "invalid": "自動で更新するかを選び直してください"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "月間上限額",
@@ -1845,6 +1858,32 @@
       "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
       "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに捨てました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
       "updateSteps": "更新の手順"
+    },
+    "runtimeUpdate": {
+      "action": "更新する",
+      "requested": "更新を指示しました",
+      "available": "nd ランタイムの新しいバージョン {{version}} があります。更新しても、動いているセッションは止まりません",
+      "unsupported": "今のバージョンは画面から更新できません。次の手順で 1 回だけ PC で更新すると、以後は画面から更新でき、自動でも更新されます",
+      "offline": "PC に接続すると、更新を始めます",
+      "done": "nd ランタイムを {{version}} に更新しました",
+      "phase": {
+        "requested": "{{version}} への更新を PC に伝えています",
+        "fetching": "{{version}} を取得しています",
+        "verifying": "{{version}} の署名と中身を確認しています",
+        "replacing": "{{version}} に置き換えています",
+        "restarting": "{{version}} で起動し直して、再接続しています"
+      },
+      "problem": {
+        "fetch_failed": "{{version}} を取得できませんでした。PC のネットワークを確認してから、もう一度更新してください",
+        "signature_invalid": "{{version}} の署名を確認できなかったため、更新しませんでした。今のバージョンのまま動いています。続くときは、サービスの運用者に知らせてください",
+        "digest_mismatch": "{{version}} の中身が、署名された値（SHA-256）と違うため、更新しませんでした。今のバージョンのまま動いています。続くときは、サービスの運用者に知らせてください",
+        "node_missing": "{{version}} に更新できませんでした。PC の Node.js の場所が変わっています。次の手順で、PC でインストールし直してください",
+        "start_failed": "{{version}} がこのPCの Node.js で動かなかったため、更新しませんでした。PC の Node.js を新しくしてから、次の手順でインストールし直してください",
+        "replace_failed": "{{version}} のファイルを置けませんでした。PC のディスクの空きを確認してから、もう一度更新してください",
+        "rolled_back": "{{version}} に更新した後、起動か接続ができなかったため、前のバージョンに戻しました。自動ではもう一度更新しません",
+        "not_installed": "決まった場所にインストールした nd ランタイムで動いていないため、{{version}} に更新できません。次の手順で、PC でインストールし直してください",
+        "no_response": "{{version}} への更新が 10 分進んでいません。PC の電源とネットワークを確認してから、もう一度更新してください"
+      }
     },
     "list": {
       "title": "セッション",

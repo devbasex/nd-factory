@@ -15,6 +15,8 @@ export type Io = {
   uid: number;
   /** 今動いている Node.js の絶対パス（版数が入ることがある。サービスと hook に書くパスは `stableNodePath` が決める） */
   execPath: string;
+  /** 今の Node.js を起動したときに使ったパス。常駐サービスに書いてあるパスと同じで、Node.js を更新しても残ることがある */
+  nodePath: string;
   /** 打った配布物（`nd-runtime.mjs`）のパス */
   scriptPath: string;
   /** 標準入力（`register` の token を受ける） */

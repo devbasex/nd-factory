@@ -10,6 +10,7 @@ import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/ses
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
+import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
 // 一時停止・置き場の一覧・token の差し替えを重ね、手元の会話の行とセッションの状態の行の書き込みを同じトランザクションで書く
@@ -92,6 +93,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
     ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),
   };
+  const finished = finishedUpdate(row.runtime_update, context.runtimeVersion, new Date(nowMs).toISOString());
+  if (finished !== null) set["runtime_update"] = finished;
   const also: TransactItem[] = [];
   if (!request.paused) {
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
@@ -155,6 +158,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
+      ...(runtimeUpdateWanted(row, context.runtimeVersion, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),
     },
   };
 }

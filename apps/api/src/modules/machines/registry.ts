@@ -9,6 +9,7 @@ import { localReadAllowed } from "../local/visibility.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
+import { wakeRequested } from "./runtime-updates.ts";
 
 // マシンを持ち主（利用者）に登録し、一覧を読み、登録を解除し、配布物を受け取る 4 つの操作のハンドラー。
 // マシンは持ち主のパーティションに置き、チームの席も役割も見ない（machines.md の決定 218）。ほかの人のマシンは無いものと同じ 404 にする
@@ -81,8 +82,9 @@ export function machinesListHandler(deps: MachineDeps): Handler {
     const page = rest.slice(0, limit);
     const last = page.at(-1);
     const nowMs = ctx.clock.epochMs();
+    await wakeRequested(deps, ctx, page);
     return {
-      result: { ok: true, items: page.map((row) => machineView(row, deps.limits, nowMs)), next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },
+      result: { ok: true, items: page.map((row) => machineView(row, deps.limits, nowMs, deps.release?.version ?? null)), next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },
       writes: [],
     };
   };

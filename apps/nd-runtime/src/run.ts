@@ -117,6 +117,7 @@ import {
 import { watchFiles } from "./tail.ts";
 import { isSessionContainer } from "./title-source.ts";
 import { createTitleManager, type TitleLog } from "./titles.ts";
+import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
 // 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
@@ -134,6 +135,8 @@ const RETRY_MAX_MS = 60_000;
 const WAIT_CAP_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
 const SESSIONS_MAX = 50;
+/** 更新が要る（画面からの更新を受けられないとき） */
+const EXIT_OUTDATED = 4;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
 const SNAPSHOT_SESSIONS_MAX = 200;
@@ -163,9 +166,11 @@ export type RunDeps = KeyDeps & {
   dockerStream?: StreamRunner;
   /** セッションのコンテナとイメージを扱う `docker` の実行器（既定は、利用者の認証情報を読まない専用の設定で打つ。`collector` を差し替えたテストは、その実行器を使う） */
   sessionDocker?: CommandRunner;
+  /** 更新の見張りを切り離して起こす（テストは差し替える） */
+  updateWatch?: RuntimeUpdaterDeps["watch"];
 };
 
-/** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
+/** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
 export async function runCommand(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let release: () => Promise<void>;
   try {
@@ -179,17 +184,6 @@ export async function runCommand(dir: string, io: Io, deps: RunDeps): Promise<nu
   } finally {
     await release();
   }
-}
-
-/** `a` が `b` より新しければ正、等しければ 0、古ければ負（`1.2.3` の形の数の比べ） */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const right = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
 }
 
 type Waker = { wake: () => void; wait: (ms: number) => Promise<void> };
@@ -238,8 +232,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   // 起動のとき: 登録し直しが要る印があれば、何も送らずに終わる。版が足りないときも同じ（常駐サービスに起こし直させないため）
   if (await exists(join(dir, REREGISTER_FLAG_FILE))) return 0;
   const outdated = await readOutdated(dir);
-  if (outdated !== null) {
-    if (compareVersions(deps.version, outdated) < 0) return 0;
+  const tooOld = outdated !== null && compareVersions(deps.version, outdated) < 0;
+  // 配布キーを固定していなければ、新しい版を確かめられない
+  const updatable = initial.response_trust !== undefined;
+  if (tooOld && !updatable) return 0;
+  if (outdated !== null && !tooOld) {
     await rm(join(dir, OUTDATED_FILE), { force: true });
   }
 
@@ -276,6 +273,21 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
   const startedAtIso = new Date(now()).toISOString();
   logger.info("run_started", { version: deps.version });
+  // ファイルの変化では切り上げず、止める合図だけで切り上げる待ち
+  const updateWaker = createWaker(sleep);
+  signal?.addEventListener("abort", () => updateWaker.wake(), { once: true });
+  const updater = createRuntimeUpdater({
+    dir,
+    io,
+    ctx,
+    busy: () => sessionContainers.busy() || ndfAuths.busy(),
+    now,
+    sleep: updateWaker.wait,
+    signal,
+    watch: deps.updateWatch,
+    log,
+  });
+  let runtimeUpdateDue = await updater.begin();
 
   // ---- 送信の記録 ----
   const records: TranscriptRecord[] = [...(initial.transcripts ?? [])];
@@ -518,6 +530,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (type === "input") inputsDue = true;
     else if (type === "session") sessionInstructionsDue = true;
     else if (type === "auth") authLoginsDue = true;
+    else if (type === "update") runtimeUpdateDue = true;
     else wakePending = true;
     waker.wake();
   };
@@ -695,6 +708,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
+      runtimeUpdateDue,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -726,7 +740,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         stopReason = "outdated";
         log("runtime_outdated", { min_version: result.outdated });
         io.err("nd ランタイムを更新してください");
-        return { exit: 4 };
+        return { exit: EXIT_OUTDATED };
       case "stopped":
         stopReason = result.reason;
         log("stopped", { reason: result.reason, status: result.status });
@@ -1004,6 +1018,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestKind = "heartbeat";
     wakePending = false;
     const result = await sendSigned("heartbeats/create", body, ctx);
+    await updater.responded(result);
     if (result.kind !== "ok") return handleFailure(result);
     lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
@@ -1021,6 +1036,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_approval_answers === true) answersDue = true;
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     if (response?.has_auth_logins === true) authLoginsDue = true;
+    if (response?.has_runtime_update === true) runtimeUpdateDue = true;
     if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
     if (response !== undefined) {
       wantedApprovals = response.approvals_wanted ?? [];
@@ -1195,6 +1211,26 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
+  /** 新しい版を受け取り、入れるなら入れ替えて起き直す */
+  const doRuntimeUpdate = async (): Promise<Step> => {
+    lastRequestKind = "runtime_update";
+    runtimeUpdateDue = false;
+    const step = await updater.step();
+    // 途中で段階を知らせているので、次の要求は最後の知らせから間を空ける
+    lastRequestAtMs = now();
+    if (step.kind === "failed") {
+      // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
+      runtimeUpdateDue = step.failure.kind !== "rejected";
+      return handleFailure(step.failure);
+    }
+    if (step.kind === "restart") {
+      stopReason = "updated";
+      return { exit: EXIT_RESTART };
+    }
+    await afterOk();
+    return {};
+  };
+
   const STEPS = {
     heartbeat: () => doHeartbeat(),
     chunk: () => doChunkStep(),
@@ -1207,6 +1243,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     session_reports: doSessionReports,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
+    runtime_update: doRuntimeUpdate,
   };
 
   const doChunkStep = async (): Promise<Step> => {
@@ -1377,6 +1414,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   // ---- 繰り返し ----
   let exitCode = 0;
   try {
+    if (tooOld) {
+      stopReason = "outdated";
+      exitCode = await updater.awaitUpdate(0);
+      return exitCode;
+    }
     for (;;) {
       if (signal?.aborted === true) break;
       try {
@@ -1412,6 +1454,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
         await waker.wait(REQUEST_SPACING_MS);
       }
+    }
+    // 最小の版より古い。終わらずに、新しい版を入れるのを待つ
+    if (exitCode === EXIT_OUTDATED && updatable) {
+      socket.handle?.close();
+      exitCode = await updater.awaitUpdate(EXIT_OUTDATED);
     }
   } finally {
     socket.handle?.close();

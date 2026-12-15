@@ -327,6 +327,7 @@ function fakeIo(over: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; ans
     home,
     uid: 1000,
     execPath: "/usr/bin/node",
+    nodePath: "/usr/bin/node",
     stdin: Readable.from([]),
     interactive: true,
     scriptPath: bundleFile,

@@ -16,8 +16,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { collectedPlaces, type PlacementData, placementLabel } from "./local/group-sessions.ts";
-import { machineNotices } from "./local/machine-notices.ts";
-import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
+import { MachineDot } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
@@ -27,6 +26,7 @@ import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx"
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
@@ -175,7 +175,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         title: "settings.machines.environment",
         state: machineNeedsAction(machine) ? "action" : "done",
         value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
-        body: <Environment machine={machine} online={online} onUpdate={() => setUpdating(true)} />,
+        body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} />,
       },
       {
         id: "auth",
@@ -304,8 +304,10 @@ function MachineSeen({ machine }: { machine: Machine }) {
   );
 }
 
-// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせ（版の食い違いは更新の手順を開く）
-function Environment({ machine, online, onUpdate }: { machine: Machine; online: boolean; onUpdate: () => void }) {
+type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void };
+
+// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
+function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps & { onUpdate: () => void }) {
   const { t } = useI18n();
   return (
     <div className="nd-machine-item">
@@ -320,17 +322,50 @@ function Environment({ machine, online, onUpdate }: { machine: Machine; online: 
       {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}
       {machine.suspended_reason === null ? null : <p className="nd-note">{t(SUSPENDED_KEYS[machine.suspended_reason])}</p>}
       {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
-      <MachineNotices
-        notices={machineNotices(machine)}
-        action={(notice) =>
-          notice.kind === "outdated" ? (
-            <Button needsConnection={!online} onClick={onUpdate}>
-              {t("local.notices.updateSteps")}
-            </Button>
-          ) : null
+      {machine.runtime_version === null ? null : (
+        <p className="nd-note" data-part="runtime-version">
+          {t("screens.me.machines.runtimeVersion", { version: machine.runtime_version })}
+        </p>
+      )}
+      <MachineAlerts
+        machine={machine}
+        client={client}
+        io={io}
+        returnTo={routePath("R19")}
+        reload={reload}
+        steps={
+          <Button needsConnection={!io.online()} onClick={onUpdate}>
+            {t("local.notices.updateSteps")}
+          </Button>
         }
       />
+      <AutoUpdate machine={machine} client={client} io={io} reload={reload} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+    </div>
+  );
+}
+
+// nd ランタイムを自動で更新するか。何も決めていなければオン
+function AutoUpdate({ machine, client, io, reload }: EnvironmentProps) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
+  const online = io.online();
+  const update = machine.runtime_update ?? null;
+  if (update === null) return null;
+  return (
+    <div data-part="auto-update">
+      <label>
+        <input
+          type="checkbox"
+          checked={update.auto}
+          disabled={!online || action.busy}
+          onChange={(event) => action.run("machine_auto_update.update", { enabled: event.target.checked }, { ids: { machine_id: machine.machine_id } }, "screens.me.machines.autoUpdate.saved")}
+        />
+        {t("fields.machine_auto_update_update.enabled.label")}
+      </label>
+      <p className="nd-note">{t("screens.me.machines.autoUpdate.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
     </div>
   );
 }

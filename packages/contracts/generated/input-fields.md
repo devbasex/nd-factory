@@ -201,6 +201,17 @@
 | — | `container` | 整数 | 必須 | 1〜64 |
 | — | `machine` | 整数 か null | 必須 | 1〜64 |
 
+## `machine_runtime.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `machine_auto_update.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `enabled` | 真偽 | 必須 | — |
+
 ## `machine_registrations.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |

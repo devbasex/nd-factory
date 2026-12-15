@@ -328,7 +328,8 @@
       "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
       "login_closed": "This sign-in has already ended.",
       "sessions_not_stopped": "The project cannot be archived while sessions are running. Stop them first",
-      "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update."
+      "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update.",
+      "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen"
     }
   },
   "held": {
@@ -714,6 +715,11 @@
         },
         "suspendedHelp": "To keep using it, unregister it, run `node nd-runtime.mjs init --new-key` on the machine to create a new key, and register again",
         "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
+        "runtimeVersion": "nd runtime version: {{version}}",
+        "autoUpdate": {
+          "help": "When a new version is released, it updates without stopping running sessions. Even when off, the screen tells you when an update is required",
+          "saved": "Automatic update setting saved"
+        },
         "removeTitle": "Unregister this local machine?",
         "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
         "removalKinds": {
@@ -1595,6 +1601,13 @@
         "invalid": "Enter a whole number from 1 to 64, or leave it empty"
       }
     },
+    "machine_auto_update_update": {
+      "enabled": {
+        "label": "Update nd runtime automatically",
+        "required": "Choose whether to update automatically",
+        "invalid": "Choose again whether to update automatically"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "Monthly cap",
@@ -1845,6 +1858,32 @@
       "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
       "updateSteps": "How to update"
+    },
+    "runtimeUpdate": {
+      "action": "Update",
+      "requested": "Update requested",
+      "available": "A new version of nd runtime, {{version}}, is available. Running sessions do not stop when you update",
+      "unsupported": "This version cannot be updated from the screen. Update it once on the machine with the steps below. After that, you can update from the screen and it also updates automatically",
+      "offline": "The update starts when the machine connects",
+      "done": "nd runtime was updated to {{version}}",
+      "phase": {
+        "requested": "Telling the machine to update to {{version}}",
+        "fetching": "Downloading {{version}}",
+        "verifying": "Checking the signature and contents of {{version}}",
+        "replacing": "Replacing with {{version}}",
+        "restarting": "Restarting on {{version}} and reconnecting"
+      },
+      "problem": {
+        "fetch_failed": "{{version}} could not be downloaded. Check the network of the machine, then update again",
+        "signature_invalid": "{{version}} was not installed because its signature could not be verified. The current version keeps running. If this continues, tell the operator of the service",
+        "digest_mismatch": "{{version}} was not installed because its contents differ from the signed value (SHA-256). The current version keeps running. If this continues, tell the operator of the service",
+        "node_missing": "Could not update to {{version}}. The location of Node.js on the machine has changed. Reinstall on the machine with the steps below",
+        "start_failed": "{{version}} was not installed because it did not run on Node.js of this machine. Update Node.js on the machine, then reinstall with the steps below",
+        "replace_failed": "The files of {{version}} could not be written. Check the free disk space of the machine, then update again",
+        "rolled_back": "{{version}} could not start or connect after the update, so the previous version was restored. It will not be retried automatically",
+        "not_installed": "Could not update to {{version}} because nd runtime is not running from its installed location. Reinstall on the machine with the steps below",
+        "no_response": "The update to {{version}} has not progressed for 10 minutes. Check the power and network of the machine, then update again"
+      }
     },
     "list": {
       "title": "Sessions",

@@ -36,6 +36,7 @@ import {
   RUNS_MAX,
   SESSION_CONTAINERS_MAX,
   repositoryFacts,
+  runtimeUpdateProblem,
   sessionInstructionKind,
   sessionProblem,
   sessionQueue,
@@ -61,6 +62,7 @@ const { self: selfInput } = ownedBy("#400");
 const { self: selfContainer } = ownedBy("#617");
 const { self: selfRegistration } = ownedBy("#619");
 const { self: selfAuth } = ownedBy("#626");
+const { self: selfUpdate } = ownedBy("#700");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -76,6 +78,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfRegistration("machine", "machine.registration_confirmations.create", "write"),
   selfAuth("machine", "machine.auth_logins.list", "write"),
   selfAuth("machine", "machine.auth_reports.create", "write"),
+  selfUpdate("machine", "machine.runtime_updates.create", "write"),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -117,6 +120,9 @@ export const RUNTIME_MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 // サーバーが受ける最小の版の既定。形の互換を外す変更のときだけ人が上げる（反映のたびの nd ランタイムの版にしない）。
 // 設置の設定の local.min_runtime_version で上げられる。0.2.0 は、廃止したスプリントのレーンを送る版（0.1.x）を受けない最初の版（#632）
 export const ND_RUNTIME_MIN_VERSION = "0.2.0";
+
+// 画面の操作と自動の更新を受けられる最初の版（#700）。これより古い版は、ターミナルの手順で 1 回だけ更新する
+export const RUNTIME_UPDATE_MIN_VERSION = "0.4.0";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -437,8 +443,36 @@ export const heartbeatResponse = z.object({
   // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
   // nd ランタイムはそれまで上限を割り振らない
   concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }).optional(),
+  // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
+  has_runtime_update: z.literal(true).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
+
+// ---- nd ランタイムの更新（#700。machines.md の「画面からの更新」） ----
+
+// report は、進めている更新の段階か、失敗。省くと、入れる版があるかだけを聞く。
+// このルートだけは、最小の版より古い nd ランタイムからも受ける（古い版が自分を更新できるように）
+export const runtimeUpdateRequest = z.strictObject({
+  report: z
+    .strictObject({
+      phase: z.enum(["fetching", "verifying", "replacing", "restarting", "failed"]),
+      version: z.string().min(1).max(64),
+      problem: runtimeUpdateProblem.optional(),
+    })
+    .refine((v) => (v.phase === "failed") === (v.problem !== undefined), { message: "problem は failed のときだけ" })
+    .optional(),
+});
+export type RuntimeUpdateRequest = z.infer<typeof runtimeUpdateRequest>;
+// 配っている版の配布物。manifest は、配布キーで署名した配布のマニフェスト（コンパクト JWS）で、nd ランタイムが自分で確かめる
+export const runtimeRelease = z.strictObject({ version: z.string().min(1).max(64), url: z.string().min(1), manifest: z.string().min(1).max(4096) });
+export type RuntimeRelease = z.infer<typeof runtimeRelease>;
+// wanted は、今入れるか。requested は持ち主が画面で求めた、auto は自動の更新、null は今は入れない。release が null なら、入れる版が無い
+export const runtimeUpdateResponse = z.strictObject({
+  release: runtimeRelease.nullable(),
+  wanted: z.enum(["requested", "auto"]).nullable(),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type RuntimeUpdateResponse = z.infer<typeof runtimeUpdateResponse>;
 
 // ---- NDF の認証のログイン（#626。machines.md の「画面からの認証」） ----
 
@@ -508,8 +542,8 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
-// wake は見ている人が来たことだけを知らせる
-export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth"]) });
+// update は持ち主が nd ランタイムの更新を求めたこと、wake は見ている人が来たことだけを知らせる
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----

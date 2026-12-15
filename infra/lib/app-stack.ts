@@ -68,6 +68,7 @@ import { Network } from "./network.ts";
 import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
+import { RELEASE_METADATA } from "./runtime-release.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
@@ -84,6 +85,8 @@ const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/m
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
+// infra は apps/* を import しない決まりなので、版の正本をパスで読む
+const ND_RUNTIME_PACKAGE = new URL("../../apps/nd-runtime/package.json", import.meta.url);
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 
@@ -383,7 +386,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 24 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 28 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
@@ -573,6 +576,9 @@ export class AppStack extends Stack {
       contentType: "text/javascript; charset=utf-8",
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
+    // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
+    const { version } = JSON.parse(readFileSync(ND_RUNTIME_PACKAGE, "utf8")) as { version: string };
+    this.addMetadata(RELEASE_METADATA, { version, sha256 });
     return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 

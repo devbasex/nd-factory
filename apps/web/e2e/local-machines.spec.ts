@@ -190,6 +190,29 @@ test("R19 はマシンと集めている置き場を出し、版の食い違い�
   expect(await fits(page)).toBe(true);
 });
 
+test("R19 で「更新する」を押すと、段階が進み、新しい版になるまでを読み直さずに出す（#700）", async ({ page }) => {
+  const world = threePlaces({ paused: false, quota_state: "none", runtime_version: "0.4.0", min_runtime_version: "0.5.0" });
+  const at = new Date().toISOString();
+  const update = (available: string | null, state: object | null) => ({ available_version: available, supported: true, auto: true, state });
+  const stage = (phase: string) => ({ phase, version: "0.5.0", problem: null, started_at: at, at });
+  world.machine["runtime_update"] = update("0.5.0", null);
+  world.replies["machine_runtime.update"] = { ok: true, item: { machine_id: world.machine["machine_id"], version: "0.5.0" } };
+  await serveLocal(page, world);
+  await signIn(page, "/me/machines?item=environment");
+  const part = page.locator('[data-part="local-machines"] [data-part="runtime-update"]');
+  await expect(part.getByRole("button", { name: "更新する", exact: true })).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  world.machine["runtime_update"] = update("0.5.0", stage("verifying"));
+  await part.getByRole("button", { name: "更新する", exact: true }).click();
+  await expect(part).toContainText("0.5.0 の署名と中身を確認しています");
+  await expect(part.getByRole("progressbar")).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  Object.assign(world.machine, { runtime_version: "0.5.0", runtime_outdated: false, runtime_update: update(null, stage("succeeded")) });
+  await expect(part).toContainText("nd ランタイムを 0.5.0 に更新しました", { timeout: 10_000 });
+  expect(world.calls.filter((c) => c.name === "machine_runtime.update").map((c) => c.item)).toEqual([{ machine_id: world.machine["machine_id"] }]);
+});
+
 test("同じフォルダの 2 つのセッションが、それぞれのタイトルで並び、話題が変わると名前も変わる", async ({ page }) => {
   const at = new Date().toISOString();
   const long = `検索の速度の調査${"あ".repeat(180)}`;

@@ -84,6 +84,11 @@ export type InstallPaths = {
   current: InstallCurrent;
 };
 
+/** 動いている常駐サービスを起こし直すコマンド */
+export function restartCommand(platform: NodeJS.Platform, uid: number): [command: string, args: string[]] {
+  return platform === "darwin" ? ["launchctl", ["kickstart", "-k", `gui/${uid}/${LAUNCHD_LABEL}`]] : ["systemctl", ["--user", "restart", SERVICE_NAME]];
+}
+
 /** OS ごとに作るものを、副作用なしに順に並べる。済んでいるステップは並べない */
 export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): readonly InstallStep[] {
   if (platform !== "linux" && platform !== "darwin") throw new Error(`対応していない OS です: ${platform}`);
@@ -125,16 +130,17 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
     steps.push({ id, kind: "exec", description, command, args });
   };
 
+  const restart = restartCommand(platform, paths.uid);
   if (platform === "linux") {
     if (serviceChanged || current.applyPending) exec("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]);
     if (!current.serviceLoaded) {
       exec("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]);
       // 自動起動だけを無効にして動かし続けているサービスは、enable --now では起こし直されない
       if (current.serviceRunning && (restartNeeded || serviceChanged)) {
-        exec("restart-service", "サービスを再起動する", "systemctl", ["--user", "restart", SERVICE_NAME]);
+        exec("restart-service", "サービスを再起動する", ...restart);
       }
     } else if (restartNeeded || serviceChanged) {
-      exec("restart-service", "サービスを再起動する", "systemctl", ["--user", "restart", SERVICE_NAME]);
+      exec("restart-service", "サービスを再起動する", ...restart);
     } else if (!current.serviceRunning) {
       exec("start-service", "止まっているサービスを起動する", "systemctl", ["--user", "start", SERVICE_NAME]);
     }
@@ -150,7 +156,7 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
       steps.push({ id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" });
       exec("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, service.path]);
     } else if (restartNeeded) {
-      exec("kickstart-service", "サービスを再起動する", "launchctl", ["kickstart", "-k", target]);
+      exec("kickstart-service", "サービスを再起動する", ...restart);
     } else if (!current.serviceRunning) {
       exec("start-service", "止まっているサービスを起動する", "launchctl", ["kickstart", target]);
     }

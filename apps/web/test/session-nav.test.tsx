@@ -5,6 +5,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { TeamSwitch } from "../src/screens/frame/team-switch.tsx";
+import { NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { useForgetRemovedMachines } from "../src/screens/local/session-cache.ts";
 import { useSessionFeed } from "../src/screens/local/session-feed.ts";
 import { teamChoices } from "../src/screens/local/session-list.ts";
@@ -104,26 +105,26 @@ async function until(check: () => void): Promise<void> {
 }
 
 // Ready と同じく、読み出しと一覧を 1 つずつ置く
-function Probe({ client, device, teams, projects }: { client: unknown; device: ScreenDevice | null; teams: Team[]; projects: Project[] }) {
+function Probe({ client, device, teams, projects, writer }: { client: unknown; device: ScreenDevice | null; teams: Team[]; projects: Project[]; writer: boolean }) {
   const [source] = useState(() => ({ client: client as RouteClient<"R2">, io: io(device), online: true, teams: teams as never, projects: projects as never }));
   const feed = useSessionFeed(source);
   const [mode, setMode] = useState<ListMode>("state");
   const [teamId, setTeam] = useState<string | null>(null);
   return (
-    <>
+    <NewSessionWriterContext value={writer ? source : null}>
       <TeamSwitch teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)} selected={teamId} onSelect={setTeam} owned={[]} createTeam={null} />
       <SessionNav feed={feed} teamId={teamId} onAllTeams={() => setTeam(null)} mode={mode} onMode={setMode} owned={[]} account={null} />
-    </>
+    </NewSessionWriterContext>
   );
 }
 
 type Team = { team_id: string; name: string };
 type Project = { project_id: string; team_id: string };
-type Given = { machines?: Row[]; sessions?: Row[]; runs?: Row[]; device?: ScreenDevice | null; teams?: Team[]; projects?: Project[]; repositories?: Row[]; containers?: Row[]; queues?: Row[] };
+type Given = { machines?: Row[]; sessions?: Row[]; runs?: Row[]; device?: ScreenDevice | null; teams?: Team[]; projects?: Project[]; repositories?: Row[]; containers?: Row[]; queues?: Row[]; writer?: boolean };
 
-function show({ machines = [machineRow()], sessions = [], runs = [], device = null, teams = [], projects = [], repositories = [], containers = [], queues = [] }: Given) {
+function show({ machines = [machineRow()], sessions = [], runs = [], device = null, teams = [], projects = [], repositories = [], containers = [], queues = [], writer = false }: Given) {
   const { client } = clientOf(machines, sessions, runs, repositories, containers, queues);
-  return render(<Probe client={client} device={device} teams={teams} projects={projects} />);
+  return render(<Probe client={client} device={device} teams={teams} projects={projects} writer={writer} />);
 }
 
 const rowLinks = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElement>("[data-local-session] a")];
@@ -272,6 +273,25 @@ describe("枠のセッションの一覧", () => {
     // 版の文言から R14 の手順へ進める
     expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
     expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("一時停止中");
+  });
+
+  it("更新が要る PC には、帯からその場で「更新する」を押せ、進んでいる段階を出す。急がない更新は勧めない（#700）", async () => {
+    const update = { available_version: "0.5.0", supported: true, auto: true, state: null };
+    const open = async (over: Row) => {
+      const { host } = show({ machines: [machineRow({ min_runtime_version: "0.5.0", runtime_update: update, ...over })], writer: true });
+      await until(() => expect(host.textContent).toContain("セッションがありません"));
+      click(buttonNamed(host, "PC 別"));
+      return host.querySelector<HTMLElement>(`[data-machine="${MACHINE}"]`)!;
+    };
+    const outdated = await open({ runtime_outdated: true });
+    expect(outdated.textContent).toContain("nd ランタイムを更新してください（0.5.0 以上が必要です）");
+    expect(buttonNamed(outdated, "更新する")).toBeDefined();
+    expect(outdated.querySelector('a[href^="/me/machines"]')).toBeNull();
+    unmountAll();
+    const underway = await open({ runtime_outdated: true, runtime_update: { ...update, state: { phase: "replacing", version: "0.5.0", problem: null, started_at: AT, at: AT } } });
+    expect(underway.querySelector('[data-part="working"]')!.textContent).toContain("0.5.0 に置き換えています");
+    unmountAll();
+    expect((await open({})).querySelector('[data-part="runtime-update"]')).toBeNull();
   });
 
   it("名前の無いラッパーの行は、端末のキャッシュの最後の人の発言を名前にし、無ければ起動の時刻にする", async () => {

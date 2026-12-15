@@ -9418,7 +9418,9 @@
 
   {
     "name": "machines.list",
+
     "description": "list machines",
+
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9447,21 +9449,27 @@
         "items"
       ]
     },
+
     "outputSchema": {
       "type": "array",
+
       "items": {
         "oneOf": [
           {
             "type": "object",
+
             "properties": {
               "ok": {
                 "type": "boolean",
                 "const": true
               },
+
               "items": {
                 "type": "array",
+
                 "items": {
                   "type": "object",
+
                   "properties": {
                     "machine_id": {
                       "type": "string",
@@ -9725,8 +9733,107 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "runtime_update": {
+                      "type": "object",
+                      "properties": {
+                        "available_version": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "supported": {
+                          "type": "boolean"
+                        },
+                        "auto": {
+                          "type": "boolean"
+                        },
+                        "state": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "phase": {
+                                  "type": "string",
+                                  "enum": [
+                                    "requested",
+                                    "fetching",
+                                    "verifying",
+                                    "replacing",
+                                    "restarting",
+                                    "succeeded",
+                                    "failed"
+                                  ]
+                                },
+                                "version": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "problem": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "fetch_failed",
+                                        "signature_invalid",
+                                        "digest_mismatch",
+                                        "node_missing",
+                                        "start_failed",
+                                        "replace_failed",
+                                        "rolled_back",
+                                        "not_installed",
+                                        "no_response"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "started_at": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                }
+                              },
+                              "required": [
+                                "phase",
+                                "version",
+                                "problem",
+                                "started_at",
+                                "at"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "available_version",
+                        "supported",
+                        "auto",
+                        "state"
+                      ],
+                      "additionalProperties": false
                     }
                   },
+
                   "required": [
                     "machine_id",
                     "name",
@@ -9749,11 +9856,14 @@
                     "free_memory_bytes",
                     "container_concurrency",
                     "machine_concurrency",
-                    "response_unverified_at"
+                    "response_unverified_at",
+                    "runtime_update"
                   ],
+
                   "additionalProperties": false
                 }
               },
+
               "next_cursor": {
                 "type": [
                   "string",
@@ -9761,13 +9871,16 @@
                 ]
               }
             },
+
             "required": [
               "ok",
               "items",
               "next_cursor"
             ],
+
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {
@@ -9862,6 +9975,7 @@
         ]
       }
     },
+
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": false,

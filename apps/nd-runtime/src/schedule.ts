@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "auth_logins" | "auth_reports" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "auth_logins" | "auth_reports" | "runtime_update" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
@@ -51,6 +51,8 @@ export type SendView = {
   authReportsDue: boolean;
   /** サーバーが求めた承認資料がある */
   approvalDue: boolean;
+  /** nd ランタイムの新しい版があると知らされて、まだ受け取っていない。会話を送らない設定でも、一時停止の間も送る */
+  runtimeUpdateDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -79,6 +81,7 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
     if (s.authReportsDue) return go("auth_reports");
     if (s.authLoginsDue) return go("auth_logins");
     if (s.approvalDue) return go("approval");
+    if (s.runtimeUpdateDue) return go("runtime_update");
   }
   if (s.paused) return sinceHeartbeat >= HEARTBEAT_INTERVAL_MS ? go("heartbeat") : wait(nextHeartbeatAt);
 

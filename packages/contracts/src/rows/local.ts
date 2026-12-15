@@ -84,6 +84,25 @@ export const MACHINE_CONCURRENCY_DEFAULT = 20;
 export const CONTAINER_CONCURRENCY_MAX = 64;
 export const MACHINE_CONCURRENCY_MAX = 64;
 
+// nd ランタイムの更新（#700。machines.md の「画面からの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
+// fetching は取得・verifying は確認・replacing は入れ替え・restarting は起き直しと再接続、succeeded と failed は終わり
+export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
+export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
+// 更新できなかった理由。fetch_failed は取得できない、signature_invalid と digest_mismatch は確かめられず入れなかった、
+// node_missing は常駐サービスの使う node が無い、start_failed は新しい版が動かず入れ替えなかった、replace_failed はファイルを置けない、
+// rolled_back は入れ替えた後に起きられず前の版へ戻した、not_installed は決まった場所に置かれた nd ランタイムで動いていない
+export const runtimeUpdateProblem = z.enum(["fetch_failed", "signature_invalid", "digest_mismatch", "node_missing", "start_failed", "replace_failed", "rolled_back", "not_installed"]);
+export type RuntimeUpdateProblem = z.infer<typeof runtimeUpdateProblem>;
+// version は入れる（入れた）版。started_at はこの更新を始めた時刻、at は段階が最後に変わった時刻
+export const runtimeUpdate = z.object({
+  phase: runtimeUpdatePhase,
+  version: z.string().min(1).max(64),
+  problem: runtimeUpdateProblem.optional(),
+  started_at: utcDateTime,
+  at: utcDateTime,
+});
+export type RuntimeUpdate = z.infer<typeof runtimeUpdate>;
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
@@ -117,6 +136,10 @@ export const machineRow = overwriteRow(1, {
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).optional(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
+  // nd ランタイムを自動で更新するか（#700）。持ち主が決めていなければ無く、更新する
+  runtime_auto_update: z.boolean().optional(),
+  // 最後の nd ランタイムの更新（#700）
+  runtime_update: runtimeUpdate.optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),

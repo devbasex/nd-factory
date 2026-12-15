@@ -18,6 +18,9 @@ export type GuardConfig = {
   settingsParameter: string;
   recordParameter: string;
   qualifier: string;
+  // 起点のリポジトリ（<持ち主>/<名前>）とブランチ。nd ランタイムの配布物に署名する前に、保護を確かめる
+  repository: string;
+  branch: string;
   // 反映のプロジェクトのロールの名前
   deployRoleName: string;
   appArns: {

@@ -42,7 +42,7 @@ import {
   stackName,
   usersTableIdentity,
 } from "./naming.ts";
-import { CHAIN_PARAMETER } from "./response-key-chain.ts";
+import { CHAIN_PARAMETER, RELEASE_PARAMETER } from "./response-key-chain.ts";
 
 // 反映のパイプラインのスタック。取る → 準備 → 反映 を CodePipeline で直に組む。人の承認の段は持たない（持ち主の決定、2026-11-25、#164）。
 // 反映するのと同じ合成の結果の差分を準備の記録に残すため、差分と要約値は準備のアクションが作り、
@@ -137,17 +137,20 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
   });
 }
 
-// 反映の直前の検査と、応答キーの証明（response-key-chain.ts）を 1 つの ESM に束ね、gzip と base64 にする。
+// 反映の直前の検査と、応答キーの証明（response-key-chain.ts）と、nd ランタイムの配布物の署名（runtime-release.ts）を 1 つの ESM に束ね、gzip と base64 にする。
 // 反映の段は起点のブランチのソースを受けないので、手順へ埋め込む。S3 のアセットにすると、反映のプロジェクトのロールに読み取りの権限が要る
 export function bundleDeployGuard(): string {
   const result = buildSync({
     stdin: {
-      // 応答キーの証明の部品は core の 1 か所に置く。infra は core を import しないので、起点の文字列の中で渡す
+      // 署名の部品は core の 1 か所に置く。infra は core を import しないので、起点の文字列の中で渡す
       contents: `import { main } from "./deploy-guard.ts";
 import { mainChain } from "./response-key-chain.ts";
+import { mainRelease } from "./runtime-release.ts";
 import { certifyKey } from "../../packages/core/src/auth/response-signature.ts";
 import { derToRaw } from "../../packages/core/src/auth/dpop.ts";
-await (process.argv[3] === "response-key-chain" ? mainChain({ certifyKey, derToRaw }) : main());
+import { signRuntimeManifest } from "../../packages/core/src/auth/runtime-manifest.ts";
+const commands = { "response-key-chain": () => mainChain({ certifyKey, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, derToRaw }) };
+await (commands[process.argv[3]] ?? main)();
 `,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
       loader: "ts",
@@ -184,9 +187,10 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
           'if [ -z "$EXPECTED_DIGEST" ] || [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]; then echo "合成の結果が準備したものと違うため反映しない"; exit 1; fi',
           // 代入だけの命令にして、失敗を終了コードに残す。今の証明を読めないときだけ失敗する
           'RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"',
+          'RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"',
           // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ。
-          // 空の証明は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
-          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"}`,
+          // 空の値は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
+          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"}`,
         ],
       },
     },
@@ -206,6 +210,7 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
   const target = { partition, account, region };
   const qualifier = appQualifier(s);
   const names = pipelineResourceNames(s);
+  if (!s.pipeline) throw new Error("設定のファイルに pipeline が無いため、反映の直前の検査の値を作れない");
   // 方針の本文は app-bootstrap のコマンドと同じ値で作る。要約値を数えるので、パーティションは token にしない
   const input = { partition: RegionInfo.get(region).partition ?? "aws", account, region, settings: s, directRoleArns: [] };
   return {
@@ -216,6 +221,8 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
     settingsParameter: names.settingsParameter,
     recordParameter: launchDeclaredParameterName(s),
     qualifier,
+    repository: s.pipeline.repository,
+    branch: s.pipeline.branch,
     deployRoleName: deployRoleName(s, region),
     appArns: {
       executionRole: cdkRoleArn(target, qualifier, "cfn-exec"),
