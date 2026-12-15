@@ -1952,7 +1952,7 @@ describe("runCommand: 会話のタイトル", () => {
       { type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "見本: 終わりました" }] } },
     ].map((row) => `${JSON.stringify(row)}\n`).join("");
   const lastTitle = (harness: Harness): string | undefined => harness.server.heartbeats.at(-1)?.sessions.find((s) => s.session_id === "w-org")?.title;
-  const made = (result: string) => async () => ({ code: 0, stdout: JSON.stringify({ is_error: false, result }), stderr: "" });
+  const made = (title: string) => async () => ({ code: 0, stdout: JSON.stringify({ is_error: false, result: "", structured_output: { title } }), stderr: "" });
 
   it("送り始めより前に書かれたタイトルを会話の状態と一緒に送り、変わると次の間隔を待たずに送る", async () => {
     h = await createHarness({ server: { interval: 60 } });
@@ -1972,11 +1972,12 @@ describe("runCommand: 会話のタイトル", () => {
     expect((await readRunState(h.dir)).titles).toMatchObject([{ session_id: "w-org", title: "検索の速度の調査" }]);
   });
 
-  it("タイトルの呼び出しが失敗しても終わらなくても、会話の送信を続ける", async () => {
+  it("タイトルの呼び出しが失敗しても、形に合わない出力でも、終わらなくても、会話の送信を続ける", async () => {
     for (const titleEnv of [
       async () => {
         throw new Error("見本");
       },
+      made("新しいタイトルを作ります。 見本の題"),
       () => new Promise<never>(() => undefined),
     ]) {
       h = await createHarness();

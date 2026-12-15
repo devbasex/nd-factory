@@ -28,7 +28,10 @@ const user = (content: unknown, over: Record<string, unknown> = {}): string => l
 const reply = (text: string, stop_reason: string | null = "end_turn"): string => line({ type: "assistant", timestamp: new Date(nowMs).toISOString(), message: { role: "assistant", stop_reason, content: [{ type: "text", text }] } });
 const aiTitle = (title: string): string => line({ type: "ai-title", aiTitle: title, sessionId: "w-org" });
 const customTitle = (title: string): string => line({ type: "custom-title", customTitle: title, sessionId: "w-org" });
-const made = (result: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ type: "result", is_error: false, result }), stderr: "" });
+/** 形に合った出力。`structured_output` は、Claude Code が JSON Schema に合うと確かめたときだけ付く */
+const made = (title: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ type: "result", is_error: false, result: JSON.stringify({ title }), structured_output: { title } }), stderr: "" });
+/** 形に合わず、文だけが返った出力 */
+const prose = (result: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ type: "result", is_error: false, result }), stderr: "" });
 
 type Called = { args: readonly string[]; input: string };
 type World = { titles: TitleManager; calls: Called[]; problems: string[]; changes: () => number; title: () => string | null | undefined; poll: (over?: Partial<TitleLog>, enabled?: boolean) => Promise<void> };
@@ -233,6 +236,36 @@ describe("今の状況のタイトル", () => {
     expect(w.problems).toEqual(["call_failed", "call_failed"]);
   });
 
+  const PREAMBLE = "読書会の案内メールの作成へ話題が変わったので、前のタイトルは使えません。新しいタイトルを作ります。";
+  it("モデルが前置きの文を書いても、決めた形の中のタイトルだけを使う", async () => {
+    const title = "社内読書会案内メール";
+    const w = world([() => ({ code: 0, stdout: JSON.stringify({ is_error: false, result: `${PREAMBLE}\n\n${title}`, structured_output: { title } }), stderr: "" })]);
+    await turn("見本: 読書会の案内メールを作ってください");
+    await w.poll();
+    expect(w.title()).toBe(title);
+  });
+
+  it.each([
+    ["前置きとタイトルの文だけの出力", prose(`${PREAMBLE}\n\n社内読書会案内メール`)],
+    ["タイトルの欄に前置きが入った複数行", made("話題が変わりました\n社内読書会案内メール")],
+    ["タイトルの欄に前置きが入った 1 行", made("新しいタイトルを作ります。 社内読書会案内メール")],
+    ["長すぎるタイトル", made("あ".repeat(61))],
+    ["空白だけのタイトル", made(" ")],
+  ])("%sは使わず、前のタイトルを残し、次の発言ではまた作る", async (_, output) => {
+    const w = world(["家計簿の集計", () => output, "社内読書会案内メール"]);
+    await turn("見本: 家計簿を集計してください");
+    await w.poll();
+    nowMs += TITLE_INTERVAL_MS;
+    await turn("見本: 読書会の案内メールを作ってください");
+    await w.poll();
+    expect(w.title()).toBe("家計簿の集計");
+    expect(w.problems).toEqual(["call_failed"]);
+    nowMs += TITLE_INTERVAL_MS;
+    await turn("見本: 案内メールに日時を足してください");
+    await w.poll();
+    expect(w.title()).toBe("社内読書会案内メール");
+  });
+
   it("止める設定では呼ばず、前に作ったタイトルも使わない", async () => {
     await writeFile(path, aiTitle("要約"));
     const w = world([], { records: [{ container_id: "host", session_id: "w-org", title: "前に作った題", asked_at: START - MINUTE, called_at: START - MINUTE }] });
@@ -287,6 +320,7 @@ describe("今の状況のタイトル", () => {
     expect(args).toEqual(expect.arrayContaining(["--print", "--safe-mode", "--no-session-persistence", "--strict-mcp-config"]));
     expect(args[args.indexOf("--tools") + 1]).toBe("");
     expect(args[args.indexOf("--model") + 1]).toBe("haiku");
+    expect(JSON.parse(args[args.indexOf("--json-schema") + 1]!)).toMatchObject({ $schema: "http://json-schema.org/draft-07/schema#", type: "object", required: ["title"], additionalProperties: false });
     // 会話の中身は、ほかのプロセスから見える引数に入れない
     expect(args.join("\n")).not.toContain("見本: 話題です");
   });
