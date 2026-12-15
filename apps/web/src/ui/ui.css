@@ -921,6 +921,9 @@ textarea {
   padding: 0;
 }
 .nd-settings-item {
+  /* 状態の印の幅と、印から項目名までの間隔。開いた中身の左端を項目名にそろえるのに使う */
+  --nd-settings-mark-size: 1.5em;
+  --nd-settings-indent: calc(var(--nd-settings-mark-size) + var(--space-2));
   border-block-end: 1px solid var(--color-border);
 }
 .nd-settings-head {
@@ -945,7 +948,8 @@ textarea {
   overflow-wrap: anywhere;
 }
 .nd-settings-mark {
-  inline-size: 1.5em;
+  flex: none;
+  inline-size: var(--nd-settings-mark-size);
   text-align: center;
 }
 .nd-settings-item[data-item-state="action"] [data-part="item-state"],
@@ -954,6 +958,7 @@ textarea {
 }
 .nd-settings-body {
   padding-block-end: var(--space-3);
+  padding-inline-start: var(--nd-settings-indent);
 }
 
 /* 下端の帯。スマートフォンでは出さない */
