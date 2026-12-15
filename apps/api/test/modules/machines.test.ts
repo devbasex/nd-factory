@@ -51,7 +51,7 @@ function setup(over: Partial<MachineDeps> = {}): Setup {
   for (const userId of [OWNER, OTHER]) {
     table.seed("users", { pk: `COGNITO#${subOf(userId)}`, sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: subOf(userId), user_id: userId, bound_auth_time: BOUND_AT });
   }
-  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, apiUrl: API_URL, responseChain: null, ...over };
+  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, release: null, apiUrl: API_URL, responseChain: null, ...over };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: createMachineHandlers(machineDeps),

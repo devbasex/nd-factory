@@ -398,6 +398,78 @@ describe("R19 の同時実行の上限（#628）", () => {
   });
 });
 
+describe("R19 の nd ランタイムの更新（#700）", () => {
+  const AT = new Date(NOW - 5_000).toISOString();
+  const update = (over: Row = {}): Row => ({ available_version: "0.5.0", supported: true, auto: true, state: null, ...over });
+  const at = (phase: string, over: Row = {}): Row => ({ phase, version: "0.5.0", problem: null, started_at: AT, at: AT, ...over });
+  const open = async (runtimeUpdate: Row, over: Row = {}) => {
+    const rows = [machineRow({ runtime_version: "0.4.0", runtime_update: runtimeUpdate, ...over })];
+    const screen = machinesScreen({ handler: machinesHandler(rows, { "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }), "machine_auto_update.update": () => ({ ok: true, item: { machine_id: MACHINE, enabled: false } }) }) });
+    await until(() => expect(machineItem(screen.host)).not.toBeNull());
+    return { ...screen, item: machineItem(screen.host)!, rows };
+  };
+  const part = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="runtime-update"]');
+
+  it("新しい版があれば「更新する」を出し、押すと求めて、進んでいる段階から新しい版までを出す", async () => {
+    const { host, calls, item, rows } = await open(update());
+    expect(item.textContent).toContain("nd ランタイムのバージョン: 0.4.0");
+    expect(part(host)!.textContent).toContain("0.5.0 があります");
+    rows[0] = machineRow({ runtime_version: "0.4.0", runtime_update: update({ state: at("fetching") }) });
+    click(buttonNamed(part(host)!, "更新する"));
+    await until(() => expect(calls.find((c) => c.name === "machine_runtime.update")?.item).toEqual({ machine_id: MACHINE }));
+    await until(() => expect(part(host)!.textContent).toContain("0.5.0 を取得しています"));
+    expect(buttonNamed(part(host)!, "更新する")).toBeUndefined();
+    unmountAll();
+
+    const done = await open(update({ available_version: null, state: at("succeeded") }), { runtime_version: "0.5.0" });
+    expect(part(done.host)!.textContent).toBe("nd ランタイムを 0.5.0 に更新しました");
+  });
+
+  it.each([
+    ["requested", "PC に伝えています", "spinner", null],
+    ["fetching", "取得しています", "bar", "1 / 4 段"],
+    ["verifying", "署名と中身を確認しています", "bar", "2 / 4 段"],
+    ["replacing", "置き換えています", "bar", "3 / 4 段"],
+    ["restarting", "再接続しています", "bar", "4 / 4 段"],
+  ])("%s の間は、インジケーターと今の段階と経過時間を出す", async (phase, label, indicator, steps) => {
+    const { host } = await open(update({ state: at(phase) }), { runtime_outdated: true });
+    const working = part(host)!.querySelector('[data-part="working"]')!;
+    expect(working.getAttribute("data-indicator")).toBe(indicator);
+    expect(working.textContent).toContain(label);
+    expect(working.textContent).toContain("経過 0 分 5 秒");
+    if (steps !== null) expect(working.textContent).toContain(steps);
+    expect(buttonNamed(host, "更新の手順")).toBeUndefined();
+  });
+
+  it.each([
+    ["signature_invalid", "署名を確認できなかったため、更新しませんでした", false],
+    ["digest_mismatch", "署名された値（SHA-256）と違うため、更新しませんでした", false],
+    ["rolled_back", "起動か接続ができなかったため、前のバージョンに戻しました", false],
+    ["no_response", "10 分進んでいません", false],
+    ["node_missing", "Node.js の場所が変わっています", true],
+  ])("%s で失敗したら理由とやり直すボタンを出し、PC での打ち直しが要るときだけ手順を添える", async (problem, reason, manual) => {
+    const { host } = await open(update({ state: at("failed", { problem }) }));
+    expect(part(host)!.querySelector('[role="alert"]')!.textContent).toContain(reason);
+    expect(buttonNamed(part(host)!, "更新する")).toBeDefined();
+    expect(buttonNamed(host, "更新の手順") !== undefined).toBe(manual);
+  });
+
+  it("画面から更新できない版では、1 回だけ PC で更新する手順を出す", async () => {
+    const { host } = await open(update({ supported: false }), { runtime_version: "0.2.0" });
+    expect(part(host)!.textContent).toContain("1 回だけ PC で更新すると");
+    expect(buttonNamed(part(host)!, "更新する")).toBeUndefined();
+    expect(buttonNamed(part(host)!, "更新の手順")).toBeDefined();
+  });
+
+  it("自動の更新は初めからオンで、オフにできる", async () => {
+    const { host, calls } = await open(update());
+    const box = (scope: HTMLElement) => scope.querySelector<HTMLInputElement>('[data-part="auto-update"] input')!;
+    expect(box(host).checked).toBe(true);
+    click(box(host));
+    await until(() => expect(calls.find((c) => c.name === "machine_auto_update.update")?.item).toEqual({ machine_id: MACHINE, enabled: false }));
+  });
+});
+
 describe("R20 の前の手順の登録", () => {
   it("3 つの手順が順に出て、画面を離れると token が消える", async () => {
     const { calls } = registerScreen({ at: LEGACY, handler: machinesHandler([]) });

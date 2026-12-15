@@ -30,6 +30,7 @@ function view(over: Partial<SendView> = {}): SendView {
     authLoginsDue: false,
     authReportsDue: false,
     approvalDue: false,
+    runtimeUpdateDue: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
     ...over,
@@ -64,6 +65,9 @@ describe("nextSend", () => {
     const all = { hasPending: true, sessionInstructionsDue: true, authReportsDue: true, authLoginsDue: true, approvalDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_instructions");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("auth_reports");
+    // 新しい版の受け取りは、人の待つものの後。一時停止の間も送る
+    expect(nextSend(view({ approvalDue: true, runtimeUpdateDue: true }), T0 + sec(2)).kind).toBe("approval");
+    expect(nextSend(view({ paused: true, runtimeUpdateDue: true }), T0 + sec(2)).kind).toBe("runtime_update");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false }), T0 + sec(2)).kind).toBe("auth_logins");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false, authLoginsDue: false }), T0 + sec(2)).kind).toBe("approval");
   });

@@ -23,6 +23,10 @@ describe("要対応の数え方", () => {
     ]);
     const machines = attentionOf({ teams: [{ team_id: "team_a" }], machines: [machine({ state: "suspended" }), machine({ machine_id: "mch_b", runtime_outdated: true }), machine({ machine_id: "mch_c" })] });
     expect(machines.map((a) => a.machineId)).toEqual(["mch_a", "mch_b"]);
+    const failed = { phase: "failed", version: "0.5.0", problem: "rolled_back", started_at: "2026-01-02T00:00:00.000Z", at: "2026-01-02T00:00:00.000Z" };
+    const updateOf = (available: string | null) => machine({ runtime_update: { available_version: available, supported: true, auto: true, state: failed } as Machine["runtime_update"] });
+    expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf("0.5.0")] }).map((a) => a.item)).toEqual(["environment"]);
+    expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf(null)] })).toEqual([]);
     expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, team: 1 });
   });
 });

@@ -10,12 +10,13 @@ import { type AwsCli, assume, awsCli, awsJson, errorCode, guardConfigFrom, requi
 // 反映のたびに作り直し、作れなければ今の値を保つ。まだ始めていない設置では、空（署名なし）のまま反映が続く
 
 export const CHAIN_PARAMETER = "ResponseKeyChain";
+export const RELEASE_PARAMETER = "RuntimeRelease";
 export const DISTRIBUTION_KEY_OUTPUT = "DistributionKeyArn";
 export const RESPONSE_KEY_OUTPUT = "ResponseKeyArn";
 
 const CERTIFICATE_LIFETIME_SECONDS = 365 * 86_400;
 
-type Signer = { jwk: JsonWebKey; sign: (data: Uint8Array) => Promise<Uint8Array> };
+export type Signer = { jwk: JsonWebKey; sign: (data: Uint8Array) => Promise<Uint8Array> };
 
 // packages/core の署名の部品。infra は core を import しないので、束ねるとき（pipeline-stack.ts の bundleDeployGuard）に渡す
 type SignatureParts = {
@@ -23,17 +24,17 @@ type SignatureParts = {
   derToRaw: (der: Uint8Array) => Uint8Array;
 };
 
-type StackState = { chain: string; distributionKey: string | undefined; responseKey: string | undefined };
+type StackState = { chain: string; release: string; distributionKey: string | undefined; responseKey: string | undefined };
 
-// 反映済みのアプリのスタックの、今の証明と 2 つの鍵の ARN。読めなければ投げて反映を止める。今の証明が分からないまま
+// 反映済みのアプリのスタックの、今の証明・配っている nd ランタイムのマニフェスト・2 つの鍵の ARN。読めなければ投げて反映を止める。今の証明が分からないまま
 // 空で反映すると、署名を始めた設置のマシンが、すべて応答を受けなくなる
-async function deployedState(config: GuardConfig, aws: AwsCli): Promise<StackState> {
+export async function deployedState(config: GuardConfig, aws: AwsCli): Promise<StackState> {
   const env = await assume(config, config.appArns.deployRole, "反映のロール", aws);
   const args = ["cloudformation", "describe-stacks", "--stack-name", config.appStack, "--region", config.region];
   const result = await aws([...args, "--output", "json"], env);
   if (result.status !== 0) {
     if (errorCode(result.stderr) === "ValidationError" && /does not exist/.test(result.stderr)) {
-      return { chain: "", distributionKey: undefined, responseKey: undefined };
+      return { chain: "", release: "", distributionKey: undefined, responseKey: undefined };
     }
     throw new Error(`aws cloudformation describe-stacks に失敗した（${errorCode(result.stderr)}）`);
   }
@@ -46,8 +47,10 @@ async function deployedState(config: GuardConfig, aws: AwsCli): Promise<StackSta
   const stack = stacks?.[0];
   if (!stack) throw new Error("aws cloudformation describe-stacks の応答にスタックが無い");
   const output = (key: string) => stack.Outputs?.find((o) => o.OutputKey === key)?.OutputValue;
+  const parameter = (key: string) => stack.Parameters?.find((p) => p.ParameterKey === key)?.ParameterValue ?? "";
   return {
-    chain: stack.Parameters?.find((p) => p.ParameterKey === CHAIN_PARAMETER)?.ParameterValue ?? "",
+    chain: parameter(CHAIN_PARAMETER),
+    release: parameter(RELEASE_PARAMETER),
     distributionKey: output(DISTRIBUTION_KEY_OUTPUT),
     responseKey: output(RESPONSE_KEY_OUTPUT),
   };
@@ -60,15 +63,16 @@ async function publicKey(config: GuardConfig, keyArn: string, aws: AwsCli): Prom
   return createPublicKey({ key: Buffer.from(der, "base64"), format: "der", type: "spki" }).export({ format: "jwk" });
 }
 
-async function certify(
+// KMS の鍵で署名する signer を作って渡し、できた JWS の署名を確かめてから返す。合わないものを配ると、マシンが受けなくなる
+export async function distributionSigner(
   config: GuardConfig,
-  keys: { distributionKey: string; responseKey: string },
-  parts: SignatureParts,
+  keyArn: string,
+  derToRaw: SignatureParts["derToRaw"],
   aws: AwsCli,
-  nowMs: number,
+  signWith: (signer: Signer) => Promise<string>,
 ): Promise<string> {
-  const [distribution, response] = [await publicKey(config, keys.distributionKey, aws), await publicKey(config, keys.responseKey, aws)];
-  const work = await mkdtemp(join(tmpdir(), "nd-chain-"));
+  const jwk = await publicKey(config, keyArn, aws);
+  const work = await mkdtemp(join(tmpdir(), "nd-sign-"));
   try {
     const sign = async (data: Uint8Array) => {
       const message = join(work, "message");
@@ -77,7 +81,7 @@ async function certify(
         "kms",
         "sign",
         "--key-id",
-        keys.distributionKey,
+        keyArn,
         "--message",
         `fileb://${message}`,
         "--message-type",
@@ -88,16 +92,15 @@ async function certify(
         config.region,
       ]);
       if (!der) throw new Error("KMS が署名を返さない");
-      return parts.derToRaw(Buffer.from(der, "base64"));
+      return derToRaw(Buffer.from(der, "base64"));
     };
-    const chain = await parts.certifyKey({ jwk: distribution, sign }, "response_key", response, Math.floor(nowMs / 1000) + CERTIFICATE_LIFETIME_SECONDS);
-    // 合わない証明を配ると、マシンが応答を受けなくなるので、渡す前に検証する
-    const dot = chain.lastIndexOf(".");
-    const key = { key: distribution, format: "jwk", dsaEncoding: "ieee-p1363" } as const;
-    if (!verify("sha256", Buffer.from(chain.slice(0, dot)), key, Buffer.from(chain.slice(dot + 1), "base64url"))) {
-      throw new Error("作った証明の署名が配布キーと合わない");
+    const jws = await signWith({ jwk, sign });
+    const dot = jws.lastIndexOf(".");
+    const key = { key: jwk, format: "jwk", dsaEncoding: "ieee-p1363" } as const;
+    if (!verify("sha256", Buffer.from(jws.slice(0, dot)), key, Buffer.from(jws.slice(dot + 1), "base64url"))) {
+      throw new Error("作った署名が配布キーと合わない");
     }
-    return chain;
+    return jws;
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -122,7 +125,10 @@ async function responseKeyChain(
     return current;
   }
   try {
-    const chain = await certify(config, { distributionKey, responseKey }, parts, aws, nowMs);
+    const expiresAt = Math.floor(nowMs / 1000) + CERTIFICATE_LIFETIME_SECONDS;
+    const chain = await distributionSigner(config, distributionKey, parts.derToRaw, aws, async (signer) =>
+      parts.certifyKey(signer, "response_key", await publicKey(config, responseKey, aws), expiresAt),
+    );
     log("応答の署名: 応答キーの証明を作った（期限 1 年）");
     return chain;
   } catch (e) {

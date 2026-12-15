@@ -9,6 +9,7 @@ import { Button } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
+import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { placementLabel } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
@@ -154,21 +155,22 @@ function MachineGroup({ group, feed, filtered }: { group: MachineSessions; feed:
   const { t } = useI18n();
   const { machine, active, live, stopped } = group;
   const runs = feed.runs.filter((run) => run.machine_id === machine.machine_id);
+  const writer = useContext(NewSessionWriterContext);
+  const steps = (
+    <Link className="nd-link-block" to={machineSettingsPath(machine.machine_id)}>
+      {t("local.notices.updateSteps")}
+    </Link>
+  );
   return (
     <section data-machine={machine.machine_id}>
       <h2>
         <MachineDot machine={machine} /> {machine.name} <span className="nd-note nd-steady" data-longest={t("local.list.activeOf", { active: "99", total: "99" })}>{t("local.list.activeOf", { active: String(active), total: String(live.length + stopped.length) })}</span>
       </h2>
-      <MachineNotices
-        notices={machineNotices(machine)}
-        action={(notice) =>
-          notice.kind === "outdated" ? (
-            <Link className="nd-link-block" to={machineSettingsPath(machine.machine_id)}>
-              {t("local.notices.updateSteps")}
-            </Link>
-          ) : null
-        }
-      />
+      {writer === null ? (
+        <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.kind === "outdated" ? steps : null)} />
+      ) : (
+        <MachineAlerts {...writer} machine={machine} returnTo="/" reload={feed.reload} steps={steps} band />
+      )}
       {/* ndf run の進み具合はチームを持たないので、絞っている間は出さない */}
       {runs.length === 0 || filtered ? null : (
         <details className="nd-sessions-stopped">

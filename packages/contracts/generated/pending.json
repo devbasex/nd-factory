@@ -96,6 +96,10 @@
     "owner": "#626"
   },
   {
+    "operation": "machine.runtime_updates.create",
+    "owner": "#700"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

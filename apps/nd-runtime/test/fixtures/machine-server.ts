@@ -1,4 +1,4 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput, type SessionInstruction, type SessionReport, type WantedApproval, sessionReportsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
@@ -44,6 +44,10 @@ export type MachineServer = {
   approvals: ApprovalRequest[];
   /** 応答の `approvals_wanted`（資料を求める承認）。資料を受けると外れる */
   wantedApprovals: WantedApproval[];
+  /** nd ランタイムの更新。release が null でない間は入れる版を返し、wanted があればハートビートで知らせる。終わりの知らせを受けると wanted を消す */
+  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted">;
+  /** 受けた更新の段階と、要求に付いた版 */
+  updateReports: (NonNullable<RuntimeUpdateRequest["report"]> & { from: string })[];
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
   /** 応答に署名する関数。null なら署名しない（途中で替えられる） */
@@ -69,6 +73,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     enabledTeams: [],
     approvals: [],
     wantedApprovals: [],
+    runtimeUpdate: { release: null, wanted: null },
+    updateReports: [],
     invalid: 0,
     signer: null,
     close: async () => undefined,
@@ -94,7 +100,13 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/runtime_updates/create")) {
+      const { report } = runtimeUpdateRequest.parse(json);
+      if (report !== undefined) server.updateReports.push({ ...report, from: String(req.headers["nd-runtime-version"]) });
+      if (report?.phase === "failed") server.runtimeUpdate = { ...server.runtimeUpdate, wanted: null };
+      return reply(res, 200, { ...server.runtimeUpdate, request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/approvals/create")) {
       const parsed = approvalRequest.safeParse(json);

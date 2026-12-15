@@ -51,6 +51,8 @@ export type NdfAuthManager = {
   /** 間隔を過ぎていれば、状態を読み直す（イメージがまだ無ければ読まない）。起動の後の初回は、前の nd ランタイムが残したログインの待ちのコンテナを消す */
   refresh(): void;
   idle(): Promise<void>;
+  /** ログインを進めているか、画面の認証コードを待っている（鍵はこのプロセスのメモリだけにある） */
+  busy(): boolean;
 };
 
 // eslint-disable-next-line no-control-regex -- 端末の色の制御文字を落とす
@@ -497,5 +499,6 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     idle: async () => {
       while (tasks.size > 0) await Promise.all([...tasks]);
     },
+    busy: () => working.size > 0 || [...keys.values()].some(({ until }) => deps.now() < until),
   };
 }

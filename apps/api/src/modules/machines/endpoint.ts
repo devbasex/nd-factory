@@ -1,4 +1,4 @@
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -9,6 +9,7 @@ import { authenticateMachine, machineAuditItem, type MachineAuthOk, type Machine
 import { commitMachineRequest, readMachine } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
+import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
 import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
 import { operationByRoute } from "@nd-factory/contracts/operations";
@@ -32,6 +33,9 @@ const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
 const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
+const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
+// 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
+const ANY_VERSION = "0.0.0";
 const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([
   HEARTBEAT_OPERATION,
   CHUNK_OPERATION,
@@ -44,6 +48,7 @@ const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([
   SESSION_REPORTS_OPERATION,
   AUTH_LOGINS_OPERATION,
   AUTH_REPORTS_OPERATION,
+  RUNTIME_UPDATES_OPERATION,
   REGISTRATION_CLAIM_OPERATION,
   REGISTRATION_CONFIRM_OPERATION,
 ]);
@@ -108,7 +113,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   if (event.requestContext.http.method.toUpperCase() !== "POST") return problem(405, null);
 
   // 版は token と proof より先に見る。古い nd ランタイムの要求は読まずに 426 を返し、何も書かない
-  const version = checkRuntimeVersion(header(event, RUNTIME_VERSION_HEADER) ?? undefined, deps.limits.minRuntimeVersion);
+  const version = checkRuntimeVersion(header(event, RUNTIME_VERSION_HEADER) ?? undefined, operation === RUNTIME_UPDATES_OPERATION ? ANY_VERSION : deps.limits.minRuntimeVersion);
   if (!version.ok) {
     log.warn("nd ランタイムの版が古い", { min_version: version.minVersion });
     return problem(426, "runtime_outdated", { [RUNTIME_MIN_VERSION_HEADER]: version.minVersion }, { min_version: version.minVersion });
@@ -150,6 +155,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   if (operation === APPROVALS_OPERATION || operation === ANSWERS_OPERATION || operation === ANSWER_RESULTS_OPERATION) return approvalsExchange(operation, auth, json, deps, local, approvals, { rate: rate.patch, audit, log, nowMs });
   if (operation === SESSION_INSTRUCTIONS_OPERATION || operation === SESSION_REPORTS_OPERATION) return sessionsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === AUTH_LOGINS_OPERATION || operation === AUTH_REPORTS_OPERATION) return authExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  if (operation === RUNTIME_UPDATES_OPERATION) return runtimeUpdatesExchange(auth, json, deps, local, { runtimeVersion: version.version, rate: rate.patch, audit, log, nowMs });
   const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtimeVersion: version.version, rate: rate.patch, audit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
@@ -250,6 +256,30 @@ async function authExchange(operation: string, auth: MachineAuthOk, json: unknow
   const body = asked !== null ? await local.authLoginsList(deps.db, auth.machineId, nowMs, asked.data?.removals === true) : { results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// nd ランタイムの更新の受け渡し。知らせた段階を行に残し、入れる版と、今入れるかを返す。最小の版より古い nd ランタイムは
+// ハートビートを送れないので、版と最後に届いた時刻もここで書く
+async function runtimeUpdatesExchange(auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { runtimeVersion: string; rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, runtimeVersion, log } = context;
+  const request = runtimeUpdateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const nowIso = new Date(nowMs).toISOString();
+  const { report } = request.data;
+  const update = report === undefined ? auth.row.runtime_update : reportedUpdate(auth.row.runtime_update, report, nowIso);
+  const set = { ...context.rate, last_heartbeat_at: nowIso, runtime_version: runtimeVersion, ...(update === undefined ? {} : { runtime_update: update }) };
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set, rotation: "promote", advanceNonce: true }, [context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  if (report !== undefined) log.info("nd ランタイムの更新の知らせを受けた", { machine_id: auth.machineId, phase: report.phase, version: report.version, problem: report.problem ?? null });
+  const wanted = runtimeUpdateWanted({ ...auth.row, runtime_update: update }, runtimeVersion, deps.release, nowMs);
+  const { release, downloads } = deps;
+  const body: RuntimeUpdateResponse = {
+    release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest },
+    wanted,
+    request_interval_seconds: await local.intervalFor(deps.db, auth.userId, nowMs),
+  };
+  return reply(200, body, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict
