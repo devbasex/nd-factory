@@ -152,6 +152,9 @@ describe("サインインの操作の形（#4）", () => {
     }
     expect(accepts("sessions.create", { idempotency_key: UUID })).toBe(true);
     expect(accepts("sessions.create", {})).toBe(false);
+    // 「新しく始める」の印は真だけを受ける（#720）
+    expect(accepts("sessions.create", { idempotency_key: UUID, start_new: true })).toBe(true);
+    expect(accepts("sessions.create", { idempotency_key: UUID, start_new: false })).toBe(false);
     expect(accepts("sessions.delete", {})).toBe(true);
     expect(accepts("login_links.create", { idp: "github", idempotency_key: UUID })).toBe(true);
     expect(accepts("login_links.create", { idp: "gitlab", idempotency_key: UUID })).toBe(false);

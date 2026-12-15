@@ -114,7 +114,7 @@ const humanOf = (userId: Id<"usr">, over: { cognitoSub?: string; sessionId?: str
   authTime: AUTH_SEC,
 });
 
-const create = (table: FakeTable, principal: Principal) => sessionsCreateHandler(deps)({ idempotency_key: UUID_A }, ctxOf(table, principal));
+const create = (table: FakeTable, principal: Principal) => sessionsCreateHandler(deps)({ idempotency_key: UUID_A, start_new: true }, ctxOf(table, principal));
 const commit = (table: FakeTable, writes: readonly TransactItem[]) => writeAtomically(table.db, writes);
 const userIdOf = (out: { result: unknown }) => (out.result as { item: { user_id: Id<"usr"> } }).item.user_id;
 const STATE_MISMATCH = { ok: false, status: 409, reason: "state_mismatch" };
@@ -122,7 +122,7 @@ const STATE_MISMATCH = { ok: false, status: 409, reason: "state_mismatch" };
 // 初回のサインインを確定させた表
 async function signedIn(over: Partial<CognitoLogin> = {}): Promise<{ table: FakeTable; userId: Id<"usr"> }> {
   const table = fakeTable();
-  const out = await sessionsCreateHandler(deps)({ idempotency_key: UUID_A }, newcomer(table, login(over)));
+  const out = await sessionsCreateHandler(deps)({ idempotency_key: UUID_A, start_new: true }, newcomer(table, login(over)));
   expect((await commit(table, out.writes)).ok).toBe(true);
   return { table, userId: userIdOf(out) };
 }
@@ -195,6 +195,21 @@ describe("buildFirstSignin", () => {
 });
 
 describe("sessionsCreateHandler", () => {
+  it("初めて見るログインで start_new が無ければ、利用者を作らず何も書かずに 409 first_signin（#720）", async () => {
+    const table = fakeTable();
+    const out = await sessionsCreateHandler(deps)({ idempotency_key: UUID_A }, newcomer(table, login()));
+    expect(out.result).toEqual({ ok: false, status: 409, reason: "first_signin" });
+    expect(out.writes).toEqual([]);
+    expect(out.createdUserId).toBeUndefined();
+  });
+
+  it("既に結んだログインは start_new が無くても、その利用者に入る（#720）", async () => {
+    const { table, userId } = await signedIn();
+    const out = await sessionsCreateHandler(deps)({ idempotency_key: UUID_B }, newcomer(table, login()));
+    expect(out.result).toEqual({ ok: true, item: { user_id: userId } });
+    expect(out.createdUserId).toBeUndefined();
+  });
+
   it("初めてのサインイン: 4 行を書き、利用者の ID（usr_ の頭）と createdUserId を返し、確定すると 4 行になる（条件 1）", async () => {
     const table = fakeTable();
     const out = await create(table, { kind: "newcomer", login: login() });

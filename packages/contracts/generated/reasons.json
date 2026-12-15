@@ -122,6 +122,10 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "first_signin",
+        "status": 409
       }
     ],
 

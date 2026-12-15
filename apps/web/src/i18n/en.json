@@ -91,6 +91,12 @@
     "description": "Sign in to open your sessions and approvals",
     "failed": "Could not finish signing in. Please sign in again",
     "moved": "The address of this app has changed. Sign in again, and add this device as a notification destination again in your settings",
+    "first": {
+      "title": "This is your first sign-in",
+      "description": "If you already use this app with another method, sign in with that method, then add this one in your settings",
+      "start": "Start new",
+      "back": "Sign in with another method"
+    },
     "idps": {
       "google": "Sign in with Google",
       "github": "Sign in with GitHub"
@@ -241,6 +247,7 @@
       "already_linked": "This account is already connected. Choose another account at the IdP",
       "account_unidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
       "login_not_movable": "The sign-in method cannot be merged because the other user still has teams, PCs, or other data",
+      "first_signin": "This is your first sign-in. Choose whether to start new",
       "result_unknown": "Could not confirm whether the login was unlinked. Check My settings",
       "invitation_accepted": "This invitation has already been accepted",
       "invitation_withdrawn": "This invitation has been withdrawn",

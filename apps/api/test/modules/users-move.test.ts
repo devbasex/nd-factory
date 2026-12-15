@@ -86,7 +86,7 @@ const itemOf = (out: HandlerOutput) => (out.result as { item?: Record<string, un
 
 // 初めてのサインインで利用者を作る
 async function firstSignin(table: FakeTable, login: CognitoLogin): Promise<Id<"usr">> {
-  const out = await sessionsCreateHandler(depsWith({ ok: false, reason: "link_invalid" }))({ idempotency_key: KEY[0] }, ctxOf(table, { kind: "newcomer", login }));
+  const out = await sessionsCreateHandler(depsWith({ ok: false, reason: "link_invalid" }))({ idempotency_key: KEY[0], start_new: true }, ctxOf(table, { kind: "newcomer", login }));
   expect((await commit(table, out.writes)).ok).toBe(true);
   return itemOf(out)?.["user_id"] as Id<"usr">;
 }
