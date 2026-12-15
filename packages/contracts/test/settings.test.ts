@@ -193,6 +193,33 @@ describe("parseSettings の web_push（#286）", () => {
   });
 });
 
+describe("parseSettings の domain（#693）", () => {
+  const accepts = (domain: unknown) => parseSettings({ ...base(), domain }).ok;
+  const DOMAIN = { name: "nd.example.com", hosted_zone_id: "Z0000000EXAMPLE" };
+
+  it("ドメイン名とホストゾーンの ID を受け、無くても受ける", () => {
+    expect(accepts(DOMAIN)).toBe(true);
+    expect(parseSettings(base()).ok).toBe(true);
+  });
+
+  it("片方が無いもの・URL や大文字の名前・65 文字以上の名前・形の違う ID・知らないキーを拒む", () => {
+    const long = `${"a".repeat(53)}.example.com`;
+    expect(long.length).toBe(65);
+    for (const bad of [
+      { name: DOMAIN.name },
+      { hosted_zone_id: DOMAIN.hosted_zone_id },
+      { ...DOMAIN, name: "https://nd.example.com" },
+      { ...DOMAIN, name: "ND.example.com" },
+      { ...DOMAIN, name: "localhost" },
+      { ...DOMAIN, name: long },
+      { ...DOMAIN, hosted_zone_id: "/hostedzone/Z0000000EXAMPLE" },
+      { ...DOMAIN, certificate_arn: "x" },
+    ]) {
+      expect(accepts(bad)).toBe(false);
+    }
+  });
+});
+
 describe("parseSettings の github_app", () => {
   const APP = { id: 12345, client_id: "example-github-app-client-id", slug: "example-app" };
   const issuesOf = (github_app: unknown): string[] => {

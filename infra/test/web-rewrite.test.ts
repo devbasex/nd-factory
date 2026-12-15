@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
+import { WEB_REWRITE_CODE, webMoveCode } from "../lib/web-rewrite.ts";
 
 // 書き換えの関数の単体テスト。配信に載せるものと同じ文字列を評価して関数を取り出し、直に呼ぶ（#177 の決定 1）
 
@@ -61,5 +61,41 @@ describe("WEB_REWRITE_CODE", () => {
     expect(got).toEqual(expected);
     expect(got.querystring).toEqual({ code: { value: "x" }, state: { value: "y" } });
     expect(got.method).toBe("GET");
+  });
+});
+
+// 設定に domain を書いた設置の関数（#693）。同じく載せる文字列を評価する
+type Moved = { statusCode: number; headers: { location: { value: string } } };
+const moveHandler = new Function(`${webMoveCode("nd.example.com")}; return handler;`)() as (event: { request: Request }) => Request | Moved;
+
+function requestAt(host: string, uri: string, querystring: Request["querystring"] = {}): Request {
+  return { method: "GET", uri, querystring, headers: { host: { value: host } }, cookies: {} };
+}
+
+describe("webMoveCode", () => {
+  const OLD = "EXAMPLE1234.cloudfront.net";
+
+  it("古い名前で開くと、パスとクエリを保って独自のドメインの同じ画面へ移す", () => {
+    const got = moveHandler({ request: requestAt(OLD, "/p/prj_x/approvals", { tab: { value: "a%20b" }, ev: { value: "1" } }) }) as Moved;
+    expect(got.statusCode).toBe(302);
+    expect(got.headers.location.value).toBe("https://nd.example.com/p/prj_x/approvals?tab=a%20b&ev=1");
+  });
+
+  it("クエリの無い根と、値の無いキー・同じキーの複数の値も保つ", () => {
+    expect((moveHandler({ request: requestAt(OLD, "/") }) as Moved).headers.location.value).toBe("https://nd.example.com/");
+    const multi = { k: { value: "1", multiValue: [{ value: "1" }, { value: "2" }] }, flag: { value: "" } } as Request["querystring"];
+    expect((moveHandler({ request: requestAt(OLD, "/me", multi) }) as Moved).headers.location.value).toBe("https://nd.example.com/me?k=1&k=2&flag");
+  });
+
+  it("古い名前でも、nd ランタイムの配布物は移さずにそのまま返す", () => {
+    const given = requestAt(OLD, "/downloads/nd-runtime-aaaaaaaaaaaa.mjs");
+    expect(moveHandler({ request: structuredClone(given) })).toEqual(given);
+  });
+
+  it("独自のドメインで開いた要求は WEB_REWRITE_CODE と同じに書き換える", () => {
+    for (const uri of ["/", "/me", "/me/logins/return", "/config.json", "/assets/app.js", "/p/a/b.c"]) {
+      const given = requestAt("nd.example.com", uri, { code: { value: "x" } });
+      expect(moveHandler({ request: structuredClone(given) })).toEqual(handler({ request: structuredClone(given) }));
+    }
   });
 });

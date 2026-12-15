@@ -36,3 +36,4 @@
 | キューの帯 | — | Claude セッションの会話の見出しの下に出す、キューの承認待ち・失敗・実行中・待機中の件数。押すとキューの補助パネルを開く。キューの無いセッションでは、無いことを出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | セットアップ | — | サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める | — | — | `docs/nd-factory/detail/web-screens.md` |
+| 独自のドメイン | — | 設定のファイルの `domain` に書いた、画面を開くドメイン名。書いた設置は画面をこの名前で配り、CloudFront の既定の名前で開いた画面をこの名前へ移す | — | — | `docs/nd-factory/detail/app-stack.md` |
