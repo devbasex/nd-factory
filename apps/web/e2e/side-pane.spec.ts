@@ -173,6 +173,8 @@ test("スマートフォンの幅では、閉じて広げた値を覚えてい�
     await page.locator('[data-nav="list"]').click();
     await expect(side(page)).toBeVisible();
     await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
+    // 本文の高さは読み込み中と読み終わりで違うので、読み終わってから測る
+    await expect(page.locator("main")).toContainText("一覧からセッションを選んでください");
     return page.evaluate(() =>
       [...document.querySelectorAll(".nd-header, .nd-header > *, .nd-side, .nd-side > *, .nd-body")]
         .filter((e) => e.checkVisibility())
