@@ -1,4 +1,4 @@
-import { type Kind, type Login, type NdfAuths, OPEN_STATES } from "./me-ndf-auths.tsx";
+import { isUnused, type Kind, type Login, type NdfAuths, OPEN_STATES } from "./me-ndf-auths.tsx";
 
 // 足りない認証と、続けて許可（#895。account-auth.md の「決定 3: 続けて許可する画面」）の次の段を決める。
 // どちらも、PC が最後に知らせた状態とログインから毎回求める。一覧と途中の位置は保存しない
@@ -11,18 +11,18 @@ export type MissingAuth = AuthTarget & { relogin: boolean };
 const has = (value: NdfAuths, state: "ready" | "relogin", { kind, name }: AuthTarget): boolean => value.statuses.some((s) => s.kind === kind && s.name === name && s.state === state);
 const claudeNames = (value: NdfAuths, state: "ready" | "relogin"): string[] => value.statuses.flatMap((s) => (s.kind === "claude" && s.state === state && s.name !== null ? [s.name] : []));
 
-/** own の PC に足りない認証を、許可を進める順（GitHub・Claude アカウント・Codex・Kiro）に返す。others は本人のほかの PC */
+/** own の PC に足りない認証を、許可を進める順（GitHub・Claude アカウント・Codex・Kiro）に返す。others は本人のほかの PC。「この PC では使わない」にした認証は数えない */
 export function missingAuths(own: NdfAuths, others: readonly NdfAuths[]): MissingAuth[] {
   // 必須の GitHub はいつも求め、任意のものは、ほかの PC で設定済みか、この PC でログインが切れたものだけを求める
   const single = (kind: Kind, required: boolean): MissingAuth[] => {
     const target = { kind, name: null };
     const relogin = has(own, "relogin", target);
     const wanted = required || relogin || others.some((other) => has(other, "ready", target));
-    return wanted && !has(own, "ready", target) ? [{ ...target, relogin }] : [];
+    return wanted && !has(own, "ready", target) && !isUnused(own, target) ? [{ ...target, relogin }] : [];
   };
   const ready = claudeNames(own, "ready");
   const expired = claudeNames(own, "relogin");
-  const names = [...new Set([...expired, ...others.flatMap((other) => claudeNames(other, "ready"))])].filter((name) => !ready.includes(name));
+  const names = [...new Set([...expired, ...others.flatMap((other) => claudeNames(other, "ready"))])].filter((name) => !ready.includes(name) && !isUnused(own, { kind: "claude", name }));
   const claude: MissingAuth[] = names.map((name) => ({ kind: "claude", name, relogin: expired.includes(name) }));
   // Claude アカウントは 1 件以上が必須。比べる PC にも無ければ、名前を入力してもらう
   if (claude.length === 0 && ready.length === 0) claude.push({ kind: "claude", name: null, relogin: false });
@@ -51,16 +51,18 @@ export type SetupStep =
   | { kind: "name" | "start" | "idle"; target: AuthTarget }
   | { kind: "finished" };
 
-export function setupStep(missing: readonly MissingAuth[], logins: readonly Login[], run: SetupRun): SetupStep {
-  const started = logins.filter((login) => !login.removal);
+export function setupStep(missing: readonly MissingAuth[], value: NdfAuths, run: SetupRun): SetupStep {
+  const started = value.logins.filter((login) => !login.removal);
   // 前のログインが済むまで、次を始めない
   const open = started.find((login) => OPEN_STATES.has(login.state));
   if (open !== undefined) return { kind: "login", login: open };
-  const target = missing.find((auth) => !run.skipped.some((skipped) => matchesTarget(auth, skipped)));
+  // 使わないにした認証の、前のログインと進みは見ない。名前の決まっていない Claude アカウントは、どの名前にも当たるため
+  const inUse = (auth: AuthTarget): boolean => !isUnused(value, auth);
+  const target = missing.find((auth) => !run.skipped.filter(inUse).some((skipped) => matchesTarget(auth, skipped)));
   if (target === undefined) return { kind: "finished" };
-  const tried = run.tried.some((login) => matchesTarget(target, login));
+  const tried = run.tried.filter(inUse).some((login) => matchesTarget(target, login));
   // ログインは新しい順に届く
-  const last = started.find((login) => matchesTarget(target, login));
+  const last = started.filter(inUse).find((login) => matchesTarget(target, login));
   // 続けて許可を押した後は、押す前の失敗では止まらない
   if (last?.state === "failed" && (tried || !run.running)) return { kind: "stopped", target, login: last };
   if (!run.running || tried) return { kind: "idle", target };

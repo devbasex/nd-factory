@@ -37,6 +37,13 @@ export async function parentProcess(pid: number): Promise<SessionProcess | null>
   return Number.isSafeInteger(parent) && parent > 0 ? parseProcStat((await readStat(parent)) ?? "") : null;
 }
 
+/** コンテナの中のプロセスが、始まったときに受けた環境変数の値。無いか読めなければ null */
+export async function startedWithEnv(pid: number, name: string): Promise<string | null> {
+  const text = await readFile(`/proc/${pid}/environ`, "utf8").catch(() => "");
+  const found = text.split("\0").find((one) => one.startsWith(`${name}=`));
+  return found === undefined ? null : found.slice(name.length + 1);
+}
+
 /** `/proc/<番号>/stat` の中身。プロセスが無ければ null */
 async function readStat(pid: number): Promise<string | null> {
   try {

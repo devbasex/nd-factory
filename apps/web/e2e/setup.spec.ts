@@ -18,6 +18,7 @@ const AUTHS = (machineId: unknown) => ({
     ],
     reported_at: "2026-01-03T00:00:00.000Z",
     running_sessions: 0,
+    unused: [],
     logins: [],
   },
 });
@@ -33,7 +34,7 @@ function freshWorld(teams: readonly unknown[]): LocalWorld {
     "local_sessions.list": listOf([]),
     "session_containers.list": listOf([]),
     "github_installations.list": listOf([]),
-    "ndf_auths.get": { ok: true, item: { machine_id: world.machine["machine_id"], statuses: [], reported_at: null, running_sessions: 0, logins: [] } },
+    "ndf_auths.get": { ok: true, item: { machine_id: world.machine["machine_id"], statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [] } },
     "teams.create": { ok: true, item: { team_id: TEAM } },
   };
   return world;

@@ -1,10 +1,11 @@
-import { SHARED_DOCUMENTS, sharedDocumentIdOf, type OPERATIONS } from "@nd-factory/contracts/operations";
+import { sharedDocumentIdOf } from "@nd-factory/contracts/document-outline";
+import { SHARED_DOCUMENTS, type OPERATIONS } from "@nd-factory/contracts/operations";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { ProjectRow } from "@nd-factory/contracts/rows/projects";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { ByteCache } from "./byte-cache.ts";
-import { titleOf } from "./document-title.ts";
-import { BLOB_FIELDS, blobTextOf, bodiesOf, type DocumentSet, type File, formatOf, headOf, MAX_DOCUMENTS, type Reading, readingAt, recordOf, refuse, searchIn, type SearchResult, textOf, titledOf, treeOf, unexpected, updatedAtOf } from "./documents.ts";
+import { formatOf, titleOf } from "@nd-factory/core/document-title";
+import { BLOB_FIELDS, blobTextOf, bodiesOf, type DocumentSet, type File, headOf, MAX_DOCUMENTS, type Reading, readingAt, recordOf, refuse, searchIn, type SearchResult, textOf, titledOf, treeOf, unexpected, updatedAtOf } from "./documents.ts";
 import type { GithubContents } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { loadProject } from "./rows.ts";

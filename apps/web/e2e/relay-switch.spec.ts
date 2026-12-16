@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
@@ -44,6 +45,22 @@ const started = (): LocalWorld => {
   pushLines(world, [humanLine(1), humanLine(2)]);
   return world;
 };
+
+test("同じ会話へ中継が送った指示は 1 行に畳み、利用者が送った同じ文は吹き出しで出す（#911）", async ({ page }, testInfo) => {
+  const world = started();
+  const mark = JSON.stringify({ type: "attachment", uuid: "mark-1", attachment: { type: "hook_success", hookEvent: "SessionStart", stdout: `${RELAY_PROMPT_MARK}\n` } });
+  pushLines(world, [mark, handover(3), reply("a-1", "引継ぎを書いた"), handover(4)]);
+  await open(page, world);
+  const relayed = flow(page).locator('[data-kind="relay_prompt"]');
+  await expect(relayed).toHaveCount(1);
+  await expect(flow(page).locator('[data-kind="human"]', { hasText: HANDOVER })).toHaveCount(1);
+  await expect(relayed.getByText(HANDOVER)).toBeHidden();
+  // 押せる要素の最小の高さまで。2 行に折り返すと超える
+  expect((await relayed.boundingBox())!.height).toBeLessThanOrEqual(48);
+  await flow(page).screenshot({ path: testInfo.outputPath("relay-prompt.png") });
+  await relayed.getByRole("button", { name: "NDF が自動で指示を送りました" }).click();
+  await expect(relayed.getByText(HANDOVER)).toBeVisible();
+});
 
 test("開いたまま切り替わると、操作なしで区切りの 1 行と続きが出て、URL と名前は変わらず、一覧は 1 行のまま", async ({ page }) => {
   const world = started();

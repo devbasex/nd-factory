@@ -552,6 +552,7 @@ textarea {
 .nd-unit[data-kind="gap"],
 .nd-unit[data-kind="file_switch"],
 .nd-unit[data-kind="relay_switch"],
+.nd-unit[data-kind="relay_prompt"],
 .nd-unit[data-kind="system"],
 .nd-unit[data-kind="compact"] {
   align-items: center;
@@ -2060,6 +2061,13 @@ main > [data-part="signout"] {
 /* 続けて許可には名前の列が無いので、左端から出す（#895） */
 [data-part="auth-setup-wizard"] .nd-auth-progress {
   margin-inline-start: 0;
+}
+/* 認証の名前と、使う・使わないを替えるボタンの並び（#896） */
+.nd-auth-unused li {
+  padding-block: var(--space-1);
+}
+.nd-auth-unused li > .nd-button-box {
+  margin-inline-start: var(--space-2);
 }
 /* タブレットの幅では、補足を下の段に回す */
 @media (max-width: 1023px) {
