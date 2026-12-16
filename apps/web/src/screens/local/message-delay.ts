@@ -4,7 +4,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 // 送った文が PC の Claude Code に届かないときに出す理由（docs/nd-factory/detail/local-conversation.md の「届かない理由」）
 
 /** 届くまでの時間の目安（ミリ秒）。会話が待機中なら、この間に届く */
-export const DELIVERY_TARGET_MS = 10_000;
+const DELIVERY_TARGET_MS = 10_000;
 
 /** 会話に文が届いていない理由。当てはまるもののうち、先に片付けないと届かないものを先に出す */
 export function delayReasonOf(machine: Pick<ListRow<"machines.list">, "state" | "paused"> | null, state: ListRow<"local_sessions.list">["state"]): MessageKey {
