@@ -12,6 +12,7 @@ import { installationsLinkHandler, installationsListHandler, installationsStartH
 import { projectsCreateHandler, projectsGetHandler, projectsListHandler, projectsUpdateHandler } from "./projects.ts";
 import { projectsArchiveHandler, transfersAcceptHandler, transfersCreateHandler, transfersDeleteHandler, transfersListHandler } from "./transfers.ts";
 import { repositoriesAddHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
+import { sharedDocumentPlacesUpdateHandler } from "./shared-document-place.ts";
 import { createThemeHandlers } from "./themes.ts";
 import { workRepositoriesCreateHandler } from "./work-repository.ts";
 
@@ -39,6 +40,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "projects.get": projectsGetHandler(deps),
     "projects.create": projectsCreateHandler(deps),
     "projects.update": projectsUpdateHandler(deps),
+    "shared_document_places.update": sharedDocumentPlacesUpdateHandler(deps),
     "github_installations.list": installationsListHandler(deps),
     "github_installations.start": installationsStartHandler(deps),
     "github_installations.verify": installationsVerifyHandler(deps),
