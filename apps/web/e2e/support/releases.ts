@@ -56,6 +56,8 @@ export type Delivery = {
   config(apiUrl: string | null): void;
   // 次の 1 回だけ値を返し、その後は 503 にする
   configOnce(): void;
+  // /config.json の要求を受けたまま、答えない
+  configHang(): void;
   // 接続を切って、つながらない端末にする
   down(): void;
   close(): Promise<void>;
@@ -67,6 +69,7 @@ export async function serve(first: Release, { loginReady = false } = {}): Promis
   let apiUrl: string | null = "https://api.example.com";
   let down = false;
   let once = false;
+  let hang = false;
 
   const server = createServer((request, response) => {
     if (down) return void request.socket.destroy();
@@ -76,6 +79,7 @@ export async function serve(first: Release, { loginReady = false } = {}): Promis
       response.end(body);
     };
     if (path === "/config.json") {
+      if (hang) return;
       if (apiUrl === null) return send(503, "text/plain", "unavailable");
       const value = {
         api_url: apiUrl,
@@ -100,6 +104,7 @@ export async function serve(first: Release, { loginReady = false } = {}): Promis
     deploy: (next) => void (release = next),
     config: (next) => void (apiUrl = next),
     configOnce: () => void (once = true),
+    configHang: () => void (hang = true),
     down() {
       down = true;
       server.closeAllConnections();

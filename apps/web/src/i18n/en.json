@@ -199,6 +199,8 @@
   "update": {
     "stale": "This screen is an old version, so some actions do not work",
     "apply": "Switch to the new version",
+    "switching": "Switching. The screen reopens automatically when it is done",
+    "stuck": "The switch did not complete, probably because the old version is still finishing its work. Close every nd-factory tab, then open it again",
     "writing": "Not switched because there is unsaved input, an action being sent, or an open dialog. Finish it or leave that screen in every tab, and it switches automatically"
   },
   "offline": {
