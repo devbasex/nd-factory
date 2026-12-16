@@ -32,6 +32,15 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 - 利用者に「! で始まるコマンドを入力欄に打って」と頼まない。
 - ログインや権限の追加（gh auth refresh など）は自分でコマンドを起動し、利用者が開く URL と入力するコードを会話に出す。
 - 対話の入力が要って自分では進められないときだけ、会話の見出しの「ターミナル」から接続して打つコマンドを示す。'
+# クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
+cloud_guide() {
+  if command -v aws > /dev/null; then
+    echo '- AWS の認証が要るときは、aws sso login --use-device-code --profile <プロファイル名> を裏で起動し、出た URL とコードを会話に出して、利用者がログインするのを待つ。プロファイル名は $AWS_CONFIG_FILE のファイルにある。'
+  fi
+  if command -v gcloud > /dev/null; then
+    echo '- Google Cloud は、環境変数 GOOGLE_APPLICATION_CREDENTIALS があれば、gcloud と SDK の両方がその ADC で認証される。gcloud auth login は要らない。'
+  fi
+}
 # 仕事のリポジトリの相談への案内（docs/nd-factory/mission-work.md の「相談のコンテナ」）。$1 はテーマの ID、$2 は Web を使うか（yes か no）
 consult_guide() {
   cat << EOF
@@ -89,7 +98,8 @@ lacks_workflow() {
   [ -n "$scopes" ] && [[ ",$scopes," != *,workflow,* ]]
 }
 # 渡されたシークレットを足した環境で、コマンドに置き換わる。値を引数・tmux のコマンド・ボリュームに出さない。
-# ファイルで渡す型は、環境変数にそのパスを入れる。渡されていなければ、そのまま動かす
+# ファイルで渡す型は、環境変数にそのパスを入れる。渡されていなければ、そのまま動かす。
+# gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す
 with_secrets() {
   python3 -c '
 import json, os, sys
@@ -99,6 +109,8 @@ if os.path.exists(root + "/secrets.json"):
     with open(root + "/secrets.json") as given:
         for s in json.load(given):
             env[s["name"]] = root + "/files/" + s["name"] if s["kind"] == "file" else s["value"]
+if "GOOGLE_APPLICATION_CREDENTIALS" in env:
+    env.setdefault("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", env["GOOGLE_APPLICATION_CREDENTIALS"])
 os.execvpe(command[0], command, env)' "$secrets" "$@"
 }
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
@@ -367,6 +379,9 @@ start)
   id=$2 dir=$(clone_dir "$3") theme=${4-}
   [ -z "$theme" ] || guide="$guide
 $(consult_guide "$theme" "$5")"
+  cloud=$(cloud_guide)
+  [ -z "$cloud" ] || guide="$guide
+$cloud"
   cd "$dir"
   settle_stopping
   # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く

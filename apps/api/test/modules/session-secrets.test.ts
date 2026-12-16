@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DecryptCommand } from "@aws-sdk/client-kms";
 import { sessionSecrets, sessionSecretsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow } from "@nd-factory/contracts/rows/local";
+import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import type { Principal } from "@nd-factory/core/auth";
 import { createLogger } from "@nd-factory/core/log";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
@@ -159,10 +160,40 @@ describe("セッションへ渡すシークレット", () => {
     const plain = await w.started();
     await w.secret("team", "ACME_TOKEN", "team-value-1");
     const session = await w.started();
-    const handed = (withSecrets: boolean) => sessionInstructions(w.db, w.machineRow(), { withTeams: true, withSecrets, withConsultations: true, withRuns: true, nowMs: w.now.ms });
+    const handed = (withSecrets: boolean) => sessionInstructions(w.db, w.machineRow(), { withTeams: true, withSecrets, withConsultations: true, withRuns: true, withClis: true, nowMs: w.now.ms });
     expect((await handed(true)).instructions).toMatchObject([{ session_id: plain }, { session_id: session, secrets: true }]);
     expect((await handed(false)).instructions.map((i) => i.session_id)).toEqual([plain]);
     expect((await w.read(ME, "session_containers.list", {})).items.find((s) => s["session_id"] === session)).toMatchObject({ state: "failed", step: "secrets", problem: { code: "runtime_outdated" } });
+  });
+});
+
+describe("クラウドの CLI の要るセッション（#872）", () => {
+  const handed = async (w: ReturnType<typeof setup>, withClis = true) => (await sessionInstructions(w.db, w.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis, nowMs: w.now.ms })).instructions;
+
+  it("渡すと決めた AWS と Google Cloud の設定の分だけを知らせ、渡さないものと、ほかのシークレットでは知らせない", async () => {
+    const w = setup();
+    const file = { kind: "file", delivery: "ask" };
+    const other = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const gcp = await w.secret("user", "GOOGLE_APPLICATION_CREDENTIALS", '{"type":"authorized_user"}', file);
+    const aws = await w.secret("project", "AWS_CONFIG_FILE", "[profile acme]", file);
+    const sessions = [];
+    for (const secret_ids of [[other], [aws], [gcp, aws, other], []]) sessions.push(await w.started({ secret_ids }));
+    const clis = async (withClis?: boolean) => new Map((await handed(w, withClis)).map((i) => [i.session_id as string, i.clis]));
+    const found = await clis();
+    expect(sessions.map((s) => found.get(s))).toEqual([undefined, ["aws"], ["aws", "gcloud"], undefined]);
+    // 入れられない前の版にも、CLI の無いまま始めさせる
+    const before = await clis(false);
+    expect(sessions.map((s) => [before.has(s), before.get(s)])).toEqual(sessions.map(() => [true, undefined]));
+  });
+
+  it("登録で選べるクラウドのツールのうち、設定のファイルを渡すものは、どれも CLI を入れる", async () => {
+    const files = SECRET_TOOLS.flatMap((tool) => (tool.group === "cloud" && tool.kind === "file" ? tool.names : []));
+    expect(files.length).toBeGreaterThan(0);
+    for (const name of files) {
+      const w = setup();
+      await w.started({ secret_ids: [await w.secret("user", name, "acme-config", { kind: "file" })] });
+      expect((await handed(w))[0]?.clis, name).toHaveLength(1);
+    }
   });
 });
 
