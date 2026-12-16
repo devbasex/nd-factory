@@ -76,6 +76,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "session_containers.stop": ONLINE,
   "session_containers.resume": ONLINE,
   "session_containers.delete": ONLINE,
+  "consultations.create": ONLINE,
+  "consultations.push": ONLINE,
   "ndf_auths.delete": ONLINE,
   "ndf_auth_logins.create": ONLINE,
   "ndf_auth_logins.code": ONLINE,

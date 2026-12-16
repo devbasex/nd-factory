@@ -37,6 +37,7 @@ import {
   SESSION_CONTAINERS_MAX,
   repositoryFacts,
   runtimeUpdateProblem,
+  consultation,
   sessionInstructionKind,
   sessionProblem,
   sessionQueue,
@@ -48,7 +49,7 @@ import {
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
 import { idOf } from "../ids.ts";
-import { githubRepo, utcDateTime } from "../values.ts";
+import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
@@ -123,6 +124,9 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
 // 画面の操作と自動の更新を受けられる最初の版（#700）。これより古い版は、ターミナルの手順で 1 回だけ更新する
 export const RUNTIME_UPDATE_MIN_VERSION = "0.4.0";
+
+// 相談のセッションを扱える最初の版
+export const CONSULTATION_MIN_VERSION = "0.7.0";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -356,10 +360,11 @@ export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z
 
 const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // teams は、使用するチームを判定できる nd ランタイムだけが付ける。付けない前の版には、使用するチームの外の start を返さず、team_id と enabled_team_ids も載せない
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional() });
+// consultations は、相談のセッションを扱える nd ランタイムだけが付ける。付けない前の版は GitHub のログインを渡して始めるので、相談の start と push を返さず、consultation と commit も載せない
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
-// confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional() });
+// confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -369,7 +374,7 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない
   z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional() }),
-  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted"]) }),
+  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted", "pushed"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
 ]);

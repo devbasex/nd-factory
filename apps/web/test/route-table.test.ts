@@ -78,9 +78,12 @@ describe("画面マップの表", () => {
   it("利用者が呼ぶ操作は、どれもどこかの画面にある", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
-    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、次の 2 つである。
+    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、次の 2 組である。
     // サービスが立てる AI の操作の画面は、AI を動かす課題（#10）がセッションの形で作り直す（web-routes.md の「画面マップ」）。
-    const outside = missing.filter((name) => name !== "issue_requests.create");
+    // 相談の 2 つは、画面を #819 が作る。外の接続（MCP）を止めたことを実機で確かめるまで、利用者に出さない（mission-work.md の「相談のコンテナ」）
+    const CONSULTATIONS = ["consultations.create", "consultations.push"];
+    expect(missing).toEqual(expect.arrayContaining(CONSULTATIONS));
+    const outside = missing.filter((name) => name !== "issue_requests.create" && !CONSULTATIONS.includes(name));
     expect(missing).toContain("issue_requests.create");
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
     expect(outside).toHaveLength(8);

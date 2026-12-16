@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { rowCodec } from "../row-codec.ts";
-import { utcDateTime } from "../values.ts";
+import { commitSha, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
@@ -413,7 +413,7 @@ export const SESSION_CONTAINERS_MAX = 64;
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "claude", "stop", "delete"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "claude", "stop", "delete", "push"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -432,6 +432,13 @@ export const sessionProblemCode = z.enum([
   "claude_failed",
   "stop_failed",
   "delete_failed",
+  // 仕事のリポジトリが private でないか、確かめられない（I38）
+  "repo_not_private",
+  // push の失敗。人が確かめたコミットから先へ進んでいた・リモートが先に進んでいた・GitHub が断った（保護されたブランチなど）・ほかの失敗
+  "push_changed",
+  "push_conflict",
+  "push_refused",
+  "push_failed",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -440,7 +447,14 @@ export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
-export const sessionInstructionKind = z.enum(["start", "stop", "delete"]);
+// push は、相談のセッションだけ
+export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push"]);
+
+// 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか
+export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean() });
+export type Consultation = z.infer<typeof consultation>;
+// 最後に指示した push。problem は失敗の種類で、失敗していなければ null
+export const consultationPush = z.strictObject({ commit: commitSha, state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
@@ -467,6 +481,9 @@ export const sessionContainerRow = overwriteRow(1, {
   name: sessionName.optional(),
   // マシンがまだ知らせていなければ無い
   repository_facts: repositoryFacts.optional(),
+  // 相談のセッションだけ
+  consultation: consultation.optional(),
+  push: consultationPush.optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),

@@ -104,7 +104,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
       ...createDecisionHandlers(modules),
       ...createTeamHandlers({ clock, log }),
       ...createAllowedDomainHandlers(),
-      ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
+      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },
     scope,

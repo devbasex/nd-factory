@@ -79,6 +79,11 @@
       "ok": false,
       "status": 409,
       "reason": "question_closed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
     }
   ],
   "byRole": null,

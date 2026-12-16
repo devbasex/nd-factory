@@ -2,8 +2,8 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, repositoryFacts, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
-import { githubRepo } from "../values.ts";
+import { branchName, consultation, consultationPush, repositoryFacts, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { commitSha, githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { TEAM_NOT_ENABLED } from "./machines.ts";
@@ -14,7 +14,8 @@ import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 const { read, human } = ownedBy("#617");
 // F31: セッションのキューと実行の詳細を読む（#625）。nd ランタイムが送った値を読むだけで、キューを操作する手段は持たない
 const { read: readQueue } = ownedBy("#625");
-
+// F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
+const { human: humanConsult } = ownedBy("#818");
 
 const sessionContainer = z.strictObject({
   machine_id: idOf("mch"),
@@ -25,6 +26,8 @@ const sessionContainer = z.strictObject({
   name: sessionName.nullable(),
   // マシンがクローンして確かめた、NDF の設定の有無とブランチ。まだ知らせていなければ null
   repository_facts: repositoryFacts.nullable(),
+  // 相談のセッションなら、そのテーマと最後の push。ふつうのセッションなら null
+  consultation: z.strictObject({ ...consultation.shape, push: consultationPush.nullable() }).nullable(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階
   step: sessionStep.nullable(),
@@ -37,6 +40,9 @@ const sessionContainer = z.strictObject({
 });
 type SessionContainer = z.infer<typeof sessionContainer>;
 
+const THEME = `thm_${uuid(0xc001)}`;
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
 const container = (n: number, over: Partial<SessionContainer>): SessionContainer => ({
   machine_id: MACHINE,
   session_id: `ses_${uuid(0xe400 + n)}`,
@@ -45,6 +51,7 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
   branch: null,
   name: null,
   repository_facts: null,
+  consultation: null,
   state: "running",
   step: null,
   problem: null,
@@ -60,6 +67,7 @@ const CONTAINERS: SessionContainer[] = [
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
   container(4, { state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
 ];
+const CONSULTING = container(5, { repository: "acme/notes", consultation: { theme_id: THEME, web: false, push: { commit: COMMIT, state: "failed", problem: { code: "push_conflict", text: "" } } } });
 
 // 始めたばかりのコンテナ。成功の結果の k 件目と、一覧の書いた後の見本の k 件目が同じ ID を持つ
 const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) => container(0x10 + k, { state: "preparing", step: "repository", created_at: "2026-01-02T23:59:00.000Z" }));
@@ -133,6 +141,11 @@ const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always
 // マシンで始めてよいかの照らし。再開のときも同じものを見る
 const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
 
+// GitHub で private と確かめられない（I38）。相談のセッションだけ
+const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always" } as const;
+// マシンの nd ランタイムが、相談のセッションを扱えない古い版
+const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
+
 const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }] as const;
 
 const target = (n: number, state: SessionContainer["state"]) => one({ session_id: container(n, {}).session_id, state });
@@ -143,7 +156,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch").optional() }),
     result: okList(sessionContainer),
     rowId: "session_id",
-    examples: { normal: [list(CONTAINERS)], edge: [list([])], after: { "session_containers.create": CREATED } },
+    examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING])], after: { "session_containers.create": CREATED } },
   }),
   // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧
   readQueue("session_queues.list", ["F31"], {
@@ -173,7 +186,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: itemWith(NO_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
-    reasons: START_REASONS,
+    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
     examples: { normal: [target(4, "resuming")], edge: [] },
   }),
   // 保存していないものが見つかると、消さずに list の unsaved で知らせる。人が確かめた unsaved を confirmed に渡すと消す
@@ -183,5 +196,21 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: ["session_id"],
     result,
     examples: { normal: [target(4, "deleting")], edge: [] },
+  }),
+  // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id と web は、新しく作るときだけ使う）
+  humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {
+    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result,
+    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],
+    examples: { normal: [target(5, "preparing")], edge: [] },
+  }),
+  // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる
+  humanConsult("consultations.push", ["F43"], "session_containers.list", {}, {
+    item: z.strictObject({ ...TARGET, commit: commitSha }),
+    sameTarget: ["session_id"],
+    result,
+    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
+    examples: { normal: [target(5, "running")], edge: [] },
   }),
 ] as const;

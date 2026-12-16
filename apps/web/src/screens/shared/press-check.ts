@@ -107,6 +107,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "ndf_auths.delete": REPEATABLE,
   // もう止まっていれば、2 回目は何もしない
   "local_inputs.interrupt": REPEATABLE,
+  // テーマごとに 1 つなので、2 回目は今ある相談を返す
+  "consultations.create": REPEATABLE,
   "allowed_domains.create": REPEATABLE,
   "organizers.close": REPEATABLE,
   "organizers.resume": REPEATABLE,

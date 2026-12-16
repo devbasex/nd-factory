@@ -102,10 +102,11 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
     if (request.containers !== undefined) set["containers"] = request.containers.state;
     if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
-    also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
     const statuses = request.statuses ?? [];
+    const retention = await local.retentionOf(deps.db, auth.machineId);
+    also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention)));
     if (statuses.length > 0) {
-      const built = local.buildStatusWrites(auth.machineId, statuses, new Map(Object.entries(row.status_keys ?? {})), nowMs);
+      const built = local.buildStatusWrites(auth.machineId, statuses, new Map(Object.entries(row.status_keys ?? {})), nowMs, retention);
       also.push(...built.writes);
       set["status_keys"] = Object.fromEntries(built.statusKeys);
     }

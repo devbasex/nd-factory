@@ -9,6 +9,7 @@ import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
+import { hiddenContainers } from "./consultations.ts";
 import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
@@ -138,11 +139,12 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     const containerId = textOf(body["container_id"]);
     const sessionId = textOf(body["session_id"]);
     const machines = (await readOwnerMachines(ctx.db, owner)).filter((m) => only === null || m.machine_id === only).sort((a, b) => (a.machine_id < b.machine_id ? -1 : a.machine_id > b.machine_id ? 1 : 0));
+    const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));
     const items: Record<string, unknown>[] = [];
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
       const [rows, statuses] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs)]);
-      for (const row of rows) if (!isExpired(row.expire_at, nowMs)) items.push(sessionView(machine, row, statuses));
+      for (const row of rows) if (!hidden.has(row.container_id) && !isExpired(row.expire_at, nowMs)) items.push(sessionView(machine, row, statuses));
     }
     if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
@@ -185,6 +187,7 @@ export function localMessagesListHandler(deps: LocalDeps): Handler {
     if (machine === null || machineId === null || machine.state === "deleted") return { result: NOT_FOUND, writes: [] };
     const containerId = String(body["container_id"]);
     const sessionId = String(body["session_id"]);
+    if ((await hiddenContainers(ctx, [machineId])).has(containerId)) return { result: NOT_FOUND, writes: [] };
     const agentId = textOf(body["agent_id"]);
     const session = await readSession(ctx.db, machineId, containerId, sessionId, agentId);
     if (session === null) return { result: NOT_FOUND, writes: [] };
