@@ -396,6 +396,12 @@ $(consult_guide "$theme" "$5")"
   fi
   ;;
 
+# 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す
+run)
+  cd "$(clone_dir "$2")"
+  with_secrets ndf run "$3" --detach > "$work/.nd/run.log" 2>&1 || fail 1 "$(tail -c 800 "$work/.nd/run.log")"
+  ;;
+
 # 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒
 stop)
   dir=$(clone_dir "$2") within=$3
@@ -411,9 +417,14 @@ stop)
       sleep 1
     done
   fi
-  # キューの外で流している ndf run
-  mapfile -t issues < <(ndf run --status | jq -r '.items[] | select(.result == "running") | .issue')
-  [ "${#issues[@]}" = 0 ] || timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+  # キューの外で流している ndf run。キューの分は再開で続くので、--stop で止めない（止めると、人が止めたものとして続かなくなる）
+  queued=$(ndf "$supervisor" --status | jq -c --arg dir "$dir" '[.items[]? | select(.kind == "issue" and .repo == $dir) | .name]' || true)
+  mapfile -t issues < <(ndf run --status | jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")')
+  if [ "${#issues[@]}" != 0 ]; then
+    timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+    # この停止で止めた実行を、最終更新と一緒に残す。画面が、人が止めたものと見分けて「中断」と出す（session-queues.ts）
+    ndf run --status | jq -c '.items[] | select(.result == "stopped_by_user" and (.name | ltrimstr("#") | IN($ARGS.positional[]))) | {name, updated_at}' --args "${issues[@]}" >> "$work/.nd/runs-interrupted" || true
+  fi
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
   [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
   ndf relay stop "$wrapper" > /dev/null || true

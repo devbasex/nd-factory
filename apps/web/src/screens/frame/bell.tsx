@@ -15,10 +15,11 @@ export const KIND_KEYS = {
   permission: "frame.bell.kinds.permission",
   browser: "frame.bell.kinds.browser",
   failure: "frame.bell.kinds.failure",
+  interrupted: "frame.bell.kinds.interrupted",
   login: "frame.bell.kinds.login",
 } as const satisfies Record<BellKind, string>;
 
-export const KIND_TONES = { approval: "waiting", question: "waiting", permission: "waiting", browser: "waiting", failure: "failed", login: "failed" } as const satisfies Record<BellKind, string>;
+export const KIND_TONES = { approval: "waiting", question: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed" } as const satisfies Record<BellKind, string>;
 
 export type BellProps = {
   // 並べるもの。読めていなければ null

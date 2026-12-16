@@ -15,7 +15,8 @@ import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new
 import { SessionFeedContext } from "./session-feed.ts";
 import { useResume } from "./session-secrets.tsx";
 import { currentConversation } from "./session-list.ts";
-import { sessionPath } from "./session-nav.tsx";
+import { SessionCleanupContext } from "./session-cleanup.tsx";
+import { containerPath, sessionPath } from "./session-nav.tsx";
 
 // 新しいセッションの準備の段階（R17 の会話の場所）と、準備が終わった後の開始の画面
 // （docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）
@@ -126,6 +127,9 @@ export function SessionStartPanel({ client, machineId, containerId, onFill }: St
   const feed = useContext(SessionFeedContext);
   const self = feed.containers.find((c) => c.machine_id === machineId && c.session_id === containerId);
   const [openIssues, setOpenIssues] = useState<number | null>(null);
+  const { discard, cancel } = useContext(SessionCleanupContext);
+  // 元のセッションが動く前にここへ戻ってきたら、使い続けるものとして片付けない
+  useEffect(() => cancel({ machine_id: machineId, session_id: containerId } as Parameters<typeof cancel>[0]), [cancel, machineId, containerId]);
   const projectId = self?.project_id;
   const repository = self?.repository;
   useEffect(() => {
@@ -160,8 +164,8 @@ export function SessionStartPanel({ client, machineId, containerId, onFill }: St
     if ("prompt" in action) onFill(t(action.prompt));
     else {
       const target = "open" in action ? action.open : action.resume;
-      const row = feed.rows.find((r) => r.row.machine_id === target.machine_id && r.row.container_id === target.session_id && r.row.agent_id === null);
-      void navigate(row !== undefined && "open" in action ? sessionPath(row.row) : preparingPath(target.machine_id, target.session_id));
+      discard(self, target);
+      void navigate("open" in action ? containerPath(feed, target) : preparingPath(target.machine_id, target.session_id));
     }
   };
   return (

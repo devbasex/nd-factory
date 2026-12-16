@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationPush, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -12,8 +12,10 @@ import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 // F30: セッションのコンテナ（#617）。始める・停止する・再開する・削除するのは、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、コンテナはマシンの nd ランタイムが作る（machines.md の「セッションのコンテナ」）
 const { read, human } = ownedBy("#617");
-// F31: セッションのキューと実行の詳細を読む（#625）。nd ランタイムが送った値を読むだけで、キューを操作する手段は持たない
+// F31: セッションのキューと実行の詳細を読む（#625）。nd ランタイムが送った値を読む
 const { read: readQueue } = ownedBy("#625");
+// F31: 止まった実行の続きを流す・「承認待ち・問い合わせ」から外す（#865）。キューの並びは操作しない
+const { human: humanRun } = ownedBy("#865");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
 
@@ -29,6 +31,10 @@ const sessionContainer = z.strictObject({
   // 相談のセッションなら、そのテーマと最後の push。ふつうのセッションなら null
   consultation: z.strictObject({ ...consultation.shape, push: consultationPush.nullable() }).nullable(),
   state: sessionContainerState,
+  // 最後に指示した、止まった実行の続き。まだ無ければ null
+  continued_run: continuedRun.nullable(),
+  // 「承認待ち・問い合わせ」から外した実行
+  dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX),
   // 今進めている段階か、失敗した段階
   step: sessionStep.nullable(),
   // 失敗の種類と、コマンドの出力の末尾
@@ -52,6 +58,8 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
   name: null,
   repository_facts: null,
   consultation: null,
+  continued_run: null,
+  dismissed_runs: [],
   state: "running",
   step: null,
   problem: null,
@@ -140,6 +148,9 @@ const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional() });
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional() });
 
+// 実行 1 つを指す。updated_at は画面が見せた最終更新で、その後に動いていれば断る
+const RUN_ITEM = z.strictObject({ ...TARGET, issue: z.int().min(1), updated_at: at });
+
 const result = okItem(z.strictObject({ session_id: idOf("ses"), state: sessionContainerState }));
 // マシンとつながっていないか、マシンで Docker を使えない
 const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always" } as const;
@@ -201,6 +212,21 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: ["session_id"],
     result,
     examples: { normal: [target(4, "deleting")], edge: [] },
+  }),
+  // 止まった実行の続きを、止まった工程から流す。動いているセッションだけが受ける。結果は list の continued_run で知らせる
+  humanRun("session_runs.continue", ["F31"], "session_containers.list", {}, {
+    item: RUN_ITEM,
+    sameTarget: ["session_id", "issue"],
+    result,
+    reasons: [...START_REASONS, RUNTIME_TOO_OLD],
+    examples: { normal: [target(1, "running")], edge: [] },
+  }),
+  // 実行の記録・Issue・PR は変えない。同じ実行がもう一度動いて止まれば、また出る
+  humanRun("session_runs.dismiss", ["F31"], "session_containers.list", {}, {
+    item: RUN_ITEM,
+    sameTarget: ["session_id", "issue"],
+    result,
+    examples: { normal: [target(1, "running")], edge: [] },
   }),
   // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id と web は、新しく作るときだけ使う）
   humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {

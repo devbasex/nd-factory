@@ -8,7 +8,7 @@ import { findEntry, GROUPS, hasQueue, minutesOf, type QueueEntry, queueCounts, q
 import { withoutPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
-// 読むだけで、キューと実行を操作する手段は置かない。指示は会話で頼む
+// 読むだけで、キューと実行を操作する手段は置かない。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 /** パネルを開く URL の後ろの値。ほかの値は残す */
 function panelSearch(search: string, values: Readonly<Record<string, string>>): string {

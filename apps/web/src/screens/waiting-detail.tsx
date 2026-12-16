@@ -18,6 +18,7 @@ import { DevContainerInputNote, isInputRefused } from "./shared/dev-container-in
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { RunWaiting } from "./waiting-run.tsx";
 
 // 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。
 // 答えの欄は会話のものをそのまま使い、答えられる人の決まりも同じにする
@@ -176,7 +177,7 @@ function PermissionWaiting({ place }: { place: Place }) {
 }
 
 /** 承認の依頼のほかの、待っているもの */
-export function ItemWaiting({ client, io, item, asked, onSent }: DetailProps & { item: BellItem; asked: readonly AskedQuestion[]; onSent: () => void }) {
+export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: DetailProps & { item: BellItem; asked: readonly AskedQuestion[]; onSent: () => void; onDismissed: () => void }) {
   const { t } = useI18n();
   const { about, place } = item;
   return (
@@ -184,9 +185,10 @@ export function ItemWaiting({ client, io, item, asked, onSent }: DetailProps & {
       {about.type === "question" && place !== null ? <QuestionWaiting client={client} io={io} place={place} openQuestions={about.openQuestions} asked={asked} onSent={onSent} /> : null}
       {about.type === "permission" && place !== null ? <PermissionWaiting place={place} /> : null}
       {about.type === "browser" ? <BrowserWaiting approval={about.approval} now={io.clock.epochMs()} /> : null}
-      {about.type === "failure" ? (
+      {about.type === "failure" || about.type === "interrupted" ? (
         <>
-          <p className="nd-plain">{about.reason ?? t("screens.approvals.detail.noReason")}</p>
+          <p className="nd-plain">{about.type === "interrupted" ? t(`screens.approvals.detail.interrupted.${about.cause}`) : (about.reason ?? t("screens.approvals.detail.noReason"))}</p>
+          {about.run === null || place === null ? null : <RunWaiting client={client} io={io} place={place} run={about.run} onDismissed={onDismissed} />}
           <p>
             <Link className="nd-link-block" to={item.to}>
               {t("screens.approvals.detail.openRun")}

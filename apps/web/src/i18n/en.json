@@ -51,7 +51,8 @@
         "failure": "Failed",
         "login": "Log in again",
         "permission": "Permission",
-        "browser": "Browser approval"
+        "browser": "Browser approval",
+        "interrupted": "Interrupted"
       }
     },
     "account": {
@@ -334,7 +335,7 @@
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
-      "runtime_outdated": "The nd runtime on the machine is too old to receive secrets or run consultations. Update the nd runtime on the machine, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations or continuing runs). Update it on the machine, then try again",
       "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
       "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
       "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
@@ -359,6 +360,7 @@
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
       "value_too_long": "The value is too long. Keep it within 4,096 bytes",
+      "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
       "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use"
     }
   },
@@ -424,7 +426,9 @@
       },
       "actions": {
         "filter": "Filter by project",
-        "filterKind": "Filter by kind"
+        "filterKind": "Filter by kind",
+        "continueRun": "Continue the run",
+        "dismissRun": "Remove from list"
       },
       "items": {
         "waiting": "Waiting for you",
@@ -448,7 +452,8 @@
         "permission": "The terminal on your machine is waiting for a choice",
         "browser": "A command is waiting for approval in a browser",
         "failure": "Failed issue",
-        "login": "Log in again"
+        "login": "Log in again",
+        "interrupted": "Interrupted run"
       },
       "blocks": {
         "design": "Work on this issue does not start until you answer",
@@ -461,11 +466,14 @@
         "permission": "The conversation is stopped until you choose in the terminal",
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
-        "login": "The session cannot start until you log in again"
+        "login": "The session cannot start until you log in again",
+        "interrupted": "This issue does not continue until you act. The conversation can continue",
+        "elsewhere": "You cannot act on this from the list. Check the run details or the conversation"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
-        "sent": "Answer to \"{{title}}\" sent"
+        "sent": "Answer to \"{{title}}\" sent",
+        "dismissed": "Removed \"{{title}}\" from the list"
       },
       "detail": {
         "back": "Back to the list",
@@ -483,7 +491,19 @@
         "noReason": "No reason was received. Check the run details",
         "openRun": "Open the run details",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
-        "openLogin": "Open the preparation screen"
+        "openLogin": "Open the preparation screen",
+        "interrupted": {
+          "stop": "Interrupted because the session was stopped. You can continue from where it stopped",
+          "lost": "Interrupted because the process ended partway. You can continue from where it stopped"
+        },
+        "resumeFirst": "The session is stopped. Resume the session first to continue this run",
+        "continued": {
+          "starting": "Continuing the run on the machine",
+          "started": "The run is continuing. It leaves this list once it is reported as running",
+          "sent": "Asked the machine to continue the run"
+        },
+        "dismissNote": "Removing it does not change the run record, the issue or the pull request. It comes back if the run moves and stops again",
+        "dismissed": "Removed from the list"
       }
     },
     "decision": {
@@ -1453,7 +1473,148 @@
       "failed": "Could not complete the operation",
       "nameTaken": "A secret with this name already exists. Edit it from the list",
       "deleteTitle": "Delete {{name}}?",
-      "deleteBody": "You cannot undo this. Recovery backups keep it for up to 35 days. If the value was leaked, also revoke it at the service that issued it"
+      "deleteBody": "You cannot undo this. Recovery backups keep it for up to 35 days. If the value was leaked, also revoke it at the service that issued it",
+      "tools": {
+        "pickLead": "Choose a tool to see how to issue the value, with the fields filled in for you.",
+        "search": "Search tools",
+        "found": "{{count}} tools",
+        "notFound": "No matching tools. Choose \"Other\" to fill in the fields yourself",
+        "other": "Other",
+        "otherNote": "Decide the name, how to pass it, and when to pass it yourself.",
+        "repick": "Choose another tool",
+        "addOf": "Register a secret for {{name}}",
+        "how": "How to issue",
+        "scope": "Recommended permissions",
+        "reason": "Why it cannot be registered",
+        "instead": "What to use instead",
+        "openSite": "Open {{host}}",
+        "loginNote": "Register the {{name}} login in \"NDF sign-ins\", not as a secret. Every session can use it.",
+        "openLogin": "Open NDF sign-ins",
+        "include": "Register this value too",
+        "entryDone": "Registered",
+        "partial": "The registered values are not sent again. Check the remaining values and select \"Register\"",
+        "taken": "{{name}} is already registered. To update the value, edit the registered secret",
+        "size": "Value size: {{bytes}} / {{max}} bytes",
+        "tooBig": "The value exceeds the limit of {{max}} bytes. Keep only what you need (for an AWS configuration file, only the profiles you use)",
+        "groups": {
+          "cloud": "Cloud",
+          "ai": "AI",
+          "package": "Packages",
+          "work": "Work",
+          "connection": "Connections",
+          "login": "Signed in from \"NDF sign-ins\"",
+          "refused": "Cannot be registered"
+        },
+        "items": {
+          "aws_sso": {
+            "name": "AWS (SSO configuration)",
+            "how": "Run aws configure sso on your PC and paste the contents of the resulting file (usually ~/.aws/config) as the value. Before use, run aws sso login --use-device-code --profile <profile name> inside the session. The AWS CLI is required.",
+            "scope": "Use a profile with a read-only permission set. Keep only the profiles you need, and do not include access keys."
+          },
+          "gcp_adc": {
+            "name": "Google Cloud (user ADC)",
+            "how": "Run gcloud auth application-default login on your PC and paste the contents of the resulting application_default_credentials.json as the value.",
+            "scope": "Sign in with an account that has only read roles, such as Viewer, on the projects you need. When you are done, revoke it with gcloud auth application-default revoke."
+          },
+          "gcp_project": {
+            "name": "Google Cloud project and Vertex AI",
+            "how": "Find the project ID in the Google Cloud console. Set GOOGLE_CLOUD_LOCATION to your region or global, and GOOGLE_GENAI_USE_VERTEXAI to true.",
+            "scope": "These are settings and grant no access. For authentication, also register \"Google Cloud (user ADC)\"."
+          },
+          "openai": {
+            "name": "OpenAI API",
+            "how": "Create a key dedicated to this project on the API keys page. The value is shown only when you create it.",
+            "scope": "Choose Restricted permissions and allow only the APIs you use. Also set a spending limit on the project."
+          },
+          "gemini": {
+            "name": "Gemini API",
+            "how": "Create a key on the API keys page of Google AI Studio.",
+            "scope": "Restrict the key to the Gemini API, and create it in a dedicated Google Cloud project."
+          },
+          "context7": {
+            "name": "Context7",
+            "how": "Create a key under API Keys on the dashboard.",
+            "scope": "It is used to look up library documentation. Create a separate key for each use so that you can revoke them individually."
+          },
+          "devin": {
+            "name": "Devin",
+            "how": "Issue an API key for a service user in the Devin settings. Find the organization ID in the same settings.",
+            "scope": "Use the key of a service user that is allowed only the operations you need, not a personal token."
+          },
+          "npm": {
+            "name": "npm (token)",
+            "how": "Create a granular access token on the Access Tokens page of npm. Refer to it as ${NPM_TOKEN} in the .npmrc of your project.",
+            "scope": "Choose read-only if you only install packages. To publish, limit it to the target packages and set a short expiration."
+          },
+          "npmrc": {
+            "name": "npm (.npmrc file)",
+            "how": "Paste the contents of a .npmrc that has the registry URL and token as the value. npm reads it as the user configuration file.",
+            "scope": "Use a read-only token if you only install packages. Remove the lines for registries you do not use."
+          },
+          "pypi": {
+            "name": "PyPI",
+            "how": "Create a token on the API token page of PyPI. uv publish reads this name.",
+            "scope": "Limit the scope to the one project you publish."
+          },
+          "packagist": {
+            "name": "Packagist",
+            "how": "Find your API token on the Packagist profile page. Calling the API also needs your username.",
+            "scope": "Use the SAFE token for read-only operations. Use the MAIN token only to manage packages."
+          },
+          "slack": {
+            "name": "Slack",
+            "how": "Choose the bot token scopes you need under OAuth & Permissions of your Slack app, install it to the workspace, and copy the Bot User OAuth Token. Find the channel ID in the channel details and the team ID in the web URL (the part starting with T).",
+            "scope": "Choose only chat:write if you just post. Add channels:read and channels:history only to read, and invite the bot only to the channels it needs."
+          },
+          "redash": {
+            "name": "Redash",
+            "how": "Enter the URL of your Redash and the API key shown on the query page or your user profile.",
+            "scope": "Use a query API key if you read the results of one query. A user API key has the same permissions as the user."
+          },
+          "redmine": {
+            "name": "Redmine",
+            "how": "Enter the URL of your Redmine and the API access key shown on your account page (/my/account). An administrator must enable the REST API.",
+            "scope": "The key has the same permissions as the user. Use the key of a user who can only view the projects you need."
+          },
+          "ssh": {
+            "name": "SSH private key",
+            "how": "Run ssh-keygen -t ed25519 on your PC to create a dedicated key, and paste the whole private key file, including the last line break, as the value. ssh does not read this name by itself, so specify it as ssh -i \"$SSH_PRIVATE_KEY_FILE\" <user>@<host>.",
+            "scope": "Do not register your everyday key. Use a dedicated key for each server, and restrict the commands and source addresses in its authorized_keys."
+          },
+          "kubernetes": {
+            "name": "Kubernetes",
+            "how": "Run kubectl config view --minify --flatten on your PC and paste the configuration of only the context you use as the value.",
+            "scope": "Use the configuration of an account that can only view the namespaces you need, not a cluster administrator."
+          },
+          "database": {
+            "name": "Database",
+            "how": "Find the connection URL in the console of your database. URL-encode the password if it has symbols.",
+            "scope": "Connect to a development database, not production, as a dedicated user that can only read the tables you need."
+          },
+          "github": {
+            "name": "GitHub"
+          },
+          "claude": {
+            "name": "Claude"
+          },
+          "codex": {
+            "name": "Codex"
+          },
+          "kiro": {
+            "name": "Kiro"
+          },
+          "aws_access_key": {
+            "name": "AWS access key",
+            "reason": "Access keys do not expire, so a leaked key keeps working. They cannot be registered.",
+            "how": "Register \"AWS (SSO configuration)\" instead and sign in with SSO inside the session. Those credentials expire."
+          },
+          "gcp_service_account_key": {
+            "name": "Google Cloud service account key",
+            "reason": "Service account keys are long-lived, so a leaked key keeps working. They cannot be registered.",
+            "how": "Register \"Google Cloud (user ADC)\" instead. For automated jobs, set up Workload Identity Federation, which needs no key, on the service that runs them."
+          }
+        }
+      }
     },
     "sharedDocuments": {
       "title": "Location for shared documents",
@@ -2309,12 +2470,12 @@
         "interrupted": {
           "heading": "There is an interrupted queue",
           "title": "Resume the stopped session",
-          "note": "Continue from where it was interrupted"
+          "note": "Continue from where it was interrupted. Once it resumes, this empty session is deleted automatically"
         },
         "runningElsewhere": {
           "heading": "Another session is running the queue",
           "title": "Open that session",
-          "note": "Check progress and give instructions to the queue there"
+          "note": "Check progress and give instructions to the queue there. This empty session is deleted automatically"
         }
       },
       "other": {
@@ -2339,7 +2500,22 @@
       "nameNote": "Leave empty to show the name of the working folder",
       "branchesUnknown": "Branch suggestions for this repository are not available yet. You can type a name and start",
       "fixAuth": "Set up NDF authentication",
-      "ndfMissing": "This repository has no NDF settings yet. We recommend starting a session and asking it to set up NDF first"
+      "ndfMissing": "This repository has no NDF settings yet. We recommend starting a session and asking it to set up NDF first",
+      "existing": {
+        "runningElsewhere": {
+          "note": "This repository has a running session, “{{name}}”. If you open it, no new session is created",
+          "action": "Open"
+        },
+        "interrupted": {
+          "note": "This repository has a stopped session, “{{name}}”. If you resume it, no new session is created",
+          "action": "Go to resume"
+        }
+      },
+      "kept": {
+        "asked": "The session “{{name}}” was kept because it has messages",
+        "unsaved": "The session “{{name}}” was kept because it has unsaved changes",
+        "unchecked": "The session “{{name}}” was kept because it could not be confirmed that no work would be lost"
+      }
     },
     "machines": {
       "title": "Local machines",
@@ -2471,7 +2647,7 @@
         "auth_stopped": "Stopped because sign-in expired",
         "verifying": "Awaiting verification",
         "done": "Done",
-        "lost": "Ended partway",
+        "lost": "Interrupted",
         "paused": "Paused",
         "skipped_closed": "Skipped because it was closed"
       },
