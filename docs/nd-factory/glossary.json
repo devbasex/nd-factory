@@ -739,7 +739,7 @@
     {
       "term": "待機中",
       "context": "execution",
-      "meaning": "キューの中の Issue が、空きかほかの Issue の完了を待っている状態",
+      "meaning": "キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、空きかほかの Issue の完了を待っている状態",
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {

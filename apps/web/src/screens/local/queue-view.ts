@@ -1,3 +1,4 @@
+import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
@@ -95,8 +96,8 @@ function waitOf(wait: NonNullable<QueueItem["waits"]>[number]): WaitLabel {
 }
 
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
-  // 止まった Issue の続きを流すと、計画より先に実行の方が実行中になる
-  const resumed = ITEM_RESULTS[item.result]?.group === "failed" && run?.result === "running";
+  // 止まった Issue の続きを流すと、計画より先に実行の方が、待機中か実行中になる
+  const resumed = ITEM_RESULTS[item.result]?.group === "failed" && (run?.result === "running" || run?.result === "queued");
   const known = ITEM_RESULTS[resumed ? run.result : item.result];
   // リリースの判断を問う行は、承認待ちと同じ組で、文言を分ける
   const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
@@ -110,8 +111,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     // 中断している計画の実行中は、中断として出す（同時実行に数えない）
     group: known === undefined ? "other" : running && paused ? "paused" : known.group,
     state: running && paused ? { key: "local.queue.result.paused" } : state,
-    reason: item.reason,
-    position: item.position,
+    reason: resumed ? run.reason : item.reason,
+    position: item.position ?? run?.position ?? null,
     waits: (item.waits ?? []).map(waitOf),
     run,
     interrupted: null,
@@ -129,7 +130,7 @@ function runEntry(run: QueueRun): QueueEntry {
     group: known?.group ?? "other",
     state: known === undefined ? { text: run.result } : { key: known.key },
     reason: run.reason,
-    position: null,
+    position: run.position ?? null,
     waits: [],
     run,
     interrupted: run.result === "lost" ? "lost" : run.interrupted === true ? "stop" : null,
@@ -155,11 +156,11 @@ export function queueView(queue: SessionQueue): QueueView {
   return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
 }
 
-/** 会話の見出しの下の帯の件数。キューの無いセッションでは null */
-export function queueCounts(queue: SessionQueue | null): { approval: number; failed: number; running: number; waiting: number } | null {
+/** 会話の見出しの下の帯の件数。キューの無いセッションでは null。待機中は、待機を返さない前の NDF で 1 件も読めなければ、無いとは言えないので null */
+export function queueCounts(queue: SessionQueue | null): { approval: number; failed: number; running: number; waiting: number | null } | null {
   if (!hasQueue(queue)) return null;
   const { groups } = queueView(queue);
-  return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, waiting: groups.waiting.length };
+  return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, waiting: groups.waiting.length === 0 && !ndfListsQueuedRuns(queue.command) ? null : groups.waiting.length };
 }
 
 /** 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は実行の最終更新 */

@@ -1402,6 +1402,7 @@ echo "{\\"status\\":\\"$2\\"}"
       const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
       const result = await new Promise<{ code: number; stdout: string }>((resolve) => {
         const child = execFile("bash", [script, "settings", command], { env: { ...env, ND_LOG: log, PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => resolve({ code: error === null ? 0 : Number(error.code), stdout: stdout.trim() }));
+        child.stdin?.on("error", () => undefined); // 入力を読まずに終わった子の EPIPE は終了コードで見る
         child.stdin?.end(JSON.stringify(files));
       });
       return { ...result, received: await readFile(log, "utf8") };

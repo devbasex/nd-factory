@@ -51,6 +51,11 @@ export const NDF_STOP_RESULTS = ["requested", "not_running", "refused"] as const
 /** `ndf supervisor` の名前。新しい順。12.4.0 より前の版は `queue` だけを知り、知らない名前には何もせずに終了コード 2 を返す */
 export const NDF_SUPERVISOR_NAMES = ["supervisor", "queue"] as const;
 export type NdfSupervisorName = (typeof NDF_SUPERVISOR_NAMES)[number];
+/**
+ * `ndf run --status` が、まだ始めていない Issue を `queued` で返す版か。返すようになったのは、名前が `supervisor` になったのと同じ 12.4.0 で、
+ * `status_version` は上がっていないので、受ける名前で見分ける。名前が分からなければ、返すと言い切れないので偽
+ */
+export const ndfListsQueuedRuns = (command: NdfSupervisorName | undefined): boolean => command === "supervisor";
 
 /** リリースの確認（`ndf supervisor` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
 export const NDF_SUPERVISOR_STATUS_ARGS = ["supervisor", "--status"] as const;
