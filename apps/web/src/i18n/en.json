@@ -2460,6 +2460,12 @@
       "removalValue": "When you stop using it, or it is lost or stolen",
       "removalLead": "After removal, you can no longer start sessions on this machine."
     },
+    "cancel": {
+      "title": "Discard unsent input?",
+      "body": "What you entered will not be saved.",
+      "confirm": "Discard input",
+      "keep": "Keep editing"
+    },
     "team": {
       "roles": {
         "owner": "Owner",
@@ -2485,7 +2491,6 @@
       "projects": "Projects",
       "editProject": "Settings",
       "viewProject": "View",
-      "backToProjects": "Back to projects",
       "usage": "Usage and limits",
       "audit": "Audit log",
       "auditOwner": "Records of approvals, invitations, and setting changes",
