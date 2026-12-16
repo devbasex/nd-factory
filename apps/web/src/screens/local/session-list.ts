@@ -32,6 +32,9 @@ export const isContainerStopped = (machine: Pick<MachineRow, "places">, row: Ses
 /** 準備の途中か（始めるときと、再開するとき） */
 export const isStarting = (container: ContainerRow | null): boolean => container !== null && STARTING_STATES.includes(container.state);
 
+/** セッションのコンテナの中で、何も進んでいないか。キューの最後の値が実行中でも、動いているとみなさない。停止の途中は、区切りまで進むので含めない */
+export const isHalted = (container: Pick<ContainerRow, "state">): boolean => STOPPED_STATES.includes(container.state) || STARTING_STATES.includes(container.state);
+
 /** 置き場の今の会話。1 つのコンテナで会話を始め直すことがあるので、最後に始まったものにする。オーガナイザーでない会話とサブエージェントは含めない */
 export function currentConversation(rows: readonly SessionRow[], place: { machine_id: string; container_id: string }): SessionRow | null {
   const found = rows.filter((row) => row.machine_id === place.machine_id && row.container_id === place.container_id && (row.agent_id ?? null) === null && row.role === "organizer");
