@@ -1,11 +1,11 @@
 import { createInterface } from "node:readline/promises";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { collectCommand, RELAY_ROOT } from "./collect.ts";
+import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { devContainersCommand } from "./dev-containers.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
@@ -89,15 +89,19 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     switch (command) {
       case "collect": {
         // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
-        const args = parseOrNull(rest, {}, io);
+        // `--dev` は画面から表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
+        const args = parseOrNull(rest, { dev: { type: "boolean" }, "user-root": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
+        const stdout = deps.stdout ?? process.stdout;
+        if (args.dev === true) return await collectDevCommand(join(dirname(io.scriptPath), DEV_RELAY_DIR), io.stdin, stdout, runAsUser(io));
+        if (args["user-root"] !== undefined) return await collectUserCommand(args["user-root"], io.stdin, stdout);
         const root = deps.relayRoot ?? RELAY_ROOT;
         const info = await stat(root).catch(() => null);
         if (info === null || !info.isDirectory()) {
           io.err(`名前つきボリューム nd-relay が ${root} にマウントされていません`);
           return EXIT_USAGE;
         }
-        return await collectCommand(root, io.stdin, deps.stdout ?? process.stdout);
+        return await collectCommand(root, io.stdin, stdout);
       }
       case "install": {
         const args = parseOrNull(rest, { yes: { type: "boolean" }, "session-titles": { type: "string" } }, io);
@@ -211,6 +215,15 @@ async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Pr
     process.off("SIGTERM", stop);
   }
 }
+
+/** 利用者 1 人分の読み出しの出力の上限。本文は 1 回 1 MB までで、残りは会話の一覧 */
+const USER_OUTPUT_MAX_BYTES = 64 * 1_048_576;
+
+/** 同じ配布物を、別の利用者で動かす */
+const runAsUser =
+  (io: Io): RunAsUser =>
+  ({ uid, gid }, root, input) =>
+    execFileSync(io.execPath, [io.scriptPath, "collect", "--user-root", root], { uid, gid, input, encoding: "utf8", maxBuffer: USER_OUTPUT_MAX_BYTES });
 
 function parseOrNull<T extends Record<string, { type: "boolean" | "string" }>>(
   args: readonly string[],

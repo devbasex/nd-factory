@@ -19,6 +19,7 @@ import {
   collectorState,
   DEV_CONTAINERS_MAX,
   devContainer,
+  devContainerRequest,
   containerHostState,
   containerId,
   fileId,
@@ -444,6 +445,8 @@ export const heartbeatResponse = z.object({
   // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
   // nd ランタイムはそれまで上限を割り振らない
   concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }).optional(),
+  // 持ち主が選んだ、開発コンテナの会話の表示（#793）。選んだ順に並べ、選び直すまで毎回載せる。nd ランタイムは自分の一覧に無い ID を読み飛ばす
+  dev_containers_wanted: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
   has_runtime_update: z.literal(true).optional(),
 });

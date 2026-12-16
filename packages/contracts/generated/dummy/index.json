@@ -89,6 +89,7 @@
   "ndf_auth_logins.code": "ndf_auth_logins.code.json",
   "ndf_auth_logins.cancel": "ndf_auth_logins.cancel.json",
   "dev_containers.list": "dev_containers.list.json",
+  "dev_containers.update": "dev_containers.update.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",

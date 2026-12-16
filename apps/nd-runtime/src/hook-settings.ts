@@ -72,8 +72,7 @@ function withoutHook(all: Json, isOwn: OwnCommand): Json {
   return rest;
 }
 
-function withHook(settings: Json, call: string): Json {
-  const command = `${call} hook`;
+function withHook(settings: Json, command: string): Json {
   const base = withoutHook(settings, anyRuntimeHook);
   const hooks: Json = { ...(base["hooks"] as Json | undefined) };
   for (const event of HOOK_EVENTS) {
@@ -83,8 +82,20 @@ function withHook(settings: Json, call: string): Json {
     }));
     hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), ...own];
   }
-  return { ...base, hooks, ...(hasOtherStatusLine(settings) ? {} : { statusLine: { type: "command", command: `${call} statusline` } }) };
+  return { ...base, hooks };
 }
+
+/** hook と、利用者の statusLine が無ければ statusLine も入れる */
+const withHookAndStatusLine = (settings: Json, call: string): Json => ({
+  ...withHook(settings, `${call} hook`),
+  ...(hasOtherStatusLine(settings) ? {} : { statusLine: { type: "command", command: `${call} statusline` } }),
+});
+
+/**
+ * 入れる hook だけを持つ設定のファイルの中身（開発コンテナの `managed-settings.d` に置く）。
+ * そこの設定は利用者の settings.json より優先されるので、利用者の statusLine を隠さないよう、statusLine は入れない
+ */
+export const hookSettingsText = (command: string): string => `${JSON.stringify(withHook({}, command), null, 2)}\n`;
 
 /** 利用者が決めた statusLine があるか */
 const hasOtherStatusLine = (settings: Json): boolean => withoutHook(settings, anyRuntimeHook)["statusLine"] !== undefined;
@@ -136,7 +147,7 @@ export async function prepareHook(written: string, io: Io): Promise<((call: stri
   const file = await readSettings(written, io);
   if (file === null) return null;
   return async (call) => {
-    await writeSettings(file, withHook(file.value, call));
+    await writeSettings(file, withHookAndStatusLine(file.value, call));
     return { path: file.path, statusLine: !hasOtherStatusLine(file.value) };
   };
 }
@@ -183,6 +194,6 @@ export async function settingsWithHook(io: Io, runtime: string, extraDirs: reado
   return found;
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }

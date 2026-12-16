@@ -1,4 +1,5 @@
 import devContainersList from "@nd-factory/contracts/generated/dummy/dev_containers.list.json";
+import devContainersUpdate from "@nd-factory/contracts/generated/dummy/dev_containers.update.json";
 import {
   type AfterEntry,
   createDummyTransport,
@@ -224,6 +225,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
   "machine_registrations.get": machineRegistrationsGet as DummyDoc,
   "dev_containers.list": devContainersList as DummyDoc,
+  "dev_containers.update": devContainersUpdate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
   "ndf_auth_logins.create": ndfAuthLoginsCreate as DummyDoc,

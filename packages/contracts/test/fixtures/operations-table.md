@@ -98,6 +98,7 @@
 | `ndf_auth_logins.code` | `/v1/ndf_auth_logins/code` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `dev_containers.list` | `/v1/dev_containers/list` | F40 | ツール | — | 読む（read） |
+| `dev_containers.update` | `/v1/dev_containers/update` | F40 | 依頼と材料の読み出しだけ（`dev_containers.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -163,7 +164,8 @@
 | F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
 | F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
-| F40 の開発コンテナの一覧（`dev_containers.*`） | #792 |
+| F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
+| F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

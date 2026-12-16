@@ -54,6 +54,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
   "dev_containers.list",
+  "dev_containers.update",
 ];
 
 // 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）
