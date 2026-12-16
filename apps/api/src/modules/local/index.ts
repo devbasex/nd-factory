@@ -14,6 +14,7 @@ import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, lo
 import { machineConcurrencyUpdateHandler } from "./machine-concurrency.ts";
 import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } from "./ndf-auths.ts";
+import { ndfSettingReportsCreate, ndfSettingsListHandler, ndfSettingsViewed } from "./ndf-settings.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "./reads.ts";
 import { type DeliveredSecrets, deliverSecrets } from "./session-secrets.ts";
 import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
@@ -60,12 +61,15 @@ export type LocalMachineRoutes = {
   readonly hasAuthLogins: typeof hasAuthLogins;
   readonly authLoginsList: typeof authLoginsList;
   readonly authReportsCreate: typeof authReportsCreate;
+  // ndf設定（ndf-settings.ts）。読み取りは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
+  readonly ndfSettingsViewed: typeof ndfSettingsViewed;
+  readonly ndfSettingReportsCreate: typeof ndfSettingReportsCreate;
   // 応答の request_interval_seconds。画面を見ている間は 2、そうでなければ 60
   readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
 };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), hasAuthLogins, authLoginsList, authReportsCreate, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
@@ -82,10 +86,11 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "machine_concurrency.update": machineConcurrencyUpdateHandler,
     "dev_containers.list": devContainersListHandler(deps),
     "dev_containers.update": devContainersUpdateHandler,
+    "ndf_settings.list": ndfSettingsListHandler(deps),
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

@@ -6,6 +6,7 @@ import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONT
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import type { SettingsCommand } from "./ndf-settings.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -125,6 +126,11 @@ export type SessionManager = {
    * 認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null（組み立てない）。`name` はコンテナの名前（止めるときに使う）
    */
   authArgs(command: readonly string[], build: boolean, name?: string, onImage?: (progress: ImageProgress) => void): Promise<string[] | null>;
+  /**
+   * NDF の設定を、ネットワークもボリュームも渡さない一時のコンテナで読む `docker` の引数を作る関数（session.sh の `settings`。標準入力は PC の設定のファイルの中身）。
+   * イメージがまだ無ければ null（組み立てない）
+   */
+  settingsArgs(): Promise<((command: SettingsCommand) => string[]) | null>;
   /**
    * Claude アカウントのログインの待ちを残すコンテナを、裏で起動する `docker` の引数（session.sh の `hold`）。
    * 1 段目と 2 段目は、このコンテナへ `authExecArgs` で打つ。`seconds` で自ら終わり、`--rm` で消える。イメージがまだ無ければ組み立てる
@@ -440,13 +446,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   type Step = (step: SessionStep) => void;
   const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
+  /** 用意のできているイメージのタグ。まだ無ければ null（組み立てない） */
+  const presentImage = async (): Promise<string | null> => {
+    const { session } = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+    return (await run(["image", "inspect", session])).code === 0 ? session : null;
+  };
+
   /** 認証の一時のコンテナの前に、イメージと認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null */
   const prepareAuth = async (build: boolean, onImage?: (progress: ImageProgress) => void): Promise<{ tag: string; auth: string } | null> => {
     if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
-    if (!build) {
-      const tags = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
-      if ((await run(["image", "inspect", tags.session])).code !== 0) return null;
-    }
+    if (!build && (await presentImage()) === null) return null;
     const tag = await ensureImage(onImage);
     const auth = sessionNames("", machineId).auth;
     if ((await inspect("volume", auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), auth]);
@@ -829,6 +838,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const args = oneOff(prepared.tag, [...(name === undefined ? [] : ["--name", name]), "--interactive", "--cap-drop", "ALL", ...authMounts(prepared.auth)], command);
       refuseUnsafeArgs(args);
       return args;
+    },
+    settingsArgs: async () => {
+      const tag = await presentImage().catch(() => null);
+      if (tag === null) return null;
+      return (command) => {
+        const args = oneOff(tag, ["--interactive", "--cap-drop", "ALL", "--network", "none"], ["settings", command]);
+        refuseUnsafeArgs(args);
+        return args;
+      };
     },
     authHoldArgs: async (name, seconds, onImage) => {
       const prepared = await prepareAuth(true, onImage);

@@ -1,4 +1,4 @@
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -35,6 +35,7 @@ const SESSION_SECRETS_OPERATION = "machine.session_secrets.list";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
 const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
+const NDF_SETTING_REPORTS_OPERATION = "machine.ndf_setting_reports.create";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
 const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([
@@ -51,6 +52,7 @@ const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([
   AUTH_LOGINS_OPERATION,
   AUTH_REPORTS_OPERATION,
   RUNTIME_UPDATES_OPERATION,
+  NDF_SETTING_REPORTS_OPERATION,
   REGISTRATION_CLAIM_OPERATION,
   REGISTRATION_CONFIRM_OPERATION,
 ]);
@@ -160,6 +162,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   if (operation === APPROVALS_OPERATION || operation === ANSWERS_OPERATION || operation === ANSWER_RESULTS_OPERATION) return approvalsExchange(operation, auth, json, deps, local, approvals, { rate: rate.patch, audit, log, nowMs });
   if (operation === SESSION_INSTRUCTIONS_OPERATION || operation === SESSION_REPORTS_OPERATION) return sessionsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === AUTH_LOGINS_OPERATION || operation === AUTH_REPORTS_OPERATION) return authExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  if (operation === NDF_SETTING_REPORTS_OPERATION) return ndfSettingReportsExchange(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === RUNTIME_UPDATES_OPERATION) return runtimeUpdatesExchange(auth, json, deps, local, { runtimeVersion: version.version, rate: rate.patch, audit, log, nowMs });
   const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtimeVersion: version.version, rate: rate.patch, audit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
@@ -277,6 +280,19 @@ async function authExchange(operation: string, auth: MachineAuthOk, json: unknow
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
   const body = asked !== null ? await local.authLoginsList(deps.db, auth.machineId, nowMs, asked.data?.removals === true) : { results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] };
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// ndf設定の読み取りの受け取り。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に書く。値はログに出さない
+async function ndfSettingReportsExchange(auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const request = ndfSettingReportRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const body = await local.ndfSettingReportsCreate(deps.db, auth.row, request.data, nowMs);
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

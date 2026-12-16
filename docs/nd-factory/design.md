@@ -120,7 +120,7 @@ sequenceDiagram
 | 保存先 | 何を置くか | なぜそこか |
 | --- | --- | --- |
 | DynamoDB のサービスのテーブル | 利用者・チーム・プロジェクト・承認の依頼・冪等・操作の記録。持ち主のモジュールごとに分ける | 使った分だけの課金で、VPC の外から届く |
-| DynamoDB の `local` | 手元の会話の本文と、セッションのキューを 30 日（[仕事のリポジトリの相談](detail/work-repository.md#会話を残す長さ) は 7 日） | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
+| DynamoDB の `local` | 手元の会話の本文・セッションのキュー・NDF の設定の写しを 30 日（[仕事のリポジトリの相談](detail/work-repository.md#会話を残す長さ) は 7 日） | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
 | DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。登録を受ける関数は暗号化だけ、セッションへ渡す関数は復号だけができる | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
 | Aurora PostgreSQL（進行テーブルの DB） | ホステッドの実行で NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使う側はこれから | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
@@ -148,7 +148,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 利用者とチーム（`identity`） | 利用者・ログイン・セッションの取り消し・チーム・席・招待 | ある。委任はこれから |
 | 実行（`execution`） | 手元のマシンと登録・実行の場所 | 手元のマシンの分がある。ホステッドはこれから |
-| 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、画面からの答えと文 | 読み出し・問いへの答え・会話の送信 |
+| 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、画面からの答えと文、NDF の設定の写し | 読み出し・問いへの答え・会話の送信 |
 | 操作の記録（`audit`） | だれが・いつ・どの入口から・何をしたか。追記だけ | プロジェクトの記録を読める。チームの操作の記録の読み出しはこれから |
 | プラットフォーム（`platform`） | DB の用意・共通のカラム・配布物 | 一部 |
 | プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て・GitHub App の導入 | ある |
@@ -306,13 +306,14 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | --- | --- |
 | ミッションモード（承認済みの設計。画面はまだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
+| 共有文書（承認待ちの設計。まだ作っていない） | [shared-documents.md](shared-documents.md) と [mock/](mock/README.md#共有文書のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
 | `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
-| ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/web-screens.md](detail/web-screens.md#ndf設定) |
+| ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
@@ -361,7 +362,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
 | F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | 版を選んで Markdown と HTML を読み、検索できる（[文書ビューア](detail/documents.md)） |
-| F39 | NDF の設定を、ユーザー・所有PC・コンテナ・リポジトリのスコープごとに読み、追加・編集・削除する | 本人。読むだけなら、範囲を選んだ委任も | S17 | これから（[ndf設定](detail/web-screens.md#ndf設定)） |
+| F39 | NDF の設定を、ユーザー・所有PC・コンテナ・リポジトリのスコープごとに読み、追加・編集・削除する | 本人。読むだけなら、範囲を選んだ委任も | S17 | 一部。読むところまで（[ndf設定](detail/ndf-settings.md)） |
 | F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/machines.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | これから（[ミッションモード](mission-mode.md#最初の画面)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |

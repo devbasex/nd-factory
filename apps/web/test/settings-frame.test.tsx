@@ -4,7 +4,7 @@ import { attentionCounts, attentionOf, SettingsPlaceContext, type Attention } fr
 import { type SettingsItem, SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 設定の 3 区分の枠（#621）。要対応の数え方・タブの件数・次に必要な対応・項目の行
+// 設定の 4 区分の枠（#621・#752）。要対応の数え方・タブの件数・次に必要な対応・項目の行
 
 type Machine = ListRow<"machines.list">;
 const machine = (over: Partial<Machine> = {}) =>
@@ -27,7 +27,7 @@ describe("要対応の数え方", () => {
     const updateOf = (available: string | null) => machine({ runtime_update: { available_version: available, supported: true, auto: true, state: failed } as Machine["runtime_update"] });
     expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf("0.5.0")] }).map((a) => a.item)).toEqual(["environment"]);
     expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf(null)] })).toEqual([]);
-    expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, team: 1 });
+    expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, team: 1, ndf: 0 });
   });
 });
 
@@ -52,6 +52,7 @@ describe("設定の枠", () => {
       ["me", "/me"],
       ["machines", "/me/machines"],
       ["team", "/t/team_a"],
+      ["ndf", "/me/ndf-settings"],
     ]);
     expect(count(host, "me")).toBeNull();
     expect(count(host, "machines")).toBe("2");

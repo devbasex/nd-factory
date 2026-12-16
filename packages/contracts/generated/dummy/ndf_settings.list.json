@@ -1,0 +1,160 @@
+{
+  "operation": "ndf_settings.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "ndf_version": "12.3.19",
+          "definitions": [
+            {
+              "key": "queue.concurrency",
+              "description": "同時に進める Issue の数",
+              "description_en": "Number of issues to run at the same time",
+              "unit": "件",
+              "class": "normal",
+              "scopes": [
+                "user",
+                "pc",
+                "container",
+                "repo"
+              ],
+              "pending": false
+            },
+            {
+              "key": "relay.context_limit",
+              "description": "会話を切り替える文脈の大きさ",
+              "description_en": "Context size at which the conversation is switched",
+              "unit": "token",
+              "class": "normal",
+              "scopes": [
+                "user",
+                "pc",
+                "container",
+                "repo"
+              ],
+              "pending": false
+            },
+            {
+              "key": "run.checks",
+              "description": "検査のコマンド",
+              "description_en": null,
+              "unit": null,
+              "class": "command",
+              "scopes": [
+                "repo"
+              ],
+              "pending": false
+            }
+          ],
+          "problem": null,
+          "unknown": [],
+          "read_at": "2026-01-02T23:59:00.000Z",
+          "received_at": "2026-01-02T23:59:01.000Z",
+          "place": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "values": [
+            {
+              "key": "queue.concurrency",
+              "scope": "default",
+              "path": null,
+              "value": "5",
+              "merged": [],
+              "unused": []
+            },
+            {
+              "key": "relay.context_limit",
+              "scope": "repo",
+              "value": "400000",
+              "path": ".ndf/project.json",
+              "merged": [],
+              "unused": [
+                {
+                  "scope": "default",
+                  "path": null,
+                  "value": "350000",
+                  "reason": "overridden"
+                },
+                {
+                  "scope": "user",
+                  "value": "300000",
+                  "path": "~/.config/ndf/settings/user.json",
+                  "reason": "overridden"
+                },
+                {
+                  "scope": "pc",
+                  "value": "250000",
+                  "path": "~/.config/ndf/settings/pc.json",
+                  "reason": "overridden"
+                }
+              ]
+            },
+            {
+              "key": "run.checks",
+              "scope": "repo",
+              "value": null,
+              "omitted": "command",
+              "path": ".ndf/project.json",
+              "merged": [],
+              "unused": []
+            }
+          ]
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "ndf_version": "12.2.9",
+          "definitions": null,
+          "problem": {
+            "code": "unsupported",
+            "text": ""
+          },
+          "unknown": [],
+          "read_at": "2026-01-02T23:59:00.000Z",
+          "received_at": "2026-01-02T23:59:01.000Z",
+          "place": "pc",
+          "values": []
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}
