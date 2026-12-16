@@ -470,13 +470,13 @@
       "term": "シークレット",
       "context": "project",
       "meaning": "利用者が画面から登録し、選んだプロジェクトのセッションのコンテナへ環境変数かファイルで渡す値。API キー・レジストリの token・DB の接続情報など。サービス自身が使う秘密の値と、認証ボリュームのログインは含まない",
-      "source": "docs/nd-factory/secrets.md"
+      "source": "docs/nd-factory/detail/secrets.md"
     },
     {
       "term": "シークレットの置き場",
       "context": "project",
       "meaning": "シークレットを登録する単位。利用者・プロジェクト・チームの 3 つで、書ける人と渡る先が決まる。同じ名前が重なれば、この順に優先する",
-      "source": "docs/nd-factory/secrets.md"
+      "source": "docs/nd-factory/detail/secrets.md"
     },
     {
       "term": "ログインの待ちのコンテナ",

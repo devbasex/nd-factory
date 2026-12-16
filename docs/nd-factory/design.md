@@ -121,6 +121,7 @@ sequenceDiagram
 | --- | --- | --- |
 | DynamoDB のサービスのテーブル | 利用者・チーム・プロジェクト・承認の依頼・冪等・操作の記録。持ち主のモジュールごとに分ける | 使った分だけの課金で、VPC の外から届く |
 | DynamoDB の `local` | 手元の会話の本文と、`ndf run` の進み具合を 30 日 | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
+| DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。今は器だけがあり、登録と受け渡しはこれから | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
 | Aurora PostgreSQL（進行テーブルの DB） | ホステッドの実行で NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使う側はこれから | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
 | 端末の IndexedDB | 暗号化したログイン情報と、画面が受け取った写し | つながらなくても読めるようにする（Value 3）。平文で残さない |
@@ -304,7 +305,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/web-screens.md](detail/web-screens.md#ndf設定) |
 | PC の会話を、サービスと画面から除く | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
-| シークレットの管理（承認を待つ設計） | [secrets.md](secrets.md) |
+| シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにホステッドで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB・状態用の S3 バケット・GitHub の token の失効 | [detail/database.md](detail/database.md#これから作るもの) |
@@ -390,7 +391,7 @@ AI が決めずに人が承認する設計の判断である。どれも案が�
 | 認可と委任 | だれが何をできるかが決まる（C2・P2） | 判定は 1 か所。委任は範囲（プロジェクトと `read`・`run`・`manage`）と期限（1 時間〜30 日、既定 7 日）を持つ | [API の委任](detail/api.md#委任) |
 | 起票の依頼 | 他者が読む内容を外へ出す（C5） | 承認の画面に並べ、承認したものだけを、1 リポジトリに絞った token で起こす。1 つの実行で 10 件まで | [起票の依頼](detail/decisions.md#起票の依頼) |
 | 秘密の置き方 | 漏れると取り消せない（C1） | 用途ごとに分け、関数ごとに使うものだけを読ませる。GitHub の token は 1 リポジトリ・1 時間に絞る | [秘密を読める関数](detail/app-stack.md#秘密を読める関数) |
-| シークレットの保管の場所と渡し方 | 利用者の秘密を預かり、AI の動くコンテナへ渡す（C1）。権限の境界も変える（P1） | DynamoDB に KMS で暗号化して置き、nd ランタイムがコンテナのメモリの上の置き場へ渡す | [承認で決めること](secrets.md#承認で決めること) |
+| シークレットの保管の場所と渡し方 | 利用者の秘密を預かり、AI の動くコンテナへ渡す（C1）。権限の境界も変える（P1） | DynamoDB に KMS で暗号化して置き、nd ランタイムがコンテナのメモリの上の置き場へ渡す | [決めたことと理由](detail/secrets.md#決めたことと理由) |
 
 C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変えない）と P2（プロジェクトを見られる範囲）は MVV の項目である。委任が確定できる範囲は [要求定義書](requirements.md#委任が確定できる範囲) にある。
 
