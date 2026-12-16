@@ -1,4 +1,4 @@
-import type { SessionSecrets, sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, SESSION_SECRETS_MAX, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
@@ -32,6 +32,15 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
   const delivery = await deliveryOf(winners, async () => (await isPrivate?.(repository)) === true);
   const ids = winners.filter((secret) => delivery(secret) === "always").map(({ row }) => row.secret_id);
   return ids.length > SESSION_SECRETS_MAX ? { ok: false, reason: "too_many_secrets" } : { ok: true, ids };
+}
+
+// 渡すと、その設定を読む CLI が要るシークレットの名前
+const CLI_OF: Readonly<Record<string, SessionCli>> = { AWS_CONFIG_FILE: "aws", GOOGLE_APPLICATION_CREDENTIALS: "gcloud" };
+
+/** 渡すと決めたシークレットを使うのに要る、クラウドの CLI。要らなければ空 */
+export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[]): Promise<SessionCli[]> {
+  const needed = new Set((await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [CLI_OF[row.name]] : [])));
+  return sessionCli.options.filter((cli) => needed.has(cli));
 }
 
 type Request = z.infer<typeof sessionSecretsRequest>;
