@@ -1,9 +1,10 @@
 import { generatePath } from "react-router";
+import { questionOpenedAt } from "@nd-factory/contracts/local-question";
 import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
-import { stateKindOf, timeOf } from "../local/group-sessions.ts";
+import { stateKindOf } from "../local/group-sessions.ts";
 import type { QueueFailure } from "../local/queue-view.ts";
 import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
 import { isAtSession } from "../local/session-place.ts";
@@ -141,23 +142,24 @@ function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellConte
     const base = {
       session: row.name,
       machine: row.machine.name,
-      since: state?.at ?? row.row.last_chunk_at,
       to: sessionPath(row.row),
       sessionKey: row.key,
       place: placeOf(row),
     };
     const items: BellItem[] = [];
     const openQuestions = row.row.open_questions ?? [];
+    // 待ち始めた時刻は種類ごとに違い、分からなければ null にする。状態の at はハートビートのたびに新しくなるので、代わりに使わない
+    const opened = openQuestions.flatMap((id) => questionOpenedAt(id) ?? []).sort()[0] ?? null;
     // 質問のカードは会話の末尾に出る
     if (stateKindOf(row.row) === "asking" && (openQuestions.length > 0 || !asked.has(row.key))) {
-      items.push({ ...base, kind: "question", key: `question:${row.key}`, title: null, about: { type: "question", openQuestions } });
+      items.push({ ...base, kind: "question", key: `question:${row.key}`, title: null, since: opened, about: { type: "question", openQuestions } });
     }
     // 端末の印とブラウザーでの承認は、同じコンテナの `ndf run` の会話にも付くことがあるので、人が話す会話だけに数える
     if (row.row.role !== "organizer") return items;
-    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, about: { type: "permission" } });
+    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, since: state.terminal_waiting_since ?? null, about: { type: "permission" } });
     const approval = state?.browser_approval;
     if (approval !== undefined && Date.parse(approval.expires_at) > now) {
-      items.push({ ...base, kind: "browser", key: `browser:${row.key}/${approval.code}`, title: approval.command, about: { type: "browser", approval } });
+      items.push({ ...base, kind: "browser", key: `browser:${row.key}/${approval.code}`, title: approval.command, since: approval.since ?? null, about: { type: "browser", approval } });
     }
     return items;
   });
@@ -207,6 +209,11 @@ function loginItems(containers: readonly ContainerRow[], { machineName, heldProj
   });
 }
 
+const startedAt = ({ since }: Pick<BellItem, "since">): number => (since === null ? Number.MAX_SAFE_INTEGER : Date.parse(since));
+
+/** 待ち始めた古い順。いつからか分からないものは最後に並べる */
+export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">): number => startedAt(a) - startedAt(b);
+
 /**
  * ベルの一覧。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）は出さない
@@ -232,7 +239,7 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
     ...failureItems(failures, context),
     ...loginItems(containers, context),
   ];
-  return items.sort((a, b) => timeOf(a.since) - timeOf(b.since));
+  return items.sort(bySince);
 }
 
 /** 一覧の行の状態に、ベルに並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームのもの）は要対応にしない */

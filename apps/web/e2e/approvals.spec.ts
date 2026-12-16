@@ -8,7 +8,6 @@ import { smallTargets } from "./support/measure.ts";
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
-const ORG_STOPPED = "org_01935b4e-7c2a-7d10-8f3e-00000000c003";
 
 const section = (page: Page, name: string) => page.locator(`main [data-section="${name}"]`);
 
@@ -16,14 +15,12 @@ test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("自分の答えを待つもの・ほかの人の答えを待つもの・止まったオーガナイザーの順に節を出し、待ち始めた古い順に並ぶ", async ({ page }) => {
+test("自分の答えを待つもの・ほかの人の答えを待つものの順に節を出し、待ち始めた古い順に並ぶ", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
-  await expect(section(page, "stopped")).toBeVisible();
   await expect(section(page, "waiting").locator("[data-row]").first()).toBeVisible();
   expect(await page.locator("main [data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
     "waiting",
     "others",
-    "stopped",
   ]);
   const since = await section(page, "waiting")
     .locator("[data-row]")
@@ -49,13 +46,6 @@ test("一覧を開いた直後に、写しが置かれるのを待たずに人�
   await page.locator("main").locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
   await expect(page).toHaveURL(/\/approvals\?item=approval%3A/);
   await expect(button(page, "承認")).toBeVisible();
-});
-
-test("止まったオーガナイザーの行は、会話の画面が無いので、読むだけにする", async ({ page }) => {
-  await page.goto(`${DUMMY}/approvals`);
-  const row = section(page, "stopped").locator(`[data-row="${ORG_STOPPED}"]`);
-  await expect(row).toBeVisible();
-  await expect(row.getByRole("link")).toHaveCount(0);
 });
 
 const approvalUrl = (query = "") => `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}${query}`;

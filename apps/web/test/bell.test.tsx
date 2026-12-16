@@ -89,7 +89,7 @@ describe("ベルに並べるもの", () => {
     expect(items.map((item) => [item.kind, item.title, item.session, item.machine, item.since, item.to])).toEqual([
       ["login", null, "acme/api", "acme-pc", "2026-01-02T09:00:00.000Z", `/m/${PC}/c/ses_1/sessions/ses_1`],
       ["approval", "題 apr_1", "work", "acme-pc", "2026-01-02T10:00:00.000Z", `/m/${PC}/c/dev-0/sessions/work?panel=approval&id=apr_1`],
-      ["question", null, "ask", "acme-pc", AT, `/m/${PC}/c/dev-1/sessions/ask`],
+      ["question", null, "ask", "acme-pc", null, `/m/${PC}/c/dev-1/sessions/ask`],
     ]);
   });
 
@@ -109,6 +109,30 @@ describe("ベルに並べるもの", () => {
     ]);
     const rows = withAttention(source.rows, items);
     expect(rows.filter((row) => row.state === "attention").map((row) => row.row.session_id).sort()).toEqual(["login", "menu"]);
+  });
+
+  it("待ち始めた時刻は、ハートビートが届いても動かず、待ちの長い順に並ぶ。時刻の無い会話は null にして最後に並べる（#829）", () => {
+    const question = (iso: string) => `${"0123456789abcdef".repeat(2)}-${Date.parse(iso)}`;
+    const [asked, started, found] = ["2026-01-02T10:40:00.000Z", "2026-01-02T11:00:00.000Z", "2026-01-02T11:30:00.000Z"];
+    const login = { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at: "2026-01-02T13:00:00.000Z" };
+    const itemsAt = (at: string) =>
+      bellItems(
+        sourceOf([
+          session("old", "waiting", { state: { kind: "waiting", at, terminal_waiting: true, browser_approval: login } }),
+          session("menu", "waiting", { state: { kind: "waiting", at, terminal_waiting: true, terminal_waiting_since: found } }),
+          session("login", "waiting", { state: { kind: "waiting", at, browser_approval: { ...login, since: started } } }),
+          session("ask", "asking", { state: { kind: "asking", at }, open_questions: [question("2026-01-02T11:50:00.000Z"), question(asked)] }),
+        ]),
+      )!.map((item) => [item.session, item.kind, item.since]);
+    const expected = [
+      ["ask", "question", asked],
+      ["login", "browser", started],
+      ["menu", "permission", found],
+      ["old", "permission", null],
+      ["old", "browser", null],
+    ];
+    expect(itemsAt("2026-01-02T11:59:00.000Z")).toEqual(expected);
+    expect(itemsAt("2026-01-02T12:00:00.000Z")).toEqual(expected);
   });
 
   it("`ndf ask` の質問は依頼の行 1 つにし、会話の標準の質問とは重ねない。会話を止めるのは標準の質問・許可・ブラウザーでの承認だけ（#763）", () => {

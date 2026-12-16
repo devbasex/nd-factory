@@ -69,7 +69,7 @@ const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R14: ["self"],
   R19: ["own-machines"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
-  R16: ["places", "approvals-list", "organizers", "notices"],
+  R16: ["places", "approvals-list", "notices"],
   R17: ["local-sessions", "local-messages"],
 };
 

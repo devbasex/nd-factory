@@ -401,7 +401,6 @@
         "filterKind": "Filter by kind"
       },
       "items": {
-        "stopped": "Stopped organizers",
         "waiting": "Waiting for you",
         "allProjects": "All",
         "unread": "Unread",
@@ -414,7 +413,6 @@
         "waiting": "Nothing is waiting for you"
       },
       "states": {
-        "stoppedUnread": "Could not be read",
         "unreadProjects_one": "{{count}} project could not be read",
         "unreadProjects_other": "{{count}} projects could not be read"
       },

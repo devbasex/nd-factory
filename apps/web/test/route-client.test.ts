@@ -93,7 +93,8 @@ describe("routeClientOf", () => {
 });
 
 // 全体の設計の機能一覧のうち、画面が受け持つ機能（web-routes.md の画面一覧。F27 は R17 の手元の会話）。F9・F10・F13 はやめた機能（#632）
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !["F9", "F10", "F13"].includes(f)), "F24", "F27"];
+// F24（オーガナイザー）は、API を作る #10 まで画面を持たない
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !["F9", "F10", "F13"].includes(f)), "F27"];
 
 // ルートの操作の表のどの操作の機能（スキーマの正本の features）にも現れない機能
 function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, features: readonly string[]): string[] {
@@ -103,7 +104,7 @@ function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, f
 }
 
 describe("受け入れ条件 26: 画面の機能と、ルートの操作の対応", () => {
-  it("F1〜F20（やめた F9・F10・F13 を除く）・F24・F27 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
+  it("F1〜F20（やめた F9・F10・F13 を除く）・F27 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
     expect(uncoveredFeatures(ROUTE_OPERATIONS, SCREEN_FEATURES)).toEqual([]);
   });
 

@@ -334,8 +334,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
   const aliveProcesses = new Set<string>();
   const goneProcesses = new Set<string>();
-  /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナ */
-  let waitingTerminals: ReadonlySet<string> = new Set();
+  /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、それを初めて見つけた時刻。起き直した後は、最後に知らせた時刻から続ける */
+  let waitingTerminals: ReadonlyMap<string, string> = new Map(
+    [...reported.values()].flatMap(({ session: { container_id, state } }) => (state?.terminal_waiting_since === undefined ? [] : [[container_id, state.terminal_waiting_since] as const])),
+  );
   /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
   let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
   /** 最後に収集コンテナで読めた、問いの状態 */
@@ -705,8 +707,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答えと、コマンドのブラウザーでの承認 */
   const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
     const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
+    // 問いの選択肢も選択画面に見えるので、問いが開いている間の時刻は、次に出る選択画面へ引き継がない
+    const sinceOf = (id: string): string => (questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals.get(id)) ?? new Date(now()).toISOString();
     const [terminals, approvals] = await Promise.all([
-      Promise.all(running.map(async (id) => ((await terminalAwaitsChoice(sessionContainers.runnerOf(id, "tmux"))) ? [id] : []))),
+      Promise.all(running.map(async (id) => ((await terminalAwaitsChoice(sessionContainers.runnerOf(id, "tmux"))) ? [[id, sinceOf(id)] as const] : []))),
       Promise.all(
         running.map(async (id) => {
           const found = await readBrowserApproval(sessionContainers.runnerOf(id, "sh"), now());
@@ -714,7 +718,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         }),
       ),
     ]);
-    waitingTerminals = new Set(terminals.flat());
+    waitingTerminals = new Map(terminals.flat());
     browserApprovals = new Map(approvals.flat());
   };
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
@@ -729,7 +733,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const approval = notice.role === "organizer" ? browserApprovals.get(notice.containerId) : undefined;
     const browser = approval === undefined ? {} : { browser_approval: approval };
     if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice)) return { kind: "asking", at, ...browser };
-    const terminal = waitingTerminals.has(notice.containerId) ? { terminal_waiting: true as const } : {};
+    const choiceSince = waitingTerminals.get(notice.containerId);
+    const terminal = choiceSince === undefined ? {} : { terminal_waiting: true as const, terminal_waiting_since: choiceSince };
     const { working, workingSince, background } = notice;
     if (working === true) return { kind: "working", at, ...terminal, ...browser, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
     return { kind: "waiting", at, ...terminal, ...browser, ...(background === undefined ? {} : { background: { count: background.count, since: new Date(background.since).toISOString() } }) };

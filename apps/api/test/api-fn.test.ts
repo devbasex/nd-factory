@@ -259,6 +259,17 @@ describe("defaultApiDeps", () => {
     expect(gaps).toEqual([]);
   });
 
+  it("画面が呼ぶ操作に、API の処理がある。まだ無いものは、ここに挙げたものだけ（#829）", () => {
+    const deps = defaultApiDeps(env, new FakeStore().asClient());
+    const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
+    const rows = [...screens.matchAll(/^\| (R\d+) `[^`]+` \|.*$/gm)];
+    const missing = rows.flatMap(([row, route]) => [...row.matchAll(/`([a-z_]+\.[a-z_]+)`/g)].flatMap(([, name]) => (name! in deps.handlers ? [] : [`${route} ${name}`])));
+    // 画面は「画面一覧」の表にない操作を呼べない（routeClientOf）。処理を作ったら、ここから外す
+    const notYet = ["model_keys.list", "model_keys.create", "model_keys.delete", "usage.get", "usage_records.list", "spend_caps.update"].map((name) => `R9 ${name}`);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(missing).toEqual([...notYet, ...["delegations.list", "delegations.create", "delegations.revoke"].map((name) => `R14 ${name}`)]);
+  });
+
   it("環境変数が足りなくても、ハンドラーの表の鍵は変わらない", () => {
     const deps = defaultApiDeps(tables, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
-import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import type { MessageKey } from "../i18n/translate.ts";
 import type { PlacesSnapshot } from "../offline/sync.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -12,9 +12,8 @@ import { useKeptState } from "../sw/kept-state.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { Button } from "../ui/button.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
-import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { approvalKey, BELL_KINDS, type BellItem, type BellKind } from "./frame/bell-items.ts";
+import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince } from "./frame/bell-items.ts";
 import { KIND_KEYS, KIND_TONES } from "./frame/bell.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
@@ -36,18 +35,15 @@ export type ApprovalsScreenProps = RouteScreenProps<"R16"> & { projects: Project
 
 // 行の型と値の並びは、操作の定義（packages/contracts）から引く
 type ApprovalRow = ListRow<"approvals.list">;
-type StoppedRow = ListRow<"organizers.list">;
 type NoticeRow = ListRow<"notices.list">;
 
 // 読めた結果は操作の名前を鍵にした値で届く。行の型は鍵の操作で決める
-function rowsOf<N extends "approvals.list" | "organizers.list" | "notices.list">(
+function rowsOf<N extends "approvals.list" | "notices.list">(
   parts: Readonly<Record<string, unknown>>,
   op: N,
 ): ListRow<N>[] {
   return (parts[op] ?? []) as ListRow<N>[];
 }
-
-const sinceOf = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
 
 /** 一覧の 1 行。承認の依頼は、この画面の読み出しとベルの一覧のどちらか先に読めた方から作る */
 type Entry = {
@@ -110,12 +106,7 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   };
 }
 
-const bySince = (a: Entry, b: Entry): number => sinceOf(a.since) - sinceOf(b.since);
-
 type Names = ReadonlyMap<string, string>;
-
-// 見られるプロジェクトが無いものとして読む。何も送らない
-const noProjects = async (): Promise<ProjectsCheck> => ({ kind: "ok", projectIds: [] });
 
 function ProjectName({ names, id }: { names: Names; id: string }) {
   const name = names.get(id);
@@ -190,7 +181,7 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
   return targets;
 }
 
-export function ApprovalsScreen({ client, io, frame, self, projects }: ApprovalsScreenProps) {
+export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreenProps) {
   const { t, locale, timeZone } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
   const [only, setOnly] = useKeptState("approvals-filter", "");
@@ -206,24 +197,6 @@ export function ApprovalsScreen({ client, io, frame, self, projects }: Approvals
     }),
     [check],
   );
-  // 止まったオーガナイザーは補助の読み出しで、読めなくてもほかの節を出す。
-  // 自分の利用者の ID が無ければ、他人のものを読んで写しに置かないように、どのプロジェクトも読まない
-  const stoppedSpec = useMemo(
-    (): ReadSpec<"R16", StoppedRow[]> => ({
-      reads: [
-        {
-          op: "organizers.list",
-          item: { state: "stopped", ...(self === null ? {} : { created_by: self }) },
-          perProject: { kind: "organizers", prefix: "stopped-mine" },
-        },
-      ],
-      perProject: { projects: self === null ? noProjects : check },
-      offline: "readable",
-      returnTo: "/approvals",
-      select: (parts) => rowsOf(parts, "organizers.list"),
-    }),
-    [check, self],
-  );
   const noticeSpec = useMemo(
     (): ReadSpec<"R16", NoticeRow[]> => ({
       reads: [{ op: "notices.list", item: { limit: 100 }, pages: "first" }],
@@ -236,10 +209,8 @@ export function ApprovalsScreen({ client, io, frame, self, projects }: Approvals
   );
 
   const read = useScreenRead(spec, client as RouteClient<"R16">, io);
-  const stoppedRead = useScreenRead(stoppedSpec, client, io);
   const noticeRead = useScreenRead(noticeSpec, client, io);
   useVisibleReload(read.reload, io);
-  useVisibleReload(stoppedRead.reload, io);
   useVisibleReload(noticeRead.reload, io);
   const writer = useWriter(client, io, { returnTo: "/approvals" });
 
@@ -277,23 +248,17 @@ export function ApprovalsScreen({ client, io, frame, self, projects }: Approvals
   const others = all.filter((entry) => entry.item === null && !owned.has(entry.key));
   const questions = useAskedQuestions(client, io, items);
   const pending = usePendingTargets(io.device, all.map((entry) => entry.key).join());
-  // 止まったオーガナイザーは、自分が立てたものだけを出す（ダミーは行を絞らない）
-  const stopped = (valueOf(stoppedRead) ?? []).filter((o) => o.state === "stopped" && o.created_by === self);
-  // 自分の利用者の ID が無いと自分のものを選べないので、読めなかったことにする
-  const stoppedFailed =
-    self === null || stoppedRead.kind === "error" || (stoppedRead.kind === "rows" && (stoppedRead.unreadProjects ?? 0) > 0);
   const unreadProjects = read.kind === "rows" ? (read.unreadProjects ?? 0) : 0;
 
-  const storedNames = useStoredNames(io.device, [...stopped.map((r) => r.project_id), ...all.map((r) => r.projectId)].join());
+  const storedNames = useStoredNames(io.device, all.map((entry) => entry.projectId).join());
   const names = listedNames ?? storedNames;
 
   // 絞り込みの選択肢は、行のあるプロジェクトと種類だけにする。読めなかったプロジェクトの名前を出さない
-  const shownIds = [...new Set([...stopped.map((r) => r.project_id), ...all.flatMap((r) => r.projectId ?? [])])].filter((id) => names.has(id));
+  const shownIds = [...new Set(all.flatMap((entry) => entry.projectId ?? []))].filter((id) => names.has(id));
   const filter = shownIds.includes(only) ? only : "";
   const kinds = BELL_KINDS.filter((kind) => all.some((entry) => entry.kind === kind));
   const kind = kinds.find((name) => name === onlyKind) ?? "";
   const within = (entries: readonly Entry[]) => entries.filter((entry) => (filter === "" || entry.projectId === filter) && (kind === "" || entry.kind === kind));
-  const shownStopped = kind !== "" ? [] : filter === "" ? stopped : stopped.filter((r) => r.project_id === filter);
   const shownWaiting = within(waiting);
   const shownOthers = within(others);
 
@@ -379,8 +344,8 @@ export function ApprovalsScreen({ client, io, frame, self, projects }: Approvals
   else if (all.length === 0 && read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (all.length === 0 && value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (all.length === 0 && stopped.length === 0 && unreadProjects === 0 && !stoppedFailed && feed.bell !== null && selectedKey === null) {
-    body = stoppedRead.kind === "loading" ? <Loading /> : <EmptyState kind="empty" nextTo="/" />;
+  else if (all.length === 0 && unreadProjects === 0 && feed.bell !== null && selectedKey === null) {
+    body = <EmptyState kind="empty" nextTo="/" />;
   } else {
     body = (
       <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
@@ -415,27 +380,6 @@ export function ApprovalsScreen({ client, io, frame, self, projects }: Approvals
           <section aria-label={t("screens.approvals.items.others")} data-section="others">
             <h2>{t("screens.approvals.items.others")}</h2>
             <ul className="nd-queue">{shownOthers.map(rowOf)}</ul>
-          </section>
-        )}
-        {shownStopped.length === 0 && !stoppedFailed ? null : (
-          <section aria-label={t("screens.approvals.items.stopped")} data-section="stopped">
-            <h2>{t("screens.approvals.items.stopped")}</h2>
-            {stoppedFailed ? <p className="nd-note">{t("screens.approvals.states.stoppedUnread")}</p> : null}
-            <ul className="nd-queue">
-              {/* オーガナイザーの会話の画面は無いので、行は読むだけにする */}
-              {shownStopped.map((o) => (
-                <li key={o.organizer_id} data-row={o.organizer_id} className="nd-queue-row">
-                  <span>{o.title}</span>
-                  <ProjectName names={names} id={o.project_id} />
-                  {o.stop_reason === null ? null : <span className="nd-note">{t(reasonKey(o.stop_reason))}</span>}
-                  {o.stopped_at === null ? null : (
-                    <span className="nd-note">
-                      <TimeText iso={o.stopped_at} mode="relative" />
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
           </section>
         )}
         </div>
