@@ -20,11 +20,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/e2e/frame.spec.ts"
-  - "apps/web/e2e/i18n.spec.ts"
-  - "apps/web/test/i18n.test.ts"
-  - "apps/web/test/screens.test.tsx"
-  - "apps/web/test/search-command.test.tsx"
 ---
 # 画面の土台
 

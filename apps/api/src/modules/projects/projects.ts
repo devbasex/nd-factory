@@ -7,7 +7,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type AllowedRepository, allowedRepositories } from "./installations.ts";
 import { primaryClaim } from "./primary-repository.ts";
-import { loadProject, ownedProject, ownedTeam, workRepositoryNameOf } from "./rows.ts";
+import { isDocumentPlaceIn, loadProject, ownedProject, ownedTeam, workRepositoryNameOf } from "./rows.ts";
 import { transferViewOf } from "./transfers.ts";
 
 // projects.list・projects.get・projects.create・projects.update
@@ -30,7 +30,7 @@ export const projectsGetHandler =
     if (project?.row.current_team_id === undefined) return refuse(404, "not_found");
     const { row } = project;
     const running = (await activeSessions(ctx.db, row)).length;
-    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row, running), running_sessions: running } }, writes: [] };
+    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row, running), running_sessions: running, shared_document_repository: row.shared_documents?.github_repo ?? null } }, writes: [] };
   };
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };
@@ -86,6 +86,7 @@ export const projectsCreateHandler =
     if (found.length !== names.length) return refuse(409, "repository_not_allowed");
 
     if (names.includes((await workRepositoryNameOf(ctx.db, owned.person)) ?? "")) return refuse(409, "repository_is_work");
+    if (await isDocumentPlaceIn(ctx.db, await deps.visibleProjects(ctx.principal), names)) return refuse(409, "repository_is_document_place");
     const created = await projectToCreate(deps, ctx, { teamId: item.team_id, person: owned.person, name: item.name, repositories: found });
     if (created === null) return refuse(409, "primary_repository_taken");
     return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, owned.seatCheck] };

@@ -42,6 +42,8 @@ export const projectRow = overwriteRow(1, {
   running_sprints: z.int().min(0),
   gh_token_max_expiry: utcDateTime.optional(),
   gh_token_generation: z.int().min(0),
+  // 共有文書の置き場（#860）。プロジェクトのリポジトリの行には足さない。別のチームへ移すと消す
+  shared_documents: z.looseObject({ github_repo: githubRepo, installation_id: z.int().min(1) }).optional(),
   created_at: utcDateTime,
 });
 export type ProjectRow = z.infer<typeof projectRow>;

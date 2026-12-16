@@ -60,7 +60,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /課題/u, use: "Issue" },
   { pattern: /流[すしせさ]/u, use: "実行・再開" },
   { pattern: /登録の token/u, use: "登録トークン" },
-  { pattern: /置き場/u, use: "収集元" },
+  // 「共有文書の置き場」は用語集にある名前なので、そのまま出す
+  { pattern: /(?<!共有文書の)置き場/u, use: "収集元" },
   { pattern: /版/u, use: "バージョン" },
   { pattern: /(?<!間)違えた/u, use: "間違えた" },
   { pattern: /最後に受け|最後に読ん/u, use: "最終受信・最終読み込み" },

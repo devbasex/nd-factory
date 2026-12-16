@@ -797,3 +797,45 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expectJoined();
 });
+
+// 長い名前のリポジトリでも、横にはみ出さないことを確かめる（#860）。幅は project の 360・768・1280 px
+test("共有文書の置き場は、非公開のリポジトリだけを、GitHub で読める人の数を見てから決め、外せる。はみ出さない（#860）", async ({ page }) => {
+  const place = `acme/${"shared-documents-".repeat(4)}a`;
+  const project = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null as string | null };
+  await stubNetwork(page, {
+    loginReady: true,
+    finishLogin: true,
+    samples: true,
+    answer: (op, request) => {
+      const reply = (result: unknown) => ({ status: 200, json: [result] });
+      const item = (request.postDataJSON() as Record<string, unknown>[])[0]!;
+      if (op === "projects.get") return reply({ ok: true, item: project });
+      if (op === "github_installations.list") {
+        return reply(listOf([{ installation_id: 1001, team_id: TEAM_A, account: "acme", state: "active", repositories: ["acme/web", "acme/open", place], private_repositories: ["acme/web", place], readers: item["readers_of"] === undefined ? null : 12 }]));
+      }
+      if (op !== "shared_document_places.update") return undefined;
+      project.shared_document_repository = item["github_repo"] as string | null;
+      project.version += 1;
+      return reply({ ok: true, item: { project_id: PROJECT_A, version: project.version } });
+    },
+  });
+  await signIn(page, `/t/${TEAM_A}?item=projects&project=${PROJECT_A}`);
+  const section = main(page).locator('[data-section="shared-documents"]');
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await section.evaluate((el) => [...el.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map((e) => e.outerHTML.slice(0, 120)))).toEqual([]);
+    expect(await overflowingLabels(page)).toEqual([]);
+    expect(await smallTargets(page)).toEqual([]);
+  };
+  await section.getByRole("button", { name: "リポジトリを選ぶ", exact: true }).click();
+  await expect(section.getByRole("radio", { name: "acme/open" })).toBeDisabled();
+  await expect(section.getByRole("radio", { name: "acme/web" })).toBeDisabled();
+  await section.getByRole("radio", { name: place }).check();
+  await expect(section.locator('[data-part="readers"]')).toContainText("12 人");
+  await fits();
+  await section.getByRole("button", { name: "このリポジトリを使用", exact: true }).click();
+  await expect(section.locator('[data-part="place"]')).toHaveText(place);
+  await fits();
+  await section.getByRole("button", { name: "設定を削除", exact: true }).click();
+  await expect(section.locator('[data-part="place"]')).toHaveText("設定されていません");
+});

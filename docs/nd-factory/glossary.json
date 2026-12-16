@@ -595,7 +595,7 @@
     {
       "term": "セッションの状態",
       "context": "local",
-      "meaning": "手元の会話の、今のモデル・effort・コンテキストの使用率・料金・利用上限など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの",
+      "meaning": "手元の会話の、今のモデル・effort・コンテキストの量・料金・利用上限など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {

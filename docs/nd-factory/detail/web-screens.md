@@ -19,9 +19,6 @@ covers:
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/settings-parts.tsx"
   - "apps/web/src/screens/setup/**"
-  - "apps/web/e2e/machine-register.spec.ts"
-  - "apps/web/e2e/settings.spec.ts"
-  - "apps/web/test/me-machines.test.tsx"
 ---
 # 業務の画面
 
@@ -35,12 +32,12 @@ covers:
 | 承認 | `approvals.tsx`・`waiting-detail.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx` | 待っているものの一覧、承認資料を読んで決める。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts` | 4 つの区分のタブ・次に必要な対応・項目の行・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
 | 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、動作環境（送信の一時停止・[nd ランタイムの更新](machines.md#画面からの更新)）・NDF の認証（状態・使用率・ログインのやり直し・外す）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除。登録の画面（R20）は [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) が受け持つ |
-| プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |
+| プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・共有文書の置き場・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |
 | チームの管理 | `usage.tsx`・`audit.tsx` | 利用量と上限・監査ログ（設定の「チーム」の項目の中） |
 | セットアップ | `setup/setup-steps.ts`・`setup/setup-feed.ts`・`setup/setup.tsx` | ステップの状態を今の状態から決める・GitHub App の導入と NDF の認証を読む・R18 の画面と左の列の「セットアップ」 |
-| 設定の部品 | `shared/` の残り | 保存の流れと入力の形をそろえる |
+| 設定の部品 | `shared/` の残り（下に挙げるものを除く） | 保存の流れと入力の形をそろえる |
 
-GitHub App の導入を結ぶ欄（`project-new-github.tsx`）と、設定の「チーム」「アカウント」の区分の中身は [利用者とチーム](users-and-teams.md)、セッションの一覧・会話と、新しいセッションの部品は [手元の会話の画面](local-conversation.md)、最初の画面と枠は [画面のルートと操作](web-routes.md#ナビゲーション) が受け持つ。
+GitHub App の導入を結ぶ欄（`project-new-github.tsx`）・非公開リポジトリを選ぶ欄（`shared/private-repository.tsx`）と、設定の「チーム」「アカウント」の区分の中身は [利用者とチーム](users-and-teams.md)、セッションの一覧・会話と、新しいセッションの部品は [手元の会話の画面](local-conversation.md)、最初の画面と枠は [画面のルートと操作](web-routes.md#ナビゲーション) が受け持つ。
 
 ## 承認の流れ
 
@@ -60,7 +57,8 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）と、設定の「
 | 却下 | 理由の欄を開く 1 手が兼ねる | 理由は必ず書いてもらう |
 | 通知先で詳しい内容を出す | 置く | 名前と題を、ロック画面や Slack のプレビューを見た人に読まれることを伝える。出さない側へ戻すときは置かない |
 | リポジトリをプロジェクトから外す | 置かない | GitHub のリポジトリは残り、登録し直せる。GitHub からも消えると誤解されないように、ボタンを「プロジェクトから削除」とし、GitHub に残ることを一覧の下（押す前）と、外した後の知らせに書く |
-| 割り当ての移し | 置く | 動いているセッションが止まることと、止まるのを待つことを伝える。引き継がれない [シークレット](secrets.md#消す移す外れる) の名前も出す |
+| 割り当ての移し | 置く | 動いているセッションが止まることと、止まるのを待つことを伝える。引き継がれない [シークレット](secrets.md#消す移す外れる) の名前も出す。[共有文書の置き場](users-and-teams.md#共有文書の置き場) を決めていれば、それも引き継がれないと伝える |
+| 共有文書の置き場の設定を削除する | 置かない | GitHub の文書は残り、選び直せる。残ることは、ボタンの下にいつも書いておく |
 | プロジェクトを永久にアーカイブ | 置き、プロジェクトの名前を打たせる | どのチームからも見えなくなること・記録は残ること・元に戻せないことを伝える。何も止めないので、動いているセッションがあるとアーカイブできないことも伝える。失われるシークレットの名前も、移しと同じく出す。戻す操作が無いので、読まずに押した誤りを名前の入力で防ぐ |
 
 - 答えは「承認」「却下」の 2 つにする。起票の依頼だけは「起票する」「起票しない」の 2 つにする

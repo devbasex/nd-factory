@@ -16,7 +16,7 @@ const full = (over: Partial<LocalSessionStatus> = {}): LocalSessionStatus => ({
   updated_at: ago(60_000),
   model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
   effort: "high",
-  context: { used_percentage: 42.9, window_size: 200000 },
+  context: { used_tokens: 85800, used_percentage: 42.9, window_size: 200000 },
   cost_usd: 1.837,
   rate_limits: { five_hour_used_percentage: 86.2, seven_day_used_percentage: 41 },
   claude_code_version: "2.1.0",
@@ -24,7 +24,7 @@ const full = (over: Partial<LocalSessionStatus> = {}): LocalSessionStatus => ({
   account_label: "acme-dev",
   ...over,
 });
-const contextOnly = (used: number): LocalSessionStatus => ({ schema: 1, updated_at: ago(0), context: { used_percentage: used } });
+const contextOnly = (used: number): LocalSessionStatus => ({ schema: 1, updated_at: ago(0), context: { used_tokens: 252000, used_percentage: used } });
 const limits = (five: number, seven: number, over: Partial<LocalSessionStatus> = {}): LocalSessionStatus =>
   full({ rate_limits: { five_hour_used_percentage: five, seven_day_used_percentage: seven }, ...over });
 const brief = (cells: readonly { id: string; text: string; tone: string }[]) => cells.map((c) => `${c.id}:${c.text}:${c.tone}`);
@@ -37,7 +37,7 @@ describe("statusCells", () => {
     expect(brief(cells)).toEqual([
       "model:Opus 5.5:plain",
       "effort:high:plain",
-      "context:42:plain",
+      "context:85k:plain",
       "cost:1.837:plain",
       "limit_5h:86:note",
       "limit_7d:41:plain",
@@ -56,7 +56,7 @@ describe("statusCells", () => {
     [95, "95", "warn"],
     [100, "100", "warn"],
   ])("使用率 %d は %s と出し、調子は %s", (used, text, tone) => {
-    expect(statusCells(contextOnly(used), NOW).cells[0]).toEqual({ id: "context", text, tone });
+    expect(statusCells(contextOnly(used), NOW).cells[0]).toEqual({ id: "context", text: "252k", tone });
     expect(statusCells(limits(used, used), NOW).cells.filter((c) => c.id.startsWith("limit"))).toEqual([
       { id: "limit_5h", text, tone },
       { id: "limit_7d", text, tone },
@@ -74,9 +74,13 @@ describe("statusCells", () => {
 
   it("欠けた項目と範囲の外の使用率と空の文字は出さず、ほかの項目は残す", () => {
     expect(brief(statusCells({ schema: 1, updated_at: ago(0), effort: "high" }, NOW).cells)).toEqual(["effort:high:plain", `updated:${ago(0)}:plain`]);
-    expect(statusCells(contextOnly(101), NOW).cells.map((c) => c.id)).toEqual(["updated"]);
+    expect(statusCells({ schema: 1, updated_at: ago(0), context: { used_percentage: 42 } }, NOW).cells.map((c) => c.id)).toEqual(["updated"]);
     expect(statusCells(limits(-1, 100.1, { cost_usd: -1, effort: "" }), NOW).cells.map((c) => c.id)).toEqual(["model", "context", "updated", "workspace", "version", "account"]);
     expect(statusCells(full({ workspace: { branch: "main" } }), NOW).cells.find((c) => c.id === "workspace")?.text).toBe("main");
+  });
+
+  it("token の量を送らない古い nd ランタイムの値は、使用率とウィンドウの大きさから量を出す", () => {
+    expect(brief(statusCells({ schema: 1, updated_at: ago(0), context: { used_percentage: 85, window_size: 400000 } }, NOW).cells)).toEqual(["context:340k:note", `updated:${ago(0)}:plain`]);
   });
 
   it("status が無ければ空", () => {
@@ -88,11 +92,11 @@ describe("SessionStatusBar", () => {
   const bar = (status: LocalSessionStatus | null) => render(createElement(SessionStatusBar, { status, now: NOW })).host;
 
   it("値を並びの順に文字で出し、注意と警告も文字で分かり、版とアカウントと更新の時刻は「詳しく」を押すと開く", () => {
-    const host = bar(full({ context: { used_percentage: 96 } }));
+    const host = bar(full({ context: { used_tokens: 1_250_000, used_percentage: 96 } }));
     expect([...host.querySelectorAll("[data-cell]")].map((e) => e.textContent)).toEqual([
       "Opus 5.5",
       "effort high",
-      "▲コンテキスト 96%（警告）",
+      "▲コンテキスト 1.2M（警告）",
       "$1.84",
       "▲5 時間 86%（注意）",
       "7 日 41%",

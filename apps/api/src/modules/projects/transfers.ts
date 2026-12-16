@@ -45,6 +45,12 @@ function withoutTransfer(row: ProjectRow): ProjectRow {
   return rest;
 }
 
+// 受け入れた後の行。前のチームの共有文書を新しいチームに黙って見せないよう、置き場も外す
+function accepted(row: ProjectRow, teamId: Id<"team">, assignId: string): ProjectRow {
+  const { shared_documents: _place, ...rest } = withoutTransfer(row);
+  return { ...rest, current_team_id: teamId, current_assign_id: assignId };
+}
+
 // 割り当てを外した行
 function unassigned(row: ProjectRow): ProjectRow {
   const { current_team_id: _team, current_assign_id: _assign, ...rest } = row;
@@ -151,7 +157,7 @@ export const transfersAcceptHandler =
     return {
       result: { ok: true, item: { transfer_id: item.transfer_id, project_id: projectId } },
       writes: [
-        replaceProject(project, { ...withoutTransfer(project.row), current_team_id: item.team_id, current_assign_id: assignId }, cond.eq("transfer_in_progress", item.transfer_id)),
+        replaceProject(project, accepted(project.row, item.team_id, assignId), cond.eq("transfer_in_progress", item.transfer_id)),
         putIfAbsent({ table: "projects", item: assignment, onConflict: "state_mismatch" }),
         claim,
         owned.seatCheck,

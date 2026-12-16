@@ -24,7 +24,13 @@ const sample = (over: Record<string, unknown> = {}): Record<string, unknown> => 
   version: "2.1.346",
   output_style: { name: "default" },
   cost: { total_cost_usd: 1.2801, total_duration_ms: 45000, total_lines_added: 1 },
-  context_window: { total_input_tokens: 84000, context_window_size: 200000, used_percentage: 42, remaining_percentage: 58, current_usage: { input_tokens: 1 } },
+  context_window: {
+    total_input_tokens: 252345,
+    context_window_size: 400000,
+    used_percentage: 64,
+    remaining_percentage: 36,
+    current_usage: { input_tokens: 345, output_tokens: 9000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 250000 },
+  },
   exceeds_200k_tokens: false,
   effort: { level: "high" },
   rate_limits: { five_hour: { used_percentage: 31.4, resets_at: 1797400000 }, seven_day: { used_percentage: 12, resets_at: 1797900000 } },
@@ -62,14 +68,14 @@ const written = async (): Promise<unknown> => JSON.parse(await readFile(join(ses
 describe("statusline", () => {
   it("入力の見本から契約の形のファイルを書き、同じ中身の 1 行を出す。知らない項目・会話ログの場所・フルパスは書かない", async () => {
     const result = await run(JSON.stringify(sample({ unknown: "ひみつ" })), { env: { CLAUDE_CONFIG_DIR: "/work/.nd/home/.claude/ndf/accounts/acme-dev" } });
-    expect([result.code, result.out, result.err]).toEqual([0, ["Opus 5.5 · effort high · コンテキスト 42% · $1.28 · 5 時間 31% · 7 日 12%"], []]);
+    expect([result.code, result.out, result.err]).toEqual([0, ["Opus 5.5 · effort high · コンテキスト 252k · $1.28 · 5 時間 31% · 7 日 12%"], []]);
     const status = await written();
     expect(status).toEqual({
       schema: 1,
       updated_at: expect.any(String),
       model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
       effort: "high",
-      context: { used_percentage: 42, window_size: 200000 },
+      context: { used_tokens: 252345, used_percentage: 64, window_size: 400000 },
       cost_usd: 1.2801,
       rate_limits: { five_hour_used_percentage: 31.4, seven_day_used_percentage: 12 },
       claude_code_version: "2.1.346",
@@ -80,21 +86,28 @@ describe("statusline", () => {
   });
 
   it("欠けた項目と null の項目は、0 にせず、書きも出しもしない", async () => {
-    const input = sample({ effort: undefined, cost: {}, rate_limits: undefined, context_window: { context_window_size: 200000, used_percentage: null } });
+    const input = sample({ effort: undefined, cost: {}, rate_limits: undefined, context_window: { context_window_size: 200000, used_percentage: null, current_usage: null } });
     expect((await run(JSON.stringify(input), { git: {} })).out).toEqual(["Opus 5.5"]);
     expect(await written()).toEqual({ schema: 1, updated_at: expect.any(String), model: { id: "claude-opus-5-5", display_name: "Opus 5.5" }, context: { window_size: 200000 }, claude_code_version: "2.1.346" });
   });
 
+  it("token の量が揃っていなければ量を書かず、使用率から逆算して出す", async () => {
+    const input = sample({ context_window: { context_window_size: 400000, used_percentage: 63, current_usage: { input_tokens: 345 } } });
+    expect((await run(JSON.stringify(input))).out.join()).toContain("コンテキスト 252k ");
+    expect(await written()).toMatchObject({ context: { used_percentage: 63, window_size: 400000 } });
+    expect(JSON.stringify(await written())).not.toContain("used_tokens");
+  });
+
   it.each([
     ["git@github.com:acme/web.git", "acme/web"],
-    ["https://user:token@github.com/acme/web", "acme/web"],
+    ["https://user:himitsu@github.com/acme/web", "acme/web"],
     ["https://git.example.com/acme/web.git", undefined],
     ["/home/me/acme/web", undefined],
   ])("取得元 %s のリポジトリは %s", async (remote, repository) => {
     await run(JSON.stringify(sample()), { git: { head: `${COMMIT}\nHEAD\n`, remote } });
     expect((await written()) as object).toMatchObject({ workspace: repository === undefined ? { commit: COMMIT } : { repository, commit: COMMIT } });
     const text = JSON.stringify(await written());
-    for (const secret of ["token", "/home/me", "HEAD"]) expect(text).not.toContain(secret);
+    for (const secret of ["himitsu", "/home/me", "HEAD"]) expect(text).not.toContain(secret);
   });
 
   it("メールアドレスの形のアカウントの名前は書かない", async () => {
@@ -138,7 +151,7 @@ describe("statusline", () => {
       const display = await installed("printf '\\033[0;36mNDF\\033[0m\\n%s' \"$(tail -c 8)\"\n");
       const result = await run(JSON.stringify(sample({ last: "もも" })), { display });
       expect([result.code, result.out, result.err]).toEqual([0, ['\u001b[0;36mNDF\u001b[0m\nもも"}'], []]);
-      expect(await written()).toMatchObject({ model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 }, cost_usd: 1.2801 });
+      expect(await written()).toMatchObject({ model: { display_name: "Opus 5.5" }, context: { used_tokens: 252345 }, cost_usd: 1.2801 });
     });
 
     it("入力の形が読めなくても NDF の表示を出し、NDF の表示が動かなければ nd ランタイムの 1 行を出す", async () => {
@@ -156,6 +169,6 @@ describe("statusline", () => {
   });
 
   it("80% からの注意と 95% からの警告も、画面と同じ言葉で出す", () => {
-    expect(statusLineText({ schema: 1, context: { used_percentage: 80 }, rate_limits: { five_hour_used_percentage: 95.5, seven_day_used_percentage: 101 } })).toBe("コンテキスト 80%（注意） · 5 時間 95%（警告）");
+    expect(statusLineText({ schema: 1, context: { used_tokens: 320000, used_percentage: 80 }, rate_limits: { five_hour_used_percentage: 95.5, seven_day_used_percentage: 101 } })).toBe("コンテキスト 320k（注意） · 5 時間 95%（警告）");
   });
 });

@@ -6,7 +6,6 @@ covers:
   - "infra/**/secret-store*.ts"
   - "packages/contracts/src/operations/secrets.ts"
   - "packages/contracts/src/rows/secrets.ts"
-  - "apps/web/e2e/secrets.spec.ts"
 ---
 # シークレットの管理
 
