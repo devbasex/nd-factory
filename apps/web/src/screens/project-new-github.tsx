@@ -8,6 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import type { ReadSpec } from "./shared/read.ts";
 import { AskDialog } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
@@ -24,6 +25,14 @@ export const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBa
 };
 
 /** 使える導入の対象のリポジトリ */
+/** チームの GitHub の連携の一覧を読む（プロジェクトの作成・チーム・プロジェクトの設定の画面） */
+export const installationsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Installation[]> => ({
+  reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
+  offline: "unreadable",
+  returnTo,
+  select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
+});
+
 export const availableRepositories = (installations: readonly Installation[]): string[] => [...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))];
 
 type Verified = Extract<ResultOf<OpNamed<"github_installations.verify">>, { ok: true }>["item"];

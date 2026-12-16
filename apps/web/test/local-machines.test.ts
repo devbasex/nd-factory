@@ -55,6 +55,7 @@ const session = (over: Partial<SessionRow> = {}): SessionRow => ({
   status_received_at: null,
   open_questions: [],
   state: null,
+  continues: null,
   ...over,
 });
 

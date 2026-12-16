@@ -1,4 +1,5 @@
 import type { ListRow } from "../../app/operations.ts";
+import { conversationsOf, withEarlier } from "./session-chain.ts";
 
 // 手元の会話の行の名前・状態・置き場の決め方（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。
 // 枠のセッションの一覧（session-list.ts）と、R14 の集めている置き場が使う
@@ -105,9 +106,10 @@ function placementOf(machine: MachineRow, containerId: string, sessions: readonl
 
 function placementsOf(machine: MachineRow, sessions: readonly SessionRow[]): PlacementData[] {
   const byContainer = new Map<string, SessionData[]>();
-  for (const row of sessions) {
-    // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
-    if (row.machine_id !== machine.machine_id || (row.agent_id ?? null) !== null) continue;
+  // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
+  for (const { row: current, earlier } of conversationsOf(sessions)) {
+    if (current.machine_id !== machine.machine_id) continue;
+    const row = withEarlier(current, earlier);
     const id = row.container_id;
     byContainer.set(id, [...(byContainer.get(id) ?? []), dataOf(row, new Map(), new Map())]);
   }

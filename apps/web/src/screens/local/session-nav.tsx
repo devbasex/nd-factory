@@ -232,13 +232,13 @@ const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProp
 const SessionLink = memo(function SessionLink({ session, team, badge, lastAgo, asOfAgo }: SessionLinkProps) {
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
-  const { row, state, machine, asOf, lastHuman, container } = session;
+  const { row, earlier, state, machine, asOf, lastHuman, container } = session;
   const note = container === null ? undefined : CONTAINER_NOTES[container.state];
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
   const place = placementLabel(row.container_id, row.place?.name ?? null);
   return (
-    <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
+    <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={[row, ...earlier].some((one) => pathname === sessionPath(one)) ? "page" : undefined}>
       {isMoving(session) ? (
         <span data-part="moving" role="img" aria-label={t("local.activity.moving")}>
           <MovingMark />

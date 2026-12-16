@@ -55,6 +55,9 @@ import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.cr
 import modelKeysDelete from "@nd-factory/contracts/generated/dummy/model_keys.delete.json";
 import modelKeysList from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
+import allowedDomainsCreate from "@nd-factory/contracts/generated/dummy/allowed_domains.create.json";
+import allowedDomainsDelete from "@nd-factory/contracts/generated/dummy/allowed_domains.delete.json";
+import allowedDomainsList from "@nd-factory/contracts/generated/dummy/allowed_domains.list.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import notificationTargetsCreate from "@nd-factory/contracts/generated/dummy/notification_targets.create.json";
 import notificationTargetsDelete from "@nd-factory/contracts/generated/dummy/notification_targets.delete.json";
@@ -189,6 +192,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "documents.search": documentsSearch as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
+  "allowed_domains.list": allowedDomainsList as DummyDoc,
+  "allowed_domains.create": allowedDomainsCreate as DummyDoc,
+  "allowed_domains.delete": allowedDomainsDelete as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,
   "delegations.create": delegationsCreate as DummyDoc,
   "delegations.revoke": delegationsRevoke as DummyDoc,

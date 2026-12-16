@@ -58,27 +58,42 @@ export async function putMessage(relayDir: string, sessionId: string, message: S
 }
 
 type Place = { readonly container_id: string };
+type Conversation = Pick<MachineInput, "container_id" | "session_id">;
+
+/** 会話の今の様子。中継が切り替えた会話への文は、続きの会話へ渡す */
+export type ConversationView = {
+  /** 会話の続きの、今の会話の ID。続きが無ければ同じ ID */
+  currentOf: (conversation: Conversation) => string;
+  /** 中継が切り替えている途中で、続きの会話がまだ文を受けられないか */
+  switching: (conversation: Conversation) => boolean;
+};
 
 /**
- * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文を決める。会話の状態を読めた回だけ呼ぶ。
- * 作業中の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま作業が始まったら、渡す前に戻す
+ * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文（`session_id` は渡す先の会話）を決める。会話の状態を読めた回だけ呼ぶ。
+ * 作業中と切り替えの途中の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま作業が始まったら、渡す前に戻す
  */
-export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[]): { results: InputResult[]; place: MachineInput[] } {
+export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[], view: ConversationView): { results: InputResult[]; place: MachineInput[] } {
   const results: InputResult[] = [];
   const place: MachineInput[] = [];
   const seen = new Set<string>();
   for (const input of inputs) {
-    const key = `${input.container_id} ${input.session_id}`;
-    if (input.question_id !== null || seen.has(key)) continue;
+    if (input.question_id !== null) continue;
+    const target = { ...input, session_id: view.currentOf(input) };
+    const key = `${target.container_id} ${target.session_id}`;
+    if (seen.has(key)) continue;
     seen.add(key);
-    const state = states.find((s) => s.container_id === input.container_id && s.session_id === input.session_id);
+    const here = states.filter((s) => s.container_id === input.container_id);
+    const state = here.find((s) => s.session_id === target.session_id);
     const report = (next: InputResult["state"]): void => void results.push({ input_id: input.input_id, state: next });
-    if (state?.handed === input.input_id) report("delivered");
-    else if (state === undefined || state.phase === "closed") report("failed");
-    else if (input.state === "pending") {
+    // 前の会話へ渡した直後に切り替わっても、続きの会話へ二度は渡さない
+    if (here.some((s) => s.handed === input.input_id)) report("delivered");
+    else if (state === undefined || state.phase === "closed") {
+      if (!view.switching(target)) report("failed");
+      else if (input.state !== "pending") report("pending");
+    } else if (input.state === "pending") {
       if (state.phase === "idle" && state.message === null) report("claimed");
     } else if (state.message === input.input_id) continue;
-    else if (state.phase === "idle" && state.message === null) place.push(input);
+    else if (state.phase === "idle" && state.message === null) place.push(target);
     else report("pending");
   }
   return { results, place };
@@ -96,9 +111,16 @@ export async function startWork(relayDir: string, sessionId: string, startedMs: 
 
 /**
  * 会話が止まっている間、画面の文を待つ。来たら、渡した印を残してから文を返す。`startedMs` は、この hook が始まった時刻。
- * 端末で作業が始まったか、次の hook が待ち始めたか、止められたときは null。待つ hook は、会話ごとに最後の 1 つだけが残る
+ * 端末で作業が始まったか、次の hook が待ち始めたか、止められたか、渡す相手の Claude Code が終わった（`listening`）ときは null。
+ * 待つ hook は、会話ごとに最後の 1 つだけが残る
  */
-export async function waitForMessage(relayDir: string, sessionId: string, startedMs: number, signal?: AbortSignal): Promise<string | null> {
+export async function waitForMessage(
+  relayDir: string,
+  sessionId: string,
+  startedMs: number,
+  signal?: AbortSignal,
+  listening: () => Promise<boolean> = () => Promise.resolve(true),
+): Promise<string | null> {
   const path = (kind: FileKind): string => fileOf(relayDir, sessionId, kind);
   const token = newTokenSecret();
   const read = async (kind: FileKind): Promise<string | null> => await readFile(path(kind), "utf8").catch(() => null);
@@ -119,6 +141,7 @@ export async function waitForMessage(relayDir: string, sessionId: string, starte
   const until = clock.epochMs() + WAIT_LIMIT_MS;
   while (signal?.aborted !== true && clock.epochMs() < until) {
     if (!(await waiting())) return null;
+    if (!(await listening())) break;
     const message = await readJsonFile(path("message"), sessionMessage);
     if (message !== null && (await take(path("message"), path("handed")))) {
       // もう渡した印があるので、後始末に失敗しても文を返す。裏の作業の終わりの知らせと重なり、次の hook が待ち始めていれば、その印は消さない

@@ -79,6 +79,17 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
   });
 });
 
+describe("続きの会話（#811）", () => {
+  it("前の会話の ID を行に残し、載せないハートビートでは前の値を変えない", async () => {
+    const e = await newEnv();
+    const next = { ...DEV_SESSION, session_id: "organizer-2" };
+    const first = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION, { ...next, continues: "organizer-1" }] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).not.toHaveProperty("continues");
+    expect((await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [next] }) })).statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-2"))).toMatchObject({ continues: "organizer-1", version: 2 });
+  });
+});
+
 describe("同時実行の上限（#628）", () => {
   it("ハートビートの応答で、持ち主が決めた 2 段の上限を渡す。決めていない段は null", async () => {
     const e = await newEnv();

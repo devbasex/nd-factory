@@ -302,6 +302,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 主題 | 文書 |
 | --- | --- |
 | ミッションモード（承認済みの設計。まだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
+| 自分の仕事を進める場 | [mission-work.md](mission-work.md) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
@@ -323,7 +324,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | # | 機能 | 利用者 | 場面 | 今 |
 | --- | --- | --- | --- | --- |
 | F1 | Google か GitHub でサインイン・サインアウトし、ログインをつなぐ・外す | A1〜A3 | 全部 | できる |
-| F2 | 言語・時刻帯・呼び名を決める | A1〜A3 | S12 | できる |
+| F2 | 言語・時刻帯・呼び名と、外部のリンクを確認せずに開くドメインを決める | A1〜A3 | S12 | できる |
 | F3 | チームを作り、人を招き、役割を変え、外す。自分で抜ける | A3 | S8 | できる |
 | F4 | プロジェクトを作り、チームへ割り当てる | A3 | S7 | できる |
 | F5 | GitHub App を入れ、リポジトリを登録し、外す | A3・A4 | S7 | できる |
@@ -361,7 +362,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読む | F27 と同じ | S17 | 一覧は読める。作り直さずに、画面から会話の表示を始める操作はこれから（[開発コンテナの一覧](detail/machines.md#開発コンテナの一覧)・[これから作る表示](detail/machines.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | これから（[ミッションモード](mission-mode.md#最初の画面)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
-| F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | これから（[ミッションモード](mission-mode.md#テーマを開いた画面)） |
+| F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | これから（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[自分の仕事を進める場](mission-work.md)） |
 
 F9・F10・F13 は欠番で、使い回さない。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

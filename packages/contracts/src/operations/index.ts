@@ -1,4 +1,5 @@
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
+import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
@@ -25,6 +26,7 @@ import { USER_OPERATIONS } from "./users.ts";
 // 操作の表。全体の設計の操作の一覧の表の順（F1〜F20・F24・F25 の表の上から、続けてランナー・手元のマシン）に並べる
 export const OPERATIONS = [
   ...USER_OPERATIONS,
+  ...ALLOWED_DOMAIN_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,

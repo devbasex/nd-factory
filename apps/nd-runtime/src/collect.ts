@@ -337,6 +337,7 @@ function sessionFileOf(notice: SessionNotice): Record<string, unknown> {
     ...(notice.configDir === undefined ? {} : { config_dir: notice.configDir }),
     ...(notice.noRelay === true ? { relay: false } : {}),
     ...(notice.process === undefined ? {} : { process: notice.process }),
+    ...(notice.continues === undefined ? {} : { continues: notice.continues }),
     ...(notice.working === true ? { working: true } : {}),
     ...(notice.workingSince === undefined ? {} : { working_since: notice.workingSince }),
     ...(notice.background === undefined ? {} : { background: notice.background }),

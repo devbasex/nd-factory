@@ -38,7 +38,8 @@
           "state": {
             "kind": "asking",
             "at": "2026-01-02T23:59:30.000Z"
-          }
+          },
+          "continues": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -63,7 +64,8 @@
             "kind": "working",
             "at": "2026-01-02T23:59:30.000Z",
             "since": "2026-01-02T23:58:00.000Z"
-          }
+          },
+          "continues": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -84,7 +86,8 @@
           "status": null,
           "status_received_at": null,
           "open_questions": [],
-          "state": null
+          "state": null,
+          "continues": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -108,7 +111,8 @@
           "state": {
             "kind": "ended",
             "at": "2026-01-02T20:00:00.000Z"
-          }
+          },
+          "continues": null
         }
       ],
       "next_cursor": null

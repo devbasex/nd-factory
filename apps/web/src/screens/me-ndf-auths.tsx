@@ -8,7 +8,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
-import { ExternalLinkDialog } from "../ui/external-link-dialog.tsx";
+import { useExternalLink } from "../ui/external-link.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
@@ -220,6 +220,8 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
   const working = logins.find((login) => OPEN_STATES.has(login.state)) ?? null;
   const last = logins[0] ?? null;
   const state = status?.state ?? "unset";
+  // 足りなくてもセッションは始められるので、状態は設定済みのまま案内だけを出す（#781）
+  const workflowMissing = working === null && state === "ready" && status?.workflow_missing === true;
   return (
     <li className="nd-auth-row" data-part={kind === "claude" ? "ndf-auth-account" : `ndf-auth-${kind}`} data-name={name ?? undefined} data-state={working === null ? state : "working"}>
       <div className="nd-auth-line">
@@ -233,6 +235,8 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
         <strong className="nd-auth-name">{name ?? t(KIND_KEYS[kind].title)}</strong>
         <div className="nd-auth-note">
           {kind === "claude" ? null : <p className="nd-note">{t(KIND_KEYS[kind].lead)}</p>}
+          {kind === "github" ? <p className="nd-note">{t("settings.machines.auth.workflowLead")}</p> : null}
+          {workflowMissing ? <p data-part="ndf-auth-workflow-missing">{t("settings.machines.auth.workflowMissing")}</p> : null}
           {status?.usage_percent == null ? null : <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>}
           {working === null && last !== null ? <LoginResult login={last} /> : null}
         </div>
@@ -243,8 +247,8 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
             </Button>
           ) : (
             <>
-              <Button variant={state === "relogin" ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={onStart}>
-                {t("settings.machines.auth.relogin")}
+              <Button variant={state === "relogin" || workflowMissing ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={onStart}>
+                {t(workflowMissing ? "settings.machines.auth.addWorkflow" : "settings.machines.auth.relogin")}
               </Button>
               <Button needsConnection={!online} disabled={busy} onClick={onRemove}>
                 {t("settings.machines.auth.remove")}
@@ -359,7 +363,8 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
   const online = io.online();
   const [code, setCode] = useState("");
   const [sealing, setSealing] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
+  const { follow, dialog } = useExternalLink();
+  const url = login.url;
   const ids = { machine_id: machineId, login_id: login.login_id };
   const send = async () => {
     if (login.public_key === null || code.trim() === "") return;
@@ -393,7 +398,7 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
           </Button>
         </div>
       ) : null}
-      {login.state === "waiting" && login.url !== null ? (
+      {login.state === "waiting" && url !== null ? (
         <>
           {login.user_code === null ? null : (
             <>
@@ -403,7 +408,7 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
               </p>
             </>
           )}
-          <Button variant="primary" onClick={() => setLink(login.url)}>
+          <Button variant="primary" onClick={() => follow(url)}>
             {t("settings.machines.auth.openSite")}
           </Button>
           {login.public_key === null ? (
@@ -427,7 +432,7 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
       <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("ndf_auth_logins.cancel", {}, { ids }, "settings.machines.auth.cancelled")}>
         {t("common.cancel")}
       </Button>
-      {link === null ? null : <ExternalLinkDialog href={link} onClose={() => setLink(null)} />}
+      {dialog}
       <AskDialog action={action} />
     </section>
   );
