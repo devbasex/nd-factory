@@ -9,7 +9,6 @@ covers:
   - "tools/checks/staged-leak-scan.sh"
   - "tools/checks/gitleaks-default.toml"
   - "tools/checks/src/hooks-path.ts"
-  - "tools/test/leak-scan-staged.integration.test.ts"
 ---
 # 漏れの検査
 
