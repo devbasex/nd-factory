@@ -29,6 +29,7 @@ import { containerOfRow, currentConversation, isContainerStopped, listStateOf } 
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
+import { delayReasonOf } from "./message-delay.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { queueCounts, type QueueRow } from "./queue-view.ts";
@@ -513,6 +514,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
+      now={io.clock.epochMs()}
+      delayReason={delayReasonOf(machine, session?.state ?? null)}
+      terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
       preset={preset}
       inputs={s.inputs}
       online={online}

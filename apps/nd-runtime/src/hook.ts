@@ -45,7 +45,6 @@ const hookInputSchema = z.union([
   z.object({
     session_id: sessionId,
     hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
-    background_tasks: z.array(z.unknown()).optional(),
   }),
 ]);
 
@@ -79,8 +78,8 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     const receives = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
     if (opts.wait === true) {
       if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") await endWorking(relay, input.session_id, startedMs);
-      // 裏の作業が残る間は、その終わりで会話が続くので、まだ渡さない
-      if (!receives || ("background_tasks" in input && (input.background_tasks ?? []).length > 0)) return 0;
+      // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
+      if (!receives) return 0;
       const text = await waitForMessage(relay, input.session_id, startedMs, signal);
       if (text === null) return 0;
       io.err(text);
