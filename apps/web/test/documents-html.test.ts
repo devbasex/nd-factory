@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameHtml } from "../src/screens/documents/html-frame.tsx";
+import { frameHtml, liveHtml } from "../src/screens/documents/html-frame.tsx";
 import type { OpenDocument } from "../src/screens/documents/links.ts";
 
 // 枠に渡す HTML（docs/nd-factory/detail/documents.md の「HTML の描き方」）。届かないことは e2e が本物のブラウザーで確かめる
@@ -36,5 +36,26 @@ describe("枠に渡す HTML", () => {
   it("図（SVG）の中のリンクも書き直す", () => {
     const link = framed('<svg><a xlink:href="javascript:alert(1)"><text>x</text></a></svg>').querySelector("svg a")!;
     expect(link.attributes).toHaveLength(0);
+  });
+});
+
+describe("動かす枠に渡す HTML", () => {
+  const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+
+  it("外と中の枠に同じ CSP を付け、中の枠にはスクリプトだけを許し、文書のスクリプトを残す", () => {
+    const outer = parse(liveHtml("<h1>題</h1><script>run(\"a\" && 1)</script>", '題 "1"'));
+    const frame = outer.querySelector("iframe")!;
+    const inner = parse(frame.getAttribute("srcdoc")!);
+    expect([frame.getAttribute("sandbox"), frame.title]).toEqual(["allow-scripts", '題 "1"']);
+    const policy = outer.querySelector("meta")!.content;
+    for (const part of ["default-src 'none'", "script-src 'unsafe-inline'", "form-action 'none'"]) expect(policy.split("; ")).toContain(part);
+    expect(inner.head.firstElementChild).toHaveProperty("content", policy);
+    expect(inner.querySelector("script")?.textContent).toBe('run("a" && 1)');
+  });
+
+  it("文書の中の見出しへのリンクだけを残し、ほかへのリンクは外す", () => {
+    const outer = parse(liveHtml('<a href="#top">上</a><a href="https://example.com/">外</a><a href="b.html">隣</a>', "題"));
+    const links = parse(outer.querySelector("iframe")!.getAttribute("srcdoc")!).querySelectorAll("a");
+    expect([...links].map((link) => link.getAttribute("href"))).toEqual(["#top", null, null]);
   });
 });

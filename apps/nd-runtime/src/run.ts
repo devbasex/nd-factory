@@ -102,7 +102,7 @@ import { planMessages } from "./messages.ts";
 import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
-import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
+import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
 import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
@@ -279,10 +279,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 
   const logger = deps.logger ?? openLog(dir, now);
   const logAt = new Map<string, number>();
-  /** 同じ種類は 1 分に 1 回まで。理由の種類とラッパーの ID だけを `logs/` に書く（会話のパス・中身・token は書かない） */
+  /** 同じ種類（送信の失敗は、送信の種類ごと）は 1 分に 1 回まで。理由の種類とラッパーの ID だけを `logs/` に書く（会話のパス・中身・token は書かない） */
   const log = (kind: string, fields: Record<string, unknown> = {}): void => {
     const at = now();
-    const key = `${kind}:${String(fields["session_id"] ?? "")}:${String(fields["reason"] ?? "")}`;
+    const key = `${kind}:${String(fields["kind"] ?? "")}:${String(fields["session_id"] ?? "")}:${String(fields["reason"] ?? "")}`;
     if (at - (logAt.get(key) ?? Number.NEGATIVE_INFINITY) < LOG_REPEAT_MS) return;
     logAt.set(key, at);
     logger.warn(kind, fields);
@@ -326,7 +326,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let chunksBlockedUntilMs = 0;
   let intervalMs = REQUEST_SPACING_MS;
   let wakePending = false;
+  /** つながらないときの、すべての要求の間隔 */
   let retryDelayMs = REQUEST_SPACING_MS;
+  /** 応答はあるが送れなかった種類ごとの待ち。その種類が通ったら消す */
+  const backoffs = new Map<SendView["lastRequestKind"], SendBackoff>();
   /** 最後に 2xx を受けた時刻と、量の上限の待ち（状態の写しに載せる） */
   let lastOkAtMs: number | null = null;
   let limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null = null;
@@ -935,6 +938,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       lastRequestKind,
       lastHeartbeatAtMs,
       blockedUntilMs,
+      backoffs,
       chunksBlockedUntilMs,
       paused: quiet,
       wsConnected: connected,
@@ -977,12 +981,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       wsRetryAtMs = now();
     }
     retryDelayMs = REQUEST_SPACING_MS;
+    backoffs.delete(lastRequestKind);
     lastOkAtMs = now();
   };
 
   type Step = { exit: number } | { exit?: undefined };
 
-  /** 送れなかった結果を扱う。止めるときは終了コードを返す */
+  /** 直前に送った要求（`lastRequestKind`）の、送れなかった結果を扱う。止めるときは終了コードを返す */
   const handleFailure = (result: Exclude<SendResult, { kind: "ok" }>): Step => {
     const at = now();
     switch (result.kind) {
@@ -1006,10 +1011,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       }
       case "retry":
       case "rejected": {
-        // つながらない・5xx・拒み: 送信済みのオフセットを進めず、間隔を倍にして 60 秒まで延ばす
-        retryDelayMs = Math.min(retryDelayMs * 2, RETRY_MAX_MS);
-        blockedUntilMs = Math.max(blockedUntilMs, at + retryDelayMs);
-        log("send_failed", { reason: result.kind === "retry" ? result.reason : String(result.status) });
+        // つながらない・5xx・拒み: 送信済みのオフセットを進めず、間隔を倍にして 60 秒まで延ばす。
+        // つながらないときはどの種類も通らないので全部を、応答があったときは失敗した種類だけを待たせる
+        const doubled = (delayMs: number): number => Math.min(delayMs * 2, RETRY_MAX_MS);
+        if (result.kind === "retry" && result.reason === "network") {
+          retryDelayMs = doubled(retryDelayMs);
+          blockedUntilMs = Math.max(blockedUntilMs, at + retryDelayMs);
+        } else {
+          const delayMs = doubled(backoffs.get(lastRequestKind)?.delayMs ?? REQUEST_SPACING_MS);
+          backoffs.set(lastRequestKind, { untilMs: at + delayMs, delayMs });
+        }
+        log("send_failed", { kind: lastRequestKind, reason: result.kind === "retry" ? result.reason : String(result.status) });
         return {};
       }
     }
@@ -1335,6 +1347,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       }
       wantedApprovals = response.approvals_wanted ?? [];
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
+      if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, containers?.sessions ?? []);
       // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
       if (response.dev_containers_wanted !== undefined && devRelay.want(response.dev_containers_wanted)) {
         devPollAtMs = 0;

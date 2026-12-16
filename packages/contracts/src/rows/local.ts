@@ -132,6 +132,19 @@ export type DevContainer = z.infer<typeof devContainer>;
 export const devContainerRequest = z.strictObject({ docker_container_id: sha256Hex, show: z.boolean(), requested_at: utcDateTime });
 export type DevContainerRequest = z.infer<typeof devContainerRequest>;
 
+// NDF の認証の種類。github・codex・kiro はデバイスの形で、画面に URL とコードを出すだけ。claude は、画面から認証コードの暗号文を戻す
+export const ndfAuthKind = z.enum(["github", "claude", "codex", "kiro"]);
+export type NdfAuthKind = z.infer<typeof ndfAuthKind>;
+// 利用者が付けた Claude アカウントの名前。NDF の決まり（英小文字・数字・- と _ の 32 字まで）に合わせ、引数に渡すので - で始まるものを断つ
+export const ndfAccountName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
+// 1 台のマシンが持つ認証と、その印の数の上限
+export const NDF_AUTHS_MAX = 32;
+// 持ち主が「この PC では使わない」と決められる認証の種類（#896）。GitHub は、無いとセッションを始められないので入れない
+export const unusableAuthKind = ndfAuthKind.exclude(["github"]);
+// 使わないと決めた認証 1 つ。名前は Claude アカウントだけが持つ
+export const unusedAuth = z.strictObject({ kind: unusableAuthKind, name: ndfAccountName.nullable() });
+export type UnusedAuth = z.infer<typeof unusedAuth>;
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
@@ -171,6 +184,8 @@ export const machineRow = overwriteRow(1, {
   dev_container_requests: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // 最後のハートビートの値。持ち主が PC で、開発コンテナの会話への画面からの送信と回答を許しているか（#794）。無ければ許していない
   dev_container_input: z.boolean().optional(),
+  // 持ち主がこの PC では使わないと決めた認証（#896）。足りない認証に数えない。秘密の値ではない
+  unused_auths: z.array(unusedAuth).max(NDF_AUTHS_MAX).optional(),
   // nd ランタイムを自動で更新するか（#700）。持ち主が決めていなければ無く、更新する
   runtime_auto_update: z.boolean().optional(),
   // 最後の nd ランタイムの更新（#700）
@@ -785,13 +800,8 @@ export const ndfChangeKey = (row: Pick<NdfChangeRow, "change_id" | "user_id" | "
 
 // ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
 
-// 認証の種類。github・codex・kiro はデバイスの形で、画面に URL とコードを出すだけ。claude は、画面から認証コードの暗号文を戻す
-export const ndfAuthKind = z.enum(["github", "claude", "codex", "kiro"]);
-export type NdfAuthKind = z.infer<typeof ndfAuthKind>;
 // 画面から暗号文を戻す種類
 export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];
-// 利用者が付けた Claude アカウントの名前。NDF の決まり（英小文字・数字・- と _ の 32 字まで）に合わせ、引数に渡すので - で始まるものを断つ
-export const ndfAccountName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
 // 状態: 未設定 unset・設定済み ready・再ログインが必要 relogin
 export const ndfAuthState = z.enum(["unset", "ready", "relogin"]);
 export type NdfAuthState = z.infer<typeof ndfAuthState>;
@@ -807,7 +817,6 @@ export const ndfAuthStatus = z.strictObject({
   workflow_missing: z.literal(true).optional(),
 });
 export type NdfAuthStatus = z.infer<typeof ndfAuthStatus>;
-export const NDF_AUTHS_MAX = 32;
 
 // P-256 の公開鍵（非圧縮の 65 バイト）と、暗号文の各部の base64url
 const base64url = (min: number, max: number) => z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${String(min)},${String(max)}}$`));

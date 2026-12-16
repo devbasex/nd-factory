@@ -31,14 +31,10 @@ const RETRYABLE_NAMES = new Set([
 ]);
 const CONFLICT_NAMES = new Set(["ConditionalCheckFailedException"]);
 const NOT_FOUND_NAMES = new Set(["ResourceNotFoundException"]);
-// 表が要求を断ったと言い切れる例外。要求の形の誤り・権限の無さ・資格の誤り・項目の集まりの大きさの上限で、再実行しても通らない
-const REJECTED_NAMES = new Set([
-  "ValidationException",
-  "AccessDeniedException",
-  "SerializationException",
-  "ItemCollectionSizeLimitExceededException",
-  "UnrecognizedClientException",
-]);
+// 書く中身のために通らないと言い切れる例外。送る前の変換の失敗・要求の形の誤り・項目の集まりの大きさの上限で、同じ中身では再実行しても通らない
+const CONTENT_REJECTED_NAMES = new Set(["WriteConversionError", "ValidationException", "SerializationException", "ItemCollectionSizeLimitExceededException"]);
+// 断られたと言い切れる例外。中身のための失敗に、権限の無さと資格の誤り（中身でなく設置を直せば通る）を足したもの
+const REJECTED_NAMES = new Set([...CONTENT_REJECTED_NAMES, "AccessDeniedException", "UnrecognizedClientException"]);
 
 // Node の fetch と AWS SDK が原因の鎖に置くネットワークの誤りの符号
 const NETWORK_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EPIPE", "ECONNABORTED", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"]);
@@ -86,6 +82,11 @@ function hasCancellationCode(e: Record<string, unknown>, codes: ReadonlySet<stri
 // 断った理由が並ぶ取り消しは、送り直しても同じ件で断られるため繰り返さない
 export function isRetryableCancellation(e: unknown): boolean {
   return isRecord(e) && hasCancellationCode(e, RETRYABLE_CANCELLATION_CODES) && !hasCancellationCode(e, REJECTED_CANCELLATION_CODES);
+}
+
+// 同じ中身では送り直しても通らない失敗か。呼び手はこれを 503 にせず、送り手に送り直させない
+export function isContentRejected(e: unknown): boolean {
+  return isRecord(e) && ((typeof e["name"] === "string" && CONTENT_REJECTED_NAMES.has(e["name"])) || hasCancellationCode(e, REJECTED_CANCELLATION_CODES));
 }
 
 // AWS SDK の例外が持つ応答の HTTP の状態（$metadata.httpStatusCode）

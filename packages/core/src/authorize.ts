@@ -1,5 +1,5 @@
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
-import { LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
+import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
 import { SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
@@ -66,6 +66,9 @@ const ROLE_INSUFFICIENT: ItemAuthz = Object.freeze({ decision: "deny", status: 4
 const HUMAN_ONLY: ItemAuthz = Object.freeze({ decision: "deny", status: 403, reason: "human_only" });
 
 const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
+
+// 委任には在ることも見せない操作。要求全体の 403 でなく、要素ごとの 404 で断る
+const HIDDEN_SET: ReadonlySet<string> = new Set(HIDDEN_FROM_DELEGATION);
 
 const DELEGATION_RANK: Record<DelegationKind, number> = { read: 0, run: 1, manage: 2 };
 
@@ -201,6 +204,10 @@ async function itemAuthz(principal: Principal, view: View, op: OperationDef, ite
 }
 
 export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger): Promise<AuthzDecision> {
+  if (principal.kind === "delegation" && HIDDEN_SET.has(op.name)) {
+    log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: items.length, reasons: ["not_found"] });
+    return { items: items.map(() => NOT_FOUND) };
+  }
   const reject = requestReject(principal, op);
   if (reject !== null) {
     log?.info("認可で要求全体を断った", { operation: op.name, principal: principal.kind, items: items.length, reason: reject });

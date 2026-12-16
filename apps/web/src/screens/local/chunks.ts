@@ -67,8 +67,10 @@ export function askedQuestionsOf(rows: readonly MessageRow[], openIds: readonly 
   });
 }
 
-/** 人が何か頼んだ会話か。中継が切り替えた会話は、前の会話で頼んでいる */
-export const isAsked = (units: readonly DisplayUnit[]): boolean => units.some((unit) => unit.kind === "human" || unit.kind === "command" || unit.kind === "relay_switch");
+// 中継が切り替えた会話と起動し直した会話は、前に頼んでいる
+const ASKED_KINDS: ReadonlySet<DisplayUnit["kind"]> = new Set(["human", "command", "relay_switch", "relay_prompt"]);
+/** 人が何か頼んだ会話か */
+export const isAsked = (units: readonly DisplayUnit[]): boolean => units.some((unit) => ASKED_KINDS.has(unit.kind));
 
 /**
  * 持っているチャンクの中の、最後の人の発言。引数を添えたコマンドも、打った形で発言に数える。

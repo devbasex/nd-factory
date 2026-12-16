@@ -1349,6 +1349,13 @@
         "changesTruncated": "This pull request has many changes or is being updated, so some \"Changed\" marks and documents outside the document folders are missing"
       },
       "fromFork": "This pull request comes from a fork. The document may have been written by someone outside the team",
+      "live": {
+        "start": "Run",
+        "stop": "Stop",
+        "caution": "This document contains scripts. Run it only if you trust the person who wrote it",
+        "running": "\"{{title}}\" is running",
+        "runningHelp": "It cannot reach nd-factory operations or other documents. Links open after you stop it. If the page freezes, reopen this tab"
+      },
       "view": {
         "label": "HTML view",
         "rendered": "Rendered",
@@ -2269,6 +2276,7 @@
       "compactSummary": "Summary",
       "relaySwitch": "Continuing with a tidied-up context",
       "relayHandover": "Handover notes",
+      "relayPrompt": "NDF sent an automatic instruction",
       "systemError": "Error",
       "systemWarning": "Warning",
       "taskNotice": {
@@ -2962,6 +2970,12 @@
         "workflowLead": "Also asks for the workflow scope, to push issues that change CI definitions.",
         "workflowMissing": "No permission to change CI definitions. Once added, running sessions can use it right away.",
         "addWorkflow": "Add permission",
+        "unused": "Not used",
+        "unusedNote": "Not counted as missing.",
+        "stopUsing": "Don't use on this PC",
+        "use": "Use",
+        "unusedOn": "Marked as not used. You can switch back to using it at any time.",
+        "unusedOff": "Switched back to using it.",
         "started": "Sign-in started. Waiting for the machine.",
         "enterCode": "Enter this code on the provider's page and approve.",
         "openSite": "Open the approval page",
@@ -3265,6 +3279,9 @@
       "notConnected": "This machine is not connected. Sign-ins run on the machine, so start it to continue.",
       "startLogin": "Start sign-in",
       "skip": "Skip",
+      "unusedLead": "Not used on this PC",
+      "useName": "Use: {{name}}",
+      "stopUsingName": "Don't use on this PC: {{name}}",
       "later": "Continue later",
       "complete": "All sign-ins for {{name}} are set up",
       "left_one": "{{count}} skipped sign-in is left. You can continue later.",

@@ -2,11 +2,11 @@
 covers:
   - "apps/api/src/modules/projects/byte-cache.ts"
   - "apps/api/src/modules/projects/document-search.ts"
-  - "apps/api/src/modules/projects/document-title.ts"
   - "apps/api/src/modules/projects/documents.ts"
   - "apps/api/src/modules/projects/shared-documents.ts"
   - "apps/web/src/screens/documents/**"
   - "packages/contracts/src/operations/documents.ts"
+  - "packages/core/src/document-title.ts"
 ---
 # 文書ビューア
 
@@ -31,7 +31,7 @@ AI が作った報告や比較を URL で開く [共有文書](#共有文書) �
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 操作 | `packages/contracts/src/operations/documents.ts`・`document-outline.ts` | 入力と結果の形、目次のファイルの形 |
-| 読み出し | `apps/api/src/modules/projects/documents.ts`・`document-title.ts`・`document-search.ts`・`shared-documents.ts`・`byte-cache.ts` | 見てよいかの判定、版の解決、一覧と本文の組み立て、題の取り出し、検索、共有文書の読み出し、メモリーの控え |
+| 読み出し | `apps/api/src/modules/projects/documents.ts`・`document-search.ts`・`shared-documents.ts`・`byte-cache.ts`・`packages/core/src/document-title.ts`（形式と題。[`nd-doc`](machines.md#共有文書を出す) も使う） | 見てよいかの判定、版の解決、一覧と本文の組み立て、題の取り出し、検索、共有文書の読み出し、メモリーの控え |
 | 画面 | `apps/web/src/screens/documents/` | R22 の本文と左の列の一覧・版の選択・検索、Markdown・HTML・mermaid の図の描画、リンクの判定 |
 
 token の発行と GitHub の呼び出しは、[利用者とチーム](users-and-teams.md) の GitHub App の部品を使う。版の解決・一覧・本文のまとめ読み・題の取り出しと、Markdown の描画は、[仕事のリポジトリとテーマ](work-repository.md) も使う。テーマの文書を開く先も R22 である。
@@ -159,11 +159,11 @@ mermaid は文書の文字から SVG を作るので、画面の中で動かす�
 
 ## HTML の描き方
 
-HTML は見た目を変えずに、`sandbox` の iframe の `srcdoc` で描く。
+HTML は見た目を変えずに、`sandbox` の iframe の `srcdoc` で描く。スクリプトは動かさない。動かすのは、[共有文書で「動かす」を押した間](#共有文書の-html-を動かす) だけで、そのときは別の枠を使う。
 
 - 画面が `DOMParser` で読み、`script`・`base`・`meta http-equiv`・`iframe`・`frame`・`object`・`embed` を外してリンクを書き直す。これはリンクを働かせるためで、守りは次の 2 つが持つ
-- `sandbox` に `allow-scripts`・`allow-same-origin`・`allow-forms` を付けない。付けるのは、押したリンクを開く `allow-popups`・`allow-popups-to-escape-sandbox`・`allow-top-navigation-by-user-activation` だけ
-- 先頭に CSP（`default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'`）と `<base href="about:srcdoc">` を入れる。base が無いと、HTML の中の目次を押したときに枠の中で nd-factory の画面が開く
+- `sandbox` に `allow-scripts`・`allow-same-origin`・`allow-forms` を付けない。付けるのは、押したリンクを開くための許可だけ
+- 先頭に CSP と `<base href="about:srcdoc">` を入れる。CSP は、ファイルに埋め込んだ CSS・画像・フォントのほかを読ませず、フォームも送らせない。base が無いと、HTML の中の目次を押したときに枠の中で nd-factory の画面が開く
 - リンクの行き先の判定は [Markdown](#markdown-の描き方) と同じである。一覧にある文書は画面の全体で、外の `https:` は新しいタブで開く。枠の中から画面のダイアログを出せないので、外のリンクに確認を挟まない
 - 枠の外に文書の名前と版をいつも出し、枠の中の偽の画面と取り違えにくくする。高さは画面の残りにし、中で送る（別の origin なので中身の高さを測れない）。明暗は HTML の CSS に任せ、背景を書かない HTML は白の上に描く
 - URL の見出し（`#<見出し>`）は、HTML では文書の先頭を開く。枠の外から中の見出しへ送れないためである
@@ -183,7 +183,7 @@ CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元�
 
 ## 共有文書
 
-[共有文書](../shared-documents.md) を、R22 で読む。出す・直すコマンドと「動かす」は、まだ無い。[置き場](users-and-teams.md#共有文書の置き場) は、プロジェクトの設定で決めた 1 つだけである。
+[共有文書](../shared-documents.md) を、R22 で読む。出す・直すのは [セッションのコンテナの `nd-doc`](machines.md#共有文書を出す) である。[置き場](users-and-teams.md#共有文書の置き場) は、プロジェクトの設定で決めた 1 つだけである。
 
 | URL | 開くもの |
 | --- | --- |
@@ -212,11 +212,23 @@ CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元�
 - ダウンロードは、読んだ文字を画面がそのままファイルにする。GitHub を読めない人も受け取れる
 - 更新の時刻は、文書ごとに GitHub の履歴を 1 件ずつ引く（20 件ずつまとめて並べて送る）。1 つの文書を直すとコミットが変わり、引き直す。一覧に出すのは 1,000 件までで、超えたら後から作った文書を残す。題を読む [上限](#github-を読む量) を超えた分は、ファイルの名前がどれも同じなので、文書の ID で出す
 
+### 共有文書の HTML を動かす
+
+止めた表示の上に「動かす」を出し、押した間だけ、文書のスクリプトを動かす。枠の `sandbox` と CSP の値・試した結果・残る危険は [動く HTML](../shared-documents.md#動く-html) にある。
+
+- 出すのは、スクリプトの要素かイベントの属性を持つ HTML だけである。押しても変わらない文書では選ばせない
+- リポジトリの文書には出さない。フォークからの Pull Request の版など、チームの外の人が書いた HTML も開けるためである。仕事のリポジトリの文書にも、まだ出していない
+- 動かす枠は、止めた枠の許可を緩めて使い回さず、別に作る。止めた枠はリンクから新しい窓を開けるので、スクリプトも許すと、中身を付けた URL を開いて外へ送れる
+- 文書の中のリンクは、同じ文書の見出しを指すものだけを残す。ほかは CSP が移動を止めるので、残しても開けず、押したときに枠の中身が消える
+- 動かしている間は、文書の名前と「動いています」と「止める」を、画面を送っても枠の上に留める。説明の文は留めない。狭い画面で文書を隠すためである
+- 版か文書を替えたとき、ソースへ切り替えたとき、画面を離れたときは止まる。動かしたことは URL にも端末にも残さない
+
 ## 受け持つ不変条件
 
 | # | 守り方 | 確かめるテスト |
 | --- | --- | --- |
 | I41 | 共有文書を読むパスは、席を確かめたプロジェクトの ID から必ず組み立てる。GitHub に聞くのも、そのフォルダのツリーと履歴だけである。ほかのプロジェクトの文書の ID には、無い文書と同じ答えを返す。Pull Request の版は、変えたファイルにほかのフォルダが混ざるので読まない | `apps/api/test/modules/shared-documents.test.ts`。2 つのチームのプロジェクトに同じリポジトリを設定し、相手の文書の ID で 4 つの操作を呼ぶ |
+| I42 | 画面と別の origin の枠を二重にし、同じ `sandbox` と CSP を付ける。中の枠がほかのページへ移るのは、外の枠の CSP が止める | `apps/web/e2e/shared-documents-live.spec.ts`。攻める文書を 1 つずつ動かし、本物のサーバーに要求が 1 つでも来れば落ちる。外の枠を外すと届くことも確かめる。CI で動かすのは Chromium だけで、Firefox と WebKit の結果は [隔離の形](../shared-documents.md#隔離の形) にある |
 
 ## 異常系
 

@@ -52,6 +52,8 @@ export type MachineServer = {
   devContainersWanted: NonNullable<HeartbeatResponse["dev_containers_wanted"]>;
   /** 画面で見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
   settingsViewed: string | null;
+  /** 共有文書の置き場（応答の `shared_document_places`） */
+  documentPlaces: NonNullable<HeartbeatResponse["shared_document_places"]>;
   settingReports: NdfSettingReportRequest[];
   /** 画面で変えた ndf設定（結果を受けるまで渡す）と、受けた結果 */
   settingChanges: Pick<NdfSettingsResponse, "user" | "changes">;
@@ -60,6 +62,8 @@ export type MachineServer = {
   runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted">;
   /** 受けた更新の段階と、要求に付いた版 */
   updateReports: (NonNullable<RuntimeUpdateRequest["report"]> & { from: string })[];
+  /** 503 を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
+  unavailable: Set<string>;
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
   /** 応答に署名する関数。null なら署名しない（途中で替えられる） */
@@ -89,11 +93,13 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     approvals: [],
     wantedApprovals: [],
     settingsViewed: null,
+    documentPlaces: [],
     settingReports: [],
     settingChanges: { user: null, changes: [] },
     settingResults: [],
     runtimeUpdate: { release: null, wanted: null },
     updateReports: [],
+    unavailable: new Set(),
     invalid: 0,
     signer: null,
     close: async () => undefined,
@@ -108,6 +114,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       void server.signer(response).then((signed) => send(to, status, body, { ...headers, ...signed }));
     };
     server.paths.push(req.path);
+    if (server.unavailable.has(req.path.replace("/v1/machine/", ""))) return reply(res, 503, { type: "about:blank", status: 503, reason: "unavailable" });
     const json = JSON.parse(req.body.toString("utf8")) as unknown;
     if (req.path.endsWith("/heartbeats/create")) {
       const index = heartbeatCount++;
@@ -119,7 +126,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 ? {} : { has_ndf_setting_changes: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), shared_document_places: server.documentPlaces, ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 ? {} : { has_ndf_setting_changes: true }) }, { "DPoP-Nonce": `nonce-${index}` });
     }
     if (req.path.endsWith("/runtime_updates/create")) {
       const { report } = runtimeUpdateRequest.parse(json);

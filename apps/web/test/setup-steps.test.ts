@@ -20,6 +20,7 @@ const READY_AUTHS: NdfAuths = {
   ],
   reported_at: "2026-01-03T00:00:00.000Z",
   running_sessions: 0,
+  unused: [],
   logins: [],
 };
 

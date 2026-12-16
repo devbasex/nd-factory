@@ -29,6 +29,12 @@
           }
         ],
         "reported_at": "2026-01-03T00:00:00.000Z",
+        "unused": [
+          {
+            "kind": "codex",
+            "name": null
+          }
+        ],
         "running_sessions": 1,
         "logins": [
           {
@@ -65,6 +71,7 @@
           }
         ],
         "reported_at": "2026-01-03T00:00:00.000Z",
+        "unused": [],
         "running_sessions": 0,
         "logins": [
           {
@@ -100,6 +107,7 @@
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
         "statuses": [],
         "reported_at": null,
+        "unused": [],
         "running_sessions": 0,
         "logins": [
           {
@@ -128,6 +136,7 @@
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
         "statuses": [],
         "reported_at": null,
+        "unused": [],
         "running_sessions": 0,
         "logins": [
           {

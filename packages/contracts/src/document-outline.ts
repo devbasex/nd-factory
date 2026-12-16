@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { idOf } from "./ids.ts";
 import { gitBranch, repoDirectory, repoPath } from "./values.ts";
 
-// 文書ビューアが読むリポジトリの文書（docs/nd-factory/detail/documents.md）。目次のファイルの形と、リポジトリごとの設定の値
+// 文書ビューアが読むリポジトリの文書（docs/nd-factory/detail/documents.md）。目次のファイルの形と、リポジトリごとの設定の値と、共有文書の置き方
 
 /** 文書の置き場の直下に置く目次のファイルの名前 */
 export const OUTLINE_FILE = "nd-docs.json";
@@ -33,3 +34,12 @@ export const docPaths = z.array(repoDirectory).min(1).max(10);
 
 /** 設定していないリポジトリの文書の置き場 */
 export const DEFAULT_DOC_PATHS: readonly string[] = ["docs"];
+
+/** 1 つの文書の上限（バイト）。Lambda の応答の上限（6 MB）に収める。`nd-doc` も同じ上限で断る */
+export const DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
+
+/** 共有文書のパス（<プロジェクトの ID>/<文書の ID>/index.html か index.md）から、文書の ID を取り出す。共有文書でなければ null */
+export const sharedDocumentIdOf = (path: string): string | null => {
+  const [, id, file, ...rest] = path.split("/");
+  return rest.length === 0 && (file === "index.html" || file === "index.md") && idOf("doc").safeParse(id).success ? id! : null;
+};

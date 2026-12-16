@@ -20,6 +20,7 @@ import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/
 
 export const NOW = Date.parse("2026-12-11T03:04:05.000Z");
 export const API_URL = "https://api.example.com";
+const WEB_ORIGIN = "https://nd.example.com";
 export const SOCKET_URL = "wss://ws.example.com/prod";
 export const HEARTBEAT_PATH = "/v1/machine/heartbeats/create";
 export const INCARNATION = "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c";
@@ -130,6 +131,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     clock: createClock(() => clock.ms),
     logFor: (context) => createLogger(context, () => {}),
     socketUrl: SOCKET_URL,
+    webOrigin: WEB_ORIGIN,
   };
   const localDeps: LocalDeps = { connections, ...over.local };
   const built: Env = { table, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), approvalMachineRoutes), key, secret, clock, afterMachineRead: null };

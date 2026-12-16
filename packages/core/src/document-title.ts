@@ -5,6 +5,12 @@ import { gfm } from "micromark-extension-gfm";
 
 // 文書の名前にする、本文の最初の見出し。一覧を開くたびに数百件を読むので、本文の全体は構文木にせず、見出しの行だけを解く
 
+export type DocumentFormat = "markdown" | "html";
+const FORMATS: Readonly<Record<string, DocumentFormat>> = { md: "markdown", markdown: "markdown", html: "html", htm: "html" };
+
+/** ファイルの名前から決める文書の形式。Markdown でも HTML でもなければ null */
+export const formatOf = (path: string): DocumentFormat | null => FORMATS[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""] ?? null;
+
 const MAX_TITLE = 300;
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
 
@@ -44,7 +50,7 @@ function htmlTitle(text: string): string {
 }
 
 /** 文書の名前。見出しか <title> が無ければ null */
-export function titleOf(format: "markdown" | "html", text: string): string | null {
+export function titleOf(format: DocumentFormat, text: string): string | null {
   const title = (format === "markdown" ? markdownHeading(text) : htmlTitle(text)).replace(/\s+/g, " ").trim();
   return title === "" ? null : title.slice(0, MAX_TITLE);
 }

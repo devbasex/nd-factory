@@ -49,6 +49,7 @@ import ndfAuthLoginsCode from "@nd-factory/contracts/generated/dummy/ndf_auth_lo
 import ndfAuthLoginsCreate from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.create.json";
 import ndfAuthsDelete from "@nd-factory/contracts/generated/dummy/ndf_auths.delete.json";
 import ndfAuthsGet from "@nd-factory/contracts/generated/dummy/ndf_auths.get.json";
+import ndfAuthsUpdate from "@nd-factory/contracts/generated/dummy/ndf_auths.update.json";
 import ndfSettingChangesCreate from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.create.json";
 import ndfSettingChangesGet from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.get.json";
 import ndfSettingChangesWithdraw from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.withdraw.json";
@@ -266,6 +267,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_setting_changes.withdraw": ndfSettingChangesWithdraw as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
+  "ndf_auths.update": ndfAuthsUpdate as DummyDoc,
   "ndf_auth_logins.create": ndfAuthLoginsCreate as DummyDoc,
   "ndf_auth_logins.code": ndfAuthLoginsCode as DummyDoc,
   "ndf_auth_logins.cancel": ndfAuthLoginsCancel as DummyDoc,

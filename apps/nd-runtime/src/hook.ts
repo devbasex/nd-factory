@@ -1,6 +1,7 @@
 import { mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { idOf } from "@nd-factory/contracts/ids";
+import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
 import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
@@ -11,7 +12,7 @@ import type { Io } from "./io.ts";
 import { closeSessionMessages, endWork, startWork, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { continueChain } from "./relay-chain.ts";
+import { continueChain, isRelayPrompt } from "./relay-chain.ts";
 import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
@@ -57,7 +58,7 @@ const hookInputSchema = z.union([
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときのほかは何も出さない。
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、中継が送る文の印を残すときのほかは何も出さない。
  * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
 export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number } = {}): Promise<number> {
@@ -120,7 +121,10 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       await closeSession(relay, input.session_id);
       return 0;
     }
+    const claude = interactive ? await claudeProcess(io.env) : null;
+    const relayPrompt = claude !== null && (await isRelayPrompt(relay, input.session_id, claude, io.env, io.home).catch(() => false));
     await writeSession(container, input, io, { noRelay, interactive });
+    if (relayPrompt) io.out(RELAY_PROMPT_MARK);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
     io.err("nd ランタイム: この会話を画面と連携するファイルを読み書きできませんでした");
