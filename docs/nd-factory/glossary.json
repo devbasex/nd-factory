@@ -485,6 +485,12 @@
       "source": "docs/nd-factory/detail/secrets.md"
     },
     {
+      "term": "シークレットの中継",
+      "context": "execution",
+      "meaning": "セッションのコンテナに偽の値だけを渡し、登録した宛先への要求にだけ本物のシークレットを差し込む、セッションごとの別のコンテナ。設計だけがあり、作っていない。NDF の会話の中継（`ndf relay`）とは別のもの",
+      "source": "docs/nd-factory/detail/secrets.md"
+    },
+    {
       "term": "ログインの待ちのコンテナ",
       "context": "execution",
       "meaning": "画面からの Claude アカウントの追加で、NDF が 1 段目で残す認証コードの待ちを 2 段目まで生かしておく、認証ボリュームだけをマウントしたコンテナ。ログイン 1 回に 1 つで、2 段とも `docker exec` で打つ。2 段目が済むか・取り消すか・10 分の期限で消え、nd ランタイムを起こし直した後の残りも消す",
@@ -583,7 +589,7 @@
     {
       "term": "セッションの状態",
       "context": "local",
-      "meaning": "手元の会話の、今のモデル・effort・コンテキストの使用率・料金・利用上限など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの",
+      "meaning": "手元の会話の、今のモデル・effort・コンテキストの量・料金・利用上限など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {

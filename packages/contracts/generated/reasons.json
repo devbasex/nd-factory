@@ -778,6 +778,10 @@
       {
         "code": "repository_is_work",
         "status": 409
+      },
+      {
+        "code": "repository_is_document_place",
+        "status": 409
       }
     ],
 
@@ -804,6 +808,45 @@
       },
       {
         "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "shared_document_places.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "repository_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "repository_is_work",
+        "status": 409
+      },
+      {
+        "code": "repository_in_project",
         "status": 409
       }
     ],
@@ -1010,6 +1053,10 @@
       },
       {
         "code": "repository_is_work",
+        "status": 409
+      },
+      {
+        "code": "repository_is_document_place",
         "status": 409
       }
     ],
@@ -1394,6 +1441,10 @@
       },
       {
         "code": "primary_repository_taken",
+        "status": 409
+      },
+      {
+        "code": "repository_is_document_place",
         "status": 409
       }
     ],

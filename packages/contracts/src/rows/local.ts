@@ -391,8 +391,10 @@ export const runsKey = (row: Pick<RunsRow, "machine_id">): RowKey => ({ pk: `MAC
 // 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答えか会話の文。上書き。作ってから 24 時間で TTL。
 // 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）。
 // 応答の停止は取り下げられず、pending から delivered（止めた）か failed（もう終わっていた）へ直に移る。
-// 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る
+// 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る。渡せなかった文は、画面で消すと failed から withdrawn に移る
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
+// 渡せなかった会話の文が、届いていないと確かか（not_delivered）、届いたか確かめられないか（unconfirmed）
+export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
 // 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
 export const localInputRow = overwriteRow(1, {
@@ -405,6 +407,8 @@ export const localInputRow = overwriteRow(1, {
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
   state: localInputState,
+  // 渡せなかった会話の文にだけ付く。0.10.1 までの nd ランタイムが返した結果には無い
+  failure: inputFailure.optional(),
   created_at: utcDateTime,
   expire_at: expireAt,
 });

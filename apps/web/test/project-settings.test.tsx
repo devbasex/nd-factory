@@ -831,3 +831,68 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     });
   });
 });
+
+describe("共有文書の置き場（#860）", () => {
+  const installation = (over: Row) => ({ ...INSTALLATIONS[0]!, state: "active", repositories: ["acme/web", "acme/open", "acme/shared"], private_repositories: ["acme/web", "acme/shared"], readers: null, ...over });
+  const installations = (readers: number | null) => (item: Row) => list([installation(item["readers_of"] === undefined ? {} : { readers })]);
+  const placed = { ...PROJECT, shared_document_repository: "acme/shared" };
+  const place = (host: HTMLElement) => section(host, "shared-documents");
+  const radio = (host: HTMLElement, name: string) => place(host).querySelector<HTMLInputElement>(`input[value="${name}"]`);
+
+  async function choosing(over: Partial<Record<string, (item: Row) => unknown>>) {
+    const view = settingsScreen(handlerOf(over));
+    await rowsReady(view.host);
+    click(buttonNamed(place(view.host), "リポジトリを選ぶ"));
+    await until(() => expect(radio(view.host, "acme/shared")).not.toBeNull());
+    return view;
+  }
+
+  it("非公開でないものと、プロジェクトに登録したものは理由を出して選べず、選ぶと読める人の数を見せてから決める", async () => {
+    const { host, named } = await choosing({ "github_installations.list": installations(3) });
+    for (const [name, reason] of [["acme/open", "非公開（private）でないため"], ["acme/web", "プロジェクトに登録している"]] as const) {
+      expect(radio(host, name)?.disabled).toBe(true);
+      expect(radio(host, name)?.closest("label")?.textContent).toContain(reason);
+    }
+    expect(buttonNamed(place(host), "このリポジトリを使用")).toBeUndefined();
+    click(radio(host, "acme/shared"));
+    await until(() => expect(place(host).querySelector('[data-part="readers"]')?.textContent).toMatch(/3 人.*チームの外でも/));
+    click(buttonNamed(place(host), "このリポジトリを使用"));
+    await until(() => expect(named("shared_document_places.update")).toHaveLength(1));
+    expect(named("shared_document_places.update")[0]!.item).toEqual({ project_id: PROJECT_ID, github_repo: "acme/shared", version: PROJECT["version"] });
+  });
+
+  it("読める人を数えられなければ、GitHub の設定を見る案内とリンクを出す", async () => {
+    const { host } = await choosing({ "github_installations.list": installations(null) });
+    click(radio(host, "acme/shared"));
+    await until(() => expect(place(host).querySelector('[data-part="readers"]')?.textContent).toContain("GitHub の設定を確認してください"));
+    expect(place(host).querySelector('a[href="https://github.com/acme/shared/settings/access"]')).not.toBeNull();
+  });
+
+  it("サーバーが断った理由を出す", async () => {
+    const { host } = await choosing({ "github_installations.list": installations(1), "shared_document_places.update": () => ({ ok: false, status: 409, reason: "repository_is_work" }) });
+    click(radio(host, "acme/shared"));
+    await until(() => expect(buttonNamed(place(host), "このリポジトリを使用")).toBeDefined());
+    click(buttonNamed(place(host), "このリポジトリを使用"));
+    await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("あなたの仕事のリポジトリです"));
+  });
+
+  it("決めた置き場は、リポジトリを足す候補に出さず、移管の確認で引き継がれないと伝え、外せる", async () => {
+    const { host, named } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item: placed }), "github_installations.list": () => list([installation({ repositories: ["acme/shared", "acme/more"] })]) }));
+    await rowsReady(host);
+    await until(() => expect([...section(host, "repositories").querySelectorAll("option")].map((o) => o.value)).toEqual(["", "acme/more"]));
+    choose(section(host, "assignment").querySelector("select"), TEAM_B);
+    click(buttonNamed(section(host, "assignment"), "移管"));
+    expect(host.querySelector('[role="dialog"] [data-part="lost-place"]')).not.toBeNull();
+    click(dialogButton(host, "キャンセル"));
+    click(buttonNamed(place(host), "設定を削除"));
+    await until(() => expect(named("shared_document_places.update")).toHaveLength(1));
+    expect(named("shared_document_places.update")[0]!.item).toMatchObject({ github_repo: null });
+  });
+
+  it("メンバーには置き場の名前だけを出す", async () => {
+    const { host } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item: placed }) }), { role: "member" });
+    await rowsReady(host);
+    expect(place(host).textContent).toContain("acme/shared");
+    expect(place(host).querySelectorAll("button")).toHaveLength(0);
+  });
+});

@@ -852,7 +852,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const isRefused = (input: MachineInput): boolean => !devInput && !isSessionContainer(input.container_id);
     const refused = inputs.flatMap((input): InputResult[] => {
       if (!isRefused(input) || input.interrupt === true || (input.state !== "pending" && !readNow(input))) return [];
-      return [{ input_id: input.input_id, state: results.some((r) => r.input_id === input.input_id && r.state === "delivered") ? "delivered" : "failed" }];
+      if (results.some((r) => r.input_id === input.input_id && r.state === "delivered")) return [{ input_id: input.input_id, state: "delivered" }];
+      // 渡し始めた文は、hook が受け取ったかもしれない
+      return [{ input_id: input.input_id, state: "failed", ...(input.question_id === null ? { failure: input.state === "pending" ? "not_delivered" : "unconfirmed" } : {}) }];
     });
     const refusedIds = new Set(inputs.filter(isRefused).map((input) => input.input_id));
     const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);

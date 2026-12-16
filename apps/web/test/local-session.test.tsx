@@ -260,7 +260,7 @@ describe("LocalSession", () => {
 
   it("見出しに名前・状態・ブランチを出し、モデルと使用率は入力欄のすぐ下だけに出す。ブランチが届いていなければ会話ログから取る", async () => {
     const line = JSON.stringify({ ...JSON.parse(human(1)), gitBranch: "feature/log" });
-    const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 } };
+    const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_tokens: 252000, used_percentage: 63 } };
     const session = sessionRow({ status, state: { kind: "working", at: new Date().toISOString() } });
     const world = worldOf({ main: chunks([line], 1), session });
     const { host } = await open(world);
@@ -270,7 +270,7 @@ describe("LocalSession", () => {
     const bars = host.querySelectorAll(".nd-status");
     expect(bars).toHaveLength(1);
     expect(bars[0]?.previousElementSibling?.className).toBe("nd-composer-box");
-    expect(text(bars[0] as HTMLElement)).toContain("コンテキスト 42%");
+    expect(text(bars[0] as HTMLElement)).toContain("コンテキスト 252k");
     world.session = { ...session, status: { ...status, workspace: { repository: "web", branch: "run/7" } } };
     await advance(2000);
     expect(text(head)).toContain("web・run/7");
@@ -904,14 +904,44 @@ describe("会話の文", () => {
     expect(buttonNamed(again.host, "送信を取り下げる")).toBeUndefined();
   });
 
+  it("渡せなかった文は、届いていないと確かかで文言を分け、書きかけの後ろへ戻すか消せる。停止中は消すだけを出す（#849）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [{ ...inputOf(1, "failed"), failure: "not_delivered" }, { ...inputOf(2, "failed"), failure: "unconfirmed" }, inputOf(3, "failed")] });
+    const { host } = await openWith(world);
+    const labels = () => [...host.querySelectorAll("[data-message] .nd-badge")].map((badge) => badge.textContent?.includes("Claude に届いていません"));
+    expect(labels()).toEqual([true, false, false]);
+    typeInto(textarea(host), "書きかけ");
+    await press(host, "もう一度送る");
+    expect(textarea(host)?.value).toBe("書きかけ\n文 1");
+    expect(shown(host)).toEqual([["文 2", "failed"], ["文 3", "failed"]]);
+    await press(host, "消す");
+    expect(shown(host)).toEqual([["文 3", "failed"]]);
+    // 人が送るまで、同じ文を送らない
+    expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+    world.session = sessionRow({ place_state: "stopped" });
+    await advance(2000);
+    expect(buttonNamed(host, "もう一度送る")).toBeUndefined();
+    await press(host, "消す");
+    expect(shown(host)).toEqual([]);
+  });
+
+  it("停止中も、待っている文を取り下げられる（#849）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ place_state: "stopped" }), inputs: [inputOf(1, "pending")] });
+    const { host } = await openWith(world);
+    await press(host, "送信を取り下げる");
+    expect(shown(host)).toEqual([]);
+    world.session = sessionRow();
+    await advance(2000);
+    expect(textarea(host)?.value).toBe("文 1");
+  });
+
   it("処理の途中では、送った文がいつ渡るかを欄の下に出し、停止中は欄を出さずに再開を案内する", async () => {
     const at = "2026-01-02T00:00:00.000Z";
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
-    expect(host.querySelector(".nd-composer")?.textContent).toContain("Enter で送信、Shift+Enter か Alt+Enter で改行します");
+    expect(host.querySelector(".nd-composer")?.textContent).toContain("Enter で送信・Shift+Enter で改行");
     world.session = sessionRow({ state: { kind: "working", at } });
     await advance(2000);
-    expect(host.querySelector(".nd-composer")?.textContent).toContain("現在の処理が終わると渡されます");
+    expect(host.querySelector(".nd-composer")?.textContent).toContain("処理が終わると渡されます");
     for (const over of [{ state: { kind: "ended", at } }, { place_state: "stopped" }]) {
       world.session = sessionRow(over);
       await advance(2000);

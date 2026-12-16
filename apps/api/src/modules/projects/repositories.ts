@@ -6,7 +6,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
 import { repositoryToCreate } from "./projects.ts";
-import { claims, load, ownedProject, projectPk, projectUnchanged, repositoriesOf, workRepositoryNameOf } from "./rows.ts";
+import { claims, isDocumentPlaceIn, load, ownedProject, projectPk, projectUnchanged, repositoriesOf, workRepositoryNameOf } from "./rows.ts";
 
 // repositories.list・repositories.add・repositories.update・repositories.remove
 
@@ -44,6 +44,7 @@ export const repositoriesAddHandler =
     const added = await repositoriesOf(ctx.db, item.project_id);
     if (added.some((r) => r.row.github_repo.toLowerCase() === name) || !claims(ctx, `${item.project_id}/${name}`)) return refuse(409, "repository_already_added");
     if (name === (await workRepositoryNameOf(ctx.db, owned.person))) return refuse(409, "repository_is_work");
+    if (await isDocumentPlaceIn(ctx.db, await deps.visibleProjects(ctx.principal), [name])) return refuse(409, "repository_is_document_place");
     const { repoId, write } = repositoryToCreate(item.project_id, found, false, deps);
     // プロジェクトの行の版を上げ、並んだ登録を片方ずつ通す（同じリポジトリを 2 つ登録しない）。
     // 1 つの要求で同じ行を 2 回書けないため、上げるのは同じプロジェクトの最初の要素だけで、ほかは照らすだけにする

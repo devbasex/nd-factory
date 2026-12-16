@@ -64,12 +64,13 @@ async function readInput(db: Db, machineId: string, inputId: string, nowMs: numb
 const isMissedInterrupt = (row: LocalInputRow, nowMs: number): boolean => row.interrupt === true && row.state === "pending" && nowMs - Date.parse(row.created_at) > INTERRUPT_WINDOW_MS;
 
 // 状態を移す書き込み。読んだ版を条件にするので、並んだ 2 つの確定の片方だけが通る（I35）
-const moveTo = (row: LocalInputRow, state: LocalInputRow["state"], onConflict: TransactItem["onConflict"]): TransactItem => ({
+const moveTo = (row: LocalInputRow, { state, failure }: Pick<LocalInputRow, "state" | "failure">, onConflict: TransactItem["onConflict"]): TransactItem => ({
   table: "local",
   op: "update",
   key: keyOf(row.machine_id, row.input_id),
   update: [
     { kind: "set", path: "state", value: state },
+    ...(failure === undefined ? [] : [{ kind: "set" as const, path: "failure", value: failure }]),
     { kind: "increment", path: "version", by: 1 },
   ],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
@@ -90,8 +91,8 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map((row) => {
-      const { input_id, question_id, answers, interrupt, state, created_at } = row;
-      return { input_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, created_at };
+      const { input_id, question_id, answers, interrupt, state, failure, created_at } = row;
+      return { input_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
     });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
@@ -147,7 +148,7 @@ export function localInputsInterruptHandler(): Handler {
   return (item, ctx) => createInput(item, ctx, { question_id: null, answers: [], interrupt: true });
 }
 
-// 渡す前の入力だけを取り下げる
+// 渡す前の入力を取り下げる。渡せなかった会話の文も、画面から消せるように同じ状態へ移す
 export function localInputsWithdrawHandler(): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const body = record(item);
@@ -155,8 +156,9 @@ export function localInputsWithdrawHandler(): Handler {
     const row = machine === null ? null : await readInput(ctx.db, machine.machine_id, String(body["input_id"]), ctx.clock.epochMs());
     if (row === null) return { result: NOT_FOUND, writes: [] };
     if (row.state === "claimed" || row.state === "delivered") return { result: ALREADY_DELIVERED, writes: [] };
-    if (row.state !== "pending" || row.interrupt === true) return { result: { ok: false, status: 409, reason: "input_closed" }, writes: [] };
-    return { result: { ok: true, item: { input_id: row.input_id } }, writes: [moveTo(row, "withdrawn", "state_mismatch")], conflicts: [{ result: ALREADY_DELIVERED }] };
+    const removable = row.state === "pending" || (row.state === "failed" && row.question_id === null);
+    if (!removable || row.interrupt === true) return { result: { ok: false, status: 409, reason: "input_closed" }, writes: [] };
+    return { result: { ok: true, item: { input_id: row.input_id } }, writes: [moveTo(row, { state: "withdrawn" }, "state_mismatch")], conflicts: [{ result: ALREADY_DELIVERED }] };
   };
 }
 
@@ -219,7 +221,7 @@ export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unk
     if (row === null) return "closed";
     if (row.state === result.state) return "recorded";
     if (!(row.interrupt === true ? INTERRUPT_FROM : FROM)[result.state].includes(row.state)) return "closed";
-    writes.push(moveTo(row, result.state, "fail"));
+    writes.push(moveTo(row, result, "fail"));
     return "recorded";
   });
   return { writes, results };
