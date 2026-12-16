@@ -10,11 +10,10 @@ import { verifyBoundProof } from "@nd-factory/core/dpop";
 import { newConfirmCode, newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { distributionKeyOf } from "@nd-factory/core/response-signature";
-import { ownerNameOf } from "./heartbeats.ts";
 import type { MachineDeps } from "./index.ts";
 import { runtimeOutdated } from "./limits.ts";
 import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
-import { buildRegister, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
+import { buildRegister, ownerNameColumn, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
 
 // コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面が登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
 // 端末キーで署名した要求を 2 本送る（見つけた・確認）。token は確認コードが合ったときだけ、そのキーに結んで返す。
@@ -80,6 +79,7 @@ export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
       version: 1,
       user_id: owner,
       machine_id: machineId,
+      ...(await ownerNameColumn(ctx.db, owner)),
       code_sha256: sha256Hex(secret),
       confirm_sha256: confirmDigest(machineId, confirm),
       state: "waiting",
@@ -214,7 +214,7 @@ async function claim(row: RegistrationRow, parts: CodeParts, json: unknown, proo
   if (row.state !== "waiting" && row.state !== "found") return CLOSED;
   const existing = body.existing_machine_id === undefined ? null : await readMachine(deps.db, parts.userId, body.existing_machine_id as Id<"mch">);
   const update = existing !== null && existing.state !== "deleted" && existing.fingerprint === proof.jkt;
-  const account = (await ownerNameOf(deps, { userId: parts.userId })) ?? "";
+  const account = row.owner_name ?? "";
   if (row.state === "found") return { status: 200, body: { account, update: row.existing_machine_id !== undefined } };
   const outcome = await writeAtomically(
     deps.db,
@@ -257,6 +257,7 @@ async function confirm(row: RegistrationRow, parts: CodeParts, json: unknown, jk
       version: 1,
       user_id: parts.userId,
       machine_id: parts.machineId,
+      ...(row.owner_name === undefined ? {} : { owner_name: row.owner_name }),
       name: row.name ?? "machine",
       fingerprint: jkt,
       token_sha256: { current: sha256Hex(secret), retired: [] },

@@ -1,15 +1,16 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, readMarkCodec, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
-import { WriteConversionError } from "@nd-factory/core/conditional-write";
+import { writeAtomically, WriteConversionError } from "@nd-factory/core/conditional-write";
 import { createLogger } from "@nd-factory/core/log";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import { generateKeyPairSync, sign as signDer } from "node:crypto";
-import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
+import type { HandlerContext, HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import { describe, expect, it } from "vitest";
 import { makeInstallation } from "../../../../packages/core/test/fakes/response-keys.ts";
 import { kmsResponseKey } from "../../src/modules/machines/response-key.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
+import { machinesCreateHandler } from "../../src/modules/machines/registry.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/operations";
 import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
@@ -17,7 +18,7 @@ import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { checkRuntimeVersion } from "../../src/modules/machines/version.ts";
-import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, OWNER_NAME_GRANTS, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
+import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
 
 // エンドポイント machine のハートビートの照合と書き込み。表は偽の表、端末キーは WebCrypto の P-256 で作り、本物の proof で確かめる
 
@@ -32,7 +33,7 @@ const writes = (e: Env) => e.table.transactions.filter((items) => items.some((it
 
 describe("最初のハートビート（登録待ちから online へ）", () => {
   it("登録待ちから online へ移り、手元の会話の行とキーの保存先が残り、応答に owner_name と socket_url と token が入る", async () => {
-    const e = await newEnv({ grants: OWNER_NAME_GRANTS });
+    const e = await newEnv({ machine: { owner_name: "acme-owner" } });
     const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION, CONTAINER_A, CONTAINER_B], collector: "running", key_storage: "tpm" }, e.key) });
     expect(response.statusCode).toBe(200);
     const body = bodyOf(response);
@@ -48,6 +49,20 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ container_id: "dev-0", role: "organizer", name: "acme-organizer", ndf_version: "11.4.7", files: {}, expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
     expect(e.table.row("local", sessionKeyOf("dev-a", "conductor-1"))).toMatchObject({ container_id: "dev-a", container_name: "acme-dev-a", role: "conductor" });
     expect(e.table.row("local", sessionKeyOf("dev-b", "organizer-2"))).toMatchObject({ container_id: "dev-b", container_name: "acme-dev-b" });
+  });
+
+  it("画面の操作で作ったマシンは、最初のハートビートで持ち主の呼び名を受け取り、2 回目からは受け取らない（#944）", async () => {
+    const e = await newEnv();
+    const key = await makeKey();
+    const ctx = { principal: { kind: "human", userId: OWNER }, db: e.userDb, clock: e.deps.clock } as unknown as HandlerContext;
+    const created = await machinesCreateHandler(e.deps)({ name: "acme-pc-2", fingerprint: key.jkt }, ctx);
+    expect((await writeAtomically(e.userDb, created.writes)).ok).toBe(true);
+    const { token } = (created.result as unknown as { item: { token: string } }).item;
+    const first = await send(e, { token, key, body: heartbeatBody({}, key) });
+    expect(bodyOf(first)).toMatchObject({ owner_name: "acme-owner" });
+    const second = await send(e, { token: String(bodyOf(first)["token"]), key, nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    expect(bodyOf(second)).not.toHaveProperty("owner_name");
   });
 
   it("要求 1 回につき持ち主の操作の記録が 1 行でき、入口は machine で本文も token も載らない", async () => {

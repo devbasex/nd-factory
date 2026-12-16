@@ -8,7 +8,7 @@ import type { Db } from "@nd-factory/core/db";
 import { localReadAllowed } from "../local/visibility.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
-import { buildRegister, buildRetire, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
+import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
 import { wakeRequested } from "./runtime-updates.ts";
 
 // マシンを持ち主（利用者）に登録し、一覧を読み、登録を解除し、配布物を受け取る 4 つの操作のハンドラー。
@@ -46,6 +46,7 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
         version: 1,
         user_id: owner,
         machine_id: machineId,
+        ...(await ownerNameColumn(ctx.db, owner)),
         name: String(body["name"]),
         fingerprint: String(body["fingerprint"]),
         token_sha256: { current: sha256Hex(secret), retired: [] },

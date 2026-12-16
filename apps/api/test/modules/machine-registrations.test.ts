@@ -6,7 +6,7 @@ import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandl
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
-import { API_URL, bodyOf, heartbeatBody, machineRowNow, makeKey, MCH, newEnv, OWNER_NAME_GRANTS, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
+import { API_URL, bodyOf, heartbeatBody, machineRowNow, makeKey, MCH, newEnv, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
 
 // コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面の 2 つの操作のハンドラーを直に呼び、マシンの 2 つの経路は本物の
 // エンドポイント machine の処理へ要求を組んで送る。値はすべてテストの中で作った作り物
@@ -47,7 +47,7 @@ const wrong = (code: string): string => (code === "000000" ? "111111" : "000000"
 
 describe("コマンド 1 つの登録", () => {
   it("待っている → 見つかった → 常駐サービスを入れている → 動作環境の確認、と進み、token は端末キーに結ぶ", async () => {
-    const e = await newEnv({ grants: OWNER_NAME_GRANTS });
+    const e = await newEnv();
     const key = await makeKey();
     const issued = await issue(e);
     expect(issued.code).toMatch(/^ndfr_usr_/);
@@ -70,6 +70,7 @@ describe("コマンド 1 つの登録", () => {
     // 最初のハートビート（setup が送る）と、常駐サービスのハートビート（Docker の様子を載せる）
     const first = await send(e, { token, key, body: heartbeatBody({}, key) });
     expect(first.statusCode).toBe(200);
+    expect(bodyOf(first)["owner_name"]).toBe("acme-owner");
     expect((await stepOf(e, issued.machine_id))["step"]).toBe("installing");
     const next = String(bodyOf(first)["token"]);
     const nonce = first.headers["DPoP-Nonce"] ?? "";
@@ -146,8 +147,18 @@ describe("コマンド 1 つの登録", () => {
     expect((await stepOf(e, issued.machine_id))["step"]).toBe("declined");
   });
 
+  it("呼び名の無い持ち主の登録は、端末へ空の呼び名を返す", async () => {
+    const e = await newEnv();
+    e.table.seed("users", { ...e.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" })!, display_name: "" });
+    const key = await makeKey();
+    const issued = await issue(e);
+    expect(bodyOf(await claim(e, issued.code, key))).toEqual({ account: "", update: false });
+    const token = String(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))["token"]);
+    expect(bodyOf(await send(e, { token, key, body: heartbeatBody({}, key) }))).not.toHaveProperty("owner_name");
+  });
+
   it("登録済みのマシンで打つと、新しいマシンを作らず更新になる", async () => {
-    const e = await newEnv({ machine: { state: "online", containers: "ready" }, grants: OWNER_NAME_GRANTS });
+    const e = await newEnv({ machine: { state: "online", containers: "ready" } });
     const issued = await issue(e);
     const found = await claim(e, issued.code, e.key, { existing_machine_id: MCH });
     expect(bodyOf(found)).toEqual({ account: "acme-owner", update: true });
