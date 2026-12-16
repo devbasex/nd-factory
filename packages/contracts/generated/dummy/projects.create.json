@@ -104,6 +104,11 @@
       "ok": false,
       "status": 409,
       "reason": "repository_is_work"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_is_document_place"
     }
   ],
   "byRole": null,

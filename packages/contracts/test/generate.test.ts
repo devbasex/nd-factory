@@ -48,6 +48,7 @@ const GENERATED = [
   `${DUMMY_DIR}/projects.get.json`,
   `${DUMMY_DIR}/projects.create.json`,
   `${DUMMY_DIR}/projects.update.json`,
+  `${DUMMY_DIR}/shared_document_places.update.json`,
   `${DUMMY_DIR}/github_installations.list.json`,
   `${DUMMY_DIR}/github_installations.start.json`,
   `${DUMMY_DIR}/github_installations.verify.json`,

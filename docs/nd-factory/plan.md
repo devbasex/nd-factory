@@ -112,7 +112,7 @@
 
 ### 共有文書
 
-[#842](https://github.com/devbasex/nd-factory/issues/842) の設計（[共有文書](shared-documents.md)）が、オーナーの承認を待っている。承認の後に、[実装の Issue の案](shared-documents.md#実装の-issue-の案) を起票する。チャットモードの不具合の修正を優先し、空いた枠で流す。
+[#842](https://github.com/devbasex/nd-factory/issues/842) の設計（[共有文書](shared-documents.md)）は、承認が済んだ。[置き場を決める所](detail/users-and-teams.md#共有文書の置き場) ができ、続きは [実装の Issue の案](shared-documents.md#実装の-issue-の案) の順に作る。チャットモードの不具合の修正を優先し、空いた枠で流す。
 
 ## 波の決まり
 

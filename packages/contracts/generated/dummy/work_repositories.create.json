@@ -76,6 +76,11 @@
       "ok": false,
       "status": 409,
       "reason": "primary_repository_taken"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_is_document_place"
     }
   ],
   "byRole": null,

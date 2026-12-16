@@ -354,11 +354,12 @@
       "team_not_solo": "You can register a work repository only in a team for one person",
       "work_repository_exists": "You have already registered a work repository. Each person can have one",
       "repository_not_private": "This repository cannot be used because it could not be confirmed as private on GitHub. Check its visibility",
-      "repository_in_project": "This repository is already in another of your projects. Your team can see it there, so it cannot be your work repository",
+      "repository_in_project": "This repository is registered in a project. Your team can see it, so it cannot be a work repository or hold shared documents",
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
-      "value_too_long": "The value is too long. Keep it within 4,096 bytes"
+      "value_too_long": "The value is too long. Keep it within 4,096 bytes",
+      "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use"
     }
   },
   "held": {
@@ -1453,6 +1454,33 @@
       "nameTaken": "A secret with this name already exists. Edit it from the list",
       "deleteTitle": "Delete {{name}}?",
       "deleteBody": "You cannot undo this. Recovery backups keep it for up to 35 days. If the value was leaked, also revoke it at the service that issued it"
+    },
+    "sharedDocuments": {
+      "title": "Location for shared documents",
+      "lead": "A dedicated private repository where the team reads reports and diagrams made by AI",
+      "none": "Not set yet",
+      "open": "Choose a repository",
+      "change": "Change the repository",
+      "remove": "Remove the setting",
+      "keepNote": "The documents stay on GitHub even if you change or remove the setting",
+      "transferNote": "The location for shared documents is not carried over. The documents stay on GitHub",
+      "choose": "Dedicated private repository",
+      "notPrivate": "Not private, so it cannot be chosen",
+      "registered": "Already registered in the project, so it cannot be chosen",
+      "readers": {
+        "one": "You are the only person who can read this repository on GitHub",
+        "many": "{{people}} people can read this repository on GitHub. They can read the documents even if they are not on the team",
+        "full": "At least {{people}} people can read this repository on GitHub. They can read the documents even if they are not on the team",
+        "unknown": "We could not check how many people can read this repository on GitHub. Anyone who can read it can read the documents even if they are not on the team. Check its settings before you continue",
+        "open": "Check who can read it on GitHub"
+      },
+      "save": "Use this repository",
+      "saved": "Set the location for shared documents",
+      "removed": "Removed the location for shared documents",
+      "noRepositories": "There are no repositories to choose yet. Connect the GitHub App",
+      "connect": "Connect the GitHub App and choose repositories",
+      "connectMore": "Add a repository that is not listed",
+      "new": "Create a private repository on GitHub"
     }
   },
   "fields": {
@@ -1940,6 +1968,13 @@
         "required": "Enter a value",
         "tooLong": "The value is too long. Keep it within 4,096 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
+      }
+    },
+    "shared_document_places_update": {
+      "github_repo": {
+        "label": "Repository to use",
+        "required": "Choose a repository",
+        "invalid": "Choose the repository again"
       }
     }
   },

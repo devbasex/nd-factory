@@ -10,6 +10,7 @@ covers:
   - "apps/api/src/modules/projects/projects.ts"
   - "apps/api/src/modules/projects/repositories.ts"
   - "apps/api/src/modules/projects/rows.ts"
+  - "apps/api/src/modules/projects/shared-document-place.ts"
   - "apps/api/src/modules/projects/transfers.ts"
   - "apps/api/src/modules/teams/**"
   - "apps/api/src/modules/users/index.ts"
@@ -18,6 +19,7 @@ covers:
   - "apps/web/src/app/allowed-domains.ts"
   - "apps/web/src/app/github-flow.ts"
   - "apps/web/src/screens/project-new-github.tsx"
+  - "apps/web/src/screens/shared/private-repository.tsx"
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/team-create.tsx"
   - "apps/web/src/screens/me.tsx"
@@ -34,10 +36,10 @@ covers:
 | --- | --- | --- |
 | チームと席 | `modules/teams/` | チームを作る・招く・受ける・役割を変える・外す・自分で抜ける |
 | 席の規則 | `modules/teams/rules.ts` | 最後の持ち主を残すなどの判定 |
-| プロジェクト | `modules/projects/` | プロジェクトを作る・リポジトリを登録する・GitHub App の導入を結ぶ・割り当てを移す・プロジェクトを永久にアーカイブする |
+| プロジェクト | `modules/projects/` | プロジェクトを作る・リポジトリを登録する・GitHub App の導入を結ぶ・[共有文書の置き場](#共有文書の置き場)を決める・割り当てを移す・プロジェクトを永久にアーカイブする |
 | 利用者 | `modules/users/` の一部 | 設定を読む・変える |
 | 許可されたドメイン | `modules/allowed-domains/`・`app/allowed-domains.ts`・`screens/me-allowed-domains.tsx` | 登録の一覧・追加・削除と、ログインの間の読み出し。照合は contracts の `allowed-domain.ts`、開き方は `ui/external-link.ts` が持つ |
-| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx`・`screens/project-new-github.tsx` | 設定の「チーム」と「自分」の区分、チームを作るダイアログ、導入を結ぶ欄 |
+| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx`・`screens/project-new-github.tsx`・`screens/shared/private-repository.tsx` | 設定の「チーム」と「自分」の区分、チームを作るダイアログ、導入を結ぶ欄、非公開リポジトリを 1 つ選ぶ欄（仕事のリポジトリと共有文書の置き場で使う） |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
 
@@ -124,9 +126,10 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | 操作 | 照らすもの | 外れたときの応答 |
 | --- | --- | --- |
 | どれも | プロジェクトかチームが見える。呼び出した人（委任なら委任した人）が持ち主のままである | 404 `not_found`・403 `role_insufficient` |
-| `projects.create` | 主がある。同じリポジトリが重ならない。どれも本人が結んだ導入で許したリポジトリである。主が、同じチームのほかのプロジェクトの主でない。どれも本人の仕事のリポジトリでない | 409 `primary_repository_missing`・`repository_already_added`・`repository_not_allowed`・`primary_repository_taken`・`repository_is_work` |
+| `projects.create` | 主がある。同じリポジトリが重ならない。どれも本人が結んだ導入で許したリポジトリである。主が、同じチームのほかのプロジェクトの主でない。どれも本人の仕事のリポジトリでなく、本人に見えるプロジェクトの共有文書の置き場でもない | 409 `primary_repository_missing`・`repository_already_added`・`repository_not_allowed`・`primary_repository_taken`・`repository_is_work`・`repository_is_document_place` |
 | `projects.update` | 要求に添えた版のままである | 409 `version_mismatch` |
-| `repositories.add` | 主として足さない。まだ登録していない。許したリポジトリである。本人の仕事のリポジトリでない。プロジェクトの行の版 | 409 `primary_repository_exists`・`repository_already_added`・`repository_not_allowed`・`repository_is_work` |
+| `repositories.add` | 主として足さない。まだ登録していない。許したリポジトリである。本人の仕事のリポジトリでなく、本人に見えるプロジェクトの共有文書の置き場でもない。プロジェクトの行の版 | 409 `primary_repository_exists`・`repository_already_added`・`repository_not_allowed`・`repository_is_work`・`repository_is_document_place` |
+| `shared_document_places.update` | 要求に添えた版のままである。選べるリポジトリの条件は [共有文書の置き場](#共有文書の置き場) にある | 409 `version_mismatch` と、同じ節にある理由 |
 | `repositories.remove` | 主でない（`primary` が偽であることを削除の条件に入れる）。割り当てが変わっていない | 409 `primary_repository` |
 
 リポジトリの登録はプロジェクトの行の版を上げる。同時に届いた 2 つの登録が、同じリポジトリを 2 つ作らないためである。
@@ -152,6 +155,24 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 
 - **主の正本はリポジトリの行で、控えはメインの持ち主を指すだけにする**。控えの指すプロジェクトが今もこのチームのものかを、毎回本体を読んで確かめる。アーカイブと移しは控えを消さず、次にメインにする書き込みが置き換える。消し漏れで、メインにできなくなることが無い
 - **控えの行が無いプロジェクトは、リポジトリの行から見つける**。控えは後から足した行なので、前に作ったプロジェクトには無い。データの移行は要らない。もう重なっているメインがあっても、そのまま使える
+
+### 共有文書の置き場
+
+[共有文書](../shared-documents.md#置き場) を置く非公開リポジトリを、プロジェクトの設定で 1 つ決める（`shared_document_places.update`）。できているのは置き場を決める所だけで、文書を出す・読む部分はまだ無い。
+
+| 決まり | 中身 |
+| --- | --- |
+| 持ち方 | プロジェクトの行の `shared_documents`（リポジトリの名前と導入の ID）。リポジトリの行には足さないので、Issue とセッションの候補に出ない |
+| 決められる人 | 持ち主だけ。見られる範囲を決める操作なので `human_only` にする（P2）。外すのも同じ。`projects.update` は委任から呼べるので、操作を分ける |
+| 選べるもの | 本人が結んだ導入で許したリポジトリ（409 `repository_not_allowed`）のうち、サーバーが GitHub に聞いて `private` と確かめたもの（409 `repository_not_private`） |
+| 選べないもの | 本人の仕事のリポジトリ（409 `repository_is_work`）と、本人に見えるプロジェクトに登録したもの（409 `repository_in_project`）。ほかのプロジェクトの置き場は選べる。1 つのリポジトリを、フォルダを分けて複数のプロジェクトで使うためである |
+| 逆の向き | 本人に見えるプロジェクトの置き場を、プロジェクトのリポジトリにも仕事のリポジトリにも登録できない（409 `repository_is_document_place`）。見えないプロジェクトの置き場かどうかは答えない |
+| 並んだ要求 | プロジェクトの行の版を条件にする。同じプロジェクトへのリポジトリの登録も同じ版を上げるので、片方だけが通る |
+| 移したとき | 受け入れの書き込みで空に戻す。前のチームの文書を、新しいチームに黙って見せない。移すときの確認にも出す。GitHub の文書は残る |
+| 画面 | 設定の「チーム」の「プロジェクト」で開く、プロジェクトの設定に置く。メンバーには置き場の名前だけを出す。非公開でないものと、このプロジェクトに登録したものは、理由を添えて選べなくする。ほかの理由は、サーバーが断ったときに出す |
+| 読める人の数 | 決める前に `github_installations.list` の `readers_of` で聞き、100 人まで数えて出す。数えられなければ、GitHub の設定を見るよう案内する |
+
+読める人の一覧（`GET /repos/{owner}/{repo}/collaborators`）は、[GitHub の権限の一覧](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) では、Metadata の読み取りと導入の token で呼べる（2026-12-16 に調べた）。一方、同じ API の説明には、呼ぶ人に書き込みの権限が要るともあり、本物の App ではまだ試していない。数えられなくても案内に替わるので、どちらでも置き場は決められる。
 
 ### GitHub App の導入を結ぶ
 
@@ -221,7 +242,7 @@ sequenceDiagram
 | --- | --- |
 | 始める（`project_transfers.create`） | 今の持ち主が確定する。移す先は、確定する人が席を持つほかのチーム。席の無いチームは、無いチームと同じ 404 にする。今のチームか移す先が「1 人だけ」のチームなら 409 `team_solo`。差し替えか別の移しが残っていれば 409 |
 | 止める | 今のチームの人のマシンで動いているセッションを、画面の停止と同じ形で止める。会話と作業場所は残る。止まったと届くのを待つ |
-| 受け入れる（`project_transfers.accept`） | 移す先の持ち主が確定する。動いているセッションが 0 であることを読み、移しの ID が同じことを、割り当てを替える書き込みの条件に入れる。移す間はセッションを始められないので、読んだ後に増えない。止めている途中は 409 `state_mismatch`。「1 人だけ」のチームは受け入れられない（409 `team_solo`）。同じメインのプロジェクトがあれば 409 `primary_repository_taken`（[メインの重なり](#メインの重なり)） |
+| 受け入れる（`project_transfers.accept`） | 移す先の持ち主が確定する。動いているセッションが 0 であることを読み、移しの ID が同じことを、割り当てを替える書き込みの条件に入れる。移す間はセッションを始められないので、読んだ後に増えない。止めている途中は 409 `state_mismatch`。「1 人だけ」のチームは受け入れられない（409 `team_solo`）。同じメインのプロジェクトがあれば 409 `primary_repository_taken`（[メインの重なり](#メインの重なり)）。[共有文書の置き場](#共有文書の置き場) は空に戻す |
 | 取り下げる（`project_transfers.delete`） | 受け入れの前なら、今の持ち主ができる。止めたセッションは止まったままで、続けるには人が再開する。止め終えていれば印をすぐ消し、まだなら「取り下げた」と記して、止め終えた後に定期の処理が消す |
 
 - **印を、セッションを止めるより先に書く**。後に書くと、間に始まったセッションが停止から漏れる
