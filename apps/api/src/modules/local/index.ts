@@ -6,8 +6,8 @@ import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionInstructions, sessionReportsCreate } from "./containers.ts";
-import { buildDevContainersWrite, devContainersListHandler } from "./dev-containers.ts";
-import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
+import { buildDevContainersWrite, devContainersListHandler, devContainersUpdateHandler } from "./dev-containers.ts";
+import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsInterruptHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
 import { machineConcurrencyUpdateHandler } from "./machine-concurrency.ts";
 import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } from "./ndf-auths.ts";
@@ -59,15 +59,17 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "local_inputs.list": localInputsListHandler(deps),
     "local_inputs.create": localInputsCreateHandler(),
     "local_inputs.withdraw": localInputsWithdrawHandler(),
+    "local_inputs.interrupt": localInputsInterruptHandler(),
     ...sessionContainersHandlers(deps),
     ...ndfAuthHandlers(deps),
     "machine_teams.update": machineTeamsUpdateHandler,
     "machine_concurrency.update": machineConcurrencyUpdateHandler,
-    "dev_containers.list": devContainersListHandler,
+    "dev_containers.list": devContainersListHandler(deps),
+    "dev_containers.update": devContainersUpdateHandler,
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

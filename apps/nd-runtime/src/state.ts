@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { HOST_CONTAINER_ID, keyStorage, machineState } from "@nd-factory/contracts/rows/local";
+import { HOST_CONTAINER_ID, keyStorage, machineState, containerId } from "@nd-factory/contracts/rows/local";
 import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
@@ -56,6 +56,18 @@ const pausedRangeSchema = z.looseObject({
 });
 export type PausedRange = z.infer<typeof pausedRangeSchema>;
 
+/** 開発コンテナの会話の表示の選び。やめた後も残し、もう一度始めたときに同じ場所に続ける */
+const devContainerChoiceSchema = z.object({
+  /** 作り直しても同じコンテナとみなす単位（dev-containers.ts の `unitOf`） */
+  unit: z.string(),
+  /** 会話のコンテナの ID。作り直しても変えない */
+  container_id: containerId,
+  shown: z.boolean(),
+  /** 最後に設置した Docker のコンテナの ID と名前。まだなら null */
+  installed: z.object({ docker_container_id: z.string(), name: z.string() }).nullable(),
+});
+export type DevContainerChoice = z.infer<typeof devContainerChoiceSchema>;
+
 const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
@@ -65,6 +77,8 @@ const runtimeStateSchema = z.looseObject({
   titles: z.array(titleRecordSchema).optional().catch(undefined),
   /** 一度でも一覧に出た開発コンテナの Docker の ID と、最後に会話を集めていたか（`run` が書く。dev-containers.ts） */
   dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
+  /** 画面で選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
+  dev_container_choices: z.array(devContainerChoiceSchema).optional().catch(undefined),
   /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
   session_titles: z.boolean().optional(),
   /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */

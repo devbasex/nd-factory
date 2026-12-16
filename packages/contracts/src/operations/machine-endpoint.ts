@@ -19,11 +19,12 @@ import {
   collectorState,
   DEV_CONTAINERS_MAX,
   devContainer,
+  devContainerRequest,
   containerHostState,
   containerId,
   fileId,
   gapReason,
-  inputQuestionId,
+  inputAnswers, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -444,6 +445,8 @@ export const heartbeatResponse = z.object({
   // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
   // nd ランタイムはそれまで上限を割り振らない
   concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }).optional(),
+  // 持ち主が選んだ、開発コンテナの会話の表示（#793）。選んだ順に並べ、選び直すまで毎回載せる。nd ランタイムは自分の一覧に無い ID を読み飛ばす
+  dev_containers_wanted: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
   has_runtime_update: z.literal(true).optional(),
 });
@@ -512,8 +515,8 @@ export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["re
 // 1 回に渡す入力と、1 回に受ける結果の数の上限
 export const INPUT_BATCH_MAX = 16;
 
-// messages は、会話の文を受け取れる nd ランタイムだけが付ける。付けない前の版には、問いへの答えだけを返す
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional() });
+// messages は会話の文を、interrupts は応答の停止を受け取れる nd ランタイムだけが付ける。付けない前の版には返さない
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
@@ -521,7 +524,9 @@ export const machineInput = z.strictObject({
   container_id: containerId,
   session_id: wrapperId,
   question_id: inputQuestionId,
-  answers: questionAnswers,
+  answers: inputAnswers,
+  // 応答の停止にだけ付く
+  interrupt: z.literal(true).optional(),
   state: z.enum(["pending", "claimed"]),
 });
 export type MachineInput = z.infer<typeof machineInput>;

@@ -34,9 +34,11 @@ import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
+import { responseStopOf } from "./response-stop.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
+import { activityOf } from "./session-activity.ts";
 import { SessionActivity } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
 import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
@@ -266,6 +268,8 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
 
   // 画面から送った答えと文を読む。サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
   const readInputs = useCallback(async () => {
+    // 読めなかったら、次の読み直しでもう一度読む
+    delivering.current = true;
     const ids = reader.recentIds(INPUT_CONVERSATIONS);
     const reply = await client.call("local_inputs.list", itemsOf(ids.map((id) => ({ machine_id: machineId as never, container_id: containerId, session_id: id }))));
     const pages = ids.map((_, i) => pageOf<LocalInput>(reply, i));
@@ -568,6 +572,13 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const stopped = session !== null && isSessionStopped(machine, session, container);
   // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
+  // 最後に送った応答の停止。一覧に出るまでの間も、止めている途中とする
+  const [stopId, setStopId] = useState<string | null>(null);
+  const stopListed = stopId !== null && s.inputs.some((input) => input.input_id === stopId);
+  // 一覧に出たら忘れる。中継の切り替えが続いて一覧の範囲から外れた停止を、止めている途中へ戻さない
+  useEffect(() => {
+    if (stopListed) setStopId(null);
+  }, [stopListed]);
   // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   const answers = useMemo<QuestionAnswers | null>(() => {
@@ -602,24 +613,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     if (narrow) closePanel();
   };
   const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} />;
-  const composer = (
-    <MessageComposer
-      working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
-      stopped={stopped}
-      now={io.clock.epochMs()}
-      delayReason={delayReasonOf(machine, session)}
-      terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
-      preset={preset}
-      inputs={s.inputs}
-      history={() => sentTexts(transcript.units, s.inputs)}
-      online={online}
-      busy={action.busy}
-      send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", onSent)}
-      withdraw={(inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn")}
-      covered={panel !== null && narrow}
-      statusLine={statusLine}
-    />
-  );
 
   const head = <TopBar title={t("routes.localSession.title")} />;
   if (s.status === "notFound") {
@@ -657,6 +650,45 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const state = waitingItems.length > 0 ? "attention" : listed;
   const units = transcript.units;
   const behind = transcript.trimmedAfter !== null;
+  const activitySource = {
+    online,
+    machine,
+    session,
+    stopped: containerStopped || isStarting(container),
+    queue: isCurrent ? (queueRow?.queue ?? null) : null,
+    approvalsWaiting: approvals.waiting.length > 0,
+    units: behind ? [] : units,
+  };
+  // 応答を止められるのは、nd ランタイムが端末を動かしている会話だけ
+  const activity = isSession ? activityOf(activitySource, io.clock.epochMs()) : null;
+  const canStop = activity?.kind === "thinking" || activity?.kind === "tool";
+  const stopRequested = stopId !== null && !stopListed;
+  const stopResponse = () =>
+    action.run("local_inputs.interrupt", {}, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.stopping", (item) => {
+      setStopId(String(item["input_id"]));
+      // 途中と結果は、入力欄が読み直した値から出す
+      action.setNote(null);
+    });
+  const composer = (
+    <MessageComposer
+      working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
+      stopped={stopped}
+      now={io.clock.epochMs()}
+      delayReason={delayReasonOf(machine, session)}
+      terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
+      preset={preset}
+      inputs={s.inputs}
+      history={() => sentTexts(transcript.units, s.inputs)}
+      online={online}
+      busy={action.busy}
+      send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", onSent)}
+      withdraw={(inputId, onWithdrawn) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn", onWithdrawn)}
+      stop={canStop ? stopResponse : null}
+      stopState={stopRequested ? "stopping" : responseStopOf(s.inputs, io.clock.epochMs())}
+      covered={panel !== null && narrow}
+      statusLine={statusLine}
+    />
+  );
   const onOpenQueue = () => {
     if (!narrow) pane.setClosed(false);
   };
@@ -747,15 +779,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                     <ActionNotes action={action} online={online} />
                     <WaitingBand approvals={approvals.waiting} items={waitingItems} session={isSession} />
                     <SessionActivity
-                      source={{
-                        online,
-                        machine,
-                        session,
-                        stopped: containerStopped || isStarting(container),
-                        queue: isCurrent ? (queueRow?.queue ?? null) : null,
-                        approvalsWaiting: approvals.waiting.length > 0,
-                        units: behind ? [] : units,
-                      }}
+                      source={activitySource}
                       clock={io.clock}
                       queueSearch={withPanel(location.search, { panel: "queue" })}
                       onOpenQueue={onOpenQueue}

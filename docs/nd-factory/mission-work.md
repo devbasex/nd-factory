@@ -78,40 +78,15 @@ flowchart TB
 
 ### theme.md
 
-```markdown
----
-id: thm_01980f3a-7c1e-7c44-9a55-3d1f0b7e2c11
-status: active
----
-# 問い合わせの対応を、人が考える仕事だけにする
-
-## ねらい
-担当者が、製品を良くする提案に時間を使えるようにする。
-
-## 決めたことと理由
-- 2026-12-15 返事の下書きは AI、送るのは担当者にする
-  - 理由: 誤った返事を出したときの影響が大きい
-
-## まだ決めていないこと
-- 効果を何で見るか
-
-## 次に考えること
-どの種類の問い合わせから始めるかを、1 つに絞る。
-
-## 渡したもの
-- 2026-12-16 https://github.com/acme/web-app/issues/120
-```
+**`theme.md` の形の正本は、NDF の [`theme.json`](https://github.com/devbasex/ai-plugins/blob/main/plugins/ndf/contracts/domains/theme.json) である。** 頭書き・名前・セクションの並びと書く中身・見出しの言語ごとの対応表は、そこにだけ書く。形を変えるときも、見出しの言語を足すときも（Value 5）、`theme.json` を直す。ここには、その形を nd-factory がどう扱うかだけを書く。
 
 | 決まり | 理由 |
 | --- | --- |
-| `theme.md` のあるフォルダを、1 つのテーマにする。深さは問わない | 人の分け方に合わせる |
 | テーマの文書は、そのフォルダの下の Markdown と HTML と、`theme.md` がリンクで指す文書。下に別の `theme.md` があれば、その中は含めない | 1 つのテーマの文書が、離れたフォルダにあっても動かさずに済む |
-| 名前は最初の見出し、「前回決めたこと」は「決めたことと理由」の一番上。新しい決定は上に足す | 読む規則を 1 つにする |
-| ID は `theme.md` に持つ。フォルダの名前や URL からは作らない | フォルダの名前を変えても、URL と相談のつながりが切れない |
-| `status` は `active`・`paused`・`done`。最初の画面に出すのは `active` だけ | 終わりの無いテーマは `active` のままでよい。終わらせることを求めない |
-| 節が欠けていても開ける。欠けた所は「まだありません」にし、知らない節はそのまま出す | 人が手で直せる文書なので、形の違いで止めない |
-| 見出しは言語ごとの対応表で読む。最初に持つのは日本語だけ | 後から言語を足せる（Value 5） |
-| 同じ ID が 2 つあれば、パスの順で先のものを使い、後のものは「ID が重なっています」と出す | フォルダの写しで起きる。黙って選ばない |
+| URL と相談は、`theme.md` の ID で結ぶ | フォルダの名前を変えても、つながりが切れない |
+| 最初の画面に出すのは、状態が `active` のテーマだけ | 休んでいるものと終わったものを、続きに混ぜない |
+| セクションが欠けていても開く。欠けた所は「まだありません」にし、知らないセクションはそのまま出す | 人が手で直せる文書なので、形の違いで止めない |
+| 同じ ID が重なって使われない方のテーマには、「ID が重なっています」と出す | フォルダの写しで起きる。黙って選ばない |
 
 - **`theme.md` の無いフォルダも、「まだテーマにしていないフォルダ」に出す。** Markdown が直下にあるフォルダを並べ、中の文書はそのまま読める。「テーマにする」を押すと、AI が文書を読んで `theme.md` の案を作り、人が読んでから書く
 - 「新しく考えはじめる」は、`themes/<日付>-<短い名前>/theme.md` を作る。置き場は、相談の中で変えられる
@@ -297,22 +272,24 @@ MVV をキューより先にするのは、キューが着手してよいかを 
 
 ## NDF との分担
 
-nd-factory は、場（一覧・文書・相談の画面）と受け渡し（登録・材料・push・Issue）だけを持つ。どう考え、どう書くかは NDF の Skill に任せる。
+nd-factory は、場（一覧・文書・相談の画面）と受け渡し（登録・材料・push・Issue）だけを持つ。どう考え、どう書くかは NDF の Skill に任せ、`theme.md` の形も NDF が持つ。
 
-| 場面 | 使う NDF の Skill | nd-factory がすること |
+| 場面 | NDF が持つもの | nd-factory がすること |
 | --- | --- | --- |
+| `theme.md` の形を決める | 形の正本 [`theme.json`](https://github.com/devbasex/ai-plugins/blob/main/plugins/ndf/contracts/domains/theme.json) | 形を自分で決めず、正本のとおりに読み書きする。画面での扱いは [theme.md](#thememd) の節 |
 | 文書を書く | `document-drafting`・`document-style`・`document-sources` | 差分を見せ、押されたら push する |
 | Issue の文を作る | `requirements-design` の受け入れ条件 | 送信先と読める人を見せ、読んだ文だけを渡す |
 | MVV の改訂 | `development-workflow` の MVV の改訂 | Issue にして渡す |
 | 資料を外へ出す | `release`・`document-systems` | 何もしない |
 
-今の NDF に足りず、`devbasex/ai-plugins` に起票するもの:
+形を NDF に置くのは、nd-factory の外（エディターの Claude Code）で相談しても、同じ形で残るようにするためである。
+
+今の NDF に足りず、`devbasex/ai-plugins` に起票したもの:
 
 | 足りないもの | 無い間の扱い |
 | --- | --- |
 | テーマの相談を進める Skill。1 回に 1 つだけ問い、決めたことと理由と次に考えることを、`theme.md` の形で残す | 相談のコンテナへの案内の文に、同じ決まりを短く書く |
 | 外へ渡す文から、内輪の名前・人・金額を見つける検査 | nd-factory が上の表の形だけを見る |
-| `theme.md` の形の決まり。nd-factory の外（エディターの Claude Code）で相談しても、同じ形で残るようにする | この設計の形を正本にする。NDF に移ったら、そちらを指す |
 
 ## 考える材料
 
@@ -378,7 +355,7 @@ nd-factory は、場（一覧・文書・相談の画面）と受け渡し（登
 | 6 | 新しいプロジェクトにする | [#822](https://github.com/devbasex/nd-factory/issues/822) | 5 |
 | 7 | 説明の資料にする | [#823](https://github.com/devbasex/nd-factory/issues/823) | 3 |
 | 8 | 考える材料の 1 行 | [#824](https://github.com/devbasex/nd-factory/issues/824) | 1・#804。理由 (1) だけは 5 も |
-| — | NDF に足りない 3 つ | [ai-plugins#6296](https://github.com/devbasex/ai-plugins/issues/6296)・[ai-plugins#6297](https://github.com/devbasex/ai-plugins/issues/6297)・[ai-plugins#6298](https://github.com/devbasex/ai-plugins/issues/6298) | 無し |
+| — | NDF に足す 3 つ（1 つ目の `theme.md` の形は済み） | [ai-plugins#6296](https://github.com/devbasex/ai-plugins/issues/6296)・[ai-plugins#6297](https://github.com/devbasex/ai-plugins/issues/6297)・[ai-plugins#6298](https://github.com/devbasex/ai-plugins/issues/6298) | 無し |
 
 4〜8 は、待つものが済めば並べて進められる。すべてに共通の受け入れ条件は次のとおりにする。
 

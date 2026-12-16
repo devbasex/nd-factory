@@ -95,6 +95,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   };
   const finished = finishedUpdate(row.runtime_update, context.runtimeVersion, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
+  const devRequests = row.dev_container_requests?.filter((r) => request.dev_containers?.some((c) => c.docker_container_id === r.docker_container_id) ?? true) ?? [];
+  if (devRequests.length < (row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
   const also: TransactItem[] = [];
   if (!request.paused) {
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
@@ -158,6 +160,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
+      ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...(runtimeUpdateWanted(row, context.runtimeVersion, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),
     },
   };

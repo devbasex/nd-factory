@@ -11702,7 +11702,6 @@
                       ]
                     },
                     "answers": {
-                      "minItems": 1,
                       "maxItems": 4,
                       "type": "array",
                       "items": {
@@ -11710,6 +11709,10 @@
                         "minLength": 1,
                         "maxLength": 4000
                       }
+                    },
+                    "interrupt": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "state": {
                       "type": "string",
@@ -13343,9 +13346,28 @@
                             "enum": [
                               "not_installed",
                               "shown",
+                              "install_failed",
                               "node_missing",
                               "read_only",
                               "stopped"
+                            ]
+                          },
+                          "container_id": {
+                            "type": "string",
+                            "pattern": "^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$"
+                          },
+                          "requested": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "show",
+                                  "hide"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           }
                         },
@@ -13353,7 +13375,8 @@
                           "docker_container_id",
                           "name",
                           "source",
-                          "state"
+                          "state",
+                          "requested"
                         ],
                         "additionalProperties": false
                       }

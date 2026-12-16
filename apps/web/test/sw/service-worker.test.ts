@@ -8,7 +8,7 @@ import { CONFIG, fakeCaches } from "./fake-caches.ts";
 type Handler = (event: unknown) => void;
 const ORIGIN = "https://app.example.invalid";
 
-async function load(network: (path: string) => Response | Error) {
+async function load(network: (path: string, signal?: AbortSignal | null) => Response | Error | Promise<Response>) {
   vi.resetModules();
   globalThis.indexedDB = new IDBFactory();
   const fake = fakeCaches();
@@ -34,10 +34,10 @@ async function load(network: (path: string) => Response | Error) {
     registration: { showNotification: async (title: string, options: NotificationOptions) => void shown.push({ title, ...options }) },
     location: new URL(ORIGIN),
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
-    fetch: async (input: string | Request) => {
+    fetch: async (input: string | Request, init?: RequestInit) => {
       const path = typeof input === "string" ? input : new URL(input.url).pathname;
       fetched.push(path);
-      const answer = network(path);
+      const answer = network(path, init?.signal);
       if (answer instanceof Error) throw answer;
       return answer;
     },
@@ -104,6 +104,24 @@ describe("Service Worker", () => {
     body = { broken: true };
     await sw.request("/config.json");
     expect(await sw.config("nd-shell-v2")).toBe("second");
+  });
+
+  it("設定の値の応答が返らなければ、上限で待つのをやめて、保存した値を返す", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    let answering = true;
+    const sw = await load((path, signal) =>
+      path !== "/config.json" || answering
+        ? online("first")(path)
+        : new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new DOMException("timeout", "TimeoutError")))),
+    );
+    await sw.lifecycle("install");
+    answering = false;
+    const reply = sw.request("/config.json");
+    await vi.waitFor(() => expect(sw.fetched.filter((path) => path === "/config.json")).toHaveLength(2));
+    limit.abort();
+    expect(((await (await reply)!.json()) as { client_id: string }).client_id).toBe("first");
+    timeout.mockRestore();
   });
 
   it("旧い版の値がどれも形に合わず設定を読めなければ、install を失敗させる", async () => {
