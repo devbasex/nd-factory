@@ -158,7 +158,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
   );
 }
 
-/** キューのパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にする */
+/** 進捗のパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にする */
 export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]; queue: ReactNode | null }) {
   const { t } = useI18n();
   return (

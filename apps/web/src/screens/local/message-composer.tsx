@@ -5,6 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { checkFields } from "../shared/form.ts";
+import { isDelayed } from "./message-delay.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
 // 手元の会話へ文を送る欄（#401）。送った文は、終わっていないものと渡せなかったものと、最後の 1 つを、状態を添えて並べる
@@ -28,6 +29,11 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
+  // 今の時刻と、渡っていない文に出す理由
+  now: number;
+  delayReason: MessageKey;
+  // 端末が選択画面の答えを待っている。画面からは答えられない
+  terminalWaiting: boolean;
   preset?: ComposerPreset | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
@@ -36,7 +42,7 @@ export type MessageComposerProps = {
   covered?: boolean;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, preset = null, send, withdraw, covered = false }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, covered = false }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -85,6 +91,7 @@ export function MessageComposer({ inputs, online, busy, working, stopped, preset
                   </Button>
                 ) : null}
               </p>
+              {!stopped && isDelayed(input, now) ? <p className="nd-note" data-part="delay">{t(delayReason)}</p> : null}
             </div>
           );
         })}
@@ -93,6 +100,7 @@ export function MessageComposer({ inputs, online, busy, working, stopped, preset
         <p className="nd-note">{t("local.message.stopped")}</p>
       ) : (
         <>
+          {terminalWaiting ? <p className="nd-note" role="status">{t("local.message.terminalWaiting")}</p> : null}
           <div className="nd-composer-box">
             <label className="nd-visually-hidden" htmlFor={id}>
               {t("local.message.label")}

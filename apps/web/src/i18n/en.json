@@ -279,6 +279,7 @@
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "primary_repository_missing": "Choose one primary repository",
       "primary_repository_exists": "The project already has a primary repository",
+      "primary_repository_taken": "This team already has a project with the same primary repository",
       "primary_repository": "The primary repository cannot be removed",
       "repository_not_allowed": "This repository cannot be added. Connect the GitHub App again and choose this repository",
       "repository_already_added": "This repository is already added",
@@ -907,7 +908,8 @@
       "items": {
         "team": "Team to assign",
         "primary": "Primary",
-        "sub": "Sub"
+        "sub": "Sub",
+        "primaryOf": "Primary of {{project}}"
       },
       "installationStates": {
         "active": "Available",
@@ -915,11 +917,15 @@
       },
       "empty": {
         "installations": "The GitHub App is not installed for this team",
-        "repositories": "No repositories can be registered"
+        "unlinked": "“{{team}}” is not connected to the GitHub App yet",
+        "repositories": "The GitHub App has no repositories available to “{{team}}”",
+        "primary": "Every repository available to “{{team}}” is already the primary of another project. Within a team, a repository can be the primary of only one project"
       },
       "memberNote": "Ask a team owner to create the project",
       "actions": {
-        "create": "Create"
+        "create": "Create",
+        "addRepositories": "Add repositories through the GitHub App",
+        "createIn": "Create in “{{team}}”"
       },
       "states": {
         "failed": "Could not create"
@@ -2067,10 +2073,20 @@
       "placeholder": "Reply to Claude",
       "keys": "Press Enter to send and Shift+Enter for a new line.",
       "queued": "Your message is delivered when the current work ends.",
-      "stopped": "This session is stopped. Resume it to continue the conversation"
+      "stopped": "This session is stopped. Resume it to continue the conversation",
+      "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
+      "delay": {
+        "offline": "Your machine is offline. The message is delivered when it is back online",
+        "paused": "Your machine is paused. The message is delivered when you resume it",
+        "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer and the response ends",
+        "terminal": "The terminal on your machine is waiting for an answer. Answer it there so the message can be delivered",
+        "working": "Claude is still responding. The message is delivered when it finishes",
+        "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
+        "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine"
+      }
     },
     "panel": {
-      "queue": "Queue",
+      "queue": "Progress",
       "run": "Run details",
       "approval": "Approval material",
       "question": "Decision material"
@@ -2088,12 +2104,12 @@
     },
     "queue": {
       "band": {
-        "open": "Open the queue",
+        "open": "Open progress",
         "approval": "Awaiting approval {{count}}",
         "failed": "Failed {{count}}",
         "running": "Running {{count}}",
         "waiting": "Waiting {{count}}",
-        "none": "No queue"
+        "none": "No runs"
       },
       "group": {
         "approval": "Awaiting approval",
@@ -2109,7 +2125,7 @@
       "over": "Over the limit for now because resumed Issues are running",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf queue --resume in the terminal, to continue from where it paused",
-      "empty": "This session has no queue. Ask in the conversation to develop Issues, or run ndf queue --detach in the terminal, to start one. Running and waiting Issues appear here",
+      "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf queue --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
@@ -2139,11 +2155,12 @@
         "other_machine": "Running on another machine"
       },
       "run": {
-        "back": "Back to the queue",
+        "back": "Back to progress",
         "cost": "Cost",
         "started": "Started",
         "updated": "Last change",
         "step": "Current step: {{step}}",
+        "stoppedStep": "Stopped at step: {{step}}",
         "steps": "Steps",
         "noSteps": "This NDF version does not report progress per step. Only the current step and state are shown",
         "output": "End of the failed step's output",
@@ -2151,7 +2168,9 @@
         "retries": "Retried {{count}} times",
         "duration": "{{m}} min {{s}} s",
         "pr": "PR #{{pr}}",
-        "notFound": "This run is not in the session's queue"
+        "notFound": "This run is not in this session",
+        "place": "{{at}} / {{total}}",
+        "elapsed": "{{time}} elapsed"
       },
       "step": {
         "done": "Done",

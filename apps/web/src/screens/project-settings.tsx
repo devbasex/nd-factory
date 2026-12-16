@@ -2,6 +2,7 @@ import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { useCallback, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { githubSettingsPath } from "../app/github-flow.ts";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -16,6 +17,8 @@ import { PendingBadge } from "../ui/pending-badge.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
+import { unregisteredRepos } from "./local/new-session.ts";
+import { availableRepositories } from "./project-new-github.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -189,10 +192,9 @@ function AddRepository({
   const installations = useScreenRead(spec, client, io);
   const [repo, setRepo] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const known = new Set(registered.map((r) => r.github_repo));
   const candidates =
     installations.kind === "rows" || installations.kind === "empty"
-      ? [...new Set(installations.value.filter((i) => i.state === "active").flatMap((i) => i.repositories))].filter((r) => !known.has(r))
+      ? unregisteredRepos(availableRepositories(installations.value), registered.map((r) => r.github_repo))
       : null;
 
   const add = () => {
@@ -208,7 +210,16 @@ function AddRepository({
 
   if (installations.kind === "loading") return null;
   if (candidates === null) return <p className="nd-note">{t("screens.projectSettings.items.unread")}</p>;
-  if (candidates.length === 0) return <p className="nd-note">{t("screens.projectSettings.empty.candidates")}</p>;
+  if (candidates.length === 0) {
+    return (
+      <div data-part="no-candidates">
+        <p className="nd-note">{t("screens.projectSettings.empty.candidates")}</p>
+        <Link className="nd-link-block" to={githubSettingsPath(project.team_id)}>
+          {t("screens.projectNew.actions.addRepositories")}
+        </Link>
+      </div>
+    );
+  }
   return (
     <div data-part="add">
       <SelectField

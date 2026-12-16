@@ -33,14 +33,15 @@ export function withPanel(search: string, values: { panel: PanelKind } & Readonl
   return `?${params}`;
 }
 
-/** 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える） */
-export function SidePanel({ kind, onClose, children }: { kind: PanelKind; onClose: () => void; children: ReactNode }) {
+/** 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。auto は、人が開いたのでなく初めから開いたか */
+export function SidePanel({ kind, auto, onClose, children }: { kind: PanelKind; auto: boolean; onClose: () => void; children: ReactNode }) {
   const { t } = useI18n();
   const panel = useRef<HTMLElement>(null);
-  // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない
+  const openedByPerson = useRef(!auto);
+  // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない
   useEffect(() => {
     const opener = document.activeElement;
-    panel.current?.focus({ preventScroll: true });
+    if (openedByPerson.current) panel.current?.focus({ preventScroll: true });
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };

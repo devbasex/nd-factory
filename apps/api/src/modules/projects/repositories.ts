@@ -1,19 +1,16 @@
 import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
-import { projectCodec, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
+import { projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { cond, deleteIfVersion, replaceRead } from "@nd-factory/core/conditional-write";
-import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
 import { repositoryToCreate } from "./projects.ts";
-import { load, loadAll, type Loaded, ownedProject, projectPk, projectUnchanged } from "./rows.ts";
+import { claims, load, ownedProject, projectPk, projectUnchanged, repositoriesOf } from "./rows.ts";
 
 // repositories.list・repositories.add・repositories.update・repositories.remove
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
-
-const repositoriesOf = (db: Db, projectId: string): Promise<Loaded<RepositoryRow>[]> => loadAll(db, repositoryCodec, projectPk(projectId), "REPO#");
 
 export const repositoriesListHandler =
   (_deps: ProjectModuleDeps): Handler =>
@@ -31,16 +28,6 @@ export const repositoriesListHandler =
     }));
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
-
-const CLAIMS = Symbol("projects.repository-claims");
-
-// 要求の中で先に key を取った要素か。組み直しの呼び直しは同じ実行の ID で来るため、取ったままになる
-function claims(ctx: HandlerContext, key: string): boolean {
-  const taken = (ctx.requestScope.get(CLAIMS) ?? new Map()) as Map<string, string>;
-  ctx.requestScope.set(CLAIMS, taken);
-  if (!taken.has(key)) taken.set(key, ctx.attemptId);
-  return taken.get(key) === ctx.attemptId;
-}
 
 export const repositoriesAddHandler =
   (deps: ProjectModuleDeps): Handler =>

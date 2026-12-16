@@ -37,6 +37,8 @@ const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link", "githu
 const WRITER_ROWS = ["delegation_used"];
 // GitHub App の導入を結ぶ流れ（#5）で足した行（取引・結んだ導入）
 const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
+// メインの重なりを防ぐ（#775）ために足した行
+const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
@@ -74,7 +76,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });

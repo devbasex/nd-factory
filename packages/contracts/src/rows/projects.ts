@@ -5,7 +5,7 @@ import { idOf } from "../ids.ts";
 import { gitBranch, githubRepo, utcDateTime } from "../values.ts";
 import { expireAt, identifier, overwriteRow, type RowKey, seqKey, uuid, versionlessRow } from "./common.ts";
 
-// db-projects の行（プロジェクト・割り当て・リポジトリ・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
+// db-projects の行（プロジェクト・割り当て・リポジトリ・メインの控え・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
 // プロジェクトと割り当ては全体の設計の列のまま
 
 // 索引 transfers の区切りの値
@@ -76,6 +76,17 @@ export const repositoryRow = overwriteRow(1, {
 export type RepositoryRow = z.infer<typeof repositoryRow>;
 export const repositoryKey = (row: RepositoryRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `REPO#${row.repo_id}` });
 
+// チームの中で、リポジトリをメイン（主）にしているプロジェクトの控え（TEAM#<チーム> / PRIMARY#<リポジトリ>）。上書き。
+// 並んだ作成と移しの受け入れを同じ行の条件で 1 つずつ通すための行で、主の正本はリポジトリの行。割り当てを外しても消さないので、
+// 読む側は、指すプロジェクトが今もこのチームのものかを確かめる（docs/nd-factory/detail/users-and-teams.md の「メインの重なり」）
+export const primaryRepositoryRow = overwriteRow(1, {
+  team_id: idOf("team"),
+  github_repo: githubRepo,
+  project_id: idOf("prj"),
+});
+export type PrimaryRepositoryRow = z.infer<typeof primaryRepositoryRow>;
+export const primaryRepositoryKey = (row: Pick<PrimaryRepositoryRow, "team_id" | "github_repo">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `PRIMARY#${row.github_repo.toLowerCase()}` });
+
 // 渡した GitHub の token の記録（PROJECT#<プロジェクト> / GHTOKEN#<期限>#<実行>#<連番>）。追記だけで、token の期限で TTL。
 // lane_id はホステッドの 1 回の実行の ID（tokens.ts の runnerTokenClaims と同じ）
 // 連番は記録を足したときのプロジェクトの行の gh_token_generation の値。token の値と識別は #33 の答えで足す
@@ -130,6 +141,7 @@ export const projectCodec = rowCodec({ latest: { version: 1, schema: projectRow 
 export const assignmentCodec = rowCodec({ latest: { version: 1, schema: assignmentRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: assignmentKey });
 export const repositoryCodec = rowCodec({ latest: { version: 1, schema: repositoryRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: repositoryKey });
 export const githubTokenCodec = rowCodec({ latest: { version: 1, schema: githubTokenRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: githubTokenKey });
-// #5 で足した行で、前の版の行が無いため旧形式の補いを持たない
+// #5 と #775 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const githubFlowCodec = rowCodec({ latest: { version: 1, schema: githubFlowRow }, writeVersion: 1, keyOf: githubFlowKey });
 export const githubInstallationCodec = rowCodec({ latest: { version: 1, schema: githubInstallationRow }, writeVersion: 1, keyOf: githubInstallationKey });
+export const primaryRepositoryCodec = rowCodec({ latest: { version: 1, schema: primaryRepositoryRow }, writeVersion: 1, keyOf: primaryRepositoryKey });

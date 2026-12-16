@@ -1,5 +1,5 @@
 // 操作の結果が、ほかの画面へ反映されるかを確かめる。使い方: node flow.mjs http://localhost:8017/
-/* global URL, console, process */
+/* global URL, console, document, innerWidth, process */
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(new URL('../../../../apps/web/package.json',import.meta.url))('@playwright/test');
@@ -28,5 +28,13 @@ await p.selectOption('#ts','globex');await ok('メンバーには作成を出さ
 await p.click('#tb');await p.click('[data-t=globex]');await ok('チームで絞る','#cls','web-app-dev',1);await p.click('#cls [data-new]');await ok('絞ったチームだけ','#np','shop');await p.click('#nw button >> nth=0');
 await p.keyboard.press('Control+k');await p.keyboard.type('監査');await p.keyboard.press('Enter');await p.waitForTimeout(80);await ok('検索 → 設定','.op','監査ログ');
 await p.click('#ac');await p.click('.mn button');await ok('動かないボタンの知らせ','.toast','モックでは動きません');
+await p.goto('about:blank');await p.goto(U+'#ndf');await p.waitForTimeout(100);const nk=k=>p.click(`[data-nk="${k}"]`),na=k=>p.click(`[data-nact=${k}]`),ns=k=>p.click(`[data-nsc=${k}]`),nr='.sl:has([data-nk="relay.context_limit"])';
+await ok('ndf設定: 効く値と決めたスコープ',nr,'400,000 token リポジトリ');await shot('ndf');await nk('relay.context_limit');await ok('ndf設定: ほかのスコープの値も出す','.lad','300,000');await ok('ndf設定: 削除の前に次の値','.bd','削除すると、この場所では、400,000（リポジトリ）が効きます');await shot('ndf-user');
+await p.selectOption('#npl','3');await ns('pc');await ok('ndf設定: 所有PC の値が効く',nr,'250,000 token 所有PC');await ok('ndf設定: 削除の後はユーザーの値','.bd','300,000（ユーザー）');await p.fill('#nvi','abc');await na('set');await ok('ndf設定: 形の違う値を断る','.ner','1 以上の整数');await shot('ndf-error');await p.fill('#nvi','200000');await ok('ndf設定: 保存の前に効く値','#npv','200,000（所有PC）');
+await na('off');await p.fill('#nvi','200000');await na('set');await ok('ndf設定: オフラインは反映前','.bd','がつながったら反映します');await ok('ndf設定: 反映前は今の値のまま',nr,'250,000 token 所有PC 反映前');await shot('ndf-offline');await na('off');await ok('ndf設定: つながると反映',nr,'200,000 token 所有PC');await na('unset');await ok('ndf設定: 削除すると次の値',nr,'300,000 token ユーザー');
+await p.selectOption('#npl','0');await nk('run.repairs');await ns('repo');await ok('ndf設定: 小さい方が効く','.sl:has([data-nk="run.repairs"])','2 回 ユーザー');await p.fill('#nvi','1');await na('set');await ok('ndf設定: リポジトリは Pull Request にする','.pick','リポジトリの変更 1 件');await shot('ndf-repo');await na('pr');await ok('ndf設定: Pull Request の知らせ','.toast','Pull Request を作成しました');
+await nk('test.suites');await ok('ndf設定: コマンドの設定は変えられない','.bd','コマンドを含む設定です');await ok('ndf設定: 変更の欄を出さない','.bd','変更に加える',1);await nk('queue.concurrency');await na('lim');await ok('ndf設定: 同時実行の上限へ移る','.op .sh','同時実行の上限');
+await p.goto('about:blank');await p.goto(U+'?nd=b#ndf');await p.waitForTimeout(100);await ok('案 B: ユーザー','.op .sh','NDF（ユーザー）');await shot('ndf-b');await prefs('自分のマシン','NDF（所有PC・コンテナ）');await ok('案 B: リポジトリの値は別の区分','.nsc','リポジトリ',1);
+for(const [w,h] of [[390,800],[834,1000]]){await p.setViewportSize({width:w,height:h});await p.goto('about:blank');await p.goto(U+'#ndf');await p.waitForTimeout(100);await nk('relay.context_limit');const o=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(o>0)ng++;console.log(o>0?'NG':'OK','ndf設定: はみ出さない',w,o);await shot('ndf-'+w)}await p.setViewportSize({width:1360,height:860});
 for(const s of ['?s=first','?s=invited']){await p.goto(U+s);await p.waitForTimeout(100);await ok(s+' 下端に見本の値を出さない','footer','$9.80',1)}
 console.log('NG',ng,'errors',e);await b.close();

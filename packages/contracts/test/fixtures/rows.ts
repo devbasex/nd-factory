@@ -5,7 +5,7 @@ import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, appr
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
-import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -482,6 +482,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: githubInstallationKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: USR, installation_id: 1, repository_ids: [2, 3], linked_at: AT },
+  },
+  primary_repository: {
+    schema: primaryRepositoryRow,
+    keyOf: primaryRepositoryKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, github_repo: "acme/App", project_id: PRJ },
   },
   sprint: {
     schema: sprintRow,

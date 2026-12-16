@@ -41,6 +41,9 @@ function returnOf(params: URLSearchParams): GithubReturn {
   return { refused: params.get("setup_action") === "request" ? "requested" : "cancelled" };
 }
 
+/** チームの設定の「GitHub App 連携」の項目 */
+export const githubSettingsPath = (teamId: string): string => `${generatePath(routePath("R9"), { teamId })}?item=github`;
+
 /**
  * GitHub の戻り先（/github/return）の検索の値を保存し、次に開くパスを返す。起動が URL を置き換える前に呼ぶ。
  * この流れの戻りなら始めたチームの R9 の GitHub との接続の項目、始めた記録の無い戻り（GitHub の画面から直に来たなど）なら / を返す
@@ -50,7 +53,7 @@ export function keepGithubReturn(storage: FlowStorage, search: string): string {
   const flow = readFlow(storage);
   if (flow === null || params.get("state") !== flow.state) return "/";
   storage.setItem(GITHUB_FLOW_KEY, JSON.stringify({ ...flow, returned: returnOf(params) } satisfies GithubFlow));
-  return `${generatePath(routePath("R9"), { teamId: flow.teamId })}?item=github`;
+  return githubSettingsPath(flow.teamId);
 }
 
 /** そのチームの流れの戻りを 1 度だけ受け取る。認可コードは 1 回しか使えないため、渡したら消す */

@@ -14,14 +14,14 @@ import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 const { read, write, human } = ownedBy("#5");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
-// projects.create はプロジェクト・主リポジトリ・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
-// 5 + 10 = 15 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
+// projects.create はプロジェクト・主リポジトリ・メインの控え・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
+// 6 + 10 = 16 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
 // どちらも、呼び出し元が今も持ち主であることの席の照らしが 1 件加わる（要素ごとにチームが違うときが最大）。
 // 主体が人のときは要求元の対応の行とセッションの取り消しの行の照らしの 2 件が 1 回だけ入るため、
 // 上限は 100 件から 2 件を残して決める（データの文書の「人の書き込みの要求元の照らし」）。
-// projects.create は 6 × 16 + 2 = 98 件、repositories.add は 19 × 5 + 2 = 97 件
+// projects.create は 5 × 17 + 2 = 87 件、repositories.add は 19 × 5 + 2 = 97 件
 const SUB_REPOSITORIES_MAX = 10;
-const PROJECTS_CREATE_MAX_ITEMS = 6;
+const PROJECTS_CREATE_MAX_ITEMS = 5;
 const REPOSITORIES_ADD_MAX_ITEMS = 19;
 
 // プロジェクトの名前（画面の「プロジェクトを作る」の 1〜100 字）
@@ -182,6 +182,9 @@ const REPOSITORY_REASONS = [
   { code: "repository_already_added", status: 409, when: "always" },
 ] as const;
 
+// 同じチームの別のプロジェクトが、同じリポジトリをもうメインにしている（#775）
+const PRIMARY_TAKEN = { code: "primary_repository_taken", status: 409, when: "always" } as const;
+
 // GitHub App を設定していない設置
 const APP_UNCONFIGURED = { code: "github_app_unconfigured", status: 409, when: "always" } as const;
 // 取引が無い・期限切れ・ほかの人かほかのセッションかほかのチームのもの・済んだものを分けない（ほかの人の取引の有無を伝えない）
@@ -311,7 +314,7 @@ export const PROJECT_OPERATIONS = [
   }),
   human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }, {
     fields: CREATE_FIELDS,
-    reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, ...REPOSITORY_REASONS],
+    reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, PRIMARY_TAKEN, ...REPOSITORY_REASONS],
     item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
@@ -473,6 +476,7 @@ export const PROJECT_OPERATIONS = [
   human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
     item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),
     sameTarget: ["transfer_id"],
+    reasons: [PRIMARY_TAKEN],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     examples: { normal: [one({ transfer_id: INCOMING.transfer_id, project_id: INCOMING.project_id })], edge: [] },
   }),

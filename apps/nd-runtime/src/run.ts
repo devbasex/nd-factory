@@ -17,6 +17,7 @@ import {
   authReportsResponse,
   sessionReportsResponse,
   STATUS_BATCH_MAX,
+  type HeartbeatContainers,
   type HeartbeatPlace,
   type HeartbeatQueue,
   type HeartbeatRequest,
@@ -115,6 +116,7 @@ import {
   type SnapshotSession,
 } from "./status.ts";
 import { watchFiles } from "./tail.ts";
+import { terminalAwaitsChoice } from "./terminal.ts";
 import { isSessionContainer } from "./title-source.ts";
 import { createTitleManager, type TitleLog } from "./titles.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
@@ -326,6 +328,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
   const aliveProcesses = new Set<string>();
   const goneProcesses = new Set<string>();
+  /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナ */
+  let waitingTerminals: ReadonlySet<string> = new Set();
   /** 最後に収集コンテナで読めた、問いの状態 */
   let questions: (QuestionState & { container_id: string })[] = [];
   /** 会話ごとの文の受け渡しの状態。置いたときは、置いた後の状態に替える */
@@ -436,6 +440,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
   const sessionQueues = new Map<string, SessionQueue>();
   const sentQueues = new Map<string, string>();
+  /** キューに題の無い Issue の、GitHub から読めた題（セッションの ID ごと） */
+  const issueTitles = new Map<string, Map<number, string>>();
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
   let concurrencySettings: ConcurrencySettings | null = null;
@@ -448,13 +454,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     let changed = false;
     const read = new Map<string, SessionQueue | null>();
     for (const { session_id } of running) {
-      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, signal);
+      const known = issueTitles.get(session_id) ?? new Map<number, string>();
+      issueTitles.set(session_id, known);
+      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, signal);
       read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
       changed = true;
     }
     for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
+    for (const session_id of issueTitles.keys()) if (!read.has(session_id)) issueTitles.delete(session_id);
     for (const session_id of appliedLimits.keys()) if (!read.has(session_id)) appliedLimits.delete(session_id);
     await balanceQueues(read);
     return changed;
@@ -620,6 +629,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       }),
     );
   };
+  /** 動いているセッションのコンテナの端末が、選択画面の答えを待っているかを見る */
+  const checkTerminals = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
+    const found = await Promise.all(
+      sessions.map(async ({ session_id, state }) => (state === "running" && (await terminalAwaitsChoice(sessionContainers.runnerOf(session_id, "tmux"))) ? [session_id] : [])),
+    );
+    waitingTerminals = new Set(found.flat());
+  };
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
   const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
     if (notice.process === undefined) return undefined;
@@ -629,7 +645,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       return last?.kind === "ended" ? undefined : last;
     }
     if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice.containerId, notice.sessionId)) return { kind: "asking", at };
-    return { kind: notice.working === true ? "working" : "waiting", at };
+    return { kind: notice.working === true ? "working" : "waiting", at, ...(waitingTerminals.has(notice.containerId) ? { terminal_waiting: true as const } : {}) };
   };
   /** 知らせた後にセッションファイルが消えた会話。その置き場の今のセッションファイルを読めていないものは除く */
   const vanished = (): ReportedSession[] => {
@@ -1008,6 +1024,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       // 登録が済んで Docker を使えると分かったら、セッションと認証が待たずに済むよう、イメージを裏で用意する（#691）
       sessionContainers.prepareImage();
     }
+    sessionContainers.refreshHooks(containers?.sessions ?? []);
+    if (!muted) await checkTerminals(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
     const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }) };
     const sentAt = now();

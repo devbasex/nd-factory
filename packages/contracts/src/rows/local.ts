@@ -224,7 +224,8 @@ function sessionSort(row: SessionPart): string {
 // at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
-export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime };
+// terminal_waiting は、端末が選択画面（Claude Code のお知らせ・許可の確認など）の答えを待っている印。画面からは答えられない
+export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime, terminal_waiting: z.literal(true).optional() };
 
 // 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
 const sessionFile = z.object({
@@ -322,7 +323,7 @@ export const statusRow = overwriteRow(1, {
 export type StatusRow = z.infer<typeof statusRow>;
 export const statusKey = (row: StatusRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STATUS#${row.container_id}#${row.session_id}` });
 
-// 0.4.0 までの nd ランタイムが書かせた、PC で直に動かした ndf run の一覧（MACHINE#<マシン> / RUNS）。もう読み書きしない。
+// 0.4.2 までの nd ランタイムが書かせた、PC で直に動かした ndf run の一覧（MACHINE#<マシン> / RUNS）。もう読み書きしない。
 // 行の移行が知らない行として止まらないよう、最小の版を 0.3.0 に上げた反映から 30 日たち、行が期限で消えるまで残す
 export const runsRow = overwriteRow(1, { machine_id: idOf("mch"), runs: z.array(z.unknown()), expire_at: expireAt });
 export type RunsRow = z.infer<typeof runsRow>;
@@ -466,9 +467,11 @@ export const queueStep = z.strictObject({
 });
 export type QueueStep = z.infer<typeof queueStep>;
 // 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
+// title は、キューの行に題が無いとき（キューに無い実行と、題を返さない前の NDF）に nd ランタイムが GitHub から読んだ題。前の nd ランタイムは送らない
 export const queueRun = z.strictObject({
   repo: queueRepo,
   issue: z.int().min(1),
+  title: z.string().max(QUEUE_TITLE_MAX).nullable().optional(),
   result: queueWord,
   step: z.string().min(1).max(64).nullable(),
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),

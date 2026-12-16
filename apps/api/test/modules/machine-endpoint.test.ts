@@ -353,7 +353,7 @@ describe("会話を扱う範囲（#744）", () => {
     expect(writes(e)).toBe(0);
   });
 
-  it("ndf run の進み具合を空で送る版（0.4.0 まで）のハートビートは受け、進み具合の行を書かない", async () => {
+  it("ndf run の進み具合を空で送る版（0.4.2 まで）のハートビートは受け、進み具合の行を書かない", async () => {
     const e = await newEnv();
     expect((await send(e, { version: "0.4.0", body: heartbeatBody({ runs: [] }, e.key) })).statusCode).toBe(200);
     expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "RUNS" })).toBeUndefined();

@@ -63,7 +63,7 @@ export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
 /** 空いているメモリを GB で出す（小数 1 桁）。知らせていなければ null */
 export const freeGb = (machine: MachineRow): string | null => (machine.free_memory_bytes == null ? null : (machine.free_memory_bytes / 1024 ** 3).toFixed(1));
 
-/** プロジェクトの作成の候補。もうプロジェクトに登録したリポジトリは出さない（大文字と小文字は区別しない） */
+/** プロジェクトに足すサブの候補。そのプロジェクトに登録済みのリポジトリは出さない。ほかのプロジェクトのものは出す（大文字と小文字は区別しない） */
 export function unregisteredRepos(candidates: readonly string[], registered: readonly string[]): string[] {
   const taken = new Set(registered.map((name) => name.toLowerCase()));
   return candidates.filter((name) => !taken.has(name.toLowerCase()));

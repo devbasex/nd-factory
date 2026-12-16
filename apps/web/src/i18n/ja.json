@@ -279,6 +279,7 @@
       "input_closed": "この回答は、渡せなかったか、すでに取り下げられています",
       "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
       "primary_repository_exists": "メインリポジトリは既にあります",
+      "primary_repository_taken": "同じリポジトリをメインにしたプロジェクトが、このチームに既にあります",
       "primary_repository": "メインリポジトリは削除できません",
       "repository_not_allowed": "このリポジトリは登録できません。GitHub App に接続し直し、このリポジトリを選んでください",
       "repository_already_added": "このリポジトリは既に登録されています",
@@ -851,7 +852,7 @@
         "removeNote": "プロジェクトから削除しても、GitHub のリポジトリは残ります"
       },
       "empty": {
-        "candidates": "追加できるリポジトリがありません",
+        "candidates": "GitHub App の対象のリポジトリに、このプロジェクトへ追加できるものがありません",
         "teams": "移管先にできるチームがありません"
       },
       "transferStates": {
@@ -907,7 +908,8 @@
       "items": {
         "team": "所属チーム",
         "primary": "メイン",
-        "sub": "サブ"
+        "sub": "サブ",
+        "primaryOf": "{{project}} のメイン"
       },
       "installationStates": {
         "active": "使える",
@@ -915,11 +917,15 @@
       },
       "empty": {
         "installations": "このチームはまだ GitHub App に接続していません",
-        "repositories": "登録できるリポジトリがありません"
+        "unlinked": "「{{team}}」はまだ GitHub App に接続していません",
+        "repositories": "「{{team}}」の GitHub App の対象に、使えるリポジトリがありません",
+        "primary": "「{{team}}」で使えるリポジトリは、どれも既にほかのプロジェクトのメインです。1 つのリポジトリをメインにできるのは、チームの中で 1 つのプロジェクトだけです"
       },
       "memberNote": "チームのオーナーに作成を依頼してください",
       "actions": {
-        "create": "作成"
+        "create": "作成",
+        "addRepositories": "GitHub App 連携でリポジトリを追加",
+        "createIn": "「{{team}}」で作成"
       },
       "states": {
         "failed": "作成できませんでした"
@@ -2067,10 +2073,20 @@
       "placeholder": "Claude に返信",
       "keys": "Enter で送信、Shift+Enter で改行します。",
       "queued": "送信したメッセージは、現在の処理が終わると渡されます。",
-      "stopped": "停止中のセッションです。再開すると会話を続けられます"
+      "stopped": "停止中のセッションです。再開すると会話を続けられます",
+      "terminalWaiting": "PC のターミナルが回答を待っています。見出しの「ターミナル」のコマンドで接続して回答してください。回答するまで会話は進みません",
+      "delay": {
+        "offline": "PC がオフラインです。オンラインになると渡します",
+        "paused": "PC からの送受信を一時停止しています。再開すると渡します",
+        "asking": "質問への回答を待っています。回答して応答が終わると渡します",
+        "terminal": "PC のターミナルが回答を待っています。ターミナルで回答すると渡せます",
+        "working": "Claude が応答中です。応答が終わり次第渡します",
+        "waiting": "PC が受け取るのを待っています。1 分たっても渡らないときは、ターミナルで会話を確認するか、セッションを停止して再開してください",
+        "unknown": "会話の状態を確認できません。PC の nd ランタイムと会話が動いているかを確認してください"
+      }
     },
     "panel": {
-      "queue": "キュー",
+      "queue": "進捗",
       "run": "実行の詳細",
       "approval": "承認資料",
       "question": "判断資料"
@@ -2088,12 +2104,12 @@
     },
     "queue": {
       "band": {
-        "open": "キューを開く",
+        "open": "進捗を開く",
         "approval": "承認待ち {{count}}",
         "failed": "失敗 {{count}}",
         "running": "実行中 {{count}}",
         "waiting": "待機中 {{count}}",
-        "none": "キューはありません"
+        "none": "実行はありません"
       },
       "group": {
         "approval": "承認待ち",
@@ -2109,7 +2125,7 @@
       "over": "再開した Issue があるため、一時的に上限を超えています",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
       "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf queue --resume を実行すると、中断したところから続きます",
-      "empty": "このセッションにはキューがありません。会話で Issue の開発を依頼するか、ターミナルで ndf queue --detach を実行すると、キューが始まります。実行中と待機中の Issue がここに出ます",
+      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf queue --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
@@ -2139,11 +2155,12 @@
         "other_machine": "ほかの PC が実行中"
       },
       "run": {
-        "back": "キューへ戻る",
+        "back": "進捗へ戻る",
         "cost": "費用",
         "started": "開始日時",
         "updated": "最終更新",
         "step": "今の工程: {{step}}",
+        "stoppedStep": "停止した工程: {{step}}",
         "steps": "工程",
         "noSteps": "このバージョンの NDF は工程ごとの経過を返しません。今の工程と状態だけを表示しています",
         "output": "失敗した工程の出力の末尾",
@@ -2151,7 +2168,9 @@
         "retries": "やり直し {{count}} 回",
         "duration": "{{m}} 分 {{s}} 秒",
         "pr": "PR #{{pr}}",
-        "notFound": "この実行は、セッションのキューにありません"
+        "notFound": "この実行は、このセッションにありません",
+        "place": "{{at}} / {{total}}",
+        "elapsed": "経過 {{time}}"
       },
       "step": {
         "done": "完了",

@@ -161,8 +161,8 @@ describe("リポジトリの状態と勧める作業", () => {
   });
 });
 
-describe("プロジェクトの候補", () => {
-  it("作成済みのリポジトリを、もう一度候補に出さない", () => {
+describe("サブの候補", () => {
+  it("登録済みのリポジトリを、もう一度候補に出さない", () => {
     expect(unregisteredRepos(["acme/web", "acme/api", "acme/docs"], ["Acme/Web", "acme/docs"])).toEqual(["acme/api"]);
   });
 });
