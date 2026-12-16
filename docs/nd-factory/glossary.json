@@ -569,6 +569,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "運用上限",
+      "context": "local",
+      "meaning": "NDF の中継（`ndf relay`）が、引継ぎ文書を書かせて新しい会話へ切り替える文脈の量（トークン）。セッションのコンテナでは、Claude Code の通常の自動要約が動く量より小さくする",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "会話の状態",
       "context": "local",
       "meaning": "手元の会話が今どうなっているか。`asking`（質問への回答を待っている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す。作業中と待機中には、端末が選択画面の答えを待っている印を添えることがある。人が話す会話には、コマンドが待つブラウザーでの承認を添えることがある",
@@ -923,6 +929,12 @@
       "context": "platform",
       "meaning": "Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる",
       "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "1 人だけのチーム",
+      "context": "identity",
+      "meaning": "仕事のリポジトリを置く専用のチーム。席は本人の 1 つだけで、招待もプロジェクトの割り当ての移しもできない。印はチームの作成でだけ付く。席が 1 つの普通のチームとは違う",
+      "source": "docs/nd-factory/detail/work-repository.md"
     },
     {
       "term": "仕事のリポジトリ",

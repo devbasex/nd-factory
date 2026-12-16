@@ -1,0 +1,136 @@
+{
+  "operation": "themes.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/notes",
+          "private": true,
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "themes": [
+            {
+              "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
+              "name": "問い合わせの対応を、人が考える仕事だけにする",
+              "status": "active",
+              "path": "support/theme.md",
+              "latest_decision": "2026-01-02 返事の下書きは AI、送るのは担当者にする",
+              "next": "どの種類の問い合わせから始めるかを、1 つに絞る。",
+              "updated_at": "2026-01-02T00:00:00.000Z",
+              "problem": null
+            },
+            {
+              "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c002",
+              "name": "最初の 10 分で価値が伝わるようにする",
+              "status": "active",
+              "path": "onboarding/theme.md",
+              "latest_decision": null,
+              "next": null,
+              "updated_at": "2026-01-02T00:00:00.000Z",
+              "problem": null
+            }
+          ],
+          "themes_omitted": 0,
+          "folders": [
+            {
+              "path": "memo",
+              "documents": 2,
+              "first": "memo/README.md"
+            }
+          ],
+          "folders_omitted": 0,
+          "truncated": false
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/notes",
+          "private": false,
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "themes": [
+            {
+              "theme_id": null,
+              "name": "問い合わせの対応を、人が考える仕事だけにする",
+              "status": "done",
+              "path": "support/theme.md",
+              "latest_decision": "2026-01-02 返事の下書きは AI、送るのは担当者にする",
+              "next": "どの種類の問い合わせから始めるかを、1 つに絞る。",
+              "updated_at": null,
+              "problem": "id_missing"
+            },
+            {
+              "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
+              "name": "問い合わせの対応を、人が考える仕事だけにする",
+              "status": "active",
+              "path": "support/theme.md",
+              "latest_decision": "2026-01-02 返事の下書きは AI、送るのは担当者にする",
+              "next": "どの種類の問い合わせから始めるかを、1 つに絞る。",
+              "updated_at": "2026-01-02T00:00:00.000Z",
+              "problem": "id_duplicated"
+            }
+          ],
+          "themes_omitted": 3,
+          "folders": [
+            {
+              "path": "memo",
+              "documents": 2,
+              "first": "memo/README.md"
+            }
+          ],
+          "folders_omitted": 2,
+          "truncated": true
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "documents_unreadable"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_not_found"
+    },
+    {
+      "ok": false,
+      "status": 503,
+      "reason": "github_rate_limited"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

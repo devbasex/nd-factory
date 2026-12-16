@@ -108,7 +108,7 @@
 
 ### ミッションモード
 
-長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[自分の仕事を進める場](mission-work.md)）も承認が済んだ。次は [#813](https://github.com/devbasex/nd-factory/issues/813) で、その後に [#804](https://github.com/devbasex/nd-factory/issues/804) へ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
+長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[自分の仕事を進める場](mission-work.md)）も承認が済んだ。[#813](https://github.com/devbasex/nd-factory/issues/813)（[仕事のリポジトリとテーマ](detail/work-repository.md)）ができ、次は [#804](https://github.com/devbasex/nd-factory/issues/804) へ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
 
 ## 波の決まり
 

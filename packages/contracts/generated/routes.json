@@ -302,6 +302,27 @@
 
   {
     "method": "POST",
+    "path": "/v1/work_repositories/create",
+    "operation": "work_repositories.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/themes/list",
+    "operation": "themes.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/themes/get",
+    "operation": "themes.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/waiting_counts/get",
     "operation": "waiting_counts.get",
     "endpoint": "user"

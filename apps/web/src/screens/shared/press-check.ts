@@ -98,6 +98,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "github_installations.verify": REPEATABLE,
   "github_installations.link": REPEATABLE,
   "repositories.add": REPEATABLE,
+  // 1 人に 1 つなので、2 回目は断られる
+  "work_repositories.create": REPEATABLE,
   "project_transfers.create": REPEATABLE,
   "approvals.answer": REPEATABLE,
   "machines.delete": REPEATABLE,

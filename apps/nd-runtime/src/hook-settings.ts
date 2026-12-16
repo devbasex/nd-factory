@@ -4,7 +4,7 @@ import type { Io } from "./io.ts";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // Claude Code の settings.json に、nd ランタイムを呼ぶ hook と statusLine を入れる・外す部分。入れるのはコンテナの中だけで、PC では前の版が入れたものを外す。
-// ほかの hook と設定は変えない。statusLine は 1 つしか持てないので、既にあれば入れない
+// ほかの hook と設定は変えない。statusLine は 1 つしか持てないので、利用者かリポジトリが決めたものがあれば入れない。NDF が自動で入れた表示は、nd ランタイムから呼ぶ形に包む
 
 const HOOK_TIMEOUT_SECONDS = 10;
 export const QUESTION_TOOL = "AskUserQuestion";
@@ -34,22 +34,37 @@ const isGroup = (value: unknown): value is HookGroup => isObject(value) && Array
 
 /** hook か statusLine のコマンドが、外すものか */
 export type OwnCommand = (command: string) => boolean;
-const RUNTIME_HOOK = /nd-runtime\.mjs'? (?:hook(?: wait)?|statusline)$/;
+/** statusLine が無いときに NDF が会話の始まりに入れるコマンド（NDF の `domains/statusline/settings.py` の `NDF_COMMAND`）。利用者が手を加えたものと分けるため、全体が同じときだけ当てる */
+const NDF_DISPLAY = "bash ~/.claude/ndf-statusline.sh";
+/**
+ * NDF の表示を包んだ statusLine の、`runtimeCall` の後。`~` を開くのはシェルなので、引用符で囲まない。
+ * NDF は `ndf-statusline.sh` を含むコマンドを自分の表示と見なすので、整え直すときもこのコマンドを残す
+ */
+const WRAPPED_DISPLAY = `statusline ${NDF_DISPLAY}`;
+/** nd ランタイムが入れるコマンドの、`runtimeCall` の後 */
+const OWN_CALLS = ["hook", "hook wait", "statusline", WRAPPED_DISPLAY];
 /** nd ランタイムが入れた hook と statusLine のコマンド（`runtimeCall` の後に続く形）。どの写しを呼ぶかは見ない */
-export const anyRuntimeHook: OwnCommand = (command) => RUNTIME_HOOK.test(command);
+export const anyRuntimeHook: OwnCommand = (command) => OWN_CALLS.some((name) => command.endsWith(`nd-runtime.mjs ${name}`) || command.endsWith(`nd-runtime.mjs' ${name}`));
 /** 写し `runtime` を呼ぶ hook だけ。`~/.claude` をコンテナと共有している人の、コンテナ用の hook は当たらない */
 export const hookCalling = (runtime: string): OwnCommand => {
   const call = ` ${shellQuote(runtime)}`;
-  return (command) => ["hook", "hook wait", "statusline"].some((name) => command.endsWith(`${call} ${name}`));
+  return (command) => OWN_CALLS.some((name) => command.endsWith(`${call} ${name}`));
 };
 /** 写し `runtime` を呼ぶコマンドの、`hook`・`statusline` の前まで */
 export const runtimeCall = (nodePath: string, runtime: string): string => `${shellQuote(nodePath)} ${shellQuote(runtime)}`;
 
-/** 設定から `isOwn` の hook と statusLine だけを除く。除くものが無ければ渡した値をそのまま返す。除いて空になった入れ物も消し、ほかの hook と設定は変えない */
+/** `isOwn` の statusLine を入れる前の値。NDF の表示を包んだものなら NDF の表示に戻し、nd ランタイムだけのものなら undefined。ほかは渡した値のまま */
+function statusLineBefore(statusLine: unknown, isOwn: OwnCommand): unknown {
+  if (!isObject(statusLine) || typeof statusLine["command"] !== "string" || !isOwn(statusLine["command"])) return statusLine;
+  return statusLine["command"].endsWith(` ${WRAPPED_DISPLAY}`) ? { ...statusLine, command: NDF_DISPLAY } : undefined;
+}
+
+/** 設定から `isOwn` の hook と statusLine だけを除き、包んだ NDF の表示は元に戻す。除くものが無ければ渡した値をそのまま返す。除いて空になった入れ物も消し、ほかの hook と設定は変えない */
 function withoutHook(all: Json, isOwn: OwnCommand): Json {
   const isOwnHook = (value: unknown): boolean => isObject(value) && typeof value["command"] === "string" && isOwn(value["command"]);
   const { statusLine, ...others } = all;
-  const settings = isOwnHook(statusLine) ? others : all;
+  const before = statusLineBefore(statusLine, isOwn);
+  const settings = before === statusLine ? all : before === undefined ? others : { ...all, statusLine: before };
   const hooks = settings["hooks"];
   if (!isObject(hooks)) return settings;
   const next = { ...hooks };
@@ -85,11 +100,13 @@ function withHook(settings: Json, command: string): Json {
   return { ...base, hooks };
 }
 
-/** hook と、利用者の statusLine が無ければ statusLine も入れる */
-const withHookAndStatusLine = (settings: Json, call: string): Json => ({
-  ...withHook(settings, `${call} hook`),
-  ...(hasOtherStatusLine(settings) ? {} : { statusLine: { type: "command", command: `${call} statusline` } }),
-});
+/** hook と、利用者の statusLine が無ければ statusLine も入れる。NDF の表示は包み、再描画の間隔などの項目を残す */
+function withHookAndStatusLine(settings: Json, call: string): Json {
+  const base = withHook(settings, `${call} hook`);
+  if (hasOtherStatusLine(settings)) return base;
+  const display = base["statusLine"];
+  return { ...base, statusLine: isObject(display) ? { ...display, command: `${call} ${WRAPPED_DISPLAY}` } : { type: "command", command: `${call} statusline` } };
+}
 
 /**
  * 入れる hook だけを持つ設定のファイルの中身（開発コンテナの `managed-settings.d` に置く）。
@@ -97,8 +114,11 @@ const withHookAndStatusLine = (settings: Json, call: string): Json => ({
  */
 export const hookSettingsText = (command: string): string => `${JSON.stringify(withHook({}, command), null, 2)}\n`;
 
-/** 利用者が決めた statusLine があるか */
-const hasOtherStatusLine = (settings: Json): boolean => withoutHook(settings, anyRuntimeHook)["statusLine"] !== undefined;
+/** 利用者かリポジトリが決めた statusLine があるか。NDF が自動で入れた表示は数えない */
+function hasOtherStatusLine(settings: Json): boolean {
+  const before = statusLineBefore(settings["statusLine"], anyRuntimeHook);
+  return before !== undefined && !(isObject(before) && before["command"] === NDF_DISPLAY);
+}
 
 type SettingsFile = { path: string; text: string | null; value: Json; linked: boolean };
 
@@ -142,17 +162,27 @@ async function writeSettings(file: SettingsFile, value: Json): Promise<void> {
   await writeFileAtomic(file.path, next, mode);
 }
 
-/** hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽 */
-export async function prepareHook(written: string, io: Io): Promise<((call: string) => Promise<{ path: string; statusLine: boolean }>) | null> {
+/**
+ * 空いている間の自動要約を止める値。要約は利用者の指示と決定を落としうるので、引継ぎ文書に残す中継（ndf relay）の切り替えを先に起こす（#810）。
+ * 通常の自動要約は、中継が間に合わないときのために残す。既に値があれば変えない
+ */
+const withoutIdleCompaction = (settings: Json): Json => ({ idleCompaction: false, ...settings });
+
+/**
+ * hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽。
+ * `ownContainer` は nd ランタイムが作ったセッションのコンテナの設定か。利用者の開発コンテナでは、hook と statusLine のほかは足さない
+ */
+export async function prepareHook(written: string, ownContainer: boolean, io: Io): Promise<((call: string) => Promise<{ path: string; statusLine: boolean }>) | null> {
   const file = await readSettings(written, io);
   if (file === null) return null;
   return async (call) => {
-    await writeSettings(file, withHookAndStatusLine(file.value, call));
+    const settings = withHookAndStatusLine(file.value, call);
+    await writeSettings(file, ownContainer ? withoutIdleCompaction(settings) : settings);
     return { path: file.path, statusLine: !hasOtherStatusLine(file.value) };
   };
 }
 
-/** settings.json から `isOwn` の hook と statusLine だけを外す。外したファイルのパスを返す。外すものが無ければ `none`、読めない形なら `unreadable` */
+/** settings.json から `isOwn` の hook と statusLine だけを外し、包んだ NDF の表示は元に戻す。外したファイルのパスを返す。外すものが無ければ `none`、読めない形なら `unreadable` */
 export async function removeHook(written: string, isOwn: OwnCommand, io: Io): Promise<{ removed: string } | "none" | "unreadable"> {
   const file = await readSettings(written, io);
   if (file === null) return "unreadable";

@@ -21,6 +21,9 @@ const SNAPSHOT_KINDS = {
   "local-sessions": { operations: ["machines.list", "local_sessions.list"] },
   // 設定の「自分のマシン」（R19）。マシンと、集めている置き場を出すための会話の一覧
   "own-machines": { operations: [] },
+  // 仕事のリポジトリのテーマの一覧（R14）と、開いたテーマ（R24）。ほかの文書は端末に置かない
+  themes: { operations: ["themes.list"] },
+  theme: { operations: ["themes.get"] },
   // teams.list と projects.list から段 1 が作る
   places: { operations: [] },
   self: { operations: ["users.get"] },

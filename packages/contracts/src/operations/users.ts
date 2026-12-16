@@ -34,6 +34,8 @@ const selfRow = z.strictObject({
   time_zone: z.string().min(1).max(64),
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
+  // 仕事のリポジトリのプロジェクト。登録していなければ（アーカイブした後も）持たない。本人の読み出しだけが返す
+  work_project_id: idOf("prj").optional(),
   version,
 });
 type SelfRow = z.infer<typeof selfRow>;

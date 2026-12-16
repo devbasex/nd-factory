@@ -499,6 +499,20 @@ describe("hook-install・hook-uninstall", () => {
     }
   });
 
+  it("セッションのコンテナでは、空いている間の自動要約を止める。利用者が書いた値は変えない（#810）", async () => {
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    await mkdir(join(relayRoot, id));
+    await writeFile(join(home, ".config", "nd-relay", "container-id"), `${id}\n`);
+    for (const [before, after] of [[{ model: "opus" }, false], [{ idleCompaction: true }, true], [{ idleCompaction: false }, false]] as const) {
+      await writeFile(settings, JSON.stringify(before));
+      expect((await run("hook-install", { script })).code).toBe(0);
+      const once = await read();
+      expect(JSON.parse(once)).toMatchObject({ ...before, idleCompaction: after });
+      expect((await run("hook-install", { script })).code).toBe(0);
+      expect(await read()).toBe(once);
+    }
+  });
+
   it("Homebrew の形ではリンクの側のパスを書き、古いパスの hook がある settings.json で打ち直すと hook が 1 つだけになる", async () => {
     const { cellarNode, bin, link } = await homebrewNode(home);
     expect((await run("hook-install", { script, execPath: cellarNode })).out.join("\n")).toContain("もう一度実行してください");
@@ -534,6 +548,44 @@ describe("hook-install・hook-uninstall", () => {
     expect(value["hooks"]).toBeDefined();
     expect((await run("hook-uninstall", { script })).code).toBe(0);
     expect(JSON.parse(await read())).toEqual({ statusLine });
+  });
+
+  describe("NDF の既定の表示があるとき（#831）", () => {
+    const NDF = { type: "command", command: "bash ~/.claude/ndf-statusline.sh", refreshInterval: 5 };
+    const statusLine = async (): Promise<unknown> => (JSON.parse(await read()) as Record<string, unknown>)["statusLine"];
+    const wrapped = (): string => `/usr/bin/node ${join(state, "nd-runtime.mjs")} statusline ${NDF.command}`;
+
+    it("nd ランタイムから NDF の表示を呼ぶ形に包み、何度入れても 1 重で、外すと元の文字列に戻る", async () => {
+      const before = JSON.stringify({ statusLine: NDF, model: "opus" }, null, 2) + "\n";
+      await writeFile(settings, before);
+      for (let i = 0; i < 2; i++) {
+        const installed = await run("hook-install", { script });
+        expect([installed.code, installed.out.join("\n").includes("statusLine は既に設定されている")]).toEqual([0, false]);
+        expect(await statusLine()).toEqual({ ...NDF, command: wrapped() });
+      }
+      expect((await run("hook-uninstall", { script })).code).toBe(0);
+      expect(await read()).toBe(before);
+    });
+
+    it("後から NDF が再描画の間隔を足しても、nd ランタイムの設定が残り、外すとその間隔のまま NDF の表示に戻る", async () => {
+      await writeFile(settings, JSON.stringify({ statusLine: { type: "command", command: NDF.command } }));
+      await run("hook-install", { script });
+      // NDF は、コマンドに `ndf-statusline.sh` があれば自分の表示と見なし、コマンドを変えずに間隔だけを足す（settings.py の `ensure`）
+      const value = JSON.parse(await read()) as { statusLine: { command: string } };
+      expect(value.statusLine.command).toContain("ndf-statusline.sh");
+      await writeFile(settings, JSON.stringify({ ...value, statusLine: { ...value.statusLine, refreshInterval: 5 } }));
+      await run("hook-install", { script });
+      expect(await statusLine()).toEqual({ ...NDF, command: wrapped() });
+      await run("hook-uninstall", { script });
+      expect(await statusLine()).toEqual(NDF);
+    });
+
+    it("利用者が NDF の表示に手を加えたものは、利用者の設定として変えない", async () => {
+      const mine = { type: "command", command: `${NDF.command} | cut -c1-80` };
+      await writeFile(settings, JSON.stringify({ statusLine: mine }));
+      expect((await run("hook-install", { script })).out.join("\n")).toContain("statusLine は既に設定されている");
+      expect(await statusLine()).toEqual(mine);
+    });
   });
 
   it("settings.json が無ければ作り、外すと無い状態に戻る。hook が呼ぶ配布物を状態ディレクトリへ写す", async () => {

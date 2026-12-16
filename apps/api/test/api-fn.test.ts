@@ -202,7 +202,7 @@ const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map(
 // #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793 が処理を持つ、人が呼ぶ 30 の操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、セッションのコンテナの 5 つと、セッションのキューと、NDF の認証の 5 つと、開発コンテナの一覧と表示の 2 つ）
 const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
-const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38")).map((op) => op.name);
+const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43")).map((op) => op.name);
 // #6 が処理を持つ 2 の操作（実行の場所）
 const EXECUTION_OPERATIONS = ["execution_settings.get", "execution_settings.update"];
 // #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
@@ -233,11 +233,11 @@ describe("defaultApiDeps", () => {
     expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(19);
   });
 
-  it("操作の表の F4〜F6・F8・F38 の操作は 21 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(21);
+  it("操作の表の F4〜F6・F8・F38・F43 の操作は 24 ある", () => {
+    expect(PROJECT_OPERATIONS).toHaveLength(24);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721 の 21 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 24 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);

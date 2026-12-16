@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
-import { at, REASON_FIELDS, version } from "./fields.ts";
+import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
@@ -70,6 +70,9 @@ const repositoryListRow = z.strictObject({
 });
 type RepositoryListRow = z.infer<typeof repositoryListRow>;
 
+/** GitHub で読める人を数える上限 */
+export const READERS_MAX = 100;
+
 // チームが結んだ GitHub App の導入の行。導入の状態・アカウントの名前・導入の対象のリポジトリは、使う時に GitHub から読んだ値
 // （docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
 const installationRow = z.strictObject({
@@ -78,6 +81,11 @@ const installationRow = z.strictObject({
   account: z.string().min(1).max(39),
   state: z.enum(["active", "suspended"]),
   repositories: z.array(githubRepo).max(1000),
+  // repositories のうち、GitHub で private のもの。仕事のリポジトリに選べる
+  private_repositories: z.array(githubRepo).max(1000),
+  // readers_of で指したリポジトリを GitHub で読める人の数。READERS_MAX 人で数え止める。
+  // この導入のリポジトリでないか、GitHub から数を読めなければ null
+  readers: z.int().min(0).max(READERS_MAX).nullable(),
 });
 
 // 開いている GitHub の Issue の行。開始の画面（R17）が、勧める作業として出す（docs/nd-factory/detail/web-screens.md）。
@@ -144,6 +152,8 @@ const INSTALLATIONS = [
     account: "acme",
     state: "active" as const,
     repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"],
+    private_repositories: ["acme/docs"],
+    readers: null,
   },
 ];
 
@@ -180,10 +190,12 @@ const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
 const REPOSITORY_REASONS = [
   { code: "repository_not_allowed", status: 409, when: "always" },
   { code: "repository_already_added", status: 409, when: "always" },
+  // 呼び出した人の仕事のリポジトリ。ほかのプロジェクトへ足すと、チームの人に見える（I36）
+  { code: "repository_is_work", status: 409, when: "always" },
 ] as const;
 
 // 同じチームの別のプロジェクトが、同じリポジトリをもうメインにしている（#775）
-const PRIMARY_TAKEN = { code: "primary_repository_taken", status: 409, when: "always" } as const;
+export const PRIMARY_TAKEN = { code: "primary_repository_taken", status: 409, when: "always" } as const;
 
 // GitHub App を設定していない設置
 const APP_UNCONFIGURED = { code: "github_app_unconfigured", status: 409, when: "always" } as const;
@@ -335,11 +347,11 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
   }),
   read("github_installations.list", ["F5"], {
-    item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
+    item: z.strictObject({ team_id: idOf("team"), readers_of: githubRepo.optional(), ...pageItem }),
     result: okList(installationRow),
     examples: {
       normal: [list(INSTALLATIONS)],
-      edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [] }])],
+      edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [], private_repositories: [], readers: 100 }])],
     },
   }),
   // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
@@ -468,7 +480,7 @@ export const PROJECT_OPERATIONS = [
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     after: [{ read: "projects.get", target: "item.project_id" }],
-    reasons: TRANSFER_BLOCKED,
+    reasons: [...TRANSFER_BLOCKED, TEAM_SOLO],
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
   // 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を保存する（web-data.md の「操作の 3 つの扱い」）。
@@ -476,7 +488,7 @@ export const PROJECT_OPERATIONS = [
   human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
     item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),
     sameTarget: ["transfer_id"],
-    reasons: [PRIMARY_TAKEN],
+    reasons: [PRIMARY_TAKEN, TEAM_SOLO],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     examples: { normal: [one({ transfer_id: INCOMING.transfer_id, project_id: INCOMING.project_id })], edge: [] },
   }),

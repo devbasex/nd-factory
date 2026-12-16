@@ -1,5 +1,6 @@
 import { mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { idOf } from "@nd-factory/contracts/ids";
 import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
@@ -249,13 +250,17 @@ async function resolveExisting(path: string): Promise<string> {
   }
 }
 
+/** セッションのコンテナの ID は、セッションの ID そのもの。開発コンテナの ID（名前と乱数）とは形が違う */
+const sessionContainerId = idOf("ses");
+
 /** hook と statusLine を利用者の settings.json に入れる。コンテナの中でだけ動き、PC では何も変えない */
 export async function hookInstallCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
-  if ((await containerPlace(io.home, relayRoot)) === null) {
+  const place = await containerPlace(io.home, relayRoot);
+  if (place === null) {
     io.err("hook-install は、セッションのコンテナの中で実行します。PC のシェルで始めた Claude Code の会話は画面に出ません。何も変更していません");
     return 1;
   }
-  const install = await prepareHook(currentSettingsPath(io), io);
+  const install = await prepareHook(currentSettingsPath(io), sessionContainerId.safeParse(place.id).success, io);
   if (install === null) return 1;
   const dir = stateDir(io.platform, io.env, io.home);
   const runtime = join(dir, RUNTIME_FILE);

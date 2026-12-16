@@ -84,6 +84,7 @@ describe("候補", () => {
       "setting:/me?item=notifications",
       "setting:/me?item=delegations",
       "setting:/me?item=teams",
+      "setting:/me?item=work",
       "setting:/me/machines",
     ]);
   });

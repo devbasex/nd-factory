@@ -186,6 +186,9 @@
     },
     "documents": {
       "title": "文書"
+    },
+    "theme": {
+      "title": "テーマ"
     }
   },
   "state": {
@@ -334,7 +337,13 @@
       "login_closed": "このログインは、もう終わっています。",
       "sessions_not_stopped": "動いているセッションがあるため、アーカイブできません。先に止めてください",
       "registration_not_confirming": "このPCは、確認コードを待っていません。画面の表示が変わるのを待ってください。",
-      "runtime_update_unavailable": "このPCに新しいバージョンが無いか、今のバージョンは画面から更新できません。画面を読み込み直してください"
+      "runtime_update_unavailable": "このPCに新しいバージョンが無いか、今のバージョンは画面から更新できません。画面を読み込み直してください",
+      "team_solo": "1 人だけのチームには、招待もプロジェクトの移管もできません",
+      "team_not_solo": "仕事のリポジトリは、1 人だけのチームにだけ登録できます",
+      "work_repository_exists": "仕事のリポジトリは既に登録されています。登録できるのは 1 人に 1 つです",
+      "repository_not_private": "このリポジトリは登録できません。GitHub で非公開（private）のリポジトリだけを登録できます",
+      "repository_in_project": "このリポジトリは、あなたのほかのプロジェクトに登録されています。チームの人にも見えるため、仕事のリポジトリにはできません",
+      "repository_is_work": "このリポジトリは、あなたの仕事のリポジトリです。ほかのプロジェクトに登録すると、チームの人に見えてしまいます"
     }
   },
   "held": {
@@ -1328,6 +1337,65 @@
         "unsearched_one": "{{count}} 件は、本文の全体を検索できていません",
         "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
       }
+    },
+    "work": {
+      "teamName": "自分の仕事",
+      "lead": "構想や業務の文書をためる自分のリポジトリを登録すると、テーマの一覧と文書をここで読めます。見られるのはあなただけです",
+      "storage": "文書は GitHub から読み、サーバーには保存しません。この端末には、テーマの一覧と開いたテーマだけを、暗号化して 14 日残します",
+      "start": "登録を始める",
+      "started": "あなた 1 人だけのチーム「自分の仕事」を作成しました",
+      "connect": "GitHub App を接続して、読むリポジトリを選ぶ",
+      "connectMore": "一覧に無いリポジトリを追加する",
+      "new": "非公開のリポジトリを GitHub で作成する",
+      "noRepositories": "登録できるリポジトリがまだありません。GitHub App を接続してください",
+      "choose": "仕事のリポジトリ",
+      "notPrivate": "非公開（private）でないため、登録できません",
+      "readers": {
+        "one": "GitHub でこのリポジトリを読めるのは、あなただけです",
+        "many": "GitHub では、{{people}} 人がこのリポジトリを読めます。この人たちは、登録した後も GitHub から文書を読めます",
+        "full": "GitHub では、{{people}} 人以上がこのリポジトリを読めます。この人たちは、登録した後も GitHub から文書を読めます",
+        "unknown": "GitHub で読める人数を確認できませんでした。続ける前に、GitHub の設定を確認してください",
+        "open": "GitHub で、読める人を確認する"
+      },
+      "register": "登録する",
+      "registered": "仕事のリポジトリを登録しました",
+      "failed": "処理できませんでした。時間をおいて、もう一度試してください",
+      "exposed": "{{repository}} は、今は GitHub で非公開（private）ではありません。文書をほかの人が読めます",
+      "exposedOpen": "GitHub の設定を開く",
+      "themes": "テーマ",
+      "noThemes": "テーマがまだありません。フォルダに theme.md を置くと、そのフォルダがテーマになります",
+      "themesOmitted": "テーマは 100 件までを表示しています。ほかに {{omitted}} 件あります",
+      "folders": "まだテーマにしていないフォルダ",
+      "folderRoot": "（リポジトリの一番上）",
+      "folderDocuments": "文書 {{documents}} 件",
+      "foldersOmitted": "ほかに {{omitted}} 件のフォルダがあります",
+      "truncated": "ファイルが多いため、GitHub から一部だけを受け取りました。表示していないテーマとフォルダがあります",
+      "status": {
+        "active": "進行中",
+        "paused": "休止",
+        "done": "完了"
+      },
+      "latest": "前回決めたこと: {{text}}",
+      "next": "次に考えること: {{text}}",
+      "updated": "最終更新",
+      "problem": {
+        "id_missing": "theme.md に正しい ID が無いため、テーマとして開けません",
+        "id_duplicated": "ID が重なっています。ほかのフォルダの theme.md と違う ID に変更してください"
+      },
+      "openFile": "theme.md を文書として読む",
+      "back": "テーマの一覧",
+      "sections": {
+        "aim": "ねらい",
+        "decisions": "決めたことと理由",
+        "undecided": "まだ決めていないこと",
+        "next": "次に考えること",
+        "handed": "渡したもの"
+      },
+      "nothing": "まだありません",
+      "noHeading": "メモ",
+      "documents": "文書",
+      "noDocuments": "このテーマの文書はまだありません",
+      "documentsOmitted": "ほかに {{omitted}} 件の文書があります"
     }
   },
   "fields": {
@@ -2419,7 +2487,10 @@
       "leave": "抜ける",
       "leaveTitle": "チームから抜ける",
       "leaveBody": "{{name}} から抜けます。チームのプロジェクトとセッションは見えなくなります。戻るには、もう一度招待してもらってください。最後のオーナーは抜けられません。",
-      "left": "チームから抜けました"
+      "left": "チームから抜けました",
+      "work": "自分の仕事",
+      "workNone": "未登録",
+      "workRegistered": "登録済み"
     },
     "machines": {
       "choose": "設定する PC",
@@ -2600,7 +2671,10 @@
       "usage": "利用量と上限",
       "audit": "監査ログ",
       "auditOwner": "承認・招待・設定の変更の記録",
-      "auditMember": "自分の操作だけを表示します"
+      "auditMember": "自分の操作だけを表示します",
+      "solo": "1 人だけのチーム",
+      "soloMembers": "このチームは 1 人だけのチームです。仕事のリポジトリがほかの人に見えないように、招待も、プロジェクトの移管もできません",
+      "backToWork": "「自分の仕事」に戻って、リポジトリを選ぶ"
     }
   },
   "copy": {
