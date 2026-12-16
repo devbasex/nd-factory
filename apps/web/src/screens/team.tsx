@@ -22,7 +22,7 @@ import { AuditScreen } from "./audit.tsx";
 import { headerAfterSettings, settingsAfterHeader } from "./frame/selected-team.ts";
 import { TeamSwitch } from "./frame/team-switch.tsx";
 import { teamChoices } from "./local/session-list.ts";
-import { GithubConnect, INSTALLATION_STATES } from "./project-new-github.tsx";
+import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import { ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
@@ -576,15 +576,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
     }),
     [teamId, returnTo],
   );
-  const githubSpec = useMemo(
-    (): ReadSpec<"R9", Installation[]> => ({
-      reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
-    }),
-    [teamId, returnTo],
-  );
+  const githubSpec = useMemo(() => installationsSpec(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const invitationsRead = useScreenRead(invitationsSpec, client, io);
   const projectsRead = useScreenRead(projectsSpec, client, io);

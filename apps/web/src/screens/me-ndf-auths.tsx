@@ -220,6 +220,8 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
   const working = logins.find((login) => OPEN_STATES.has(login.state)) ?? null;
   const last = logins[0] ?? null;
   const state = status?.state ?? "unset";
+  // 足りなくてもセッションは始められるので、状態は設定済みのまま案内だけを出す（#781）
+  const workflowMissing = working === null && state === "ready" && status?.workflow_missing === true;
   return (
     <li className="nd-auth-row" data-part={kind === "claude" ? "ndf-auth-account" : `ndf-auth-${kind}`} data-name={name ?? undefined} data-state={working === null ? state : "working"}>
       <div className="nd-auth-line">
@@ -233,6 +235,8 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
         <strong className="nd-auth-name">{name ?? t(KIND_KEYS[kind].title)}</strong>
         <div className="nd-auth-note">
           {kind === "claude" ? null : <p className="nd-note">{t(KIND_KEYS[kind].lead)}</p>}
+          {kind === "github" ? <p className="nd-note">{t("settings.machines.auth.workflowLead")}</p> : null}
+          {workflowMissing ? <p data-part="ndf-auth-workflow-missing">{t("settings.machines.auth.workflowMissing")}</p> : null}
           {status?.usage_percent == null ? null : <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>}
           {working === null && last !== null ? <LoginResult login={last} /> : null}
         </div>
@@ -243,8 +247,8 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
             </Button>
           ) : (
             <>
-              <Button variant={state === "relogin" ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={onStart}>
-                {t("settings.machines.auth.relogin")}
+              <Button variant={state === "relogin" || workflowMissing ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={onStart}>
+                {t(workflowMissing ? "settings.machines.auth.addWorkflow" : "settings.machines.auth.relogin")}
               </Button>
               <Button needsConnection={!online} disabled={busy} onClick={onRemove}>
                 {t("settings.machines.auth.remove")}

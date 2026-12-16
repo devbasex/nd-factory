@@ -313,8 +313,8 @@ describe("UnitView の種類ごとの描き方", () => {
   });
 
   it("コマンドは 1 行で、出力は畳む", () => {
-    const { host } = view({ ...base, kind: "command", name: "clear", args: "all", output: "出力の文" });
-    expect(host.textContent).toContain("コマンド /clear all");
+    const { host } = view({ ...base, kind: "command", name: "/clear", args: "all", output: "出力の文" });
+    expect(host.textContent).toMatch(/^コマンド \/clear all/);
     expect(host.textContent).not.toContain("出力の文");
     click(buttonNamed(host, "出力"));
     expect(host.querySelector(".nd-code pre")?.textContent).toBe("出力の文");
