@@ -768,6 +768,36 @@ describe("session.sh", () => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
   });
 
+  it("start: 起動する Claude に、! の入力を頼まず自分で起動する案内を渡す（#782）", async () => {
+    const bin = join(root, "bin");
+    const conversation = SES.replace("ses_", "");
+    await mkdir(join(root, "web"));
+    await mkdir(join(root, ".nd"));
+    await mkdir(bin);
+    await writeFile(join(root, ".claude.json"), JSON.stringify({ projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } }));
+    // 起動の代わりに引数を残し、hook の代わりにセッションファイルを書く
+    const ndf = `#!/bin/sh
+case "$1 $2" in
+"relay spawn") shift 2; printf '%s\\0' "$@" > "${root}/spawned"; mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json" ;;
+"relay account") echo '{"items":[{}]}' ;;
+"relay ls") echo '{"items":[]}' ;;
+*) echo '{"metrics":{}}' ;;
+esac
+`;
+    await writeFile(join(bin, "ndf"), ndf, { mode: 0o755 });
+    for (const name of ["sh", "node"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const code = await new Promise((resolve) =>
+      execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root } }, (error) => resolve(error === null ? 0 : error.code)),
+    );
+    expect(code).toBe(0);
+    const args = (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1);
+    const at = args.indexOf("--append-system-prompt");
+    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
+    // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
+    for (const part of [/画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+  });
+
   it("hold: 渡した秒だけ待って終わる", async () => {
     expect(await run(["hold", "0"], "exit 0")).toBe(0);
   });
@@ -779,11 +809,12 @@ describe("session.sh", () => {
       locked: `echo '{"cause":{"kind":"store_in_use"}}'; exit 1`,
     };
     /** 一時のホームに作り物の認証情報を置き、偽の CLI で手順を打つ */
-    const auth = async (args: string[], ndf = NDF.ok) => {
+    const auth = async (args: string[], ndf = NDF.ok, gh = "") => {
       const bin = join(root, "bin");
       await mkdir(bin, { recursive: true });
       // どの CLI も、相手の側の取り消しに失敗する
       for (const name of ["gh", "codex", "kiro-cli"]) await writeFile(join(bin, name), '#!/bin/sh\ncase "$*" in *logout*) exit 1 ;; esac\n', { mode: 0o755 });
+      if (gh !== "") await writeFile(join(bin, "gh"), `#!/bin/sh\n${gh}\n`, { mode: 0o755 });
       await writeFile(join(bin, "timeout"), '#!/bin/sh\nshift\nexec "$@"\n', { mode: 0o755 });
       await writeFile(join(bin, "ndf"), `#!/bin/bash\n[ "$3" = list ] && echo '{"items":[]}' && exit 0\n${ndf}\n`, { mode: 0o755 });
       const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
@@ -808,6 +839,24 @@ describe("session.sh", () => {
       expect(await statuses()).toMatchObject({ github: "unset", codex: "unset" });
       // もう無いものを外しても失敗しない
       expect((await auth(["logout", "github"])).code).toBe(0);
+    });
+
+    it("GitHub のログインは、workflow の権限も求める（#781）", async () => {
+      expect((await auth(["login", "github"], NDF.ok, 'echo "$@"')).stdout.trim()).toBe("auth login --hostname github.com --git-protocol https --web --scopes workflow");
+    });
+
+    it.each([
+      ["workflow が無い", "printf 'HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: gist, read:org, repo\\r\\n\\r\\n{}'", true],
+      ["workflow がある", "printf 'HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: gist, read:org, repo, workflow\\r\\n\\r\\n{}'", false],
+      ["権限の一覧が空", "printf 'HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: \\r\\n\\r\\n{}'", false],
+      ["権限の一覧が返らない", "printf 'HTTP/2.0 200 OK\\r\\n\\r\\n{}'", false],
+      ["GitHub に届かない", "exit 1", false],
+    ])("GitHub の権限の一覧: %s（#781）", async (_name, api, missing) => {
+      await put(".config/gh/hosts.yml", "github.com:\n    oauth_token: example-github-token\n");
+      const { code, stdout } = await auth(["status"], NDF.ok, `[ "$1" = auth ] && echo example-github-token && exit 0\n${api}`);
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout)).toMatchObject({ github: "ready", github_workflow_missing: missing });
+      expect(stdout).not.toContain("example-github-token");
     });
 
     it("Kiro は、認証の行を消し、消した値をファイルに残さない", async () => {

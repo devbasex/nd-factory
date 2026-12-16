@@ -899,6 +899,48 @@
       "context": "local",
       "meaning": "Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの",
       "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "ミッションモード",
+      "context": "platform",
+      "meaning": "利用者の自分の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませる画面の並べ方。プロジェクト MVV の Mission とは別のもの",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "チャットモード",
+      "context": "platform",
+      "meaning": "Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "仕事のリポジトリ",
+      "context": "project",
+      "meaning": "利用者が、雑多な構想や業務をためる自分のリポジトリ。専用の 1 人のチームのプロジェクトとして登録し、nd-factory では本人だけが見られる。1 人に 1 つ",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "テーマ",
+      "context": "project",
+      "meaning": "仕事のリポジトリの中の、1 つの考えごと。theme.md のあるフォルダを指し、ねらい・決めたことと理由・まだ決めていないこと・次に考えることを文書に持つ",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "相談",
+      "context": "local",
+      "meaning": "テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "材料",
+      "context": "project",
+      "meaning": "利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。相談の AI が読むだけで、元のプロジェクトには書かない",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "急ぎの判断",
+      "context": "judgment",
+      "meaning": "人の答えを待つもののうち、期限があるか、そのキューにほかに進められる Issue が 1 つも無いもの。ほかは、まとめて答えればよいものとして扱う",
+      "source": "docs/nd-factory/mission-mode.md"
     }
   ]
 }

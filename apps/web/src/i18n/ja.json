@@ -2151,6 +2151,7 @@
       "placeholder": "Claude に返信",
       "keys": "Enter で送信、Shift+Enter か Alt+Enter で改行します。",
       "queued": "送信したメッセージは、現在の処理が終わると渡されます。",
+      "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
       "stopped": "停止中のセッションです。再開すると会話を続けられます",
       "terminalWaiting": "PC のターミナルが回答を待っています。見出しの「ターミナル」のコマンドで接続して回答してください。回答するまで会話は進みません",
       "delay": {
@@ -2455,6 +2456,9 @@
         "addAccount": "アカウントを追加",
         "twoAccounts": "2 つ以上登録すると、利用上限に達しても別のアカウントで続けます。使うアカウントは、起動のたびに NDF が選びます。",
         "separateLogin": "PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えます。PC のログインはそのまま使えます。",
+        "workflowLead": "CI の定義を変更する Issue を push するため、workflow の権限も求めます。",
+        "workflowMissing": "CI の定義を変更する権限がありません。追加すると、動いているセッションでもそのまま使えます。",
+        "addWorkflow": "権限を追加",
         "started": "ログインを始めました。PC の用意を待っています。",
         "enterCode": "相手の画面で次のコードを入力し、許可してください。",
         "openSite": "許可の画面を開く",

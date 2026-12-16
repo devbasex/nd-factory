@@ -2151,6 +2151,7 @@
       "placeholder": "Reply to Claude",
       "keys": "Press Enter to send and Shift+Enter or Alt+Enter for a new line.",
       "queued": "Your message is delivered when the current work ends.",
+      "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
       "delay": {
@@ -2455,6 +2456,9 @@
         "addAccount": "Add account",
         "twoAccounts": "With two or more accounts, work continues on another account when one reaches its usage limit. NDF picks the account each time it starts.",
         "separateLogin": "To use a Claude account you already use on this computer, sign in once here. Your existing sign-in on the computer keeps working.",
+        "workflowLead": "Also asks for the workflow scope, to push issues that change CI definitions.",
+        "workflowMissing": "No permission to change CI definitions. Once added, running sessions can use it right away.",
+        "addWorkflow": "Add permission",
         "started": "Sign-in started. Waiting for the machine.",
         "enterCode": "Enter this code on the provider's page and approve.",
         "openSite": "Open the approval page",
