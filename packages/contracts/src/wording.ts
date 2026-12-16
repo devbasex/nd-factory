@@ -19,6 +19,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /自分の設定|「自分」|^自分$/u, use: "設定の「アカウント」" },
   // GitHub 連携
   { pattern: /運用の担当者|承認を頼/u, use: "運用担当者・承認を依頼" },
+  // 所有PC のコンテナ（#931）。「ndfコンテナ」は設定の済んだもの、「その他のコンテナ」はまだ設定していないもの
+  { pattern: /開発コンテナ/u, use: "ndfコンテナ・その他のコンテナ・自分で作成したコンテナ" },
   // チーム・プロジェクト
   { pattern: /席/u, use: "メンバー" },
   { pattern: /招(?!待)/u, use: "招待" },

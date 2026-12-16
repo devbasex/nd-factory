@@ -456,14 +456,26 @@
     {
       "term": "セッションのコンテナ",
       "context": "execution",
-      "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの",
+      "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの。画面では、設定した開発コンテナと合わせて「ndfコンテナ」と出す",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "開発コンテナ",
       "identifier": "dev_container",
       "context": "execution",
-      "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの",
+      "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの。画面ではこの語を使わず、設定する前は「その他のコンテナ」、した後は「ndfコンテナ」と出す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "ndfコンテナ",
+      "context": "execution",
+      "meaning": "画面の表記。nd-factory で会話を扱うコンテナで、「セッションのコンテナ」と、設定した（画面で「会話を表示する」を押したか、表示のラベルを付けた）「開発コンテナ」を合わせて指す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "その他のコンテナ",
+      "context": "execution",
+      "meaning": "画面の表記。利用者が自分で作り、まだ設定していない「開発コンテナ」。設定すると「ndfコンテナ」になり、「表示を終了する」を押すと戻る",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
