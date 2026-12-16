@@ -1,7 +1,10 @@
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import type { NdfSettingReportRequest } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec, type NdfSettingDefinition, type NdfSettingReading, type PlaceEntry } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, type NdfSettingDefinition, type NdfSettingReading, type NdfSettingRule, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
+import { createDb, TABLE_PURPOSES, type TableNames } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
@@ -41,6 +44,13 @@ const setup = () => {
     return created.item["session_id"] as Id<"ses">;
   };
   return { w, connections, places, read, report, session };
+};
+
+// 本物の文書のクライアントで行を変換し、送る手前で止める Db
+const marshallingDb = () => {
+  const client = DynamoDBDocumentClient.from(new DynamoDBClient({ region: "us-west-2" }), { marshallOptions: { removeUndefinedValues: true } });
+  client.middlewareStack.add(() => async () => ({ output: { $metadata: {} }, response: {} }), { step: "build" });
+  return createDb(client, Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, purpose])) as TableNames);
 };
 
 describe("読み取りを残して返す", () => {
@@ -135,5 +145,34 @@ describe("エンドポイント machine", () => {
     expect(serverNonceOf(ok)).not.toBe("");
     expect(e.table.row("local", key)).toMatchObject({ place: "pc", values: [{ key: "sample.limit" }] });
     expect(machineRowNow(e)).toMatchObject({ state: "online" });
+  });
+  it("DynamoDB が受けない大きさの数を含む定義も、その数を外して残し 200 を返す。安全な範囲の rule はそのまま残る", async () => {
+    const e = await newEnv();
+    const heartbeat = await register(e);
+    // 偽の表は行を DynamoDB の形に変換しないので、書く件を本物の文書のクライアントの変換にも通す
+    const marshaller = marshallingDb();
+    const write = e.deps.db.transactWrite.bind(e.deps.db);
+    e.deps.db.transactWrite = async (items) => {
+      await marshaller.transactWrite(items);
+      await write(items);
+    };
+    const definition = (key: string, rule: NdfSettingRule): NdfSettingDefinition => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["pc"], pending: false, settable: true, rule });
+    const safe: NdfSettingRule = { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER, enum: [1, 2] };
+    const definitions = [
+      definition("review.limits.seconds", { type: "number", exclusiveMinimum: 0, maximum: Number.MAX_VALUE }),
+      definition("sample.low", { type: "number", minimum: -Number.MAX_VALUE, exclusiveMinimum: -Number.MAX_VALUE, exclusiveMaximum: Number.MAX_VALUE }),
+      definition("sample.choice", { type: "number", enum: [1, Number.MAX_VALUE] }),
+      definition("sample.safe", safe),
+    ];
+    const response = await send(e, { path: "/v1/machine/ndf_setting_reports/create", body: { reading: reading("pc"), definitions }, token: heartbeat.token, nonce: heartbeat.nonce });
+    expect([response.statusCode, bodyOf(response)["result"]]).toEqual([200, "recorded"]);
+    const stored = e.table.row("local", { pk: `MACHINE#${ENDPOINT_MCH}`, sk: `NDF_SCHEMA#${DIGEST}` })?.["definitions"] as NdfSettingDefinition[];
+    expect(stored.map((d) => [d.key, d.rule])).toEqual([
+      ["review.limits.seconds", { type: "number", exclusiveMinimum: 0 }],
+      ["sample.low", { type: "number" }],
+      ["sample.choice", undefined],
+      ["sample.safe", safe],
+    ]);
+    expect(e.table.row("local", { pk: `MACHINE#${ENDPOINT_MCH}`, sk: "NDF_VALUES#pc" })).toMatchObject({ place: "pc" });
   });
 });
