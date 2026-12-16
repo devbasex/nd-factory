@@ -2467,6 +2467,11 @@
           "note": "A proposed order is made, and development starts after you confirm it",
           "prompt": "Sort out the issues not started yet and show me a proposed order. Start development after I confirm it."
         },
+        "stopped": {
+          "heading": "There is a stopped session",
+          "title": "Resume the stopped session",
+          "note": "Continue the previous conversation. Once it resumes, this empty session is deleted automatically"
+        },
         "interrupted": {
           "heading": "There is an interrupted queue",
           "title": "Resume the stopped session",
@@ -2506,7 +2511,7 @@
           "note": "This repository has a running session, “{{name}}”. If you open it, no new session is created",
           "action": "Open"
         },
-        "interrupted": {
+        "stopped": {
           "note": "This repository has a stopped session, “{{name}}”. If you resume it, no new session is created",
           "action": "Go to resume"
         }

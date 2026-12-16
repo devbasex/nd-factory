@@ -262,10 +262,10 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 | 止まった実行の対処 | R16 | `session_runs.continue`・`session_runs.dismiss`・`session_containers.resume` | — | 押せない |
 | 進捗の帯・進捗のパネル | R17 | `session_queues.list` | — | 端末に残さない。画面を開いている間は、最後に読んだ値を出す |
 | 実行の詳細 | R17 のパネル | `session_queues.list` | — | 同上 |
-| 新しいセッション | ダイアログ | `projects.list`・`repositories.list`・`machines.list`・`session_containers.list`・`ndf_auths.get`・`session_secrets.list`・`session_containers.create` | [始める流れに足すもの](web-screens.md#始める流れに足すもの) | 押せない |
+| 新しいセッション | ダイアログ | `projects.list`・`repositories.list`・`machines.list`・`session_containers.list`・`ndf_auths.get`・`session_secrets.list`・`session_containers.create` | — | 押せない |
 | プロジェクトを作成 | ダイアログ | `github_installations.list`・`projects.create` | — | 押せない |
 | セッションの準備 | R17 | `session_containers.list`・`session_containers.resume`・`session_secrets.list` | — | 読める |
-| 開始の画面（勧める作業） | R17 | `session_containers.list`・`issue_candidates.list`・`local_inputs.create` | — | 入力欄だけ出す。送れない |
+| 開始の画面（勧める作業） | R17 | `session_containers.list`・`session_queues.list`・`issue_candidates.list`・`local_inputs.create`・`session_secrets.list`・`session_containers.resume` | — | 入力欄だけ出す。送れない |
 | セットアップ | R18 | `teams.create`・`github_installations.list`・`ndf_auths.get`。GitHub との接続は R9、マシンの登録は R20、NDF の認証は R19 の操作で行う | — | 読めない |
 | マシンの登録（コマンド・接続の確認・動作環境・完了） | R20 | `machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | —。`machines.create` は前の手順のために残す | 読めない |
 | NDF の認証 | R19 | `ndf_auths.get`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | — | 読めない |
