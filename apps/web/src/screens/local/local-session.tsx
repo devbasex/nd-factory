@@ -79,6 +79,7 @@ function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "syst
     case "tool_result":
       return "tool";
     case "system":
+    case "task_notice":
     case "gap":
     case "file_switch":
       return "system";
