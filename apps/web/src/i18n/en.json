@@ -1508,12 +1508,12 @@
         "items": {
           "aws_sso": {
             "name": "AWS (SSO configuration)",
-            "how": "Run aws configure sso on your PC and paste the contents of the resulting file (usually ~/.aws/config) as the value. Before use, run aws sso login --use-device-code --profile <profile name> inside the session. The AWS CLI is required.",
+            "how": "Run aws configure sso on your PC and paste the contents of the resulting file (usually ~/.aws/config) as the value. The AWS CLI is included in sessions that receive this configuration (nd runtime 0.13.0 or later). Before use, ask Claude in the conversation to sign in to AWS, then sign in with the URL and code it shows. To do it yourself, run aws sso login --use-device-code --profile <profile name> inside the session.",
             "scope": "Use a profile with a read-only permission set. Keep only the profiles you need, and do not include access keys."
           },
           "gcp_adc": {
             "name": "Google Cloud (user ADC)",
-            "how": "Run gcloud auth application-default login on your PC and paste the contents of the resulting application_default_credentials.json as the value.",
+            "how": "Run gcloud auth application-default login on your PC and paste the contents of the resulting application_default_credentials.json as the value. gcloud is included in sessions that receive this file (nd runtime 0.13.0 or later). No sign-in is needed inside the session, and both gcloud and the SDKs can use it.",
             "scope": "Sign in with an account that has only read roles, such as Viewer, on the projects you need. When you are done, revoke it with gcloud auth application-default revoke."
           },
           "gcp_project": {
@@ -2625,6 +2625,8 @@
         "failed": "Failed {{count}}",
         "running": "Running {{count}}",
         "waiting": "Waiting {{count}}",
+        "waitingUnknown": "Waiting unknown",
+        "blocked": "Blocked {{count}}",
         "none": "No runs"
       },
       "group": {
@@ -2633,12 +2635,14 @@
         "running": "Running",
         "paused": "Paused",
         "waiting": "Waiting",
+        "blocked": "Blocked",
         "other": "Other states",
         "done": "Done"
       },
       "slots": "Running at once {{running}} / {{limit}}",
       "slotsNoLimit": "Running at once {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
+      "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Waiting",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
@@ -2648,7 +2652,7 @@
       "result": {
         "running": "Running",
         "queued": "Waiting",
-        "blocked": "Waiting for other Issues",
+        "blocked": "Blocked",
         "locked": "Running on another machine",
         "answered": "Answer waiting to be sent",
         "asking": "Awaiting approval",
@@ -2664,7 +2668,7 @@
       },
       "wait": {
         "slot": "Waiting for a free slot",
-        "blocked_by": "Waiting for {{issues}} to finish",
+        "blocked_by": "Blocked by {{issues}}",
         "account_limit": "Waiting for account limits",
         "auth": "Waiting for sign-in to be fixed",
         "paused": "Paused",
