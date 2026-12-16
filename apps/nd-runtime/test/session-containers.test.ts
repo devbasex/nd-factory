@@ -407,7 +407,7 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     const runner: CommandRunner = async (args, opts) => {
       if (args[0] === "build") {
         const base = args.some((a) => a.endsWith("base.Dockerfile"));
-        opts?.onOutput?.(base ? "#5 [2/5] RUN apt-get update\n" : "#9 [3/7] RUN npm install -g\n");
+        opts?.onOutput?.(base ? "#5 [2/6] RUN apt-get update\n" : "#9 [3/7] RUN npm install -g\n");
         if (!base) {
           reached();
           await gate;
@@ -439,14 +439,14 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     release();
     expect(await started).toContain("github");
     expect(await joined).toContain("codex");
-    // 土台の 5 段と層の 7 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 5 段と層の 2 段が済んでいる
+    // 土台の 6 段と層の 7 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 6 段と層の 2 段が済んでいる
     expect(first).toEqual([
-      { step: 0, total: 12 },
-      { step: 1, total: 12 },
-      { step: 7, total: 12 },
+      { step: 0, total: 13 },
+      { step: 1, total: 13 },
+      { step: 8, total: 13 },
     ]);
     // 途中から待ったログインにも、今の段をすぐ渡す
-    expect(later).toEqual([{ step: 7, total: 12 }]);
+    expect(later).toEqual([{ step: 8, total: 13 }]);
     expect(docker.calls.filter((c) => c[0] === "build")).toHaveLength(2);
   });
 
