@@ -12,7 +12,10 @@ export const QUESTION_TOOL = "AskUserQuestion";
 const WAIT_TIMEOUT_SECONDS = 86_400;
 type HookEntry = { matcher?: string; timeout: number; wait?: true };
 const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
-/** 会話を止めずに裏で待ち、終了コード 2 で文を渡す（asyncRewake）。作業が終わった所（起動・作業の終わり・Esc）で待ち始める */
+/**
+ * 会話を止めずに裏で待ち、終了コード 2 で文を渡す（asyncRewake）。Interrupt の hook が 2 で終わっても Claude Code は会話を起こさず、文を捨てる（#841）。
+ * Esc で止めた後の文は、作業の始まり（UserPromptSubmit）から控えている hook が渡す
+ */
 const WAIT: HookEntry = { timeout: WAIT_TIMEOUT_SECONDS, wait: true };
 /** 入れる hook。PermissionRequest は、端末に問いを出したまま画面の答えを待つので、長く待てるようにする */
 const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
@@ -20,9 +23,9 @@ const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
   SessionEnd: [SHORT],
   PermissionRequest: [{ matcher: QUESTION_TOOL, timeout: WAIT_TIMEOUT_SECONDS }],
   PostToolUse: [{ matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS }],
-  UserPromptSubmit: [SHORT],
+  UserPromptSubmit: [SHORT, WAIT],
   Stop: [WAIT],
-  Interrupt: [WAIT],
+  Interrupt: [SHORT],
 };
 const HOOK_EVENTS = Object.keys(HOOKS);
 

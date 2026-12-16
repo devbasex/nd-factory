@@ -5,7 +5,8 @@ import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, containerId } from "@nd-factory/contracts/rows/local";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
-import { listMessages, putMessage } from "./messages.ts";
+import { endOfLog, hasLanded } from "./message-landing.ts";
+import { handedMessage, listMessages, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
@@ -432,6 +433,25 @@ async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: 
   return reads;
 }
 
+/** 会話ごとの文の受け渡しの状態。hook が受け取った文には、会話ログに載ったかを添える */
+async function collectMessages(root: string, id: string, rootsOf: ProjectsRoots): Promise<CollectBody["messages"]> {
+  const dir = join(root, id);
+  return await Promise.all(
+    (await listMessages(dir)).map(async (state) => {
+      const handed = state.handed === null ? null : await handedMessage(dir, state.session_id);
+      return { container_id: id, ...state, ...(handed === null ? {} : { landed: await hasLanded(handed.text, handed.log, await rootsOf(root, id)) }) };
+    }),
+  );
+}
+
+/** 会話へ文を置く。載ったかを後で確かめるため、会話ログの今の終わりも残す */
+async function placeMessage(root: string, { container_id, session_id, message }: Extract<CollectRequest, { op: "message" }>, rootsOf: ProjectsRoots): Promise<MessageState> {
+  const dir = join(root, container_id);
+  const notice = message === null ? undefined : (await listSessions(dir, container_id)).find((one): one is SessionNotice => !isSkipped(one) && one.sessionId === session_id);
+  const log = notice === undefined ? null : await endOfLog(notice.transcriptPath, await rootsOf(root, container_id));
+  return await putMessage(dir, session_id, message, log);
+}
+
 /** 会話ログの続きを順に読む。開けない・置き場の外のものは返さない */
 async function collectTitles(root: string, logs: Extract<CollectRequest, { op: "titles" }>["logs"], rootsOf: ProjectsRoots): Promise<Extract<CollectResponse, { op: "titles" }>["scans"]> {
   const scans: { path: string; scan: TitleScan }[] = [];
@@ -481,7 +501,7 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
     response = { op: "answer" };
   } else if (request.op === "message") {
     const known = (await containerDirs(root)).includes(request.container_id);
-    response = { op: "message", state: known ? await putMessage(join(root, request.container_id), request.session_id, request.message) : null };
+    response = { op: "message", state: known ? await placeMessage(root, request, rootsOf) : null };
   } else if (request.op === "titles") {
     response = { op: "titles", scans: await collectTitles(root, request.logs, rootsOf) };
   } else {
@@ -499,7 +519,7 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
       try {
         await collectContainer(root, id, body, rootsOf);
         body.questions.push(...(await listQuestions(join(root, id))).map((question) => ({ container_id: id, ...question })));
-        body.messages.push(...(await listMessages(join(root, id))).map((message) => ({ container_id: id, ...message })));
+        body.messages.push(...(await collectMessages(root, id, rootsOf)));
       } catch {
         body.sessions.push({ container_id: id, skipped: "unreadable" });
       }
