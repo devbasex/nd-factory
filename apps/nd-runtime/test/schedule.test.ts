@@ -32,6 +32,8 @@ function view(over: Partial<SendView> = {}): SendView {
     authReportsDue: false,
     approvalDue: false,
     runtimeUpdateDue: false,
+    settingsDue: false,
+    settingsAsked: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
     ...over,
@@ -47,6 +49,14 @@ describe("nextSend", () => {
     expect(nextSend(view(busy), T0 + sec(1)).kind).toBe("wait");
     expect(nextSend(view(busy), T0 + sec(70)).kind).toBe("heartbeat");
     expect(nextSend(view({ ...busy, paused: true }), T0 + sec(2)).kind).toBe("wait");
+  });
+
+  it("ndf設定は、会話を送らない間も会話より先に送る。画面が場所を開いたら、どこかを受けるためにハートビートを先に送る", () => {
+    for (const over of [{ paused: true }, { hasPending: true, wakePending: true }]) {
+      expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(2)).kind).toBe("settings");
+      expect(nextSend(view({ ...over, settingsDue: true, settingsAsked: true }), T0 + sec(2)).kind).toBe("heartbeat");
+      expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(70)).kind).toBe("heartbeat");
+    }
   });
 
   it("承認への答えの結果・答え、セッションのコンテナの知らせ・指示、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {

@@ -477,6 +477,21 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
   });
 });
 
+describe("ndf設定を読む一時のコンテナ（#752）", () => {
+  it("ネットワークもボリュームも渡さない。イメージがまだ無ければ null にして組み立てない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    expect(await m.settingsArgs()).toBeNull();
+    expect(docker.calls.some((c) => c[0] === "build")).toBe(false);
+    await m.authArgs(["status"], true);
+    const args = (await m.settingsArgs())?.("list") ?? [];
+    expect(args.slice(0, 3)).toEqual(["run", "--rm", "--init"]);
+    expect(args.join(" ")).toContain("--interactive --cap-drop ALL --network none");
+    expect(args).not.toContain("--mount");
+    expect(args.slice(-4)).toEqual(["bash", "/opt/nd-session/session.sh", "settings", "list"]);
+  });
+});
+
 describe("Claude アカウントのログインの待ちのコンテナ（#705）", () => {
   it("待ちのコンテナは、認証ボリュームだけをマウントして裏で起動し、期限で自ら終わって消える。1 段目と 2 段目は、そこへ標準入力を渡せる docker exec で打つ", async () => {
     const m = manager(fakeDocker());
@@ -1269,6 +1284,39 @@ esac
       await put(".claude/ndf/accounts/main/account.json", "{}");
       expect((await auth(["logout", "claude", "main"], ndf)).code).toBe(code);
       expect(await has(".claude/ndf/accounts/main/account.json")).toBe(left);
+    });
+  });
+
+  describe("settings: PC の設定のファイルの中身だけが効く NDF の設定を読む", () => {
+    // 受けたスコープと中身を残し、bad を含む中身は断る偽の ndf
+    const FAKE_NDF = `#!/bin/bash
+if [ "$1" = --version ]; then echo "ndf 12.3.19"; exit; fi
+if [ "$2" = receive ]; then body=$(cat); echo "$4 $body" >> "$ND_LOG"; [[ "$body" != *bad* ]] || { echo '{"status":"stopped"}'; exit 2; }; echo '{"status":"ok"}'; exit; fi
+echo "{\\"status\\":\\"$2\\"}"
+`;
+    const settings = async (command: string, files: object): Promise<{ code: number; stdout: string; received: string }> => {
+      await mkdir(join(root, "bin"), { recursive: true });
+      await writeFile(join(root, "bin", "ndf"), FAKE_NDF, { mode: 0o755 });
+      const log = join(root, "received");
+      await writeFile(log, "");
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      const result = await new Promise<{ code: number; stdout: string }>((resolve) => {
+        const child = execFile("bash", [script, "settings", command], { env: { ...env, ND_LOG: log, PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => resolve({ code: error === null ? 0 : Number(error.code), stdout: stdout.trim() }));
+        child.stdin?.end(JSON.stringify(files));
+      });
+      return { ...result, received: await readFile(log, "utf8") };
+    };
+
+    it("ユーザー・所有PC の順に渡してから一覧を出す。無いファイルは渡さない", async () => {
+      expect(await settings("list", { pc: '{"version":1}', user: '{"version":1,"a":"b c"}' })).toEqual({ code: 0, stdout: '{"status":"list"}', received: 'user {"version":1,"a":"b c"}\npc {"version":1}\n' });
+      expect(await settings("list", {})).toEqual({ code: 0, stdout: '{"status":"list"}', received: "" });
+      expect((await settings("version", {})).stdout).toBe("ndf 12.3.19");
+    });
+
+    it("NDF が受け取れない中身なら、その理由と終了コードを返す。定義は読める", async () => {
+      expect(await settings("list", { pc: "{bad" })).toMatchObject({ code: 2, stdout: '{"status":"stopped"}' });
+      const schema = await settings("schema", { pc: "{bad" });
+      expect([schema.code, schema.stdout.split("\n").at(-1)]).toEqual([0, '{"status":"schema"}']);
     });
   });
 

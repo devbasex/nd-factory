@@ -8,6 +8,7 @@ import {
   sessionContainerCodec,
   sessionContainerKey,
   type SessionContainerRow,
+  ndfValuesKey,
   sessionQueueCodec,
   sessionQueueKey,
   type SessionQueueRow,
@@ -388,12 +389,13 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     }
     // 相談は会話も消す。行を先に消すと、途中で止まったときに続きから消せない
     if (after === "deleted" && row.consultation !== undefined) await purgeConversation(db, machineId, row.session_id);
-    // 削除したセッションのキューは、行と一緒に消す
+    // 削除したセッションのキューと ndf設定の値は、行と一緒に消す
     const items: TransactItem[] =
       after === "deleted"
         ? [
             { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
             { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
+            { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
           ]
         : [patched(row, after, new Date(nowMs).toISOString())];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");

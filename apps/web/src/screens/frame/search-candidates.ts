@@ -112,6 +112,7 @@ export function candidatesOf({ feed, teamId, owned, sideOpen, search }: Candidat
     setting(me, meTitle, ""),
     ...ME_ITEMS.map(({ id, title }) => setting(withQuery(me, { item: id }), t(title), meTitle)),
     setting(routePath("R19"), t(titleKeyOf("R19")), ""),
+    setting(routePath("R23"), t(titleKeyOf("R23")), ""),
     ...teams.flatMap((team) => [
       setting(teamPath(team.team_id), t(titleKeyOf("R9")), team.name),
       ...TEAM_ITEMS.map(({ id, title }) => setting(withQuery(teamPath(team.team_id), { item: id }), t(title), team.name)),

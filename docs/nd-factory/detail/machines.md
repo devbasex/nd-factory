@@ -40,6 +40,7 @@ covers:
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](#セッションのコンテナ) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを持つ |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
+| NDF の設定 | `src/ndf-settings.ts`・`modules/local/ndf-settings.ts` | コンテナと PC の NDF の設定を読んで、[ndf設定](ndf-settings.md) の画面へ届ける |
 | 開発コンテナの一覧 | `src/dev-containers.ts`・`modules/local/dev-containers.ts`・`apps/web/src/screens/me-dev-containers.tsx` | [自分の開発コンテナ](#開発コンテナの一覧) を見分けて並べる |
 | 開発コンテナの会話 | `src/dev-container-relay.ts` | 画面かラベルで選んだ開発コンテナに hook を置き、[作り直さずに会話を読み](#開発コンテナを作り直さずに表示する)、画面からの答えと文を渡す。やめると消す |
 | 収集の役 | `src/collect.ts` | 収集コンテナの中で、ボリュームを使うすべてのコンテナの会話と問いをまとめて読み、答えと文を置く。会話を表示している開発コンテナでは、そのコンテナの中で同じことをする |
@@ -709,6 +710,7 @@ nd ランタイムは、どの経路の要求も 1 本ずつ送る。前の要�
 | `machine_auto_update.update` | 自動の更新をオンかオフにする。打てる人は同じ |
 | `local_sessions.list` | ふだんは本体の会話だけを返す。サブエージェントは、親を指定したときだけ。[会話の状態](#会話の状態) が分からなければ、`state` は null |
 | `session_queues.list` | 自分のマシンの、指したセッションの [キュー](#セッションのキュー) だけを返す。ほかのセッションの行は読まない。まだ届いていないか期限を過ぎていれば空 |
+| `ndf_settings.list` | 自分の指したマシンの、見る場所 1 つの [NDF の設定](ndf-settings.md#値が届くまで) を返す。まだ届いていなければ空 |
 | `dev_containers.list` | 自分の指したマシンの [開発コンテナ](#開発コンテナの一覧) の一覧を返す。まだ届いていなければ空。届いて 0 件のときは、`items` が空の 1 行。持ち主が選び、PC がまだ済ませていないことは `requested` に出す |
 | `dev_containers.update` | [開発コンテナの会話の表示](#開発コンテナを作り直さずに表示する) を始める・やめる。持ち主本人のログインだけが打て、ほかの人のマシンと、そのマシンの一覧に無いコンテナは 404 |
 | `local_messages.list` | チャンクを base64 で返す。文字の途中で切れうるので、画面がつないでから読む。1 回に 50 チャンクか 4 MB まで。応答の上限 6 MB に収まる |
@@ -1439,7 +1441,7 @@ sequenceDiagram
 - コマンド 1 つの登録の残り。動作環境のうちコンテナイメージの確かめ（今は登録の後に裏で作るが、登録の画面の段階には出さない）、端末で Ctrl+C を押してやめたときの後片付け、Linux の実機と Windows の WSL2 での全体の確かめ
 - [セッションのコンテナ](#セッションのコンテナ) の残り。土台のイメージを GHCR に公開して SHA-256 で取ること、使われなくなったイメージの片付け、登録を解除したマシンに残るコンテナと認証ボリュームの片付け
 - [画面からの認証](#画面からの認証) の残り。従量課金の接続（`ndf relay account add-api-key`・`add-bedrock`）、画面の下端の帯の使用率と、通知のベルの「要対応」。開発してよいリポジトリの許可は [手元のマシンの守り](machine-security.md#開発してよいリポジトリの許可) にある
-- NDF の設定を、PC とコンテナから読み、画面の変更を渡すこと。経路と書き方は [ndf設定](web-screens.md#ndf設定) にある
+- 画面で変えた NDF の設定を、PC とコンテナへ渡すこと。経路と書き方は [ndf設定](ndf-settings.md#これから作るもの) にある
 
 ### 会話を扱う範囲をコンテナの中だけにする
 
