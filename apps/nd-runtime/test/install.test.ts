@@ -22,6 +22,7 @@ const basePaths = (over: Partial<InstallPaths> = {}): InstallPaths => ({
   toolDirs: [],
   terminalDirs: [],
   claudeConfigDir: null,
+  xdgConfigHome: null,
   stateDir: "/home/u/.local/state/nd-runtime",
   hookedSettings: [],
   bundlePath: "/tmp/dl/nd-runtime.mjs",
@@ -74,6 +75,12 @@ describe("installPlan", () => {
     expect(service.content).toContain("RestartPreventExitStatus=3 4");
     expect(service.content).toContain("WantedBy=default.target");
     expect(service.content).not.toContain("XDG_STATE_HOME");
+  });
+
+  it.each(["linux", "darwin"] as const)("%s: XDG_CONFIG_HOME を使って入れたときは、NDF の設定を同じ場所で読み書きするよう、サービスにも同じ値を渡す", (platform) => {
+    const content = (over: Partial<InstallPaths>): string => JSON.stringify(installPlan(platform, basePaths(over)).find((s) => s.id === "write-service"));
+    expect(content({ xdgConfigHome: "/xdg/config" })).toMatch(/XDG_CONFIG_HOME.*\/xdg\/config/);
+    expect(content({})).not.toContain("XDG_CONFIG_HOME");
   });
 
   it("Linux: XDG_STATE_HOME を使って入れたときは、サービスにも同じ値を渡す", () => {

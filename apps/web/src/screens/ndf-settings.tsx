@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import type { MessageKey, Translator } from "../i18n/translate.ts";
+import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -13,12 +13,15 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { defaultPlace, groupsOf, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, type SettingRow, valueOfScope, valueText } from "./ndf-settings-view.ts";
+import { scopeName } from "./ndf-settings-scope.ts";
+import { ChangeBadge, type Editing, RecentChanges, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
+import { defaultPlace, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
 
 // R23 ndf設定（#752。detail/ndf-settings.md）。見る場所を 1 つ選び、NDF の今効いている値と決めたスコープを読む。
+// ユーザーと所有PC の値は、行を開いて変える（ndf-settings-edit.tsx）。
 // 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前も画面のコードに書かない
 
 type Reading = ListRow<"ndf_settings.list">;
@@ -29,15 +32,6 @@ const WAIT_MAX_MS = 45_000;
 // PC は、見ている場所を 1 分ごとに読む。これより新しい値なら、開いた直後に待たない
 const FRESH_MS = 60_000;
 
-const SCOPE_KEYS: Readonly<Record<string, MessageKey>> = {
-  default: "settings.ndf.scopes.default",
-  user: "settings.ndf.scopes.user",
-  pc: "settings.ndf.scopes.pc",
-  container: "settings.ndf.scopes.container",
-  repo: "settings.ndf.scopes.repo",
-  local: "settings.ndf.scopes.local",
-  launch: "settings.ndf.scopes.launch",
-};
 const REASON_KEYS: Readonly<Record<string, MessageKey>> = {
   overridden: "settings.ndf.reasons.overridden",
   larger: "settings.ndf.reasons.larger",
@@ -51,12 +45,6 @@ const PROBLEM_KEYS: Readonly<Record<NonNullable<Reading["problem"]>["code"], Mes
   format_unknown: "settings.ndf.problems.format_unknown",
   ndf_missing: "settings.ndf.problems.ndf_missing",
   unreadable: "settings.ndf.problems.unreadable",
-};
-
-/** スコープの名前。NDF が足した知らないスコープは、その語のまま出す */
-const scopeName = (t: Translator, scope: string): string => {
-  const key = SCOPE_KEYS[scope];
-  return key === undefined ? scope : t(key);
 };
 
 /** 最後に開いたセッションの場所。読み終わるまでは undefined、無ければ null */
@@ -152,6 +140,9 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
   const { reload } = read;
   useVisibleReload(reload, io);
   const value = valueOf(read);
+  const receivedAt = value?.received_at ?? null;
+  const { changes, reload: reloadChanges } = useChanges(client, io, machineId, receivedAt, place.live, reload);
+  useVisibleReload(reloadChanges, io);
   // 開いた時より前の値なら、PC が読み直すまで短い間隔で読む
   const [openedAt] = useState(() => io.clock.epochMs());
   const [gaveUp, setGaveUp] = useState(false);
@@ -176,6 +167,10 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
       </div>
     );
   }
+  const reloadAll = () => {
+    reloadChanges();
+    reload();
+  };
   return (
     <div data-state="rows">
       <p className="nd-note" data-part="ndf-read">
@@ -184,8 +179,18 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
         {waiting ? ` ・ ${t("settings.ndf.reloading")}` : null}
       </p>
       {io.online() && place.live ? null : <p data-part="ndf-old">{t("settings.ndf.old")}</p>}
+      {(value.undelivered ?? []).map(({ scope, text }) => (
+        <p key={scope} data-part="ndf-undelivered">
+          {t("settings.ndf.undelivered", { scope: scopeName(t, scope), text })}
+        </p>
+      ))}
+      {(changes?.user_problems ?? []).map(({ machine_id, name, text }) => (
+        <p key={machine_id} data-part="ndf-user-problem">
+          {t("settings.ndf.userProblem", { name, text })}
+        </p>
+      ))}
       {value.problem === null ? (
-        <Settings value={value} />
+        <Settings value={value} editing={{ client, io, machineId, receivedAt: value.received_at, changes, reload: reloadAll }} />
       ) : (
         <div data-part="ndf-problem" data-problem={value.problem.code}>
           <p>{t(PROBLEM_KEYS[value.problem.code])}</p>
@@ -196,7 +201,7 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
   );
 }
 
-function Settings({ value }: { value: Reading }) {
+function Settings({ value, editing }: { value: Reading; editing: Editing }) {
   const { t, locale } = useI18n();
   const [search, setSearch] = useSearchParams();
   const [query, setQuery] = useState("");
@@ -236,7 +241,7 @@ function Settings({ value }: { value: Reading }) {
           <h2>{group}</h2>
           <ul className="nd-settings-items">
             {members.map((row) => (
-              <SettingItem key={row.key} row={row} scope={scope} open={open === row.key} onToggle={() => set("key", open === row.key ? null : row.key)} />
+              <SettingItem key={row.key} row={row} scope={scope} editing={editing} open={open === row.key} onToggle={() => set("key", open === row.key ? null : row.key)} />
             ))}
           </ul>
         </section>
@@ -256,14 +261,16 @@ function Settings({ value }: { value: Reading }) {
           </ul>
         </section>
       )}
+      {editing.changes === null ? null : <RecentChanges changes={editing.changes} receivedAt={editing.receivedAt} rows={all} />}
     </>
   );
 }
 
-function SettingItem({ row, scope, open, onToggle }: { row: SettingRow; scope: Scope; open: boolean; onToggle: () => void }) {
+function SettingItem({ row, scope, editing, open, onToggle }: { row: SettingRow; scope: Scope; editing: Editing; open: boolean; onToggle: () => void }) {
   const { t } = useI18n();
   const body = useId();
   const here = valueOfScope(row, scope);
+  const latest = editing.changes === null ? undefined : latestChange(editing.changes, scope, row.key);
   return (
     <li className="nd-settings-item nd-ndf-item" data-ndf-key={row.key} data-scope={row.scope}>
       <button type="button" className="nd-settings-head" aria-expanded={open} aria-controls={body} onClick={onToggle}>
@@ -275,10 +282,17 @@ function SettingItem({ row, scope, open, onToggle }: { row: SettingRow; scope: S
           <span data-part="effective">{valueText(t, row, row.unit)}</span>
           <StatusBadge tone={row.scope === "default" ? "neutral" : "done"} text={t("settings.ndf.decided", { scope: scopeName(t, row.scope) })} />
           {here === null || row.scope === scope ? null : <small className="nd-note">{t("settings.ndf.here", { scope: scopeName(t, scope), value: valueText(t, here, row.unit) })}</small>}
+          {latest === undefined || statusOf(latest, editing.receivedAt) === "done" ? null : <ChangeBadge change={latest} receivedAt={editing.receivedAt} />}
         </span>
       </button>
       <div id={body} className="nd-settings-body" hidden={!open}>
-        {open ? <ScopeValues row={row} /> : null}
+        {open ? (
+          <>
+            <ScopeValues row={row} />
+            {/* スコープを選び直したら、別の欄として始める */}
+            <ScopeEditor key={scope} row={row} scope={scope} editing={editing} />
+          </>
+        ) : null}
       </div>
     </li>
   );

@@ -1,0 +1,202 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { type MachineNdfChange, type NdfChangeResult, type NdfSettingResultsRequest, type NdfSettingsResponse } from "@nd-factory/contracts/machine-endpoint";
+import { NDF_SETTING_VALUE_MAX, type NdfSettingDefinition, type NdfSettingReading, type NdfWritableScope, ndfWritableScope } from "@nd-factory/contracts/rows/local";
+import { ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
+import { redact } from "@nd-factory/core/redact";
+import { type PcSettings, readNdfSettings, type SettingsReceiver, type SettingsRunner, writeOutcomeOf } from "./ndf-settings.ts";
+import { isErrno, writeFileAtomic } from "./state.ts";
+
+// 画面で変えた ndf設定を PC のファイルへ書き、PC の設定をコンテナの NDF へ渡す（docs/nd-factory/detail/ndf-settings.md の「正本と受け渡し」）。
+// API が乗っ取られても書ける範囲が広がらないよう、自分で読んだ定義で照らし、書く前に、一時のコンテナの NDF に全体を受け取らせて確かめる
+
+/** 値の無い設定のファイル */
+const EMPTY = '{"version":1}\n';
+/** 書く直前にファイルが変わっていたとき、読み直してやり直す回数 */
+const WRITE_TRIES = 3;
+
+type Data = Readonly<Record<string, unknown>>;
+const isData = (value: unknown): value is Data => typeof value === "object" && value !== null && !Array.isArray(value);
+const textOf = (data: Data): string => `${JSON.stringify(data, null, 2)}\n`;
+
+/** 設定のファイルの中身。JSON のオブジェクトでなければ null */
+function parse(text: string): Data | null {
+  try {
+    const data: unknown = JSON.parse(text);
+    return isData(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function valueAt(data: unknown, at: readonly string[]): unknown {
+  const [head, ...rest] = at;
+  if (head === undefined) return data;
+  return isData(data) && Object.hasOwn(data, head) ? valueAt(data[head], rest) : undefined;
+}
+
+/** `at` に `value` を置いた写し。undefined なら消し、空になった途中のオブジェクトも消す */
+function withValue(data: Data, at: readonly string[], value: unknown): Data {
+  const [head = "", ...rest] = at;
+  const { [head]: below, ...others } = data;
+  const next = rest.length === 0 ? value : withValue(isData(below) ? below : {}, rest, value);
+  if (next === undefined || (value === undefined && isData(next) && Object.keys(next).length === 0)) return others;
+  // 元のキーの並びを保つ
+  return { ...data, [head]: next };
+}
+
+async function readText(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return null;
+    throw error;
+  }
+}
+
+// ---- PC のファイルへ書く ----
+
+export type NdfSettingsWriter = {
+  /** 受け取ったユーザーの設定と変更を、裏で 1 つずつ書く。今だけ書けなかったものは結果を出さず、サーバーが次の知らせで渡し直す。返る約束は、渡されたものをすべて試し終わると解ける */
+  accept(given: Pick<NdfSettingsResponse, "user" | "changes">): Promise<void>;
+  /** まだ送っていない結果。無ければ null */
+  results(): NdfSettingResultsRequest | null;
+  sent(request: NdfSettingResultsRequest): void;
+};
+
+export function createNdfSettingsWriter(deps: {
+  readonly pathOf: (scope: NdfWritableScope) => string;
+  /** 一時のコンテナの NDF。イメージがまだ無ければ null */
+  readonly runnerOf: (files: PcSettings) => Promise<SettingsRunner | null>;
+  readonly onResult: () => void;
+  readonly onProblem: () => void;
+}): NdfSettingsWriter {
+  type Given = Pick<NdfSettingsResponse, "user" | "changes">;
+  let waiting: Given | null = null;
+  let working: Promise<void> | null = null;
+  const changed = new Map<string, NdfChangeResult>();
+  let received: NonNullable<NdfSettingResultsRequest["user"]> | null = null;
+
+  /** 変えた後の全体を、NDF が受け取れるか。今だけ確かめられなければ null */
+  const check = async (files: PcSettings): Promise<ReturnType<typeof writeOutcomeOf>> => {
+    const run = await deps.runnerOf(files);
+    return run === null ? null : writeOutcomeOf(await run("list"));
+  };
+  const save = async (scope: NdfWritableScope, text: string): Promise<void> => {
+    const path = deps.pathOf(scope);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFileAtomic(path, text, 0o600);
+  };
+
+  const applyUser = async (user: NonNullable<Given["user"]>, definitionOf: (key: string) => NdfSettingDefinition | undefined): Promise<void> => {
+    const done = (problem: string | null): void => {
+      received = { version: user.version, problem };
+      deps.onResult();
+    };
+    // この NDF が知らないキーは、NDF が使わないだけなので残す
+    const refused = user.values.find(({ key, value }) => definitionOf(key) !== undefined && ndfSettingRefusal(definitionOf(key), "user", value) !== null);
+    if (refused !== undefined) return done(refused.key);
+    const text = textOf(user.values.reduce<Data>((data, { key, value }) => withValue(data, key.split("."), JSON.parse(value)), { version: 1 }));
+    if ((await readText(deps.pathOf("user"))) !== text) {
+      const outcome = await check({ user: text });
+      if (outcome === null) return;
+      if (outcome.refused !== null) return done(outcome.refused);
+      await save("user", text);
+    }
+    done(null);
+  };
+
+  const applyChange = async ({ change_id, key, value, expected }: MachineNdfChange, definition: NdfSettingDefinition | undefined): Promise<void> => {
+    const done = (state: NdfChangeResult["state"], more: Partial<Pick<NdfChangeResult, "current" | "text">> = {}): void => {
+      changed.set(change_id, { change_id, state, current: null, text: "", ...more });
+      deps.onResult();
+    };
+    if (ndfSettingRefusal(definition, "pc", value) !== null) return done("failed");
+    const at = key.split(".");
+    for (let tries = 0; tries < WRITE_TRIES; tries += 1) {
+      const before = await readText(deps.pathOf("pc"));
+      const data = parse(before ?? EMPTY);
+      if (data === null) return done("failed", { text: "pc.json" });
+      const now = valueAt(data, at);
+      // 画面へは伏せた値を送っているので、同じ伏せ方をした値と比べる
+      const shown = now === undefined ? null : JSON.stringify(redact(now));
+      // 前に書いた後、結果を送る前に起き直した
+      if (sameNdfValue(now === undefined ? null : JSON.stringify(now), value)) return done("applied");
+      if (!sameNdfValue(shown, expected)) return done("conflict", { current: shown === null || shown.length > NDF_SETTING_VALUE_MAX ? null : shown });
+      const text = textOf(withValue(data, at, value === null ? undefined : JSON.parse(value)));
+      const outcome = await check({ pc: text });
+      if (outcome === null) return;
+      if (outcome.refused !== null) return done("failed", { text: outcome.refused });
+      // 確かめている間に PC で変わっていたら、読み直して判定からやり直す
+      if ((await readText(deps.pathOf("pc"))) !== before) continue;
+      await save("pc", text);
+      return done("applied");
+    }
+  };
+
+  const apply = async ({ user, changes }: Given): Promise<void> => {
+    const run = await deps.runnerOf({});
+    const read = run === null ? null : await readNdfSettings(run, null);
+    if (read === null) return;
+    const definitionOf = (key: string): NdfSettingDefinition | undefined => read.definitions?.items.find((d) => d.key === key);
+    if (user !== null) await applyUser(user, definitionOf);
+    for (const change of changes) await applyChange(change, definitionOf(change.key));
+  };
+
+  return {
+    accept: (given) => {
+      waiting = given;
+      working ??= (async () => {
+        while (waiting !== null) {
+          const next: Given = waiting;
+          waiting = null;
+          await apply(next).catch(deps.onProblem);
+        }
+      })().finally(() => {
+        working = null;
+      });
+      return working;
+    },
+    results: () => (changed.size === 0 && received === null ? null : { results: [...changed.values()], ...(received === null ? {} : { user: received }) }),
+    sent: ({ results, user }) => {
+      for (const result of results) if (changed.get(result.change_id) === result) changed.delete(result.change_id);
+      if (received === user) received = null;
+    },
+  };
+}
+
+// ---- コンテナの NDF へ渡す ----
+
+type Delivered = { readonly text: string; readonly refused: string | null };
+export type NdfSettingsDelivery = {
+  /** PC の設定のうち、この場所へまだ渡していないものを渡す。NDF が断った中身は、変わるまで渡し直さない */
+  sync(place: string, receive: SettingsReceiver, files: PcSettings): Promise<void>;
+  /** 止めたコンテナを忘れ、次に動いたときに渡し直す */
+  retain(places: readonly string[]): void;
+  /** 渡したものが変わると変わる値 */
+  stampOf(place: string): string;
+  undeliveredOf(place: string): NonNullable<NdfSettingReading["undelivered"]>;
+};
+
+export function createNdfSettingsDelivery(): NdfSettingsDelivery {
+  const delivered = new Map<string, Map<NdfWritableScope, Delivered>>();
+  return {
+    sync: async (place, receive, files) => {
+      const known = delivered.get(place) ?? new Map<NdfWritableScope, Delivered>();
+      delivered.set(place, known);
+      for (const scope of ndfWritableScope.options) {
+        // PC に 1 度も無いスコープには触れない。渡した後に消えたら、空にする
+        const text = files[scope] ?? (known.has(scope) ? EMPTY : undefined);
+        if (text === undefined || known.get(scope)?.text === text) continue;
+        const outcome = await receive(scope, text).then(writeOutcomeOf, () => null);
+        if (outcome !== null) known.set(scope, { text, refused: outcome.refused });
+      }
+    },
+    retain: (places) => {
+      for (const place of delivered.keys()) if (!places.includes(place)) delivered.delete(place);
+    },
+    stampOf: (place) => createHash("sha256").update(JSON.stringify([...(delivered.get(place) ?? [])])).digest("hex"),
+    undeliveredOf: (place) => [...(delivered.get(place) ?? [])].flatMap(([scope, { refused }]) => (refused === null ? [] : [{ scope, text: refused }])),
+  };
+}

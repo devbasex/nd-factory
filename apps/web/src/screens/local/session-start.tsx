@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -13,6 +13,7 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
+import { controlBlock } from "./session-control.tsx";
 import { useResume } from "./session-secrets.tsx";
 import { currentConversation } from "./session-list.ts";
 import { SessionCleanupContext } from "./session-cleanup.tsx";
@@ -118,10 +119,10 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
   );
 }
 
-type StartProps = { client: LocalClient; machineId: string; containerId: string; onFill: (text: string) => void };
+type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void };
 
-/** 開始の画面。会話にまだ人の発言が無い、画面から始めたセッションで出す。押すと文を入力欄に入れるだけで、送らない */
-export function SessionStartPanel({ client, machineId, containerId, onFill }: StartProps) {
+/** 開始の画面。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める */
+export function SessionStartPanel({ client, io, machineId, containerId, onFill }: StartProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const feed = useContext(SessionFeedContext);
@@ -147,35 +148,85 @@ export function SessionStartPanel({ client, machineId, containerId, onFill }: St
     };
   }, [client, projectId, repository]);
 
+  const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, containerId), failed: "local.answer.actionFailed", reload: feed.reload });
+  // 押したときの元のセッション。確かめている間に一覧が変わっても、押したものを再開する
+  const resuming = useRef<ContainerRow | null>(null);
+  const blockNote = useId();
+  // 再開を受け付けたら、準備の画面へ移る。やめたか断られたときは、今のセッションを使い続けられるよう片付けない
+  const onResumed = () => {
+    const target = resuming.current;
+    if (self === undefined || target === null) return;
+    discard(self, target);
+    void navigate(preparingPath(target.machine_id, target.session_id));
+  };
+  const resume = useResume(client, (values) => {
+    const target = resuming.current;
+    if (target !== null) action.run("session_containers.resume", values, { ids: { machine_id: target.machine_id, session_id: target.session_id } }, "local.start.started", onResumed);
+  });
+
   // 画面から始めたセッションでなければ出さない
   if (self === undefined) return null;
   // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）
-  const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, ndf: self.repository_facts?.ndf ?? null, openIssues });
+  const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, interrupted: feed.interrupted, ndf: self.repository_facts?.ndf ?? null, openIssues });
   const found = suggestionFor(situation);
+  const online = io.online();
+  // 再開を送った後に勧める作業が変わっても、結果と確かめは出し続ける
+  const resumeParts = (
+    <>
+      <ActionNotes action={{ ...action, recheck: () => action.recheckAs("local.start.started", onResumed) }} online={online} />
+      {resume.dialog}
+      <AskDialog action={action} />
+    </>
+  );
   if (found === null) {
     return (
       <section className="nd-wl" data-part="start" data-situation="unknown">
         <p className="nd-note">{t("local.start.unknown")}</p>
+        {resumeParts}
       </section>
     );
   }
   const { heading, suggestion } = found;
-  const press = (action: Suggestion["action"]) => {
-    if ("prompt" in action) onFill(t(action.prompt));
-    else {
-      const target = "open" in action ? action.open : action.resume;
-      discard(self, target);
-      void navigate("open" in action ? containerPath(feed, target) : preparingPath(target.machine_id, target.session_id));
+  const target = "resume" in suggestion.action ? suggestion.action.resume : null;
+  const block =
+    target === null
+      ? null
+      : controlBlock("resume", {
+          online,
+          machine: feed.machines.find((m) => m.machine_id === target.machine_id) ?? null,
+          teamId: feed.projects.find((p) => p.project_id === target.project_id)?.team_id ?? null,
+        });
+  const press = (chosen: Suggestion["action"]) => {
+    if ("prompt" in chosen) onFill(t(chosen.prompt));
+    else if ("open" in chosen) {
+      discard(self, chosen.open);
+      void navigate(containerPath(feed, chosen.open));
+    } else {
+      resuming.current = chosen.resume;
+      resume.press(chosen.resume);
     }
   };
   return (
     <section className="nd-wl" data-part="start" data-situation={situation.kind}>
       <h2>{t(heading, situation.kind === "openIssues" ? { n: String(situation.count) } : {})}</h2>
-      <button type="button" className="nd-recommend" data-suggestion={situation.kind} onClick={() => press(suggestion.action)}>
+      <button
+        type="button"
+        className="nd-recommend"
+        data-suggestion={situation.kind}
+        disabled={target !== null && (action.busy || resume.reading || block !== null)}
+        aria-describedby={block === null ? undefined : blockNote}
+        onClick={() => press(suggestion.action)}
+      >
         <span className="nd-tag">{t("local.start.recommended")}</span>
         <b>{t(suggestion.title)}</b>
         <small>{t(suggestion.note)}</small>
       </button>
+      {block === null ? null : (
+        <p className="nd-note" id={blockNote} data-part="resume-block">
+          {t(block)}
+        </p>
+      )}
+      {resumeParts}
       <h3>{t("local.start.others")}</h3>
       <div className="nd-other-work">
         {OTHER_WORK.map((work) => (
