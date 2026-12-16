@@ -535,31 +535,27 @@ export function ApprovalFacts({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const missing = useMissing();
   const { material, pull_request: pr, gate } = approval;
-  const size = material?.change_size;
-  const ci = material?.ci;
-  const unverified = material?.unverified;
   const github = pr?.github ?? null;
-  const changed =
-    size?.state === "known"
-      ? t("screens.approvalDetail.items.changeSize", { files: String(size.files), additions: String(size.additions), deletions: String(size.deletions) })
-      : size === undefined && github !== null
-        ? t("screens.approvalDetail.items.diff", { files: github.changed_files, lines: github.changed_lines })
-        : missing(size)!.short;
-  const result = ci?.state === "known" ? t(TOLD_CI_KEYS[ci.result]) : ci === undefined && github !== null ? t(CI_KEYS[github.ci]) : missing(ci)!.short;
-  const included = material?.included_pulls;
+  // 知らせた値の短い表示。知らせない NDF なら GitHub から読んだ値（fromPr）を使い、それも無ければどう分からないかを書く
+  const short = <T extends Told>(told: T | undefined, known: (value: Known<T>) => string, fromPr: string | null = null): string =>
+    told === undefined && fromPr !== null ? fromPr : (missing(told)?.short ?? known(told as Known<T>));
+  const count = (value: { items: readonly unknown[] }): string => t("screens.approvalDetail.items.count", { count: value.items.length });
+  const changed = short(
+    material?.change_size,
+    (size) => t("screens.approvalDetail.items.changeSize", { files: String(size.files), additions: String(size.additions), deletions: String(size.deletions) }),
+    github === null ? null : t("screens.approvalDetail.items.diff", { files: github.changed_files, lines: github.changed_lines }),
+  );
+  const result = short(material?.ci, (ci) => t(TOLD_CI_KEYS[ci.result]), github === null ? null : t(CI_KEYS[github.ci]));
   return (
     <DetailList
       items={[
         ...(gate === "release"
-          ? [{ name: t("screens.approvalDetail.tabs.pulls"), value: included?.state === "known" ? t("screens.approvalDetail.items.count", { count: included.items.length }) : missing(included)!.short }]
+          ? [{ name: t("screens.approvalDetail.tabs.pulls"), value: short(material?.included_pulls, count) }]
           : [
               { name: t("screens.approvalDetail.items.changes"), value: changed },
               { name: t("screens.approvalDetail.items.ci"), value: result },
             ]),
-        {
-          name: t("screens.approvalDetail.items.unverified"),
-          value: unverified?.state === "known" ? t("screens.approvalDetail.items.count", { count: unverified.items.length }) : missing(unverified)!.short,
-        },
+        { name: t("screens.approvalDetail.items.unverified"), value: short(material?.unverified, count) },
       ]}
     />
   );
