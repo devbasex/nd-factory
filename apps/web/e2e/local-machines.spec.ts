@@ -111,7 +111,6 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
       sessionRow({ session_id: "organizer-4", container_id: "dev-2-d4e5f6", place: { name: "dev-2" }, place_state: "stopped", name: "acme-old" }),
     ],
     replies: {
-      "organizers.list": listOf([]),
       "projects.list": listOf([]),
       // 席を持つチームが 0 件だと、R2 がチームの作成ダイアログを開いて行を押せない
       "teams.list": listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner", version: 1 }]),

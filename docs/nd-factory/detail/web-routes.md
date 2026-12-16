@@ -101,7 +101,8 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 - **答えが確定すると、次の行を開く**。標準の質問は、送った時に進む。答えた承認は読み直しを待たずに一覧から外し、一覧・会話・ベルの値をすぐに読み直す。2 か所で答えても、先に確定した 1 つだけが効く（後の方は 409）
 - **ほかの人のマシンで待つ承認は、別の節に分けて件数に入れない**。読めるが、答えられるのはマシンの持ち主だけである
 - **入口は、どの画面でも見える所に 1 つだけ置き、件数を添える**。左ペインを並べる幅では左ペインの上に置き、閉じている間も細い列に残す。640 px 未満ではヘッダーに置く
-- 自分が立てて止まったオーガナイザーは、一番下に読むだけで出す
+- **待っている時間は、種類ごとの待ち始めた時刻から数える**。標準の質問は問いの ID の後半（問いが開いた時刻）、ツールの許可は `terminal_waiting_since`、ブラウザーでの承認は `browser_approval` の `since` を使う。状態の `at` はハートビートのたびに新しくなるので使わない。待ち始めた時刻の分からない行（送らない版の nd ランタイムの会話など）は、時間を出さずに最後に並べる
+- 止まったオーガナイザーは出さない。オーガナイザーの API がまだ無いためで、[オーガナイザー](organizer.md#これから作るもの) を作るときに足す
 
 ### ベルの一覧
 
@@ -149,6 +150,8 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 「機能」は[設計書の機能一覧](../design.md#機能一覧)の番号、操作は [API の操作の一覧](contracts.md#操作の表) の名前である。画面にしか無い操作は持たない。人に限る操作かどうかは、操作の定義（`packages/contracts`）が持つ。
 
+**載せるのは、API の処理がある操作だけにする。** 処理の無い操作を呼ぶと、本番の画面がいつも「読めませんでした」と出すためである。今の例外は、画面の形だけがある R9 の推論のキー・利用量・上限額と、R14 の委任の操作で、`apps/api/test/api-fn.test.ts` がそのほかに無いことを確かめる。
+
 | HTTP のルート | 画面 | 機能 | 読む・書く API の操作 | オフライン |
 | --- | --- | --- | --- | --- |
 | R1 `/signin` | サインイン | F1 | `sessions.create` | 読めない |
@@ -156,7 +159,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R6 `/p/:projectId/approvals/:approvalId` | 承認の詳細 | F11・F12・F14 | `approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R9 `/t/:teamId` | 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・移す）・利用量と上限・監査ログを項目に並べる。実行の場所の操作は、選べる場所が自分のマシンだけの間は項目を出さずに残す | F3・F4・F5・F6・F17・F19・F20 | `teams.get`・`teams.update`・`teams.create`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete`・`invitations.accept`・`projects.list`・`project_transfers.list`・`project_transfers.accept`・`projects.get`・`projects.update`・`repositories.list`・`repositories.add`・`repositories.update`・`repositories.remove`・`github_installations.list`・`project_transfers.create`・`project_transfers.delete`・`projects.archive`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`projects.create`・`execution_settings.get`・`execution_settings.update`・`model_keys.list`・`model_keys.create`・`model_keys.delete`・`usage.get`・`usage_records.list`・`spend_caps.update`・`audit_records.list` | 読めない |
 | R14 `/me` | 設定の「自分」。一般・サインイン方法・通知・許可されたドメイン・委任・所属チーム（作る・抜ける）を項目に並べる | F1・F2・F3・F15・F16 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`allowed_domains.list`・`allowed_domains.create`・`allowed_domains.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`teams.create`・`seats.leave` | 読める |
-| R16 `/approvals` | 承認待ち・問い合わせ。自分の答えを待つものを 1 か所に集め、その場で答える。選んだ行は `?item=` で指す | F7・F11・F12・F14・F24・F27 | `organizers.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
+| R16 `/approvals` | 承認待ち・問い合わせ。自分の答えを待つものを 1 か所に集め、その場で答える。選んだ行は `?item=` で指す | F7・F11・F12・F14・F27 | `approvals.list`・`approvals.get`・`approvals.answer`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、承認資料・進捗・実行の詳細の補助パネル。始めたばかりのセッションは、準備の段階と開始の画面を出す | F27・F28・F30・F31・F8 | `machines.list`・`machine_runtime.update`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.delete`・`session_queues.list`・`issue_candidates.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R18 `/setup` | サインイン直後のセットアップ。5 つのステップ（招待された人は 4 つ）を今の状態から出し、チームの作成のほかは設定と同じ画面へ移す。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
 | R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・コンテナ・開発コンテナ・同時実行の上限・登録の解除を項目に並べる | F18・F27・F34・F35・F40 | `machines.list`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_runtime.update`・`machine_auto_update.update`・`machine_downloads.list`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel`・`dev_containers.list` | 読める |

@@ -399,7 +399,6 @@
         "filterKind": "種類で絞る"
       },
       "items": {
-        "stopped": "止まったオーガナイザー",
         "waiting": "あなたの回答や対処を待っているもの",
         "allProjects": "すべて",
         "unread": "未読",
@@ -412,7 +411,6 @@
         "waiting": "回答や対処を待っているものはありません"
       },
       "states": {
-        "stoppedUnread": "読めませんでした",
         "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
         "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
       },

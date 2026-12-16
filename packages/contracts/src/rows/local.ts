@@ -236,6 +236,8 @@ export const browserApproval = z.strictObject({
   url: authUrl,
   code: authUserCode,
   expires_at: utcDateTime,
+  // コマンドが始まった時刻。送らない版の nd ランタイムの会話には無い
+  since: utcDateTime.optional(),
 });
 export type BrowserApproval = z.infer<typeof browserApproval>;
 // since は、作業中の会話が今の作業を始めた時刻。background は、会話が最後に応答を終えたときに残っていた裏の作業（背景のコマンドなど）の数と、
@@ -244,6 +246,8 @@ export const localSessionStateShape = {
   kind: localSessionStateKind,
   at: utcDateTime,
   terminal_waiting: z.literal(true).optional(),
+  // nd ランタイムが、選択画面を初めて見つけた時刻。送らない版の nd ランタイムの会話には無い
+  terminal_waiting_since: utcDateTime.optional(),
   browser_approval: browserApproval.optional(),
   since: utcDateTime.optional(),
   background: z.strictObject({ count: z.int().min(1), since: utcDateTime }).optional(),
