@@ -4,6 +4,7 @@ import {
   type MachineRow,
   NDF_PC_PLACE,
   type NdfSettingDefinition,
+  type NdfSettingRule,
   ndfSchemaCodec,
   ndfSchemaKey,
   type NdfSchemaRow,
@@ -103,6 +104,16 @@ async function knownPlace(db: Db, machine: Reporter, place: string): Promise<boo
   return (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local")) !== null;
 }
 
+const isUnsafe = (value: unknown): boolean => typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER;
+
+// DynamoDB の文書のクライアントは、安全な整数の範囲を超える数を書けない。NDF は上限なしを倍精度の最大値で表すので、超える範囲の語は外す（#916）。
+// 選択肢に超える数があれば、外すと選べる値が変わるので、rule ごと外して変えられないキーにする
+function storableDefinition(definition: NdfSettingDefinition): NdfSettingDefinition {
+  const { rule, ...rest } = definition;
+  if (rule === undefined || rule.enum?.some(isUnsafe) === true) return rest;
+  return { ...rest, rule: Object.fromEntries(Object.entries(rule).filter(([, value]) => !isUnsafe(value))) as NdfSettingRule };
+}
+
 // 届いた読み取りで、場所の行を丸ごと上書きする。定義の行は、本体が届いたときだけ書く。
 // 定義を持っていないか、期限の半分を過ぎたら本体を求める（使われている定義を、期限で消さない）
 export async function ndfSettingReportsCreate(db: Db, machine: Reporter, request: NdfSettingReportRequest, nowMs: number): Promise<{ result: "recorded" | "closed"; definitions_wanted: boolean }> {
@@ -111,7 +122,7 @@ export async function ndfSettingReportsCreate(db: Db, machine: Reporter, request
   if (!(await knownPlace(db, machine, reading.place))) return { result: "closed", definitions_wanted: false };
   const expire_at = Math.floor(nowMs / 1000) + RETENTION_SECONDS;
   const digest = reading.definitions_digest;
-  if (digest !== null && definitions !== undefined) await writeAtomically(db, [overwrite(rowToCreate(ndfSchemaCodec, { version: 1, machine_id: machineId, digest, definitions, expire_at }))]);
+  if (digest !== null && definitions !== undefined) await writeAtomically(db, [overwrite(rowToCreate(ndfSchemaCodec, { version: 1, machine_id: machineId, digest, definitions: definitions.map(storableDefinition), expire_at }))]);
   await writeAtomically(db, [overwrite(rowToCreate(ndfValuesCodec, { version: 1, machine_id: machineId, ...reading, received_at: new Date(nowMs).toISOString(), expire_at }))]);
   if (digest === null || definitions !== undefined) return { result: "recorded", definitions_wanted: false };
   const schema = await readSchema(db, machineId, digest);
