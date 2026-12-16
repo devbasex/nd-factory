@@ -149,6 +149,9 @@ export const CONSULTATION_MIN_VERSION = "0.8.0";
 // 止まった実行の続きを流せる最初の版
 export const CONTINUE_RUN_MIN_VERSION = "0.12.0";
 
+// ndf設定の、コンテナの変更を受け取れる最初の版。前の版は place を知らず、応答の全体を読めない
+export const CONTAINER_SETTINGS_MIN_VERSION = "0.15.0";
+
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
 export const TAIL_BYTES = 4_096;
@@ -539,8 +542,8 @@ export type NdfSettingReportResponse = z.infer<typeof ndfSettingReportResponse>;
 // 1 回に渡す変更の数の上限。残りは次の回に渡す
 export const NDF_CHANGE_BATCH_MAX = 50;
 export const ndfSettingsRequest = z.strictObject({});
-// 所有PC の変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
-export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
+// 変更 1 つ。place があれば、そのコンテナのスコープ、無ければ所有PC のスコープの変更。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
+export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), place: containerId.optional(), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // user はユーザーの設定の全体と版。画面から 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({
@@ -550,7 +553,7 @@ export const ndfSettingsResponse = z.strictObject({
 });
 export type NdfSettingsResponse = z.infer<typeof ndfSettingsResponse>;
 
-// 変更ごとの結果と、ユーザーの設定を受け取った結果。current は conflict のときの PC の今の値（無ければ null）、text と problem は断った理由
+// 変更ごとの結果と、ユーザーの設定を受け取った結果。current は conflict のときの、変える先の今の値（無ければ null）、text と problem は断った理由
 export const ndfChangeResult = z.strictObject({
   change_id: idOf("nsc"),
   state: z.enum(["applied", "conflict", "failed"]),

@@ -22,7 +22,7 @@ export const auditResult = z.strictObject({
   reasons: z.array(reasonCode),
 });
 
-export const auditSetting = z.strictObject({ scope: z.enum(["user", "pc"]), key: z.string().min(1).max(200), action: z.enum(["add", "change", "remove"]) });
+export const auditSetting = z.strictObject({ scope: z.enum(["user", "pc", "container"]), key: z.string().min(1).max(200), action: z.enum(["add", "change", "remove"]) });
 export type AuditSetting = z.infer<typeof auditSetting>;
 
 // 操作の記録（PROJECT#・USER#・TEAM#・ANON#<UTC の年月日> / <時刻>#<ID>）。記録を残す日数で TTL
