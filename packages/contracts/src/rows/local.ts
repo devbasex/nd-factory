@@ -422,7 +422,7 @@ export const SESSION_CONTAINERS_MAX = 64;
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "secrets", "claude", "stop", "delete", "push"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "secrets", "claude", "stop", "delete", "push", "run"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -451,6 +451,8 @@ export const sessionProblemCode = z.enum([
   "push_conflict",
   "push_refused",
   "push_failed",
+  // 止まった実行の続きを始められなかった
+  "run_not_started",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -459,14 +461,20 @@ export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
-// push は、相談のセッションだけ
-export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push"]);
+// push は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す
+export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run"]);
 
 // 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか
 export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean() });
 export type Consultation = z.infer<typeof consultation>;
 // 最後に指示した push。problem は失敗の種類で、失敗していなければ null
 export const consultationPush = z.strictObject({ commit: commitSha, state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
+
+// 最後に指示した、止まった実行の続き。run_updated_at は、指示したときの実行の最終更新（同じ止まりへの指示かを見分ける）、at は state が変わった時刻
+export const continuedRun = z.strictObject({ issue: z.int().min(1), run_updated_at: utcDateTime, state: z.enum(["starting", "started", "failed"]), problem: sessionProblem.nullable(), at: utcDateTime });
+// 「承認待ち・問い合わせ」から外した実行。最終更新が until より後になったら（もう一度動いたら）、また出す
+export const DISMISSED_RUNS_MAX = 30;
+export const dismissedRun = z.strictObject({ issue: z.int().min(1), until: utcDateTime });
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
@@ -501,6 +509,8 @@ export const sessionContainerRow = overwriteRow(1, {
   // 相談のセッションだけ
   consultation: consultation.optional(),
   push: consultationPush.optional(),
+  continued_run: continuedRun.optional(),
+  dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
@@ -584,6 +594,10 @@ export const queueRun = z.strictObject({
   started_at: utcDateTime.nullable(),
   updated_at: utcDateTime,
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
+  // セッションの停止で止めた実行にだけ付く。人が `ndf run --stop` で止めたものと見分ける
+  interrupted: z.literal(true).optional(),
+  // 止まった実行のうち、Issue が閉じたか PR がマージされたものにだけ付く
+  settled: z.literal(true).optional(),
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、

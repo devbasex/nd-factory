@@ -676,7 +676,7 @@
     {
       "term": "要対応",
       "context": "local",
-      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ツールの許可・ブラウザーでの承認・失敗した実行があること。設定では、直さないと開発を始められない項目があること",
+      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ツールの許可・ブラウザーでの承認・失敗か中断した実行があること。設定では、直さないと開発を始められない項目があること",
       "deprecated": [
         "返事待ち"
       ],
@@ -716,6 +716,12 @@
       "source": "docs/nd-factory/detail/runner.md"
     },
     {
+      "term": "中断",
+      "context": "execution",
+      "meaning": "Issue の実行が、工程の失敗でなく途中で終わったこと。セッションの停止で止めたものと、進めていたプロセスが消えたものを指す。人が止めたキューも「中断」と出す。止まった工程から続けられる",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
       "term": "Issue の実行",
       "context": "execution",
       "meaning": "キューか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す",
@@ -731,9 +737,9 @@
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
-      "term": "再実行",
+      "term": "続きから実行",
       "context": "execution",
-      "meaning": "失敗した Issue の実行を、止まった工程から続ける操作",
+      "meaning": "失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う",
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {

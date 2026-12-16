@@ -16,7 +16,7 @@ const container = (over: Record<string, unknown>) => ({
   repository: "acme/web",
   branch: null,
   name: null,
-  repository_facts: null,
+  repository_facts: null, continued_run: null, dismissed_runs: [],
   consultation: null,
   state: "preparing",
   step: "image",

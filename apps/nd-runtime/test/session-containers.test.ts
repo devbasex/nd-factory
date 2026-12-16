@@ -171,6 +171,23 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.volumes.has(NAMES.work)).toBe(true);
   });
 
+  it("続きを流す指示は、手順を今の版にしてから、指した Issue だけを流す。始められなければ出力を添えて知らせ、セッションは動いたままにする（#865）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    docker.calls.length = 0;
+    expect(await process(m, instruction({ kind: "run", generation: 2, issue: 567 }))).toEqual([{ ...DONE, generation: 2, kind: "run_started" }]);
+    const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
+    expect(scripts).toEqual([[expect.stringMatching(/^\d+$/)], ["run", "acme/web", "567"]]);
+
+    docker.scripts["run"] = bad(1, "tmux が無い");
+    expect(await process(m, instruction({ kind: "run", generation: 3, issue: 567 }))).toEqual([{ ...DONE, generation: 3, kind: "failed", step: "run", problem: { code: "run_not_started", text: "tmux が無い" } }]);
+    docker.calls.length = 0;
+    expect(await process(m, instruction({ kind: "run", generation: 4, issue: 567, team_id: "team_01890a5d-ac96-774b-bcce-0000000000ee" as typeof TEAM }))).toMatchObject([{ kind: "failed", problem: { code: "team_not_enabled" } }]);
+    expect(docker.calls).toEqual([]);
+    expect(await m.state()).toMatchObject({ sessions: [{ state: "running" }] });
+  });
+
   const refreshes = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "exec" && c.includes(NAMES.container) && c.includes("/work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs"));
 
   it("動いているコンテナの hook を、起動し直さずに今の版へ 1 回だけ入れ替える。失敗したら次に試し直す（#764）", async () => {
@@ -224,7 +241,8 @@ describe("始める・停止・再開・削除", () => {
     await process(m, instruction({ generation: 3 }));
     expect(order()).toEqual(["tmux.conf", "replace", "update-ndf", "start"]);
     const [tmuxConf, script] = await Promise.all(["tmux.conf", "session.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
-    expect(inputs).toEqual([tmuxConf, script, tmuxConf, script]);
+    // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）
+    expect(inputs).toEqual([tmuxConf, script, script, tmuxConf, script]);
   });
 
   it("tmux の設定を入れ替えられなくても、NDF を新しくして会話を始め、記録に残す（#844）", async () => {
@@ -1195,6 +1213,35 @@ esac
     expect((await readFile(join(root, "claude.log"), "utf8")).trim().split("\n")).toEqual([market, "plugin update ndf@ai-plugins -y --scope user"]);
     const want = source.source === "directory" ? { source: "git", url: "https://github.com/devbasex/ai-plugins.git" } : source;
     expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({ model: "opus", extraKnownMarketplaces: { "ai-plugins": { source: want } } });
+  });
+
+  it("stop・run: キューの外で流している実行だけを番号で区切り、この停止で止めたものを残す。続きは同じ番号で流す（#865）", async () => {
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    await mkdir(join(root, "web"));
+    await mkdir(join(root, ".nd"));
+    // 実物の `ndf run --status` は番号を name（#<番号>）で返し、issue の項目を持たない
+    const runs = (result: string) => JSON.stringify({ items: [["#567", result], ["#12", "running"], ["#9", "stopped_by_user"]].map(([name, state]) => ({ kind: "issue", name, result: state, updated_at: "2026-12-16T12:28:00+00:00" })) });
+    const queue = JSON.stringify({ items: [{ kind: "issue", name: "#12", repo: join(root, "web"), result: "running" }, { kind: "issue", name: "#567", repo: "/work/other", result: "running" }], metrics: { repos: [{}], state: "paused" } });
+    await writeFile(
+      join(bin, "ndf"),
+      `#!/bin/bash
+echo "$*" >> "${root}/ndf.log"
+case "$*" in
+"run --status") if [ -e "${root}/halted" ]; then echo '${runs("stopped_by_user")}'; else echo '${runs("running")}'; fi ;;
+"queue --status") echo '${queue}' ;;
+"run --stop "*) [ "$3" = 567 ] && touch "${root}/halted" ;;
+*) echo '{"items":[]}' ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    expect(await run(["stop", "acme/web", "5"], "")).toBe(0);
+    expect(await run(["run", "acme/web", "567"], "")).toBe(0);
+    const log = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n");
+    expect(log.filter((line) => line.startsWith("run") && line !== "run --status")).toEqual(["run --stop 567", "run 567 --detach"]);
+    // 先に人が止めていた #9 は残さない
+    expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
   });
 
   it("hold: 渡した秒だけ待って終わる", async () => {

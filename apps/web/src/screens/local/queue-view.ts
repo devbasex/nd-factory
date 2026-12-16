@@ -34,6 +34,8 @@ export type QueueEntry = {
   position: number | null;
   waits: WaitLabel[];
   run: QueueRun | null;
+  /** 失敗でなく、途中で中断した実行か。stop はセッションの停止、lost は進めていたプロセスが消えた（理由は分からない） */
+  interrupted: "stop" | "lost" | null;
 };
 
 export type QueueView = {
@@ -64,7 +66,7 @@ const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey 
   running: { group: "running", key: "local.queue.result.running" },
   waiting: { group: "approval", key: "local.queue.result.asking" },
   stopped: { group: "failed", key: "local.queue.result.stuck" },
-  lost: { group: "failed", key: "local.queue.result.lost" },
+  lost: { group: "paused", key: "local.queue.result.lost" },
   stopped_by_user: { group: "paused", key: "local.queue.result.paused" },
   done: { group: "done", key: "local.queue.result.done" },
   partial: { group: "done", key: "local.queue.result.verifying" },
@@ -92,7 +94,9 @@ function waitOf(wait: NonNullable<QueueItem["waits"]>[number]): WaitLabel {
 }
 
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
-  const known = ITEM_RESULTS[item.result];
+  // 止まった Issue の続きを流すと、計画より先に実行の方が実行中になる
+  const resumed = ITEM_RESULTS[item.result]?.group === "failed" && run?.result === "running";
+  const known = ITEM_RESULTS[resumed ? run.result : item.result];
   // リリースの判断を問う行は、承認待ちと同じ組で、文言を分ける
   const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
   const running = known?.group === "running";
@@ -109,6 +113,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     position: item.position,
     waits: (item.waits ?? []).map(waitOf),
     run,
+    interrupted: null,
   };
 }
 
@@ -126,6 +131,7 @@ function runEntry(run: QueueRun): QueueEntry {
     position: null,
     waits: [],
     run,
+    interrupted: run.result === "lost" ? "lost" : run.interrupted === true ? "stop" : null,
   };
 }
 
@@ -155,12 +161,19 @@ export function queueCounts(queue: SessionQueue | null): { approval: number; fai
   return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, waiting: groups.waiting.length };
 }
 
-/** 失敗して人の対処を待つ Issue 1 つと、そのセッションのコンテナ */
-export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & { machine_id: string; session_id: string; repo: string | null; since: string | null };
+/** 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は実行の最終更新 */
+export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & { machine_id: string; session_id: string; repo: string | null; step: string | null; since: string | null };
 
-/** そのキューの、失敗して人の対処を待つ Issue */
-export const failuresOf = ({ machine_id, session_id, queue }: QueueRow): QueueFailure[] =>
-  queueView(queue).groups.failed.map((entry) => ({
+/**
+ * そのキューの、失敗したか中断して人の対処を待つ Issue。stopped は、セッションのコンテナが止まっているか。止まっていれば、最後に実行中と届いた
+ * 実行も中断している（キューの分は、再開で続くので除く）。Issue が閉じたか PR がマージされたものは除く
+ */
+export function failuresOf({ machine_id, session_id, queue }: QueueRow, stopped = false): QueueFailure[] {
+  const { groups } = queueView(queue);
+  const planned = new Set(queue.items.map((item) => `${item.repo}/${item.name}`));
+  const halted = stopped ? groups.running.filter((entry) => !planned.has(entry.key)).map((entry) => ({ ...entry, interrupted: "stop" as const })) : [];
+  const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null), ...halted].filter((entry) => entry.run?.settled !== true);
+  return waiting.map((entry) => ({
     machine_id,
     session_id,
     repo: repoLabel(entry),
@@ -168,8 +181,11 @@ export const failuresOf = ({ machine_id, session_id, queue }: QueueRow): QueueFa
     title: entry.title,
     issue: entry.issue,
     reason: entry.reason,
+    interrupted: entry.interrupted,
+    step: entry.run === null ? null : (stepNow(entry.run)?.label ?? null),
     since: entry.run?.updated_at ?? null,
   }));
+}
 
 /** キューか実行があるか。無ければ、何をすれば始まるかを案内する */
 export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
