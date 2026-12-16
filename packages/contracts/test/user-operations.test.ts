@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type OperationDef, withoutOnceOnly } from "../src/operation.ts";
 import { operationByName } from "../src/operations/index.ts";
 
-// 自分の設定（R14）の操作の形（#28 の受け入れ条件 16）
+// アカウントの設定（R14）の操作の形（#28 の受け入れ条件 16）
 
 const UUID = "01935b4e-7c2a-7d10-8f3e-00000000f001";
 const PROJECT = `prj_${UUID}`;

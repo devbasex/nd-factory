@@ -6,7 +6,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext } from "./attention.ts";
 
-// 設定の 4 つの区分（自分・自分のマシン・チーム・ndf設定）の共通の枠。区分のタブ・次にする対応・項目の行を出す（web-screens.md の「設定」）。
+// 設定の 4 つの区分（アカウント・自分のマシン・チーム・ndf設定）の共通の枠。区分のタブ・次にする対応・項目の行を出す（web-screens.md の「設定」）。
 // 項目の行は、状態（設定済み・未設定・要対応）と今の値を出し、押すとその場で開く。開いた項目は ?item= に載せ、
 // 「対応する」と通知からも同じ項目を開けるようにする
 

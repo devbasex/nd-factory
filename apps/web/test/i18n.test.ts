@@ -15,7 +15,7 @@ function keys(value: unknown, prefix = ""): string[] {
 }
 
 describe("pickLocale", () => {
-  it("自分の設定が最優先", () => {
+  it("アカウントの設定が最優先", () => {
     expect(pickLocale("en", ["ja-JP"])).toBe("en");
   });
   it("ブラウザーの言語を地域を落として引く", () => {
@@ -62,6 +62,7 @@ describe("ja の文言の言葉（#690）", () => {
     expect([t("screens.team.roles.owner"), t("settings.team.roles.owner")]).toEqual(["オーナー", "オーナー"]);
     expect([t("screens.projectNew.github.title"), t("settings.team.github"), t("screens.setup.steps.github.title")]).toEqual(["GitHub App 連携", "GitHub App 連携", "GitHub App 連携"]);
     expect([t("screens.projectNew.github.install"), t("screens.projectNew.github.connect")]).toEqual(["GitHub App インストール", "GitHub App に接続"]);
+    expect([t("routes.me.title"), t("settings.tabs.me"), en.routes.me.title, en.settings.tabs.me]).toEqual(["アカウント", "アカウント", "Account", "Account"]);
     expect([t("routes.machines.title"), t("settings.tabs.machines"), t("frame.account.machines"), t("screens.me.machines.title"), t("local.machines.title")]).toEqual(Array(5).fill("所有PC"));
   });
 

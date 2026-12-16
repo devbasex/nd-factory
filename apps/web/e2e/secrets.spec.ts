@@ -100,7 +100,7 @@ const leaked = (page: Page) =>
     return found;
   }, VALUE);
 
-test("設定の「自分」でシークレットを登録・変更・削除でき、値は画面にも端末にも残らない", async ({ page }) => {
+test("設定の「アカウント」でシークレットを登録・変更・削除でき、値は画面にも端末にも残らない", async ({ page }) => {
   const world = await serve(page);
   await signIn(page, "/me?item=secrets");
   await expect(section(page)).toContainText("シークレットはまだありません");

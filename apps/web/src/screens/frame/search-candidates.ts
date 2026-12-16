@@ -39,7 +39,7 @@ export type CandidateSource = {
   search: string;
 };
 
-/** 設定の「自分」（R14）の項目。id は ?item= の値 */
+/** 設定の「アカウント」（R14）の項目。id は ?item= の値 */
 const ME_ITEMS: readonly { id: string; title: MessageKey }[] = [
   { id: "profile", title: "settings.me.profile" },
   { id: "logins", title: "settings.me.logins" },
