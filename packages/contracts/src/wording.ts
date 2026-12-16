@@ -15,6 +15,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /導入/u, use: "インストール" },
   { pattern: /マシン/u, use: "所有PC・PC・このPC" },
   { pattern: /手元/u, use: "PC・セッション" },
+  // 設定の区分「アカウント」の前の名前（#851）
+  { pattern: /自分の設定|「自分」|^自分$/u, use: "設定の「アカウント」" },
   // GitHub 連携
   { pattern: /運用の担当者|承認を頼/u, use: "運用担当者・承認を依頼" },
   // チーム・プロジェクト

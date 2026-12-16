@@ -246,7 +246,7 @@ export function shardGroupViolations(workflow: LoadedWorkflow): string[] {
 }
 
 /**
- * `ci.yml` の `e2e` の組に固有の形（シャードの総数を `strategy.job-total` から読むこと・件数の突き合わせ・手数の記録を `--all` で集めること）を
+ * `ci.yml` の `e2e` の組に固有の形（シャードの総数を `strategy.job-total` から読むこと・件数の突き合わせ・手数の記録を `--all` で集めること・表示の速さの e2e をシャードで打つこと）を
  * 確認し、外れた所を返す。`e2e` をまとめのジョブとする組が無ければ `jobs.e2e#needs` だけを返す
  */
 export function e2eGateViolations(ci: LoadedWorkflow): string[] {
@@ -263,6 +263,10 @@ export function e2eGateViolations(ci: LoadedWorkflow): string[] {
     !/^npm run e2e -w apps\/web -- --shard=/.test((shardRun.run as string).trim())
   ) {
     found.push(`jobs.${group.shard}#total`);
+  }
+  // 表示の速さの上限は別の設定で流すので、手順が落ちても件数の突き合わせには出ない
+  if (!shardSteps.some((step) => step.run === 'npm run e2e:speed -w apps/web -- --shard="$SHARD_INDEX/$SHARD_TOTAL"' && step.if === undefined && step.env?.SHARD_TOTAL === "${{ strategy.job-total }}" && step.env.SHARD_INDEX === "${{ matrix.shard }}")) {
+    found.push(`jobs.${group.shard}#speed`);
   }
   const lines = runsOf(ci.doc.jobs?.e2e).flatMap((run) => run.split("\n"));
   if (!lines.some((line) => line.includes("executed-tests-cli.ts --list ") && line.includes("--report "))) found.push("jobs.e2e#executed");
@@ -1051,6 +1055,8 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
 
   it.each<[string, [string | RegExp, string][], string[]]>([
     ["総数を 3 と書く", [["SHARD_TOTAL: ${{ strategy.job-total }}", "SHARD_TOTAL: 3"]], ["jobs.e2e-shard#total"]],
+    ["表示の速さの e2e を外す", [["npm run e2e:speed", "npm run other"]], ["jobs.e2e-shard#speed"]],
+    ["表示の速さの e2e に条件を付ける", [["      - name: 表示の速さの e2e", "      - if: ${{ matrix.shard == 4 }}\n        name: 表示の速さの e2e"]], ["jobs.e2e-shard#speed"]],
     ["突き合わせの手順を外す", [["executed-tests-cli.ts", "other-cli.ts"]], ["jobs.e2e#executed"]],
     ["集める手順の --all を外す", [["merge-timings-cli.ts --all --ci-run", "merge-timings-cli.ts --ci-run"]], ["jobs.e2e#timings"]],
     ["集める手順を外す", [["merge-timings-cli.ts", "other-timings-cli.ts"]], ["jobs.e2e#timings"]],

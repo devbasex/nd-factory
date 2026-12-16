@@ -138,6 +138,8 @@ for (const [name, width] of [
 }
 
 test("読み直せない間は、受信をやり直すたびに知らせを出し入れしない", async ({ page }) => {
+  // 受信のやり直しを続けて待つので、既定の 30 秒に近づく
+  test.setTimeout(60_000);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   const world = worldOf();
   await serveLocal(page, world);

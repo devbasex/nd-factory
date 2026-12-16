@@ -817,7 +817,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     choose(profile()!.querySelector("select"), "en");
     click(buttonNamed(profile()!, createTranslator("ja")("screens.me.profile.save")));
     await shown(() => expect(document.documentElement.lang).toBe("en"));
-    // 起動で読んだ自分の設定（ja）と、R14 で保存した言語（en）を端末に残す。読み直した R1 は残した en で開く（compose.test.ts）
+    // 起動で読んだアカウントの設定（ja）と、R14 で保存した言語（en）を端末に残す。読み直した R1 は残した en で開く（compose.test.ts）
     expect(kept).toEqual(["ja", "en"]);
     await shown(() => expect(buttonNamed(profile()!, en("screens.me.profile.save"))?.disabled).toBe(false));
     click(buttonNamed(profile()!, en("screens.me.profile.save")));

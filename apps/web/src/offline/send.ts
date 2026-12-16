@@ -131,7 +131,7 @@ type TimeRead = { apiNow: number | null; since: { perf: number; wall: number } }
 type Next = "next" | "stop";
 type Write = (tx: GuardedTx) => Promise<boolean>;
 
-// 自分の設定は、表示の保留の対象にしない
+// アカウントの設定は、表示の保留の対象にしない
 const OWN_SETTINGS = new Set(["users.update", "notices.mark_read"]);
 
 export function createSender(d: SendDeps): QueueSender {

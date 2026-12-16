@@ -98,7 +98,7 @@ test("設定の 4 つの区分をタブで行き来し、今の区分に印を�
   const tabs = page.locator(".nd-settings-tabs a");
   await page.goto(`${DUMMY}${TEAM_PATH}`);
   await expect(page.locator('main [data-state="loading"]')).toHaveCount(0);
-  await expect(tabs).toHaveText([/^自分/, /^所有PC/, /^チーム/, /^ndf設定/]);
+  await expect(tabs).toHaveText([/^アカウント/, /^所有PC/, /^チーム/, /^ndf設定/]);
   expect(await tabs.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual(["/me", "/me/machines", TEAM_PATH, "/me/ndf-settings"]);
   await expect(page.locator('.nd-settings-tabs [aria-current="page"]')).toHaveAttribute("data-tab", "team");
   await tabs.nth(1).click();

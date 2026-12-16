@@ -15,7 +15,7 @@ import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
 
-// R14 自分の設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
+// R14 アカウントの設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
 
 type Row = Record<string, unknown>;
 type Self = Row & { user_id: string; logins: Row[] };

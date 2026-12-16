@@ -33,10 +33,10 @@ const claude = (): number => {
   return child.pid!;
 };
 
-type Start = { pid: number; relaySession?: string; source?: string; entrypoint?: string };
-async function hook(event: string, id: string, { pid, relaySession, source = "startup", entrypoint = "cli" }: Start): Promise<void> {
+type Start = { pid: number; relaySession?: string; source?: string; entrypoint?: string; extraEnv?: Record<string, string> };
+async function hook(event: string, id: string, { pid, relaySession, source = "startup", entrypoint = "cli", extraEnv = {} }: Start): Promise<void> {
   const stdin = JSON.stringify({ session_id: id, transcript_path: join(root, "projects", `${id}.jsonl`), cwd: "/work/app", hook_event_name: event, source });
-  const env = { CLAUDE_PID: String(pid), CLAUDE_CODE_ENTRYPOINT: entrypoint, ...(relaySession === undefined ? {} : { NDF_RELAY_SESSION: relaySession }) };
+  const env = { CLAUDE_PID: String(pid), CLAUDE_CODE_ENTRYPOINT: entrypoint, ...(relaySession === undefined ? {} : { NDF_RELAY_SESSION: relaySession }), ...extraEnv };
   const fake = fakeIo({ home: root, env, stdin });
   fake.io.scriptPath = join(root, "nd-runtime.mjs");
   expect(await main(["hook"], env, { io: fake.io, uid: 1000, relayRoot: join(root, "nd-relay") })).toBe(0);
@@ -59,6 +59,41 @@ describe("続きの会話のつなぎ", () => {
     await launch("b");
     await launch("b", { source: "resume" });
     expect(await continuesOf("b")).toEqual(["a"]);
+  });
+
+  describe("セッションを再開して始まった会話（#885）", () => {
+    // NDF 12.3.20 と 12.4.0 の中継が子に渡す変数（どちらも同じ。NDF の relay/signals.py の launch_env）。会話の ID も中継が決めた UUID
+    const [A, B] = ["01a27c03-0000-4000-8000-00000000000a", "924e403d-0000-4000-8000-00000000000b"];
+    const relayed = (id: string, source: string): Start => ({ pid: claude(), relaySession: id, source, extraEnv: { NDF_RELAY_DIR: join(root, "relay-state"), NDF_RELAY_LAUNCH: "0123456789abcdef0123456789abcdef" } });
+
+    it("--resume で始まった会話から中継が切り替えても、続きの会話につながる", async () => {
+      await start(A, relayed(A, "resume"));
+      await start(B, relayed(B, "startup"));
+      expect(await sessions()).toMatchObject([{ sessionId: B, continues: [A] }]);
+    });
+
+    it("前の版の hook がつなぎを書かずに始めた会話も、次の発言で並びに載り、続きの会話につながる", async () => {
+      const resumed = relayed(A, "resume");
+      await start(A, resumed);
+      // つなぎを知らない版の hook が残す形
+      const path = join(relayDir, "sessions", `${A}.json`);
+      const { continues: _, ...file } = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+      await writeFile(path, JSON.stringify(file));
+      await rm(join(relayDir, "relays"), { recursive: true });
+      await hook("UserPromptSubmit", A, resumed);
+      expect(await continuesOf(A)).toEqual([]);
+      await start(B, relayed(B, "startup"));
+      expect(await sessions()).toMatchObject([{ sessionId: B, continues: [A] }]);
+    });
+
+    it("中継の外の会話と、対話でない会話は、発言してもつなぎを持たない", async () => {
+      for (const [id, over] of [["outside", {}], ["print", { relaySession: "print", entrypoint: "sdk-cli" }]] as const) {
+        const one: Start = { pid: claude(), ...over };
+        await start(id, one);
+        await hook("UserPromptSubmit", id, one);
+        expect(await continuesOf(id)).toBeUndefined();
+      }
+    });
   });
 
   it("利用者が /clear・/resume で始め直した会話は続きにせず、その後の切り替えは始め直した会話につなぐ", async () => {

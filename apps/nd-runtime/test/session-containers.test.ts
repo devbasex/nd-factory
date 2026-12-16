@@ -224,7 +224,7 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.calls.indexOf(refreshes(docker)[0] as string[])).toBeGreaterThan(started);
   });
 
-  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の tmux の設定と手順を今の版に入れ替えて NDF を新しくする（#810・#844）", async () => {
+  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の tmux の設定と、hook の元になる nd ランタイムと、手順を今の版に入れ替えて NDF を新しくする（#810・#844・#885）", async () => {
     const docker = fakeDocker();
     const inputs: string[] = [];
     const m = manager(docker, {
@@ -233,16 +233,16 @@ describe("始める・停止・再開・削除", () => {
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["tmux.conf", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["tmux.conf", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
     const [tmuxConf, script] = await Promise.all(["tmux.conf", "session.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
     // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）
-    expect(inputs).toEqual([tmuxConf, script, script, tmuxConf, script]);
+    expect(inputs).toEqual([tmuxConf, "// runtime", script, script, tmuxConf, "// runtime", script]);
   });
 
   it("tmux の設定を入れ替えられなくても、NDF を新しくして会話を始め、記録に残す（#844）", async () => {
@@ -1264,7 +1264,7 @@ case "$*" in
 "run --status") if [ -e "${root}/halted" ]; then echo '${runs("stopped_by_user")}'; else echo '${runs("running")}'; fi ;;
 "${known} --status") echo '${queue}' ;;
 "${unknown} "*) exit 2 ;;
-"run --stop "*) [ "$3" = 567 ] && touch "${root}/halted" ;;
+"run --stop "*) cp "${root}/.nd/runs-stopping" "${root}/seen"; [ "$3" = 567 ] && touch "${root}/halted" ;;
 *) echo '{"items":[]}' ;;
 esac
 `,
@@ -1276,6 +1276,25 @@ esac
     expect(log.filter((line) => line.startsWith("run") && line !== "run --status")).toEqual(["run --stop 567", "run 567 --detach"]);
     // 先に人が止めていた #9 は残さない
     expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
+    // 止める前に番号を書いてあり、印を残した後に消す（#886）
+    expect(await readFile(join(root, "seen"), "utf8")).toBe('{"name":"#567"}\n');
+    await expect(readFile(join(root, ".nd", "runs-stopping"), "utf8")).rejects.toThrow();
+  });
+
+  it("stop: 止まりを確かめられなければ止める途中の番号を残し、次の手順で印を残す（#886）", async () => {
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    await mkdir(join(root, "web"));
+    await mkdir(join(root, ".nd"));
+    const runs = (result: string) => JSON.stringify({ items: [{ kind: "issue", name: "#567", result, updated_at: "2026-12-16T12:28:00+00:00" }] });
+    const ndf = (result: string) => writeFile(join(bin, "ndf"), `#!/bin/bash\ncase "$*" in "run --status") echo '${runs(result)}' ;; *) echo '{"items":[]}' ;; esac\n`, { mode: 0o755 });
+    await ndf("running");
+    expect(await run(["stop", "acme/web", "0"], "")).toBe(0);
+    expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe('{"name":"#567"}\n');
+    await ndf("stopped_by_user");
+    expect(await run(["stop", "acme/web", "0"], "")).toBe(0);
+    expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
+    await expect(readFile(join(root, ".nd", "runs-stopping"), "utf8")).rejects.toThrow();
   });
 
   it("hold: 渡した秒だけ待って終わる", async () => {
@@ -1383,6 +1402,7 @@ echo "{\\"status\\":\\"$2\\"}"
       const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
       const result = await new Promise<{ code: number; stdout: string }>((resolve) => {
         const child = execFile("bash", [script, "settings", command], { env: { ...env, ND_LOG: log, PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => resolve({ code: error === null ? 0 : Number(error.code), stdout: stdout.trim() }));
+        child.stdin?.on("error", () => undefined); // 入力を読まずに終わった子の EPIPE は終了コードで見る
         child.stdin?.end(JSON.stringify(files));
       });
       return { ...result, received: await readFile(log, "utf8") };

@@ -35,7 +35,7 @@ const DETAILS_MAX = 5;
 /** 終わった実行を出す長さ（ミリ秒） */
 const DONE_KEEP_MS = 7 * 86_400_000;
 /** 工程ごとの経過を読む実行の状態（`ndf run --status` の語） */
-const DETAIL_RESULTS = new Set(["running", "stopped", "lost", "waiting"]);
+const DETAIL_RESULTS = new Set(["running", "stopped", "stopped_by_user", "lost", "waiting"]);
 /** 終わった実行の状態 */
 const DONE_RESULTS = new Set(["done", "partial", "skipped_closed"]);
 /** セッションのリポジトリの作業場所。コンテナを作るときに、リポジトリの名前を環境変数に渡している（session-containers.ts） */
@@ -51,8 +51,11 @@ const RUN_STATES = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && gh issue view "$1" --
 /** 1 回に状態を読む実行の数の上限と、読み直すまでの長さ（ミリ秒）。GitHub の呼び出しの上限を使い切らないため */
 const STATES_MAX = 5;
 const STATES_EVERY_MS = 5 * 60_000;
-/** セッションの停止で止めた実行の記録（session.sh の stop が書く）の末尾 */
-const INTERRUPTED = "tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
+/**
+ * セッションの停止で止めている途中の実行と、止めた実行の記録（session.sh が書く）の末尾。途中の記録は、止めた記録を書いた後に消えるので、先に読む。
+ * 記録が無くても 0 で終わるので、0 でなければコンテナの中で打てていない
+ */
+const INTERRUPTED = "cat /work/.nd/runs-stopping 2> /dev/null; tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
 
 /** セッションごとに覚えておく、GitHub から読めた値。settled は、Issue が閉じたか PR がマージされたか */
 export type IssueFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean }> };
@@ -284,24 +287,27 @@ async function readStates(exec: Exec, runs: readonly QueueRun[], states: IssueFa
   );
 }
 
-/** セッションの停止で止めた実行の鍵（`#<番号> <最終更新>`）。もう一度動けば最終更新が変わり、当たらなくなる */
-async function readInterrupted(exec: Exec): Promise<ReadonlySet<string>> {
+/**
+ * セッションの停止で止めた実行か。止めた後の最終更新までは止めたものとし、もう一度動けば最終更新が進むので当たらなくなる。
+ * 止めている途中の実行（最終更新がまだ無い）は、いつの最終更新でも止めたものとする。コンテナの中で打てなければ null
+ */
+async function readInterrupted(exec: Exec): Promise<((run: QueueRun) => boolean) | null> {
   const result = await exec.run(["sh", "-c", INTERRUPTED]);
-  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }) });
-  return new Set(
-    (result?.code === 0 ? result.stdout : "").split("\n").flatMap((text) => {
-      try {
-        const { name, updated_at } = line.parse(JSON.parse(text));
-        return [`${name} ${new Date(updated_at).toISOString()}`];
-      } catch {
-        return [];
-      }
-    }),
-  );
+  if (result?.code !== 0) return null;
+  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }).optional() });
+  const marks = result.stdout.split("\n").flatMap((text) => {
+    try {
+      const { name, updated_at } = line.parse(JSON.parse(text));
+      return [{ name, until: updated_at === undefined ? null : new Date(updated_at).toISOString() }];
+    } catch {
+      return [];
+    }
+  });
+  return (run) => run.result === "stopped_by_user" && marks.some(({ name, until }) => name === `#${run.issue}` && (until === null || run.updated_at <= until));
 }
 
 /**
- * 動いているセッションのコンテナの中のキューと実行を読む。`facts` は、このセッションで GitHub から読めた値（呼ぶ側が持ち続ける）。キューも実行も読めなければ null（送らず、サーバーは前の値を保つ）。
+ * 動いているセッションのコンテナの中のキューと実行を読む。`facts` は、このセッションで GitHub から読めた値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。
  * `mask` は、このセッションに渡したシークレットの値を伏せる。止める合図のほかでは投げない
  */
 export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, { titles, states }: IssueFacts, mask: Mask, signal?: AbortSignal): Promise<SessionQueue | null> {
@@ -327,20 +333,22 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   await readTitles(exec, untitled, titles);
   const unfinished = (found ?? []).filter((run) => NDF_UNFINISHED_RESULTS.has(run.result));
   await readStates(exec, unfinished, states, nowMs);
-  const interrupted = unfinished.some((run) => run.result === "stopped_by_user") ? await readInterrupted(exec) : new Set<string>();
-  const runs: QueueRun[] = [];
-  let detailed = 0;
-  for (const run of found ?? []) {
-    const wanted = detailed < DETAILS_MAX && DETAIL_RESULTS.has(run.result);
-    if (wanted) detailed += 1;
-    runs.push({
+  // 動いている実行を先に数える。止めた実行が多くても、今の進みを読めるようにする
+  const detailed = (found ?? []).filter((run) => DETAIL_RESULTS.has(run.result)).sort((a, b) => Number(b.result === "running") - Number(a.result === "running")).slice(0, DETAILS_MAX);
+  const steps = new Map<number, QueueStep[] | null>();
+  for (const { issue } of detailed) steps.set(issue, await readSteps(exec, issue));
+  // 最後に読む。読む間にコンテナが止まっていれば、ここまでに読めた値も欠けているので送らない
+  const interrupted = await readInterrupted(exec);
+  if (interrupted === null) return null;
+  const runs = (found ?? []).map(
+    (run): QueueRun => ({
       ...run,
       repo: repoOf(run.issue),
       title: titles.get(run.issue) ?? null,
-      steps: wanted ? await readSteps(exec, run.issue) : null,
-      ...(run.result === "stopped_by_user" && interrupted.has(`#${run.issue} ${run.updated_at}`) ? { interrupted: true as const } : {}),
+      steps: steps.get(run.issue) ?? null,
+      ...(interrupted(run) ? { interrupted: true as const } : {}),
       ...(unfinished.includes(run) && states.get(run.issue)?.settled === true ? { settled: true as const } : {}),
-    });
-  }
+    }),
+  );
   return sessionQueue.parse({ ...(plan ?? { status_version: "none", state: null, concurrency: null, running: null, items: [] }), runs });
 }
