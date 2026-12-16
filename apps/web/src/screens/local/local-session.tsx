@@ -32,7 +32,7 @@ import { containerOfRow, currentConversation, isContainerStopped, isStarting, li
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
-import { sentTexts } from "./message-history.ts";
+import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { responseStopOf } from "./response-stop.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
@@ -595,6 +595,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
     };
   }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped]);
+  const hasOlder = transcript.hasOlder || s.olderMore;
+  const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
   const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
@@ -678,7 +680,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
       preset={preset}
       inputs={s.inputs}
-      history={() => sentTexts(transcript.units, s.inputs)}
+      landed={landed}
+      history={() => sentTexts(transcript.units, s.inputs, hasOlder)}
       online={online}
       busy={action.busy}
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", onSent)}
@@ -712,7 +715,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   // 人がまだ何も頼んでいない会話には、開始の画面を出す
   const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command" || unit.kind === "relay_switch");
-  const hasOlder = transcript.hasOlder || s.olderMore;
 
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>

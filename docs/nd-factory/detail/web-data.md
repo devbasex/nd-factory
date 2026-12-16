@@ -26,6 +26,7 @@ covers:
   - "apps/web/src/offline/snapshot-kinds.ts"
   - "apps/web/src/offline/sync.ts"
   - "apps/web/src/sw/**"
+  - "apps/web/test/sw/update.test.tsx"
   - "apps/web/src/screens/held-list.tsx"
   - "apps/web/src/screens/shared/foreground-polling.ts"
   - "apps/web/src/screens/shared/read.ts"
