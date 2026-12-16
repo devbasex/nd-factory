@@ -43,10 +43,10 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 | 語の置き場 | 見るファイル |
 | --- | --- |
-| 用語集の各語の `deprecated`（替える語がある語） | `.ndf/glossary.json` の `check.paths`。一式の文書・[2 つのモードのモック](../mock/README.md)・画面のコード |
+| 用語集の各語の `deprecated`（替える語がある語） | `.ndf/glossary.json` の `check.paths`。一式の文書・新しい画面の[モック](../mock/README.md)（チャットモード・ミッションモード・共有文書）・画面のコード |
 | `.ndf/glossary.json` の `check.banned.words` | 同じ設定の `check.banned.paths` |
 
-どちらも、`check.banned.exclude` のファイルは見ない。挙げるのは、用語集から作る表（使わない語の列を持つ）と、もう直さない前のモックだけである。新しく作るファイルは挙げない。
+どちらも、`check.banned.exclude` のファイルは見ない。挙げるのは、用語集から作る表（使わない語の列を持つ）と、もう直さない前のモックだけである。新しく作るファイルは挙げない。新しい画面のモックを足したら、`check.paths` と `check.banned.paths` の両方に足す。モックは場所を 1 つずつ書いているので、足し忘れると検査されない。
 
 ## 決めたことと理由
 
