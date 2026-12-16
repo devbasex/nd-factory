@@ -33,10 +33,10 @@ export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, co
 // 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（machines.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
 
-/** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
+/** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
 export function connectCommand(row: Pick<SessionRow, "container_id" | "session_id">): { command: string; attach: boolean } {
   return SESSION_CONTAINER.test(row.container_id)
-    ? { command: `docker exec -it nd-${row.container_id} tmux -L ndf-lanes attach -t session`, attach: true }
+    ? { command: `docker exec -it -e TERM=xterm-256color nd-${row.container_id} tmux -L ndf-lanes attach -t session`, attach: true }
     : { command: `claude --resume ${row.session_id}`, attach: false };
 }
 
@@ -117,6 +117,7 @@ function Terminal({ session }: { session: SessionRow }) {
         <pre>{command}</pre>
       </div>
       <CopyButton text={command} labelKey="copy.command" />
+      {attach ? <p className="nd-note">{t("local.session.terminalSelect")}</p> : null}
     </>
   );
 }

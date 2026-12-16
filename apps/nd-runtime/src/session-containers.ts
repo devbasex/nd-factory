@@ -48,6 +48,8 @@ const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 const receiveFile = (mode: string): string => `new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod ${mode} "$new" && mv -f "$new" "$1" || { rm -f "$new"; exit 1; }`;
 /** 写しを入れ替え、その写しで設定（hook と statusLine など）を入れ直す。まだ写しが無ければ変えない */
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
+/** コンテナの tmux の設定。tmux のサーバーが起動するときに読む */
+const TMUX_CONF = "/etc/tmux.conf";
 /** コンテナの中の手順を入れ替え、その手順で `ndf` の入口を置く */
 const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
 
@@ -393,7 +395,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (signal?.aborted !== true) deps.onProblem("session_hook_not_refreshed");
   };
 
-  // ---- コンテナの中の手順と NDF ----
+  // ---- コンテナの中の手順・tmux の設定・NDF ----
+
+  /** tmux の設定を今の版にする。前のイメージから作ったコンテナにも、再開で届く。できなければ、今ある設定で続ける */
+  const refreshTmuxConf = async (container: string): Promise<void> => {
+    const text = (deps.files ?? (await readSessionFiles()))["tmux.conf"];
+    const done = await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", receiveFile("644"), "sh", TMUX_CONF, String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+    if (signal?.aborted === true) throw new Superseded();
+    if (!done) deps.onProblem("session_tmux_conf_not_refreshed");
+  };
 
   /** コンテナの中の手順と NDF を新しい版にする。前のイメージから作ったコンテナも、再開で今の手順になる。できなければ、今ある版で続ける */
   const updateNdf = async (container: string): Promise<void> => {
@@ -592,6 +602,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         await workplace(["consult-import", i.repository], "clone_failed");
       });
       step("claude");
+      await refreshTmuxConf(names.container);
       await updateNdf(names.container);
       // Claude Code の起動の前に置く。置けなければ始めない
       await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
@@ -606,6 +617,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
 
     step("claude");
+    await refreshTmuxConf(names.container);
     await updateNdf(names.container);
     await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
     // 前の版のイメージから作ったコンテナでは、上の手順が hook を前の版に戻す
