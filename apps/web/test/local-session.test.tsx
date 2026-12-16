@@ -965,7 +965,7 @@ describe("会話の文", () => {
       [{ kind: "asking", at }, {}, "質問への回答を待っています", ["q_1"]],
       // `ndf ask` の質問を待つ間は会話が止まらない（#763）
       [{ kind: "asking", at }, {}, "回答を待たずに渡します"],
-      [{ kind: "waiting", at, terminal_waiting: true }, {}, "PC のターミナルが回答を待っています"],
+      [{ kind: "waiting", at, terminal_waiting: true }, {}, "Claude Code が確認の画面で止まっているため、まだ届いていません"],
       [{ kind: "working", at }, { state: "offline" }, "PC がオフラインです"],
       [{ kind: "working", at }, { paused: true }, "一時停止しています"],
     ];
@@ -978,6 +978,20 @@ describe("会話の文", () => {
     world.inputs = [inputOf(1, "delivered")];
     await advance(2000);
     expect(reasons()).toEqual([]);
+  });
+
+  it("確認の画面で止まった会話には、止まっていることと直し方を 1 か所に出し、渡している途中の文は受け取り待ちと出す。ふつうの会話には出さない（#903）", async () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "claimed")] });
+    world.session = sessionRow({ state: { kind: "waiting", at } });
+    const { host } = await openWith(world);
+    const guides = () => [...host.querySelectorAll('.nd-composer > [role="status"]')].map((p) => p.textContent);
+    expect(guides()).toEqual([]);
+    world.session = sessionRow({ state: { kind: "waiting", at, terminal_waiting: true } });
+    await advance(2000);
+    expect(guides()).toEqual([expect.stringMatching(/Claude Code が確認の画面で止まっています。.*「ターミナル」のコマンドで接続して回答/)]);
+    expect(host.querySelector(".nd-sent-messages")?.textContent).toContain("Claude の受け取りを待っています");
+    expect(host.textContent).not.toContain("PC の Claude Code へ渡しました");
   });
 
   it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {

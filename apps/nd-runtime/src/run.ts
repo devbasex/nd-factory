@@ -835,8 +835,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       return !rejected.some((item) => item.containerId === container_id && (item.sessionId === session_id || (item.sessionId === "" && item.reason === "unreadable")));
     });
   };
+  /** セッションのコンテナの、最後に知らせた人の話す会話 */
+  const lastOrganizerOf = (containerId: string): ReportedSession | undefined =>
+    [...reported.values()]
+      .filter(({ session }) => session.container_id === containerId && session.role === "organizer")
+      .reduce<ReportedSession | undefined>((last, one) => (last === undefined || Date.parse(one.session.started_at) > Date.parse(last.session.started_at) ? one : last), undefined);
+  /** 再開したが、会話の始まる前に端末が選択画面（ログイン・フォルダの信頼など）で止まっている会話。セッションファイルはまだ無いか、前のプロセスのもの */
+  const blockedSessions = (): ReportedSession[] =>
+    [...waitingTerminals.keys()].flatMap((id) => (reportedAll().some((notice) => notice.containerId === id && notice.role === "organizer" && !isGone(notice)) ? [] : (lastOrganizerOf(id) ?? [])));
+  const isBlocked = (containerId: string, sessionId: string): boolean => blockedSessions().some(({ session }) => session.container_id === containerId && session.session_id === sessionId);
   /** 終わったことを、もう 1 度だけ知らせる会話 */
-  const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended");
+  const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended" && !isBlocked(session.container_id, session.session_id));
   const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
     const stopped = inputs.flatMap(({ input_id }): InputResult[] => {
       const state = interrupted.get(input_id);
@@ -860,13 +869,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);
     return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter(allowed) };
   };
-  /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える */
-  const noteHanded = (): void => {
-    for (const { handed, landed } of messageStates) {
-      if (handed === null || landed === true) continue;
+  /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える。端末が選択画面で止まっている間は、答えると載るので数え直す */
+  const noteHanded = async (): Promise<void> => {
+    for (const { container_id, handed, landed } of messageStates) {
+      if (handed === null || landed === true || lostMessages.has(handed)) continue;
       const since = handedSince.get(handed) ?? now();
       handedSince.set(handed, since);
-      if (now() - since >= LANDING_WAIT_MS) lostMessages.add(handed);
+      if (now() - since < LANDING_WAIT_MS) continue;
+      // 答えた直後でまだ載っていないことがあるので、最後のハートビートの前に止まっていたときも数え直す
+      const blocked = waitingTerminals.has(container_id) || (isSessionContainer(container_id) && (await terminalAwaitsChoice(sessionContainers.runnerOf(container_id, "tmux"))));
+      if (blocked) handedSince.set(handed, now());
+      else lostMessages.add(handed);
     }
   };
   const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> =>
@@ -916,7 +929,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
       endedSessions().length > 0 ||
-      reportedAll().some(isUnreported);
+      reportedAll().some((notice) => isUnreported(notice) && !isBlocked(notice.containerId, notice.sessionId));
     return {
       lastRequestAtMs,
       lastRequestKind,
@@ -1035,7 +1048,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const quiet = muted || paused;
     const ended = endedSessions().map(({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({ ...session, state: { kind: "ended", at: readAt } }));
     // プロセスの無くなった会話はファイルが残り続けるので、終わったと知らせた後は載せない
-    const listed = reportedAll().filter((notice) => !isGone(notice) || isUnreported(notice));
+    const listed = reportedAll().filter((notice) => (!isGone(notice) || isUnreported(notice)) && !isBlocked(notice.containerId, notice.sessionId));
+    const blocked = blockedSessions().map(
+      ({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({
+        ...session,
+        state: { kind: "waiting", at: readAt, terminal_waiting: true, terminal_waiting_since: waitingTerminals.get(session.container_id) ?? readAt },
+      }),
+    );
     const present = listed.map((notice): HeartbeatSession => {
       const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
       const containerName = names.get(noticeKey(notice));
@@ -1056,7 +1075,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         ...(previous === undefined ? {} : { continues: previous }),
       };
     });
-    const sessions = quiet ? [] : [...ended, ...present].slice(0, SESSIONS_MAX);
+    const sessions = quiet ? [] : [...blocked, ...ended, ...present].slice(0, SESSIONS_MAX);
     const statuses = quiet ? [] : pendingStatuses().slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = containerScan?.rejected ?? [];
     return heartbeatRequest.parse({
@@ -1110,7 +1129,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const collected = "unavailable" in result ? { questions: questions.filter(ofCollector), messages: messageStates.filter(ofCollector) } : result;
     questions = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.questions ?? []);
     messageStates = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.messages ?? []);
-    noteHanded();
+    await noteHanded();
     const fresh = [...("unavailable" in result ? [] : [result]), ...devReads.flatMap((read) => (read.fresh ? [read.result] : []))];
     containerChanged = new Map(fresh.flatMap((r) => r.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
     const { probes, reads } = splitProbes(fresh.flatMap((r) => r.reads));
@@ -1286,14 +1305,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (result.kind !== "ok") return handleFailure(result);
     lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
-    // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない
-    for (const { session } of vanished()) if (session.state?.kind === "ended") reported.delete(keyOf(session.container_id, session.session_id));
+    // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す
+    const kept = ({ session }: ReportedSession): boolean =>
+      isSessionContainer(session.container_id) && (containers === undefined || containers.sessions?.some((s) => s.session_id === session.container_id) === true) && lastOrganizerOf(session.container_id)?.session.session_id === session.session_id;
+    for (const one of vanished()) if (one.session.state?.kind === "ended" && !kept(one)) reported.delete(keyOf(one.session.container_id, one.session.session_id));
     const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
     for (const session of body.sessions) {
       const key = keyOf(session.container_id, session.session_id);
       const notice = notices.get(key);
-      if (notice === undefined) reported.delete(key);
-      else reported.set(key, { session, signature: signatureOf(notice) });
+      const blocked = isBlocked(session.container_id, session.session_id);
+      // 知らせ終えた手元の様子が無い会話は、止まりが解けたときに知らせ直す
+      const next = { session, signature: notice === undefined || blocked ? "" : signatureOf(notice) };
+      reported.set(key, next);
+      if (notice === undefined && !blocked && !kept(next)) reported.delete(key);
     }
     const response = heartbeatResponse.safeParse(result.body).data;
     if (response?.has_inputs === true) inputsDue = true;
