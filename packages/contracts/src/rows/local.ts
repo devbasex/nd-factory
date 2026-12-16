@@ -590,6 +590,8 @@ export const queueRun = z.strictObject({
   result: queueWord,
   step: z.string().min(1).max(64).nullable(),
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),
+  // まだ始めていない実行（queued）にだけ付く並び順。前の nd ランタイムは送らない
+  position: z.int().min(1).optional(),
   pr: z.int().min(1).nullable(),
   usd: z.number().min(0),
   started_at: utcDateTime.nullable(),

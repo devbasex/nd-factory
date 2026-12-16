@@ -104,6 +104,7 @@ const runItemSchema = z.looseObject({
   result: z.string(),
   step: looseText,
   reason: looseText,
+  position: looseInt,
   pr: looseInt,
   usd: z.number().nullish().catch(null),
   started_at: z.iso.datetime({ offset: true }).nullish().catch(null),
@@ -178,7 +179,7 @@ function stepOf(raw: unknown): QueueStep | null {
 function queueRunOf(repo: string, raw: unknown): QueueRun | null {
   const parsed = runItemSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { name, result, step, reason, pr, usd, started_at, updated_at, step_progress } = parsed.data;
+  const { name, result, step, reason, position, pr, usd, started_at, updated_at, step_progress } = parsed.data;
   const steps = step_progress === undefined ? null : step_progress.flatMap((s) => stepOf(s) ?? []).slice(0, QUEUE_STEPS_MAX);
   const run = queueRun.safeParse({
     repo,
@@ -186,6 +187,7 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
     result: word(result),
     step: step == null || step === "" ? null : cut(step, 64),
     reason: reason == null ? null : safeText(reason, QUEUE_REASON_MAX),
+    ...(position != null && position >= 1 ? { position } : {}),
     pr: pr != null && pr >= 1 ? pr : null,
     usd: usd != null && usd >= 0 ? usd : 0,
     started_at: started_at == null ? null : new Date(started_at).toISOString(),

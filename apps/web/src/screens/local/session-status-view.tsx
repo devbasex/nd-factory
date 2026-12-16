@@ -78,31 +78,27 @@ function BarCell({ cell, now, stale }: { cell: StatusCell; now: number; stale: b
   }
 }
 
-/**
- * 閉じている間に隠す幅。`narrow` は行が狭いとき（スマートフォンの幅か、左の列や右のパネルで狭まったとき）だけ隠し、`always` はどの幅でも隠す。無い項目はいつも出す。
- * 更新の時刻は、古い値の印のときだけいつも出す
- */
-const FOLDED: Partial<Record<StatusCell["id"], "narrow" | "always">> = { effort: "narrow", cost: "narrow", limit_7d: "narrow", updated: "always", version: "always", account: "always" };
+/** 「詳しく」を押すまで隠す項目。利用上限は注意か警告のとき、更新の時刻は古い値の印のときだけ、いつも出す */
+const DETAILS: ReadonlySet<StatusCell["id"]> = new Set(["effort", "cost", "limit_5h", "limit_7d", "updated", "version", "account"]);
+const isFolded = ({ id, tone }: StatusCell, stale: boolean): boolean => DETAILS.has(id) && tone === "plain" && !(stale && id === "updated");
 
 /** R17 の入力欄のすぐ下の、status の 1 行。出す項目が 1 つも無ければ描かない（リポジトリとブランチは見出しの置き場の行が出す） */
 export function SessionStatusBar({ status, now }: { status: LocalSessionStatus | null; now: number }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const { cells: all, stale } = statusCells(status, now);
-  const cells = all.filter((cell) => cell.id !== "workspace").map((cell) => ({ cell, fold: stale && cell.id === "updated" ? undefined : FOLDED[cell.id] }));
-  // 隠すものが無い幅では、開くボタンも出さない
-  const folds = new Set(cells.map(({ fold }) => fold));
+  const cells = all.filter((cell) => cell.id !== "workspace").map((cell) => ({ cell, folded: isFolded(cell, stale) }));
   if (cells.length === 0) return null;
   return (
     <div className="nd-status" role="group" aria-label={t("local.status.label")} data-stale={stale} data-open={open}>
-      {cells.map(({ cell, fold }) => (
-        <span key={cell.id} className="nd-status-item" data-fold={fold}>
+      {cells.map(({ cell, folded }) => (
+        <span key={cell.id} className="nd-status-item" data-folded={folded}>
           <BarCell cell={cell} now={now} stale={stale} />
         </span>
       ))}
       {stale && !cells.some(({ cell }) => cell.id === "updated") ? <span className="nd-status-item nd-note">{t("local.status.stale")}</span> : null}
-      {folds.has("always") || folds.has("narrow") ? (
-        <button type="button" data-for={folds.has("always") ? undefined : "narrow"} aria-expanded={open} onClick={() => setOpen(!open)}>
+      {cells.some(({ folded }) => folded) ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           {t("local.status.details")}
         </button>
       ) : null}

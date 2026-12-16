@@ -27,7 +27,7 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
   const change = (kind: "stop" | "resume" | "delete", session_id: string, item: object = {}, principal = human(OWNER)) => w.call(principal, `session_containers.${kind}`, { machine_id: MCH, session_id, ...item }, false);
   const list = async (principal = human(OWNER)) => (await w.read(principal, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const handed = (withTeams = true, withSecrets = true) => sessionInstructions(w.db, machineRow(), { withTeams, withSecrets, withConsultations: true, withRuns: true, nowMs: w.now.ms });
+  const handed = (withTeams = true, withSecrets = true) => sessionInstructions(w.db, machineRow(), { withTeams, withSecrets, withConsultations: true, withRuns: true, withClis: false, nowMs: w.now.ms });
   const instructions = async () => (await handed(false)).instructions;
   const use = (team_id: string, value: "on" | "off_keep" | "off_stop", principal = human(OWNER)) => w.call(principal, "machine_teams.update", { machine_id: MCH, team_id, use: value }, false);
   // 今の指示を受けた世代で知らせる
@@ -379,7 +379,7 @@ describe("止まった実行の対処（#865）", () => {
     expect(await at.instructions()).toEqual([{ session_id: at.session, generation: 2, kind: "run", repository: "acme/Web", branch: null, confirmed: null, issue: 567 }]);
     expect(await at.row()).toMatchObject({ state: "running", continued_run: { issue: 567, run_updated_at: AT, state: "starting" } });
     // 扱えない前の版の nd ランタイムには渡さない
-    expect((await sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: false, nowMs: at.now.ms })).instructions).toEqual([]);
+    expect((await sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: false, withClis: false, nowMs: at.now.ms })).instructions).toEqual([]);
     expect(await at.report(at.session, { kind: "run_started" })).toEqual(["recorded"]);
     expect(await at.row()).toMatchObject({ state: "running", step: null, continued_run: { state: "started", problem: null } });
     expect(await at.instructions()).toEqual([]);

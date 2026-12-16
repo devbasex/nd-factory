@@ -144,6 +144,23 @@ describe("readSessionQueue", () => {
     expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
   });
 
+  it("まだ始めていない実行を、並び順と題を添えて送る（#869）", async () => {
+    // NDF 12.4.0 の `ndf run --status` の形。並び順は始めていない実行だけが持つ
+    const waiting = (issue: number, position: number) => ({ kind: "issue", name: `#${issue}`, result: "queued", step: null, reason: `${position} 番目`, mode: null, pr: null, usd: 0, started_at: null, position, updated_at: "2026-12-14T09:00:00+00:00" });
+    const { docker } = fakeDocker((_c, command) => {
+      if (isQueue(command)) return ok({ ...OLD_QUEUE, items: [], metrics: { status_version: 1, state: "running", repos: [] } });
+      const issue = titleOf(command);
+      if (issue !== null) return ok({ title: `題 ${issue}` });
+      return ok({ items: [RUNS.items[0], waiting(529, 2), waiting(539, 1)] });
+    });
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS);
+    expect(queue?.runs.map((r) => [r.issue, r.result, r.position, r.title])).toEqual([
+      [11, "running", undefined, "題 11"],
+      [529, "queued", 2, "題 529"],
+      [539, "queued", 1, "題 539"],
+    ]);
+  });
+
   it("ndf supervisor を知らない版では計画の無いキューにし、実行だけを返す", async () => {
     const refused: CommandResult = { code: 2, stdout: "", stderr: "usage: ndf ..." };
     const { docker } = fakeDocker((_c, command) => (isQueue(command) || command.includes("queue") ? refused : ok(RUNS)));

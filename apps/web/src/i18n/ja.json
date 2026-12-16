@@ -1508,12 +1508,12 @@
         "items": {
           "aws_sso": {
             "name": "AWS（SSO の設定）",
-            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。使う前に、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。AWS CLI が必要です。",
+            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。AWS CLI は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。使う前に、会話で Claude に AWS へのログインを頼み、表示された URL とコードでログインします。自分で実行するなら、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。",
             "scope": "読み取りだけの許可セットの profile を使ってください。必要な profile だけを残し、アクセスキーは含めないでください。"
           },
           "gcp_adc": {
             "name": "Google Cloud（ユーザーの ADC）",
-            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。",
+            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。gcloud は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。セッションの中でのログインは不要で、gcloud と SDK の両方から使えます。",
             "scope": "必要なプロジェクトの閲覧者など、読み取りだけのロールを持つアカウントでログインしてください。使い終えたら gcloud auth application-default revoke で無効にします。"
           },
           "gcp_project": {
@@ -2616,6 +2616,8 @@
         "failed": "失敗 {{count}}",
         "running": "実行中 {{count}}",
         "waiting": "待機中 {{count}}",
+        "waitingUnknown": "待機中 不明",
+        "blocked": "前工程待ち {{count}}",
         "none": "実行はありません"
       },
       "group": {
@@ -2624,12 +2626,14 @@
         "running": "実行中",
         "paused": "中断",
         "waiting": "待機中",
+        "blocked": "前工程待ち",
         "other": "そのほかの状態",
         "done": "完了"
       },
       "slots": "同時実行 {{running}} / {{limit}}",
       "slotsNoLimit": "同時実行 {{running}}",
       "over": "再開した Issue があるため、一時的に上限を超えています",
+      "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、待機中に表示されます",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
       "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
       "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
@@ -2639,7 +2643,7 @@
       "result": {
         "running": "実行中",
         "queued": "待機中",
-        "blocked": "完了待ち",
+        "blocked": "前工程待ち",
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
         "asking": "承認待ち",
@@ -2654,8 +2658,8 @@
         "skipped_closed": "クローズ済みのためスキップ"
       },
       "wait": {
-        "slot": "実行枠の空き待ち",
-        "blocked_by": "{{issues}} の完了待ち",
+        "slot": "スロットが空けば開始",
+        "blocked_by": "前工程: {{issues}}",
         "account_limit": "アカウントの上限待ち",
         "auth": "再認証待ち",
         "paused": "中断中",
@@ -2772,13 +2776,13 @@
       "moving": "動いています",
       "thinking": "考えています…",
       "tool": "{{name}} を実行しています…",
-      "background": "裏で作業しています: {{names}}",
       "works_one": "{{count}} 件",
       "works_other": "{{count}} 件",
-      "more_one": "ほか {{count}} 件",
-      "more_other": "ほか {{count}} 件",
-      "time": "（{{time}}）",
-      "timeTokens": "（{{time}} · ↓ {{tokens}} tokens）",
+      "alsoWorks_one": "裏で {{count}} 件",
+      "alsoWorks_other": "裏で {{count}} 件",
+      "timeTokens": "{{time}} · ↓ {{tokens}} tokens",
+      "facts": "（{{facts}}）",
+      "separator": "・",
       "asking": "回答を待っています",
       "disconnected": "接続が切れています。最後に届いたのは {{at}}",
       "say": {
