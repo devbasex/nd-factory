@@ -2575,6 +2575,8 @@
       "queued": "Delivered when the current work ends",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
+      "movedOn": "This conversation has ended. Another conversation is running in the same session.",
+      "openRunning": "Open the running conversation",
       "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",

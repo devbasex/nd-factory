@@ -224,7 +224,7 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.calls.indexOf(refreshes(docker)[0] as string[])).toBeGreaterThan(started);
   });
 
-  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の tmux の設定と手順を今の版に入れ替えて NDF を新しくする（#810・#844）", async () => {
+  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の tmux の設定と、hook の元になる nd ランタイムと、手順を今の版に入れ替えて NDF を新しくする（#810・#844・#885）", async () => {
     const docker = fakeDocker();
     const inputs: string[] = [];
     const m = manager(docker, {
@@ -233,16 +233,16 @@ describe("始める・停止・再開・削除", () => {
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["tmux.conf", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["tmux.conf", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
     const [tmuxConf, script] = await Promise.all(["tmux.conf", "session.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
     // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）
-    expect(inputs).toEqual([tmuxConf, script, script, tmuxConf, script]);
+    expect(inputs).toEqual([tmuxConf, "// runtime", script, script, tmuxConf, "// runtime", script]);
   });
 
   it("tmux の設定を入れ替えられなくても、NDF を新しくして会話を始め、記録に残す（#844）", async () => {

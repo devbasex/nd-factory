@@ -31,6 +31,7 @@ import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isContainerStopped, isStarting, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
+import { sessionPath } from "./session-nav.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
@@ -650,6 +651,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     container: isCurrent ? container : null,
     queueRunning: (queueCounts(queueRow?.queue ?? null)?.running ?? 0) > 0,
   });
+  // つながりを見分けられなかった切り替えの、前の会話。同じセッションで別の会話が動いているので、止まったものとして再開を勧めない
+  const running = isSession && stopped && session.role === "organizer" && current !== null && !isCurrent && !isSessionStopped(machine, current, container) ? current : null;
   // この会話で人を待っているもの。承認はこの画面が読んだもの、ほかの種類は枠の一覧と同じ値を使う
   const waitingItems = (feed.bell ?? []).filter(({ place, about }) => about.type !== "approval" && place !== null && place.machine_id === machineId && place.container_id === containerId && place.session_id === currentId);
   const state = waitingItems.length > 0 ? "attention" : listed;
@@ -679,6 +682,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
       resumable={isSession}
+      runningPath={running === null ? null : sessionPath(running)}
       now={io.clock.epochMs()}
       delayReason={delayReasonOf(machine, session)}
       terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
@@ -732,6 +736,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             session={withGivenName(session, feed.containers)}
             branch={s.branch}
             state={state}
+            ended={running !== null}
             container={container}
             teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
             reload={feed.reload}

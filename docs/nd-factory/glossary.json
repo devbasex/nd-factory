@@ -811,6 +811,12 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "続けて許可",
+      "context": "execution",
+      "meaning": "1 台の PC に足りない NDF の認証を、1 つの画面で 1 件ずつ順にログインする操作。1 件の許可が済むと、次のログインが始まる。許可の回数は減らさない。まだ作っていない",
+      "source": "docs/nd-factory/account-auth.md"
+    },
+    {
       "term": "認証コード",
       "context": "execution",
       "meaning": "Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する",
