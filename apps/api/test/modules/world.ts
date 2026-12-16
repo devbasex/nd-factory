@@ -106,7 +106,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
       ...createDecisionHandlers(modules),
       ...createTeamHandlers({ clock, log }),
       ...createAllowedDomainHandlers(),
-      ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
+      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
       ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt })),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },

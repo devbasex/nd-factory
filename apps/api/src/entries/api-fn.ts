@@ -359,7 +359,6 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const clock: Clock = createClock();
   const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
   const endpoint = machineEndpointDepsOf(env, client);
-  const localDeps = endpoint.connections === undefined ? {} : { connections: endpoint.connections };
   // 要求の外で組む部品のログ（要求ごとの行は振り分けが書く）
   const log: Logger = createLogger({
     request_id: "-",
@@ -397,6 +396,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const secret = secretReader(secretsClient, clock);
   const githubConfig = githubAppConfigOf(env);
   const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
+  const localDeps = { github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) };
   const notices = {
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),

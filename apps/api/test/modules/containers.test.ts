@@ -26,7 +26,7 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
   const change = (kind: "stop" | "resume" | "delete", session_id: string, item: object = {}, principal = human(OWNER)) => w.call(principal, `session_containers.${kind}`, { machine_id: MCH, session_id, ...item }, false);
   const list = async (principal = human(OWNER)) => (await w.read(principal, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const handed = (withTeams = true) => sessionInstructions(w.db, machineRow(), withTeams);
+  const handed = (withTeams = true, withConsultations = true) => sessionInstructions(w.db, machineRow(), withTeams, withConsultations);
   const instructions = async () => (await handed(false)).instructions;
   const use = (team_id: string, value: "on" | "off_keep" | "off_stop", principal = human(OWNER)) => w.call(principal, "machine_teams.update", { machine_id: MCH, team_id, use: value }, false);
   // 今の指示を受けた世代で知らせる

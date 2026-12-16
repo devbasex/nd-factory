@@ -17,6 +17,7 @@ const container = (over: Record<string, unknown>) => ({
   branch: null,
   name: null,
   repository_facts: null,
+  consultation: null,
   state: "preparing",
   step: "image",
   problem: null,

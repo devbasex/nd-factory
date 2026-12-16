@@ -328,6 +328,12 @@
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
+      "runtime_outdated": "The nd runtime on this machine is too old for consultations. Update the nd runtime, then try again",
+      "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
+      "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
+      "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
+      "push_refused": "GitHub refused the push. Check the branch protection settings",
+      "push_failed": "The push failed. Read the output, check the network, then try again",
       "relaunch_limit": "ndf run kept ending unexpectedly and reached the relaunch limit. Fix the cause and then resume",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong",
@@ -341,7 +347,7 @@
       "team_solo": "This team is for one person only, so you cannot invite anyone or transfer projects",
       "team_not_solo": "You can register a work repository only in a team for one person",
       "work_repository_exists": "You have already registered a work repository. Each person can have one",
-      "repository_not_private": "This repository cannot be registered. Only repositories that are private on GitHub can be registered",
+      "repository_not_private": "This repository cannot be used because it could not be confirmed as private on GitHub. Check its visibility",
       "repository_in_project": "This repository is already in another of your projects. Your team can see it there, so it cannot be your work repository",
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
@@ -2213,7 +2219,8 @@
           "repository": "Clone the repository",
           "claude": "Start Claude",
           "stop": "Stop",
-          "delete": "Delete"
+          "delete": "Delete",
+          "push": "Push to GitHub"
         }
       },
       "unknown": "The state of the repository could not be determined. Write what you want in the input box and send it",

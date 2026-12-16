@@ -516,18 +516,18 @@ describe("セッションの状態（statuses）", () => {
   it("buildStatusWrites: 30 日より前に書いたキーを落とし、256 個に満ちていれば最も前に書いたキーの状態の行を消して入れ替える", () => {
     const DAY = 86_400_000;
     const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
-    const built = buildStatusWrites(MCH, [item("new", "w-new")], known, NOW);
+    const built = buildStatusWrites(MCH, [item("new", "w-new")], known, NOW, () => 30 * 86_400);
     expect(built.statusKeys.size).toBe(256);
     expect(built.statusKeys.has("dev-255#w255")).toBe(false);
     expect(built.statusKeys.get("new#w-new")).toBe(NOW);
     expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["delete:STATUS#dev-255#w255", "put:STATUS#new#w-new"]);
-    const stale = buildStatusWrites(MCH, [item("new", "w-new")], new Map([["old#w", NOW - 30 * DAY - 1]]), NOW);
+    const stale = buildStatusWrites(MCH, [item("new", "w-new")], new Map([["old#w", NOW - 30 * DAY - 1]]), NOW, () => 30 * 86_400);
     expect([...stale.statusKeys.keys()]).toEqual(["new#w-new"]);
   });
 
   it("buildStatusWrites: 満ちていても、この要求で書くキーは落とさず、既にあるキーの更新は入れ替えない", () => {
     const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
-    const built = buildStatusWrites(MCH, [item("dev-255", "w255")], known, NOW);
+    const built = buildStatusWrites(MCH, [item("dev-255", "w255")], known, NOW, () => 30 * 86_400);
     expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["put:STATUS#dev-255#w255"]);
     expect(built.statusKeys.size).toBe(256);
   });
