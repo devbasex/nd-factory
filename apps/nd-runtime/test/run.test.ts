@@ -12,6 +12,7 @@ import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
 import { addSubagent, jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
 import { createCollectorContext } from "../src/collect.ts";
+import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
 import { fakeIo, TOKEN } from "./support.ts";
@@ -1795,6 +1796,37 @@ describe("runCommand: 会話の状態", () => {
     await rm(working(relay));
     await addSession(harness, "w-org", { process: { pid: 5151, started: "900" } });
     await harness.runUntil(() => kind(harness) === "waiting", 20);
+  });
+
+  it("セッションのコンテナの端末が選択画面で止まっている間だけ、その印を状態に添える。問いに答えられる間は添えない（#764）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    fake.processes.set("d9", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+    let screen = "Try the new renderer?\n❯ 1. Yes\n  2. Not now";
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return args.includes("capture-pane") ? { code: 0, stdout: screen, stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const last = () => statesOf(h!).at(-1) as { kind: string; terminal_waiting?: true } | undefined;
+    await h.runUntil(() => last()?.terminal_waiting === true);
+    expect(last()?.kind).toBe("waiting");
+    // 画面の文字は送らない
+    expect(JSON.stringify(h.server.heartbeats)).not.toContain("Try the new renderer");
+    await mkdir(join(place.dir, "questions"), { recursive: true });
+    await writeFile(join(place.dir, "questions", `w-org.${QUESTION}.open`), "");
+    await h.runUntil(() => last()?.kind === "asking");
+    expect(last()).not.toHaveProperty("terminal_waiting");
+    await rm(join(place.dir, "questions", `w-org.${QUESTION}.open`));
+    screen = "❯ ";
+    await h.runUntil(() => last()?.kind === "waiting");
+    expect(last()).not.toHaveProperty("terminal_waiting");
+    expect(h.server.invalid).toBe(0);
   });
 
   it("マシンを起こし直して、同じ番号を別のプロセスが使っていても「終わった」になる", async () => {

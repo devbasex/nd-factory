@@ -121,9 +121,11 @@ export async function waitForMessage(relayDir: string, sessionId: string, starte
     if (!(await waiting())) return null;
     const message = await readJsonFile(path("message"), sessionMessage);
     if (message !== null && (await take(path("message"), path("handed")))) {
-      // もう渡した印があるので、後始末に失敗しても文を返す
-      await writeFileAtomic(path("busy"), String(startedMs), 0o600).catch(() => undefined);
-      await rm(path("idle"), { force: true }).catch(() => undefined);
+      // もう渡した印があるので、後始末に失敗しても文を返す。裏の作業の終わりの知らせと重なり、次の hook が待ち始めていれば、その印は消さない
+      if (await waiting()) {
+        await writeFileAtomic(path("busy"), String(startedMs), 0o600).catch(() => undefined);
+        await rm(path("idle"), { force: true }).catch(() => undefined);
+      }
       return message.text;
     }
     await waitPoll(signal);

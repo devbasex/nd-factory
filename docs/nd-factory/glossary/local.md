@@ -10,7 +10,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | NDF の結果 JSON | — | NDF のコマンドが標準出力へ 1 行で出す結果。成功（`ok`）か止まった（`stopped`）か・要約・項目の一覧を持ち、止まったときは止まった理由（`cause.kind`）を添える。nd ランタイムは画面からの認証で、終了コードでなくこれを読んで進みと失敗の種類を決める | — | — | `docs/nd-factory/detail/machines.md` |
 | nd ランタイムの会話の機能 | — | 手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。セッションのコンテナを動かす機能とは別のプロセスで動く | — | — | `docs/nd-factory/detail/machines.md` |
 | 手元の会話 | — | 手元のマシンのコンテナの中で動く、Claude Code の 1 本の会話。PC のシェルで直に起動した会話は含まない。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ。画面では「セッション」と出す | — | — | `docs/nd-factory/detail/machines.md` |
-| 会話の状態 | — | 手元の会話が今どうなっているか。`asking`（答えられる問いが開いている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す | — | — | `docs/nd-factory/detail/machines.md` |
+| 会話の状態 | — | 手元の会話が今どうなっているか。`asking`（答えられる問いが開いている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す。作業中と待機中には、端末が選択画面の答えを待っている印を添えることがある | — | — | `docs/nd-factory/detail/machines.md` |
 | 手元の入力 | — | 画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ | — | — | `docs/nd-factory/detail/machines.md` |
 | 共有ディレクトリ | — | 名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く | — | — | `docs/nd-factory/detail/machines.md` |
 | セッションファイル | — | nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない | — | — | `docs/nd-factory/detail/machines.md` |
@@ -27,3 +27,6 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | アイドル | — | Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 停止中 | — | Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。設定の 4 つ目の区分。nd-factory 自体の設定（自分・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/web-screens.md` |
+| 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/web-screens.md` |
+| 見る場所 | — | ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッションか、PC だけを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ | — | — | `docs/nd-factory/detail/web-screens.md` |

@@ -205,6 +205,7 @@ Docker が使えるメモリは `docker info` の `MemTotal` で見て、GB は�
 | 求める口 | 出るまでの姿 |
 | --- | --- |
 | `ndf queue --concurrency` に 0（止めずに、新しく始めない）を渡せるようにする | 実行中が 0 のキューにも 1 を渡す（[同時実行の上限](#同時実行の上限) の受け入れた限界） |
+| `ndf run --status` の `items[]` に題（`title`）を足す | nd ランタイムがコンテナの中の `gh issue view` で読む（[セッションのキュー](machines.md#セッションのキュー)） |
 | 計画を回し始めずに、上限だけを変える口 | `metrics.runner` を読み、回っているときだけ `--concurrency` を打つ |
 
 ### まだ確かめていないこと

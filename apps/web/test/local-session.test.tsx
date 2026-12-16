@@ -836,6 +836,30 @@ describe("会話の文", () => {
     }
   });
 
+  it("目安の時間を過ぎても届かない文にだけ、当てはまる理由を出す（#764）", async () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "pending"), { ...inputOf(2, "pending"), created_at: "2999-01-01T00:00:00.000Z" }] });
+    const { host } = await openWith(world);
+    const reasons = () => [...host.querySelectorAll('[data-part="delay"]')].map((p) => p.textContent);
+    const cases: [Row, Row, string][] = [
+      [{ kind: "working", at }, {}, "Claude が応答中です"],
+      [{ kind: "waiting", at }, {}, "PC が受け取るのを待っています"],
+      [{ kind: "asking", at }, {}, "質問への回答を待っています"],
+      [{ kind: "waiting", at, terminal_waiting: true }, {}, "PC のターミナルが回答を待っています"],
+      [{ kind: "working", at }, { state: "offline" }, "PC がオフラインです"],
+      [{ kind: "working", at }, { paused: true }, "一時停止しています"],
+    ];
+    for (const [state, machine, expected] of cases) {
+      world.session = sessionRow({ state });
+      world.machine = machineRow(machine);
+      await advance(2000);
+      expect(reasons()).toEqual([expect.stringContaining(expected)]);
+    }
+    world.inputs = [inputOf(1, "delivered")];
+    await advance(2000);
+    expect(reasons()).toEqual([]);
+  });
+
   it("空の文と長すぎる文は送らずに文言を出し、つながらない間とレーンの会話では送れない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
@@ -954,8 +978,24 @@ describe("R17: セッションのキュー（#625）", () => {
 
   it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {
     const { host } = await openSession([], "/?panel=queue");
-    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("キューはありません");
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("実行はありません");
     expect(host.querySelector('[data-part="queue-empty"]')).not.toBeNull();
+  });
+
+  it("実行が動いていれば進捗のパネルを初めから開き、入力の場所を奪わない。閉じると、開き直しても閉じたままで、帯を押すとまた開く", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const first = await openSession(rows);
+    const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-panel="queue"]');
+    expect(panel(first.host)).not.toBeNull();
+    expect(document.activeElement).not.toBe(panel(first.host));
+    await act(async () => panel(first.host)!.querySelector("button")!.click());
+    expect(panel(first.host)).toBeNull();
+
+    const second = await openSession(rows);
+    expect(panel(second.host)).toBeNull();
+    await act(async () => second.host.querySelector<HTMLElement>('[data-part="queue-band"]')!.click());
+    expect(panel(second.host)).not.toBeNull();
+    expect(panel((await openSession(rows)).host)).not.toBeNull();
   });
 
   it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {

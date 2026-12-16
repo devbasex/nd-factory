@@ -629,11 +629,12 @@ textarea {
 /* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧と画面を 1 つずつ出す */
 :root {
   --nd-top-space: var(--size-header);
+  /* 古い版の知らせの高さ。出ている間だけ、update-notice.tsx が測った値を入れる */
+  --nd-update-height: 0px;
+  /* 本文の列の中で上に留めるものの位置。左右のペインは、知らせに関わらず --nd-top-space にそろえる */
+  --nd-column-top: calc(var(--nd-top-space) + var(--nd-update-height));
   --nd-bar-height: env(safe-area-inset-bottom, 0px);
-  scroll-padding-block-start: calc(var(--nd-top-space) + var(--space-2));
-}
-:root:has(.nd-update) {
-  scroll-padding-block-start: calc(var(--nd-top-space) + var(--size-target-min) * 2 + var(--space-8));
+  scroll-padding-block-start: calc(var(--nd-column-top) + var(--space-2));
 }
 .nd-frame {
   display: flex;
@@ -867,7 +868,7 @@ textarea {
 }
 .nd-bell > .nd-menu-panel {
   position: fixed;
-  inset-block-start: var(--size-header);
+  inset-block-start: var(--nd-top-space);
   inset-inline-end: var(--space-2);
 }
 .nd-bell-title {
@@ -1051,6 +1052,10 @@ textarea {
 .nd-settings {
   padding: var(--space-4);
 }
+/* 設定の枠の外に出るサインアウトも、左端を一覧にそろえる */
+main > [data-part="signout"] {
+  padding-inline: var(--space-4);
+}
 .nd-settings-title {
   margin: 0 0 var(--space-3);
 }
@@ -1172,6 +1177,10 @@ textarea {
   margin-inline-end: auto;
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+/* 状態は、今の値が長くても縮めずに 1 行で出す */
+.nd-settings-head > [data-part="item-state"] {
+  flex: none;
 }
 .nd-settings-mark {
   flex: none;
@@ -1648,14 +1657,27 @@ textarea {
 /* 会話の見出しの下のキューの件数の帯。全体が 1 つのボタンでパネルを開く */
 .nd-queue-band {
   display: flex;
+  box-sizing: border-box;
+  inline-size: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-3);
   min-block-size: var(--size-target-min);
   padding: var(--space-1) var(--space-3);
   border-block-end: 1px solid var(--color-border);
+  background: var(--color-ground);
   color: var(--color-text);
   text-decoration: none;
+}
+.nd-queue-band > [data-part="band-step"] {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-queue-band > [data-group] {
+  white-space: nowrap;
 }
 .nd-queue-band:hover {
   background: var(--color-hover);
@@ -1665,6 +1687,16 @@ textarea {
 }
 .nd-queue-band > [data-group="failed"] {
   color: var(--color-tone-failed-text);
+}
+/* 進捗の行。全体が 1 つのリンクで、題・進み・理由を縦に並べる */
+[data-entry] > a {
+  display: grid;
+  gap: var(--space-1);
+  color: inherit;
+  text-decoration: none;
+}
+[data-entry] > a strong {
+  text-decoration: underline;
 }
 .nd-run-output {
   margin: 0;
@@ -1867,19 +1899,43 @@ textarea {
     scroll-padding-block-end: calc(var(--nd-bar-height) + 12rem);
   }
 }
-/* 高さに余裕のある画面では、見出しも上に留める */
+/* 見出しと進捗の帯。会話のどこを見ていても進みが見えるよう、狭いか低い画面では、実行のある帯だけを 1 行で上に留める */
+.nd-local-top {
+  display: contents;
+}
+.nd-queue-band[data-empty="false"] {
+  position: sticky;
+  inset-block-start: var(--nd-column-top);
+  z-index: 1;
+}
+:root:has(.nd-queue-band[data-empty="false"]) {
+  scroll-padding-block-start: calc(var(--nd-column-top) + var(--size-target-min) + var(--space-4));
+}
+@media (max-width: 639px) {
+  .nd-queue-band[data-empty="false"] {
+    flex-wrap: nowrap;
+  }
+  /* 今の工程の幅を残す。待機中の件数は、ほかの件数があればパネルで読む（帯の 2 つ目になるのは、ほかの件数が無いとき） */
+  .nd-queue-band[data-empty="false"] > :is(strong, [data-group="waiting"]:not(:nth-child(2))) {
+    display: none;
+  }
+}
+/* 高さに余裕のある画面では、見出しも上に留める。古い版の知らせが留まる間は、本文の高さを残すため、実行のある帯だけを知らせの下に留める */
 @media (min-width: 640px) and (min-height: 600px) {
-  .nd-local-head {
+  :root:not(:has(.nd-update)) .nd-local-top {
+    display: block;
     position: sticky;
     inset-block-start: var(--nd-top-space);
     z-index: 1;
   }
-  /* 新しい版の知らせが同じ所に留まる間は、重ねずに会話と一緒に送る */
-  :root:has(.nd-update) .nd-local-head {
+  :root:not(:has(.nd-update)) .nd-queue-band[data-empty="false"] {
     position: static;
   }
   :root:has(.nd-local-head) {
-    scroll-padding-block-start: calc(var(--nd-top-space) + 7rem);
+    scroll-padding-block-start: calc(var(--nd-column-top) + 7rem);
+  }
+  :root:has(.nd-queue-band[data-empty="false"]) {
+    scroll-padding-block-start: calc(var(--nd-column-top) + 10rem);
   }
 }
 @media (min-width: 1024px) {
@@ -1892,7 +1948,7 @@ textarea {
     inline-size: var(--size-panel);
     border-inline-start: 1px solid var(--color-border);
   }
-  /* 新しい版の知らせのボタンを、右のペインの下に隠さない */
+  /* 古い版の知らせのボタンを、右のペインの下に隠さない */
   .nd-body:has(.nd-panel) > .nd-update {
     margin-inline-end: var(--size-panel);
   }
@@ -2034,7 +2090,7 @@ textarea {
 :root:root:has(.nd-chat-dock :focus) {
   scroll-padding-block-end: 0;
 }
-:root:root:has(.nd-local-head :focus) {
+:root:root:has(.nd-local-top :focus) {
   scroll-padding-block-start: 0;
 }
 /* サインイン直後のセットアップ（R18）。ステップを番号付きで縦に並べ、進められるステップだけ中身を開く */
@@ -2316,9 +2372,9 @@ li[data-step-state="done"] .nd-setup-no {
     grid-column: 2;
     grid-row: 1;
     position: sticky;
-    inset-block-start: calc(var(--nd-top-space) + var(--space-3));
+    inset-block-start: calc(var(--nd-column-top) + var(--space-3));
     align-self: start;
-    max-block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height) - var(--space-8));
+    max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
     overflow-y: auto;
   }
 }

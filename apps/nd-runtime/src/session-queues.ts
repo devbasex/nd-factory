@@ -38,6 +38,11 @@ const DONE_RESULTS = new Set(["done", "partial", "skipped_closed"]);
 /** セッションのリポジトリの作業場所。コンテナを作るときに、リポジトリの名前を環境変数に渡している（session-containers.ts） */
 const IN_REPO = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && exec ndf --output-format=json "$@"';
 
+/** Issue の題を読む。`ndf run --status` が題を返さないので、中の `gh` で読む */
+const ISSUE_TITLE = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && exec gh issue view "$1" --json title';
+/** 1 回に題を読む Issue の数の上限。読めた題は覚えるので、残りは次の回に読む */
+const TITLES_MAX = 5;
+
 const looseText = z.string().nullish().catch(null);
 const looseInt = z.int().nullish().catch(null);
 
@@ -229,13 +234,25 @@ async function readSteps(exec: Exec, issue: number): Promise<QueueStep[] | null>
   return item === undefined ? null : (queueRunOf("-", item)?.steps ?? null);
 }
 
+/** まだ読んでいない題を並べて読み、`titles` に覚える。読めなかった分は次の回に読み直す */
+async function readTitles(exec: Exec, issues: readonly number[], titles: Map<number, string>): Promise<void> {
+  const unread = issues.filter((issue) => !titles.has(issue)).slice(0, TITLES_MAX);
+  await Promise.all(
+    unread.map(async (issue) => {
+      const read = await readJson(exec, ["sh", "-c", ISSUE_TITLE, "sh", String(issue)]);
+      const title = read.ok ? z.looseObject({ title: z.string() }).safeParse(read.json).data?.title : undefined;
+      if (title !== undefined) titles.set(issue, safeText(title, QUEUE_TITLE_MAX));
+    }),
+  );
+}
+
 /**
- * 動いているセッションのコンテナの中のキューと実行を読む。キューも実行も読めなければ null（送らず、サーバーは前の値を保つ）。
+ * 動いているセッションのコンテナの中のキューと実行を読む。`titles` は、このセッションで読めた題（呼ぶ側が持ち続ける）。キューも実行も読めなければ null（送らず、サーバーは前の値を保つ）。
  * 止める合図のほかでは投げない
  */
-export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, signal?: AbortSignal): Promise<SessionQueue | null> {
+export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, titles: Map<number, string>, signal?: AbortSignal): Promise<SessionQueue | null> {
   const exec: Exec = async (args) => {
-    // `ndf` のほかは打たない。リポジトリの中で打つものは、決まった 1 行のシェルに引数で渡す
+    // `ndf` と、題を読む `gh` のほかは打たない。リポジトリの中で打つものは、決まった 1 行のシェルに引数で渡す
     const command = args[0] === "sh" ? args : ["ndf", ...args];
     try {
       return await docker(["exec", container, ...command], { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
@@ -250,12 +267,15 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   if (plan === null && found === null) return null;
   // 実行のリポジトリは、キューの同じ Issue の名前にそろえる。キューに無ければ、キューの最初のリポジトリ
   const repoOf = (issue: number): string => plan?.items.find((item) => item.name === `#${issue}`)?.repo ?? plan?.items[0]?.repo ?? "-";
+  const titled = new Set((plan?.items ?? []).flatMap((item) => (item.title === null ? [] : [item.name])));
+  const untitled = (found ?? []).map((run) => run.issue).filter((issue) => !titled.has(`#${issue}`));
+  await readTitles(exec, untitled, titles);
   const runs: QueueRun[] = [];
   let detailed = 0;
   for (const run of found ?? []) {
     const wanted = detailed < DETAILS_MAX && DETAIL_RESULTS.has(run.result);
     if (wanted) detailed += 1;
-    runs.push({ ...run, repo: repoOf(run.issue), steps: wanted ? await readSteps(exec, run.issue) : null });
+    runs.push({ ...run, repo: repoOf(run.issue), title: titles.get(run.issue) ?? null, steps: wanted ? await readSteps(exec, run.issue) : null });
   }
   return sessionQueue.parse({ ...(plan ?? { status_version: "none", state: null, concurrency: null, running: null, items: [] }), runs });
 }

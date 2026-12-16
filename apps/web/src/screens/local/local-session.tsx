@@ -29,9 +29,12 @@ import { containerOfRow, currentConversation, isContainerStopped, listStateOf } 
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
+import { delayReasonOf } from "./message-delay.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
-import { queueCounts, type QueueRow } from "./queue-view.ts";
+import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
+import { useProgressPane } from "./progress-pane.ts";
+import { useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
@@ -454,7 +457,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const { t, locale, timeZone } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
-  const panel = panelOf(location.search);
+  const requested = panelOf(location.search);
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
   const feed = useContext(SessionFeedContext);
@@ -510,8 +513,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     };
   }, [session, s.inputs, online, action, machineId, containerId, sessionId, stopped]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
-  const closePanel = () => void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
   const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
+  // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
+  const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null));
+  const panel = requested ?? (pane.open && !narrow ? "queue" : null);
+  const now = useStatusNow(io.clock);
+  const closePanel = () => {
+    // 閉じたことを覚えるのは、会話の横に並ぶ幅だけ。狭い幅では、会話へ戻るのに必ず閉じる
+    if (!narrow && (panel === "queue" || panel === "run")) pane.setClosed(true);
+    void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
+  };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
     setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
@@ -522,6 +533,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
+      now={io.clock.epochMs()}
+      delayReason={delayReasonOf(machine, session?.state ?? null)}
+      terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
       preset={preset}
       inputs={s.inputs}
       online={online}
@@ -587,18 +601,27 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
       <div className="nd-local-main">
-        <LocalSessionHead
-          client={client}
-          io={io}
-          machine={machine}
-          session={withGivenName(session, feed.containers)}
-          branch={s.branch}
-          state={state}
-          container={container}
-          teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
-          reload={feed.reload}
-        />
-        <QueueBand queue={queueRow?.queue ?? null} search={location.search} session={isSession} />
+        <div className="nd-local-top">
+          <LocalSessionHead
+            client={client}
+            io={io}
+            machine={machine}
+            session={withGivenName(session, feed.containers)}
+            branch={s.branch}
+            state={state}
+            container={container}
+            teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
+            reload={feed.reload}
+          />
+          <QueueBand
+            queue={queueRow?.queue ?? null}
+            search={location.search}
+            session={isSession}
+            onOpen={() => {
+              if (!narrow) pane.setClosed(false);
+            }}
+          />
+        </div>
         {machine === null ? null : (
           <MachineAlerts
             machine={machine}
@@ -664,14 +687,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         </section>
       </div>
       {panel === null ? null : (
-        <SidePanel key={panel} kind={panel} onClose={closePanel}>
+        <SidePanel key={panel} kind={panel} auto={requested === null} onClose={closePanel}>
           {panel === "approval" || panel === "question" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} />
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
               runs={runs.filter((run) => run.machine_id === machineId)}
-              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} /> : null}
+              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} now={stopped && queueRow !== null ? Date.parse(queueRow.received_at) : now} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel
