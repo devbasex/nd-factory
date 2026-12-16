@@ -192,6 +192,12 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
           )}
         </>
       );
+    case "relay_prompt":
+      return (
+        <Disclosure label={t("local.render.relayPrompt")}>
+          <DocumentBody markdown={unit.text} links="app-or-https-confirm" copyCode />
+        </Disclosure>
+      );
     case "file_switch":
       return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
     case "gap":
@@ -213,9 +219,9 @@ function copyTextOf(unit: DisplayUnit): string | null {
   return text.trim() === "" ? null : text;
 }
 
-// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行）。時刻と元の行は、開いたときだけ出す
+// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・中継が送った文）。時刻と元の行は、開いたときだけ出す
 function isQuiet(unit: DisplayUnit): boolean {
-  if (unit.kind === "internal" || unit.kind === "task_notice") return true;
+  if (unit.kind === "internal" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
   if (unit.kind !== "assistant") return false;
   const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && block.name !== "AskUserQuestion"));
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");

@@ -2269,6 +2269,7 @@
       "compactSummary": "Summary",
       "relaySwitch": "Continuing with a tidied-up context",
       "relayHandover": "Handover notes",
+      "relayPrompt": "NDF sent an automatic instruction",
       "systemError": "Error",
       "systemWarning": "Warning",
       "taskNotice": {
