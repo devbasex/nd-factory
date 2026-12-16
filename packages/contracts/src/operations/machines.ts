@@ -5,7 +5,7 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, runtimeUpdatePhase, runtimeUpdateProblem } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
-import { ND_RUNTIME_MIN_VERSION, RUNTIME_UPDATE_MIN_VERSION } from "./machine-endpoint.ts";
+import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
 
@@ -95,7 +95,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   key_storage: "secure_enclave",
   collector_state: "running",
   suspended_reason: null,
-  runtime_version: RUNTIME_UPDATE_MIN_VERSION,
+  runtime_version: "2026.1216.2230",
   clock_skew_seconds: 0,
   paused: false,
   runtime_outdated: false,

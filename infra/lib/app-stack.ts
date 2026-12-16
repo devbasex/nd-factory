@@ -86,8 +86,8 @@ const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/m
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
-// infra は apps/* を import しない決まりなので、版の正本をパスで読む
-const ND_RUNTIME_PACKAGE = new URL("../../apps/nd-runtime/package.json", import.meta.url);
+// 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
+const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 
@@ -131,6 +131,8 @@ export type AppStackProps = StackProps & {
   webDistPath: string;
   // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
   ndRuntimeBundlePath?: string;
+  // サービスのバージョンとコミットの番号。API が応答のヘッダで返す。省くと返さない
+  serviceVersion?: string;
 };
 
 export class AppStack extends Stack {
@@ -234,7 +236,7 @@ export class AppStack extends Stack {
       });
     }
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn });
+    this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, serviceVersion: props.serviceVersion });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -417,6 +419,7 @@ export class AppStack extends Stack {
     secrets: SecretStore;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
+    serviceVersion: string | undefined;
   }): void {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
@@ -462,6 +465,7 @@ export class AppStack extends Stack {
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
+    if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;
@@ -585,7 +589,8 @@ export class AppStack extends Stack {
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
     // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
-    const { version } = JSON.parse(readFileSync(ND_RUNTIME_PACKAGE, "utf8")) as { version: string };
+    const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
+    if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
     this.addMetadata(RELEASE_METADATA, { version, sha256 });
     return { url: `${props.webOrigin}/${name}`, sha256 };
   }

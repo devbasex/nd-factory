@@ -12,12 +12,15 @@ afterEach(async () => {
   await rm(out, { recursive: true, force: true });
 });
 
-it("bundle は main.ts を ESM の 1 ファイルに束ね、package.json の版を入れる", async () => {
+it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻のバージョンを定数と 1 行目に入れる。2 回束ねても同じ中身になる", async () => {
   const outfile = join(out, "nd-runtime.mjs");
-  await bundle({ outfile });
+  const version = await bundle({ outfile });
+  expect(version).toMatch(/^\d{4}\.\d{3,4}\.\d{1,4}$/);
   const text = await readFile(outfile, "utf8");
-  const pkg = JSON.parse(await readFile(join(import.meta.dirname, "..", "package.json"), "utf8")) as { version: string };
-  expect(text).toContain(`"${pkg.version}"`);
+  expect(text).toContain(`"${version}"`);
+  expect(text.startsWith(`// nd-runtime ${version}\n`)).toBe(true);
+  await bundle({ outfile: join(out, "again.mjs") });
+  expect(await readFile(join(out, "again.mjs"), "utf8")).toBe(text);
   expect(text).not.toContain("__ND_RUNTIME_VERSION__");
   // Swift のヘルパーのソースが文字列として入っている（束ねた後はファイルを読まない）
   expect(text).not.toContain("__ND_SE_HELPER_SOURCE__");

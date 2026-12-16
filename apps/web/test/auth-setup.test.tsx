@@ -1,0 +1,283 @@
+import "fake-indexeddb/auto";
+import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ScreenDevice } from "../src/app/device-view.ts";
+import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { createI18n } from "../src/i18n/context.ts";
+import type { ApiReply } from "../src/offline/api-transport.ts";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { MeScreen } from "../src/screens/me.tsx";
+import { AuthSetupPanel, useAuthSetup } from "../src/screens/me-ndf-auth-setup.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+
+// R14 の「NDF の認証」の項目と、足りない認証の続けて許可（#895。account-auth.md の「実装で落ちるべきテスト」）。
+// サーバーは作り物で、PC ごとの状態とログインを持つ。PC の側の進み（許可が済んだ・失敗した）は、テストが settle で表す
+
+type Row = Record<string, unknown>;
+type Auths = { statuses: Row[]; logins: Row[] };
+const HOME = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const WORK = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+
+const status = (kind: string, name: string | null = null, state = "ready"): Row => ({ kind, name, state, usage_percent: null, resets_at: null });
+const login = (id: string, kind: string, name: string | null, over: Row = {}): Row => ({
+  login_id: id,
+  kind,
+  name,
+  removal: false,
+  state: "waiting",
+  url: "https://example.com/approve",
+  user_code: `CODE-${id}`,
+  public_key: null,
+  problem: null,
+  phase: null,
+  build_steps: null,
+  image_started_at: null,
+  phase_reported_at: null,
+  created_at: "2026-01-03T00:00:00.000Z",
+  expires_at: "2026-01-03T00:10:00.000Z",
+  ...over,
+});
+const ALL = [status("github"), status("claude", "main"), status("claude", "sub"), status("codex"), status("kiro")];
+
+function serverOf(machines: Record<string, Partial<Auths>>) {
+  const auths = new Map(Object.entries(machines).map(([id, a]) => [id, { statuses: a.statuses ?? [], logins: a.logins ?? [] }]));
+  const created: string[] = [];
+  const handle = (name: string, item: Row): unknown => {
+    const own = auths.get(String(item["machine_id"]));
+    switch (name) {
+      case "ndf_auths.get":
+        return { ok: true, item: { machine_id: item["machine_id"], statuses: own!.statuses, reported_at: null, running_sessions: 0, logins: own!.logins } };
+      case "ndf_auth_logins.create": {
+        const id = `aul_${created.length + 1}`;
+        const account = (item["name"] as string | undefined) ?? null;
+        created.push(account === null ? String(item["kind"]) : `${String(item["kind"])}:${account}`);
+        own!.logins = [login(id, String(item["kind"]), account), ...own!.logins];
+        return { ok: true, item: { login_id: id, state: "requested" } };
+      }
+      case "users.get":
+        return { ok: true, item: (usersGetDoc as { normal: { item: Row }[] }).normal[0]!.item };
+      default:
+        return { ok: true, items: [], next_cursor: null };
+    }
+  };
+  const client = {
+    call: async (name: string, items: readonly Row[]): Promise<ApiReply> => ({ kind: "response", status: 200, result: { ok: true, results: [handle(name, items[0]!)] as never }, retryAfter: null, date: null, owner: SESSION }),
+  };
+  // 進んでいるログインを閉じる。済んだら、その認証を設定済みにする
+  const settle = (machineId: string, problem: string | null = null) => {
+    const own = auths.get(machineId)!;
+    const open = own.logins.find((l) => l["state"] === "waiting")!;
+    own.logins = own.logins.map((l) => (l === open ? { ...l, state: problem === null ? "succeeded" : "failed", problem, url: null, user_code: null } : l));
+    if (problem === null) own.statuses = [...own.statuses.filter((s) => s["kind"] !== open["kind"] || s["name"] !== open["name"]), status(String(open["kind"]), open["name"] as string | null)];
+  };
+  return { client, created, settle };
+}
+
+const device = {
+  takeRejection: () => null,
+  begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+  apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
+  deny: async () => "held",
+  readSnapshot: async () => ({ kind: "none" }),
+  pendingOf: async () => null,
+  watch: () => () => {},
+  records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
+  subscribe: () => () => {},
+} as unknown as ScreenDevice;
+const ioOf = (online: boolean): ScreenIo => ({
+  online: () => online,
+  readTime: async () => null,
+  device,
+  auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+  clock: { epochMs: () => NOW } as ScreenIo["clock"],
+});
+const feedOf = (states: Record<string, string>): SessionFeed => ({
+  ...NO_FEED,
+  kind: "ready",
+  machines: Object.entries(states).map(([machine_id, state]) => ({ machine_id, name: machine_id === HOME ? "自宅" : "会社", state })) as unknown as SessionFeed["machines"],
+});
+
+type Options = { at?: string; online?: boolean; states?: Record<string, string> };
+type Server = ReturnType<typeof serverOf>;
+
+function Panel({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
+  return <AuthSetupPanel client={client} io={io} setup={useAuthSetup(client, io, 5)} />;
+}
+function panel(server: Server, { at = "/me?item=auth", online = true, states = { [HOME]: "online", [WORK]: "online" } }: Options = {}) {
+  return render(
+    <SessionFeedContext value={feedOf(states)}>
+      <Panel client={server.client as unknown as RouteClient<"R14">} io={ioOf(online)} />
+    </SessionFeedContext>,
+    createI18n("ja", "UTC", () => NOW),
+    at,
+  ).host;
+}
+
+async function until(check: () => void): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    });
+    try {
+      check();
+      return;
+    } catch {
+      // まだ終わっていない
+    }
+  }
+  check();
+}
+// 読み直しが何度か済むまで待つ。起きないことを確かめる前に使う
+const passes = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+
+const line = (host: HTMLElement, id: string) => host.querySelector<HTMLElement>(`[data-part="auth-setup-machine"][data-machine="${id}"]`);
+const wizard = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="auth-setup-wizard"]');
+const code = (host: HTMLElement) => host.querySelector('[data-part="ndf-auth-user-code"]')?.textContent;
+const WIZARD = `/me?item=auth&machine=${WORK}`;
+
+beforeEach(() => {
+  const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
+  Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+  window.localStorage.clear();
+});
+afterEach(unmountAll);
+
+describe("足りない認証", () => {
+  it.each([
+    ["必須の GitHub と Claude アカウントは、比べる PC が無くても数える", {}, { [WORK]: {} }, "あと 2 件", ["GitHub", "Claude アカウント"]],
+    ["再ログインの要る認証を数える", {}, { [WORK]: { statuses: [status("github", null, "relogin"), status("claude", "main"), status("kiro", null, "relogin")] } }, "あと 2 件", ["GitHub（再ログイン）", "Kiro（再ログイン）"]],
+    ["本人のほかの PC だけにある認証を数える", { [HOME]: { statuses: ALL } }, { [WORK]: { statuses: [status("github"), status("claude", "main")] } }, "あと 3 件", ["Claude アカウント sub", "Codex", "Kiro"]],
+    ["ほかの PC で設定済みでない任意の認証は求めない", { [HOME]: { statuses: [status("github"), status("claude", "main"), status("codex", null, "relogin")] } }, { [WORK]: { statuses: [status("github"), status("claude", "main")] } }, "設定済み", []],
+  ])("%s", async (_title, others, own, count, names) => {
+    const machines = { ...others, ...own };
+    const host = panel(serverOf(machines), { states: Object.fromEntries(Object.keys(machines).map((id) => [id, "online"])) });
+    await until(() => expect(line(host, WORK)?.querySelector(".nd-badge")?.textContent).toContain(count));
+    // 文言の出典: i18n/ja.json の settings.authSetup.missingNames・none
+    expect(line(host, WORK)!.querySelector(".nd-auth-note")!.textContent).toBe(names.length === 0 ? "足りない認証はありません" : `足りない認証: ${names.join("、")}`);
+  });
+
+  it("アカウントの項目の行に、すべての PC の足りない件数を出し、足りなくても要対応にしない", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: {} });
+    const frame: FrameState = { projectNames: new Map(), projectTeams: new Map(), teams: [], role: () => "unknown" };
+    const { host } = render(
+      <SessionFeedContext value={feedOf({ [HOME]: "online", [WORK]: "online" })}>
+        <MeScreen client={server.client as unknown as RouteClient<"R14">} io={ioOf(true)} role="unknown" frame={frame} self={{ kind: "read" }} params={{}} idps={["google"]} />
+      </SessionFeedContext>,
+      createI18n("ja", "UTC", () => NOW),
+      "/me",
+    );
+    await until(() => expect(host.querySelector('[data-item="auth"] .nd-settings-name')?.textContent).toContain("あと 5 件"));
+    expect(host.querySelector('[data-item="auth"]')?.getAttribute("data-item-state")).toBe("unset");
+    expect(host.querySelector('[data-item-state="action"]')).toBeNull();
+  });
+
+  it("オフラインでは状態も操作も出さない", async () => {
+    const host = panel(serverOf({ [HOME]: {}, [WORK]: {} }), { online: false });
+    await passes();
+    expect(line(host, WORK)).toBeNull();
+    expect(host.querySelector("button")).toBeNull();
+  });
+});
+
+describe("続けて許可", () => {
+  it("押すと、GitHub・Claude アカウント・Codex・Kiro の順に 1 件ずつ、前が済んでから自動で進む", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: {} });
+    const host = panel(server);
+    await until(() => expect(line(host, WORK)).not.toBeNull());
+    await until(() => expect(buttonNamed(line(host, WORK)!, "5 件を続けて許可")).toBeDefined());
+    click(buttonNamed(line(host, WORK)!, "5 件を続けて許可"));
+    const order = ["github", "claude:main", "claude:sub", "codex", "kiro"];
+    for (let n = 1; n <= order.length; n++) {
+      await until(() => expect(code(host)).toBe(`CODE-aul_${n}`));
+      // 済むまでは、何度読み直しても次を始めない
+      await passes();
+      expect(server.created).toEqual(order.slice(0, n));
+      server.settle(WORK);
+    }
+    await until(() => expect(wizard(host)?.textContent).toContain("会社 の認証がそろいました"));
+    expect(server.created).toEqual(order);
+  });
+
+  it("読み直すか別の端末で開いても、進んでいるログインを続け、済むと次を始める", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: [status("github")], logins: [login("aul_before", "claude", "main")] } });
+    const host = panel(server, { at: WIZARD });
+    await until(() => expect(code(host)).toBe("CODE-aul_before"));
+    await passes();
+    expect(server.created).toEqual([]);
+    server.settle(WORK);
+    await until(() => expect(server.created).toEqual(["claude:sub"]));
+  });
+
+  it("開いただけではログインを始めない", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: {} });
+    const host = panel(server, { at: WIZARD });
+    await until(() => expect(buttonNamed(wizard(host)!, "5 件を続けて許可")).toBeDefined());
+    await passes();
+    expect(server.created).toEqual([]);
+  });
+
+  it.each(["expired", "cli_failed"])("%s で止まり、「やり直す」と同じ認証を始め直す", async (problem) => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { logins: [login("aul_before", "github", null)] } });
+    const host = panel(server, { at: WIZARD });
+    await until(() => expect(code(host)).toBe("CODE-aul_before"));
+    server.settle(WORK, problem);
+    await until(() => expect(buttonNamed(wizard(host)!, "やり直す")).toBeDefined());
+    expect(buttonNamed(wizard(host)!, "飛ばす")).toBeDefined();
+    await passes();
+    expect(server.created).toEqual([]);
+    click(buttonNamed(wizard(host)!, "やり直す"));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    expect(server.created).toEqual(["github"]);
+  });
+
+  it("「飛ばす」と次の認証へ進み、飛ばした分は残りとして出す", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: ALL.slice(0, 3), logins: [login("aul_before", "codex", null, { state: "failed", problem: "expired" })] } });
+    const host = panel(server, { at: WIZARD });
+    await until(() => expect(buttonNamed(wizard(host)!, "飛ばす")).toBeDefined());
+    click(buttonNamed(wizard(host)!, "飛ばす"));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    expect(server.created).toEqual(["kiro"]);
+    server.settle(WORK);
+    await until(() => expect(wizard(host)?.getAttribute("data-step")).toBe("finished"));
+    expect(wizard(host)!.textContent).toContain("あと 1 件残っています");
+    expect(server.created).toEqual(["kiro"]);
+  });
+
+  it("「あとで続ける」は、進んでいるログインを取り消さずに一覧へ戻る", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { logins: [login("aul_before", "github", null)] } });
+    const host = panel(server, { at: WIZARD });
+    await until(() => expect(code(host)).toBe("CODE-aul_before"));
+    click(buttonNamed(wizard(host)!, "あとで続ける"));
+    await until(() => expect(buttonNamed(line(host, WORK)!, "続きから許可")).toBeDefined());
+    click(buttonNamed(line(host, WORK)!, "続きから許可"));
+    await until(() => expect(code(host)).toBe("CODE-aul_before"));
+    expect(server.created).toEqual([]);
+  });
+
+  it("1 台目の PC では、GitHub の後に Claude アカウントの名前だけを入力してもらう", async () => {
+    const server = serverOf({ [WORK]: {} });
+    const host = panel(server, { at: WIZARD, states: { [WORK]: "online" } });
+    await until(() => expect(buttonNamed(wizard(host)!, "2 件を続けて許可")).toBeDefined());
+    click(buttonNamed(wizard(host)!, "2 件を続けて許可"));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    server.settle(WORK);
+    await until(() => expect(wizard(host)?.querySelector("form input")).not.toBeNull());
+    typeInto(wizard(host)!.querySelector("form input"), "team");
+    click(buttonNamed(wizard(host)!, "ログインを始める"));
+    await until(() => expect(server.created).toEqual(["github", "claude:team"]));
+    server.settle(WORK);
+    await until(() => expect(wizard(host)?.getAttribute("data-step")).toBe("finished"));
+  });
+
+  it("PC がつながっていない間は始められず、理由を出す", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: {} });
+    const host = panel(server, { states: { [HOME]: "online", [WORK]: "offline" } });
+    await until(() => expect(buttonNamed(line(host, WORK)!, "5 件を続けて許可")?.disabled).toBe(true));
+    expect(line(host, WORK)!.textContent).toContain("このPCは接続されていません");
+  });
+});

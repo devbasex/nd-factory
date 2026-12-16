@@ -10,11 +10,24 @@ import { type SessionNotice, workingPath } from "./sessions.ts";
 const CAPTURE = ["-L", "ndf-lanes", "capture-pane", "-p", "-t", "session"] as const;
 const CAPTURE_TIMEOUT_MS = 10_000;
 
-/** 端末の画面が選択画面か。選択画面の間は入力欄が無いので、最後の `❯` が番号の付いた選択肢を指し、ほかの番号の選択肢も並ぶ */
+/** 入力欄の下の罫線 */
+const RULE = /^─{3}/;
+/** 番号の無い選択画面の、下の案内（「enter to confirm · esc to cancel」など）。session.sh の `blocked` も同じ文で見分ける */
+const CHOICE_KEYS = /\benter to \w/i;
+
+/**
+ * 端末の画面が選択画面か。選択画面の間は入力欄が無いので、最後の `❯` が選択肢を指す。番号の付いた選択肢は、ほかの番号が並ぶことで見分け、
+ * 番号の無いもの（フォルダの信頼など）は、間に罫線をはさまずに決めるキーの案内が続くことで見分ける。入力欄は、すぐ下に罫線がある
+ */
 export function awaitsChoice(screen: string): boolean {
   const lines = screen.split("\n").map((line) => line.replace(/^[\s│|]+/, ""));
-  const selected = /^❯\s*(\d+)\.\s/.exec(lines.findLast((line) => line.startsWith("❯")) ?? "")?.[1];
-  return selected !== undefined && lines.some((line) => /^\d+\.\s/.test(line) && !line.startsWith(`${selected}.`));
+  const at = lines.findLastIndex((line) => line.startsWith("❯"));
+  if (at === -1) return false;
+  const selected = /^❯\s*(\d+)\.\s/.exec(lines[at] ?? "")?.[1];
+  if (selected !== undefined) return lines.some((line) => /^\d+\.\s/.test(line) && !line.startsWith(`${selected}.`));
+  const below = lines.slice(at + 1);
+  const keys = below.findIndex((line) => CHOICE_KEYS.test(line));
+  return keys !== -1 && !below.slice(0, keys).some((line) => RULE.test(line));
 }
 
 /** 端末が答えを待っているか。画面を読めなければ偽（分からないのに、待っていると出さない） */

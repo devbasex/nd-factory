@@ -211,8 +211,8 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "given_secrets.list"];
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・実行の場所の 10の操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
-const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "work_repositories.create", "shared_document_places.update", "themes.list", "themes.get", "execution_settings.get", "execution_settings.update"];
+/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・実行の場所の 11 の操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
+const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "work_repositories.create", "shared_document_places.update", "themes.list", "themes.get", "execution_settings.get", "execution_settings.update"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
@@ -1657,8 +1657,8 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
-    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで SHA-256 を求める）
-    writeFileSync(join(webDist, "nd-runtime.mjs"), "export const main = () => 0;\n");
+    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで、1 行目のバージョンと SHA-256 を求める）
+    writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);
 

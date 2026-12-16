@@ -117,7 +117,7 @@ describe("絞り込み", () => {
   const found = (query: string) => findCandidates(all(), query).groups.flatMap((group) => ids(group.items));
 
   it("空白で区切った語をすべて含むものを、全角と半角・大文字と小文字を分けずに探す", () => {
-    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/dev-0/site-1", "project:prj_b", "documents:prj_b"]);
+    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/dev-0/site-1", "project:prj_b", "documents:prj_b", "shared-documents:prj_b"]);
     expect(found("通知")).toEqual(["setting:/me?item=notifications"]);
     expect(found("無い名前")).toEqual([]);
   });

@@ -41,7 +41,7 @@ it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を
   await bundle({ outfile: script });
   const old = await readFile(script, "utf8");
   const version = spawnSync(process.execPath, [script, "--version"], { encoding: "utf8" }).stdout.trim();
-  const updated = old.replaceAll(`"${version}"`, '"99.0.0"');
+  const updated = old.replaceAll(`"${version}"`, '"9999.101.0"');
 
   const downloads = createServer((_req, res) => res.end(updated));
   await new Promise<void>((resolve) => downloads.listen(0, "127.0.0.1", resolve));
@@ -53,9 +53,9 @@ it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を
   server.runtimeUpdate = {
     wanted: "requested",
     release: {
-      version: "99.0.0",
+      version: "9999.101.0",
       url: `http://127.0.0.1:${(downloads.address() as AddressInfo).port}/nd-runtime.mjs`,
-      manifest: await signRuntimeManifest(api.distribution, { version: "99.0.0", sha256: createHash("sha256").update(updated).digest("hex") }),
+      manifest: await signRuntimeManifest(api.distribution, { version: "9999.101.0", sha256: createHash("sha256").update(updated).digest("hex") }),
     },
   };
   const jwk = await createDeviceKey("file", dir);
@@ -82,7 +82,7 @@ it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を
 
   server.runtimeUpdate = { release: null, wanted: null };
   const { child, exited } = start();
-  await until(() => versions().includes("99.0.0"), "新しい版のハートビート");
+  await until(() => versions().includes("9999.101.0"), "新しい版のハートビート");
   await until(() => !watching(), "見張りの終わり");
   expect(await readFile(script, "utf8")).toBe(updated);
   child.kill("SIGTERM");

@@ -393,6 +393,11 @@ $cloud"
   sh /opt/nd-session/nd-relay-container-setup.sh > /dev/null
   node /opt/nd-session/nd-runtime.mjs hook-install > /dev/null
 
+  # 端末の画面。中身（メールアドレスなど）は標準エラーへ出さない。失敗の理由としてサービスへ送られる
+  screen() { tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null || true; }
+  # 選択画面で止まっているか（src/terminal.ts の awaitsChoice と同じ印）
+  blocked() { screen | grep -qiE '❯ *[0-9]+\.|enter to [a-z]'; }
+  unstarted() { (umask 077; screen > "$work/.nd/screen.log"); fail 14 "$1。止まったときの端末の画面は、コンテナの中の $work/.nd/screen.log にあります"; }
   row() { ndf relay ls | jq -r --arg n "$wrapper" ".items[] | select(.name == \$n) | $1"; }
   if [ "$(row .running)" != true ]; then
     [ "$(ndf relay account list 2> /dev/null | jq '.items | length' || true)" -gt 0 ] || claude auth status > /dev/null 2>&1 || fail 13 "Claude にログインしていません"
@@ -409,10 +414,11 @@ $cloud"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
-      [ "$(row .running)" = true ] || { sleep 2; [ "$(row .running)" = true ] || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"; }
+      [ "$(row .running)" = true ] || { sleep 2; [ "$(row .running)" = true ] || unstarted "Claude Code が会話の始まる前に終わりました"; }
       sleep 1
     done
-    compgen -G "$relay/$id/sessions/*.json" > /dev/null || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"
+    # 再開した会話が選択画面で止まっているときは、止めずに残す。nd ランタイムが会話に知らせ、人が端末で答えると続く
+    compgen -G "$relay/$id/sessions/*.json" > /dev/null || { [ "$how" = --resume ] && blocked; } || unstarted "Claude Code の会話が始まりません"
   fi
   # 相談では、キューを使わない
   [ -z "$theme" ] || exit 0

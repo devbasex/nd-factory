@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useId } from "react";
 import { generatePath, Link, useSearchParams } from "react-router";
+import { serviceVersion } from "../../app/service-version.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -61,6 +62,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items, chi
   const { attention } = place;
   const teamId = shown ?? place.teamId;
   const counts = attentionCounts(attention);
+  const service = serviceVersion();
   const [search, setSearch] = useSearchParams();
   const open = search.get("item");
   // 次の対応は、この区分の要対応の項目を先にし、無ければほかの区分の要対応を出す
@@ -142,6 +144,11 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items, chi
         </ul>
       )}
       {children}
+      {service === null ? null : (
+        <p className="nd-note" data-part="service-version">
+          {t("settings.serviceVersion", service)}
+        </p>
+      )}
     </div>
   );
 }

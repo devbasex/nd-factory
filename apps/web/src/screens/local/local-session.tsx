@@ -30,7 +30,7 @@ import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
-import { containerOfRow, currentConversation, isContainerStopped, isStarting, listStateOf } from "./session-list.ts";
+import { containerOfRow, currentConversation, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
@@ -648,10 +648,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const current = currentConversation(feed.rows.map(({ row }) => row), session);
   const isCurrent = current === null || current.session_id === currentId;
   const containerStopped = isContainerStopped({ places: machine?.places ?? [] }, session, container);
+  // 会話が終わっていても、コンテナが動いていれば、中の実行は進んでいる
+  const halted = container === null ? containerStopped : isHalted(container);
   const listed = listStateOf(session, {
     containerStopped,
     container: isCurrent ? container : null,
-    queueRunning: (queueCounts(queueRow?.queue ?? null)?.running ?? 0) > 0,
+    queueRunning: (queueCounts(queueRow?.queue ?? null, halted)?.running ?? 0) > 0,
   });
   // つながりを見分けられなかった切り替えの、前の会話。同じセッションで別の会話が動いているので、止まったものとして再開を勧めない
   const running = isSession && stopped && session.role === "organizer" && current !== null && !isCurrent && !isSessionStopped(machine, current, container) ? current : null;
@@ -664,7 +666,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     online,
     machine,
     session,
-    stopped: containerStopped || isStarting(container),
+    stopped: halted,
     queue: isCurrent ? (queueRow?.queue ?? null) : null,
     approvalsWaiting: approvals.waiting.length > 0,
     units: behind ? [] : units,
@@ -745,6 +747,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           />
           <QueueBand
             queue={queueRow?.queue ?? null}
+            halted={halted}
             search={location.search}
             session={isSession}
             onOpen={onOpenQueue}
@@ -836,12 +839,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} now={stopped && queueRow !== null ? Date.parse(queueRow.received_at) : now} /> : null}
+              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} search={location.search} now={now} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel
               waiting={approvals.waiting}
-              detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} {...runTarget(location.search)} search={location.search} /> : null}
+              detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} halted={halted} {...runTarget(location.search)} search={location.search} /> : null}
             />
           ) : null}
         </SidePanel>

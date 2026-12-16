@@ -23,17 +23,19 @@
 | 登録コード | — | 手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 確認コード | — | マシンの登録で、見つかった端末が本人のものかを確認するために画面にだけ出す 6 桁の数字。ターミナルで打ってもらい、端末キーに結び付けて照合する | — | — | `docs/nd-factory/detail/machines.md` |
 | スーパーバイザー | — | 1 つのコンテナの中で Issue を監視し、スロットが空くたびにキューの先頭から `ndf run` で流す役。動かすコマンドは `ndf supervisor` | キューを回すプロセス、計画を回すプロセス | — | `docs/nd-factory/detail/runner.md` |
-| キュー | — | 1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・実行中・承認待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの | スプリント、待ち行列 | — | `docs/nd-factory/detail/runner.md` |
+| キュー | — | 1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・着手の条件待ち・実行中・承認待ち・人の作業待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの | スプリント、待ち行列 | — | `docs/nd-factory/detail/runner.md` |
 | スロット | — | Issue を同時に流せる場所。数は「同時実行の上限」で決まり、実行中の Issue だけが使う | 実行枠 | — | `docs/nd-factory/detail/runner.md` |
 | 中断 | — | Issue の実行が、工程の失敗でなく途中で終わったこと。セッションの停止で止めたものと、進めていたプロセスが消えたものを指す。人が止めたキューも「中断」と出す。止まった工程から続けられる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | Issue の実行 | — | スーパーバイザーか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す | レーン | — | `docs/nd-factory/detail/runner.md` |
 | 待機 | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。画面の状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける | 順番待ち、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | 前工程待ち | — | キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない | 完了待ち | — | `docs/nd-factory/detail/web-foundation.md` |
+| 人の作業待ち | — | キューの Issue が、本文の着手の条件に残る人の作業を待つ状態。人が作業して結果を書くまで流さない。「承認待ち」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 着手の条件待ち | — | キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 続きから実行 | — | 失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 同時実行の上限 | — | 同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない | — | — | `docs/nd-factory/detail/runner.md` |
 | 使用するチーム | — | 手元のマシンの持ち主が、そのマシンで開発してよいと決めたチーム。オンのチームのプロジェクトだけでセッションを始められる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 動作環境 | — | 手元のマシンでセッションを動かすために要るもの（Docker・Node.js・nd ランタイム・コンテナイメージ）と、その状態 | — | — | `docs/nd-factory/detail/web-routes.md` |
 | NDF の認証 | — | マシンの中で NDF が使う GitHub・Claude アカウント・Codex などのログイン。nd-factory へのサインインと、チームの GitHub App の導入とは別のもの | — | — | `docs/nd-factory/detail/web-routes.md` |
-| 続けて許可 | — | 1 台の PC に足りない NDF の認証を、1 つの画面で 1 件ずつ順にログインする操作。1 件の許可が済むと、次のログインが始まる。許可の回数は減らさない。まだ作っていない | — | — | `docs/nd-factory/account-auth.md` |
+| 続けて許可 | — | 1 台の PC に足りない NDF の認証を、1 つの画面で 1 件ずつ順にログインする操作。1 件の許可が済むと、次のログインが始まる。許可の回数は減らさない | — | — | `docs/nd-factory/account-auth.md` |
 | 認証コード | — | Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する | — | — | `docs/nd-factory/detail/machines.md` |
 | 初回の準備 | — | マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを組み立てること。数分かかり、2 回目からは要らない | — | — | `docs/nd-factory/detail/machines.md` |

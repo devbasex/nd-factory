@@ -53,6 +53,15 @@ describe("buildApp", () => {
     expect(stackNames(app)).toEqual(["acme-test-app"]);
   });
 
+  it("人の API とマシンの API の関数に、HEAD のサービスのバージョンとコミットの番号を渡す", () => {
+    const app = newApp();
+    buildApp(app, env(EXAMPLE));
+    const functions = Object.values((app.synth().stacks[0]!.template as { Resources: Record<string, { Properties?: { FunctionName?: string; Environment?: { Variables: Record<string, unknown> } } }> }).Resources);
+    for (const name of ["acme-test-api-fn", "acme-test-machine-api"]) {
+      expect(functions.find((r) => r.Properties?.FunctionName === name)!.Properties!.Environment!.Variables["SERVICE_VERSION"]).toMatch(/^\d{4}\.\d{2}\.\d{2}-\d{4}\+[0-9a-f]{12}$/);
+    }
+  });
+
   it("スタックは作り物のアカウントとリージョンへ向く", () => {
     const app = newApp();
     buildApp(app, env(EXAMPLE));

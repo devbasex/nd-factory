@@ -406,8 +406,8 @@ describe("止まった実行の対処（#865）", () => {
     expect(await at.act("dismiss", item)).toEqual(refusal(409, "state_mismatch"));
   });
 
-  it("止まっているセッションでは続きを流さない。外した時刻まで隠すので、止まる間に進んだ最終更新が後から届いても戻らない", async () => {
-    const at = await stopped({ over: { result: "running" } });
+  it.each(["running", "queued"])("止まっているセッションでは、最後に %s と届いた実行の続きを流さない。外した時刻まで隠すので、止まる間に進んだ最終更新が後から届いても戻らない", async (result) => {
+    const at = await stopped({ over: { result } });
     await at.change("stop", at.session);
     await at.report(at.session, { kind: "stopped" });
     expect(await at.act("continue")).toEqual(refusal(409, "state_mismatch"));
