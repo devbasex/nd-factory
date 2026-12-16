@@ -22,7 +22,7 @@ covers:
 | 応答の署名の鍵と証明 | `infra/lib/response-keys.ts`・`infra/lib/response-key-chain.ts` | KMS の鍵と権限。反映のステージが応答キーを証明する |
 | 配布物の署名 | `infra/lib/runtime-release.ts`・`packages/core/src/auth/runtime-manifest.ts`・`apps/nd-runtime/src/runtime-update.ts` | 反映のステージが nd ランタイムの版と SHA-256 に署名し、nd ランタイムが入れる前に確かめる |
 | コマンド 1 つの登録 | `modules/machines/registrations.ts` | 登録コードと確認コードの発行・確認コードの出し直し・照合。流れは [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) |
-| マシンの経路 | `modules/machines/endpoint.ts` ほか | 登録・ハートビート・版の照合・量の上限。会話・承認・セッションのコンテナとキューの中身は、それぞれのモジュールへ渡す |
+| マシンの経路 | `modules/machines/endpoint.ts` ほか | 登録・ハートビート・版の照合・量の上限。会話・承認・セッションのコンテナとキュー・開発コンテナの一覧の中身は、それぞれのモジュールへ渡す |
 | マシンの行 | `modules/machines/rows.ts` | token の組・使い終えた要求の ID・止めたキーの記録 |
 
 ## 何から守るか
