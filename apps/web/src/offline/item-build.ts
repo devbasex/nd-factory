@@ -15,7 +15,7 @@ export type BuildInput = {
   // ルートの ID（アイテムの項目の名前と値）
   ids: Record<string, string>;
   // 確定を押した時点に画面が表示していた照合の値
-  check?: Record<string, string | number>;
+  check?: Record<string, string | number | null>;
 };
 
 export type BuildResult =

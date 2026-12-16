@@ -2,12 +2,22 @@ import { describe, expect, it } from "vitest";
 import { awaitsChoice, interruptResponse, terminalAwaitsChoice } from "../src/terminal.ts";
 
 const DIALOG = [" Try the new fullscreen renderer?", "", "   Flicker-free output", "", " ❯ 1. Yes", "   2. Not now", ""].join("\n");
+// Claude Code 2.1.349 の、フォルダの信頼の画面
+const TRUST = ["──────────", " Accessing workspace:", "", " ❯ No, exit", "   Yes, I trust this folder", "", " enter to confirm · esc to cancel"].join("\n");
 const PROMPT = ["───────", "❯ ", "───────", "  auto mode on"].join("\n");
 
 describe("端末が選択画面の答えを待っているか", () => {
   it("番号の付いた選択肢を指していれば、枠の中でも、どの番号でも、待っている", () => {
     expect(awaitsChoice(DIALOG)).toBe(true);
     expect(awaitsChoice("│ Do you want to proceed?\n│   1. Yes\n│ ❯ 2. No")).toBe(true);
+  });
+
+  it("番号の無い選択肢でも、決めるキーの案内が続けば、待っている。入力欄の罫線をはさめば、待っていない（#903）", () => {
+    expect(awaitsChoice(TRUST)).toBe(true);
+    expect(awaitsChoice(`❯ 前の発言\n\n${TRUST}`)).toBe(true);
+    expect(awaitsChoice(`❯ 前の発言\n● enter to confirm と出ます\n${PROMPT}`)).toBe(false);
+    expect(awaitsChoice(`${PROMPT}\n  enter to view tasks`)).toBe(false);
+    expect(awaitsChoice("❯ 前の発言\n\n● 進めます")).toBe(false);
   });
 
   it("入力欄が出ていれば、その上に番号の並ぶ発言があっても、待っていない", () => {

@@ -39,8 +39,20 @@ function usedTokens(input: unknown): number | undefined {
   return counts.every((count) => typeof count === "number") ? counts.reduce((sum, count) => sum + count, 0) : undefined;
 }
 
+const CLOUD_PROVIDERS = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"] as const;
+
+/**
+ * 従量で払うと分かるセッションか。利用上限は月額固定のときだけ渡るので、あれば従量としない。
+ * NDF の中継は、従量の接続で起動した会話の `NDF_CLAUDE_ACCOUNT` を `metered` か `key:<名前>` にし、API キーを環境変数に残さない
+ */
+function isMetered(input: unknown, env: NodeJS.ProcessEnv): boolean {
+  if (at(input, "rate_limits") != null) return false;
+  const cloud = CLOUD_PROVIDERS.some((name) => /^(?:1|true|yes|on)$/i.test(env[name] ?? ""));
+  return cloud || (env.ANTHROPIC_API_KEY ?? "").trim() !== "" || /^(?:metered$|key:)/.test(env.NDF_CLAUDE_ACCOUNT ?? "");
+}
+
 /** Claude Code が渡した値から、契約の形の状態を作る。形に外れた項目と知らない項目は落とす */
-function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspace; accountLabel: string | null; thresholds: Thresholds | undefined }): LocalSessionStatus | null {
+function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspace; accountLabel: string | null; metered: boolean; thresholds: Thresholds | undefined }): LocalSessionStatus | null {
   return parseLocalSessionStatus({
     schema: 1,
     updated_at: more.updatedAt,
@@ -52,7 +64,8 @@ function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspac
       window_size: at(input, "context_window", "context_window_size"),
       ...more.thresholds,
     },
-    cost_usd: at(input, "cost", "total_cost_usd"),
+    // Claude Code は、月額固定でも API 換算の額を渡す
+    usd_metered: more.metered ? at(input, "cost", "total_cost_usd") : undefined,
     rate_limits: {
       five_hour_used_percentage: at(input, "rate_limits", "five_hour", "used_percentage"),
       seven_day_used_percentage: at(input, "rate_limits", "seven_day", "used_percentage"),
@@ -76,7 +89,7 @@ export function statusLineText(status: LocalSessionStatus): string {
     status.model?.display_name,
     status.effort ? `effort ${status.effort}` : null,
     context === null ? null : `コンテキスト ${context.text}${LEVEL_TEXT[context.level]}`,
-    status.cost_usd === undefined ? null : `$${status.cost_usd.toFixed(2)}`,
+    status.usd_metered === undefined ? null : `$${status.usd_metered.toFixed(2)}`,
     usage("5 時間", status.rate_limits?.five_hour_used_percentage),
     usage("7 日", status.rate_limits?.seven_day_used_percentage),
   ]
@@ -151,6 +164,7 @@ async function recordStatus(io: Io, relayRoot: string, text: string): Promise<{ 
       updatedAt: createClock().iso(),
       workspace: await readWorkspace(io, cwd),
       accountLabel: accountLabel(io.env.CLAUDE_CONFIG_DIR),
+      metered: isMetered(input, io.env),
       thresholds: (await session?.readThresholds())?.value,
     });
     if (status === null) return { line };

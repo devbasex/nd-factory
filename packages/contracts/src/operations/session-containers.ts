@@ -105,6 +105,7 @@ const QUEUE: SessionQueue = {
       reason: null,
       pr: null,
       usd: 0.8,
+      tokens: { used: 1_800_000, cache_read: 42_000_000 },
       started_at: "2026-01-02T23:30:00.000Z",
       updated_at: "2026-01-02T23:50:00.000Z",
       steps: [
@@ -121,6 +122,8 @@ const QUEUE: SessionQueue = {
       reason: "検査が 3 回落ちた",
       pr: null,
       usd: 1.2,
+      tokens: { used: 950_000, cache_read: 12_500_000 },
+      usd_metered: 1.2,
       started_at: "2026-01-02T23:00:00.000Z",
       updated_at: "2026-01-02T23:40:00.000Z",
       steps: [

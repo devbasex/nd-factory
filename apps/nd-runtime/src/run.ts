@@ -13,6 +13,8 @@ import {
   inputResultsResponse,
   inputsResponse,
   ndfSettingReportResponse,
+  ndfSettingResultsResponse,
+  ndfSettingsResponse,
   sessionInstructionsResponse,
   authLoginsResponse,
   authReportsResponse,
@@ -106,7 +108,8 @@ import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type Ses
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
-import { createNdfSettingsReader, devSettingsRunner, pcSettingsRunner, readPcSettings, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
+import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
+import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
@@ -494,6 +497,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       });
   };
   const secretReceiver = createSecretReceiver(() => waker.wake());
+  /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
+  const settingsDelivery = createNdfSettingsDelivery();
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -503,6 +508,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     signal,
     now,
     receiveSecrets: secretReceiver.receive,
+    deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
   });
@@ -526,7 +532,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
   const sessionQueues = new Map<string, SessionQueue>();
   const sentQueues = new Map<string, string>();
-  /** GitHub から読めた、Issue の題と、止まった実行が済んだか（セッションの ID ごと） */
+  /** GitHub から読めた、Issue の題と、止まった実行が済んだか。前の回に読めなかった理由も持つ（セッションの ID ごと） */
   const issueFacts = new Map<string, IssueFacts>();
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
@@ -543,7 +549,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const known = issueFacts.get(session_id) ?? newIssueFacts();
       issueFacts.set(session_id, known);
       const mask = await sessionContainers.maskOf(session_id);
-      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, signal);
+      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, (reason) => log("session_queue_not_read", { session_id, reason }), signal);
       read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
@@ -578,17 +584,43 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let settingsAsked = false;
   let settingsPollAtMs = 0;
   let settingsPolling = false;
-  /** 読める場所。動いているセッションのコンテナ・会話を表示している開発コンテナ・「PC だけ」（イメージがまだ無い間は出さない） */
+  /** 画面で変えた値を PC のファイルへ書く。書いたら、待たずにコンテナへ渡して読み直す */
+  const settingsWriter = createNdfSettingsWriter({
+    pathOf: (scope) => pcSettingsPath(io.env, io.home, scope),
+    runnerOf: async (files) => {
+      const argsOf = await sessionContainers.settingsArgs();
+      return argsOf === null ? null : pcSettingsRunner(collector.docker, argsOf, files, signal);
+    },
+    onResult: () => {
+      settingsPollAtMs = 0;
+      waker.wake();
+    },
+    onProblem: () => {
+      if (signal?.aborted !== true) log("ndf_settings_not_written", { reason: "error" });
+    },
+  });
+  let settingChangesDue = false;
+  /** 読める場所。先に PC の設定を渡してから読む。動いているセッションのコンテナ・会話を表示している開発コンテナ・「PC だけ」（イメージがまだ無い間は出さない） */
   const settingsPlaces = async (): Promise<SettingsPlace[]> => {
     const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
     const argsOf = await sessionContainers.settingsArgs();
-    const files = argsOf === null ? "" : await readPcSettings(io.env, io.home);
-    return [
-      ...running.map(({ session_id }) => ({ place: session_id as string, stamp: "", run: sessionSettingsRunner(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, signal) })),
+    const files = await readPcSettings(io.env, io.home);
+    const containers = [
+      ...running.map(({ session_id }) => {
+        const { container } = sessionNames(session_id, initial.machine_id ?? "");
+        return { place: session_id as string, run: sessionSettingsRunner(collector.docker, container, signal), receive: sessionSettingsReceiver(collector.docker, container, signal) };
+      }),
       ...(containerScan?.containers ?? []).flatMap(({ container_id, docker_container_id: docker }) =>
-        docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running" ? [] : [{ place: container_id, stamp: "", run: devSettingsRunner(collector.docker, docker, signal) }],
+        docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running"
+          ? []
+          : [{ place: container_id, run: devSettingsRunner(collector.docker, docker, signal), receive: devSettingsReceiver(collector.docker, docker, signal) }],
       ),
-      ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: files, run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
+    ];
+    settingsDelivery.retain(containers.map(({ place }) => place));
+    for (const { place, receive } of containers) await settingsDelivery.sync(place, receive, files);
+    return [
+      ...containers.map(({ place, run }) => ({ place, run, stamp: settingsDelivery.stampOf(place), undelivered: settingsDelivery.undeliveredOf(place) })),
+      ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: JSON.stringify(files), run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
     ];
   };
   /** 間隔が来ていれば、読むべき場所を調べて読み始める。一時停止の間は読まない */
@@ -803,8 +835,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       return !rejected.some((item) => item.containerId === container_id && (item.sessionId === session_id || (item.sessionId === "" && item.reason === "unreadable")));
     });
   };
+  /** セッションのコンテナの、最後に知らせた人の話す会話 */
+  const lastOrganizerOf = (containerId: string): ReportedSession | undefined =>
+    [...reported.values()]
+      .filter(({ session }) => session.container_id === containerId && session.role === "organizer")
+      .reduce<ReportedSession | undefined>((last, one) => (last === undefined || Date.parse(one.session.started_at) > Date.parse(last.session.started_at) ? one : last), undefined);
+  /** 再開したが、会話の始まる前に端末が選択画面（ログイン・フォルダの信頼など）で止まっている会話。セッションファイルはまだ無いか、前のプロセスのもの */
+  const blockedSessions = (): ReportedSession[] =>
+    [...waitingTerminals.keys()].flatMap((id) => (reportedAll().some((notice) => notice.containerId === id && notice.role === "organizer" && !isGone(notice)) ? [] : (lastOrganizerOf(id) ?? [])));
+  const isBlocked = (containerId: string, sessionId: string): boolean => blockedSessions().some(({ session }) => session.container_id === containerId && session.session_id === sessionId);
   /** 終わったことを、もう 1 度だけ知らせる会話 */
-  const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended");
+  const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended" && !isBlocked(session.container_id, session.session_id));
   const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
     const stopped = inputs.flatMap(({ input_id }): InputResult[] => {
       const state = interrupted.get(input_id);
@@ -828,13 +869,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);
     return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter(allowed) };
   };
-  /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える */
-  const noteHanded = (): void => {
-    for (const { handed, landed } of messageStates) {
-      if (handed === null || landed === true) continue;
+  /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える。端末が選択画面で止まっている間は、答えると載るので数え直す */
+  const noteHanded = async (): Promise<void> => {
+    for (const { container_id, handed, landed } of messageStates) {
+      if (handed === null || landed === true || lostMessages.has(handed)) continue;
       const since = handedSince.get(handed) ?? now();
       handedSince.set(handed, since);
-      if (now() - since >= LANDING_WAIT_MS) lostMessages.add(handed);
+      if (now() - since < LANDING_WAIT_MS) continue;
+      // 答えた直後でまだ載っていないことがあるので、最後のハートビートの前に止まっていたときも数え直す
+      const blocked = waitingTerminals.has(container_id) || (isSessionContainer(container_id) && (await terminalAwaitsChoice(sessionContainers.runnerOf(container_id, "tmux"))));
+      if (blocked) handedSince.set(handed, now());
+      else lostMessages.add(handed);
     }
   };
   const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> =>
@@ -884,7 +929,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
       endedSessions().length > 0 ||
-      reportedAll().some(isUnreported);
+      reportedAll().some((notice) => isUnreported(notice) && !isBlocked(notice.containerId, notice.sessionId));
     return {
       lastRequestAtMs,
       lastRequestKind,
@@ -912,6 +957,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       runtimeUpdateDue,
       settingsDue: !paused && ndfSettings.due() !== null,
       settingsAsked: !paused && settingsAsked,
+      settingChangesDue: !paused && settingChangesDue,
+      settingResultsDue: !paused && settingsWriter.results() !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -1001,7 +1048,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const quiet = muted || paused;
     const ended = endedSessions().map(({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({ ...session, state: { kind: "ended", at: readAt } }));
     // プロセスの無くなった会話はファイルが残り続けるので、終わったと知らせた後は載せない
-    const listed = reportedAll().filter((notice) => !isGone(notice) || isUnreported(notice));
+    const listed = reportedAll().filter((notice) => (!isGone(notice) || isUnreported(notice)) && !isBlocked(notice.containerId, notice.sessionId));
+    const blocked = blockedSessions().map(
+      ({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({
+        ...session,
+        state: { kind: "waiting", at: readAt, terminal_waiting: true, terminal_waiting_since: waitingTerminals.get(session.container_id) ?? readAt },
+      }),
+    );
     const present = listed.map((notice): HeartbeatSession => {
       const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
       const containerName = names.get(noticeKey(notice));
@@ -1022,7 +1075,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         ...(previous === undefined ? {} : { continues: previous }),
       };
     });
-    const sessions = quiet ? [] : [...ended, ...present].slice(0, SESSIONS_MAX);
+    const sessions = quiet ? [] : [...blocked, ...ended, ...present].slice(0, SESSIONS_MAX);
     const statuses = quiet ? [] : pendingStatuses().slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = containerScan?.rejected ?? [];
     return heartbeatRequest.parse({
@@ -1076,7 +1129,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const collected = "unavailable" in result ? { questions: questions.filter(ofCollector), messages: messageStates.filter(ofCollector) } : result;
     questions = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.questions ?? []);
     messageStates = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.messages ?? []);
-    noteHanded();
+    await noteHanded();
     const fresh = [...("unavailable" in result ? [] : [result]), ...devReads.flatMap((read) => (read.fresh ? [read.result] : []))];
     containerChanged = new Map(fresh.flatMap((r) => r.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
     const { probes, reads } = splitProbes(fresh.flatMap((r) => r.reads));
@@ -1252,14 +1305,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (result.kind !== "ok") return handleFailure(result);
     lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
-    // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない
-    for (const { session } of vanished()) if (session.state?.kind === "ended") reported.delete(keyOf(session.container_id, session.session_id));
+    // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す
+    const kept = ({ session }: ReportedSession): boolean =>
+      isSessionContainer(session.container_id) && (containers === undefined || containers.sessions?.some((s) => s.session_id === session.container_id) === true) && lastOrganizerOf(session.container_id)?.session.session_id === session.session_id;
+    for (const one of vanished()) if (one.session.state?.kind === "ended" && !kept(one)) reported.delete(keyOf(one.session.container_id, one.session.session_id));
     const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
     for (const session of body.sessions) {
       const key = keyOf(session.container_id, session.session_id);
       const notice = notices.get(key);
-      if (notice === undefined) reported.delete(key);
-      else reported.set(key, { session, signature: signatureOf(notice) });
+      const blocked = isBlocked(session.container_id, session.session_id);
+      // 知らせ終えた手元の様子が無い会話は、止まりが解けたときに知らせ直す
+      const next = { session, signature: notice === undefined || blocked ? "" : signatureOf(notice) };
+      reported.set(key, next);
+      if (notice === undefined && !blocked && !kept(next)) reported.delete(key);
     }
     const response = heartbeatResponse.safeParse(result.body).data;
     if (response?.has_inputs === true) inputsDue = true;
@@ -1267,6 +1325,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     if (response?.has_auth_logins === true) authLoginsDue = true;
     if (response?.has_runtime_update === true) runtimeUpdateDue = true;
+    if (response?.has_ndf_setting_changes === true) settingChangesDue = true;
     if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
     if (response !== undefined) {
       settingsViewed = response.ndf_settings_viewed ?? null;
@@ -1509,6 +1568,37 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
+  /** 画面で変えた ndf設定を受け取り、裏で書く */
+  const doSettingChanges = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "setting_changes";
+    settingChangesDue = false;
+    const result = await sendSigned("ndf_settings/list", {}, ctx);
+    const response = result.kind === "ok" ? ndfSettingsResponse.safeParse(result.body) : null;
+    if (response?.success !== true) {
+      // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
+      settingChangesDue = result.kind !== "ok" && result.kind !== "rejected";
+      return handleFailure(result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result);
+    }
+    void settingsWriter.accept(response.data);
+    await afterOk();
+    return {};
+  };
+
+  /** ndf設定の変更の結果を送る。閉じたと返った結果も片付ける */
+  const doSettingResults = async (): Promise<Step> => {
+    const request = settingsWriter.results();
+    if (request === null) return {};
+    lastRequestAtMs = now();
+    lastRequestKind = "setting_results";
+    const result = await sendSigned("ndf_setting_results/create", request, ctx);
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : ndfSettingResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") settingsWriter.sent(request);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
   const STEPS = {
     heartbeat: () => doHeartbeat(),
     chunk: () => doChunkStep(),
@@ -1524,6 +1614,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,
     settings: doSettings,
+    setting_changes: doSettingChanges,
+    setting_results: doSettingResults,
   };
 
   const doChunkStep = async (): Promise<Step> => {

@@ -110,6 +110,9 @@
 | `dev_containers.list` | `/v1/dev_containers/list` | F40 | ツール | — | 読む（read） |
 | `dev_containers.update` | `/v1/dev_containers/update` | F40 | 依頼と材料の読み出しだけ（`dev_containers.list`） | `human_only` | 書く |
 | `ndf_settings.list` | `/v1/ndf_settings/list` | F39 | ツール | — | 読む（read） |
+| `ndf_setting_changes.get` | `/v1/ndf_setting_changes/get` | F39 | ツール | — | 読む（read） |
+| `ndf_setting_changes.create` | `/v1/ndf_setting_changes/create` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
+| `ndf_setting_changes.withdraw` | `/v1/ndf_setting_changes/withdraw` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
 | `secrets.list` | `/v1/secrets/list` | F44 | ツール | — | 読む（read） |
 | `secrets.create` | `/v1/secrets/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
@@ -159,6 +162,8 @@
 | `/v1/machine/auth_reports/create` |
 | `/v1/machine/runtime_updates/create` |
 | `/v1/machine/ndf_setting_reports/create` |
+| `/v1/machine/ndf_settings/list` |
+| `/v1/machine/ndf_setting_results/create` |
 | `/v1/machine/session_secrets/list` |
 | `/v1/machine/organizer_wipes/create` |
 
@@ -188,7 +193,7 @@
 | F31 の止まった実行（`session_runs.*`） | #865 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
-| F39 の ndf設定（`ndf_settings.*`）と、読み取りを受けるルート `/v1/machine/ndf_setting_reports/create` | #752 |
+| F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |

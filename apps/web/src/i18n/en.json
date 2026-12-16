@@ -361,6 +361,11 @@
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
       "value_too_long": "The value is too long. Keep it within 4,096 bytes",
+      "ndf_setting_not_allowed": "This setting cannot be changed in the selected scope",
+      "ndf_setting_invalid": "This value cannot be set. Check the range and format",
+      "ndf_setting_changed": "The value was changed elsewhere. Check the current value and save again",
+      "ndf_setting_not_read": "The list of settings has not arrived from your machine. Check that the machine is online and that \"Machine only\" shows values",
+      "ndf_setting_change_started": "The machine has started to apply this change, so it cannot be withdrawn",
       "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
       "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use",
       "shared_document_place_unset": "No shared document repository has been set for this project yet",
@@ -2163,6 +2168,12 @@
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
     },
+    "ndf_setting_changes_create": {
+      "value": {
+        "label": "Value",
+        "invalid": "This value cannot be set. Check the range and format"
+      }
+    },
     "shared_document_places_update": {
       "github_repo": {
         "label": "Repository to use",
@@ -2499,6 +2510,11 @@
           "note": "A proposed order is made, and development starts after you confirm it",
           "prompt": "Sort out the issues not started yet and show me a proposed order. Start development after I confirm it."
         },
+        "stopped": {
+          "heading": "There is a stopped session",
+          "title": "Resume the stopped session",
+          "note": "Continue the previous conversation. Once it resumes, this empty session is deleted automatically"
+        },
         "interrupted": {
           "heading": "There is an interrupted queue",
           "title": "Resume the stopped session",
@@ -2538,7 +2554,7 @@
           "note": "This repository has a running session, “{{name}}”. If you open it, no new session is created",
           "action": "Open"
         },
-        "interrupted": {
+        "stopped": {
           "note": "This repository has a stopped session, “{{name}}”. If you resume it, no new session is created",
           "action": "Go to resume"
         }
@@ -2598,7 +2614,7 @@
       "notStopped": "The response could not be stopped. Check the connection and the nd runtime version on your machine, or press Esc in its terminal",
       "note": "Text here does not grant a permission or an approval.",
       "pending": "Waiting to be sent to the machine",
-      "claimed": "Delivering to your machine",
+      "claimed": "Waiting for Claude to receive it",
       "delivered": "Delivered to your local Claude Code",
       "failed": "The conversation could not receive the message, so it did not reach Claude",
       "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
@@ -2618,12 +2634,12 @@
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "movedOn": "This conversation has ended. Another conversation is running in the same session.",
       "openRunning": "Open the running conversation",
-      "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
+      "terminalWaiting": "Claude Code is stopped at a confirmation screen. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",
         "paused": "Your machine is paused. The message is delivered when you resume it",
         "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer and the response ends",
-        "terminal": "The terminal on your machine is waiting for an answer. Answer it there so the message can be delivered",
+        "terminal": "Claude Code is stopped at a confirmation screen, so the message has not reached it yet. Answer in the terminal and the message is delivered",
         "working": "Claude is still responding. The message is delivered when it finishes",
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
@@ -2656,6 +2672,7 @@
         "approval": "Awaiting approval {{count}}",
         "failed": "Failed {{count}}",
         "running": "Running {{count}}",
+        "paused": "Paused {{count}}",
         "waiting": "Waiting {{count}}",
         "waitingUnknown": "Waiting unknown",
         "blocked": "Blocked {{count}}",
@@ -2675,6 +2692,7 @@
       "slotsNoLimit": "Running at once {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
       "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Waiting",
+      "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
@@ -2708,6 +2726,7 @@
       },
       "run": {
         "back": "Back to progress",
+        "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
         "started": "Started",
         "updated": "Last change",
@@ -3088,7 +3107,7 @@
       "count_other": "{{count}} registered"
     },
     "ndf": {
-      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. This screen is view only. To change a value, run ndf settings set in a terminal at that place.",
+      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change its User or Machine value.",
       "place": "Place",
       "pcOnly": "Machine only",
       "sessionPlace": "Session: {{name}}",
@@ -3162,7 +3181,90 @@
         "format_unknown": "The nd runtime on the machine cannot read the settings format of this NDF. Update the nd runtime.",
         "ndf_missing": "The ndf command was not found in this container.",
         "unreadable": "NDF cannot read a settings file. Fix the file to see the settings."
+      },
+      "undelivered": "The {{scope}} settings could not be applied to NDF at this place. {{text}}",
+      "userProblem": "The User settings could not be applied to NDF on {{name}}. {{text}}",
+      "edit": {
+        "title": "Change the {{scope}} value",
+        "field": "Value",
+        "fieldUnit": "Value ({{unit}})",
+        "choose": "Choose a value",
+        "range": {
+          "min": "{{value}} or more",
+          "over": "more than {{value}}",
+          "max": "{{value}} or less",
+          "under": "less than {{value}}",
+          "and": ", "
+        },
+        "wide": "Applies to all of your machines.",
+        "pc": "Applies to every container on this machine.",
+        "other": "The {{scope}} value is in effect now. Saving may not change the value in effect at this place.",
+        "fileOnly": "The settings file on this machine has {{value}}. Once you save a User setting, the file keeps only the values saved in nd-factory.",
+        "save": "Save",
+        "saved": "Change saved",
+        "invalid": "This value cannot be set. Check the range and format",
+        "remove": "Remove value",
+        "removeTitle": "Remove the {{scope}} value",
+        "removeNext": "After you remove the value of {{key}}, the {{scope}} value ({{value}}) takes effect at this place.",
+        "removeUnknown": "This removes the value of {{key}}. The next value in effect at this place appears after the change is applied.",
+        "removed": "Removal saved",
+        "withdraw": "Withdraw change",
+        "withdrawn": "Change withdrawn",
+        "conflict": "The value changed before your change was applied. It is now {{current}}; you tried to save {{value}}.",
+        "redo": "Change to {{value}}",
+        "redoRemove": "Remove value",
+        "concurrency": "Open the concurrency limits of your machine",
+        "unavailable": "Could not load the values you can change. Reload the page.",
+        "blocked": {
+          "later": "{{scope}} values cannot be changed on this screen yet. Run ndf settings set --scope {{word}} in a terminal at that place.",
+          "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
+          "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
+          "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
+          "pending": "NDF does not use this setting yet, so it cannot be changed.",
+          "runtime": "To change settings, update the nd runtime on the machine to 0.14.0 or later.",
+          "class": "This setting affects commands or safeguards, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository.",
+          "form": "This setting does not fit in a single field, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository."
+        }
+      },
+      "changes": {
+        "title": "Changes in the last 30 days",
+        "lead": "Changes made while the machine is offline are applied when it is back online. They expire if they cannot be applied for 30 days.",
+        "none": "No changes yet.",
+        "set": "Changed {{key}} to {{value}} in {{scope}}",
+        "remove": "Removed {{key}} from {{scope}}",
+        "status": {
+          "waiting": "Not applied yet",
+          "done": "Applied",
+          "conflict": "Not applied: the value changed first",
+          "failed": "Could not be applied",
+          "withdrawn": "Withdrawn",
+          "expired": "Expired"
+        },
+        "count": "Applied on {{done}} of {{total}} machines"
       }
+    },
+    "authSetup": {
+      "missing_one": "{{count}} left",
+      "missing_other": "{{count}} left",
+      "missingNames": "Missing: {{names}}",
+      "reloginName": "{{name}} (sign in again)",
+      "skippedName": "{{name}} (skipped)",
+      "none": "No sign-ins are missing",
+      "noMachines": "Register a machine to set up its sign-ins here.",
+      "start_one": "Approve {{count}} sign-in",
+      "start_other": "Approve {{count}} sign-ins in a row",
+      "resume": "Continue approving",
+      "openMachine": "View this machine",
+      "heading": "Sign-ins for {{name}}",
+      "startLead": "You approve them one at a time. If you close this, you can continue with the rest later.",
+      "nextLead": "After you approve, the next one starts automatically. If you close this, finished ones are kept.",
+      "notConnected": "This machine is not connected. Sign-ins run on the machine, so start it to continue.",
+      "startLogin": "Start sign-in",
+      "skip": "Skip",
+      "later": "Continue later",
+      "complete": "All sign-ins for {{name}} are set up",
+      "left_one": "{{count}} skipped sign-in is left. You can continue later.",
+      "left_other": "{{count}} skipped sign-ins are left. You can continue later."
     }
   },
   "copy": {

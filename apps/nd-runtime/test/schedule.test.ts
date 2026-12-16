@@ -34,6 +34,8 @@ function view(over: Partial<SendView> = {}): SendView {
     runtimeUpdateDue: false,
     settingsDue: false,
     settingsAsked: false,
+    settingChangesDue: false,
+    settingResultsDue: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
     ...over,
@@ -55,6 +57,10 @@ describe("nextSend", () => {
     for (const over of [{ paused: true }, { hasPending: true, wakePending: true }]) {
       expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(2)).kind).toBe("settings");
       expect(nextSend(view({ ...over, settingsDue: true, settingsAsked: true }), T0 + sec(2)).kind).toBe("heartbeat");
+      // 画面で変えた値は、読み取りより先に、終わった結果から送る
+      const changes = { ...over, settingsDue: true, settingsAsked: true, settingChangesDue: true };
+      expect(nextSend(view(changes), T0 + sec(2)).kind).toBe("setting_changes");
+      expect(nextSend(view({ ...changes, settingResultsDue: true }), T0 + sec(2)).kind).toBe("setting_results");
       expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(70)).kind).toBe("heartbeat");
     }
   });

@@ -3,6 +3,7 @@ import {
   isSessionContainer,
   type MachineRow,
   NDF_PC_PLACE,
+  type NdfSettingDefinition,
   ndfSchemaCodec,
   ndfSchemaKey,
   type NdfSchemaRow,
@@ -43,6 +44,13 @@ const readValues = async (db: Db, machineId: string, place: string): Promise<Ndf
 const readSchema = async (db: Db, machineId: string, digest: string): Promise<NdfSchemaRow | null> => (await load<NdfSchemaRow>(db, ndfSchemaCodec, ndfSchemaKey({ machine_id: machineId, digest }), "local"))?.row ?? null;
 const readView = async (db: Db, machineId: string): Promise<NdfViewRow | null> => (await load<NdfViewRow>(db, ndfViewCodec, ndfViewKey({ machine_id: machineId }), "local"))?.row ?? null;
 
+// その場所の、最後に届いた定義。値が期限を過ぎたか、定義がまだ届いていなければ null
+export async function readDefinitions(db: Db, machineId: string, place: string, nowMs: number): Promise<readonly NdfSettingDefinition[] | null> {
+  const values = await readValues(db, machineId, place);
+  if (values === null || values.expire_at * 1000 <= nowMs || values.definitions_digest === null) return null;
+  return (await readSchema(db, machineId, values.definitions_digest))?.definitions ?? null;
+}
+
 // ---- 画面（ndf_settings.list） ----
 
 // 見ている場所を残す。場所を変えたか、しばらく見ていなかったときは、nd ランタイムに知らせて待たずに読ませる。
@@ -73,8 +81,8 @@ export function ndfSettingsListHandler(deps: LocalDeps): Handler {
     const row = await readValues(ctx.db, machine.machine_id, place);
     if (row === null || row.expire_at * 1000 <= nowMs) return empty;
     const schema = row.definitions_digest === null ? null : await readSchema(ctx.db, machine.machine_id, row.definitions_digest);
-    const { machine_id, ndf_version, problem, values, unknown, read_at, received_at } = row;
-    return { result: { ok: true, items: [{ machine_id, place, ndf_version, definitions: schema?.definitions ?? null, problem, values, unknown, read_at, received_at }], next_cursor: null }, writes: [] };
+    const { machine_id, ndf_version, problem, values, unknown, undelivered, read_at, received_at } = row;
+    return { result: { ok: true, items: [{ machine_id, place, ndf_version, definitions: schema?.definitions ?? null, problem, values, unknown, ...(undelivered === undefined ? {} : { undelivered }), read_at, received_at }], next_cursor: null }, writes: [] };
   };
 }
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CommandResult } from "../src/command.ts";
-import { createNdfSettingsReader, devSettingsRunner, readNdfSettings, readPcSettings, type SettingsCommand, type SettingsPlace, type SettingsRunner, shortPath } from "../src/ndf-settings.ts";
+import { createNdfSettingsReader, devSettingsRunner, readNdfSettings, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, type SettingsCommand, type SettingsQuery, type SettingsPlace, type SettingsRunner, shortPath } from "../src/ndf-settings.ts";
 
 // NDF の設定の読み方と、読む時（docs/nd-factory/detail/ndf-settings.md）。キーの名前と値は作り物
 
@@ -27,8 +27,8 @@ const LIST = ok({
 });
 const INVALID = { code: 2, stdout: `${JSON.stringify({ status: "stopped", items: [], metrics: {}, cause: { kind: "invalid", detail: "/home/ops/.config/ndf/settings/pc.json を JSON として読めない" } })}\n`, stderr: "" };
 const FAILED: CommandResult = { code: 1, stdout: "", stderr: "container is not running" };
-const runner = (answers: Partial<Record<SettingsCommand, CommandResult>>): { run: SettingsRunner; calls: SettingsCommand[] } => {
-  const calls: SettingsCommand[] = [];
+const runner = (answers: Partial<Record<SettingsQuery, CommandResult>>): { run: SettingsRunner; calls: SettingsQuery[] } => {
+  const calls: SettingsQuery[] = [];
   return { calls, run: async (command) => (calls.push(command), answers[command] ?? FAILED) };
 };
 
@@ -39,13 +39,37 @@ describe("readNdfSettings", () => {
     expect(read?.reading).toMatchObject({ ndf_version: "12.3.19", problem: null, unknown: [{ key: "future.key", scope: "user", path: "~/.config/ndf/settings/user.json" }] });
     expect(read?.reading.values[0]).toEqual({ key: "sample.limit", scope: "pc", path: "~/.config/ndf/settings/pc.json", value: "3", merged: [], unused: [{ scope: "default", path: null, value: "5", reason: "overridden" }] });
     expect(read?.reading.values[2]).toMatchObject({ scope: "local", path: ".ndf/settings.local.json", value: '"ask"' });
-    expect(read?.definitions?.items[0]).toEqual({ key: "sample.limit", description: "sample.limit の説明", description_en: "Sample limit", unit: "件", class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false });
+    expect(read?.definitions?.items[0]).toEqual({ key: "sample.limit", description: "sample.limit の説明", description_en: "Sample limit", unit: "件", class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, settable: true, rule: { type: "integer" } });
     expect(JSON.stringify(read)).not.toMatch(/ops|acme/);
     // 同じ版の定義は読み直さない
     calls.length = 0;
     const again = await readNdfSettings(run, read?.definitions ?? null);
-    expect(calls).toEqual(["list"]);
+    expect(calls).not.toContain("schema");
     expect(again?.reading.definitions_digest).toBe(read?.definitions?.digest);
+  });
+
+  it("値を消した後に効く値は、そのスコープのファイルを除いて NDF に読ませる。書いてあるスコープのぶんだけ読み、読めなければ付けない", async () => {
+    const without = ok({ status: "ok", items: [value("sample.limit", { value: 7, scope: "user", path: "/tmp/x/ndf/settings/user.json" }), value("sample.hook", { value: "x" })], metrics });
+    const { run } = runner({ list: LIST, schema: SCHEMA, "without-pc": without });
+    const values = (await readNdfSettings(run, null))?.reading.values ?? [];
+    expect(values[0]?.after_removal).toMatchObject([{ removed: "pc", scope: "user", value: "7" }]);
+    // 所有PC に書いていないキーと、読めなかったユーザーのぶん
+    expect(values.slice(1).some((v) => "after_removal" in v)).toBe(false);
+    const plain = runner({ list: ok({ status: "ok", items: [value("sample.limit")], metrics }), schema: SCHEMA });
+    await readNdfSettings(plain.run, null);
+    expect(plain.calls.filter((c) => c.startsWith("without"))).toEqual([]);
+  });
+
+  it("画面の 1 つの欄で確かめられる形だけを、値の形として送る。同時実行の上限は、ほかの仕組みが決めると付ける", async () => {
+    const items = [define("sample.pick", { type: "string", enum: ["a", "b"] }), define("sample.range", { minimum: 1, maximum: 9 }), define("sample.list", { type: "array" }), define("sample.any", { anyOf: [{ minimum: 1 }] }), define("sample.fixed", { settable: false }), define("queue.concurrency")];
+    const read = await readNdfSettings(runner({ list: LIST, schema: ok({ items, metrics }) }).run, null);
+    const of = (key: string) => read?.definitions?.items.find((d) => d.key === key);
+    expect(of("sample.pick")?.rule).toEqual({ type: "string", enum: ["a", "b"] });
+    expect(of("sample.range")?.rule).toEqual({ type: "integer", minimum: 1, maximum: 9 });
+    expect(of("sample.list")?.rule).toBeUndefined();
+    expect(of("sample.any")?.rule).toBeUndefined();
+    expect(of("sample.fixed")?.settable).toBe(false);
+    expect(of("queue.concurrency")?.managed).toBe("concurrency");
   });
 
   it("実行の中身を決める区分と知らない区分の値は送らず、ほかの値の秘密の形は伏せる", async () => {
@@ -96,16 +120,32 @@ it("開発コンテナでは、PATH に無ければプラグインの置き場�
 it("PC の設定のファイルは、あるものだけを中身のまま渡す。XDG_CONFIG_HOME に従う", async () => {
   const home = await mkdtemp(join(tmpdir(), "nd-settings-"));
   try {
-    expect(await readPcSettings({}, home)).toBe("{}");
+    expect(await readPcSettings({}, home)).toEqual({});
     for (const [dir, text] of [[join(home, ".config"), '{"version":1}'], [join(home, "xdg"), "{bad"]] as const) {
       await mkdir(join(dir, "ndf", "settings"), { recursive: true });
       await writeFile(join(dir, "ndf", "settings", "pc.json"), text);
     }
-    expect(JSON.parse(await readPcSettings({}, home))).toEqual({ pc: '{"version":1}' });
-    expect(JSON.parse(await readPcSettings({ XDG_CONFIG_HOME: join(home, "xdg") }, home))).toEqual({ pc: "{bad" });
+    expect(await readPcSettings({}, home)).toEqual({ pc: '{"version":1}' });
+    expect(await readPcSettings({ XDG_CONFIG_HOME: join(home, "xdg") }, home)).toEqual({ pc: "{bad" });
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+it("「PC だけ」で消した後の値を読むときは、そのスコープの中身を渡さない。コンテナへは、スコープごとに全体を標準入力で渡す", async () => {
+  const calls: { args: readonly string[]; input: string | undefined }[] = [];
+  const docker = async (args: readonly string[], opts?: { input?: string }): Promise<CommandResult> => (calls.push({ args, input: opts?.input }), FAILED);
+  const run = pcSettingsRunner(docker, (command) => ["run", command], { user: "U", pc: "P" });
+  await run("list");
+  await run("without-pc");
+  expect(calls).toEqual([
+    { args: ["run", "list"], input: '{"user":"U","pc":"P"}' },
+    { args: ["run", "list"], input: '{"user":"U"}' },
+  ]);
+  await sessionSettingsReceiver(docker, "c1")("user", "U");
+  expect(calls[2]?.input).toBe("U");
+  expect(calls[2]?.args.slice(0, 5)).toEqual(["exec", "--interactive", "c1", "sh", "-c"]);
+  expect(calls[2]?.args.slice(7)).toEqual(["settings", "receive", "--scope", "user", "--by", "nd-factory"]);
 });
 
 describe("createNdfSettingsReader", () => {
@@ -133,6 +173,13 @@ describe("createNdfSettingsReader", () => {
     expect(await s.poll(places, "b")).toEqual(["b"]);
     s.at.ms += 60_000;
     expect(await s.poll(places)).toEqual([]);
+  });
+
+  it("読めた後に PC の設定が変わったら、間隔を待たずに読み直す", async () => {
+    const s = setup();
+    await s.poll([s.place("pc", "1")]);
+    expect(await s.poll([s.place("pc", "1")], "pc")).toEqual([]);
+    expect(await s.poll([s.place("pc", "2")])).toEqual(["pc"]);
   });
 
   it("設定のファイルが変わったときと、止めた場所が動き出したときは、見ていなくても読み直す", async () => {

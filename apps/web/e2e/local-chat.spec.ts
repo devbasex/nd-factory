@@ -187,7 +187,7 @@ test("届いていない文に理由が出て、端末が回答を待ってい�
   const delay = page.locator('.nd-composer [data-part="delay"]');
   await expect(delay).toContainText("Claude が応答中です");
   world.session = sessionRow({ state: { kind: "waiting", at: new Date().toISOString(), terminal_waiting: true } });
-  await expect(delay).toContainText("PC のターミナルが回答を待っています");
+  await expect(delay).toContainText("Claude Code が確認の画面で止まっているため、まだ届いていません");
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   world.machine = { ...world.machine, state: "offline" };
