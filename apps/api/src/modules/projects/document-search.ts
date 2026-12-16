@@ -1,4 +1,4 @@
-import { decodeEntities } from "./document-title.ts";
+import { decodeEntities } from "@nd-factory/core/document-title";
 
 // 文書の検索の、文字のそろえ方と抜粋（docs/nd-factory/detail/documents.md の「検索」）
 

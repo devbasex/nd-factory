@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main } from "../src/main.ts";
 import { CHAIN_MAX, continueChain } from "../src/relay-chain.ts";
@@ -34,17 +35,18 @@ const claude = (): number => {
 };
 
 type Start = { pid: number; relaySession?: string; source?: string; entrypoint?: string; extraEnv?: Record<string, string> };
-async function hook(event: string, id: string, { pid, relaySession, source = "startup", entrypoint = "cli", extraEnv = {} }: Start): Promise<void> {
+async function hook(event: string, id: string, { pid, relaySession, source = "startup", entrypoint = "cli", extraEnv = {} }: Start): Promise<readonly string[]> {
   const stdin = JSON.stringify({ session_id: id, transcript_path: join(root, "projects", `${id}.jsonl`), cwd: "/work/app", hook_event_name: event, source });
   const env = { CLAUDE_PID: String(pid), CLAUDE_CODE_ENTRYPOINT: entrypoint, ...(relaySession === undefined ? {} : { NDF_RELAY_SESSION: relaySession }), ...extraEnv };
   const fake = fakeIo({ home: root, env, stdin });
   fake.io.scriptPath = join(root, "nd-runtime.mjs");
   expect(await main(["hook"], env, { io: fake.io, uid: 1000, relayRoot: join(root, "nd-relay") })).toBe(0);
   expect(fake.err).toEqual([]);
+  return fake.out;
 }
-const start = (id: string, over: Start): Promise<void> => hook("SessionStart", id, over);
+const start = (id: string, over: Start): Promise<readonly string[]> => hook("SessionStart", id, over);
 /** 中継が起動した会話 */
-const launch = (id: string, over: Partial<Start> = {}): Promise<void> => start(id, { pid: claude(), relaySession: id, ...over });
+const launch = (id: string, over: Partial<Start> = {}): Promise<readonly string[]> => start(id, { pid: claude(), relaySession: id, ...over });
 const sessions = async (): Promise<SessionNotice[]> => (await listSessions(relayDir, "dev-1")) as SessionNotice[];
 const continuesOf = async (id: string): Promise<readonly string[] | undefined> => (await sessions()).find((s) => s.sessionId === id)?.continues;
 
@@ -141,6 +143,64 @@ describe("続きの会話のつなぎ", () => {
     let chain: readonly string[] | null = null;
     for (let i = 0; i <= CHAIN_MAX; i += 1) chain = await continueChain(relayDir, { id: `s${i}`, source: "startup" }, process, { NDF_RELAY_SESSION: `s${i}` });
     expect([chain?.length, chain?.[0]]).toEqual([CHAIN_MAX - 1, "s1"]);
+  });
+});
+
+describe("中継の指示の印（#911）", () => {
+  /** NDF の relay/markers.py が、文を送る起動の前に置くもの */
+  const mark = async (id: string, stateHome = join(root, ".local", "state")): Promise<void> => {
+    const dir = join(stateHome, "ndf", "relay", "markers");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${id}.json`), JSON.stringify({ session_id: id, at: "2026-01-02T00:00:00Z" }));
+  };
+
+  it("同じ中継が会話を起動し直して文を送るときだけ、印を出す", async () => {
+    expect(await launch("a")).toEqual([]);
+    expect(await launch("a", { source: "resume" })).toEqual([]);
+    await mark("a");
+    expect(await launch("a", { source: "resume" })).toEqual([RELAY_PROMPT_MARK]);
+    expect(await continuesOf("a")).toEqual([]);
+  });
+
+  it("中継の最初の起動に利用者が添えた文には、印を出さない", async () => {
+    await mark("a");
+    expect(await launch("a")).toEqual([]);
+    await mark("b");
+    await rm(join(relayDir, "relays"), { recursive: true });
+    expect(await launch("b", { source: "resume" })).toEqual([]);
+  });
+
+  it("NDF の状態の置き場を変えていても、マーカーを見つける", async () => {
+    await launch("a");
+    for (const name of ["NDF_STATE_HOME", "XDG_STATE_HOME"]) {
+      await mark("a", join(root, name));
+      expect(await launch("a", { source: "resume", extraEnv: { [name]: join(root, name) } })).toEqual([RELAY_PROMPT_MARK]);
+    }
+  });
+
+  it("中継の外の会話と、対話でない会話には、マーカーがあっても印を出さない", async () => {
+    await launch("a");
+    await mark("a");
+    await mark("outside");
+    expect(await start("outside", { pid: claude(), relaySession: "a", source: "resume" })).toEqual([]);
+    expect(await launch("a", { source: "resume", entrypoint: "sdk-cli" })).toEqual([]);
+  });
+
+  it.each([
+    ["first:01a27c03-0000-4000-8000-00000000000a", [RELAY_PROMPT_MARK]],
+    ["resume:01a27c03-0000-4000-8000-00000000000a+handover:acme", [RELAY_PROMPT_MARK]],
+    ["start", []],
+  ])("打ち直した中継（NDF_RELAY_AGAIN=%s）が最初に送る文", async (again, expected) => {
+    // 中継の代わりのプロセスと、その子
+    const relay = spawn("sh", ["-c", "sleep 600 & echo $!; wait"], { env: { ...process.env, NDF_RELAY_AGAIN: again }, stdio: ["ignore", "pipe", "ignore"] });
+    children.push(relay);
+    const pid = Number(await new Promise((resolve) => relay.stdout!.once("data", (data: Buffer) => resolve(data.toString()))));
+    try {
+      await mark("a");
+      expect(await launch("a", { pid, source: "resume" })).toEqual(expected);
+    } finally {
+      process.kill(pid, "SIGKILL");
+    }
   });
 });
 

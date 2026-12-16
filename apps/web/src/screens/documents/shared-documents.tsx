@@ -1,5 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
-import { SHARED_DOCUMENTS, sharedDocumentIdOf } from "@nd-factory/contracts/operations";
+import { sharedDocumentIdOf } from "@nd-factory/contracts/document-outline";
+import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
 import { useCallback, useContext, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router";

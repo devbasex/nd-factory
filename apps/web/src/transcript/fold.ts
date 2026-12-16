@@ -1,4 +1,5 @@
 import type { Logger } from "@nd-factory/core/log";
+import { commandText } from "./subagent.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef, LineEntry, RawReason, TaskNoticeStatus, ToolResult } from "./types.ts";
 
 // 行の項目の並びを、まとめ方の表（design-detail-frontend.md の「単位へのまとめ方」）のとおりに表示単位の並びにする。
@@ -28,6 +29,7 @@ type Building =
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
   | { kind: "file_switch"; key: string; rewritten: boolean }
   | { kind: "relay_switch"; key: string; at: string | null; handover: string | null; source: { lines: number[] } }
+  | { kind: "relay_prompt"; key: string; at: string | null; text: string; source: { lines: number[] } }
   | { kind: "gap"; key: string; reason: "missing" | "paused" };
 
 type AssistantBuilding = Extract<Building, { kind: "assistant" }>;
@@ -59,12 +61,18 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
   let opening: Extract<Building, { kind: "relay_switch" }> | null = null;
 
   const last = (): Building | undefined => units.at(-1);
-  /** 続きの会話への最初の指示を、引継ぎの文として区切りへ入れる。入れたら true */
-  const takeHandover = (entry: LineEntry, text: string): boolean => {
-    if (opening === null) return false;
-    opening.handover = text;
-    addLine(opening.source, entry.line);
+  // 中継が送った文の印の後で、その文をまだ見つけていない
+  let relayPrompt = false;
+  /** 中継が送った文を、人の発言にしない。続きの会話への最初の指示は、引継ぎの文として区切りへ入れる。当たれば true */
+  const takeRelayed = (entry: LineEntry, text: string): boolean => {
+    if (opening !== null) {
+      opening.handover = text;
+      addLine(opening.source, entry.line);
+    } else if (relayPrompt) {
+      units.push({ kind: "relay_prompt", key: `L${entry.line}`, at: entry.at, text, source: { lines: [entry.line] } });
+    } else return false;
     opening = null;
+    relayPrompt = false;
     return true;
   };
 
@@ -102,6 +110,7 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         break;
       }
       case "internal": {
+        if (entry.relayPrompt) relayPrompt = true;
         const tail = last();
         if (tail?.kind === "internal") {
           tail.count += 1;
@@ -113,11 +122,11 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         break;
       }
       case "human":
-        if (!entry.fromScreen && takeHandover(entry, entry.text)) break;
+        if (!entry.fromScreen && takeRelayed(entry, entry.text)) break;
         units.push({ kind: "human", key, at: entry.at, text: entry.text, images: [], ...(entry.fromScreen ? { fromScreen: true } : {}), source: { lines: [entry.line] } });
         break;
       case "command":
-        if (takeHandover(entry, `/${entry.name} ${entry.args}`.trim())) break;
+        if (takeRelayed(entry, commandText(entry))) break;
         units.push({ kind: "command", key, at: entry.at, name: entry.name, args: entry.args, output: null, source: { lines: [entry.line] } });
         break;
       case "command_output": {
@@ -152,6 +161,7 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         break;
       case "assistant_part": {
         opening = null;
+        relayPrompt = false;
         // 同じ message.id の行は、最初に出た位置の単位へ行の順にブロックを足す（間に別の行が挟まっても同じ単位）
         let unit = messages.get(entry.messageId);
         if (unit === undefined) {

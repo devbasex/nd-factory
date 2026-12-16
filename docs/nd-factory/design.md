@@ -203,6 +203,7 @@ sequenceDiagram
 | I36 | 仕事のリポジトリの名前・テーマ・文書・件数は、本人と、本人がそのプロジェクトを名指しで選んだ委任だけに見せる | 守る | [仕事のリポジトリとテーマ](detail/work-repository.md#受け持つ不変条件) |
 | I37 | 「1 人だけ」のチームの席は、いつも 1 つ | 守る | 同上 |
 | I38 | 仕事のリポジトリが `private` でなければ、登録・相談・push をしない | 守る | 同上 |
+| I40 | 共有文書は、`private` と確かめた置き場にだけ出す | 守る | [手元のマシン](detail/machines.md#共有文書を出す) |
 | I41 | 同じリポジトリを共有文書の置き場にするほかのプロジェクトの文書は、画面・API・検索・件数に出ない | 守る | [文書ビューア](detail/documents.md#受け持つ不変条件) |
 
 ## 主な決定と理由
@@ -307,7 +308,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | --- | --- |
 | ミッションモード（承認済みの設計。画面はまだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
-| 共有文書（置き場を決める所と、読む所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [mock/](mock/README.md#共有文書のモックを見る) |
+| 共有文書（置き場を決める所・読む所・セッションから出す所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/machines.md](detail/machines.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |

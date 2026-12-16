@@ -1,3 +1,4 @@
+import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
 import { describe, expect, it, vi } from "vitest";
 import { classifyLine } from "../../src/transcript/classify.ts";
 import { createRawReporter, foldEntries, isAgentCall } from "../../src/transcript/fold.ts";
@@ -117,6 +118,42 @@ describe("foldEntries の正常", () => {
     const gap: SourceLine = { line: 1, seq: 1, fileId: "f-0", generation: 0, gap: true, reason: "paused" };
     const units = fold([sourceLine(human("u-a", "見本: 前")), gap]);
     expect(units[1]).toEqual({ kind: "gap", key: "G1", reason: "paused" });
+  });
+});
+
+describe("中継が会話を起動し直して送った文（#911）", () => {
+  const ORDER = "見本: 引継ぎ文書を書き継ぐ";
+  // Claude Code 2.1.349 が SessionStart の hook の出力を残す行の形
+  const attachment = (uuid: string, stdout: string, hookEvent = "SessionStart") =>
+    JSON.stringify({ type: "attachment", uuid, attachment: { type: "hook_success", hookName: `${hookEvent}:resume`, hookEvent, content: "", stdout: `${stdout}\n`, stderr: "", exitCode: 0 } });
+  const mark = attachment("m-1", RELAY_PROMPT_MARK);
+  const reply = JSON.stringify({ type: "assistant", uuid: "a-1", message: { id: "msg_1", model: "m", content: [{ type: "text", text: "見本: 応答" }] } });
+  const kinds = (lines: readonly string[]) => fold(sourceLines(lines)).map((unit) => unit.kind);
+
+  it("印の次の発言だけを、人の発言でない単位にする。同じ文を利用者が送れば人の発言のまま", () => {
+    const units = fold(sourceLines([human("u-0", ORDER), mark, meta("m-2"), human("u-1", ORDER), reply, human("u-2", ORDER)]));
+    expect(units.map((unit) => unit.kind)).toEqual(["human", "internal", "relay_prompt", "assistant", "human"]);
+    expect(units[2]).toMatchObject({ text: ORDER, source: { lines: [3] } });
+  });
+
+  it("コマンドの形の指示も、同じ単位にする", () => {
+    const command = JSON.stringify({ type: "user", uuid: "c-1", message: { role: "user", content: "<command-name>/goal</command-name><command-args>見本</command-args>" } });
+    expect(fold(sourceLines([mark, command]))[1]).toMatchObject({ kind: "relay_prompt", text: "/goal 見本" });
+  });
+
+  it("続きの会話の最初の指示は区切りへ入れ、その次の発言は人の発言のまま出す", () => {
+    const [first, ...rest] = sourceLines([mark, human("u-1", ORDER), human("u-2", "見本: 次の指示")]);
+    expect(fold([{ ...first!, opens: true }, ...rest]).map((unit) => unit.kind)).toEqual(["relay_switch", "internal", "human"]);
+  });
+
+  it("指示が届かないまま応答が来たら、後の発言は人の発言のまま出す", () => {
+    expect(kinds([mark, reply, human("u-1", ORDER)])).toEqual(["internal", "assistant", "human"]);
+  });
+
+  it("ほかの hook の出力と、印の文を貼り付けた利用者の発言は、印にしない", () => {
+    expect(kinds([attachment("m-3", "{}"), human("u-1", ORDER)])).toEqual(["internal", "human"]);
+    expect(kinds([attachment("m-4", RELAY_PROMPT_MARK, "Stop"), human("u-1", ORDER)])).toEqual(["internal", "human"]);
+    expect(kinds([human("u-1", RELAY_PROMPT_MARK), human("u-2", ORDER)])).toEqual(["human", "human"]);
   });
 });
 

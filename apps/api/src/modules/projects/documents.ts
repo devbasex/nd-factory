@@ -1,14 +1,14 @@
-import { DEFAULT_DOC_PATHS, documentOutline, OUTLINE_FILE, type OutlineNode } from "@nd-factory/contracts/document-outline";
+import { DEFAULT_DOC_PATHS, DOCUMENT_MAX_BYTES, documentOutline, OUTLINE_FILE, type OutlineNode } from "@nd-factory/contracts/document-outline";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import { repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { repoPath } from "@nd-factory/contracts/values";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { formatOf, titleOf } from "@nd-factory/core/document-title";
 import { failed } from "../teams/rules.ts";
 import type { ByteCache } from "./byte-cache.ts";
 import { excerptOf, foldedOf, searchableOf } from "./document-search.ts";
-import { titleOf } from "./document-title.ts";
 import { type ContentsScope, type GithubContents, GithubContentsError } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { loadAll, projectPk } from "./rows.ts";
@@ -22,12 +22,8 @@ type Entry = DocumentSet["documents"][number];
 type DocumentEntry = Extract<Entry, { kind: "document" }>;
 type SearchOp = Extract<(typeof OPERATIONS)[number], { name: "documents.search" }>;
 export type SearchResult = Extract<ResultOf<SearchOp>, { ok: true }>["item"];
-type Format = "markdown" | "html";
 export type File = { readonly path: string; readonly oid: string; readonly size: number };
 
-const FORMATS: Readonly<Record<string, Format>> = { md: "markdown", markdown: "markdown", html: "html", htm: "html" };
-// 1 つの文書の上限。Lambda の応答の上限（6 MB）に収める
-const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 export const MAX_DOCUMENTS = 1000;
 // 題と検索のために本文を読む文書の上限
 const MAX_TITLED = 300;
@@ -44,7 +40,6 @@ const BATCH_HISTORIES = 20;
 
 export const refuse = (reason: string, status = 409): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
-export const formatOf = (path: string): Format | null => FORMATS[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""] ?? null;
 export const directoryOf = (place: string): string => (place === "." ? "" : `${place}/`);
 export const placesOf = (repository: RepositoryRow): readonly string[] => repository.doc_paths ?? DEFAULT_DOC_PATHS;
 
@@ -389,7 +384,7 @@ export function searchIn({ set, oids, bodies }: Reading, query: string): Pick<Se
 // 1 つの本文を GraphQL で読む項目と、その応答から本文の文字を取り出す関数。開けなければ、その理由
 export const BLOB_FIELDS = "oid byteSize isBinary isTruncated text";
 export async function blobTextOf(github: GithubContents, blob: Readonly<Record<string, unknown>>): Promise<{ readonly text: string } | { readonly refused: string }> {
-  if (Number(blob["byteSize"]) > MAX_DOCUMENT_BYTES) return { refused: "document_too_large" };
+  if (Number(blob["byteSize"]) > DOCUMENT_MAX_BYTES) return { refused: "document_too_large" };
   if (blob["isBinary"] === true || typeof blob["text"] !== "string") return { refused: "document_not_text" };
   // GraphQL は大きな本文を途中で切るので、REST で読み直す
   const text = blob["isTruncated"] === true ? utf8Of(textOf((await github.get(`/git/blobs/${textOf(blob["oid"])}`))["content"])) : blob["text"];

@@ -1,12 +1,13 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
-import { type HeartbeatContainers, type SessionCli, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
+import { DOCUMENT_PLACE_FILE } from "./shared-documents.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -56,6 +57,12 @@ const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" h
 const TMUX_CONF = "/etc/tmux.conf";
 /** コンテナの中の手順を入れ替え、その手順で `ndf` の入口を置く */
 const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
+
+/** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
+const DOCUMENT_ENTRY = "/usr/local/bin/nd-doc";
+const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
+/** 共有文書の置き場を書いたファイルと `nd-doc` の入口を、root のものとして置く */
+const PLACE_DOCUMENTS = `${receiveFile("644")}; printf '%s\\n' "$4" > "$3.new" && chmod 755 "$3.new" && mv -f "$3.new" "$3"`;
 
 /** 渡したシークレットの一覧を読む。渡していなければ何も出さない */
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
@@ -155,6 +162,11 @@ export type SessionManager = {
    * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   refreshHooks(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * 動いているセッションのコンテナに、共有文書の置き場と `nd-doc` を置く（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。
+   * `places` に無いセッション（相談など）からは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
+   */
+  placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
 };
 
 class SessionFailure extends Error {
@@ -268,6 +280,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   let teams: readonly string[] = [];
   /** hook を今の版に入れ替えたか、入れ替えているセッション */
   const refreshed = new Set<string>();
+  /** コンテナに置いた共有文書の置き場（JSON）。置かないと決めて消したら空の文字列 */
+  const documentPlaces = new Map<string, string>();
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
 
@@ -451,6 +465,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (signal?.aborted !== true) deps.onProblem("session_hook_not_refreshed");
   };
 
+  // ---- 共有文書の置き場 ----
+
+  const placeDocument = async (sessionId: string, place: string): Promise<void> => {
+    documentPlaces.set(sessionId, place);
+    const { container } = sessionNames(sessionId, machineId);
+    const command = place === "" ? ["rm", "-f", DOCUMENT_PLACE_FILE, DOCUMENT_ENTRY] : ["sh", "-c", PLACE_DOCUMENTS, "sh", DOCUMENT_PLACE_FILE, String(Buffer.byteLength(place)), DOCUMENT_ENTRY, DOCUMENT_ENTRY_TEXT];
+    const done = await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: place, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+    if (done) return;
+    // 待つ間に新しい置き場を置き始めていれば、その結果に任せる
+    if (documentPlaces.get(sessionId) === place) documentPlaces.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_documents_not_placed");
+  };
+
   // ---- コンテナの中の手順・tmux の設定・NDF ----
 
   /** root のファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
@@ -622,6 +649,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const deliverSettings = (i: SessionInstruction, container: string): Promise<void> => deps.deliverSettings(i.session_id, container).catch(() => deps.onProblem("ndf_settings_not_delivered"));
 
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+    try {
+      return await startSession(i, step);
+    } finally {
+      // 途中でコンテナを作り直していれば、置いたファイルも消えている。次のハートビートで置き直す
+      documentPlaces.delete(i.session_id);
+    }
+  };
+
+  const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
     const names = sessionNames(i.session_id, machineId);
@@ -899,6 +935,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       for (const { session_id, state } of sessions) {
         if (state !== "running") refreshed.delete(session_id);
         else if (!refreshed.has(session_id)) void refreshHook(session_id);
+      }
+    },
+    placeDocuments: (places, sessions) => {
+      for (const { session_id, state } of sessions) {
+        const place = places.find((p) => p.session_id === session_id)?.place;
+        const text = place === undefined ? "" : JSON.stringify(place);
+        if (state !== "running") documentPlaces.delete(session_id);
+        else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, text);
       }
     },
     authArgs: async (command, build, name, onImage) => {

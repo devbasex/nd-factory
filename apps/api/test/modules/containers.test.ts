@@ -3,7 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
-import { containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, uuid, world } from "./world.ts";
@@ -302,10 +302,33 @@ describe("ハートビート", () => {
     expect(await at.instructions()).toMatchObject([{ session_id: session, kind: "stop", generation: 2 }]);
   });
 
+  it("始めるか動いているセッションに、プロジェクトの共有文書の置き場を返す。決めていなければ null（#862）", async () => {
+    const at = setup();
+    const session = await at.created();
+    const places = () => sessionDocumentPlaces(at.db, OWNED, "https://nd.example.com");
+    const place = { web_origin: "https://nd.example.com", team_id: TEAM, project_id: PRJ };
+    expect(await places()).toEqual([{ session_id: session, place: { ...place, github_repo: null } }]);
+    at.project(PRJ, TEAM, { shared_documents: { github_repo: "acme/shared", installation_id: 1001 } });
+    expect(await places()).toEqual([{ session_id: session, place: { ...place, github_repo: "acme/shared" } }]);
+  });
+
+  it.each<[string, (at: ReturnType<typeof setup>) => unknown]>([
+    ["相談のセッション", (at) => at.session({ consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false } as never })],
+    ["止まっているセッション", (at) => at.session({ state: "stopped" })],
+    ["持ち主の席が無いチーム", (at) => at.session({ project_id: OTHER_PRJ, team_id: OTHER_TEAM })],
+    ["ほかのチームへ移ったプロジェクト", (at) => at.session({ project_id: OTHER_PRJ, team_id: TEAM })],
+  ])("共有文書の置き場を返さない: %s（#862）", async (_name, seed) => {
+    const at = setup();
+    for (const [project, team] of [[PRJ, TEAM], [OTHER_PRJ, OTHER_TEAM]] as const) at.project(project, team, { shared_documents: { github_repo: "acme/shared", installation_id: 1001 } });
+    seed(at);
+    expect(await sessionDocumentPlaces(at.db, OWNED, "https://nd.example.com")).toEqual([]);
+  });
+
   it("HTTP の経路で、マシンの状態を書き、指示を受け、知らせを返す", async () => {
     const e = await newEnv();
     const heartbeat = await send(e, { body: heartbeatBody({ containers: { state: "ready", sessions: [], free_memory_bytes: 4096 } }, e.key) });
     expect(heartbeat.statusCode).toBe(200);
+    expect(bodyOf(heartbeat)["shared_document_places"]).toEqual([]);
     // 空いているメモリも残し、新しいセッションのマシンを勧める順に使う（#627）
     const row = e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
     expect(row).toMatchObject({ containers: "ready", free_memory_bytes: 4096 });

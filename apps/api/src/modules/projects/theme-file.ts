@@ -5,7 +5,7 @@ import type { Nodes, Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { frontMatterOf, plain } from "./document-title.ts";
+import { frontMatterOf, plain } from "@nd-factory/core/document-title";
 
 // theme.md を読む（形の決まりは docs/nd-factory/detail/work-repository.md の「theme.md」）。人が手で直せる文書なので、形の違いで止めない
 

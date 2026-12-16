@@ -6,7 +6,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { createByteCache } from "../../src/modules/projects/byte-cache.ts";
 import { excerptOf, foldedOf, searchableOf } from "../../src/modules/projects/document-search.ts";
-import { titleOf } from "../../src/modules/projects/document-title.ts";
+import { titleOf } from "@nd-factory/core/document-title";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, id, INC, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, world } from "./world.ts";
 
