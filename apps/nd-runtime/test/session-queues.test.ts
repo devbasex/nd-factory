@@ -135,7 +135,7 @@ describe("readSessionQueue", () => {
     const runOf = (issue: number, over: object) => ({ ...RUNS.items[0], name: `#${issue}`, ...over });
     const items = [runOf(21, { tokens, usd_metered: 0 }), runOf(22, { tokens, usd_metered: 0.12 }), runOf(23, { tokens: zero, usd_metered: 0 }), runOf(24, { tokens: { ...tokens, input_tokens: "x" } }), runOf(25, {})];
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items: [] }) : ok({ ...RUNS, items })));
-    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS);
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
     const used = { used: 1_800_000, cache_read: 42_000_000 };
     expect(queue?.runs.map((r) => [r.issue, r.tokens, r.usd_metered]).sort()).toEqual([
       [21, used, undefined],
