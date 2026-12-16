@@ -77,7 +77,7 @@ const TASK_STATUSES: ReadonlyMap<string | null, TaskNoticeStatus> = new Map([
   ["killed", "stopped"],
 ]);
 
-// 裏の作業の知らせの行か。行の origin を先に見る。origin の無い古い行は、通知だけでできた文（後ろは Claude Code の案内だけ）に限る。
+// 裏の作業の行か。行の origin を先に見る。origin の無い古い行は、通知だけでできた文（後ろは Claude Code の案内だけ）に限る。
 // 古い行では、人が通知だけを貼り付けた発言と見分けられず、知らせになる
 function isTaskNotice(content: string, origin: string | null): boolean {
   if (origin !== null) return origin === TASK_NOTICE;

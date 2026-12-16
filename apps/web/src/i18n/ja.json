@@ -2143,7 +2143,7 @@
       "sent": "メッセージを送信しました",
       "withdrawn": "メッセージを取り下げました",
       "placeholder": "Claude に返信",
-      "keys": "Enter で送信、Shift+Enter で改行します。",
+      "keys": "Enter で送信、Shift+Enter か Alt+Enter で改行します。",
       "queued": "送信したメッセージは、現在の処理が終わると渡されます。",
       "stopped": "停止中のセッションです。再開すると会話を続けられます",
       "terminalWaiting": "PC のターミナルが回答を待っています。見出しの「ターミナル」のコマンドで接続して回答してください。回答するまで会話は進みません",
