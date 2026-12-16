@@ -31,11 +31,13 @@ export function installLocks(target: Navigator | Record<string, unknown> = navig
   const locks = {
     request: async (name: string, ...rest: unknown[]) => {
       const fn = rest.at(-1) as () => Promise<unknown>;
-      held.push({ name });
+      const mine = { name };
+      held.push(mine);
       try {
         return await fn();
       } finally {
-        held.pop();
+        // 放す順は取った順と限らない（開いているダイアログの共有のロックなど）
+        held.splice(held.indexOf(mine), 1);
       }
     },
     query: async () => ({ held: [...held] }),

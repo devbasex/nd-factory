@@ -145,7 +145,7 @@ function NameSection({ team, owner, action, online }: { team: Team; owner: boole
       <h2>{t("screens.team.sections.name")}</h2>
       {owner ? (
         <>
-          <TextField label={t("fields.teams_update.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
+          <TextField label={t("fields.teams_update.name.label")} value={name} onChange={setName} errorKey={errors["name"]} saved={team.name} />
           <p>
             <Button needsConnection={!online} disabled={action.busy} onClick={submit}>
               {t("screens.team.actions.rename")}

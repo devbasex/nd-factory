@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "./button.tsx";
+import { useUnsaved } from "./draft.ts";
 
 export type ConfirmProps = {
   open: boolean;
@@ -29,6 +30,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, onConfirm, onCl
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  useUnsaved(true);
 
   useEffect(() => {
     const dialog = ref.current;

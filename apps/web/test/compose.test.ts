@@ -17,7 +17,7 @@ afterEach(() => vi.unstubAllEnvs());
 beforeAll(() => {
   Object.defineProperty(navigator, "locks", {
     configurable: true,
-    value: { request: (_name: string, fn: () => Promise<unknown>) => fn() },
+    value: { request: (_name: string, ...rest: unknown[]) => (rest.at(-1) as () => Promise<unknown>)() },
   });
 });
 afterAll(() => {
