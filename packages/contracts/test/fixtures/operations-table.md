@@ -15,6 +15,9 @@
 | `login_links.create` | `/v1/login_links/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.create` | `/v1/logins/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.delete` | `/v1/logins/delete` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `allowed_domains.list` | `/v1/allowed_domains/list` | F2 | ツール | — | 読む（read） |
+| `allowed_domains.create` | `/v1/allowed_domains/create` | F2 | 依頼と材料の読み出しだけ（`allowed_domains.list`） | `human_only` | 書く |
+| `allowed_domains.delete` | `/v1/allowed_domains/delete` | F2 | ツール | — | 書く（manage） |
 | `teams.list` | `/v1/teams/list` | F3 | ツール | — | 読む（read） |
 | `teams.get` | `/v1/teams/get` | F3 | ツール | — | 読む（read） |
 | `teams.create` | `/v1/teams/create` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
@@ -147,6 +150,7 @@
 | 操作とルート | 課題 |
 | --- | --- |
 | F1〜F3（`sessions.*`・`users.*`・`login_links.*`・`logins.*`・`teams.*`・`seats.*`・`invitations.*`） | #4 |
+| F2 の許可されたドメイン（`allowed_domains.*`） | #770 |
 | F4〜F6・F8（`projects.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F17（`execution_settings.*`・`model_keys.*`）と、ランナー向けの 6 つの HTTP のルート（オーガナイザーのルートを除く） | #6 |

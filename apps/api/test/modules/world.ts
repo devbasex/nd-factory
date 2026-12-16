@@ -14,6 +14,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
+import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
 import { approvalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
@@ -100,6 +101,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     handlers: {
       ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", log }),
       ...createDecisionHandlers(modules),
+      ...createAllowedDomainHandlers(),
       ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },

@@ -252,6 +252,8 @@
       "item_invalid": "入力の内容が正しくありません。直してからやり直してください",
       "idempotency_key_reused": "前に送った操作と内容が違います。画面を読み込み直してやり直してください",
       "in_progress": "同じ操作を処理している途中です。しばらく待ってから確認してください",
+      "domain_too_broad": "範囲が広すぎます。だれでも使えるドメインのサブドメインは、まとめて許可できません",
+      "allowed_domain_limit": "登録できるドメインの数の上限です。使わないドメインを削除してください",
       "last_owner": "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください",
       "last_login": "最後のサインイン方法は連携を解除できません。先に別のサインイン方法を連携してください",
       "login_delete_in_progress": "ほかのサインイン方法の連携を解除しています。終わってからやり直してください",
@@ -734,6 +736,16 @@
         "unsupported": "このブラウザーの通知には対応していません",
         "subscribeFailed": "この端末を追加できませんでした。もう一度試してください",
         "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて追加してください"
+      },
+      "domains": {
+        "help": "登録したドメインの https のリンクは、確認せずに新しいタブで開きます",
+        "empty": "許可されたドメインはまだありません",
+        "wildcard": "サブドメインもまとめて許可するには、*.example.com のように入力します",
+        "add": "追加",
+        "added": "許可されたドメインを追加しました",
+        "remove": "削除",
+        "removeOf": "{{domain}} を削除",
+        "removed": "許可されたドメインを削除しました。次から確認します"
       },
       "machines": {
         "title": "所有PC",
@@ -1735,6 +1747,13 @@
         "invalid": "回答を入力し直してください"
       }
     },
+    "allowed_domains_create": {
+      "domain": {
+        "label": "追加するドメイン",
+        "required": "ドメインを入力してください",
+        "invalid": "example.com のように、ドメインだけを入力してください。IP アドレスとポート番号は登録できません"
+      }
+    },
     "notification_targets_create": {
       "webhook_url": {
         "label": "Slack の Incoming Webhook の URL",
@@ -2361,7 +2380,9 @@
   "externalLink": {
     "title": "外のサイトを開きます",
     "body": "次の URL を新しいタブで開きます。",
-    "open": "開く"
+    "open": "開く",
+    "always": "今後、{{domain}} は確認せずに開く",
+    "notAllowed": "{{domain}} を許可されたドメインに登録できませんでした（{{reason}}）。次も確認します"
   },
   "plans": {
     "unlimited": "上限なし"
@@ -2399,6 +2420,10 @@
       "notificationsNone": "画面を開いていないときも、承認の依頼などを受け取れます",
       "notificationsCount_one": "通知先 {{count}} 件",
       "notificationsCount_other": "通知先 {{count}} 件",
+      "domains": "許可されたドメイン",
+      "domainsNone": "外部のリンクは、開く前に毎回行き先を確認します",
+      "domainsCount_one": "{{count}} 件のドメインを確認せずに開きます",
+      "domainsCount_other": "{{count}} 件のドメインを確認せずに開きます",
       "delegations": "委任",
       "delegationsCount_one": "有効な委任 {{count}} 件",
       "delegationsCount_other": "有効な委任 {{count}} 件",

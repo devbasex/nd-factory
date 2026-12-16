@@ -60,6 +60,9 @@ const SHAPED: readonly string[] = [
   "issue_candidates.list",
   "usage.get",
   "execution_settings.get",
+  "allowed_domains.list",
+  "allowed_domains.create",
+  "allowed_domains.delete",
   "notices.list",
   "notices.mark_read",
   "notification_targets.list",
@@ -182,12 +185,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 101 と自分向けの 25 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(101);
+  it("利用者向けの 104 と自分向けの 25 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(104);
     expect(SELF_ROUTES).toHaveLength(25);
-    expect(userOps).toHaveLength(101);
+    expect(userOps).toHaveLength(104);
     expect(selfOps).toHaveLength(25);
-    expect(OPERATIONS).toHaveLength(126);
+    expect(OPERATIONS).toHaveLength(129);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -392,6 +395,8 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "sessions.create": "item",
   "sessions.delete": "item",
   "users.update": ["version"],
+  "allowed_domains.create": ["domain"],
+  "allowed_domains.delete": ["domain"],
   "login_links.create": "item",
   "logins.create": "item",
   "invitations.create": "item",
@@ -423,9 +428,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 61 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 63 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(61);
+    expect(shapedWrites).toHaveLength(63);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });
