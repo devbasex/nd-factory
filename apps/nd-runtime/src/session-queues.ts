@@ -322,23 +322,33 @@ async function readStates(exec: Exec, runs: readonly QueueRun[], states: IssueFa
   );
 }
 
+type StopMarks = { readonly interrupted: (run: QueueRun) => boolean; readonly continueProblem: (run: QueueRun) => string | undefined };
+
 /**
- * セッションの停止で止めた実行か。止めた後の最終更新までは止めたものとし、もう一度動けば最終更新が進むので当たらなくなる。
- * 止めている途中の実行（最終更新がまだ無い）は、いつの最終更新でも止めたものとする。コンテナの中で打てなければ null
+ * interrupted は、セッションの停止で止めた実行か。止めた後の最終更新までは止めたものとし、もう一度動けば最終更新が進むので当たらなくなる。
+ * 止めている途中の実行（最終更新がまだ無い）は、いつの最終更新でも止めたものとする。
+ * continueProblem は、セッションの再開で続きを始められなかった理由。どちらも、コンテナの中で打てなければ null
  */
-async function readInterrupted(exec: Exec): Promise<((run: QueueRun) => boolean) | null> {
+async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
   const result = await exec.run(["sh", "-c", INTERRUPTED]);
   if (result?.code !== 0) return null;
-  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }).optional() });
+  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }).optional(), problem: z.string().optional() });
   const marks = result.stdout.split("\n").flatMap((text) => {
     try {
-      const { name, updated_at } = line.parse(JSON.parse(text));
-      return [{ name, until: updated_at === undefined ? null : new Date(updated_at).toISOString() }];
+      const { name, updated_at, problem } = line.parse(JSON.parse(text));
+      return [{ name, until: updated_at === undefined ? null : new Date(updated_at).toISOString(), problem }];
     } catch {
       return [];
     }
   });
-  return (run) => run.result === "stopped_by_user" && marks.some(({ name, until }) => name === `#${run.issue}` && (until === null || run.updated_at <= until));
+  const marksOf = (run: QueueRun) => marks.filter(({ name, until }) => name === `#${run.issue}` && (until === null || run.updated_at <= until));
+  return {
+    interrupted: (run) => run.result === "stopped_by_user" && marksOf(run).length > 0,
+    continueProblem: (run) => {
+      const problem = NDF_UNFINISHED_RESULTS.has(run.result) ? marksOf(run).findLast((mark) => mark.problem !== undefined)?.problem : undefined;
+      return problem === undefined ? undefined : safeText(exec.mask(problem), QUEUE_REASON_MAX);
+    },
+  };
 }
 
 /**
@@ -377,17 +387,19 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   const steps = new Map<number, QueueStep[] | null>();
   for (const { issue } of detailed) steps.set(issue, await readSteps(exec, issue));
   // 最後に読む。読む間にコンテナが止まっていれば、ここまでに読めた値も欠けているので送らない
-  const interrupted = await readInterrupted(exec);
-  if (interrupted === null) return null;
-  const runs = (found ?? []).map(
-    (run): QueueRun => ({
+  const marks = await readStopMarks(exec);
+  if (marks === null) return null;
+  const runs = (found ?? []).map((run): QueueRun => {
+    const problem = marks.continueProblem(run);
+    return {
       ...run,
       repo: repoOf(run.issue),
       title: titles.get(run.issue) ?? null,
       steps: steps.get(run.issue) ?? null,
-      ...(interrupted(run) ? { interrupted: true as const } : {}),
+      ...(marks.interrupted(run) ? { interrupted: true as const } : {}),
+      ...(problem === undefined ? {} : { continue_problem: problem }),
       ...(unfinished.includes(run) && states.get(run.issue)?.settled === true ? { settled: true as const } : {}),
-    }),
-  );
+    };
+  });
   return sessionQueue.parse({ ...(plan ?? NO_PLAN), ...(unread.length > 0 ? { unread: true } : {}), runs });
 }

@@ -347,7 +347,7 @@ describe("行と帯の進み（#761）", () => {
     expect([run(1, "running"), run(1, "waiting"), run(1, "stopped"), run(1, "done")].map((r) => isQueueActive(runOnly(r)))).toEqual([true, true, false, false]);
     const waiting = [item("#1", "queued")];
     expect(isQueueActive(queueOf({ items: [item("#1", "blocked")] }))).toBe(true);
-    expect([queueOf({ items: waiting }), queueOf({ items: waiting, state: "paused" }), null].map(isQueueActive)).toEqual([true, false, false]);
+    expect([queueOf({ items: waiting }), queueOf({ items: waiting, state: "paused" }), null].map((queue) => isQueueActive(queue))).toEqual([true, false, false]);
   });
 });
 
@@ -430,6 +430,23 @@ describe("失敗と中断（#865）", () => {
     expect(band.querySelector('[data-part="band-step"]')?.textContent).toContain("AI がコードを書く");
     expect(groupOf(panel, "acme-app/#1")).toBe("running");
     expect(list).toEqual([]);
+  });
+
+  it("再開した後の値が届くまでは、中断のまま出し、停止していると言わず次の読み取りを待つと案内する（#932）", () => {
+    const queue = queueOf({ runs: [run(1, "running", { steps })] });
+    const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} beforeResume search="" now={NOW} />);
+    expect(groupOf(host, "acme-app/#1")).toBe("paused");
+    expect(host.querySelector('[data-part="queue-paused"]')?.textContent).toContain("次の読み取りまで");
+    expect(host.textContent).not.toContain("セッションが停止している");
+    expect([isQueueActive(queue), isQueueActive(queue, true)]).toEqual([true, false]);
+  });
+
+  it("再開で続きを始められなかった実行は中断のまま、その理由を出す（#932）", () => {
+    const queue = queueOf({ runs: [run(1, "stopped_by_user", { interrupted: true, reason: "止めた", continue_problem: "tmux がない" })] });
+    const { panel } = places(queue, false);
+    expect(groupOf(panel, "acme-app/#1")).toBe("paused");
+    expect(textOf(panel, "acme-app/#1")).toContain("tmux がない");
+    expect(failuresOf(rowOf(queue))).toMatchObject([{ name: "#1", interrupted: "stop", continueProblem: "tmux がない" }]);
   });
 
   it.each<[string, Partial<SessionQueue>]>([

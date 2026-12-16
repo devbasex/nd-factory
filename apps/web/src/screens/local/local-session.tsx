@@ -30,7 +30,7 @@ import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
-import { containerOfRow, currentConversation, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
+import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
@@ -605,8 +605,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
   const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
+  // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
+  const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
-  const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null));
+  const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
   const panel = requested ?? (pane.open && !narrow ? "queue" : null);
   const now = useStatusNow(io.clock);
   const closePanel = () => {
@@ -653,7 +655,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const listed = listStateOf(session, {
     containerStopped,
     container: isCurrent ? container : null,
-    queueRunning: (queueCounts(queueRow?.queue ?? null, halted)?.running ?? 0) > 0,
+    queueRunning: (queueCounts(queueRow?.queue ?? null, halted || beforeResume)?.running ?? 0) > 0,
   });
   // つながりを見分けられなかった切り替えの、前の会話。同じセッションで別の会話が動いているので、止まったものとして再開を勧めない
   const running = isSession && stopped && session.role === "organizer" && current !== null && !isCurrent && !isSessionStopped(machine, current, container) ? current : null;
@@ -667,7 +669,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     machine,
     session,
     stopped: halted,
-    queue: isCurrent ? (queueRow?.queue ?? null) : null,
+    queue: isCurrent && !beforeResume ? (queueRow?.queue ?? null) : null,
     approvalsWaiting: approvals.waiting.length > 0,
     units: behind ? [] : units,
   };
@@ -747,7 +749,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           />
           <QueueBand
             queue={queueRow?.queue ?? null}
-            halted={halted}
+            halted={halted || beforeResume}
             search={location.search}
             session={isSession}
             onOpen={onOpenQueue}
@@ -795,7 +797,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                   <>
                     <ActionNotes action={action} online={online} />
                     <WaitingBand approvals={approvals.waiting} items={waitingItems} session={isSession} />
-                    {stopped || !isCurrent || session.state?.kind === "ended" ? null : <ContextLimitNotice session={session} queue={queueRow?.queue ?? null} relayed={isSession} />}
+                    {stopped || !isCurrent || session.state?.kind === "ended" ? null : <ContextLimitNotice session={session} queue={beforeResume ? null : (queueRow?.queue ?? null)} relayed={isSession} />}
                     <SessionActivity
                       source={activitySource}
                       clock={io.clock}
@@ -839,12 +841,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} search={location.search} now={now} /> : null}
+              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} now={now} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel
               waiting={approvals.waiting}
-              detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} halted={halted} {...runTarget(location.search)} search={location.search} /> : null}
+              detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} halted={halted || beforeResume} {...runTarget(location.search)} search={location.search} /> : null}
             />
           ) : null}
         </SidePanel>

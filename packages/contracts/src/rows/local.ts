@@ -529,6 +529,8 @@ export const sessionContainerRow = overwriteRow(1, {
   push: consultationPush.optional(),
   continued_run: continuedRun.optional(),
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
+  // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
+  resumed_at: utcDateTime.optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
@@ -622,6 +624,8 @@ export const queueRun = z.strictObject({
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
   // セッションの停止で止めた実行にだけ付く。人が `ndf run --stop` で止めたものと見分ける
   interrupted: z.literal(true).optional(),
+  // セッションの再開で続きを始められなかった理由（コマンドの出力の末尾）。始められなかった実行にだけ付く。前の nd ランタイムは送らない
+  continue_problem: z.string().max(QUEUE_REASON_MAX).optional(),
   // 止まった実行のうち、Issue が閉じたか PR がマージされたものにだけ付く
   settled: z.literal(true).optional(),
 });

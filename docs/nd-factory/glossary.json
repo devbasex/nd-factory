@@ -712,7 +712,7 @@
     {
       "term": "再開",
       "context": "local",
-      "meaning": "停止中の Claude セッションのコンテナをもう一度動かし、会話と中断中のキューを続ける操作",
+      "meaning": "停止中の Claude セッションのコンテナをもう一度動かし、会話と、停止で中断したキューと Issue の実行を続ける操作",
       "source": "docs/nd-factory/design.md"
     },
     {
