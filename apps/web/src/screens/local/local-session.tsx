@@ -794,11 +794,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                         <p className="nd-note">{t("local.session.readOnly")}</p>
                         {statusLine}
                       </>
-                    ) : refused && machine !== null ? (
-                      <>
-                        <DevContainerInputNote machine={machine} />
-                        {statusLine}
-                      </>
+                    ) : refused ? (
+                      statusLine
                     ) : (
                       composer
                     )}
@@ -813,6 +810,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                   </p>
                 ) : null}
                 <ApprovalLines approvals={approvals} />
+                {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
+                {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
               </ConversationFlow>
             </SessionRepoContext>
           </QuestionAnswersContext>

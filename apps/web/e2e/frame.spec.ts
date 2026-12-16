@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { overflowingLabels } from "./support/measure.ts";
+import { hiddenFocus, overflowingLabels } from "./support/measure.ts";
 
 // 枠の動き（docs/nd-factory/detail/web-routes.md の「ナビゲーション」と web-foundation.md の「端末の幅」）。
 // キーボードでの移動・下端の帯・設定の区分のタブ・横にしたスマートフォン
@@ -139,32 +139,6 @@ test("スマートフォンの幅では、ヘッダーが 1 行に収まり、�
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `幅 ${width}px`).toBe(width);
   }
 });
-
-// Tab で順に送り、フォーカスした要素が固定の帯の下に隠れていれば返す（WCAG 2.4.11）。帯の中の要素は除く
-async function hiddenFocus(page: Page): Promise<string[]> {
-  const hidden: string[] = [];
-  await page.locator("main").focus();
-  for (let i = 0; i < 80; i += 1) {
-    await page.keyboard.press("Tab");
-    const found = await page.evaluate(() => {
-      const el = document.activeElement;
-      if (el === null || el.closest("main") === null) return "end";
-      const bars = ".nd-header, .nd-bar, .nd-answer-bar, .nd-chat-dock, .nd-local-head";
-      if (el.closest(bars) !== null) return null;
-      const box = el.getBoundingClientRect();
-      const covered = [...document.querySelectorAll(bars)].some((bar) => {
-        const b = bar.getBoundingClientRect();
-        const fixed = ["fixed", "sticky"].includes(getComputedStyle(bar).position);
-        return fixed && b.height > 0 && box.bottom > b.top + 1 && box.top < b.bottom && box.right > b.left && box.left < b.right;
-      });
-      const name = `${el.tagName} ${(el.textContent ?? "").trim().slice(0, 30)}`;
-      return covered || box.bottom > innerHeight + 1 ? name : null;
-    });
-    if (found === "end") break;
-    if (found !== null) hidden.push(found);
-  }
-  return hidden;
-}
 
 const FOCUS_PATHS = [
   "/",

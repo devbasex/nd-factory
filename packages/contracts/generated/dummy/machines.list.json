@@ -34,7 +34,7 @@
           "free_memory_bytes": 8589934592,
           "container_concurrency": 3,
           "machine_concurrency": 12,
-          "dev_container_input": false,
+          "dev_container_input": true,
           "response_unverified_at": null,
           "runtime_update": {
             "available_version": null,

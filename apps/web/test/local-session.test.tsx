@@ -782,7 +782,13 @@ describe("手元の問いに画面から答える（#400）", () => {
     world.inputs = [{ input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001", question_id: QUESTION, answers: ["案 A", "API"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" }];
     const { host } = await openWith(world);
     await press(host, "取り下げる");
-    expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
+    // 呼び出しの前に実時間で終わる処理（要約値の計算）があるので、決めた時間でなく、届いたことを待つ
+    const withdrawn = () => world.calls.find((c) => c.name === "local_inputs.withdraw");
+    for (let i = 0; i < 500 && withdrawn() === undefined; i += 1) {
+      await act(() => new Promise<void>((resolve) => void realTimeout(resolve, 2)));
+      await advance(0);
+    }
+    expect(withdrawn()?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
     expect(buttonNamed(host, "回答を送信")).toBeDefined();
   });
 

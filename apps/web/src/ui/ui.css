@@ -2064,6 +2064,10 @@ main > [data-part="signout"] {
   .nd-panel {
     inset-inline-start: var(--nd-side);
   }
+  /* 入力欄の無い会話の下端の固定の領域（人を待つものの帯・動いていることの 1 行・ステータス行） */
+  :root:has(.nd-chat-dock) {
+    scroll-padding-block-end: calc(var(--nd-bar-height) + 10rem);
+  }
   :root:has(.nd-composer) {
     scroll-padding-block-end: calc(var(--nd-bar-height) + 14rem);
   }

@@ -116,7 +116,8 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
 });
 
 const MACHINES: MachineRow[] = [
-  machine(1, { container_concurrency: 3, machine_concurrency: 12 }),
+  // 見本の会話（dev-1）に送信と回答ができるよう、PC で許したマシンにする
+  machine(1, { container_concurrency: 3, machine_concurrency: 12, dev_container_input: true }),
   machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [] }),
   machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];
