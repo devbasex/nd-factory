@@ -581,6 +581,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "判断開始の値",
+      "context": "local",
+      "meaning": "NDF が、会話の文脈の量（トークン）がここまで来たら切り替えの切りどころを考え始める値。運用上限を超えない。`ndf relay context resolve` が運用上限と一緒に返す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "運用上限",
       "context": "local",
       "meaning": "NDF の中継（`ndf relay`）が、引継ぎ文書を書かせて新しい会話へ切り替える文脈の量（トークン）。セッションのコンテナでは、Claude Code の通常の自動要約が動く量より小さくする",

@@ -30,9 +30,9 @@ const status = () => ({
   account_label: "acme-dev",
 });
 
-async function open(page: Page, state: object = {}, inputs: readonly object[] = []) {
+async function open(page: Page, state: object = {}, inputs: readonly object[] = [], context: object = {}) {
   const world = newWorld({
-    session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", last_chunk_at: ago(540), status: status(), state: { kind: "waiting", at: ago(0), ...state } }),
+    session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", last_chunk_at: ago(540), status: { ...status(), context: { ...status().context, ...context } }, state: { kind: "waiting", at: ago(0), ...state } }),
     replies: {
       "session_containers.list": listOf([container]),
       "session_queues.list": listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(540), queue }]),
@@ -72,6 +72,28 @@ test("いつもの入力欄のまわりは、裏の作業の 1 行・入力欄�
   await page.getByRole("button", { name: "詳しく" }).click();
   await expect(page.locator(".nd-status [data-cell]").filter({ visible: true })).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k", "$1.25", "5 時間 30%", "7 日 36%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   await page.screenshot({ path: test.info().outputPath("rows.png") });
+});
+
+test("会話の量が運用上限に達すると、故障でないことと次に起きることが入力欄の上に出て、幅 360 でも崩れない（#881）", async ({ page }) => {
+  if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 360, height: 640 });
+  await open(page, { background: { count: 3, since: ago(5045) } }, [], { used_tokens: 362000, used_percentage: 36, window_size: 1000000, decide_from: 300000, limit: 350000 });
+  const notice = page.locator(".nd-context-limit");
+  await expect(notice).toContainText("故障ではありません");
+  await expect(notice).toContainText("自動で切り替わり");
+  await expect(notice).toContainText("#86・#539・#529");
+  await expect(page.locator('.nd-status [data-cell="context"]')).toHaveText(/コンテキスト 362k \/ 350k（上限）/);
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".nd-composer-box")).toBeInViewport({ ratio: 1 });
+  expect(await notice.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await expect.poll(() => endShown(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("limit.png") });
+  if (page.viewportSize()!.width >= 640) return;
+  await field(page).focus();
+  await expect(notice).toBeHidden();
+  await field(page).blur();
+  await expect(notice).toBeVisible();
 });
 
 test("長い文を書いても、入力欄は見えている高さの 3 分の 1 を超えず、中で送る", async ({ page }) => {
