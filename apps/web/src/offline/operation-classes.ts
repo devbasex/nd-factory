@@ -42,6 +42,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "invitations.delete": ONLINE,
   "projects.create": ONLINE,
   "projects.update": ONLINE,
+  "shared_document_places.update": ONLINE,
   "github_installations.start": ONLINE,
   "github_installations.verify": ONLINE,
   "github_installations.link": ONLINE,

@@ -9,7 +9,8 @@
         "name": "acme-web",
         "version": 1,
         "transfer": null,
-        "running_sessions": 2
+        "running_sessions": 2,
+        "shared_document_repository": null
       }
     }
   ],
@@ -33,7 +34,8 @@
           "state": "stopping",
           "created_at": "2026-01-02T03:00:00.000Z"
         },
-        "running_sessions": 999
+        "running_sessions": 999,
+        "shared_document_repository": "ooooooooooooooooooooooooooooooooooooooo/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
       }
     }
   ],
@@ -65,7 +67,8 @@
           "name": "acme-new-1",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null
         }
       },
       {
@@ -76,7 +79,8 @@
           "name": "acme-new-2",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null
         }
       },
       {
@@ -87,7 +91,8 @@
           "name": "acme-new-3",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null
         }
       },
       {
@@ -98,7 +103,8 @@
           "name": "acme-new-4",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null
         }
       },
       {
@@ -109,7 +115,8 @@
           "name": "acme-new-5",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null
         }
       }
     ],
@@ -122,7 +129,8 @@
           "name": "acme-web-renamed",
           "version": 2,
           "transfer": null,
-          "running_sessions": 2
+          "running_sessions": 2,
+          "shared_document_repository": null
         }
       },
       {
@@ -133,7 +141,34 @@
           "name": "acme-api-renamed",
           "version": 2,
           "transfer": null,
-          "running_sessions": 1
+          "running_sessions": 1,
+          "shared_document_repository": null
+        }
+      }
+    ],
+    "shared_document_places.update": [
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-web",
+          "version": 2,
+          "transfer": null,
+          "running_sessions": 2,
+          "shared_document_repository": "acme/docs"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "name": "acme-api",
+          "version": 2,
+          "transfer": null,
+          "running_sessions": 1,
+          "shared_document_repository": "acme/docs"
         }
       }
     ],
@@ -152,7 +187,8 @@
             "state": "stopping",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 2
+          "running_sessions": 2,
+          "shared_document_repository": null
         }
       },
       {
@@ -169,7 +205,8 @@
             "state": "stopping",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 1
+          "running_sessions": 1,
+          "shared_document_repository": null
         }
       }
     ],
@@ -188,7 +225,8 @@
             "state": "withdrawn",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 2
+          "running_sessions": 2,
+          "shared_document_repository": null
         }
       },
       {
@@ -205,7 +243,8 @@
             "state": "withdrawn",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 1
+          "running_sessions": 1,
+          "shared_document_repository": null
         }
       }
     ]

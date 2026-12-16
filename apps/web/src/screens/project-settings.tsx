@@ -26,10 +26,11 @@ import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdra
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { PrivateRepositoryChoice } from "./shared/private-repository.tsx";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・シークレット・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
+// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・共有文書の置き場・シークレット・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・永久にアーカイブするは
 // 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
@@ -190,7 +191,7 @@ function AddRepository({
   useUnsaved(repo !== "");
   const candidates =
     installations.kind === "rows" || installations.kind === "empty"
-      ? unregisteredRepos(availableRepositories(installations.value), registered.map((r) => r.github_repo))
+      ? unregisteredRepos(availableRepositories(installations.value), [...registered.map((r) => r.github_repo), ...(project.shared_document_repository === null ? [] : [project.shared_document_repository])])
       : null;
 
   const add = () => {
@@ -235,6 +236,55 @@ function AddRepository({
         </Button>
       </p>
     </div>
+  );
+}
+
+// 共有文書の置き場。決めるのは持ち主だけ。候補は GitHub から読むので、選ぶと押してから出す
+function SharedDocumentsSection({ project, repositories, owner, action, client, io, returnTo }: RepositoriesProps) {
+  const { t } = useI18n();
+  const [choosing, setChoosing] = useState(false);
+  const place = project.shared_document_repository;
+  const online = io.online();
+  const save = (github_repo: string | null) =>
+    action.run(
+      "shared_document_places.update",
+      { github_repo },
+      { ids: { project_id: project.project_id }, check: { version: project.version } },
+      github_repo === null ? "screens.sharedDocuments.removed" : "screens.sharedDocuments.saved",
+      () => setChoosing(false),
+    );
+  return (
+    <section aria-label={t("screens.sharedDocuments.title")} data-section="shared-documents">
+      <h2>{t("screens.sharedDocuments.title")}</h2>
+      <p className="nd-note">{t("screens.sharedDocuments.lead")}</p>
+      <p data-part="place">{place ?? t("screens.sharedDocuments.none")}</p>
+      {owner ? (
+        <>
+          <p>
+            <Button aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+              {t(place === null ? "screens.sharedDocuments.open" : "screens.sharedDocuments.change")}
+            </Button>
+            {place === null ? null : (
+              <Button needsConnection={!online} disabled={action.busy} onClick={() => save(null)}>
+                {t("screens.sharedDocuments.remove")}
+              </Button>
+            )}
+          </p>
+          {place === null ? null : <p className="nd-note">{t("screens.sharedDocuments.keepNote")}</p>}
+          {choosing ? (
+            <PrivateRepositoryChoice {...{ client, io, returnTo }} teamId={project.team_id} words="screens.sharedDocuments" name="shared_document_repository" registered={repositories.map((r) => r.github_repo)}>
+              {(picked) => (
+                <p>
+                  <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={() => save(picked)}>
+                    {t("screens.sharedDocuments.save")}
+                  </Button>
+                </p>
+              )}
+            </PrivateRepositoryChoice>
+          ) : null}
+        </>
+      ) : null}
+    </section>
   );
 }
 
@@ -356,6 +406,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
         onConfirm={confirm}
         onClose={() => setConfirming(null)}
       >
+        {project.shared_document_repository === null ? null : <p data-part="lost-place">{t("screens.sharedDocuments.transferNote")}</p>}
         {lostSecrets(project, read)}
       </ConfirmDialog>
       <ConfirmDialog
@@ -491,6 +542,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
         <ActionNotes action={action} online={online} />
         <NameSection key={`${project.project_id}:${project.version}`} project={project} owner={owner} action={action} online={online} />
         <RepositoriesSection project={project} repositories={detail.repositories} owner={owner} action={action} client={client} io={io} returnTo={returnTo} />
+        <SharedDocumentsSection project={project} repositories={detail.repositories} owner={owner} action={action} client={client} io={io} returnTo={returnTo} />
         <section aria-label={t("settings.secrets.title")} data-section="secrets">
           <h2>{t("settings.secrets.title")}</h2>
           <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} />

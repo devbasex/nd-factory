@@ -5,7 +5,7 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { commitSha, githubRepo, repoPath } from "../values.ts";
 import { at } from "./fields.ts";
 import { OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
-import { PRIMARY_TAKEN } from "./projects.ts";
+import { PRIMARY_TAKEN, REPOSITORY_IS_DOCUMENT_PLACE } from "./projects.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F43: 仕事のリポジトリの登録と、テーマを読む操作（docs/nd-factory/detail/work-repository.md）。
@@ -126,6 +126,7 @@ export const THEME_OPERATIONS = [
       // 呼び出した人に見えるプロジェクトが、もう登録している。そのチームの人に見えてしまう
       { code: "repository_in_project", status: 409, when: "always" },
       PRIMARY_TAKEN,
+      REPOSITORY_IS_DOCUMENT_PLACE,
     ],
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
     examples: { normal: [one({ project_id: PROJECT_A, team_id: `team_${uuid(0xa001)}` })], edge: [] },
