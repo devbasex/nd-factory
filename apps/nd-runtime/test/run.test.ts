@@ -1847,6 +1847,31 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("セッションのコンテナのコマンドがブラウザーでの承認を待つ間だけ、URL・コード・期限を人が話す会話の状態に添える（#763）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    fake.processes.set("d9", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+    let output = "\u001egh\u001f60\u001fgh auth refresh -s project \u001fFirst copy your one-time code: AB12-CD34\nOpen https://github.com/login/device\n";
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return args.some((arg) => arg.includes("/proc/uptime")) ? { code: 0, stdout: output, stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const last = () => statesOf(h!).at(-1) as { kind: string; browser_approval?: { command: string; url: string; code: string } } | undefined;
+    await h.runUntil(() => last()?.browser_approval !== undefined);
+    expect(last()).toMatchObject({ kind: "waiting", browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "AB12-CD34" } });
+    // 承認されるか期限が切れると、コマンドが終わる
+    output = "";
+    await h.runUntil(() => last()?.browser_approval === undefined);
+    expect(last()?.kind).toBe("waiting");
+    expect(h.server.invalid).toBe(0);
+  });
+
   it("マシンを起こし直して、同じ番号を別のプロセスが使っていても「終わった」になる", async () => {
     const { harness } = await started([{ ...CLAUDE, started: "7" }]);
     await harness.runUntil(() => kind(harness) === "ended");

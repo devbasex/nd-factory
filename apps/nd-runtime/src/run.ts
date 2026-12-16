@@ -30,7 +30,7 @@ import {
   type SocketMessage,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type DevContainer, HOST_CONTAINER_ID, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, HOST_CONTAINER_ID, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -90,6 +90,7 @@ import {
 } from "./pause-ranges.ts";
 import { DEV_CONTAINERS_POLL_MS, type ProbeCache, readDevContainerChoices, scanDevContainers } from "./dev-containers.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
+import { readBrowserApproval } from "./browser-approval.ts";
 import { planMessages } from "./messages.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
@@ -331,6 +332,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const goneProcesses = new Set<string>();
   /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナ */
   let waitingTerminals: ReadonlySet<string> = new Set();
+  /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
+  let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
   /** 最後に収集コンテナで読めた、問いの状態 */
   let questions: (QuestionState & { container_id: string })[] = [];
   /** 会話ごとの文の受け渡しの状態。置いたときは、置いた後の状態に替える */
@@ -669,12 +672,20 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       }),
     );
   };
-  /** 動いているセッションのコンテナの端末が、選択画面の答えを待っているかを見る */
-  const checkTerminals = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
-    const found = await Promise.all(
-      sessions.map(async ({ session_id, state }) => (state === "running" && (await terminalAwaitsChoice(sessionContainers.runnerOf(session_id, "tmux"))) ? [session_id] : [])),
-    );
-    waitingTerminals = new Set(found.flat());
+  /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答えと、コマンドのブラウザーでの承認 */
+  const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
+    const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
+    const [terminals, approvals] = await Promise.all([
+      Promise.all(running.map(async (id) => ((await terminalAwaitsChoice(sessionContainers.runnerOf(id, "tmux"))) ? [id] : []))),
+      Promise.all(
+        running.map(async (id) => {
+          const found = await readBrowserApproval(sessionContainers.runnerOf(id, "sh"), now());
+          return found === null ? [] : [[id, found] as const];
+        }),
+      ),
+    ]);
+    waitingTerminals = new Set(terminals.flat());
+    browserApprovals = new Map(approvals.flat());
   };
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
   const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
@@ -684,11 +695,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const last = reported.get(noticeKey(notice))?.session.state;
       return last?.kind === "ended" ? undefined : last;
     }
-    if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice.containerId, notice.sessionId)) return { kind: "asking", at };
+    // 人が話す会話にだけ載せる。同じコンテナの ndf run の会話に載せると、1 つの承認が 2 つ並ぶ
+    const approval = notice.role === "organizer" ? browserApprovals.get(notice.containerId) : undefined;
+    const browser = approval === undefined ? {} : { browser_approval: approval };
+    if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice.containerId, notice.sessionId)) return { kind: "asking", at, ...browser };
     const terminal = waitingTerminals.has(notice.containerId) ? { terminal_waiting: true as const } : {};
     const { working, workingSince, background } = notice;
-    if (working === true) return { kind: "working", at, ...terminal, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
-    return { kind: "waiting", at, ...terminal, ...(background === undefined ? {} : { background: { count: background.count, since: new Date(background.since).toISOString() } }) };
+    if (working === true) return { kind: "working", at, ...terminal, ...browser, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
+    return { kind: "waiting", at, ...terminal, ...browser, ...(background === undefined ? {} : { background: { count: background.count, since: new Date(background.since).toISOString() } }) };
   };
   /** 知らせた後にセッションファイルが消えた会話。その置き場の今のセッションファイルを読めていないものは除く */
   const vanished = (): ReportedSession[] => {
@@ -1070,7 +1084,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionContainers.prepareImage();
     }
     sessionContainers.refreshHooks(containers?.sessions ?? []);
-    if (!muted) await checkTerminals(containers?.sessions ?? []);
+    if (!muted) await checkWaits(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
     const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
     const sentAt = now();

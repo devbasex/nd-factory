@@ -8,14 +8,17 @@ import type { BellItem, BellKind } from "./bell-items.ts";
 
 // ヘッダーのベル。自分の対応を待つものの件数を添え、押すと一覧を開く（docs/nd-factory/detail/web-routes.md の「ベルの一覧」）
 
-const KIND_KEYS = {
+/** 種類の文言と色。「承認待ち・問い合わせ」の画面も使う */
+export const KIND_KEYS = {
   approval: "frame.bell.kinds.approval",
   question: "frame.bell.kinds.question",
+  permission: "frame.bell.kinds.permission",
+  browser: "frame.bell.kinds.browser",
   failure: "frame.bell.kinds.failure",
   login: "frame.bell.kinds.login",
 } as const satisfies Record<BellKind, string>;
 
-const KIND_TONES = { approval: "waiting", question: "waiting", failure: "failed", login: "failed" } as const satisfies Record<BellKind, string>;
+export const KIND_TONES = { approval: "waiting", question: "waiting", permission: "waiting", browser: "waiting", failure: "failed", login: "failed" } as const satisfies Record<BellKind, string>;
 
 export type BellProps = {
   // 並べるもの。読めていなければ null
@@ -81,7 +84,7 @@ export function Bell({ items, open = false }: BellProps) {
               ))}
             </ul>
           )}
-          {/* 会話に結び付かない承認と止まった課題は、R16 をやめるまで承認待ちの一覧に残る */}
+          {/* 材料を読んで答えるのは「承認待ち・問い合わせ」の画面で行う */}
           <div className="nd-menu-foot">
             <Link to={routePath("R16")} data-nav="approvals" onClick={close}>
               {t("nav.waitingList")}
