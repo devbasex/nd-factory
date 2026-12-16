@@ -437,6 +437,18 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "シークレット",
+      "context": "project",
+      "meaning": "利用者が画面から登録し、選んだプロジェクトのセッションのコンテナへ環境変数かファイルで渡す値。API キー・レジストリの token・DB の接続情報など。サービス自身が使う秘密の値と、認証ボリュームのログインは含まない",
+      "source": "docs/nd-factory/secrets.md"
+    },
+    {
+      "term": "シークレットの置き場",
+      "context": "project",
+      "meaning": "シークレットを登録する単位。利用者・プロジェクト・チームの 3 つで、書ける人と渡る先が決まる。同じ名前が重なれば、この順に優先する",
+      "source": "docs/nd-factory/secrets.md"
+    },
+    {
       "term": "ログインの待ちのコンテナ",
       "context": "execution",
       "meaning": "画面からの Claude アカウントの追加で、NDF が 1 段目で残す認証コードの待ちを 2 段目まで生かしておく、認証ボリュームだけをマウントしたコンテナ。ログイン 1 回に 1 つで、2 段とも `docker exec` で打つ。2 段目が済むか・取り消すか・10 分の期限で消え、nd ランタイムを起こし直した後の残りも消す",
