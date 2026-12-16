@@ -14,6 +14,7 @@ import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
 import { EXIT_RESTART, WATCH_COMMAND, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
+import { ndDocCommand } from "./shared-documents.ts";
 import { sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
 import { pauseCommand, resumeCommand, statusCommand } from "./status.ts";
@@ -48,6 +49,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
+  nd-doc                                     セッションのコンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -189,6 +191,8 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         }
         return await devContainersCommand(stateDir(io.platform, io.env, io.home), add, io);
       }
+      case "nd-doc":
+        return await ndDocCommand(rest, io);
       case "hook-install":
       case "hook-uninstall": {
         const args = parseOrNull(rest, {}, io);
