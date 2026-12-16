@@ -361,33 +361,43 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     expect(buildStepIn("#4 [docker 1/1] FROM docker\n")).toBeNull();
   });
 
-  /** 組み立ての出力を流し、`release` を呼ぶまで終わらない偽の Docker */
+  /** 組み立ての出力を流し、`release` を呼ぶまで終わらない偽の Docker。`paused` は、層の段を出力して止まったら解決する */
   const slowBuild = (docker: FakeDocker) => {
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    let pause = (): void => undefined;
+    const paused = new Promise<void>((resolve) => (pause = resolve));
     const runner: CommandRunner = async (args, opts) => {
       if (args[0] === "build") {
         const base = args.some((a) => a.endsWith("base.Dockerfile"));
         opts?.onOutput?.(base ? "#5 [2/5] RUN apt-get update\n" : "#9 [3/6] RUN npm install -g\n");
-        if (!base) await gate;
+        if (!base) {
+          pause();
+          await gate;
+        }
       }
       return await docker.runner(args, opts);
     };
-    return { runner, release };
+    return { runner, release, paused };
   };
 
   it("組み立ての途中で裏の用意と別のログインが加わっても、組み立ては 1 つのままで、段は戻らずに進み、後から待った方にも今の段を渡す", async () => {
     const docker = fakeDocker();
-    const { runner, release } = slowBuild(docker);
+    const { runner, release, paused } = slowBuild(docker);
     const m = manager(docker, { docker: runner });
     const first: ImageProgress[] = [];
     const started = m.authArgs(["login", "github"], true, "nd-auth-x", (p) => first.push(p));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await paused;
     m.prepareImage();
     // ダイアログを開き直したように、別のログインが途中から待つ
     const later: ImageProgress[] = [];
-    const joined = m.authArgs(["login", "codex"], true, "nd-auth-y", (p) => later.push(p));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    let joined: Promise<string[] | null> = Promise.resolve(null);
+    await new Promise<void>((resolve) => {
+      joined = m.authArgs(["login", "codex"], true, "nd-auth-y", (p) => {
+        later.push(p);
+        resolve();
+      });
+    });
     release();
     expect(await started).toContain("github");
     expect(await joined).toContain("codex");
