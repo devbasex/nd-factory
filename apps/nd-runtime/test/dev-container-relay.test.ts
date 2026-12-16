@@ -1,0 +1,204 @@
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable, Writable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { collectDevCommand, collectUserCommand, type CollectResult, type RunAsUser } from "../src/collect.ts";
+import type { CommandRunner } from "../src/command.ts";
+import { createDevContainerRelay } from "../src/dev-container-relay.ts";
+import { type ProbeCache, scanDevContainers } from "../src/dev-containers.ts";
+import type { DevContainerChoice } from "../src/state.ts";
+import { jsonlLine } from "./fixtures/sessions.ts";
+
+// 開発コンテナを作り直さずに、中の会話を集める部分（#793）。本物の docker は打たず、打ったコマンドと標準入力を見る
+
+const ME = 1000;
+const idOf = (n: number): string => n.toString(16).padStart(64, "0");
+const labels = (project: string): Record<string, string> => ({ "com.docker.compose.project": project, "com.docker.compose.service": "dev", "com.docker.compose.container-number": "1", "com.docker.compose.project.working_dir": "/home/me/web" });
+const EMPTY: CollectResult = { op: "collect", containers: [], sessions: [], statuses: [], reads: [] };
+
+type Box = { id: string; name: string; owner?: number; startedAt?: string; labels: Record<string, string> };
+
+let tmp: string;
+beforeEach(async () => {
+  tmp = await realpath(await mkdtemp(join(tmpdir(), "nd-runtime-dev-relay-")));
+  await writeFile(join(tmp, "nd-runtime.mjs"), "// 配布物の見本\n");
+});
+afterEach(async () => {
+  await rm(tmp, { recursive: true, force: true });
+});
+
+/** 偽の docker の上で動かす。`ran` に、持ち主を確かめた後に中で打ったもの（調べるコマンドを除く）を残す */
+function setup(boxes: Box[], choices: readonly DevContainerChoice[] = []) {
+  const world = { boxes, owner: ME, code: 0, answer: EMPTY, ran: [] as { id: string; kind: "install" | "uninstall" | "collect"; args: readonly string[]; input: string }[], recreated: [] as string[], problems: [] as string[] };
+  const docker: CommandRunner = async (args, opts) => {
+    const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+    if (args[0] === "ps") return ok(world.boxes.map((b) => `${b.id}\n`).join(""));
+    if (args[0] === "context") return ok("unix:///var/run/docker.sock\n");
+    if (args[0] === "container") {
+      const line = (b: Box) => `${JSON.stringify({ id: b.id, name: `/${b.name}`, running: true, paused: false, started_at: b.startedAt ?? "t1", read_only: false, labels: b.labels })}\n`;
+      return ok(world.boxes.filter((b) => args.includes(b.id)).map(line).join(""));
+    }
+    const id = args.find((arg) => world.boxes.some((b) => b.id === arg))!;
+    if (args.includes("collect")) {
+      world.ran.push({ id, kind: "collect", args, input: String(opts?.input) });
+      return { ...ok(JSON.stringify(world.answer)), code: world.code };
+    }
+    if (!args.includes("--interactive")) return ok("claude\nv24.1.0 /usr/bin/node\nend\n");
+    world.ran.push({ id, kind: opts?.input === "" ? "uninstall" : "install", args, input: String(opts?.input) });
+    return { ...ok(""), code: world.code };
+  };
+  const deps = { docker, uid: ME, collectorName: "nd-relay-collector", ownerOf: async (path: string) => (path === "/home/me/web" ? world.owner : 0) };
+  const relay = createDevContainerRelay({ ...deps, bundlePath: join(tmp, "nd-runtime.mjs"), choices, onRecreated: (id) => world.recreated.push(id), onProblem: (reason) => world.problems.push(reason) });
+  const cache: ProbeCache = new Map();
+  const scan = async () => (await scanDevContainers(deps, { added: new Set(), known: new Set(), collected: new Set() }, cache))!;
+  const pass = async () => await relay.apply(await scan(), new Set());
+  const want = (id: string, show: boolean) => relay.want([{ docker_container_id: id, show, requested_at: "2026-01-02T00:00:00.000Z" }]);
+  const ran = () => world.ran.map(({ id, kind }) => [id, kind]);
+  return { world, relay, scan, pass, want, ran };
+}
+
+const WEB: Box = { id: idOf(1), name: "web-dev-1", labels: labels("web") };
+const API: Box = { id: idOf(2), name: "api-dev-1", labels: labels("api") };
+
+describe("置く・消す", () => {
+  it("選んだコンテナにだけ 1 回置き、会話のコンテナの ID を返す。選ばなければ、中では何も動かさない", async () => {
+    const at = setup([WEB, API]);
+    await at.pass();
+    expect(at.ran()).toEqual([]);
+    at.want(WEB.id, true);
+    const listed = await at.pass();
+    await at.pass();
+    expect(at.ran()).toEqual([[WEB.id, "install"]]);
+    expect(at.world.ran[0]!.input).toBe(await readFile(join(tmp, "nd-runtime.mjs"), "utf8"));
+    expect(listed.map((c) => [c.name, c.state, c.container_id])).toEqual([["api-dev-1", "not_installed", undefined], ["web-dev-1", "shown", expect.stringMatching(/^web-dev-1-[0-9a-f]{6}$/)]]);
+  });
+
+  it("一覧に無い ID は、何もしない", async () => {
+    const at = setup([WEB]);
+    at.want(idOf(9), true);
+    await at.pass();
+    expect([at.ran(), at.relay.choices()]).toEqual([[], []]);
+  });
+
+  it("調べた後に自分のものでなくなっていれば、置かずに失敗とし、次の回にやり直す", async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    const before = await at.scan();
+    at.world.owner = 2000;
+    expect(await at.relay.apply(before, new Set())).toMatchObject([{ state: "install_failed" }]);
+    expect([at.ran(), at.world.problems]).toEqual([[], ["install_failed"]]);
+    at.world.owner = ME;
+    expect(await at.pass()).toMatchObject([{ state: "shown" }]);
+  });
+
+  it("作り直したコンテナと、起動し直したコンテナに、選び直さなくても置き直し、会話のコンテナの ID を保つ。nd ランタイムを起こし直しても続く", async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    const [first] = await at.pass();
+    at.world.boxes = [{ ...WEB, id: idOf(5) }];
+    expect(await at.pass()).toMatchObject([{ docker_container_id: idOf(5), state: "shown", container_id: first!.container_id }]);
+    expect(at.world.recreated).toEqual([first!.container_id]);
+    at.world.boxes = [{ ...WEB, id: idOf(5), startedAt: "t2" }];
+    await at.pass();
+    expect(at.ran()).toEqual([[WEB.id, "install"], [idOf(5), "install"], [idOf(5), "install"]]);
+    const again = setup([{ ...WEB, id: idOf(6) }], at.relay.choices());
+    expect(await again.pass()).toMatchObject([{ state: "shown", container_id: first!.container_id }]);
+  });
+
+  it("やめると、置いたものを 1 回消して未設置に戻す。消せない間は表示中のままにする", async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    await at.pass();
+    at.want(WEB.id, false);
+    at.world.code = 1;
+    expect(await at.pass()).toMatchObject([{ state: "shown" }]);
+    at.world.code = 0;
+    expect((await at.pass())[0]).toEqual({ docker_container_id: WEB.id, name: "web-dev-1", source: { kind: "compose", name: "web" }, state: "not_installed" });
+    await at.pass();
+    expect(at.ran().map(([, kind]) => kind)).toEqual(["install", "uninstall", "uninstall"]);
+    expect(await at.relay.collect(new Set(), [], undefined)).toEqual([]);
+  });
+});
+
+describe("読む", () => {
+  const shown = async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    const containerId = (await at.pass())[0]!.container_id!;
+    at.world.ran.length = 0;
+    const session = (container_id: string, id: string) => ({ container_id, file: { session_id: id, transcript_path: `/root/.claude/projects/-work-app/${id}.jsonl` }, subagents: [] });
+    return { ...at, containerId, session };
+  };
+
+  it("会話ログのパスにコンテナの ID を付けて返し、渡すときは外す。ほかのコンテナの ID を名乗る会話は捨てる", async () => {
+    const at = await shown();
+    const path = "/root/.claude/projects/-work-app/a.jsonl";
+    at.world.answer = { ...EMPTY, sessions: [at.session(at.containerId, "a"), at.session("other-a1b2c3", "b")] };
+    const [read] = await at.relay.collect(new Set(), [{ container_id: at.containerId, path: `${at.containerId}:${path}`, device: 1, inode: 2, offset: 0 }, { container_id: "other-a1b2c3", path: "other-a1b2c3:/x.jsonl", device: 1, inode: 2, offset: 0 }], undefined);
+    expect(read).toMatchObject({ containerId: at.containerId, fresh: true, result: { containers: [{ container_id: at.containerId, docker_container_id: WEB.id }] } });
+    expect(read!.result.sessions.map((s) => "file" in s && s.file["transcript_path"])).toEqual([`${at.containerId}:${path}`]);
+    expect(JSON.parse(at.world.ran[0]!.input)).toMatchObject({ op: "collect", cursors: [{ path }] });
+  });
+
+  it("自分のものでなくなったコンテナの中では、読むコマンドも動かさず、会話も返さない", async () => {
+    const at = await shown();
+    at.world.owner = 2000;
+    expect(await at.relay.collect(new Set(), [], undefined)).toEqual([]);
+    expect(at.ran()).toEqual([]);
+  });
+
+  it("この回に読めなければ、前の回の会話の一覧を返す", async () => {
+    const at = await shown();
+    at.world.answer = { ...EMPTY, sessions: [at.session(at.containerId, "a")] };
+    const [before] = await at.relay.collect(new Set(), [], undefined);
+    at.world.code = 1;
+    const [after] = await at.relay.collect(new Set(), [], undefined);
+    expect(after).toMatchObject({ fresh: false, result: { sessions: before!.result.sessions } });
+    expect(at.world.problems).toEqual(["not_read"]);
+  });
+});
+
+describe("コンテナの中で読む役（collect --dev・--user-root）", () => {
+  const sink = () => {
+    const chunks: Buffer[] = [];
+    return { out: new Writable({ write: (chunk: Buffer, _e, done) => (chunks.push(chunk), done()) }), text: () => Buffer.concat(chunks).toString("utf8") };
+  };
+  const uid = process.getuid!();
+  const request = (cursors: object[] = []) => ({ op: "collect", cursors, max_bytes: 1_048_576 });
+
+  it("hook が残した置き場の下の会話ログだけを読む。隣の置き場と、ほかの利用者の名前のディレクトリは読まない", async () => {
+    const base = join(tmp, "relay");
+    const place = join(base, String(uid), "c1");
+    const [projects, outside] = [join(tmp, "home", "projects"), join(tmp, "elsewhere")];
+    for (const dir of [join(place, "sessions"), join(place, "projects-links"), join(projects, "-work"), outside, join(base, String(uid + 1))]) await mkdir(dir, { recursive: true });
+    await symlink(projects, join(place, "projects-links", "p1"));
+    const [log, secret] = [join(projects, "-work", "a.jsonl"), join(outside, "b.jsonl")];
+    for (const path of [log, secret]) await writeFile(path, jsonlLine(1));
+    await writeFile(join(place, "sessions", "a.json"), JSON.stringify({ session_id: "a", name: "app", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", container_id: "c1", transcript_path: log }));
+    const asked: number[] = [];
+    const results = new Map<string, string>();
+    // 利用者を替えて子で動かす代わりに、同じ処理を先に打っておく
+    const body = JSON.stringify(request([log, secret].map((path) => ({ container_id: "c1", path, device: 0, inode: 0, offset: 0 }))));
+    const user = sink();
+    expect(await collectUserCommand(join(base, String(uid)), Readable.from([body]), user.out)).toBe(0);
+    results.set(join(base, String(uid)), user.text());
+    const runAs: RunAsUser = (owner, root) => {
+      asked.push(owner.uid);
+      return results.get(root)!;
+    };
+    const dev = sink();
+    expect(await collectDevCommand(base, Readable.from([body]), dev.out, runAs)).toBe(0);
+    const result = JSON.parse(dev.text()) as CollectResult;
+    expect(asked).toEqual([uid]);
+    expect(result.sessions).toMatchObject([{ container_id: "c1", file: { session_id: "a" } }]);
+    expect(result.reads.map((r) => r.path)).toEqual([log]);
+  });
+
+  it("答えと文を渡す要求は受けない", async () => {
+    const dev = sink();
+    const message = { op: "message", container_id: "c1", session_id: "a", message: null };
+    expect(await collectDevCommand(tmp, Readable.from([JSON.stringify(message)]), dev.out, () => "")).toBe(2);
+    expect(dev.text()).toBe("");
+  });
+});

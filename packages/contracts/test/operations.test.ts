@@ -105,6 +105,7 @@ const SHAPED: readonly string[] = [
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
   "dev_containers.list",
+  "dev_containers.update",
   "spend_caps.update",
   "audit_records.list",
 ];
@@ -182,12 +183,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 101 と自分向けの 25 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(101);
+  it("利用者向けの 102 と自分向けの 25 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(102);
     expect(SELF_ROUTES).toHaveLength(25);
-    expect(userOps).toHaveLength(101);
+    expect(userOps).toHaveLength(102);
     expect(selfOps).toHaveLength(25);
-    expect(OPERATIONS).toHaveLength(126);
+    expect(OPERATIONS).toHaveLength(127);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -353,6 +354,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "machine_concurrency.update": ["machine_id"],
   "machine_runtime.update": ["machine_id"],
   "machine_auto_update.update": ["machine_id"],
+  "dev_containers.update": ["machine_id", "docker_container_id"],
   "session_containers.create": "item",
   "machine_registrations.create": "item",
   "machine_registrations.confirm_code": ["machine_id"],
@@ -423,9 +425,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 61 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 62 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(61);
+    expect(shapedWrites).toHaveLength(62);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

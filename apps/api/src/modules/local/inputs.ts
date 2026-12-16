@@ -19,7 +19,7 @@ import { wakeMachines } from "./wake.ts";
 const INPUT_TTL_SECONDS = 86_400;
 
 // 作ってからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる
-const WAKE_WINDOW_MS = 10_000;
+export const WAKE_WINDOW_MS = 10_000;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const ALREADY_DELIVERED = { ok: false, status: 409, reason: "already_delivered" } as const;

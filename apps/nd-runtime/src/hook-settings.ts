@@ -82,6 +82,9 @@ function withHook(settings: Json, command: string): Json {
   return { ...base, hooks };
 }
 
+/** 入れる hook だけを持つ設定のファイルの中身（開発コンテナの `managed-settings.d` に置く） */
+export const hookSettingsText = (command: string): string => `${JSON.stringify(withHook({}, command), null, 2)}\n`;
+
 type SettingsFile = { path: string; text: string | null; value: Json; linked: boolean };
 
 /** Claude Code の既定の設定のディレクトリ */
@@ -173,6 +176,6 @@ export async function settingsWithHook(io: Io, runtime: string, extraDirs: reado
   return found;
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }

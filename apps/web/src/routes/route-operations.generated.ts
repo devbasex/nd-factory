@@ -9,7 +9,7 @@ export const ROUTE_OPERATIONS = {
   R16: ["organizers.list", "approvals.list", "waiting_counts.get", "notices.list", "notices.mark_read"],
   R17: ["machines.list", "machine_runtime.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_queues.list", "issue_candidates.list", "approvals.list", "approvals.get", "approvals.answer", "notices.mark_read"],
   R18: ["teams.create", "github_installations.list", "ndf_auths.get"],
-  R19: ["machines.list", "machines.delete", "machine_teams.update", "machine_concurrency.update", "machine_runtime.update", "machine_auto_update.update", "machine_downloads.list", "local_sessions.list", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list"],
+  R19: ["machines.list", "machines.delete", "machine_teams.update", "machine_concurrency.update", "machine_runtime.update", "machine_auto_update.update", "machine_downloads.list", "local_sessions.list", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update"],
   R20: ["machine_downloads.list", "machines.create", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code"],
   R22: ["repositories.list", "documents.list", "documents.get", "documents.search"],
 } as const;

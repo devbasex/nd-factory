@@ -34,6 +34,14 @@ const SWEEP_AFTER_DAYS = 30;
 /** 後片付けの間隔（ミリ秒） */
 export const SWEEP_EVERY_MS = 86_400_000;
 
+// 画面から表示を始めた開発コンテナに置くもの（dev-container-relay.ts が置く）。配布物と同じディレクトリに並べる
+/** コンテナの ID のファイル */
+export const DEV_CONTAINER_ID_FILE = "container-id";
+/** 共有ディレクトリの親。`<動かした利用者の番号>/<コンテナの ID>/` を、hook が作る */
+export const DEV_RELAY_DIR = "relay";
+/** 共有ディレクトリの中の、会話ログの置き場へのリンク。hook が書く */
+export const PROJECTS_LINKS = "projects-links";
+
 const DAY_MS = 86_400_000;
 const CONTAINER_JSON_MAX_BYTES = 4_096;
 const ACCOUNT_NAME_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
@@ -278,6 +286,15 @@ export async function containerProjectsRoots(root: string, containerId: string):
   return roots;
 }
 
+/** hook が残したリンクの指す、会話ログの置き場の実パス。開発コンテナの中で、Claude Code と同じ利用者で読むときだけ使う */
+async function linkedProjectsRoots(root: string, containerId: string): Promise<readonly string[]> {
+  const links = join(root, containerId, PROJECTS_LINKS);
+  const roots = await Promise.all((await readdir(links).catch(() => [])).map((name) => realpath(join(links, name)).catch(() => null)));
+  return roots.filter((path) => path !== null);
+}
+
+type ProjectsRoots = (root: string, containerId: string) => Promise<readonly string[]>;
+
 /** リンクでない実のディレクトリなら実パス、ほかは null */
 async function realDirectory(path: string): Promise<string | null> {
   const info = await lstat(path).catch(() => null);
@@ -348,11 +365,11 @@ const STATUS_SKIP = { status_too_large: "too_large", status_invalid: "invalid_js
 type CollectBody = Omit<CollectResult, "op"> & { questions: NonNullable<CollectResult["questions"]>; messages: NonNullable<CollectResult["messages"]> };
 
 /** 1 つのコンテナのディレクトリを読み、セッションファイルと status を足す。読めなければ投げる（呼ぶ側がそのコンテナだけを読めない側に回す） */
-async function collectContainer(root: string, id: string, out: CollectBody): Promise<void> {
+async function collectContainer(root: string, id: string, out: CollectBody, rootsOf: ProjectsRoots): Promise<void> {
   const dir = join(root, id);
   const realDir = await realpath(dir);
   const listed = await listSessions(dir, id);
-  const roots = await containerProjectsRoots(root, id);
+  const roots = await rootsOf(root, id);
   for (const item of listed) {
     if (isSkipped(item)) {
       out.sessions.push({ container_id: id, skipped: item.skipped === "container_mismatch" ? "rejected_path" : "unreadable" });
@@ -361,7 +378,7 @@ async function collectContainer(root: string, id: string, out: CollectBody): Pro
     // 会話ログの実パスがこのコンテナのディレクトリの外なら読まない（アカウントの projects をボリュームへ向けていない）
     const written = item.transcriptPath;
     const real = await realpath(written).catch(() => null);
-    if (!written.startsWith(realDir + sep) || (real !== null && !real.startsWith(realDir + sep))) {
+    if (rootsOf === containerProjectsRoots && (!written.startsWith(realDir + sep) || (real !== null && !real.startsWith(realDir + sep)))) {
       out.sessions.push({ container_id: id, skipped: "outside_volume" });
       continue;
     }
@@ -391,7 +408,7 @@ type CollectRead = CollectBody["reads"][number];
  * `cursors` の会話ログを順に読み、合計が `maxBytes` を超える手前で止める。開けない・置き場の外のものは返さない。
  * 1 つの会話ログを読めなくても（属性は取れるが読む権限が無い、など）、その会話ログだけを返さずに次へ進む（ホストは位置を進めない）
  */
-async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: number): Promise<CollectBody["reads"]> {
+async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: number, projectsRoots: ProjectsRoots): Promise<CollectBody["reads"]> {
   const reads: CollectBody["reads"] = [];
   const rootsOf = new Map<string, readonly string[]>();
   let total = 0;
@@ -399,7 +416,7 @@ async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: 
     if (!placeContainerId.safeParse(cursor.container_id).success) continue;
     let read: CollectRead | null;
     try {
-      const roots = rootsOf.get(cursor.container_id) ?? (await containerProjectsRoots(root, cursor.container_id));
+      const roots = rootsOf.get(cursor.container_id) ?? (await projectsRoots(root, cursor.container_id));
       rootsOf.set(cursor.container_id, roots);
       read = await readCursor(cursor, roots);
     } catch {
@@ -415,10 +432,10 @@ async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: 
 }
 
 /** 会話ログの続きを順に読む。開けない・置き場の外のものは返さない */
-async function collectTitles(root: string, logs: Extract<CollectRequest, { op: "titles" }>["logs"]): Promise<Extract<CollectResponse, { op: "titles" }>["scans"]> {
+async function collectTitles(root: string, logs: Extract<CollectRequest, { op: "titles" }>["logs"], rootsOf: ProjectsRoots): Promise<Extract<CollectResponse, { op: "titles" }>["scans"]> {
   const scans: { path: string; scan: TitleScan }[] = [];
   for (const { container_id, path, scan, skip } of logs) {
-    const check = await checkTranscriptPath(path, await containerProjectsRoots(root, container_id));
+    const check = await checkTranscriptPath(path, await rootsOf(root, container_id));
     const next = check.ok ? await scanTitle(check.path, scan, container_id, skip).catch(() => null) : null;
     if (next !== null) scans.push({ path, scan: next });
   }
@@ -448,20 +465,12 @@ async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<Col
  * 収集コンテナの中でだけ動く。標準入力の `collectRequest` を読み、`op: "collect"` なら `root`（/nd-relay）の下のコンテナごとの
  * セッションファイル・status・問いと文の状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "message"` なら会話へ文を置き、`op: "titles"` ならタイトルの元になる値を返し、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
  * 1 つのコンテナのディレクトリを読めなくても、そのコンテナのセッションに `unreadable` を付けて、ほかのコンテナは続ける。
+ * `rootsOf` は、読んでよい会話ログの置き場の決め方。
  * 終了コード: 0 正常・2 入力の形の誤り
  */
-export async function collectCommand(root: string, stdin: Readable, stdout: Writable): Promise<number> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-  let json: unknown;
-  try {
-    json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    return 2;
-  }
-  const parsed = collectRequest.safeParse(json);
-  if (!parsed.success) return 2;
-  const request = parsed.data;
+export async function collectCommand(root: string, stdin: Readable, stdout: Writable, rootsOf: ProjectsRoots = containerProjectsRoots): Promise<number> {
+  const request = await readRequest(stdin);
+  if (request === null) return 2;
   let response: CollectResponse;
   if (request.op === "sweep") {
     response = { op: "sweep", removed: [...(await sweepContainers(root, new Set(request.docker_ids), request.now))] };
@@ -473,7 +482,7 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
     const known = (await containerDirs(root)).includes(request.container_id);
     response = { op: "message", state: known ? await putMessage(join(root, request.container_id), request.session_id, request.message) : null };
   } else if (request.op === "titles") {
-    response = { op: "titles", scans: await collectTitles(root, request.logs) };
+    response = { op: "titles", scans: await collectTitles(root, request.logs, rootsOf) };
   } else {
     const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
     for (const id of await containerDirs(root)) {
@@ -487,25 +496,79 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
         ...(meta?.dockerContainerId == null ? {} : { docker_container_id: meta.dockerContainerId }),
       });
       try {
-        await collectContainer(root, id, body);
+        await collectContainer(root, id, body, rootsOf);
         body.questions.push(...(await listQuestions(join(root, id))).map((question) => ({ container_id: id, ...question })));
         body.messages.push(...(await listMessages(join(root, id))).map((message) => ({ container_id: id, ...message })));
       } catch {
         body.sessions.push({ container_id: id, skipped: "unreadable" });
       }
     }
-    body.reads = await collectReads(root, request.cursors, request.max_bytes);
+    body.reads = await collectReads(root, request.cursors, request.max_bytes, rootsOf);
     if (request.changed_since !== undefined) {
       body.changed_logs = [];
       for (const { container_id } of body.containers) {
         // 一覧を作れなかったコンテナは載せない（ホストはそのコンテナの分を送らずに、次の回に見直す）
-        const logs = await listChangedLogs(await containerProjectsRoots(root, container_id), request.changed_since).catch(() => null);
+        const logs = await listChangedLogs(await rootsOf(root, container_id), request.changed_since).catch(() => null);
         if (logs !== null) body.changed_logs.push({ container_id, logs });
       }
     }
     response = { op: "collect", ...body };
   }
-  await new Promise<void>((resolve, reject) => stdout.write(JSON.stringify(response), (error) => (error ? reject(error) : resolve())));
+  await writeResponse(stdout, response);
+  return 0;
+}
+
+async function readRequest(stdin: Readable): Promise<CollectRequest | null> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  try {
+    return collectRequest.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  } catch {
+    return null;
+  }
+}
+
+const writeResponse = (stdout: Writable, response: CollectResponse): Promise<void> =>
+  new Promise<void>((resolve, reject) => stdout.write(JSON.stringify(response), (error) => (error ? reject(error) : resolve())));
+
+// ---- 画面から表示を始めた開発コンテナの中 ----
+
+/** 利用者 1 人分の `collect --user-root <root>` を、その利用者で動かし、標準出力を返す。失敗は投げる */
+export type RunAsUser = (owner: { uid: number; gid: number }, root: string, input: string) => string;
+
+/** 開発コンテナの中で、Claude Code と同じ利用者で動く。hook が残した置き場の下の会話ログだけを開く */
+export const collectUserCommand = (root: string, stdin: Readable, stdout: Writable): Promise<number> => collectCommand(root, stdin, stdout, linkedProjectsRoots);
+
+/**
+ * 開発コンテナの中で root で動き、共有ディレクトリ（`<base>/<利用者の番号>/`）ごとに、その利用者で読ませた結果を 1 つにつなぐ。
+ * root のまま会話ログを開くと、その利用者に読めないファイルまで読めるため、利用者を替える。1 人分でも読めなければ投げる（ホストは前の値を保つ）。
+ * 受けるのは読むことだけで、答えと文は断る。終了コード: 0 正常・2 受けない要求
+ */
+export async function collectDevCommand(base: string, stdin: Readable, stdout: Writable, runAs: RunAsUser): Promise<number> {
+  const request = await readRequest(stdin);
+  if (request === null || (request.op !== "collect" && request.op !== "titles")) return 2;
+  const responses: CollectResponse[] = [];
+  for (const name of await readdir(base)) {
+    const root = join(base, name);
+    const info = await lstat(root);
+    // ほかの利用者の名前で作られたディレクトリは読まない
+    if (!info.isDirectory() || String(info.uid) !== name) continue;
+    responses.push(collectResponse.parse(JSON.parse(runAs({ uid: info.uid, gid: info.gid }, root, JSON.stringify(request)))));
+  }
+  const reads = responses.flatMap((r) => (r.op === "collect" ? [r] : []));
+  await writeResponse(
+    stdout,
+    request.op === "titles"
+      ? { op: "titles", scans: responses.flatMap((r) => (r.op === "titles" ? r.scans : [])) }
+      : {
+          op: "collect",
+          containers: reads.flatMap((r) => r.containers),
+          sessions: reads.flatMap((r) => r.sessions),
+          statuses: reads.flatMap((r) => r.statuses),
+          reads: reads.flatMap((r) => r.reads),
+          ...(request.changed_since === undefined ? {} : { changed_logs: reads.flatMap((r) => r.changed_logs ?? []) }),
+        },
+  );
   return 0;
 }
 

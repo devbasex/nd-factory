@@ -1,12 +1,14 @@
 import type { DevContainer } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
-import { bodyOf, heartbeatBody, machineRowNow, MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
-import { delegation, human, MCH as WORLD_MCH, MEMBER, OWNER, world } from "./world.ts";
+import { bodyOf, fakeConnections, heartbeatBody, machineRowNow, MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
+import { delegation, human, INC, MCH as WORLD_MCH, MEMBER, OWNER, refusal, world } from "./world.ts";
 import { buildDevContainersWrite } from "../../src/modules/local/dev-containers.ts";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { connectionCodec } from "@nd-factory/contracts/rows/local";
 
-// 開発コンテナの一覧（#792。machines.md の「開発コンテナの一覧」）
+// 開発コンテナの一覧（#792）と、会話の表示の選び（#793）。machines.md の「開発コンテナの一覧」
 
 const container = (name: string, state: DevContainer["state"] = "not_installed"): DevContainer => ({ docker_container_id: "a".repeat(64), name, source: { kind: "compose", name: "web" }, state });
 
@@ -20,11 +22,63 @@ describe("dev_containers.list", () => {
     const read = async (principal = human(OWNER)) => (await w.read(principal, "dev_containers.list", { machine_id: WORLD_MCH })).items;
     expect(await read()).toEqual([]);
     for (const items of [[container("old")], [container("dev-1"), container("dev-2", "stopped")]]) expect((await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, items, w.now.ms)])).ok).toBe(true);
-    const row = { machine_id: WORLD_MCH, items: [container("dev-1"), container("dev-2", "stopped")], reported_at: new Date(w.now.ms).toISOString() };
+    const row = { machine_id: WORLD_MCH, items: [{ ...container("dev-1"), requested: null }, { ...container("dev-2", "stopped"), requested: null }], reported_at: new Date(w.now.ms).toISOString() };
     expect(await read()).toEqual([row]);
     expect(await read(human(MEMBER))).toEqual([]);
     expect(await read(withMachines)).toEqual([row]);
     expect(await read(delegation(OWNER))).toEqual([]);
+  });
+});
+
+describe("dev_containers.update", () => {
+  const ID = "a".repeat(64);
+  const setup = async (items = [container("dev-1")]) => {
+    const connections = fakeConnections();
+    const w = world({ connections });
+    w.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: WORLD_MCH, connection_id: "conn-1", connected_at: new Date(w.now.ms).toISOString(), expire_at: Math.floor(w.now.ms / 1000) + 3600 }));
+    const report = async (next: readonly DevContainer[]) => expect((await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, next, w.now.ms)])).ok).toBe(true);
+    await report(items);
+    const update = (show: boolean, over: object = {}, principal = human(OWNER)) => w.call(principal, "dev_containers.update", { machine_id: WORLD_MCH, docker_container_id: ID, show, ...over }, false);
+    const requested = async () => ((await w.read(human(OWNER), "dev_containers.list", { machine_id: WORLD_MCH })).items[0]?.["items"] as { requested: string | null }[]).map((c) => c.requested);
+    const requests = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${WORLD_MCH}` })?.["dev_container_requests"];
+    return { w, connections, report, update, requested, requests };
+  };
+
+  it("選びを行に残し、直後に一覧を読むと PC を起こす。nd ランタイムが済ませて知らせると、待ちの表示が消える。やめるときも同じ", async () => {
+    const at = await setup();
+    expect(await at.update(true)).toEqual({ ok: true, item: { machine_id: WORLD_MCH, docker_container_id: ID, show: true } });
+    expect(at.requests()).toEqual([{ docker_container_id: ID, show: true, requested_at: new Date(at.w.now.ms).toISOString() }]);
+    expect(await at.requested()).toEqual(["show"]);
+    expect(at.connections.posted.map((p) => p.connectionId)).toEqual(["conn-1"]);
+    const shown: DevContainer = { ...container("dev-1", "shown"), container_id: "dev-1-a1b2c3" };
+    await at.report([shown]);
+    expect(await at.requested()).toEqual([null]);
+    await at.update(false);
+    expect(await at.requested()).toEqual(["hide"]);
+    await at.report([container("dev-1")]);
+    expect(await at.requested()).toEqual([null]);
+  });
+
+  it("選んでから時間がたった後と、できない理由が届いた後は、PC を起こさない", async () => {
+    const at = await setup();
+    await at.update(true);
+    at.w.now.ms += 10_000;
+    expect(await at.requested()).toEqual(["show"]);
+    at.w.now.ms -= 10_000;
+    await at.report([container("dev-1", "install_failed")]);
+    expect(await at.requested()).toEqual([null]);
+    expect(at.connections.posted).toEqual([]);
+    // 置けずにやり直している間も、やめられる
+    await at.update(false);
+    expect(await at.requested()).toEqual(["hide"]);
+  });
+
+  it("マシンの一覧に無いコンテナの ID と、ほかの人のマシンは 404 にし、何も残さない。委任した AI は打てない", async () => {
+    const at = await setup();
+    expect(await at.update(true, { docker_container_id: "b".repeat(64) })).toEqual(refusal(404, "not_found"));
+    expect(await at.update(true, {}, human(MEMBER))).toEqual(refusal(404, "not_found"));
+    expect(await at.update(true, {}, withMachines)).not.toMatchObject({ ok: true });
+    expect(at.requests()).toBeUndefined();
   });
 });
 
@@ -42,5 +96,18 @@ describe("ハートビートの dev_containers", () => {
     expect(paused.statusCode).toBe(400);
     expect(rowOf(e)).toMatchObject({ items: [container("dev-1")] });
     expect(machineRowNow(e)).toMatchObject({ paused: false });
+  });
+
+  it("持ち主の選びを応答で渡す。知らせた一覧から消えたコンテナの選びは落とす", async () => {
+    const e = await newEnv();
+    const first = await register(e, { dev_containers: [container("dev-1")] });
+    const wanted = [{ docker_container_id: "a".repeat(64), show: true, requested_at: new Date(NOW).toISOString() }];
+    e.table.seed("local", { ...machineRowNow(e), dev_container_requests: wanted } as never);
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(bodyOf(second)["dev_containers_wanted"]).toEqual(wanted);
+    const third = await send(e, { token: String(bodyOf(second)["token"]), nonce: second.headers["DPoP-Nonce"] ?? "", body: heartbeatBody({ dev_containers: [] }) });
+    expect(third.statusCode).toBe(200);
+    expect(bodyOf(third)["dev_containers_wanted"]).toBeUndefined();
+    expect(machineRowNow(e)).toMatchObject({ dev_container_requests: [] });
   });
 });

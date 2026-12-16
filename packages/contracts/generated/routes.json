@@ -617,6 +617,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/dev_containers/update",
+    "operation": "dev_containers.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"

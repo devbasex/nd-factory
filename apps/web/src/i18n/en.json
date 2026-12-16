@@ -1614,6 +1614,13 @@
         "invalid": "Choose again whether to update automatically"
       }
     },
+    "dev_containers_update": {
+      "show": {
+        "label": "Show conversations",
+        "required": "Choose whether to show conversations",
+        "invalid": "Choose again whether to show conversations"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "Monthly cap",
@@ -2459,16 +2466,37 @@
         "none": "No dev containers with Claude Code",
         "notReported": "Not received from the machine yet",
         "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to 0.5.0 or later to see it. Machines that are paused, or set not to send conversations, do not send the list.",
-        "lead": "Dev containers you created on this machine.",
+        "lead": "Dev containers you created on this machine. You can show their Claude Code conversations without recreating the container.",
         "states": {
           "not_installed": "Running ・ conversations are not shown",
           "shown": "Running ・ conversations are shown",
           "node_missing": "Running ・ install Node.js 24 or later in the container to show conversations, then run `nd-runtime dev-containers` on the machine",
           "read_only": "Running ・ the container is read-only, so conversations cannot be shown. Recreate it as writable",
-          "stopped": "Stopped ・ start it to show conversations"
+          "stopped": "Stopped ・ start it to show conversations",
+          "install_failed": "Running ・ could not prepare to show conversations. Retrying every minute"
         },
         "missing": "If a container is not listed",
-        "missingHelp": "Containers without Claude Code, and containers that cannot be confirmed as yours, are not shown. Run `nd-runtime dev-containers` on the machine to see why."
+        "missingHelp": "Containers without Claude Code, and containers that cannot be confirmed as yours, are not shown. Run `nd-runtime dev-containers` on the machine to see why.",
+        "shownCount": "Running ・ showing {{count}} conversations ・ view only",
+        "shownNone": "Running ・ no conversations yet. They appear from the next message ・ view only",
+        "show": "Show conversations",
+        "hide": "Stop showing",
+        "showRequested": "Asked the machine to start showing conversations",
+        "hideRequested": "Asked the machine to stop showing conversations",
+        "requested": {
+          "show": "Preparing… (if this does not finish, update the nd runtime to 0.6.0 or later and check that the machine is not paused)",
+          "hide": "Stopping…"
+        },
+        "confirm": {
+          "title": "Show the conversations in {{name}}?",
+          "keep": "The container is not recreated. A hook that sends conversations is added",
+          "history": "Running conversations appear from the next message, including what came before",
+          "stored": "Conversations are stored on the server for 30 days, and only you can read them",
+          "recreated": "They keep being shown after you recreate the container",
+          "ok": "Show",
+          "cancel": "Cancel"
+        },
+        "readOnlyNote": "Conversations you start showing here are view only. You cannot send messages or answer questions from the screen yet."
       },
       "limits": "Concurrency limit",
       "teams": "Teams to use",

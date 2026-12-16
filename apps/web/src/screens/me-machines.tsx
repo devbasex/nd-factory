@@ -218,7 +218,14 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         title: "settings.machines.devContainers.title",
         state: null,
         value: <DevContainersSummary value={devContainers.value} />,
-        body: <DevContainersPanel {...devContainers} />,
+        body: (
+          <DevContainersPanel
+            {...devContainers}
+            client={client}
+            io={io}
+            conversations={(containerId) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length}
+          />
+        ),
       },
       {
         id: "limits",

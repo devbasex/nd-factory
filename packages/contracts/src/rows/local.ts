@@ -103,6 +103,29 @@ export const runtimeUpdate = z.object({
 });
 export type RuntimeUpdate = z.infer<typeof runtimeUpdate>;
 
+// 利用者の開発コンテナ（docs/nd-factory/detail/machines.md の「開発コンテナの一覧」）。nd ランタイムが、自分のものと確かめ、中に Claude Code があるものだけを送る。
+// フォルダのパスと環境変数は持たない
+export const DEV_CONTAINERS_MAX = 64;
+export const DEV_CONTAINER_NAME_MAX = 128;
+// not_installed まだ会話を集めていない・shown 会話を集めている・install_failed 会話を集めるための設置に失敗し、試し直している・node_missing Node.js 24 以降が無い・read_only 中に書き込めない・stopped 止まっている
+export const devContainerState = z.enum(["not_installed", "shown", "install_failed", "node_missing", "read_only", "stopped"]);
+const devContainerName = z.string().min(1).max(DEV_CONTAINER_NAME_MAX);
+export const devContainer = z.strictObject({
+  // Docker のコンテナの ID
+  docker_container_id: sha256Hex,
+  name: devContainerName,
+  // 何から作ったか。compose はプロジェクトの名前、devcontainer はフォルダの名前（パスでない）。どちらでもなければ null
+  source: z.strictObject({ kind: z.enum(["compose", "devcontainer"]), name: devContainerName }).nullable(),
+  state: devContainerState,
+  // 中の会話のコンテナの ID。画面から表示を始め、nd ランタイムが設置しているものだけが持つ（設置の手順を済ませたものには無い）
+  container_id: placeContainerId.optional(),
+});
+export type DevContainer = z.infer<typeof devContainer>;
+
+// 持ち主が画面で選んだ、開発コンテナの会話の表示（#793）。マシンの行に、選んだ順に持つ。作り直した後のコンテナへの引き継ぎは nd ランタイムが行う
+export const devContainerRequest = z.strictObject({ docker_container_id: sha256Hex, show: z.boolean(), requested_at: utcDateTime });
+export type DevContainerRequest = z.infer<typeof devContainerRequest>;
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
@@ -136,6 +159,8 @@ export const machineRow = overwriteRow(1, {
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).optional(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
+  // 持ち主が選んだ、開発コンテナの会話の表示。最後に知らせた一覧に無いコンテナの分は、ハートビートのたびに落とす
+  dev_container_requests: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // nd ランタイムを自動で更新するか（#700）。持ち主が決めていなければ無く、更新する
   runtime_auto_update: z.boolean().optional(),
   // 最後の nd ランタイムの更新（#700）
@@ -625,23 +650,6 @@ export const authStatesRow = overwriteRow(1, {
 });
 export type AuthStatesRow = z.infer<typeof authStatesRow>;
 export const authStatesKey = (row: Pick<AuthStatesRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "AUTHS" });
-
-// 利用者の開発コンテナ（docs/nd-factory/detail/machines.md の「開発コンテナの一覧」）。nd ランタイムが、自分のものと確かめ、中に Claude Code があるものだけを送る。
-// フォルダのパスと環境変数は持たない
-export const DEV_CONTAINERS_MAX = 64;
-export const DEV_CONTAINER_NAME_MAX = 128;
-// not_installed まだ会話を集めていない・shown 設置の手順を済ませ、会話を集めている・node_missing Node.js 24 以降が無い・read_only 中に書き込めない・stopped 止まっている
-export const devContainerState = z.enum(["not_installed", "shown", "node_missing", "read_only", "stopped"]);
-const devContainerName = z.string().min(1).max(DEV_CONTAINER_NAME_MAX);
-export const devContainer = z.strictObject({
-  // Docker のコンテナの ID
-  docker_container_id: sha256Hex,
-  name: devContainerName,
-  // 何から作ったか。compose はプロジェクトの名前、devcontainer はフォルダの名前（パスでない）。どちらでもなければ null
-  source: z.strictObject({ kind: z.enum(["compose", "devcontainer"]), name: devContainerName }).nullable(),
-  state: devContainerState,
-});
-export type DevContainer = z.infer<typeof devContainer>;
 
 // マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
 export const devContainersRow = overwriteRow(1, {
