@@ -12,7 +12,7 @@ import { closeSessionMessages, endWork, startWork, waitForInterrupt, waitForMess
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain } from "./relay-chain.ts";
-import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, workingPath } from "./sessions.ts";
+import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
@@ -177,7 +177,7 @@ async function noteProjects(relay: string, projects: string): Promise<void> {
 
 /** 終わった会話のセッションファイルと印を消し、問いと文の受け渡しを閉じる */
 async function closeSession(relay: string, id: string): Promise<void> {
-  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id)]) await rm(path, { force: true });
+  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id), thresholdsPath(relay, id)]) await rm(path, { force: true });
   await closeSessionQuestions(relay, id);
   await closeSessionMessages(relay, id);
 }

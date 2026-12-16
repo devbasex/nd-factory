@@ -24,21 +24,29 @@ export function usageLevel(used: number | undefined): { percent: number; level: 
   return { percent: Math.floor(used), level: used >= WARN_FROM ? "warn" : used >= NOTE_FROM ? "note" : "plain" };
 }
 
-// token の量の表し方。1,000 未満はそのまま、100 万未満は `252k`、100 万以上は `1.2M`。切り替えのしきい値に届く前に届いたと見せないよう、端数は切り捨てる
-function tokensText(tokens: number): string {
+// token の量の表し方。1,000 未満はそのまま、100 万未満は `252k`、100 万以上は `1.2M`、1,000 万以上は `42M`。切り替えのしきい値に届く前に届いたと見せないよう、端数は切り捨てる
+export function tokensText(tokens: number): string {
   if (tokens < 1_000) return String(tokens);
   if (tokens < 1_000_000) return `${Math.floor(tokens / 1_000)}k`;
-  return `${(Math.floor(tokens / 100_000) / 10).toFixed(1)}M`;
+  if (tokens < 10_000_000) return `${(Math.floor(tokens / 100_000) / 10).toFixed(1)}M`;
+  return `${Math.floor(tokens / 1_000_000)}M`;
 }
 
+// reached は、量が NDF の運用上限に達したこと
+export type ContextLevel = UsageLevel | "reached";
+
 // コンテキストの見せ方。画面と端末の 1 行が同じ決まりで出す。量を送らない古い nd ランタイムの値は、使用率とウィンドウの大きさから逆算する。
-// 注意と警告は使用率で分ける。量が分からなければ null
-export function contextUsage(context: LocalSessionStatus["context"]): { text: string; level: UsageLevel } | null {
-  const { used_tokens: sent, used_percentage: percentage, window_size: size } = context ?? {};
+// 運用上限が届いていれば、量に並べる。判断開始の値からは、使用率が低くても注意にする。量が分からなければ null
+export function contextUsage(context: LocalSessionStatus["context"]): { text: string; level: ContextLevel } | null {
+  const { used_tokens: sent, used_percentage: percentage, window_size: size, decide_from: decideFrom, limit } = context ?? {};
   const used = usageLevel(percentage);
   const estimated = used === null || percentage === undefined || size === undefined ? undefined : Math.round((percentage * size) / 100);
   const tokens = sent ?? estimated;
-  return tokens === undefined ? null : { text: tokensText(tokens), level: used?.level ?? "plain" };
+  if (tokens === undefined) return null;
+  const text = limit === undefined ? tokensText(tokens) : `${tokensText(tokens)} / ${tokensText(limit)}`;
+  if (limit !== undefined && tokens >= limit) return { text, level: "reached" };
+  const level = used?.level ?? "plain";
+  return { text, level: level === "plain" && decideFrom !== undefined && tokens >= decideFrom ? "note" : level };
 }
 
 // 項目の定義（並びと上限は設計書の表のとおり）。読む側と返す側の形と公開の型は、どれもこの 1 か所から組み立てる。
@@ -52,8 +60,11 @@ const fields = {
   updated_at: utcDateTime,
   model: { id: str(128), display_name: str(128) },
   effort: str(32),
-  context: { used_tokens: z.int().min(0), used_percentage: pct, window_size: z.int().min(1) },
-  cost_usd: pct,
+  // decide_from と limit は、`ndf relay context resolve` が返す判断開始の値と運用上限
+  context: { used_tokens: z.int().min(0), used_percentage: pct, window_size: z.int().min(1), decide_from: z.int().min(1), limit: z.int().min(1) },
+  // 従量で払うセッションの費用。月額固定か、どちらか分からないセッションには付けない。
+  // 前の nd ランタイムは、どちらでも API 換算の額を `cost_usd` で送る。知らない項目として落ちるので、画面に出ない（#884）
+  usd_metered: pct,
   rate_limits: { five_hour_used_percentage: pct, seven_day_used_percentage: pct },
   claude_code_version: str(32),
   workspace: { repository: str(128), branch: str(256), commit },

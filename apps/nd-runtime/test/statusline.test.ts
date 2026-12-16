@@ -68,7 +68,7 @@ const written = async (): Promise<unknown> => JSON.parse(await readFile(join(ses
 describe("statusline", () => {
   it("入力の見本から契約の形のファイルを書き、同じ中身の 1 行を出す。知らない項目・会話ログの場所・フルパスは書かない", async () => {
     const result = await run(JSON.stringify(sample({ unknown: "ひみつ" })), { env: { CLAUDE_CONFIG_DIR: "/work/.nd/home/.claude/ndf/accounts/acme-dev" } });
-    expect([result.code, result.out, result.err]).toEqual([0, ["Opus 5.5 · effort high · コンテキスト 252k · $1.28 · 5 時間 31% · 7 日 12%"], []]);
+    expect([result.code, result.out, result.err]).toEqual([0, ["Opus 5.5 · effort high · コンテキスト 252k · 5 時間 31% · 7 日 12%"], []]);
     const status = await written();
     expect(status).toEqual({
       schema: 1,
@@ -76,13 +76,34 @@ describe("statusline", () => {
       model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
       effort: "high",
       context: { used_tokens: 252345, used_percentage: 64, window_size: 400000 },
-      cost_usd: 1.2801,
       rate_limits: { five_hour_used_percentage: 31.4, seven_day_used_percentage: 12 },
       claude_code_version: "2.1.346",
       workspace: { repository: "acme/web", branch: "main", commit: COMMIT },
       account_label: "acme-dev",
     });
     expect(parseLocalSessionStatus(status)).toEqual(status);
+  });
+
+  it.each<[string, NodeJS.ProcessEnv]>([
+    ["Bedrock", { CLAUDE_CODE_USE_BEDROCK: "1" }],
+    ["Vertex AI", { CLAUDE_CODE_USE_VERTEX: "true" }],
+    ["Microsoft Foundry", { CLAUDE_CODE_USE_FOUNDRY: "1" }],
+    ["API キー", { ANTHROPIC_API_KEY: "acme-dummy" }],
+    ["NDF の中継の従量の接続", { NDF_CLAUDE_ACCOUNT: "metered" }],
+    ["NDF の中継の API キー", { NDF_CLAUDE_ACCOUNT: "key:acme" }],
+  ])("従量のセッション（%s）では、費用を書き、ドルで出す（#884）", async (_name, env) => {
+    expect((await run(JSON.stringify(sample({ rate_limits: undefined })), { env })).out).toEqual(["Opus 5.5 · effort high · コンテキスト 252k · $1.28"]);
+    expect(await written()).toMatchObject({ usd_metered: 1.2801 });
+  });
+
+  it.each<[string, NodeJS.ProcessEnv, Record<string, unknown>]>([
+    ["利用上限が渡る月額固定で、API キーの変数も残っている", { ANTHROPIC_API_KEY: "acme-dummy" }, {}],
+    ["手掛かりが無い", {}, { rate_limits: undefined }],
+    ["クラウドの接続を切っている", { CLAUDE_CODE_USE_BEDROCK: "0", ANTHROPIC_API_KEY: "" }, { rate_limits: undefined }],
+    ["NDF のアカウントの名前が metered で始まるだけ", { NDF_CLAUDE_ACCOUNT: "metered-team" }, { rate_limits: undefined }],
+  ])("月額固定か分からないセッション（%s）では、費用を書かず、ドルも出さない（#884）", async (_name, env, over) => {
+    expect((await run(JSON.stringify(sample(over)), { env })).out.join()).not.toContain("$");
+    expect(JSON.stringify(await written())).not.toMatch(/usd|1\.28/);
   });
 
   it("欠けた項目と null の項目は、0 にせず、書きも出しもしない", async () => {
@@ -131,6 +152,49 @@ describe("statusline", () => {
     expect([failed.code, failed.out.length, failed.err.length]).toEqual([0, 1, 1]);
   });
 
+  describe("NDF の会話の量のしきい値（#881）", () => {
+    /** 偽の `ndf`。打たれた引数・作業場所・環境変数を `calls` に残し、`body` を動かす */
+    async function fakeNdf(body: string): Promise<{ PATH: string; NDF_CONTEXT_LIMIT: string }> {
+      const bin = join(home, "bin");
+      await mkdir(bin, { recursive: true });
+      await writeFile(join(bin, "ndf"), `#!/bin/sh\necho "$* $PWD $NDF_CONTEXT_LIMIT" >> '${home}/calls'\n${body}\n`, { mode: 0o755 });
+      return { PATH: `${bin}:/usr/bin:/bin`, NDF_CONTEXT_LIMIT: "260000" };
+    }
+    const answer = (decide: number, limit: number): string => `echo '${JSON.stringify({ tool: "relay", metrics: { decide_from: decide, limit } })}'`;
+    const calls = async (): Promise<string[]> => (await readFile(join(home, "calls"), "utf8")).trim().split("\n");
+    const input = (): string => JSON.stringify(sample({ workspace: { current_dir: home } }));
+    const thresholds = (): string => join(sessions, `${SESSION}.thresholds`);
+
+    it("会話の作業場所と環境変数で `ndf relay context resolve` に聞いて状態に書き、次の更新では聞き直さず、端末の 1 行にも出す", async () => {
+      const env = await fakeNdf(answer(200_000, 250_000));
+      await run(input(), { env });
+      expect(await written()).toMatchObject({ context: { used_tokens: 252345, decide_from: 200_000, limit: 250_000 } });
+      const next = await run(input(), { env });
+      expect(next.out.join()).toContain("コンテキスト 252k / 250k（上限）");
+      expect(await written()).toMatchObject({ context: { limit: 250_000 } });
+      expect(await calls()).toEqual([`relay context resolve ${home} 260000`]);
+    });
+
+    it("控えが古くなると聞き直し、読めなければ前の値を残す", async () => {
+      const env = await fakeNdf(answer(300_000, 400_000));
+      const old = JSON.stringify({ tried_at: 0, value: { decide_from: 200_000, limit: 250_000 } });
+      await writeFile(thresholds(), old);
+      await run(input(), { env });
+      expect(await written()).toMatchObject({ context: { decide_from: 300_000, limit: 400_000 } });
+      await writeFile(thresholds(), old);
+      await run(input(), { env: await fakeNdf("exit 2") });
+      expect(await written()).toMatchObject({ context: { decide_from: 200_000, limit: 250_000 } });
+      expect(await calls()).toHaveLength(2);
+    });
+
+    it("控えが壊れていても、ndf が無くても、しきい値の無い状態を書く", async () => {
+      await writeFile(thresholds(), "{");
+      const result = await run(input());
+      expect([result.code, result.out.length, result.err]).toEqual([0, 1, []]);
+      expect(((await written()) as { context: object }).context).toEqual({ used_tokens: 252345, used_percentage: 64, window_size: 400000 });
+    });
+  });
+
   describe("NDF の表示を包んだとき（#831）", () => {
     /** 入れた設定のコマンドの `statusline` の後を、シェルと同じく `~` を開いて返す。表示の本体は `body` */
     async function installed(body: string): Promise<string[]> {
@@ -151,13 +215,13 @@ describe("statusline", () => {
       const display = await installed("printf '\\033[0;36mNDF\\033[0m\\n%s' \"$(tail -c 8)\"\n");
       const result = await run(JSON.stringify(sample({ last: "もも" })), { display });
       expect([result.code, result.out, result.err]).toEqual([0, ['\u001b[0;36mNDF\u001b[0m\nもも"}'], []]);
-      expect(await written()).toMatchObject({ model: { display_name: "Opus 5.5" }, context: { used_tokens: 252345 }, cost_usd: 1.2801 });
+      expect(await written()).toMatchObject({ model: { display_name: "Opus 5.5" }, context: { used_tokens: 252345 } });
     });
 
     it("入力の形が読めなくても NDF の表示を出し、NDF の表示が動かなければ nd ランタイムの 1 行を出す", async () => {
       expect((await run("{", { display: await installed("echo NDF\n") })).out).toEqual(["NDF"]);
       expect((await run(JSON.stringify(sample()), { display: await installed("echo 途中; exit 3\n") })).out.join()).toContain("Opus 5.5 · ");
-      expect(await written()).toMatchObject({ cost_usd: 1.2801 });
+      expect(await written()).toMatchObject({ context: { used_tokens: 252345 } });
     });
   });
 

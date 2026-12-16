@@ -153,7 +153,7 @@ describe("新しい項目の無い古い NDF", () => {
     runs: [run(1, "running"), run(9, "stopped", { step: "check", reason: "検査が落ちた", usd: 1.25 }), run(5, "done", { step: "close", pr: 20 })],
   });
 
-  it("今の ndf run --status の範囲（状態・工程・費用）で出す", () => {
+  it("今の ndf run --status の範囲（状態・工程）で出す", () => {
     const { host } = render(<QueuePanelBody queue={old} receivedAt={null} stopped={false} search="" now={NOW} />);
     expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toContain("同時実行 1");
     expect(host.querySelector('[data-part="queue-slots"]')?.textContent).not.toContain("/");
@@ -163,11 +163,11 @@ describe("新しい項目の無い古い NDF", () => {
     expect(groupOf(host, "acme-app/#5")).toBe("done");
   });
 
-  it("実行の詳細は、工程ごとの経過の代わりに今の工程と費用を出す", () => {
+  it("実行の詳細は、工程ごとの経過の代わりに今の工程を出す。トークン量が無ければ欄ごと出さず、API 換算のドルも出さない（#884）", () => {
     const { host } = render(<RunDetailBody queue={old} repo="acme-app" issue={9} search="?panel=run&repo=acme-app&issue=9" />);
     const text = host.textContent ?? "";
     expect(text).toContain("今の工程: check");
-    expect(text).toContain("$1.25");
+    expect(text).not.toMatch(/\$|トークン|費用/);
     expect(text).toContain("検査が落ちた");
     expect(host.querySelector('[data-part="run-no-steps"]')).not.toBeNull();
   });
@@ -194,12 +194,13 @@ describe("新しい項目の無い古い NDF", () => {
 });
 
 describe("実行の詳細", () => {
-  it("工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用を出す", () => {
+  it("工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出し、API 換算のドルを出さない", () => {
     const queue = queueOf({
       items: [item("#5", "stuck", { title: "一覧を直す" })],
       runs: [
         run(5, "stopped", {
           usd: 2,
+          tokens: { used: 1_800_000, cache_read: 42_000_000 },
           steps: [
             { id: "build", label: "コードを書く", state: "done", seconds: 600, retries: 0, output: null },
             { id: "check", label: "検査する", state: "failed", seconds: 412, retries: 3, output: { text: "1 failed, 210 passed", truncated: true } },
@@ -224,7 +225,16 @@ describe("実行の詳細", () => {
     expect(check).toContain("先頭部分は省略しています");
     expect(host.querySelector('[data-step="next"]')?.textContent).toContain("brand_new");
     expect(host.textContent).toContain("一覧を直す");
-    expect(host.textContent).toContain("$2.00");
+    expect(host.querySelector('[data-part="run-tokens"]')?.textContent).toBe("1.8M トークン（ほかにキャッシュの読み取り 42M）");
+    expect(host.textContent).not.toContain("$");
+  });
+
+  it("従量で払った実行では、トークン量に加えて、払った額だけを費用に出す（#884）", () => {
+    const queue = queueOf({ runs: [run(5, "done", { usd: 2, usd_metered: 0.12, tokens: { used: 950_000, cache_read: 0 } })] });
+    const text = render(<RunDetailBody queue={queue} repo="acme-app" issue={5} search="?panel=run" />).host.textContent;
+    expect(text).toContain("950k トークン（ほかにキャッシュの読み取り 0）");
+    expect(text).toContain("費用 $0.12");
+    expect(text).not.toContain("$2.00");
   });
 
   it("キューに無い実行を指したら、無いと出す", () => {
@@ -286,6 +296,19 @@ describe("行と帯の進み（#761）", () => {
     expect(panel(queue).querySelector('[data-part="queue-no-waiting"]')?.textContent).toContain("12.4.0");
     // 待機を返す版では、0 は本当に無いこと
     expect(band({ ...queue, command: "supervisor" })).toBe("待機中 0");
+  });
+
+  it.each([
+    ["キュー", runOnly(run(9, "running"))],
+    ["実行", queueOf({ command: "supervisor" })],
+    ["キュー（動いている実行も無い）", runOnly()],
+  ])("%sの読み取りに失敗したら、更新も始め方も案内せず、待機中 0 と言い切らない（#905）", (_name, read) => {
+    const queue: SessionQueue = { ...read, unread: true };
+    const host = panel(queue);
+    expect(host.querySelector('[data-part="queue-unread"]')).not.toBeNull();
+    expect(host.querySelector('[data-part="queue-no-waiting"], [data-part="queue-empty"]')).toBeNull();
+    expect(host.textContent).not.toContain("12.4.0");
+    expect(render(<QueueBand queue={queue} search="" session={true} onOpen={() => {}} />).host.querySelector('[data-group="waiting"]')?.textContent).toBe("待機中 不明");
   });
 
   it("止まった Issue を流し直してスロットの空きを待つ間は、待機中に置き、前の失敗の理由を出さない（#869）", () => {

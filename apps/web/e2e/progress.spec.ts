@@ -31,6 +31,7 @@ const runOnly = (at: number | null) => ({
         reason: null,
         pr: null,
         usd: 0.5,
+        ...(at === null ? {} : { tokens: { used: 1_800_000, cache_read: 42_000_000 } }),
         started_at: new Date(Date.now() - 12.5 * 60_000).toISOString(),
         updated_at: new Date().toISOString(),
         steps: at === null ? null : LABELS.map((label, i) => ({ id: `step-${i + 1}`, label, state: i + 1 < at ? "done" : i + 1 === at ? "running" : "pending", seconds: null, retries: 0, output: null })),
@@ -101,7 +102,11 @@ for (const [name, at, label] of [["今の NDF", 2, "コードを書く"], ["工�
     await expect(row(page)).toContainText("経過 12 分");
     expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
     await row(page).getByRole("link").click();
-    await expect(page.getByRole("complementary", { name: "実行の詳細" })).toContainText("$0.50");
+    const detail = page.getByRole("complementary", { name: "実行の詳細" });
+    await expect(detail).toContainText("一覧の並び順を直す");
+    // トークン量を出し、返さない前の NDF では欄が無い。API 換算のドルはどちらにも出ない（#884）
+    await expect(detail.locator('[data-part="run-tokens"]')).toHaveText(at === null ? [] : ["1.8M トークン（ほかにキャッシュの読み取り 42M）"]);
+    await expect(detail).not.toContainText("$");
   });
 }
 
