@@ -13,6 +13,7 @@ import { makeInstallation } from "../../../packages/core/test/fakes/response-key
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, type SessionManager } from "../src/session-containers.ts";
+import { CLI_VERSIONS } from "../src/session-image.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
 import { createHarness, type Harness, START_MS } from "./fixtures/run-harness.ts";
@@ -754,6 +755,72 @@ describe("シークレット", () => {
   });
 });
 
+describe("クラウドの CLI（#872）", () => {
+  const builds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build");
+  const valueOf = (args: readonly string[] | undefined, name: string) => args?.[args.indexOf(name) + 1];
+  const cloud = (over: Partial<SessionInstruction> = {}) => instruction({ secrets: true, clis: ["aws"], ...over });
+
+  it("要るセッションだけを、CLI を重ねた別のイメージから作る。要らないセッションのイメージは変えず、重ねる層も組み立てない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction({ session_id: SES2 }));
+    expect(builds(docker)).toHaveLength(2);
+    const plain = valueOf(builds(docker)[1], "--tag");
+    expect(docker.calls.find((c) => c[0] === "create" && c.includes(sessionNames(SES2, MACHINE_ID).container))?.at(-1)).toBe(plain);
+
+    expect(await process(m, cloud({ clis: ["aws", "gcloud"] }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(builds(docker)).toHaveLength(3);
+    const layered = builds(docker)[2];
+    expect([valueOf(layered, "--target"), layered?.includes(`BASE=${plain}`)]).toEqual(["aws-gcloud", true]);
+    const [made] = sessionCreates(docker);
+    expect(made?.at(-1)).toBe(valueOf(layered, "--tag"));
+    expect(made?.at(-1)).not.toBe(plain);
+    // コンテナの権限は、CLI の無いセッションと同じ
+    expect(made).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges"]));
+    expect(made).not.toContain("--cap-add");
+  });
+
+  it("CLI の無い前のコンテナは、要るようになった再開で、作業のボリュームを残して作り直す。足りていれば使い続ける", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction({ secrets: true }));
+    for (const [generation, clis, creates] of [
+      [2, ["aws"], 2],
+      [3, ["aws"], 2],
+      [4, ["aws", "gcloud"], 3],
+      [5, ["gcloud"], 3],
+      [6, undefined, 3],
+    ] as const) {
+      const { clis: _none, ...rest } = cloud({ generation });
+      expect(await process(m, clis === undefined ? rest : { ...rest, clis: [...clis] })).toMatchObject([{ kind: "running" }]);
+      expect(sessionCreates(docker), `世代 ${generation}`).toHaveLength(creates);
+    }
+    expect(docker.volumes.has(NAMES.work)).toBe(true);
+    expect(docker.calls.some((c) => c[0] === "volume" && c[1] === "rm")).toBe(false);
+  });
+
+  it("同じ CLI の要る 2 つのセッションが同時に始まっても、重ねる層を 1 回だけ組み立てる", async () => {
+    const docker = fakeDocker();
+    await process(manager(docker), cloud(), cloud({ session_id: SES2 }));
+    expect(builds(docker).filter((c) => c.includes("--target"))).toHaveLength(1);
+  });
+
+  it("重ねる層を組み立てられなければ、コンテナを作らずに image_failed にする", async () => {
+    const docker = fakeDocker();
+    const broken: CommandRunner = async (args, opts) => (args.includes("--target") ? bad(1, "aws.zip: FAILED") : docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: broken }), cloud())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "image_failed", text: "aws.zip: FAILED" } }]);
+    expect(sessionCreates(docker)).toEqual([]);
+  });
+
+  it("cli.Dockerfile は、渡す版と SHA-256 と段の名前を持ち、配布物を照合してから取り出す", async () => {
+    const text = await readFile(new URL("../session/cli.Dockerfile", import.meta.url), "utf8");
+    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["TOOLS", "BASE", ...Object.keys(CLI_VERSIONS)]);
+    for (const [name, value] of Object.entries(CLI_VERSIONS)) expect(value, name).toMatch(name.includes("SHA256") ? /^[0-9a-f]{64}$/ : /^\d+\.\d+\.\d+$/);
+    expect([...text.matchAll(/^FROM \S+ AS (\S+)/gm)].map((m) => m[1])).toEqual(expect.arrayContaining(["aws", "gcloud", "aws-gcloud"]));
+    for (const run of text.split(/^RUN /m).slice(1)) expect(run).toMatch(/curl[\s\S]+sha256sum -c -[\s\S]+(?:unzip|tar -x)/);
+  });
+});
+
 describe("シークレットの受け取り", () => {
   const session = { session_id: SES, generation: 1 };
   const value = [{ name: "ACME_TOKEN", kind: "env" as const, value: "acme-secret-value-1" }];
@@ -1118,7 +1185,7 @@ describe("session.sh", () => {
   });
 
   /** 偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す。`resolved` は `ndf relay context resolve` の出力 */
-  const spawned = async (resolved: string, { more = [], vars = {} }: { more?: readonly string[]; vars?: Record<string, string> } = {}): Promise<{ args: string[]; limit: string; environment: Record<string, string | undefined> }> => {
+  const spawned = async (resolved: string, { more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<{ args: string[]; limit: string; environment: Record<string, string | undefined> }> => {
     const bin = join(root, "bin");
     await mkdir(join(root, "web"));
     await mkdir(join(root, ".nd"));
@@ -1138,7 +1205,7 @@ esac
     for (const name of ["sh", "node"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     const code = await new Promise((resolve) =>
-      execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
+      execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${path}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
     );
     expect(code).toBe(0);
     return { args: (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1), limit: await readFile(join(root, "limit"), "utf8"), environment: Object.fromEntries((await readFile(join(root, "environment"), "utf8")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
@@ -1182,6 +1249,22 @@ esac
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
     for (const part of [/画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+  });
+
+  it.each([
+    ["GOOGLE_APPLICATION_CREDENTIALS", "/run/adc.json", {}, "/run/adc.json"],
+    ["自分で決めた gcloud の設定が勝つ", "/run/adc.json", { CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: "/run/own.json" }, "/run/own.json"],
+    ["渡していない", undefined, {}, undefined],
+  ])("start: gcloud も、渡した ADC を読む: %s（#872）", async (_name, adc, vars, read) => {
+    const { environment } = await spawned(resolved(350_000), { vars: { ...vars, ...(adc === undefined ? {} : { GOOGLE_APPLICATION_CREDENTIALS: adc }) } });
+    expect(environment["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"]).toBe(read);
+  });
+
+  it("start: 入っているクラウドの CLI の使い方だけを案内する（#872）", async () => {
+    await mkdir(join(root, "cli"));
+    await writeFile(join(root, "cli", "aws"), "#!/bin/sh\n", { mode: 0o755 });
+    const { args } = await spawned(resolved(350_000), { path: join(root, "cli") });
+    expect(args[args.indexOf("--append-system-prompt") + 1]).toMatch(/aws sso login --use-device-code --profile .*URL とコード/);
   });
 
   it("start: 相談では、テーマと push できないことを案内し、Web を止めた相談では使わないよう案内する（#818）", async () => {

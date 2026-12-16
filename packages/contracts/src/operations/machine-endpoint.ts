@@ -379,16 +379,22 @@ export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z
 
 // ---- セッションのコンテナの指示と知らせ（machines.md の「セッションのコンテナ」） ----
 
+// セッションのコンテナに、要るときだけ入れるクラウドの CLI
+export const sessionCli = z.enum(["aws", "gcloud"]);
+export type SessionCli = z.infer<typeof sessionCli>;
+
 const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // teams は、使用するチームを判定できる nd ランタイムだけが付ける。付けない前の版には、使用するチームの外の start を返さず、team_id と enabled_team_ids も載せない
 // consultations は、相談のセッションを扱える nd ランタイムだけが付ける。付けない前の版は GitHub のログインを渡して始めるので、相談の start と push を返さず、consultation と commit も載せない
 // secrets は、シークレットを受け取れる nd ランタイムだけが付ける。付けない前の版には、渡すシークレットのある start を返さず、失敗にして更新を案内する
 // runs は、止まった実行の続きを流せる nd ランタイムだけが付ける。付けない前の版には run を返さない
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional() });
+// clis は、クラウドの CLI を入れられる nd ランタイムだけが付ける。付けない前の版には clis を載せず、CLI の無いまま始めさせる
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
-// secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), issue: z.int().min(1).optional() });
+// secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
+// clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), issue: z.int().min(1).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });

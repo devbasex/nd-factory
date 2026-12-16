@@ -251,7 +251,7 @@ async function sessionsExchange(operation: string, auth: MachineAuthOk, json: un
   const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
-  const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, { withTeams: asked.data?.teams === true, withSecrets: asked.data?.secrets === true, withConsultations: asked.data?.consultations === true, withRuns: asked.data?.runs === true, nowMs }) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
+  const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, { withTeams: asked.data?.teams === true, withSecrets: asked.data?.secrets === true, withConsultations: asked.data?.consultations === true, withRuns: asked.data?.runs === true, withClis: asked.data?.clis === true, nowMs }) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }
