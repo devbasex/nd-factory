@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
-import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { hiddenFocus, overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 「承認待ち・問い合わせ」（#763）。2 つのセッションの、人の答えを待つものが 1 つの一覧に並び、会話を開かずに答えられる。
@@ -242,3 +242,34 @@ test("`ndf ask` の質問に答えていない間も、会話に送った文が�
   // 質問は答えるまで残る
   await expect(band).toContainText("1 件");
 });
+
+test("PC で許していない開発コンテナの質問は、質問の文と PC で打つコマンドだけを出し、答える欄を出さない。会話でも入力欄を出さない（#794）", async ({ page }) => {
+  const world = worldOf([], { second: second({ open_questions: [QUESTION], state: { kind: "asking", at: new Date().toISOString() } }) });
+  world.machine["dev_container_input"] = false;
+  await open(page, world, "/approvals");
+  await row(page, "請求書の一覧の並び順は").getByRole("link").click();
+  await expect(detail(page)).toContainText("請求書の一覧の並び順は");
+  const note = page.locator('[data-part="dev-container-input"]:visible');
+  await expect(note).toContainText("dev-containers input on");
+  await expect(detail(page).getByRole("button", { name: "回答を送信" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await detail(page).getByRole("link", { name: "会話を開く" }).click();
+  await expect(note).toContainText("dev-containers input on");
+  await expect(page.locator(".nd-composer")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+for (const storage of ["secure_enclave", "file"]) {
+  test(`PC で許していない開発コンテナの会話で順にフォーカスを送っても、PC で打つコマンドの案内（キーの保存先 ${storage}）が要素を隠さない（#794）`, async ({ page }) => {
+    const world = worldOf([MERGE_ID, ASK_ID]);
+    // OS が分からない保存先（file）では、コマンドを 2 つ出す
+    Object.assign(world.machine, { dev_container_input: false, key_storage: storage });
+    // 送る量が多くなるよう、低い画面で確かめる
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 });
+    await open(page, world, FIRST);
+    await expect(page.locator('main [data-part="dev-container-input"]')).toBeVisible();
+    await expect(page.locator(".nd-chat-flow a, .nd-chat-flow button").first()).toBeVisible();
+    // 会話の全体を囲む一覧は、画面より高いので除く
+    expect((await hiddenFocus(page)).filter((name) => !name.startsWith("OL "))).toEqual([]);
+  });
+}

@@ -24,6 +24,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   response_unverified_at: null,
   container_concurrency: null,
   machine_concurrency: null,
+  dev_container_input: false,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   paused: false,
   runtime_outdated: false,

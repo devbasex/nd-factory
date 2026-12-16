@@ -11035,6 +11035,9 @@
                         }
                       ]
                     },
+                    "dev_container_input": {
+                      "type": "boolean"
+                    },
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -11169,6 +11172,7 @@
                     "free_memory_bytes",
                     "container_concurrency",
                     "machine_concurrency",
+                    "dev_container_input",
                     "response_unverified_at",
                     "runtime_update"
                   ],

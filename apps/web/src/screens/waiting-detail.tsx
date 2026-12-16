@@ -1,5 +1,5 @@
 import type { LocalQuestion } from "@nd-factory/contracts/local-question";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -11,8 +11,10 @@ import type { BellItem } from "./frame/bell-items.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
 import { connectCommand } from "./local/session-head.tsx";
+import { SessionFeedContext } from "./local/session-feed.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import { DevContainerInputNote, isInputRefused } from "./shared/dev-container-input.tsx";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -76,6 +78,9 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
   useForegroundPolling(readInputs, INPUTS_POLL_MS);
   const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: () => void readInputs().catch(() => {}) });
   const online = io.online();
+  // 開発コンテナの会話へは、PC で許すまで答えられない。質問の文と、PC で打つコマンドを出す
+  const machine = useContext(SessionFeedContext).machines.find((m) => m.machine_id === machine_id);
+  const refused = isInputRefused(machine, container_id);
   const answers = useMemo<QuestionAnswers>(
     () => ({
       openQuestions,
@@ -91,7 +96,7 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
   return (
     <>
       {asked.length === 0 ? <p className="nd-note">{t(openQuestions.length === 0 ? "screens.approvals.detail.askPreparing" : "screens.approvals.detail.questionLoading")}</p> : null}
-      <QuestionAnswersContext value={answers}>
+      <QuestionAnswersContext value={refused ? null : answers}>
         {asked.map(({ questionId, questions }) => (
           <section key={questionId} className="nd-question-card" data-question={questionId}>
             <QuestionAnswer questions={questions}>
@@ -100,6 +105,7 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
           </section>
         ))}
       </QuestionAnswersContext>
+      {refused && machine !== undefined ? <DevContainerInputNote machine={machine} /> : null}
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
     </>

@@ -406,6 +406,8 @@ export const heartbeatRequest = z
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
+    // 開発コンテナの会話への画面からの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
+    dev_container_input: z.boolean().optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),

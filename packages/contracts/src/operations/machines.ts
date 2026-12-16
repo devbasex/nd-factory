@@ -63,6 +63,8 @@ const machineRow = z.strictObject({
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
+  // 最後のハートビートの値。開発コンテナの会話への画面からの送信と回答を、PC で許しているか（#794）
+  dev_container_input: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
   // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
@@ -107,13 +109,15 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   free_memory_bytes: 8_589_934_592,
   container_concurrency: null,
   machine_concurrency: null,
+  dev_container_input: false,
   response_unverified_at: null,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   ...over,
 });
 
 const MACHINES: MachineRow[] = [
-  machine(1, { container_concurrency: 3, machine_concurrency: 12 }),
+  // 見本の会話（dev-1）に送信と回答ができるよう、PC で許したマシンにする
+  machine(1, { container_concurrency: 3, machine_concurrency: 12, dev_container_input: true }),
   machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [] }),
   machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];

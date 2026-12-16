@@ -86,6 +86,8 @@ export async function serveLocalApi(page: Page): Promise<LocalApi> {
         recent_jtis: [],
         state: "online",
         last_heartbeat_at: now(),
+        // 開発コンテナの会話への送信と回答を、持ち主が PC で許している
+        dev_container_input: true,
         created_at: now(),
       });
     },

@@ -17,6 +17,8 @@ export const wrapperId = z.string().regex(WRAPPER_ID_PATTERN);
 export const HOST_CONTAINER_ID = "host";
 export const CONTAINER_ID_PATTERN = /^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const containerId = z.string().regex(CONTAINER_ID_PATTERN);
+// nd ランタイムが作るセッションのコンテナの ID か。ほかの会話のコンテナは、利用者の開発コンテナ
+export const isSessionContainer = (id: string): boolean => idOf("ses").safeParse(id).success;
 // 保存した行のコンテナの ID。PC のシェルの会話の行（host）が期限で消えるまでは読めるようにする。形に合わない行にすると、行の移行が止まる。
 // 最小の版を 0.3.0 に上げた反映から 30 日たったら containerId に戻し、apps/api の isPcConversation と一緒に HOST_CONTAINER_ID の除外を消す
 const storedContainerId = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/);
@@ -119,7 +121,7 @@ export const devContainer = z.strictObject({
   // 何から作ったか。compose はプロジェクトの名前、devcontainer はフォルダの名前（パスでない）。どちらでもなければ null
   source: z.strictObject({ kind: z.enum(["compose", "devcontainer"]), name: devContainerName }).nullable(),
   state: devContainerState,
-  // 中の会話のコンテナの ID。画面から表示を始め、nd ランタイムが設置しているものだけが持つ（設置の手順を済ませたものには無い）
+  // 中の会話のコンテナの ID。画面から表示を始め、nd ランタイムが設置しているものだけが持つ（前の手順で設置したものには無い）
   container_id: containerId.optional(),
 });
 export type DevContainer = z.infer<typeof devContainer>;
@@ -163,6 +165,8 @@ export const machineRow = overwriteRow(1, {
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
   // 持ち主が選んだ、開発コンテナの会話の表示。最後に知らせた一覧に無いコンテナの分は、ハートビートのたびに落とす
   dev_container_requests: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
+  // 最後のハートビートの値。持ち主が PC で、開発コンテナの会話への画面からの送信と回答を許しているか（#794）。無ければ許していない
+  dev_container_input: z.boolean().optional(),
   // nd ランタイムを自動で更新するか（#700）。持ち主が決めていなければ無く、更新する
   runtime_auto_update: z.boolean().optional(),
   // 最後の nd ランタイムの更新（#700）

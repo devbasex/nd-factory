@@ -220,6 +220,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         value: <DevContainersSummary value={devContainers.value} />,
         body: (
           <DevContainersPanel
+            machine={machine}
             {...devContainers}
             client={client}
             io={io}

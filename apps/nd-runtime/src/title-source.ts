@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { readHookNotice } from "@nd-factory/contracts/hook-notice";
 import type { TitleScan, TitleSource } from "@nd-factory/contracts/machine-endpoint";
+import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { cut } from "./approvals.ts";
 
 // 会話ログから、会話のタイトルの元になる値を読む（docs/nd-factory/detail/machines.md の「会話のタイトル」）。
@@ -23,9 +24,7 @@ const MACHINE_TEXT = /^(?:<(?:command-|local-command-|bash-|task-notification|sy
 const COMMAND_ARGS = /^<command-(?:name|message)>[\s\S]*<command-args>([\s\S]*?)<\/command-args>/;
 
 // セッションのコンテナでは、nd ランタイムが会話にいつも同じ名前を付ける（session/session.sh の wrapper）
-const SESSION_CONTAINER = /^ses_/;
 const SESSION_WRAPPER = "session";
-export const isSessionContainer = (containerId: string): boolean => SESSION_CONTAINER.test(containerId);
 
 export type SkipRange = { start: number; end: number };
 

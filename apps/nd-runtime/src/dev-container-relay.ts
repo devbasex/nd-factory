@@ -1,19 +1,20 @@
 import { readFile } from "node:fs/promises";
-import { collectResponse, type CollectRequest, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
+import { collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, type DevContainer, type DevContainerRequest } from "@nd-factory/contracts/rows/local";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { COLLECT_TIMEOUT_MS, type CollectResult, type Cursor, DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR } from "./collect.ts";
 import { confirmMine, type DevContainerDeps, type DevContainerScan } from "./dev-containers.ts";
 import { hookSettingsText, shellQuote } from "./hook-settings.ts";
 import { RUNTIME_FILE } from "./install.ts";
+import type { QuestionAnswer } from "./questions.ts";
 import type { DevContainerChoice } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 import type { TitleRequest } from "./titles.ts";
 
 // 開発コンテナを作り直さずに、中の会話を集める部分（docs/nd-factory/detail/machines.md の「開発コンテナを作り直さずに表示する」）。
-// 持ち主が画面で選んだコンテナにだけ、`docker exec` で配布物と hook を置き、hook が知らせた会話の会話ログを `docker exec` で読む。
+// 持ち主が画面かラベルで選んだコンテナにだけ、`docker exec` で配布物と hook を置き、hook が知らせた会話の会話ログを `docker exec` で読む。
 // 置くのはコンテナの中だけの場所で、利用者の settings.json と、ほかのコンテナと共有しうるホームとボリュームには書かない。
-// 置く前と読む前に、今も自分のコンテナかを確かめ直す
+// 置く前と読む前に、今も自分のコンテナかを確かめ直す。画面からの答えと文を渡してよいかは、呼ぶ側（run.ts）が決める
 
 const DEV_DIR = "/opt/nd-runtime";
 const SETTINGS_DIR = "/etc/claude-code/managed-settings.d";
@@ -70,6 +71,8 @@ exit 0
 /** 会話のコンテナの ID。フォルダのパスを推し量れないよう、名前と乱数で作る。`_` を除くので、セッションのコンテナの ID（`ses_`）と重ならない */
 const newContainerId = (name: string): string => `${name.toLowerCase().replace(/[^a-z0-9.-]/g, "-").replace(/^[.-]+/, "").slice(0, 50) || "dev"}-${sha256Hex(newTokenSecret()).slice(0, 6)}`;
 
+type ResponseOf<Op extends CollectRequest["op"]> = Extract<CollectResponse, { op: Op }>;
+
 /** 1 つのコンテナを読んだ結果。`fresh` が偽なら、この回は読めず、会話の一覧は前の回のもの（`reads` は空） */
 type DevRead = { readonly containerId: string; readonly fresh: boolean; readonly result: CollectResult };
 
@@ -109,14 +112,25 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
     choices = choices.map((choice) => (choice.unit === unit ? { ...choice, ...to } : choice));
   };
 
+  const choose = (unit: string, name: string, shown: boolean): void => void choices.push({ unit, container_id: newContainerId(name), shown, installed: null });
+
   /** 持ち主の選びを、作り直しても同じコンテナとみなす単位に結び付けて覚える。自分の一覧に無い ID は読み飛ばす */
   const applyWanted = (scan: DevContainerScan): void => {
     for (const { docker_container_id, show } of wanted) {
-      const unit = scan.facts.get(docker_container_id)?.unit;
+      const facts = scan.facts.get(docker_container_id);
       const name = scan.listed.find((c) => c.docker_container_id === docker_container_id)?.name;
-      if (unit === undefined || name === undefined) continue;
-      if (choices.some((choice) => choice.unit === unit)) change(unit, { shown: show });
-      else if (show) choices.push({ unit, container_id: newContainerId(name), shown: true, installed: null });
+      if (facts === undefined || name === undefined) continue;
+      // ラベルのあるコンテナは、やめたことも覚える
+      if (choices.some((choice) => choice.unit === facts.unit)) change(facts.unit, { shown: show });
+      else if (show || facts.auto) choose(facts.unit, name, show);
+    }
+  };
+
+  /** ラベルのあるコンテナのうち、持ち主がまだ選んでいないものを、表示するものとして覚える。前にやめたものは選び直さない */
+  const applyLabels = (scan: DevContainerScan): void => {
+    for (const { docker_container_id, name, state } of scan.listed) {
+      const facts = scan.facts.get(docker_container_id);
+      if (state === "not_installed" && facts?.auto === true && !choices.some((choice) => choice.unit === facts.unit)) choose(facts.unit, name, true);
     }
   };
 
@@ -160,11 +174,11 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
   const outside = (containerId: string, path: string): string => `${containerId}:${path}`;
   const inside = (containerId: string, path: string): string => path.slice(containerId.length + 1);
 
-  const ask = async <Op extends "collect" | "titles">({ dockerId }: Shown, request: CollectRequest & { op: Op }) => {
+  const ask = async <Op extends CollectRequest["op"]>(dockerId: string, request: CollectRequest & { op: Op }): Promise<ResponseOf<Op> | null> => {
     try {
       const result = await exec(dockerId, [LAUNCHER, "collect", "--dev"], JSON.stringify(request), COLLECT_TIMEOUT_MS);
       const parsed = result.code === 0 ? collectResponse.parse(JSON.parse(result.stdout)) : null;
-      return parsed?.op === request.op ? (parsed as Extract<typeof parsed, { op: Op }>) : null;
+      return parsed?.op === request.op ? (parsed as ResponseOf<Op>) : null;
     } catch {
       deps.signal?.throwIfAborted();
       return null;
@@ -187,6 +201,8 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
             ),
       statuses: mine(result?.statuses ?? []),
       reads: (result?.reads ?? []).map(path),
+      questions: mine(result?.questions ?? []),
+      messages: mine(result?.messages ?? []),
       changed_logs: mine(result?.changed_logs ?? []).map((log) => ({ ...log, logs: log.logs.map(path) })),
     };
   };
@@ -194,6 +210,13 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
   const shownNow = (): Shown[] => choices.flatMap(({ container_id, shown, installed }) => (shown && installed !== null ? [{ container_id, dockerId: installed.docker_container_id, name: installed.name }] : []));
   /** 読む前に、今も自分のものかを確かめ直す。`docker` を使えなければ null */
   const confirmed = async (added: ReadonlySet<string>, targets: readonly Shown[]) => await confirmMine(deps, added, targets.map(({ dockerId }) => dockerId));
+
+  /** 表示しているコンテナ 1 つへ、今も自分のものかを確かめてから頼む。渡せなければ null */
+  const tell = async (added: ReadonlySet<string>, request: Extract<CollectRequest, { op: "answer" } | { op: "message" }>): Promise<ResponseOf<"answer" | "message"> | null> => {
+    const target = shownNow().find(({ container_id }) => container_id === request.container_id);
+    if (target === undefined || (await confirmed(added, [target]))?.get(target.dockerId)?.running !== true) return null;
+    return await ask(target.dockerId, request);
+  };
 
   return {
     choices: (): readonly DevContainerChoice[] => choices,
@@ -208,6 +231,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
     /** 調べた一覧に持ち主の選びを当て、置くか消すかを終えた後の一覧を返す */
     apply: async (scan: DevContainerScan, added: ReadonlySet<string>): Promise<readonly DevContainer[]> => {
       applyWanted(scan);
+      applyLabels(scan);
       return await Promise.all(scan.listed.map((item) => settle(item, scan, added)));
     },
     /** 表示しているコンテナを並べて読む。止まったものと、この回に読めないものは、前の回の会話の一覧を返す。無くなったものと、自分のものと確かめられないものは返さない */
@@ -223,7 +247,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
           const response =
             state?.running !== true
               ? null
-              : await ask(target, {
+              : await ask(dockerId, {
                   op: "collect",
                   cursors: cursors.flatMap((cursor) => (cursor.container_id === containerId ? [{ ...cursor, path: inside(containerId, cursor.path) }] : [])),
                   max_bytes: BATCH_BODY_LIMIT,
@@ -250,10 +274,18 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
           const { container_id: containerId, dockerId } = target;
           if (mine?.get(dockerId)?.running !== true) return [];
           const logs = requests.flatMap((r) => (r.containerId === containerId ? [{ container_id: containerId, path: inside(containerId, r.path), scan: r.scan, skip: [...r.skip] }] : []));
-          return ((await ask(target, { op: "titles", logs }))?.scans ?? []).map(({ path, scan }) => [outside(containerId, path), scan] as const);
+          return ((await ask(dockerId, { op: "titles", logs }))?.scans ?? []).map(({ path, scan }) => [outside(containerId, path), scan] as const);
         }),
       );
       return new Map(scans.flat());
+    },
+    /** 会話の問いへ答えを置く（null なら確定した答えを片付ける）。置けなければ偽 */
+    answer: async (added: ReadonlySet<string>, { container_id, session_id, question_id }: { container_id: string; session_id: string; question_id: string }, answer: QuestionAnswer | null): Promise<boolean> =>
+      (await tell(added, { op: "answer", container_id, session_id, question_id, answer })) !== null,
+    /** 会話へ文を置き（null なら確定した文を片付ける）、置いた後の状態を返す。置けなければ null */
+    message: async (added: ReadonlySet<string>, { container_id, session_id }: { container_id: string; session_id: string }, message: SessionMessage | null): Promise<MessageState | null> => {
+      const response = await tell(added, { op: "message", container_id, session_id, message });
+      return response?.op === "message" ? response.state : null;
     },
   };
 }

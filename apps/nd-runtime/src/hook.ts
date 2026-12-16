@@ -65,6 +65,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
     const dev = await devContainerPlace(io);
+    // 開発コンテナの会話も、ここでは許しを見ずに待つ。許していない間は、nd ランタイムが何も置かない
     const container = dev ?? (await containerPlace(io.home, relayRoot));
     // PC に残った、前の版が入れた hook から呼ばれた
     if (container === null) return 0;
@@ -72,8 +73,6 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     const relay = container.dir;
     const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
     if ("tool_name" in input) {
-      // 画面から表示を始めた開発コンテナは、画面からの答えと文をまだ受けない
-      if (dev !== null) return 0;
       if (input.hook_event_name === "PostToolUse") await closeQuestion(relay, input.session_id, input.tool_input, input.tool_response);
       else if (!noRelay) {
         const answered = await waitForAnswer(relay, input.session_id, input.tool_input, createClock().epochMs(), signal);
@@ -86,7 +85,6 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     const startedMs = opts.startedMs ?? createClock().epochMs();
     // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
     const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
-    const receives = dev === null && interactive;
     if (opts.wait === true) {
       if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") {
         // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
@@ -94,7 +92,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
         await endWorking(relay, input.session_id, startedMs);
       }
       // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
-      if (!receives) return 0;
+      if (!interactive) return 0;
       const claude = await claudeProcess(io.env);
       // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
       const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
@@ -108,7 +106,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       // hook を置く前から続いている会話には、始まりの知らせが来ない。次の発言で知らせる
       const transcriptPath = input.transcript_path;
       if (dev !== null && transcriptPath !== undefined && !(await exists(sessionPath(relay, input.session_id)))) await writeSession(dev, { ...input, transcript_path: transcriptPath }, io, { noRelay, interactive });
-      if (receives) await startWork(relay, input.session_id, startedMs);
+      if (interactive) await startWork(relay, input.session_id, startedMs);
       if (!noRelay) await startWorking(relay, input.session_id, startedMs, io.env);
       return 0;
     }
@@ -221,7 +219,7 @@ async function noteBackground(relay: string, id: string, tasks: readonly unknown
 }
 
 /**
- * 画面から表示を始めた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。配布物の隣の `container-id` で見分ける（PC と、設置の手順を済ませたコンテナには無い）。
+ * 画面から表示を始めた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。配布物の隣の `container-id` で見分ける（PC とセッションのコンテナには無い）。
  * ホームをほかのコンテナと共有していても混ざらないよう、ホームの下は見ない。共有ディレクトリは、動かした利用者ごとに分ける
  */
 async function devContainerPlace(io: Io): Promise<HookPlace | null> {
@@ -233,7 +231,7 @@ async function devContainerPlace(io: Io): Promise<HookPlace | null> {
   return { id, dir, dev: true };
 }
 
-/** 設置の手順を済ませた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */
+/** 共有のボリュームに置き場を持つコンテナ（セッションのコンテナ）の中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */
 export async function containerPlace(home: string, relayRoot: string): Promise<{ id: string; dir: string } | null> {
   const id = (await readTextOrNull(join(home, ".config", "nd-relay", "container-id")))?.trim();
   if (!containerId.safeParse(id).success || id === undefined) return null;
@@ -259,7 +257,7 @@ const sessionContainerId = idOf("ses");
 export async function hookInstallCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
   const place = await containerPlace(io.home, relayRoot);
   if (place === null) {
-    io.err("hook-install は、設置の手順を済ませた開発コンテナの中で実行します。PC のシェルで始めた Claude Code の会話は画面に出ません。何も変更していません");
+    io.err("hook-install は、セッションのコンテナの中で実行します。PC のシェルで始めた Claude Code の会話は画面に出ません。何も変更していません");
     return 1;
   }
   const install = await prepareHook(currentSettingsPath(io), sessionContainerId.safeParse(place.id).success, io);

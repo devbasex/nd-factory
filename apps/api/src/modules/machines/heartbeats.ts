@@ -89,6 +89,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     key_storage: request.key_storage,
     collector_state: request.collector,
     paused: request.paused,
+    // 載せない前の版に戻ったら、許していないものに戻す
+    dev_container_input: request.dev_container_input ?? false,
     runtime_version: context.runtimeVersion,
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
     ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),

@@ -83,6 +83,8 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
     server_nonce: "server-nonce-0001",
     ...opts.state,
   });
+  // 見本の会話は開発コンテナの中にある。画面からの送信と回答を、持ち主が許したものとする
+  await writeFile(join(dir, "dev-containers.json"), JSON.stringify({ added: [], rechecked_at: 0, input: true }));
   if (opts.sendAt !== "missing") await writeFile(join(dir, SEND_AT_FILE), "", { mode: 0o600 });
   const io = fakeIo({ home: fake.home });
   let abort: AbortController | null = null;

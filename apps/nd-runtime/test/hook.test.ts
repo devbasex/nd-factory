@@ -129,13 +129,18 @@ describe("hook: 画面から表示を始めた開発コンテナ（#793）", () 
     expect(await listSessions(place(), ID)).toMatchObject([{ sessionId: SESSION, noRelay: true }]);
   });
 
-  it("画面からの答えと文は受けず、対話の会話でも待たない", async () => {
+  it("対話の会話では、止まっている間に画面の文を、質問が出ている間に画面の答えを受け取る（#794）", async () => {
     const env = { CLAUDE_CODE_ENTRYPOINT: "cli" };
     await run("hook", { script: script(), stdin: input(), env });
-    expect((await run("hook", { script: script(), args: ["wait"], stdin: input({ hook_event_name: "Stop", source: undefined }), env })).code).toBe(0);
+    const waiting = run("hook", { script: script(), args: ["wait"], stdin: input({ hook_event_name: "Stop", source: undefined }), env });
+    await vi.waitFor(async () => expect(await listMessages(place())).toMatchObject([{ phase: "idle" }]));
+    await putMessage(place(), SESSION, { input_id: "inp_0190a0b0-0000-7000-8000-000000000001", text: "続けて" });
+    expect(await waiting).toMatchObject({ code: 2, err: ["続けて"] });
     const question = { hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "どれにしますか", header: "選択", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] } };
-    expect(await run("hook", { script: script(), stdin: input(question), env })).toMatchObject({ code: 0, out: [] });
-    expect([await listQuestions(place()), await listMessages(place())]).toEqual([[], []]);
+    const asking = run("hook", { script: script(), stdin: input(question), env });
+    await vi.waitFor(async () => expect(await listQuestions(place())).toMatchObject([{ open: true }]));
+    await putAnswer(place(), SESSION, (await listQuestions(place()))[0]!.question_id, { input_id: "inp_0190a0b0-0000-7000-8000-000000000002", answers: ["B"] });
+    expect(JSON.parse((await asking).out[0]!)).toMatchObject({ hookSpecificOutput: { decision: { behavior: "allow", updatedInput: { answers: { どれにしますか: "B" } } } } });
   });
 });
 
@@ -608,12 +613,12 @@ describe("hook-install・hook-uninstall", () => {
     }
   });
 
-  it("PC で hook-install を打つと、何も変えずに終了コード 1 で断り、開発コンテナの中で打つよう案内する", async () => {
+  it("PC で hook-install を打つと、何も変えずに終了コード 1 で断り、コンテナの中で打つものだと案内する", async () => {
     await outsideContainer();
     await writeFile(settings, '{"model":"opus"}');
     const result = await run("hook-install", { script });
     expect(result.code).toBe(1);
-    expect(result.err.join("\n")).toContain("開発コンテナの中で");
+    expect(result.err.join("\n")).toContain("セッションのコンテナの中で");
     expect(await read()).toBe('{"model":"opus"}');
     await expect(lstat(state)).rejects.toThrow();
   });

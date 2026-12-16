@@ -159,6 +159,7 @@ const machineRow = (over: Row = {}): Row => ({
   response_unverified_at: null,
   container_concurrency: null,
   machine_concurrency: null,
+  dev_container_input: false,
   paused: false,
   runtime_outdated: false,
   min_runtime_version: "0.1.0",
@@ -494,24 +495,12 @@ describe("R20 の前の手順の登録", () => {
       "node nd-runtime.mjs register --api https://api.example.com",
       "node nd-runtime.mjs install",
       "ND_RUNTIME_NO_RELAY=1 claude",
-      "docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install",
       "nd-runtime status",
     ]) {
       expect(text).toContain(part);
     }
-    // PC で打つ hook の手順は出さない
-    expect(text).not.toContain("node nd-runtime.mjs hook-install");
-    // 開発コンテナを使う人向け: 収集コンテナのコマンドと、定義に足す数行と、設置の手順の中身
-    expect(text).toContain("docker run -d --name nd-relay-collector --restart unless-stopped");
-    expect(text).toContain("source=nd-relay,target=/nd-relay,type=volume");
-    expect(text).toContain('ln -sfn "$dir/projects" "$link"');
-    // compose では設置の手順が自動で動かないので、コンテナの中で打つコマンドまで出す
-    expect(text).toContain("docker compose exec -T dev sh -s < nd-relay-container-setup.sh");
-    // 作り直すと消える会話ログの退避と復元を、どちらの定義の場合にも出す
-    expect(text).toContain("コンテナの中だけにある会話ログは消えます");
-    expect(text).toContain('docker exec --user vscode dev sh -c "$logs" sh save');
-    expect(text).toContain('docker exec -i --user vscode dev sh -c "$logs" sh restore');
-    expect(text).toContain('docker compose exec -T dev sh -c "$logs" sh restore');
+    // hook の手順も、開発コンテナを作り直す手順も出さない（#794）
+    for (const gone of ["hook-install", "nd-relay", "docker"]) expect(text).not.toContain(gone);
     // 画面を離れると token はどこにも残らない。同じ URL を読み直すと、やり直す案内を出す
     expect(url).toBe("/me/machines/new?legacy=3");
     unmountAll();
@@ -1178,7 +1167,18 @@ describe("R19 の開発コンテナ（#792・#793）", () => {
     });
     const shown = () => item(after.host)!.querySelector<HTMLElement>("[data-dev-container]")!;
     await until(() => expect(shown().textContent).toContain("会話 1 件を表示中 ・ 表示のみ"));
+    const input = () => item(after.host)!.querySelector('[data-part="dev-container-input"]')!.textContent;
+    expect(input()).toContain("dev-containers input on");
     click(buttonNamed(shown(), "表示を終了する"));
     await until(() => expect(after.calls.find((c) => c.name === "dev_containers.update")?.item).toEqual({ machine_id: MACHINE, docker_container_id: ID, show: false }));
+  });
+
+  it("PC で送信と回答を許していれば、送信できることと、止めるコマンドを出す（#794）", async () => {
+    const shown = container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" });
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow({ dev_container_input: true })], { "dev_containers.list": listOfContainers([shown]) }), at: "/me/machines?item=dev-containers" });
+    await until(() => expect(item(host)!.querySelector("[data-dev-container]")?.textContent).toContain("送信できます"));
+    const input = item(host)!.querySelector('[data-part="dev-container-input"]')!;
+    expect(input.textContent).toContain("input off");
+    expect(input.querySelectorAll("button")).toHaveLength(0);
   });
 });

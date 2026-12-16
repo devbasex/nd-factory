@@ -543,11 +543,11 @@ export const collectUserCommand = (root: string, stdin: Readable, stdout: Writab
 /**
  * 開発コンテナの中で root で動き、共有ディレクトリ（`<base>/<利用者の番号>/`）ごとに、その利用者で読ませた結果を 1 つにつなぐ。
  * root のまま会話ログを開くと、その利用者に読めないファイルまで読めるため、利用者を替える。1 人分でも読めなければ投げる（ホストは前の値を保つ）。
- * 受けるのは読むことだけで、答えと文は断る。終了コード: 0 正常・2 受けない要求
+ * 答えと文も、待っている hook の利用者で置く。終了コード: 0 正常・2 受けない要求
  */
 export async function collectDevCommand(base: string, stdin: Readable, stdout: Writable, runAs: RunAsUser): Promise<number> {
   const request = await readRequest(stdin);
-  if (request === null || (request.op !== "collect" && request.op !== "titles")) return 2;
+  if (request === null || request.op === "sweep") return 2;
   const responses: CollectResponse[] = [];
   for (const name of await readdir(base)) {
     const root = join(base, name);
@@ -556,21 +556,30 @@ export async function collectDevCommand(base: string, stdin: Readable, stdout: W
     if (!info.isDirectory() || String(info.uid) !== name) continue;
     responses.push(collectResponse.parse(JSON.parse(runAs({ uid: info.uid, gid: info.gid }, root, JSON.stringify(request)))));
   }
-  const reads = responses.flatMap((r) => (r.op === "collect" ? [r] : []));
-  await writeResponse(
-    stdout,
-    request.op === "titles"
-      ? { op: "titles", scans: responses.flatMap((r) => (r.op === "titles" ? r.scans : [])) }
-      : {
-          op: "collect",
-          containers: reads.flatMap((r) => r.containers),
-          sessions: reads.flatMap((r) => r.sessions),
-          statuses: reads.flatMap((r) => r.statuses),
-          reads: reads.flatMap((r) => r.reads),
-          ...(request.changed_since === undefined ? {} : { changed_logs: reads.flatMap((r) => r.changed_logs ?? []) }),
-        },
-  );
+  await writeResponse(stdout, joinResponses(request, responses));
   return 0;
+}
+
+/** 利用者ごとの結果を 1 つにつなぐ */
+function joinResponses(request: Exclude<CollectRequest, { op: "sweep" }>, responses: readonly CollectResponse[]): CollectResponse {
+  if (request.op === "answer") return { op: "answer" };
+  if (request.op === "titles") return { op: "titles", scans: responses.flatMap((r) => (r.op === "titles" ? r.scans : [])) };
+  if (request.op === "message") {
+    // 会話は 1 人の利用者のもの。ほかの利用者のディレクトリは、会話を知らないと答える
+    const states = responses.flatMap((r) => (r.op === "message" && r.state !== null ? [r.state] : []));
+    return { op: "message", state: states.find((s) => s.phase !== "closed" || s.message !== null || s.handed !== null) ?? states[0] ?? null };
+  }
+  const reads = responses.flatMap((r) => (r.op === "collect" ? [r] : []));
+  return {
+    op: "collect",
+    containers: reads.flatMap((r) => r.containers),
+    sessions: reads.flatMap((r) => r.sessions),
+    statuses: reads.flatMap((r) => r.statuses),
+    reads: reads.flatMap((r) => r.reads),
+    questions: reads.flatMap((r) => r.questions ?? []),
+    messages: reads.flatMap((r) => r.messages ?? []),
+    ...(request.changed_since === undefined ? {} : { changed_logs: reads.flatMap((r) => r.changed_logs ?? []) }),
+  };
 }
 
 /** ディレクトリの下（そのディレクトリを含む）のどのファイルとディレクトリの変更の時刻（`lstat`）も `before` より前か。リンクはたどらない */
