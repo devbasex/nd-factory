@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
@@ -6,6 +6,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { isDelayed } from "./message-delay.ts";
@@ -84,6 +85,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
   const id = useId();
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
+  useVisibleHeight();
   const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
   // 履歴をたどっている間だけ持つ
   const [recall, setRecall] = useState<Recall | null>(null);
@@ -153,6 +155,12 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
     if (event.altKey) document.execCommand("insertText", false, "\n");
     else if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
+  // 欄に触れたままボタンを押したときは、フォーカスを欄に残す。離れると、狭い幅で隠した行が戻ってボタンが動き、押したことにならない
+  const keepFocus = (event: MouseEvent) => {
+    if (document.activeElement === box.current && event.target instanceof Element && event.target.closest("button") !== null) event.preventDefault();
+  };
+  // 欄の下の案内。当たるときだけ出す
+  const note = error ?? (working ? "local.message.queued" : null);
   const messages = inputs.filter(isMessage);
   const waiting = messages.findLast((input) => input.state === "pending");
   const stopping = stopState === "stopping";
@@ -175,7 +183,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
           : null;
   const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
   return (
-    <form className="nd-composer" onSubmit={submit} noValidate>
+    <form className="nd-composer" onSubmit={submit} onMouseDown={keepFocus} noValidate>
       <div className="nd-sent-messages">
         {messages.map((input, i) => {
           if (input.state === "withdrawn" || (input.state === "delivered" && (i < messages.length - 1 || landed.has(input)))) return null;
@@ -244,10 +252,10 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
               onKeyDown={onKeyDown}
               aria-invalid={error !== null}
               // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
-              aria-describedby={error === "local.message.required" ? undefined : `${id}-note`}
+              aria-describedby={note === null || error === "local.message.required" ? undefined : `${id}-note`}
             />
             {halt === null ? (
-              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} title={t("local.message.send")}>
+              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} title={t("local.message.keys")}>
                 <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 19V5M6 11l6-6 6 6" />
                 </svg>
@@ -277,13 +285,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
           {/* 端末で打つときの ! と違うので知らせる。送ることは止めない */}
           {text.startsWith("!") ? <p className="nd-note" role="status" data-part="not-command">{t("local.message.notCommand")}</p> : null}
           {statusLine}
-          {error === null ? (
-            <p key="note" className="nd-note" id={`${id}-note`}>
-              {t(working ? "local.message.queued" : "local.message.keys")}
-            </p>
-          ) : (
-            <p key={error} className="nd-error" id={`${id}-note`} role="alert">
-              {t(error)}
+          {note === null ? null : (
+            <p key={note} className={error === null ? "nd-note" : "nd-error"} id={`${id}-note`} role={error === null ? undefined : "alert"}>
+              {t(note)}
             </p>
           )}
           {approvalPath === null ? null : (

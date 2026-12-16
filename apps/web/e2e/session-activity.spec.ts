@@ -72,9 +72,9 @@ test("ツールを実行している間は、何を実行しているかと経�
   expect(await animated(page)).toBe(true);
 });
 
-test("会話に新しい行が無くても、裏の ndf run の工程と経過時間が出続け、押すと進捗が開く。終わると消える", async ({ page }) => {
+test("会話に新しい行が無くても、裏の ndf run の数と経過時間が出続け、押すと進捗が開く。終わると消える", async ({ page }) => {
   const world = await open(page, {}, [], { replies: { "session_queues.list": queueOf("running") } });
-  await expect(activity(page)).toContainText(/裏で作業しています: #569 検査・#976 検査（10 分 \d+ 秒）/);
+  await expect(activity(page)).toContainText(/裏で作業しています（2 件・10 分 \d+ 秒）/);
   expect(await animated(page)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
@@ -91,9 +91,18 @@ test("会話に新しい行が無くても、裏の ndf run の工程と経過�
   await expect(rowMark(page)).toHaveCount(0, READ);
 });
 
+test("考えている間に裏の ndf run も動いていれば、1 行にまとめて出し、押すと進捗が開く", async ({ page }) => {
+  await open(page, { kind: "working", since: ago(80) }, [reply({ at: 5, tokens: 1024 })], { replies: { "session_queues.list": queueOf("running") } });
+  await expect(activity(page)).toContainText(/考えています…（1 分 \d+ 秒・裏で 2 件）/);
+  await expect(activity(page)).toHaveCount(1);
+  expect(await activity(page).locator('[data-part="activity-doing"]').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await activity(page).getByRole("link").click();
+  await expect(page).toHaveURL(/panel=queue/);
+});
+
 test("背景のコマンドだけが残っている間も、裏で作業していると出て、一覧の行にも印が出る", async ({ page }) => {
   const world = await open(page, { background: { count: 2, since: ago(65) } });
-  await expect(activity(page)).toContainText(/裏で作業しています: 2 件（1 分 \d+ 秒）/);
+  await expect(activity(page)).toContainText(/裏で作業しています（2 件・1 分 \d+ 秒）/);
   if (page.viewportSize()!.width >= 1024) await expect(rowMark(page)).toBeVisible(READ);
   world.session = session({});
   await expect(activity(page)).toHaveCount(0, READ);
