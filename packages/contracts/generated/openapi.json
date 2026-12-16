@@ -1051,7 +1051,7 @@
             "application/json": {
               "schema": {
                 "minItems": 1,
-                "maxItems": 6,
+                "maxItems": 5,
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/projects.create.item"
@@ -12674,6 +12674,35 @@
                   },
                   "reason": {
                     "type": "string",
+                    "const": "primary_repository_taken"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
                     "const": "repository_not_allowed"
                   },
                   "fields": {
@@ -15695,6 +15724,35 @@
                   "reason": {
                     "type": "string",
                     "const": "state_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "primary_repository_taken"
                   },
                   "fields": {
                     "type": "array",

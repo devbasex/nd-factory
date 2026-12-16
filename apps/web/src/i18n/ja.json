@@ -283,6 +283,7 @@
       "input_closed": "この回答は、渡せなかったか、すでに取り下げられています",
       "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
       "primary_repository_exists": "メインリポジトリは既にあります",
+      "primary_repository_taken": "同じリポジトリをメインにしたプロジェクトが、このチームに既にあります",
       "primary_repository": "メインリポジトリは削除できません",
       "repository_not_allowed": "このリポジトリは登録できません。GitHub App に接続し直し、このリポジトリを選んでください",
       "repository_already_added": "このリポジトリは既に登録されています",
@@ -856,7 +857,7 @@
         "removeNote": "プロジェクトから削除しても、GitHub のリポジトリは残ります"
       },
       "empty": {
-        "candidates": "追加できるリポジトリがありません",
+        "candidates": "GitHub App の対象のリポジトリに、このプロジェクトへ追加できるものがありません",
         "teams": "移管先にできるチームがありません"
       },
       "transferStates": {
@@ -912,7 +913,8 @@
       "items": {
         "team": "所属チーム",
         "primary": "メイン",
-        "sub": "サブ"
+        "sub": "サブ",
+        "primaryOf": "{{project}} のメイン"
       },
       "installationStates": {
         "active": "使える",
@@ -920,11 +922,15 @@
       },
       "empty": {
         "installations": "このチームはまだ GitHub App に接続していません",
-        "repositories": "登録できるリポジトリがありません"
+        "unlinked": "「{{team}}」はまだ GitHub App に接続していません",
+        "repositories": "「{{team}}」の GitHub App の対象に、使えるリポジトリがありません",
+        "primary": "「{{team}}」で使えるリポジトリは、どれも既にほかのプロジェクトのメインです。1 つのリポジトリをメインにできるのは、チームの中で 1 つのプロジェクトだけです"
       },
       "memberNote": "チームのオーナーに作成を依頼してください",
       "actions": {
-        "create": "作成"
+        "create": "作成",
+        "addRepositories": "GitHub App 連携でリポジトリを追加",
+        "createIn": "「{{team}}」で作成"
       },
       "states": {
         "failed": "作成できませんでした"

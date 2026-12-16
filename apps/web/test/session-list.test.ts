@@ -127,6 +127,11 @@ describe("チームでの絞り込み", () => {
     expect(teamOf("beta/shared")).toBe("team_b");
   });
 
+  it("同じチームの 2 つのプロジェクトに同じリポジトリがあっても、そのチームに結び付ける（#775）", () => {
+    const shared = teamFinder(TEAMS, [...PROJECTS, { project_id: "prj_a2", team_id: "team_a" }], [...REPOSITORIES, { project_id: "prj_a2", github_repo: "acme/web" }]);
+    expect(["web", "acme/web"].map(shared)).toEqual(["team_a", "team_a"]);
+  });
+
   it("チームで絞るとそのチームのものだけを出し、チームの分からない会話は「すべてのチーム」のときだけ出す", () => {
     const rows = listed([of("web", "web"), of("api", "api"), of("shared", "shared"), of("none")], { teamOf });
     expect(idsOf(inTeam(rows, "team_a"))).toEqual(["web"]);

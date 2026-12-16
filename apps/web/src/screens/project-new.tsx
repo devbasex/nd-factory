@@ -1,5 +1,6 @@
 import { useContext, useMemo, useState } from "react";
-import { generatePath, useLocation, useNavigate } from "react-router";
+import { generatePath, Link, useLocation, useNavigate } from "react-router";
+import { githubSettingsPath } from "../app/github-flow.ts";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
@@ -11,9 +12,8 @@ import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import { unregisteredRepos } from "./local/new-session.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { INSTALLATION_STATES } from "./project-new-github.tsx";
+import { availableRepositories, INSTALLATION_STATES } from "./project-new-github.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -57,12 +57,13 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const installations = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  // このチームのプロジェクトに登録済みのリポジトリ（枠が読んだもの）
+  // このチームで、もうメインになっているリポジトリと、そのプロジェクト（枠が読んだもの）。メインにできるのは 1 つのプロジェクトだけ（#775）
   const feed = useContext(SessionFeedContext);
-  const teamProjects = new Set(feed.projects.filter((p) => p.team_id === teamId).map((p) => p.project_id));
-  const registered = feed.repositories.filter((r) => teamProjects.has(r.project_id)).map((r) => r.github_repo);
-  // 登録の候補は、使える導入の対象のリポジトリのうち、まだプロジェクトに無いもの
-  const candidates = installations === null ? [] : unregisteredRepos([...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))], registered);
+  const projectNames = new Map(feed.projects.filter((p) => p.team_id === teamId).map((p) => [p.project_id, p.name ?? p.project_id]));
+  const primaryIn = new Map(feed.repositories.flatMap((r) => (r.primary === true && projectNames.has(r.project_id) ? [[r.github_repo.toLowerCase(), projectNames.get(r.project_id)!] as const] : [])));
+  // メインにしているプロジェクトの名前。無ければ undefined
+  const primaryProjectOf = (repo: string) => primaryIn.get(repo.toLowerCase());
+  const candidates = installations === null ? [] : availableRepositories(installations);
   const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
 
   useUnsaved(primary !== "" || subs.length > 0);
@@ -102,10 +103,20 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (installations === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (installations.length === 0 || candidates.length === 0) {
+  else if (candidates.every((repo) => primaryProjectOf(repo) !== undefined)) {
+    const reason = installations.length === 0 ? "unlinked" : candidates.length === 0 ? "repositories" : "primary";
+    const otherTeams = (frame.teams ?? []).filter((team) => team.team_id !== teamId && team.my_role === "owner");
     body = (
       <section className="nd-empty" data-state="empty">
-        <p>{t(installations.length === 0 ? "screens.projectNew.empty.installations" : "screens.projectNew.empty.repositories")}</p>
+        <p>{t(`screens.projectNew.empty.${reason}`, { team: teamName })}</p>
+        <Link className="nd-link-block" to={githubSettingsPath(teamId)}>
+          {t("screens.projectNew.actions.addRepositories")}
+        </Link>
+        {otherTeams.map((team) => (
+          <Link key={team.team_id} className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: team.team_id })}?item=projects&new=1`}>
+            {t("screens.projectNew.actions.createIn", { team: team.name })}
+          </Link>
+        ))}
       </section>
     );
   } else {
@@ -132,8 +143,13 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
             {candidates.map((repo) => (
               <div key={repo} className="nd-queue-row" data-candidate={repo}>
                 <span>{repo}</span>
+                {primaryProjectOf(repo) === undefined ? null : (
+                  <span className="nd-note" data-part="primary-of">
+                    {t("screens.projectNew.items.primaryOf", { project: primaryProjectOf(repo)! })}
+                  </span>
+                )}
                 <label className="nd-choice">
-                  <input type="radio" name="primary_repository" value={repo} checked={primary === repo} onChange={() => choosePrimary(repo)} />
+                  <input type="radio" name="primary_repository" value={repo} disabled={primaryProjectOf(repo) !== undefined} checked={primary === repo} onChange={() => choosePrimary(repo)} />
                   <span>{t("screens.projectNew.items.primary")}</span>
                 </label>
                 <label className="nd-choice">
