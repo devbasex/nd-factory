@@ -200,6 +200,7 @@ const machinesHandler =
       "machine_registrations.confirm_code": () => ({ ok: true, item: { machine_id: MACHINE, confirm_code: RENEWED } }),
       "machine_registrations.get": () => ({ ok: true, item: registration({}) }),
       "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [] } }),
+      "dev_containers.list": () => list([]),
       ...over,
     };
     return (replies[name] ?? (() => ({ ok: true, item: {} })))(item);
@@ -1099,5 +1100,32 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(codex.textContent).toContain("認証を削除しました");
     expect(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!.textContent).toContain("削除していません");
     expect(panel(host)!.querySelector('[data-part="ndf-auth-login"]')).toBeNull();
+  });
+});
+
+describe("R19 の開発コンテナ（#792）", () => {
+  const container = (name: string, state: string, source: Row | null = null): Row => ({ docker_container_id: name, name, source, state });
+  const listOfContainers = (items: Row[] | null) => () => list(items === null ? [] : [{ machine_id: MACHINE, items, reported_at: "2026-01-02T23:59:00.000Z" }]);
+  const opened = (items: Row[] | null) => machinesScreen({ handler: machinesHandler([machineRow()], { "dev_containers.list": listOfContainers(items) }), at: "/me/machines?item=dev-containers" });
+  const item = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="dev-containers"]');
+
+  it("未設置・Node.js 24 以降が無い・停止中を、理由と一緒に並べる。会話を表示するボタンは出さない", async () => {
+    const { host } = opened([container("batch-dev-1", "not_installed", { kind: "compose", name: "batch" }), container("legacy-dev-1", "node_missing"), container("tools-dev-1", "stopped"), container("web-dev-1", "shown")]);
+    await until(() => expect(item(host)!.querySelectorAll("[data-dev-container]")).toHaveLength(4));
+    const text = (name: string) => item(host)!.querySelector(`[data-dev-container="${name}"]`)!.textContent;
+    expect(text("batch-dev-1")).toContain("compose ・ batch ・ 起動中 ・ 会話は表示していません");
+    expect(text("legacy-dev-1")).toContain("Node.js 24 以降");
+    expect(text("tools-dev-1")).toContain("停止中 ・ 起動すると表示できます");
+    expect(item(host)!.querySelector(".nd-settings-head")!.textContent).toContain("会話を表示中 1 ・ 未設置 1");
+    expect(item(host)!.querySelectorAll(".nd-settings-body button")).toHaveLength(0);
+    expect(item(host)!.textContent).toContain("nd-runtime dev-containers");
+  });
+
+  it("まだ届いていない PC と、届いて 0 件の PC を、別の文で出す", async () => {
+    const before = opened(null);
+    await until(() => expect(item(before.host)!.textContent).toContain("0.5.0 以降に更新"));
+    const none = opened([]);
+    await until(() => expect(item(none.host)!.textContent).toContain("Claude Code の入った開発コンテナはありません"));
+    expect(item(none.host)!.textContent).not.toContain("0.5.0");
   });
 });
