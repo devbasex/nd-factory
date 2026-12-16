@@ -457,7 +457,7 @@
       "term": "開発コンテナ",
       "identifier": "dev_container",
       "context": "execution",
-      "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、設置の手順を済ませたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの",
+      "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、設置の手順を済ませたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -607,7 +607,7 @@
     {
       "term": "共有ディレクトリ",
       "context": "local",
-      "meaning": "名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く",
+      "meaning": "名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く。画面から表示を始めた開発コンテナでは、そのコンテナの中の `/opt/nd-runtime/relay/` の下に作り、会話ログは移さない",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {

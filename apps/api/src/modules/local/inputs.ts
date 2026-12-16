@@ -19,7 +19,7 @@ import { wakeMachines } from "./wake.ts";
 const INPUT_TTL_SECONDS = 86_400;
 
 // 作ってからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる
-const WAKE_WINDOW_MS = 10_000;
+export const WAKE_WINDOW_MS = 10_000;
 
 // 応答の停止を PC へ渡す長さ（ミリ秒）。後から渡すと、次の応答を止めてしまう。PC が入力に気づくまで長くて 70 秒かかるので、それより少し長くする
 const INTERRUPT_WINDOW_MS = 90_000;

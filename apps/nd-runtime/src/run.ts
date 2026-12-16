@@ -28,6 +28,7 @@ import {
   type QuestionState,
   type SessionMessage,
   type SocketMessage,
+  type TitleScan,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
@@ -57,6 +58,7 @@ import {
   SWEEP_EVERY_MS,
   titlesOnce,
   type CollectorContext,
+  type CollectResult,
   type CollectorUnavailable,
   type Cursor,
 } from "./collect.ts";
@@ -88,7 +90,8 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
-import { DEV_CONTAINERS_POLL_MS, type ProbeCache, readDevContainerChoices, scanDevContainers } from "./dev-containers.ts";
+import { DEV_CONTAINERS_POLL_MS, type DevContainerDeps, type ProbeCache, readDevContainerChoices, scanDevContainers } from "./dev-containers.ts";
+import { createDevContainerRelay } from "./dev-container-relay.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
 import { readBrowserApproval } from "./browser-approval.ts";
 import { planMessages } from "./messages.ts";
@@ -126,7 +129,7 @@ import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdate
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
 // 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
-// 会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読む（collect.ts）。PC のシェルで始めた会話は読まない。
+// 会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読む（collect.ts）。画面で選んだ開発コンテナへは、それぞれに 1 回ずつ並べて打つ（dev-container-relay.ts）。PC のシェルで始めた会話は読まない。
 // Claude Code の問いが開いていることをハートビートで知らせ、画面の答えを受け取って hook へ渡し、通ったかを返す（questions.ts）。
 // 画面からの文は、会話の作業が終わるのを待ってから hook へ渡す（messages.ts）。
 // 会話ログには書かない。共有ディレクトリに書くのは、その答えと文と、収集コンテナの後片付け（消したコンテナのディレクトリだけを消す）だけ
@@ -301,7 +304,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let recordsChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers }));
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers, dev_container_choices: [...devRelay.choices()] }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -354,9 +357,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let containerScan: ContainerScan | null = null;
   /** セッションファイルが消えた後も送り切るまで残す会話ログ（`carryOverContainers`） */
   let containerDraining: Conv[] = [];
-  /** 収集コンテナの状態（ハートビートの `collector`）と、最後の回に読めたか（読めない回は `places` を載せない） */
+  /** 収集コンテナの状態（ハートビートの `collector`）と、最後の回に読めたか（読めない回は `places` を載せない）と、最後に読めた結果 */
   let collectorState: "running" | CollectorUnavailable = "not_used";
-  let collectedOk = false;
+  let collectorOk = false;
+  let collectorLast: CollectResult | null = null;
+  /** 画面で選んだ開発コンテナを読む。その会話は、収集コンテナの状態によらずに扱う */
+  const usesDevRelay = (): boolean => devRelay.choices().length > 0;
   /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）、最後に送った状態、その状態に変わった時刻 */
   const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"]; changedAt: number }>();
   /** この回に収集コンテナで見た、開発コンテナの会話ログの大きさ（パスごと） */
@@ -426,6 +432,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let devRecheckedAt = 0;
   let devPollAtMs = 0;
   let devPolling = false;
+  const devDeps: DevContainerDeps = { docker: collector.docker, uid: io.uid, collectorName: collector.name, signal };
+  /** 持ち主が PC で自分のものとして選んだコンテナ。持ち主の判定に使う */
+  let devAdded: ReadonlySet<string> = new Set((await readDevContainerChoices(dir)).added);
+  const devRelay = createDevContainerRelay({
+    ...devDeps,
+    bundlePath: collector.bundlePath,
+    choices: initial.dev_container_choices ?? [],
+    onRecreated: (containerId) => {
+      // 作り直したコンテナでは、同じ会話ログでもファイルの番号が変わる。中身の続きかは、直前の要約値で確かめる
+      for (const record of records) if (record.container_id === containerId) Object.assign(record, { dev: 0, ino: 0 });
+    },
+    onProblem: (reason) => log("dev_container_problem", { reason }),
+  });
   const devContainersDue = (): boolean => !muted && !paused && devContainers !== null && JSON.stringify(devContainers) !== sentDevContainers;
   /** 間隔が来ていれば、開発コンテナを調べ始める。終わりは待たず、会話の送信を止めない。一時停止の間と、会話を送らない設定では調べない */
   const pollDevContainers = (at: number): void => {
@@ -436,15 +455,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const { added, rechecked_at } = await readDevContainerChoices(dir);
       if (rechecked_at !== devRecheckedAt) devProbes.clear();
       devRecheckedAt = rechecked_at;
-      // 起動の後、収集コンテナをまだ読めていない間は、前に集めていたものを使う
-      const collected = containerScan?.containers.flatMap((c) => c.docker_container_id ?? []) ?? seenDevContainers.flatMap((c) => (c.shown ? [c.docker_container_id] : []));
-      const hints = { added: new Set(added), known: new Set(seenDevContainers.map((c) => c.docker_container_id)), collected: new Set(collected) };
-      const scan = await scanDevContainers({ docker: collector.docker, uid: io.uid, collectorName: collector.name, signal }, hints, devProbes);
+      devAdded = new Set(added);
+      // 起動の後、収集コンテナをまだ読めていない間は、前に集めていたものを使う。画面で選んだものは、設置できているかを devRelay が決める
+      const relayed = new Set(devRelay.choices().flatMap((c) => c.installed?.docker_container_id ?? []));
+      const collected = (collectorLast?.containers.flatMap((c) => c.docker_container_id ?? []) ?? seenDevContainers.flatMap((c) => (c.shown ? [c.docker_container_id] : []))).filter((id) => !relayed.has(id));
+      const hints = { added: devAdded, known: new Set(seenDevContainers.map((c) => c.docker_container_id)), collected: new Set(collected) };
+      const scan = await scanDevContainers(devDeps, hints, devProbes);
       if (scan === null) return;
-      devContainers = scan.listed;
+      devContainers = await devRelay.apply(scan, devAdded);
       // 中を一時的に見られなかったコンテナは、忘れずに残す
       const unread = seenDevContainers.filter((c) => scan.excluded.some((e) => e.id === c.docker_container_id && e.reason === "unreadable"));
-      seenDevContainers = [...scan.listed.map((c) => ({ docker_container_id: c.docker_container_id, shown: hints.collected.has(c.docker_container_id) })), ...unread];
+      seenDevContainers = [...devContainers.map((c) => ({ docker_container_id: c.docker_container_id, shown: c.state === "shown" })), ...unread];
       if (devContainersDue()) waker.wake();
     })()
       .catch(() => {
@@ -452,6 +473,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       })
       .finally(() => {
         devPolling = false;
+        // 調べている間に、持ち主が選び直した
+        if (now() >= devPollAtMs) waker.wake();
       });
   };
   const sessionContainers = createSessionManager({
@@ -534,7 +557,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const titles = createTitleManager({
     records: initial.titles ?? [],
     now,
-    scan: (requests) => titlesOnce(collector, requests),
+    scan: async (requests) => {
+      const relayed = requests.filter((r) => devRelay.knows(r.containerId));
+      const others = requests.filter((r) => !devRelay.knows(r.containerId));
+      const [own, rest] = await Promise.all([devRelay.titles(devAdded, relayed), others.length === 0 ? new Map<string, TitleScan>() : titlesOnce(collector, others)]);
+      return new Map([...own, ...rest]);
+    },
     // セッションのコンテナの会話は、その中のログインで呼ぶ。開発コンテナの会話は、PC の既定のログインで呼ぶ
     runnerOf: ({ containerId }) => (isSessionContainer(containerId) ? sessionContainers.runnerOf(containerId, "env") : titleEnv),
     signal,
@@ -713,6 +741,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const rejected = containerScan.rejected.filter((item) => item.scope === "session");
     return [...reported.values()].filter(({ session: { container_id, session_id } }) => {
       if (current.has(keyOf(container_id, session_id))) return false;
+      // 起動の後、収集コンテナをまだ一度も読めていない
+      if (collectorLast === null && !devRelay.knows(container_id)) return false;
       // 読めないセッションファイルは、どの会話のものか分からない
       return !rejected.some((item) => item.containerId === container_id && (item.sessionId === session_id || (item.sessionId === "" && item.reason === "unreadable")));
     });
@@ -724,10 +754,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const state = interrupted.get(input_id);
       return state === undefined ? [] : [{ input_id, state }];
     });
-    // 収集コンテナで読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ
-    if (!collectedOk) return { results: stopped, answers: [], messages: [] };
-    const answers = planAnswers(inputs, questions);
-    const messages = planMessages(inputs, messageStates, relayed.view(now()));
+    // 収集コンテナで読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ。
+    // 画面から表示を始めた開発コンテナの会話は、まだ画面からの答えと文を受けないので、いつも渡せなかったと返す
+    const known = inputs.filter(({ container_id }) => devRelay.knows(container_id) || collectorOk);
+    const answers = planAnswers(known, questions);
+    const messages = planMessages(known, messageStates, relayed.view(now()));
     return { results: [...stopped, ...answers.results, ...messages.results], answers: answers.place, messages: messages.place };
   };
   const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> => answerOnce(collector, input, answer);
@@ -862,7 +893,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
    */
   const heartbeatPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
     // 一時停止の間は places を載せない（サーバーは前の値を保つ）。収集コンテナへも何も打たない
-    if (muted || paused || !collectedOk || containerScan === null) return undefined;
+    if (muted || paused || containerScan === null) return undefined;
+    // 画面で選んだ開発コンテナがあれば、収集コンテナを読めない回も、前に読めた置き場と合わせて載せる。収集コンテナをまだ読めていなければ、その置き場が消えたと伝えないよう載せない
+    if (!collectorOk && !(usesDevRelay() && (collectorLast !== null || collectorState === "not_used"))) return undefined;
     const states = await dockerContainerStates(collector);
     if (states === null) return undefined;
     const at = now();
@@ -944,30 +977,45 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     );
     // 大きさだけを見る行は本文を返さず量の上限に当たらないので、先に並べる
     const changedSince = pendingResumes.length === 0 ? undefined : Math.floor(Math.min(...pendingResumes.map((r) => r.paused_at)));
-    const result = await collectOnce(collector, [...[...probed].map(([path, containerId]) => sizeCursor(containerId, path)), ...cursors], undefined, changedSince);
-    containerProbes = new Map();
-    containerChanged = new Map("unavailable" in result ? [] : (result.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
-    if ("unavailable" in result) {
-      collectorState = result.unavailable;
-      collectedOk = false;
-      for (const conv of previousConvs) conv.fetched = null;
-      if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
-    } else {
-      collectorState = "running";
-      collectedOk = true;
+    const wanted = [...[...probed].map(([path, containerId]) => sizeCursor(containerId, path)), ...cursors];
+    const devIds = new Set(devRelay.choices().map((c) => c.container_id));
+    const [result, devReads] = await Promise.all([
+      collectOnce(collector, wanted.filter((c) => !devIds.has(c.container_id)), undefined, changedSince),
+      devRelay.collect(devAdded, wanted.filter((c) => devIds.has(c.container_id)), changedSince),
+    ]);
+    collectorOk = !("unavailable" in result);
+    collectorState = "unavailable" in result ? result.unavailable : "running";
+    if (!("unavailable" in result)) {
+      collectorLast = result;
       questions = result.questions ?? [];
       messageStates = result.messages ?? [];
-      const { probes, reads } = splitProbes(result.reads);
-      for (const path of probed.keys()) containerProbes.set(path, probes.get(path) ?? { kind: "unreadable" });
-      containerScan = scanContainers({ ...result, reads }, {
-        records,
-        onRecordsChanged: () => {
-          recordsChanged = true;
+    } else if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
+    const fresh = [...("unavailable" in result ? [] : [result]), ...devReads.flatMap((read) => (read.fresh ? [read.result] : []))];
+    containerChanged = new Map(fresh.flatMap((r) => r.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
+    const { probes, reads } = splitProbes(fresh.flatMap((r) => r.reads));
+    const freshIds = new Set(devReads.flatMap((read) => (read.fresh ? [read.containerId] : [])));
+    containerProbes = new Map();
+    for (const [path, containerId] of probed) if (devIds.has(containerId) ? freshIds.has(containerId) : collectorOk) containerProbes.set(path, probes.get(path) ?? { kind: "unreadable" });
+    if (!collectorOk && devIds.size === 0) {
+      for (const conv of previousConvs) conv.fetched = null;
+    } else {
+      // 読めなかった所の会話の一覧は、前に読めたもののままにする
+      const sources = [...(collectorLast === null ? [] : [collectorLast]), ...devReads.map((read) => read.result)];
+      containerScan = scanContainers(
+        { op: "collect", containers: sources.flatMap((r) => r.containers), sessions: sources.flatMap((r) => r.sessions), statuses: sources.flatMap((r) => r.statuses), reads },
+        {
+          records,
+          onRecordsChanged: () => {
+            recordsChanged = true;
+          },
         },
-      });
-      relayed.update(containerScan.reported, messageStates, now());
-      // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）
-      containerDraining = carryOverContainers(previousConvs, containerScan.convs, records, reads, containerScan.noRelayPaths);
+      );
+      // 画面からの文を受けない開発コンテナの会話は、切り替えを待たせない
+      relayed.update(containerScan.reported.filter((notice) => !devRelay.knows(notice.containerId)), messageStates, now());
+      // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）。表示をやめた開発コンテナの残りは送らない
+      const active = new Set(devReads.map((read) => read.containerId));
+      const sendable = previousConvs.filter((conv) => !devIds.has(conv.containerId) || active.has(conv.containerId));
+      containerDraining = carryOverContainers(sendable, containerScan.convs, records, reads, containerScan.noRelayPaths);
       if (recordsChanged) await persist();
       for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
     }
@@ -1012,13 +1060,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
    * 終わりを決められない範囲は残し、その会話ログだけを、次に決められる回まで送らない
    */
   const settleRanges = async (): Promise<void> => {
-    if (pausedRanges.length === 0 || !collectedOk) return;
+    if (pausedRanges.length === 0 || !(collectorOk || usesDevRelay())) return;
     const places = new Set((containerScan?.containers ?? []).map((c) => c.container_id));
     const prune = rangesPruneDue();
     let next: PausedRange[] = [];
     for (const range of pausedRanges) {
-      // コンテナのディレクトリごと片付いた
-      if (!places.has(range.container_id)) continue;
+      // コンテナのディレクトリごと片付いた。表示をやめた開発コンテナの範囲は、もう一度始めたときのために残す
+      if (!places.has(range.container_id) && collectorOk && !devRelay.knows(range.container_id)) continue;
       const probes = range.end === null || prune ? probeLog(range) : null;
       if (probes === null) next.push(range);
       else if (range.end === null) next = addRange(next, closeRange(range, recordsOf(range), probes) ?? range);
@@ -1040,11 +1088,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
    */
   const convertPauses = async (): Promise<void> => {
     if (pendingResumes.length === 0) return;
-    const containers = collectedOk ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
+    const containers = collectorOk || usesDevRelay() ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
     // 変換を終えたと言える置き場の全体。収集コンテナを使ったことが無く（後片付けの時刻も会話ログの記録も無い）、今も無い（not_used）なら空。
     // ほかの読めなかった回は決められないので記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
-    const unused = collectorState === "not_used" && lastSweptAtMs === null && records.length === 0;
-    const allPlaces = collectedOk ? containers : unused ? [] : null;
+    const unused = collectorState === "not_used" && lastSweptAtMs === null && records.every((r) => devRelay.knows(r.container_id));
+    const allPlaces = collectorOk || unused ? containers : null;
     const ready = containers.filter((place) => containerChanged.has(place) && blockedPlace(place));
     // 変換する置き場が無くても、すべて終えていれば記録を消す
     if (ready.length === 0 && (allPlaces === null || allPlaces.some((place) => blockedPlace(place)))) return;
@@ -1136,6 +1184,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response !== undefined) {
       wantedApprovals = response.approvals_wanted ?? [];
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
+      // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
+      if (response.dev_containers_wanted !== undefined && devRelay.want(response.dev_containers_wanted)) {
+        devPollAtMs = 0;
+        waker.wake();
+      }
     }
     markStatusesSent(pendingStatuses().slice(0, body.statuses?.length ?? 0));
     for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
