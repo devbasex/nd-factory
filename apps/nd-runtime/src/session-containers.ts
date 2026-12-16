@@ -6,6 +6,7 @@ import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONT
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import { DOCUMENT_PLACE_FILE } from "./shared-documents.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
@@ -27,7 +28,10 @@ const AUTH_HOLD_ROLE = "auth-hold";
 const DOCKER_MIN_MAJOR = 26;
 /** 相談のリポジトリの受け渡しのボリュームを、一時のコンテナの中でマウントする場所 */
 const EXCHANGE = "/nd-exchange";
-const SIDECAR_MEMORY = "4g";
+/** サイドカーのメモリの上限の下限（バイト）。Docker が使えるメモリを読めないときの値も兼ねる */
+const SIDECAR_MEMORY_MIN = 4 * 1024 ** 3;
+/** サイドカーの cgroup（v2）の出来事の数。`oom_kill` が、メモリ不足で強制終了されたプロセスの数 */
+const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 
 const SHORT_MS = 60_000;
 const START_MS = 5 * 60_000;
@@ -87,6 +91,14 @@ export function buildStepIn(text: string): number | null {
   return found;
 }
 
+/** サイドカーのメモリの上限（バイト）。Docker が使えるメモリの半分で、4 GB を下回らず、Docker が使えるメモリを超えない。読めなければ（null）4 GB */
+export function sidecarMemory(dockerMemory: number | null): number {
+  if (dockerMemory === null) return SIDECAR_MEMORY_MIN;
+  return Math.min(dockerMemory, Math.max(SIDECAR_MEMORY_MIN, Math.floor(dockerMemory / 2)));
+}
+/** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
+const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
+
 export type SessionManagerDeps = {
   /** 状態ディレクトリ（イメージの組み立てに使うファイルを置く） */
   dir: string;
@@ -111,6 +123,8 @@ export type SessionManagerDeps = {
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
+  /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
+  onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
 };
 
 export type SessionManager = {
@@ -167,6 +181,11 @@ export type SessionManager = {
    * `places` に無いセッション（相談など）からは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * 動いているサイドカーのメモリの上限を、止めずに今の値へ合わせ、メモリ不足の強制終了が増えていれば知らせる。
+   * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
+   */
+  checkSidecars(): Promise<void>;
 };
 
 class SessionFailure extends Error {
@@ -259,7 +278,8 @@ const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない。clis は、イメージに入れたクラウドの CLI
-type Inspected = { readonly running: boolean; readonly image: string; readonly secrets: boolean; readonly clis: readonly string[] };
+// memory は、メモリの上限（バイト）
+type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly clis: readonly string[] };
 const CLIS_LABEL = `${LABEL}.clis`;
 
 export function createSessionManager(deps: SessionManagerDeps): SessionManager {
@@ -284,6 +304,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const documentPlaces = new Map<string, string>();
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
+  /** サイドカーのメモリの上限を今の値に合わせたセッション */
+  const memoryFitted = new Set<string>();
+  /** 最後に数えた、サイドカーのメモリ不足の強制終了の数 */
+  const memoryKills = new Map<string, number>();
+  let checkingSidecars = false;
 
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
@@ -342,7 +367,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { clis: (labels?.[CLIS_LABEL] ?? "").split(","), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]) };
+    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), clis: (labels?.[CLIS_LABEL] ?? "").split(","), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]) };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -557,9 +582,39 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (shared.code !== 0) deps.onProblem("session_work_not_shared");
   };
 
+  /** 今あるサイドカーのメモリの上限を、作り直さずに合わせる。Docker が使えるメモリを読めなければ変えない（上げた上限を、動いている間に 4 GB へ戻さない） */
+  const fitSidecarMemory = async (sidecar: string, sessionId: string, current: number, dockerMemory: number | null): Promise<void> => {
+    if (dockerMemory === null) return;
+    const memory = sidecarMemory(dockerMemory);
+    if (current === memory || (await run(["update", ...memoryArgs(memory), sidecar])).code === 0) memoryFitted.add(sessionId);
+    else deps.onProblem("session_sidecar_memory_not_updated");
+  };
+
+  const countMemoryKills = async (sidecar: string, sessionId: string): Promise<void> => {
+    const result = await run(["exec", sidecar, "cat", MEMORY_EVENTS]);
+    const found = result.code === 0 ? /^oom_kill (\d+)$/m.exec(result.stdout)?.[1] : undefined;
+    if (found === undefined) return;
+    const total = Number(found);
+    // nd ランタイムを起こし直した後の最初の回は、前に知らせた分かが分からないので、数えるだけにする
+    const before = memoryKills.get(sessionId) ?? total;
+    memoryKills.set(sessionId, total);
+    if (total > before) deps.onOutOfMemory(sessionId, total - before, total);
+  };
+
+  const checkSidecar = async (sessionId: string): Promise<void> => {
+    const { sidecar } = sessionNames(sessionId, machineId);
+    if (!memoryFitted.has(sessionId)) {
+      const found = await inspectContainer(sidecar, sessionId);
+      if (found !== null) await fitSidecarMemory(sidecar, sessionId, found.memory, await readDockerMemory(docker, signal));
+    }
+    await countMemoryKills(sidecar, sessionId);
+  };
+
   const ensureSidecar = async (names: ReturnType<typeof sessionNames>, sessionId: string): Promise<void> => {
     const found = await inspectContainer(names.sidecar, sessionId);
-    if (found === null) {
+    const dockerMemory = await readDockerMemory(docker, signal);
+    if (found !== null) await fitSidecarMemory(names.sidecar, sessionId, found.memory, dockerMemory);
+    else {
       await ensureVolume(names.images, sessionId);
       const made = await launch(
         [
@@ -575,8 +630,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           "--device",
           "/dev/net/tun",
           // 中の cgroup は使えないので、外から全体に掛ける
-          "--memory",
-          SIDECAR_MEMORY,
+          ...memoryArgs(sidecarMemory(dockerMemory)),
           ...volume(names.work, WORK),
           ...volume(names.images, "/home/rootless/.local/share/docker"),
           SIDECAR_IMAGE,
@@ -587,7 +641,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       );
       if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
     }
-    if (found?.running !== true) await must("container_failed", ["start", names.sidecar]);
+    if (found?.running !== true) {
+      await must("container_failed", ["start", names.sidecar]);
+      // 強制終了の数は、起動のたびに 0 から始まる
+      memoryKills.set(sessionId, 0);
+    }
     for (let tries = 0; (await run(["exec", names.container, "docker", "version"])).code !== 0; tries += 1) {
       if (tries >= SIDECAR_TRIES) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])));
       await wait(1_000);
@@ -944,6 +1002,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         if (state !== "running") documentPlaces.delete(session_id);
         else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, text);
       }
+    },
+    checkSidecars: async () => {
+      if (checkingSidecars) return;
+      checkingSidecars = true;
+      const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=docker`, "--filter", "status=running", "--format", `{{.Label "${LABEL}.session"}}`]).catch(() => null);
+      const sessions = result?.code === 0 ? result.stdout.split("\n").filter((line) => line !== "") : [];
+      for (const sessionId of sessions) {
+        await checkSidecar(sessionId).catch(() => {
+          if (signal?.aborted !== true) deps.onProblem("session_sidecar_not_checked");
+        });
+      }
+      checkingSidecars = false;
     },
     authArgs: async (command, build, name, onImage) => {
       const prepared = await prepareAuth(build, onImage);
