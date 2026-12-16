@@ -5,7 +5,7 @@ import { humanLine, newWorld, pushLines, serveLocal, urlOf } from "./support/loc
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 裏の作業の知らせ（<task-notification> の行）が、人の発言でなく 1 行で出て、幅と明暗で崩れないこと（#768）
+// 裏の作業の行（<task-notification> の行）が、人の発言でなく 1 行で出て、幅と明暗で崩れないこと（#768）
 
 const IDS = "<task-id>b0001</task-id>\n<tool-use-id>toolu_0001</tool-use-id>\n<output-file>/tmp/acme/b0001.output</output-file>";
 const LONG = "見本の長い名前の作業を流して、終わるまで待つ ".repeat(8);
@@ -27,7 +27,7 @@ const noticeLine = (body: string, n: number): string =>
     message: { role: "user", content: `<task-notification>\n${body}\n</task-notification>` },
   });
 
-test("裏の作業の知らせは 1 行で出て、報告は押すと開く。明暗で崩れない", async ({ page }, testInfo) => {
+test("裏の作業の行は 1 行で出て、報告は押すと開く。明暗で崩れない", async ({ page }, testInfo) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   const world = newWorld();
   pushLines(world, [humanLine(1), ...NOTICES.map(noticeLine)]);

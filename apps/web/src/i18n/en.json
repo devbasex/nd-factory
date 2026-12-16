@@ -2099,7 +2099,7 @@
       "sent": "Message sent",
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
-      "keys": "Press Enter to send and Shift+Enter for a new line.",
+      "keys": "Press Enter to send and Shift+Enter or Alt+Enter for a new line.",
       "queued": "Your message is delivered when the current work ends.",
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",

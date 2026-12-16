@@ -824,7 +824,7 @@ describe("会話の文", () => {
     const at = "2026-01-02T00:00:00.000Z";
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
-    expect(host.querySelector(".nd-composer")?.textContent).toContain("Enter で送信、Shift+Enter で改行します");
+    expect(host.querySelector(".nd-composer")?.textContent).toContain("Enter で送信、Shift+Enter か Alt+Enter で改行します");
     world.session = sessionRow({ state: { kind: "working", at } });
     await advance(2000);
     expect(host.querySelector(".nd-composer")?.textContent).toContain("現在の処理が終わると渡されます");
@@ -860,6 +860,24 @@ describe("会話の文", () => {
     expect(reasons()).toEqual([]);
   });
 
+  it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
+    const { host } = await openWith(worldOf({ main: chunks([human(1)], 1000) }));
+    const alerts = () => [...host.querySelectorAll('.nd-composer [role="alert"]')].map((p) => p.textContent);
+    await press(host, "送る");
+    expect(alerts()).toEqual(["メッセージを入力してください"]);
+    // 欄の説明にも入れると、欄に移ったときにもう一度読まれる
+    expect(textarea(host)?.hasAttribute("aria-describedby")).toBe(false);
+    await advance(3_500);
+    expect(alerts()).toHaveLength(1);
+    await advance(1_000);
+    expect(alerts()).toEqual([]);
+    expect(textarea(host)?.getAttribute("aria-invalid")).toBe("false");
+    await press(host, "送る");
+    expect(alerts()).toHaveLength(1);
+    typeInto(textarea(host), "あ");
+    expect(alerts()).toEqual([]);
+  });
+
   it("空の文と長すぎる文は送らずに文言を出し、つながらない間とレーンの会話では送れない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
@@ -869,6 +887,12 @@ describe("会話の文", () => {
     await press(host, "送る");
     expect(host.textContent).toContain("メッセージが長すぎます");
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+    // 「長すぎる」は、時間がたっても、まだ長ければ直しても残る。上限に収まると消える
+    await advance(60_000);
+    typeInto(textarea(host), "あ".repeat(4_002));
+    expect(host.textContent).toContain("メッセージが長すぎます");
+    typeInto(textarea(host), "あ".repeat(4_000));
+    expect(host.textContent).not.toContain("メッセージが長すぎます");
     unmountAll();
     const run = await openWith(worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ role: "conductor" }) }));
     expect(textarea(run.host)).toBeNull();
