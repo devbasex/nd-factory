@@ -47,7 +47,8 @@ export function lastBranchOf(rows: readonly MessageRow[]): string | null {
   return null;
 }
 
-function unitsOf(rows: readonly MessageRow[]): readonly DisplayUnit[] {
+/** 持っているチャンクの表示単位 */
+export function unitsOf(rows: readonly MessageRow[]): readonly DisplayUnit[] {
   const reply = createTranscriptEngine().handle({ type: "append", stream: MAIN_STREAM, chunks: rows.map(toChunk) });
   return reply?.type === "units" ? reply.units : [];
 }
@@ -65,6 +66,9 @@ export function askedQuestionsOf(rows: readonly MessageRow[], openIds: readonly 
     return found === undefined ? [] : [{ questionId, questions: found[1] }];
   });
 }
+
+/** 人が何か頼んだ会話か。中継が切り替えた会話は、前の会話で頼んでいる */
+export const isAsked = (units: readonly DisplayUnit[]): boolean => units.some((unit) => unit.kind === "human" || unit.kind === "command" || unit.kind === "relay_switch");
 
 /**
  * 持っているチャンクの中の、最後の人の発言。引数を添えたコマンドも、打った形で発言に数える。

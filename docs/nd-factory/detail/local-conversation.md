@@ -2,6 +2,9 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
+  - "apps/web/e2e/new-session.spec.ts"
+  - "apps/web/test/new-session-screens.test.tsx"
+  - "apps/web/test/session-cleanup.test.tsx"
 ---
 # 手元の会話の画面
 
@@ -22,6 +25,7 @@ covers:
 | 動いていることの表示 | `screens/local/session-activity.ts`・`session-activity-view.tsx` | 会話の末尾の 1 行の決め方と描き方。決まりは [動いていることの表示](#動いていることの表示) にある |
 | 続きの会話 | `screens/local/session-chain.ts` | 中継が切り替えた会話を 1 本に組み、1 つの会話のように前後へ読む。決まりは [続きの会話](#続きの会話) にある |
 | 新しいセッション | `screens/local/new-session-dialog.tsx`・`session-start.tsx`・`new-session.ts` | ダイアログ・準備の段階・開始の画面と、選べるマシンと勧める作業の判定。決まりは [セッションを始めてから指示するまで](web-screens.md#セッションを始めてから指示するまで) にある |
+| 空のセッションの片付け | `screens/local/session-cleanup.tsx` | 開始の画面で元のセッションを選んだ後に、失う作業の無い空のセッションを削除し、残したら知らせる。決まりは [空のセッションの片付け](web-screens.md#空のセッションの片付け) にある |
 | 応答の停止の様子 | `screens/local/response-stop.ts` | 止めている途中か、止めた結果か。決まりは [送信の取り下げと応答の停止](#送信の取り下げと応答の停止) にある |
 | 停止・再開・削除 | `screens/local/session-control.tsx`・`session-secrets.tsx` | 一覧の行と会話の見出しの操作・押せない理由・確かめるダイアログ。決まりは [停止・再開・削除](#停止再開削除) にある |
 | 補助パネル | `screens/local/side-panel.tsx`・`queue-panel.tsx`・`queue-view.ts`・`progress-pane.ts` | 会話の横の欄の開閉と、[進捗と実行の詳細](#進捗と実行の詳細)。`queue-view.ts` が NDF の語を組に分ける |

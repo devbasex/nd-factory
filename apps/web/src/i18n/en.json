@@ -2274,12 +2274,12 @@
         "interrupted": {
           "heading": "There is an interrupted queue",
           "title": "Resume the stopped session",
-          "note": "Continue from where it was interrupted"
+          "note": "Continue from where it was interrupted. Once it resumes, this empty session is deleted automatically"
         },
         "runningElsewhere": {
           "heading": "Another session is running the queue",
           "title": "Open that session",
-          "note": "Check progress and give instructions to the queue there"
+          "note": "Check progress and give instructions to the queue there. This empty session is deleted automatically"
         }
       },
       "other": {
@@ -2304,7 +2304,22 @@
       "nameNote": "Leave empty to show the name of the working folder",
       "branchesUnknown": "Branch suggestions for this repository are not available yet. You can type a name and start",
       "fixAuth": "Set up NDF authentication",
-      "ndfMissing": "This repository has no NDF settings yet. We recommend starting a session and asking it to set up NDF first"
+      "ndfMissing": "This repository has no NDF settings yet. We recommend starting a session and asking it to set up NDF first",
+      "existing": {
+        "runningElsewhere": {
+          "note": "This repository has a running session, “{{name}}”. If you open it, no new session is created",
+          "action": "Open"
+        },
+        "interrupted": {
+          "note": "This repository has a stopped session, “{{name}}”. If you resume it, no new session is created",
+          "action": "Go to resume"
+        }
+      },
+      "kept": {
+        "asked": "The session “{{name}}” was kept because it has messages",
+        "unsaved": "The session “{{name}}” was kept because it has unsaved changes",
+        "unchecked": "The session “{{name}}” was kept because it could not be confirmed that no work would be lost"
+      }
     },
     "machines": {
       "title": "Local machines",
