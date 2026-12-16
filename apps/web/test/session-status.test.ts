@@ -90,8 +90,9 @@ describe("statusCells", () => {
 
 describe("SessionStatusBar", () => {
   const bar = (status: LocalSessionStatus | null) => render(createElement(SessionStatusBar, { status, now: NOW })).host;
+  const foldedCells = (host: HTMLElement) => [...host.querySelectorAll('[data-folded="true"] [data-cell]')].map((e) => e.getAttribute("data-cell"));
 
-  it("値を並びの順に文字で出し、注意と警告も文字で分かり、版とアカウントと更新の時刻は「詳しく」を押すと開く", () => {
+  it("値を並びの順に文字で出し、注意と警告も文字で分かり、effort・費用・注意でない利用上限・更新の時刻・版・アカウントは「詳しく」を押すと開く", () => {
     const host = bar(full({ context: { used_tokens: 1_250_000, used_percentage: 96 } }));
     expect([...host.querySelectorAll("[data-cell]")].map((e) => e.textContent)).toEqual([
       "Opus 5.5",
@@ -104,9 +105,7 @@ describe("SessionStatusBar", () => {
       "Claude Code 2.1.0",
       "アカウント acme-dev",
     ]);
-    const folded = (fold: string) => [...host.querySelectorAll(`[data-fold="${fold}"] [data-cell]`)].map((e) => e.getAttribute("data-cell"));
-    expect(folded("narrow")).toEqual(["effort", "cost", "limit_7d"]);
-    expect(folded("always")).toEqual(["updated", "version", "account"]);
+    expect(foldedCells(host)).toEqual(["effort", "cost", "limit_7d", "updated", "version", "account"]);
     expect(host.querySelector(".nd-status")?.getAttribute("data-open")).toBe("false");
     click(buttonNamed(host, "詳しく"));
     expect(host.querySelector(".nd-status")?.getAttribute("data-open")).toBe("true");
@@ -114,12 +113,20 @@ describe("SessionStatusBar", () => {
     expect(host.querySelector("[data-stale]")?.getAttribute("data-stale")).toBe("false");
   });
 
+  it.each([
+    [79, 79, ["limit_5h", "limit_7d"]],
+    [80, 79, ["limit_7d"]],
+    [79, 95, ["limit_5h"]],
+  ])("5 時間 %d%・7 日 %d% では、80% に届かない利用上限だけを「詳しく」に入れる", (five, seven, folded) => {
+    expect(foldedCells(bar(limits(five, seven))).filter((id) => id?.startsWith("limit"))).toEqual(folded);
+  });
+
   it("5 分を過ぎた値は弱めて「6 分前の値」を添える。時刻が無ければ「古い値」と出す", () => {
     const host = bar(full({ updated_at: ago(6 * 60_000) }));
     expect(host.querySelector('[data-stale="true"]')).not.toBeNull();
     expect(host.textContent).toContain("6 分前の値");
     expect(host.textContent).not.toContain("更新");
-    expect(host.querySelector('[data-cell="updated"]')?.closest("[data-fold]")).toBeNull();
+    expect(host.querySelector('[data-cell="updated"]')?.closest("[data-folded]")?.getAttribute("data-folded")).toBe("false");
     expect(bar({ schema: 1, effort: "high" }).textContent).toContain("（古い値）");
   });
 

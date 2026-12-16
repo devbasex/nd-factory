@@ -68,14 +68,12 @@ const shown = (page: Page) => bar(page).locator("[data-cell]").filter({ visible:
 const details = (page: Page) => bar(page).getByRole("button", { name: "詳しく" });
 
 test("statusLine のコマンドを動かすと、その値が入力欄のすぐ下に 1 行で出て、端末の 1 行と合い、次の値に置き換わる。一覧の行と下端の帯にも出る（#772）", async ({ page }, testInfo) => {
-  // 768 px では、左の列の分だけ会話が狭い
-  const narrow = page.viewportSize()!.width < 1024;
   expect(await rig.runStatusLine(SESSION, claudeInput(252_000, 1.28, 31))).toBe("Opus 5.5 · effort high · コンテキスト 252k · $1.28 · 5 時間 31% · 7 日 12%");
   await rig.start();
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await serveLocal(page, worldFrom(rig));
   await signIn(page, urlOf());
-  await expect(shown(page)).toHaveText(narrow ? ["Opus 5.5", "コンテキスト 252k", "5 時間 31%"] : ["Opus 5.5", "effort high", "コンテキスト 252k", "$1.28", "5 時間 31%", "7 日 12%"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k"]);
   await expect(bar(page)).toHaveCount(1);
   await expect(page.locator(".nd-local-head")).toContainText("acme/web・main");
   // 入力欄のすぐ下で、1 行に収まる
@@ -99,6 +97,9 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   await expect(bar(page)).toContainText("コンテキスト 340k（注意）", { timeout: 15_000 });
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
   await expect(bar(page)).toContainText("$2.50");
+  // 警告の利用上限は、閉じても見える
+  await details(page).click();
+  await expect(shown(page)).toHaveText(["Opus 5.5", /コンテキスト 340k（注意）/, /5 時間 96%（警告）/]);
 
   await page.locator(page.viewportSize()!.width < 640 ? '[data-nav="list"]' : '[data-nav="home"]').click();
   await expect(page.locator(`[data-local-session="${SESSION}"]`)).toContainText("main");

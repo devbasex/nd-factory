@@ -938,7 +938,10 @@ describe("会話の文", () => {
     const at = "2026-01-02T00:00:00.000Z";
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
-    expect(host.querySelector(".nd-composer")?.textContent).toContain("Enter で送信・Shift+Enter で改行");
+    // ふだんは案内を出さず、送信のキーはボタンの説明で読める
+    expect(host.querySelector(".nd-composer > p")).toBeNull();
+    expect(textarea(host)?.getAttribute("aria-describedby")).toBeNull();
+    expect(buttonNamed(host, "送る")?.title).toBe("Enter で送信・Shift+Enter で改行");
     world.session = sessionRow({ state: { kind: "working", at } });
     await advance(2000);
     expect(host.querySelector(".nd-composer")?.textContent).toContain("処理が終わると渡されます");

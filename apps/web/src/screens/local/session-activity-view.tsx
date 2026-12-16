@@ -8,8 +8,6 @@ import { type Activity, activityOf, type ActivitySource, shortTokens } from "./s
 // 会話の末尾の、動いていることを示す 1 行の描き方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）
 
 const TICK_MS = 1000;
-/** 名前を並べる実行の数。残りは件数で出し、全部は進捗のパネルで読む */
-const NAMES_MAX = 3;
 
 /** 動いている印。読み上げの言葉は置く側が添える */
 export const MovingMark = () => (
@@ -89,18 +87,23 @@ function Line({ activity, now, queueSearch, onOpenQueue, onAnswer }: { activity:
     const at = formatRelative(new Date(Math.min(activity.at, now - 1)).toISOString(), now, { locale, timeZone });
     return <p>{t("local.activity.disconnected", { at })}</p>;
   }
-  const time = activity.since === null ? null : formatDuration(now - activity.since, { locale });
-  const tokens = activity.kind === "thinking" && activity.tokens !== null ? shortTokens(activity.tokens) : null;
+  const elapsed = activity.since === null ? null : formatDuration(now - activity.since, { locale });
+  const count = activity.kind === "background" ? activity.count : activity.background;
+  const works = count === 0 ? null : t(activity.kind === "background" ? "local.activity.works" : "local.activity.alsoWorks", { count });
+  // 狭い幅でも 1 行に収まるよう、裏の作業と 1 行にまとめるときは token の数を出さない
+  const tokens = activity.kind === "thinking" && works === null ? activity.tokens : null;
+  const time = elapsed === null || tokens === null ? elapsed : t("local.activity.timeTokens", { time: elapsed, tokens: shortTokens(tokens) });
+  const facts = (activity.kind === "background" ? [works, time] : [time, works]).filter((fact) => fact !== null);
   const body = (
     <>
       <MovingMark />
-      <span>
+      <span data-part="activity-doing">
         <Doing activity={activity} />
-        {time === null ? null : <span data-part="activity-time">{tokens === null ? t("local.activity.time", { time }) : t("local.activity.timeTokens", { time, tokens })}</span>}
       </span>
+      {facts.length === 0 ? null : <span data-part="activity-time">{t("local.activity.facts", { facts: facts.join(t("local.activity.separator")) })}</span>}
     </>
   );
-  return activity.kind === "background" ? (
+  return works !== null ? (
     <Link to={{ search: queueSearch }} onClick={onOpenQueue}>
       {body}
     </Link>
@@ -113,8 +116,5 @@ function Doing({ activity }: { activity: Extract<Activity, { since: number | nul
   const { t } = useI18n();
   if (activity.kind === "thinking") return t("local.activity.thinking");
   if (activity.kind === "tool") return t("local.activity.tool", { name: activity.name });
-  const { names, count } = activity;
-  const rest = names.length - NAMES_MAX;
-  const shown = [...names.slice(0, NAMES_MAX), ...(rest > 0 ? [t("local.activity.more", { count: rest })] : [])];
-  return t("local.activity.background", { names: names.length === 0 ? t("local.activity.works", { count }) : shown.join("・") });
+  return t("local.activity.say.background");
 }

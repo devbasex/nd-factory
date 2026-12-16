@@ -8,6 +8,7 @@
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
           "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
           "queue": {
+            "command": "supervisor",
             "status_version": "1",
             "state": "running",
             "concurrency": 2,

@@ -45,7 +45,7 @@ export class DbPrepFunction extends Construct {
       functionName: names.dbPrepFunction,
       entry: DB_PREP_ENTRY,
       timeout: Duration.seconds(DB_PREP_TIMING.functionTimeoutSeconds),
-      // やり直しは見回りだけが新しい用意の ID で行う。待ち行列に長く残った呼び出しは捨てる
+      // やり直しは見回りだけが新しい用意の ID で行う。キューに長く残った呼び出しは捨てる
       retryAttempts: 0,
       maxEventAge: Duration.seconds(DB_PREP_TIMING.maxEventAgeSeconds),
       logGroup,

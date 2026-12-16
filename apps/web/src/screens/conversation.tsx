@@ -80,11 +80,15 @@ function useFollowTail(
   // 末尾に付いていたときの最後の単位の鍵（これより後ろが「新しい発言」）
   const [baseline, setBaseline] = useState<string | null>(null);
   const lastKey = keys.at(-1) ?? null;
+  // 下に固定した領域の、送り直しを済ませた高さ。ResizeObserver が無ければ null のまま
+  const dockHeight = useRef<number | null>(null);
 
   useEffect(() => {
     const element = flow.current;
     if (element === null) return;
     const update = () => {
+      // 固定の領域の高さが変わった直後は、利用者が送ったのではない。末尾から離れたとみなさず、下の送り直しに任せる
+      if (dockHeight.current !== null && dockHeight.current !== dock.current?.offsetHeight) return;
       const scroller = scrollerOf(element);
       // ページ全体のスクロールでは、流れの下端が、下に固定した領域の上端から離れているかで見る
       const edge = dock.current?.getBoundingClientRect().top ?? window.innerHeight;
@@ -125,9 +129,10 @@ function useFollowTail(
     const element = dock.current;
     if (element === null || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
+      dockHeight.current = element.offsetHeight;
       if (atEndRef.current) jumpToEnd();
     });
-    observer.observe(element);
+    observer.observe(element, { box: "border-box" });
     return () => observer.disconnect();
   }, [dock, jumpToEnd]);
 

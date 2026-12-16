@@ -335,7 +335,7 @@ test("Alt+Enter でもカーソルの位置に改行が入り、元に戻せる�
   expect(sent(world)).toEqual([["one\ntwo"]]);
 });
 
-test("空の案内を出しても欄と案内が崩れず、自動で消えて元の案内に戻る（#771）", async ({ page }) => {
+test("空の案内を出しても欄と案内が崩れず、自動で消える（#771）", async ({ page }) => {
   await openChat(page, 1);
   const alert = page.locator(".nd-composer").getByRole("alert");
   const inView = async () => {
