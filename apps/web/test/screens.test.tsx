@@ -713,7 +713,7 @@ describe("承認待ちの一覧（R16）", () => {
     expect(sectionsIn(host)).not.toContain("stopped");
   });
 
-  const PLACE = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_id: "host", session_id: "organizer-1" };
+  const PLACE = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_id: "dev-0", session_id: "organizer-1" };
   const waitingItem = (over: Partial<BellItem> & Pick<BellItem, "kind" | "key" | "about">): BellItem => ({ title: null, session: "acme-organizer", machine: "acme-pc", since: "2026-01-01T00:00:00.000Z", to: "/to", sessionKey: "s", place: PLACE, ...over });
   const permission = waitingItem({ kind: "permission", key: "permission:s", about: { type: "permission" } });
   const browser = waitingItem({
@@ -738,7 +738,7 @@ describe("承認待ちの一覧（R16）", () => {
     expect(detail.querySelector('a[href="https://github.com/login/device"]')?.getAttribute("rel")).toContain("noopener");
     expect(detail.querySelector('[data-part="code"]')?.textContent).toBe("ABCD-1234");
     expect(detail.querySelector("time")?.getAttribute("datetime")).toBe("2026-01-03T00:10:00.000Z");
-    expect(detail.querySelector('[data-part="conversation"]')?.getAttribute("href")).toBe("/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1");
+    expect(detail.querySelector('[data-part="conversation"]')?.getAttribute("href")).toBe("/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-0/sessions/organizer-1");
   });
 
   it("選んだものが一覧から消えたら、もう待っていないと出す（#763）", async () => {

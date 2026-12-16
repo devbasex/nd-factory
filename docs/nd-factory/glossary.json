@@ -379,6 +379,12 @@
       "source": "docs/nd-factory/detail/signin.md"
     },
     {
+      "term": "許可されたドメイン",
+      "context": "identity",
+      "meaning": "利用者が、外部のリンクを確認のダイアログを出さずに新しいタブで開いてよいと登録したドメイン。利用者ごとにサーバーに置き、`https:` でホスト名が完全に一致するときだけ効く。`*.example.com` はサブドメインも含む",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
       "term": "空の利用者",
       "context": "identity",
       "meaning": "移すログインのほかに、席・PC・ほかのログイン・連携の解除の予約・委任・通知と通知先・そのほかの行を持たない利用者。ログインの移しの元にできる",
@@ -555,6 +561,12 @@
       "context": "local",
       "meaning": "手元のマシンのコンテナの中で動く、Claude Code の 1 本の会話。PC のシェルで直に起動した会話は含まない。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ。画面では「セッション」と出す",
       "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "続きの会話",
+      "context": "local",
+      "meaning": "NDF の中継（`ndf relay`）が、同じセッションの中で前の会話から切り替えて始めた手元の会話。会話の ID は替わるが、画面では前の会話と 1 本にして見せる。つなぎは、続きの会話の行が持つ前の会話の ID（`continues`）だけである。利用者が `/clear` などで始め直した会話は含まない",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "会話の状態",
@@ -818,7 +830,7 @@
     {
       "term": "検索・コマンド",
       "context": "platform",
-      "meaning": "ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄",
+      "meaning": "ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄",
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {

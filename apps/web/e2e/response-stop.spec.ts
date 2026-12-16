@@ -17,7 +17,7 @@ const box = (page: Page) => page.locator(".nd-composer-box");
 const field = (page: Page) => box(page).locator("textarea");
 const button = (page: Page, name: string) => box(page).getByRole("button", { name, exact: true });
 const note = (page: Page) => page.locator('.nd-composer [data-part="stop"]');
-const stateOf = (kind: string, over: Record<string, unknown> = {}) => sessionRow({ container_id: SES, place: { kind: "container", name: "acme-app" }, place_state: "running", state: { kind, at: new Date().toISOString(), ...over } });
+const stateOf = (kind: string, over: Record<string, unknown> = {}) => sessionRow({ container_id: SES, place: { name: "acme-app" }, place_state: "running", state: { kind, at: new Date().toISOString(), ...over } });
 const messageOf = (n: number, text: string, state = "pending") => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000e30${n}`, question_id: null, answers: [text], state, created_at: new Date().toISOString() });
 const stopOf = (state: string) => ({ input_id: STOP_ID, question_id: null, answers: [], interrupt: true, state, created_at: new Date().toISOString() });
 const called = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
@@ -29,7 +29,7 @@ async function openChat(page: Page, kind: string, inputs: readonly unknown[] = [
   world.replies["session_queues.list"] = listOf([]);
   pushLines(world, [humanLine(0)]);
   await serveLocal(page, world);
-  await signIn(page, urlOf().replace("/c/host/", `/c/${SES}/`));
+  await signIn(page, urlOf().replace("/c/dev-0/", `/c/${SES}/`));
   await expect(page.locator("main .nd-chat-flow").first()).toContainText("発言 0");
   return world;
 }
@@ -116,4 +116,19 @@ test("応答がもう終わっていたら、そう出す。画面から始め�
   await page.goto(urlOf());
   await expect(page.locator('.nd-activity[data-activity="thinking"], .nd-activity').first()).toBeVisible();
   await expect(button(page, "送る")).toBeDisabled();
+});
+
+test("中継が会話を切り替えた後は、今の会話の応答を止め、文も今の会話へ送る", async ({ page }) => {
+  const world = await openChat(page, "waiting");
+  const at = new Date().toISOString();
+  world.others = [stateOf("working", { since: at }), world.session!].map((row, i) => (i === 0 ? { ...row, session_id: "next-1", continues: "organizer-1", started_at: at } : { ...row, state: { kind: "ended", at } }));
+  world.session = world.others[0]!;
+  world.others = world.others.slice(1);
+  await expect(button(page, "応答を止める")).toBeEnabled({ timeout: 15_000 });
+  await button(page, "応答を止める").click();
+  await expect.poll(() => called(world, "local_inputs.interrupt")).toMatchObject([{ container_id: SES, session_id: "next-1" }]);
+  world.replies["local_inputs.create"] = { ok: true, item: { input_id: messageOf(3, "").input_id } };
+  await field(page).fill("続けて");
+  await button(page, "送る").click();
+  await expect.poll(() => called(world, "local_inputs.create")).toMatchObject([{ session_id: "next-1", answers: ["続けて"] }]);
 });

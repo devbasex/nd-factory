@@ -508,11 +508,10 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
 
 function PlaceItem({ place }: { place: PlacementData }) {
   const { t } = useI18n();
-  const label = placementLabel(place.kind === "host" ? { kind: "host" } : { kind: "container", id: place.containerId, name: place.name });
   return (
     <li data-place={place.containerId}>
-      <span>{label.text ?? t("local.session.placeHost")}</span>
-      {place.kind === "host" ? null : <code>{place.containerId}</code>}
+      <span>{placementLabel(place.containerId, place.name)}</span>
+      <code>{place.containerId}</code>
       {place.stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
       {place.lastReceivedAt === null ? null : (
         <span className="nd-note">

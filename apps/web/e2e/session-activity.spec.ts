@@ -12,7 +12,7 @@ const READ = { timeout: 15_000 };
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 const session = (state: object, over: object = {}) =>
-  sessionRow({ container_id: SES, place: { kind: "container", name: "web" }, place_state: "running", session_id: "claude-1", last_chunk_at: ago(540), state: { kind: "waiting", at: ago(0), ...state }, ...over });
+  sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", last_chunk_at: ago(540), state: { kind: "waiting", at: ago(0), ...state }, ...over });
 
 const run = (issue: number, result: string) => ({
   repo: "acme", issue, title: null, result, step: "check", reason: null, pr: null, usd: 0.5, started_at: ago(603), updated_at: ago(300),

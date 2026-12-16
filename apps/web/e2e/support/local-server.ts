@@ -12,6 +12,8 @@ type Row = Record<string, unknown>;
 
 export type LocalWorld = {
   chunks: Chunk[];
+  // session のほかの会話のチャンク（会話の ID ごと）。無い会話は chunks を返す
+  chunksOf: Record<string, Chunk[]>;
   session: Row | null;
   machine: Row;
   // session のほかに local_sessions.list が返す行
@@ -29,9 +31,9 @@ const PAGE_BYTES = 4 * 1024 * 1024;
 export function sessionRow(over: Row = {}): Row {
   return {
     machine_id: MACHINE,
-    container_id: "host",
-    place: { kind: "host", name: null },
-    place_state: "online",
+    container_id: "dev-0",
+    place: { name: "dev-0" },
+    place_state: "running",
     session_id: "organizer-1",
     agent_id: null,
     parent_file_id: null,
@@ -45,6 +47,7 @@ export function sessionRow(over: Row = {}): Row {
     status_received_at: null,
     open_questions: [],
     state: { kind: "waiting", at: new Date().toISOString() },
+    continues: null,
     ...over,
   };
 }
@@ -79,7 +82,7 @@ export function machineRow(over: Row = {}): Row {
 }
 
 export function newWorld(over: Partial<LocalWorld> = {}): LocalWorld {
-  return { chunks: [], session: sessionRow(), machine: machineRow(), others: [], replies: {}, calls: [], repliedAt: [], ...over };
+  return { chunks: [], chunksOf: {}, session: sessionRow(), machine: machineRow(), others: [], replies: {}, calls: [], repliedAt: [], ...over };
 }
 
 export const humanLine = (n: number, pad = ""): string =>
@@ -135,7 +138,7 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
   return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
 }
 
-const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "session_containers.list"];
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list"];
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
@@ -150,26 +153,24 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
     const items = JSON.parse(req.postData() ?? "[]") as Row[];
     const item = items[0] ?? {};
     world.calls.push({ name, item });
-    let result: unknown;
-    if (name in world.replies) result = world.replies[name];
-    else if (name === "machines.list") result = listOf([world.machine]);
-    else if (name === "local_sessions.list") {
-      result =
-        world.session === null
-          ? { ok: false, status: 404, reason: "not_found" }
-          : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.others.find((row) => row["session_id"] === item["session_id"]) ?? world.session]);
-    } else if (name === "local_runs.list" || name === "local_inputs.list" || name === "session_containers.list") result = listOf([]);
-    else {
-      result = pageOf(world.chunks, item);
+    const resultOf = (one: Row): unknown => {
+      if (name in world.replies) return world.replies[name];
+      if (name === "machines.list") return listOf([world.machine]);
+      if (name === "local_sessions.list") {
+        if (world.session === null) return { ok: false, status: 404, reason: "not_found" };
+        return listOf(one["session_id"] === undefined ? [world.session, ...world.others] : [world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
+      }
+      if (name !== "local_messages.list") return listOf([]);
       world.repliedAt.push(Date.now());
-    }
+      return pageOf(world.chunksOf[String(one["session_id"])] ?? world.chunks, one);
+    };
     return route.fulfill({
       status: 200,
       headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
       // 結果は、入力の件数だけ並べる
-      json: items.map(() => result),
+      json: items.map(resultOf),
     });
   });
 }
 
-export const urlOf = (): string => `/m/${MACHINE}/c/host/sessions/organizer-1`;
+export const urlOf = (): string => `/m/${MACHINE}/c/dev-0/sessions/organizer-1`;

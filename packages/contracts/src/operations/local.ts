@@ -1,42 +1,34 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, inputAnswers, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, sessionTitle, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, inputAnswers, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
-import { pageItem } from "./paging.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
 // 手元の会話を読めるのは持ち主の利用者と、範囲に自分の手元のマシンを選んだ委任だけ（machines.md の決定 218・I30）
 const { read } = ownedBy("#399");
-// ndf run の進み具合の読み出し。会話と同じ人だけが読める。進み具合を書く・ndf run を操作する操作は持たない
-const { read: readRuns } = ownedBy("#402");
 // F28: 手元の会話の問いへの答え（#400）と会話の文（#401）。作る・取り下げるのは持ち主本人のログインだけ（I31）
 const { read: readInput, human } = ownedBy("#400");
 
 // 範囲が空の委任が呼べる操作（core の認可と、モジュールが同じ並びを読む）
-export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list"] as const;
+export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"] as const;
 
 // local_messages.list の 1 ページの上限（チャンクの数）
 export const LOCAL_MESSAGES_PAGE_MAX = 50;
 
-
-// 置き場の表示。ホストは名前を持たない。コンテナは container.json の名前（無ければ null）
-const place = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("host"), name: z.null() }),
-  z.strictObject({ kind: z.literal("container"), name: z.string().min(1).max(64).nullable() }),
-]);
+// 置き場の表示。name は container.json の名前（無ければ null）
+const place = z.strictObject({ name: z.string().min(1).max(64).nullable() });
 
 const localSessionRow = z.strictObject({
   machine_id: idOf("mch"),
-  // ホストなら host
   container_id: containerId,
   place,
   // 置き場の状態。導き方はサーバーの詳細設計
-  place_state: z.enum(["online", "offline", "running", "stopped", "removed", "unknown"]),
+  place_state: z.enum(["running", "stopped", "removed", "unknown"]),
   session_id: wrapperId,
   // サブエージェントの会話なら Claude Code のエージェントの ID、本体なら null
   agent_id: agentId.nullable(),
@@ -58,14 +50,16 @@ const localSessionRow = z.strictObject({
   // 会話の状態と、マシンがそれを最後に確かめた時刻。分からなければ null（サブエージェントの会話は常に null）。
   // マシンとつながらない間は、最後に受けた値のまま変わらない
   state: z.strictObject(localSessionStateShape).nullable(),
+  // この会話が続きを受けた、同じ置き場の前の会話の ID。続きでなければ null。前の会話の行は、保存の期限を過ぎて無いことがある
+  continues: wrapperId.nullable(),
 });
 type LocalSessionRow = z.infer<typeof localSessionRow>;
 
 const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-1-a1b2c3",
+  place: { name: "dev-1" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
@@ -79,6 +73,7 @@ const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   status_received_at: "2026-01-02T23:58:40.000Z",
   open_questions: [],
   state: { kind: "waiting", at: "2026-01-02T23:59:30.000Z" },
+  continues: null,
   ...over,
 });
 
@@ -86,7 +81,7 @@ const QUESTION = `${"0123456789abcdef".repeat(2)}-1767398280000`;
 
 const SESSIONS: LocalSessionRow[] = [
   session({ open_questions: [QUESTION], state: { kind: "asking", at: "2026-01-02T23:59:30.000Z" } }),
-  session({ container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", session_id: "run-7", role: "conductor", name: "acme-run-7", title: null, status: null, status_received_at: null, state: { kind: "working", at: "2026-01-02T23:59:30.000Z", since: "2026-01-02T23:58:00.000Z" } }),
+  session({ container_id: "dev-2-d4e5f6", place: { name: "dev-2" }, session_id: "run-7", role: "conductor", name: "acme-run-7", title: null, status: null, status_received_at: null, state: { kind: "working", at: "2026-01-02T23:59:30.000Z", since: "2026-01-02T23:58:00.000Z" } }),
   session({ agent_id: "a1b2c3d4e5f6a7b8c", parent_file_id: "0123456789abcdef-0", tool_use_id: "toolu_01", name: "acme-sub", title: null, status: null, status_received_at: null, state: null }),
   session({ session_id: "organizer-2", name: "acme-old", title: null, status: null, status_received_at: null, state: { kind: "ended", at: "2026-01-02T20:00:00.000Z" } }),
 ];
@@ -118,29 +113,6 @@ const message = (n: number, over: Partial<LocalMessageRow>): LocalMessageRow => 
 });
 
 const MESSAGES: LocalMessageRow[] = [message(0, {}), message(1, { gap: true, gap_reason: "paused", body: null })];
-
-// ndf run で流している Issue の 1 件
-const localRunRow = runEntry.extend({ machine_id: idOf("mch") });
-type LocalRunRow = z.infer<typeof localRunRow>;
-
-const run = (issue: number, over: Partial<LocalRunRow>): LocalRunRow => ({
-  machine_id: MACHINE,
-  repo: "acme-app",
-  issue,
-  step: "build",
-  pr: null,
-  state: "running",
-  reason: null,
-  usd: 0.42,
-  updated_at: "2026-01-02T23:58:00.000Z",
-  ...over,
-});
-
-const RUNS: LocalRunRow[] = [
-  run(101, {}),
-  run(102, { state: "stopped", step: "check", reason: "2 回直しても通らない: 検査が落ちた", usd: 3.15 }),
-  run(103, { state: "done", step: "close", pr: 110, usd: 4.96 }),
-];
 
 // local_sessions.list の入力。container_id と session_id は両方渡すか、どちらも渡さない（片方だけは落ちる。refinement は JSON Schema に出ないので、2 つの形の和で書く）
 const SESSIONS_FILTER = {
@@ -210,12 +182,6 @@ export const LOCAL_OPERATIONS = [
     }),
     result: okList(localMessageRow),
     examples: { normal: [list(MESSAGES)], edge: [list([])] },
-  }),
-  // マシンごとの件数に上限があるので、ページ送りは無い（limit と cursor は読まず、next_cursor は常に null）
-  readRuns("local_runs.list", ["F27"], {
-    item: z.strictObject(pageItem),
-    result: okList(localRunRow),
-    examples: { normal: [list(RUNS)], edge: [list([])] },
   }),
   // 会話 1 つに送った入力を、作った順に返す。作ってから 24 時間で消える
   readInput("local_inputs.list", ["F28"], {

@@ -3,7 +3,6 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState } from
 import type { ScreenDevice } from "../../app/device-view.ts";
 import { STATE_TARGET } from "../../app/device-view.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
-import { useI18n } from "../../i18n/context.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
@@ -11,7 +10,6 @@ import { useVisibleReload } from "../shared/visible-reload.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { failuresOf, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
-import type { RunRow } from "./run-list.tsx";
 import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, containerKey, containersWithoutSession, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
 import { useStatusTick } from "./session-status-view.tsx";
@@ -32,7 +30,7 @@ type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { n
 type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo"> & { primary?: boolean };
 type ContainerRow = ListRow<"session_containers.list">;
 type ApprovalRow = ListRow<"approvals.list">;
-type Listed = { machines: MachineRow[]; sessions: SessionRow[]; runs: RunRow[]; containers: ContainerRow[] };
+type Listed = { machines: MachineRow[]; sessions: SessionRow[]; containers: ContainerRow[] };
 
 export type SessionFeed = {
   // loading は 1 度も読めていない間、error は読めなかったとき、uncached はつながらず写しも無いとき
@@ -41,8 +39,6 @@ export type SessionFeed = {
   rows: readonly ListedSession[];
   // 会話のまだ無いセッション（準備の途中と、準備の失敗）。枠の一覧だけが並べる
   withoutSession: readonly ListedSession[];
-  // teamId は、リポジトリの名前から引いたチーム。分からなければ null
-  runs: readonly (RunRow & { teamId: string | null })[];
   // 席のあるチーム。読めていなければ null
   teams: readonly TeamRow[] | null;
   // 見えるプロジェクトと、そのリポジトリ
@@ -59,7 +55,7 @@ export type SessionFeed = {
   reload: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], runs: [], teams: null, projects: [], repositories: [], containers: [], failedAt: null, facts: null, bell: null, reload: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], failedAt: null, facts: null, bell: null, reload: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -175,7 +171,6 @@ const SPEC: ReadSpec<"R2", Parts> = {
   reads: [
     { op: "machines.list", item: {}, pages: "all" },
     { op: "local_sessions.list", item: {}, pages: "all" },
-    { op: "local_runs.list", item: {}, pages: "all" },
     { op: "session_containers.list", item: {}, pages: "all" },
   ],
   snapshot: { kind: "local-sessions", targetId: "list" },
@@ -253,18 +248,16 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
   }, [held]);
 }
 
-const NOTHING: Listed = { machines: [], sessions: [], runs: [], containers: [] };
+const NOTHING: Listed = { machines: [], sessions: [], containers: [] };
 
 const listedOf = (parts: Parts): Listed => ({
   machines: rowsOf<MachineRow>(parts["machines.list"]),
   sessions: rowsOf<SessionRow>(parts["local_sessions.list"]),
-  runs: rowsOf<RunRow>(parts["local_runs.list"]),
   // 前の版が端末に残した写しには無い
   containers: rowsOf<ContainerRow>(parts["session_containers.list"]),
 });
 
 export function useSessionFeed({ client, io, online, teams, projects }: FeedSource): SessionFeed {
-  const { timeZone } = useI18n();
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
   const counted = useMemo(
@@ -307,7 +300,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const parts = valueOf(read);
   const value = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
   useForgetRemovedMachines(io.device, value);
-  const { machines, sessions, runs, containers } = value ?? NOTHING;
+  const { machines, sessions, containers } = value ?? NOTHING;
   const { names, branches } = useLastSeen(io.device, sessions);
   const tick = useStatusTick();
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
@@ -330,7 +323,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
     const listed = listSessions(source);
     const withoutSession = containersWithoutSession(source);
     const bell =
-      value === null ? null : bellItems({ rows: listed, machines, containers, runs, failures, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
+      value === null ? null : bellItems({ rows: listed, machines, containers, failures, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
     // 一覧の要対応は、ベルに並ぶものと同じ値で決める
     const rows = withAttention(listed, bell);
     return {
@@ -338,15 +331,14 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       machines,
       rows,
       withoutSession,
-      runs: runs.map((run) => ({ ...run, teamId: teamOf(run.repo) })),
       teams: places?.teams ?? null,
       projects: places?.projects ?? [],
       repositories: places?.repositories ?? [],
       containers,
       failedAt,
-      facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], runs, now, timeZone }) : null,
+      facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], now }) : null,
       bell,
       reload: reloadAll,
     };
-  }, [kind, value, machines, sessions, runs, containers, names, branches, teamOf, places, approvals, queueRunning, failures, clock, tick, timeZone, failedAt, live, reloadAll]);
+  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, failures, clock, tick, failedAt, live, reloadAll]);
 }

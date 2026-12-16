@@ -55,7 +55,7 @@ describe("画面マップの表", () => {
       "approvals.answer",
       "notices.mark_read",
     ]);
-    expect(isMapPath("/m/mch_1/c/host/sessions/organizer-1")).toBe(true);
+    expect(isMapPath("/m/mch_1/c/dev-0/sessions/organizer-1")).toBe(true);
   });
   it("画面の path だけを画面マップの path と判定する", () => {
     expect(isMapPath("/p/prj_1/approvals/apr_1")).toBe(true);

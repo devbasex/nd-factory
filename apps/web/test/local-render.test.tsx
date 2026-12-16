@@ -109,7 +109,7 @@ describe("ExternalLinkDialog", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const onClose = vi.fn();
     const href = "https://example.com/a?b=1#c";
-    const { host } = render(<ExternalLinkDialog href={href} onClose={onClose} />);
+    const { host } = render(<ExternalLinkDialog href={href} onAllow={null} onClose={onClose} />);
     expect(host.textContent).toContain(href);
     expect(open).not.toHaveBeenCalled();
     click(buttonNamed(host, "開く"));
@@ -120,7 +120,7 @@ describe("ExternalLinkDialog", () => {
   it("「やめる」では開かない", () => {
     const open = vi.spyOn(window, "open").mockReturnValue({} as Window);
     const onClose = vi.fn();
-    const { host } = render(<ExternalLinkDialog href="https://example.com/" onClose={onClose} />);
+    const { host } = render(<ExternalLinkDialog href="https://example.com/" onAllow={null} onClose={onClose} />);
     click(buttonNamed(host, "キャンセル"));
     expect(open).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -313,8 +313,8 @@ describe("UnitView の種類ごとの描き方", () => {
   });
 
   it("コマンドは 1 行で、出力は畳む", () => {
-    const { host } = view({ ...base, kind: "command", name: "clear", args: "all", output: "出力の文" });
-    expect(host.textContent).toContain("コマンド /clear all");
+    const { host } = view({ ...base, kind: "command", name: "/clear", args: "all", output: "出力の文" });
+    expect(host.textContent).toMatch(/^コマンド \/clear all/);
     expect(host.textContent).not.toContain("出力の文");
     click(buttonNamed(host, "出力"));
     expect(host.querySelector(".nd-code pre")?.textContent).toBe("出力の文");

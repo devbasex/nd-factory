@@ -32,13 +32,11 @@ const INTERNAL_TYPES: ReadonlySet<string> = new Set([
 ]);
 const INTERNAL_TYPE_PREFIX = "api-request";
 
-const COMMAND_TAGS = {
-  name: "command-name",
-  message: "command-message",
-  args: "command-args",
-  stdout: "local-command-stdout",
-  stderr: "local-command-stderr",
-} as const;
+// コマンドの行。スキルは command-message が先、組み込みのコマンドは command-name が先に来る。引数の無い行には command-args が無いことがある。
+// 印だけでできた行に限り、人が文の中に印を書いた発言は当てない
+const COMMAND_LINE =
+  /^(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>([^<]+)<\/command-name>\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-args>([\s\S]*)<\/command-args>\s*)?$/;
+const COMMAND_STDOUT = "local-command-stdout";
 
 type Json = Record<string, unknown>;
 
@@ -170,7 +168,7 @@ function assistantBlocks(content: readonly unknown[]): AssistantBlock[] {
   });
 }
 
-type Base = Pick<LineEntry, "line" | "seq" | "fileId" | "generation" | "uuid" | "at">;
+type Base = Pick<LineEntry, "line" | "seq" | "fileId" | "generation" | "opens" | "uuid" | "at">;
 
 // 行の type ごとの分け方。isSidechain を見ない（サブエージェントの行の中身もこの分け方で分ける）
 function classifyObject(obj: Json, text: string, base: Base): LineEntry {
@@ -185,10 +183,9 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
     }
     if (obj["isMeta"] === true) return { ...base, kind: "internal", type };
     if (typeof content === "string") {
-      if (content.startsWith(`<${COMMAND_TAGS.name}>`)) {
-        return { ...base, kind: "command", name: tagBody(content, COMMAND_TAGS.name) ?? "", args: tagBody(content, COMMAND_TAGS.args) ?? "" };
-      }
-      if (content.startsWith(`<${COMMAND_TAGS.stdout}>`)) return { ...base, kind: "command_output", text: tagBody(content, COMMAND_TAGS.stdout) ?? "" };
+      const command = COMMAND_LINE.exec(content);
+      if (command !== null) return { ...base, kind: "command", name: command[1] ?? "", args: command[2] ?? "" };
+      if (content.startsWith(`<${COMMAND_STDOUT}>`)) return { ...base, kind: "command_output", text: tagBody(content, COMMAND_STDOUT) ?? "" };
       const origin = isObject(obj["origin"]) ? str(obj["origin"]["kind"]) : null;
       // 人が打った行は、通知や hook の知らせを貼り付けた文でも、そのまま人の発言にする
       const hook = origin === null || origin === TASK_NOTICE ? hookNotice(content, base) : null;
@@ -231,7 +228,7 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
 }
 
 export function classifyLine(line: SourceLine): LineEntry {
-  const position = { line: line.line, seq: line.seq, fileId: line.fileId, generation: line.generation };
+  const position = { line: line.line, seq: line.seq, fileId: line.fileId, generation: line.generation, ...(line.opens ? { opens: line.opens } : {}) };
   if (!("text" in line)) return { ...position, uuid: null, at: null, kind: "gap", reason: line.reason };
   let parsed: unknown;
   try {

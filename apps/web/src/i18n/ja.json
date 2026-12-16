@@ -67,18 +67,15 @@
       "offline": "オフライン",
       "machine_one": "{{machine}} 起動中 {{count}}",
       "machine_other": "{{machine}} 起動中 {{count}}",
-      "account": "Claude アカウント",
-      "merged_one": "本日のマージ {{count}} 件",
-      "merged_other": "本日のマージ {{count}} 件"
+      "account": "Claude アカウント"
     },
     "search": {
       "title": "検索・コマンド",
-      "label": "セッション・プロジェクト・Issue・設定・操作を探す",
+      "label": "セッション・プロジェクト・設定・操作を探す",
       "results": "候補",
       "kinds": {
         "session": "セッション",
         "project": "プロジェクト",
-        "issue": "キューの Issue",
         "setting": "設定",
         "action": "操作"
       },
@@ -252,6 +249,8 @@
       "item_invalid": "入力の内容が正しくありません。直してからやり直してください",
       "idempotency_key_reused": "前に送った操作と内容が違います。画面を読み込み直してやり直してください",
       "in_progress": "同じ操作を処理している途中です。しばらく待ってから確認してください",
+      "domain_too_broad": "範囲が広すぎます。だれでも使えるドメインのサブドメインは、まとめて許可できません",
+      "allowed_domain_limit": "登録できるドメインの数の上限です。使わないドメインを削除してください",
       "last_owner": "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください",
       "last_login": "最後のサインイン方法は連携を解除できません。先に別のサインイン方法を連携してください",
       "login_delete_in_progress": "ほかのサインイン方法の連携を解除しています。終わってからやり直してください",
@@ -735,6 +734,16 @@
         "subscribeFailed": "この端末を追加できませんでした。もう一度試してください",
         "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて追加してください"
       },
+      "domains": {
+        "help": "登録したドメインの https のリンクは、確認せずに新しいタブで開きます",
+        "empty": "許可されたドメインはまだありません",
+        "wildcard": "サブドメインもまとめて許可するには、*.example.com のように入力します",
+        "add": "追加",
+        "added": "許可されたドメインを追加しました",
+        "remove": "削除",
+        "removeOf": "{{domain}} を削除",
+        "removed": "許可されたドメインを削除しました。次から確認します"
+      },
       "machines": {
         "title": "所有PC",
         "register": "PC を登録",
@@ -809,7 +818,6 @@
         "tokenLost": "トークンを受け取れませんでした。一覧でこのPCの登録を解除して、もう一度登録してください",
         "register": "次を実行し、聞かれたら登録トークンを貼り付けます",
         "install": "続けて、常駐サービスとしてインストールします",
-        "hook": "Claude Code の hook をインストールします。この後に始めた Claude Code の会話が画面に出ます。アンインストールするには `hook-uninstall` を実行します",
         "noRelay": "送りたくない会話は、次のように起動すれば送りません",
         "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
         "containerTitle": "開発コンテナを使う人向け",
@@ -844,16 +852,16 @@
           "linux": "Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。",
           "wsl": "WSL の中に Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。"
         },
-        "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
+        "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービスのインストールまでが終わります",
         "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
         "waiting": "PC からの接続を待っています。接続されると、この表示は自動で変わります。",
         "reissue": "コードを再発行",
         "legacy": "以前の方法で登録する",
         "found": "{{name}}（{{os}}）が見つかりました。",
-        "typeCode": "ターミナルに、次の確認コードを入力してください。入力すると登録が終わり、常駐サービスと Claude Code の hook がインストールされます。",
-        "grants": "登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
+        "typeCode": "ターミナルに、次の確認コードを入力してください。入力すると登録が終わり、常駐サービスがインストールされます。",
+        "grants": "登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります。コンテナの中の Claude Code の会話を画面へ送ります。PC のシェルで起動した会話は送りません。",
         "notYours": "自分で実行したコマンドでなければ、確認コードを人に伝えず、この画面を閉じてください。",
-        "installing": "常駐サービスと hook をインストールしています。",
+        "installing": "常駐サービスをインストールしています。",
         "environment": "動作環境を確認しています。足りないものを直すと、この表示は自動で進みます。",
         "dockerMissing": "が動いていません。",
         "dockerTooOld": "のバージョンが古すぎます（26 以上が必要です）。",
@@ -1735,6 +1743,13 @@
         "invalid": "回答を入力し直してください"
       }
     },
+    "allowed_domains_create": {
+      "domain": {
+        "label": "追加するドメイン",
+        "required": "ドメインを入力してください",
+        "invalid": "example.com のように、ドメインだけを入力してください。IP アドレスとポート番号は登録できません"
+      }
+    },
     "notification_targets_create": {
       "webhook_url": {
         "label": "Slack の Incoming Webhook の URL",
@@ -1824,10 +1839,12 @@
       "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
       "subagentMissing": "サブエージェントの会話は PC に見つかりません",
       "fromScreen": "画面から送信したメッセージ",
-      "command": "コマンド /{{name}} {{args}}",
+      "command": "コマンド {{name}} {{args}}",
       "commandOutput": "出力",
       "compact": "ここまでの会話を要約しました",
       "compactSummary": "要約",
+      "relaySwitch": "文脈を整理して続けています",
+      "relayHandover": "引継ぎの内容",
       "systemError": "エラー",
       "systemWarning": "注意",
       "taskNotice": {
@@ -1874,7 +1891,6 @@
     "session": {
       "flow": "セッション",
       "roleConductor": "Issue の実行",
-      "placeHost": "ホスト",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "最終受信",
       "lastRead": "最終読み込み",
@@ -1883,6 +1899,7 @@
       "older": "以前のメッセージを読み込む",
       "olderFailed": "以前のメッセージを読み込めませんでした",
       "olderOffline": "これより前は、オンラインになると表示できます",
+      "olderExpired": "これより前の会話は、保存期間（30 日）を過ぎたため表示できません",
       "newer": "新しいメッセージを読み込む",
       "latest": "最新へ戻る",
       "unseen": "新しい発言 {{count}} 件",
@@ -1911,8 +1928,8 @@
       "paused": "一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます",
       "quota": "送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます",
       "outdated": "nd ランタイムを更新してください（{{version}} 以上が必要です）。更新するまで会話は届きません",
-      "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）。ホストの会話は届いています",
-      "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
+      "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）",
+      "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）",
       "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに捨てました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
       "updateSteps": "更新の手順"
     },
@@ -1964,8 +1981,6 @@
       "failed": "セッションの一覧を読み込めませんでした",
       "stopped_one": "停止中 {{count}} 件",
       "stopped_other": "停止中 {{count}} 件",
-      "runs_one": "ndf run の Issue {{count}} 件",
-      "runs_other": "ndf run の Issue {{count}} 件",
       "activeOf": "起動中 {{active}} / 全体 {{total}}",
       "containerStopped": "コンテナが停止中",
       "ended": "会話は終了",
@@ -2101,19 +2116,6 @@
       "containerNote": "コンテナの区別は表示のためのものです。このPCの会話を読めるのは、PC を登録した人だけです",
       "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
     },
-    "runs": {
-      "title": "ndf run で実行している Issue",
-      "running": "実行中",
-      "stopped": "停止",
-      "done": "完了",
-      "step": "工程: {{step}}",
-      "stoppedStep": "停止した工程: {{step}}",
-      "pr": "PR #{{pr}}",
-      "noPr": "PR はまだ無い",
-      "cost": "費用",
-      "updated": "最終更新",
-      "reason": "理由: {{reason}}"
-    },
     "status": {
       "label": "セッションの状態",
       "effort": "effort {{effort}}",
@@ -2243,6 +2245,7 @@
         "started": "開始日時",
         "updated": "最終更新",
         "step": "今の工程: {{step}}",
+        "stoppedStep": "停止した工程: {{step}}",
         "steps": "工程",
         "noSteps": "このバージョンの NDF は工程ごとの経過を返しません。今の工程と状態だけを表示しています",
         "output": "失敗した工程の出力の末尾",
@@ -2367,7 +2370,9 @@
   "externalLink": {
     "title": "外のサイトを開きます",
     "body": "次の URL を新しいタブで開きます。",
-    "open": "開く"
+    "open": "開く",
+    "always": "今後、{{domain}} は確認せずに開く",
+    "notAllowed": "{{domain}} を許可されたドメインに登録できませんでした（{{reason}}）。次も確認します"
   },
   "plans": {
     "unlimited": "上限なし"
@@ -2405,6 +2410,10 @@
       "notificationsNone": "画面を開いていないときも、承認の依頼などを受け取れます",
       "notificationsCount_one": "通知先 {{count}} 件",
       "notificationsCount_other": "通知先 {{count}} 件",
+      "domains": "許可されたドメイン",
+      "domainsNone": "外部のリンクは、開く前に毎回行き先を確認します",
+      "domainsCount_one": "{{count}} 件のドメインを確認せずに開きます",
+      "domainsCount_other": "{{count}} 件のドメインを確認せずに開きます",
       "delegations": "委任",
       "delegationsCount_one": "有効な委任 {{count}} 件",
       "delegationsCount_other": "有効な委任 {{count}} 件",

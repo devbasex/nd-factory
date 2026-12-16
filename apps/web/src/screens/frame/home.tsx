@@ -8,7 +8,7 @@ import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
-import { sessionKey } from "../local/group-sessions.ts";
+import { conversationWith } from "../local/session-chain.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { SetupContext } from "../setup/setup-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
@@ -67,7 +67,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   else if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo={routePath("R14")} />;
   else if (feed.kind === "loading" || last === undefined) body = <Loading />;
   else {
-    const opened = last === null ? undefined : feed.rows.find((row) => row.key === sessionKey(last));
+    const opened = last === null ? undefined : conversationWith(feed.rows, last);
     if (opened !== undefined && !asked) return <Navigate to={`${sessionPath(opened.row)}${search}`} replace />;
     body = <Guide sessions={feed.rows.length} machines={feed.machines.length} />;
   }

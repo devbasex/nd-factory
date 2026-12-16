@@ -18,7 +18,7 @@ afterEach(unmountAll);
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const session = (session_id: string, kind: string, minutes: number) => ({
-  machine_id: MACHINE, container_id: "host", place: { kind: "host", name: null }, place_state: "online", session_id, agent_id: null, name: session_id, title: null,
+  machine_id: MACHINE, container_id: "dev-0", place: { name: "dev-0" }, place_state: "running", session_id, agent_id: null, name: session_id, title: null,
   role: "organizer", started_at: new Date(NOW).toISOString(), last_chunk_at: new Date(NOW - minutes * 60_000).toISOString(), status: null, open_questions: [], state: { kind, at: new Date(NOW).toISOString() },
 });
 
