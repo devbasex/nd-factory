@@ -566,6 +566,84 @@ export const sessionQueueRow = overwriteRow(1, {
 export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
 export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
 
+// ---- ndf設定（#752。detail/ndf-settings.md） ----
+
+// 見る場所。セッションと開発コンテナは会話のコンテナの ID で、PC だけのときは pc
+export const NDF_PC_PLACE = "pc";
+export const NDF_SETTINGS_MAX = 500;
+export const NDF_SCOPES_MAX = 16;
+export const NDF_SETTING_VALUE_MAX = 4_000;
+export const NDF_SETTING_TEXT_MAX = 1_000;
+const ndfSettingKey = z.string().min(1).max(200);
+// スコープ・区分・使わなかった理由の語は NDF が決める。NDF が語を足しても受けられるよう、形だけを縛る
+const ndfSettingWord = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
+const ndfSettingPath = z.string().min(1).max(300).nullable();
+
+// キーの定義（`ndf settings schema`）のうち、画面が使うもの。pending は、NDF がまだこの設定を使わないこと（書いても動きは変わらない）
+export const ndfSettingDefinition = z.strictObject({
+  key: ndfSettingKey,
+  description: z.string().max(NDF_SETTING_TEXT_MAX),
+  description_en: z.string().max(NDF_SETTING_TEXT_MAX).nullable(),
+  unit: z.string().min(1).max(64).nullable(),
+  class: ndfSettingWord,
+  scopes: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
+  pending: z.boolean(),
+});
+export type NdfSettingDefinition = z.infer<typeof ndfSettingDefinition>;
+
+// スコープ 1 つの値。value は値の JSON の文字列。omitted は値を送らなかった理由で、command は実行の中身を決める区分（知らない区分も同じ扱い）、too_large は大きすぎる値
+const ndfScopeValue = {
+  scope: ndfSettingWord,
+  value: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(),
+  omitted: z.enum(["command", "too_large"]).optional(),
+  path: ndfSettingPath,
+};
+const checkOmitted = (v: { value: string | null; omitted?: string | undefined }): boolean => (v.value === null) === (v.omitted !== undefined);
+const OMITTED = { message: "値が無いのは、送らなかった理由があるときだけ" };
+// 効いている値と、決めたスコープ（`ndf settings list`）。unused は使わなかった値と、その理由。merged は重ねて 1 つの値にしたスコープ
+export const ndfSettingValue = z
+  .strictObject({
+    key: ndfSettingKey,
+    ...ndfScopeValue,
+    merged: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
+    unused: z.array(z.strictObject({ ...ndfScopeValue, reason: ndfSettingWord }).refine(checkOmitted, OMITTED)).max(NDF_SCOPES_MAX),
+  })
+  .refine(checkOmitted, OMITTED);
+export type NdfSettingValue = z.infer<typeof ndfSettingValue>;
+
+// 値を出せない理由。unsupported は settings の無い前の NDF、format_unknown は nd ランタイムが知らない出力の形、
+// ndf_missing は NDF が見つからない、unreadable は NDF が設定のファイルを読めない（text は NDF の理由）
+export const ndfSettingProblem = z.strictObject({ code: z.enum(["unsupported", "format_unknown", "ndf_missing", "unreadable"]), text: z.string().max(NDF_SETTING_TEXT_MAX) });
+export type NdfSettingProblem = z.infer<typeof ndfSettingProblem>;
+
+// 見る場所 1 つの読み取り。definitions_digest はキーの定義の要約値で、読めなければ null。unknown は、その NDF が知らないキー
+export const ndfSettingReading = z.strictObject({
+  place: containerId,
+  ndf_version: z.string().min(1).max(64).nullable(),
+  definitions_digest: sha256Hex.nullable(),
+  problem: ndfSettingProblem.nullable(),
+  values: z.array(ndfSettingValue).max(NDF_SETTINGS_MAX),
+  unknown: z.array(z.strictObject({ key: ndfSettingKey, scope: ndfSettingWord, path: ndfSettingPath })).max(NDF_SETTINGS_MAX),
+  read_at: utcDateTime,
+});
+export type NdfSettingReading = z.infer<typeof ndfSettingReading>;
+
+// 最後に届いた読み取りの行（MACHINE#<マシン> / NDF_VALUES#<場所>）。届くたびに丸ごと上書きし、セッションを削除すると消す
+export const ndfValuesRow = overwriteRow(1, { machine_id: idOf("mch"), ...ndfSettingReading.shape, received_at: utcDateTime, expire_at: expireAt });
+export type NdfValuesRow = z.infer<typeof ndfValuesRow>;
+export const ndfValuesKey = (row: Pick<NdfValuesRow, "machine_id" | "place">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_VALUES#${row.place}` });
+
+// キーの定義の行（MACHINE#<マシン> / NDF_SCHEMA#<要約値>）。同じ定義の NDF を使う場所で共有し、使われなくなると期限で消える
+export const ndfDefinitions = z.array(ndfSettingDefinition).max(NDF_SETTINGS_MAX);
+export const ndfSchemaRow = overwriteRow(1, { machine_id: idOf("mch"), digest: sha256Hex, definitions: ndfDefinitions, expire_at: expireAt });
+export type NdfSchemaRow = z.infer<typeof ndfSchemaRow>;
+export const ndfSchemaKey = (row: Pick<NdfSchemaRow, "machine_id" | "digest">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_SCHEMA#${row.digest}` });
+
+// 持ち主が ndf設定の画面で見ている場所と、最後に読んだ時刻の行（MACHINE#<マシン> / NDF_VIEW）。見ている間だけ、nd ランタイムに読み直しを頼む
+export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: containerId, viewed_at: utcDateTime, expire_at: expireAt });
+export type NdfViewRow = z.infer<typeof ndfViewRow>;
+export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
+
 // ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
 
 // 認証の種類。github・codex・kiro はデバイスの形で、画面に URL とコードを出すだけ。claude は、画面から認証コードの暗号文を戻す
@@ -710,6 +788,9 @@ export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, wri
 export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
+export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
+export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
+export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

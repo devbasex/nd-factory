@@ -4,7 +4,7 @@ import { ROUTES } from "../src/routes/route-table.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 画面マップの 12 本のルートと戻り先
+// 画面マップの 13 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -22,6 +22,7 @@ const TITLES: Record<string, string> = {
   R19: "設定",
   R20: "PC を登録",
   R22: "文書",
+  R23: "設定",
   // 読めないときの題。読めたときは、テーマの名前になる
   R24: "テーマ",
 };
@@ -39,7 +40,7 @@ for (const route of ROUTES) {
 }
 
 // サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 12 本の path がそれぞれの画面を出す", async ({ page }) => {
+test("本番の mode でも、サインインを挟んで 13 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);

@@ -12,6 +12,7 @@ import {
   INPUT_BATCH_MAX,
   inputResultsResponse,
   inputsResponse,
+  ndfSettingReportResponse,
   sessionInstructionsResponse,
   authLoginsResponse,
   authReportsResponse,
@@ -31,7 +32,7 @@ import {
   type TitleScan,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, NDF_PC_PLACE, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -104,6 +105,7 @@ import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type Ses
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
+import { createNdfSettingsReader, devSettingsRunner, pcSettingsRunner, readPcSettings, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { readSessionQueue } from "./session-queues.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -559,6 +561,39 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
     }
   };
+  /** ndf設定（ndf-settings.ts）。読み終わりは待たず、会話の送信を止めない */
+  const ndfSettings = createNdfSettingsReader({ nowMs: now, signal, onReading: () => waker.wake(), onProblem: () => log("ndf_settings_not_read", { reason: "error" }) });
+  /** 持ち主が画面で見ている場所（最後のハートビートの応答）と、画面が場所を開いたと知らされたか */
+  let settingsViewed: string | null = null;
+  let settingsAsked = false;
+  let settingsPollAtMs = 0;
+  let settingsPolling = false;
+  /** 読める場所。動いているセッションのコンテナ・会話を表示している開発コンテナ・「PC だけ」（イメージがまだ無い間は出さない） */
+  const settingsPlaces = async (): Promise<SettingsPlace[]> => {
+    const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
+    const argsOf = await sessionContainers.settingsArgs();
+    const files = argsOf === null ? "" : await readPcSettings(io.env, io.home);
+    return [
+      ...running.map(({ session_id }) => ({ place: session_id as string, stamp: "", run: sessionSettingsRunner(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, signal) })),
+      ...(containerScan?.containers ?? []).flatMap(({ container_id, docker_container_id: docker }) =>
+        docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running" ? [] : [{ place: container_id, stamp: "", run: devSettingsRunner(collector.docker, docker, signal) }],
+      ),
+      ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: files, run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
+    ];
+  };
+  /** 間隔が来ていれば、読むべき場所を調べて読み始める。一時停止の間は読まない */
+  const pollSettings = (at: number): void => {
+    if (paused || settingsPolling || at < settingsPollAtMs) return;
+    settingsPollAtMs = at + RUNS_POLL_MS;
+    settingsPolling = true;
+    void (async () => ndfSettings.poll(await settingsPlaces(), settingsViewed))()
+      .catch(() => {
+        if (signal?.aborted !== true) log("ndf_settings_not_read", { reason: "error" });
+      })
+      .finally(() => {
+        settingsPolling = false;
+      });
+  };
   /** 会話のタイトル。決め方と、モデルを呼ぶ条件は titles.ts にある */
   const titleEnv = deps.titleEnv ?? createCommandRunner("env");
   const titles = createTitleManager({
@@ -618,6 +653,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     else if (type === "session") sessionInstructionsDue = true;
     else if (type === "auth") authLoginsDue = true;
     else if (type === "update") runtimeUpdateDue = true;
+    else if (type === "settings") settingsAsked = true;
     else wakePending = true;
     waker.wake();
   };
@@ -852,6 +888,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
       runtimeUpdateDue,
+      settingsDue: !paused && ndfSettings.due() !== null,
+      settingsAsked: !paused && settingsAsked,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -1185,6 +1223,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
     wakePending = false;
+    settingsAsked = false;
     const result = await sendSigned("heartbeats/create", body, ctx);
     await updater.responded(result);
     if (result.kind !== "ok") return handleFailure(result);
@@ -1207,6 +1246,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_runtime_update === true) runtimeUpdateDue = true;
     if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
     if (response !== undefined) {
+      settingsViewed = response.ndf_settings_viewed ?? null;
+      if (settingsViewed !== null) {
+        settingsPollAtMs = 0;
+        waker.wake();
+      }
       wantedApprovals = response.approvals_wanted ?? [];
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
       // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
@@ -1408,6 +1452,21 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
+  /** ndf設定の読み取りを 1 つ送る。サーバーが定義の本体を持たなければ、同じ読み取りに添えて次に送る */
+  const doSettings = async (): Promise<Step> => {
+    const request = ndfSettings.due();
+    if (request === null) return {};
+    lastRequestAtMs = now();
+    lastRequestKind = "settings";
+    const result = await sendSigned("ndf_setting_reports/create", request, ctx);
+    const response = result.kind === "ok" ? ndfSettingReportResponse.safeParse(result.body) : null;
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : response?.success === true ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") ndfSettings.sent(request, response?.data ?? null);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
   const STEPS = {
     heartbeat: () => doHeartbeat(),
     chunk: () => doChunkStep(),
@@ -1421,6 +1480,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,
+    settings: doSettings,
   };
 
   const doChunkStep = async (): Promise<Step> => {
@@ -1604,6 +1664,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());
         pollDevContainers(now());
+        pollSettings(now());
         if (!muted && !paused) await pollTitles();
         await saveSnapshot();
         await interruptResponses();

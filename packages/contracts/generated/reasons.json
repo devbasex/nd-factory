@@ -2659,6 +2659,21 @@
       }
     ],
 
+    "ndf_settings.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
     "secrets.list": [
       {
         "code": "item_invalid",
@@ -3648,6 +3663,29 @@
     ],
 
     "machine.runtime_updates.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.ndf_setting_reports.create": [
       {
         "code": "item_invalid",
         "status": 400

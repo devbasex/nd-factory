@@ -94,6 +94,7 @@
   "ndf_auth_logins.cancel": "ndf_auth_logins.cancel.json",
   "dev_containers.list": "dev_containers.list.json",
   "dev_containers.update": "dev_containers.update.json",
+  "ndf_settings.list": "ndf_settings.list.json",
   "secrets.list": "secrets.list.json",
   "secrets.create": "secrets.create.json",
   "secrets.update": "secrets.update.json",
@@ -135,5 +136,6 @@
   "machine.auth_logins.list": null,
   "machine.auth_reports.create": null,
   "machine.runtime_updates.create": null,
+  "machine.ndf_setting_reports.create": null,
   "machine.organizer_wipes.create": null
 }

@@ -172,6 +172,7 @@ describe("アカウント欄", () => {
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
       ["所有PC", "/me/machines"],
+      ["ndf設定", "/me/ndf-settings"],
       ["acme-lab", "/t/team_a"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();

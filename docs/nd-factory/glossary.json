@@ -74,7 +74,7 @@
     {
       "term": "所有PC",
       "context": "local",
-      "meaning": "設定の 3 つの区分（自分・所有PC・チーム）の 1 つで、自分が登録した PC（手元のマシン）を選び、登録・動作環境・登録の解除を行う所。PC はチームでなく本人に結ぶので、チームの区分に置かない。設計の文書では「自分のマシン」とも書く",
+      "meaning": "設定の 4 つの区分（自分・所有PC・チーム・ndf設定）の 1 つで、自分が登録した PC（手元のマシン）を選び、登録・動作環境・登録の解除を行う所。PC はチームでなく本人に結ぶので、チームの区分に置かない。設計の文書では「自分のマシン」とも書く",
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
@@ -896,20 +896,20 @@
     {
       "term": "ndf設定",
       "context": "local",
-      "meaning": "NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。設定の 4 つ目の区分。nd-factory 自体の設定（自分・所有PC・チーム）とは別のもの",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "meaning": "NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面（今は読むだけ）。設定の 4 つ目の区分。nd-factory 自体の設定（自分・所有PC・チーム）とは別のもの",
+      "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
       "term": "設定のスコープ",
       "context": "local",
       "meaning": "NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
       "term": "見る場所",
       "context": "local",
-      "meaning": "ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッションか、PC だけを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "meaning": "ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッション・開発コンテナ・PC だけのどれかを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ",
+      "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
       "term": "裏の作業の行",

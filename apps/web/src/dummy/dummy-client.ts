@@ -48,6 +48,7 @@ import ndfAuthLoginsCode from "@nd-factory/contracts/generated/dummy/ndf_auth_lo
 import ndfAuthLoginsCreate from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.create.json";
 import ndfAuthsDelete from "@nd-factory/contracts/generated/dummy/ndf_auths.delete.json";
 import ndfAuthsGet from "@nd-factory/contracts/generated/dummy/ndf_auths.get.json";
+import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
@@ -240,6 +241,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_registrations.get": machineRegistrationsGet as DummyDoc,
   "dev_containers.list": devContainersList as DummyDoc,
   "dev_containers.update": devContainersUpdate as DummyDoc,
+  "ndf_settings.list": ndfSettingsList as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
   "ndf_auth_logins.create": ndfAuthLoginsCreate as DummyDoc,

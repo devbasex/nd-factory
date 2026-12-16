@@ -103,6 +103,7 @@
 | `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `dev_containers.list` | `/v1/dev_containers/list` | F40 | ツール | — | 読む（read） |
 | `dev_containers.update` | `/v1/dev_containers/update` | F40 | 依頼と材料の読み出しだけ（`dev_containers.list`） | `human_only` | 書く |
+| `ndf_settings.list` | `/v1/ndf_settings/list` | F39 | ツール | — | 読む（read） |
 | `secrets.list` | `/v1/secrets/list` | F44 | ツール | — | 読む（read） |
 | `secrets.create` | `/v1/secrets/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
@@ -149,6 +150,7 @@
 | `/v1/machine/auth_logins/list` |
 | `/v1/machine/auth_reports/create` |
 | `/v1/machine/runtime_updates/create` |
+| `/v1/machine/ndf_setting_reports/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -175,6 +177,7 @@
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
+| F39 の ndf設定（`ndf_settings.*`）と、読み取りを受けるルート `/v1/machine/ndf_setting_reports/create` | #752 |
 | F44 のシークレット（`secrets.*`） | #754 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |

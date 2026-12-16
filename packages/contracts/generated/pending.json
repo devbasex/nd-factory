@@ -100,6 +100,10 @@
     "owner": "#700"
   },
   {
+    "operation": "machine.ndf_setting_reports.create",
+    "owner": "#752"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

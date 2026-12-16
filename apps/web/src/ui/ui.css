@@ -1261,6 +1261,47 @@ main > [data-part="signout"] {
   padding: var(--space-3) var(--space-2);
   padding-inline-start: calc(var(--space-2) + var(--nd-settings-indent));
 }
+/* ndf設定。スコープの切り替えは、名前の長さに合わせた幅で 4 つを並べる */
+.nd-ndf-scopes {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: var(--space-1);
+  max-inline-size: var(--size-field-max);
+  margin-block-end: var(--space-3);
+}
+.nd-ndf-scopes > button {
+  padding-inline: var(--space-1);
+  background: none;
+}
+.nd-ndf-scopes > button[aria-pressed="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+/* 状態の印が無い行なので、中身の左端を見出しの余白だけにそろえる */
+.nd-ndf-item {
+  --nd-settings-indent: 0px;
+}
+.nd-ndf-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  max-inline-size: 50%;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+.nd-ndf-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.nd-ndf-table :is(th, td) {
+  padding: var(--space-2) var(--space-1);
+  border-block-end: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+}
 /* 項目の中身を入れ替えて開く欄の、見出し（「‹ 一覧 / 開いているもの」）と、下に並べる確定・キャンセル */
 .nd-pane-heading {
   display: flex;
