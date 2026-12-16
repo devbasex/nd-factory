@@ -12,7 +12,7 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, type SessionManager } from "../src/session-containers.ts";
+import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
 import { CLI_VERSIONS } from "../src/session-image.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
@@ -37,7 +37,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-type Made = { running: boolean; labels: Record<string, string>; args: string[] };
+type Made = { running: boolean; labels: Record<string, string>; args: string[]; memory?: number };
+const GIB = 1024 ** 3;
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 const bad = (code: number, stderr: string): CommandResult => ({ code, stdout: "", stderr });
 
@@ -45,6 +46,10 @@ const bad = (code: number, stderr: string): CommandResult => ({ code, stdout: ""
 function fakeDocker() {
   const fake = {
     version: "29.4.3",
+    /** `docker info` の MemTotal。空なら読めない */
+    memTotal: "",
+    /** サイドカーの cgroup の `oom_kill` */
+    memoryKills: 0,
     containers: new Map<string, Made>(),
     volumes: new Map<string, Record<string, string>>([["nd-relay", {}]]),
     images: new Set<string>(),
@@ -63,6 +68,12 @@ function fakeDocker() {
         return typeof result === "function" ? result() : result;
       }
       if (first === "version") return ok(`${fake.version}\n`);
+      if (first === "info") return ok(`${fake.memTotal}\n`);
+      if (first === "exec" && args.at(-1) === "/sys/fs/cgroup/memory.events") return ok(`max 9\noom 1\noom_kill ${fake.memoryKills}\noom_group_kill 0\n`);
+      if (first === "update") {
+        (fake.containers.get(String(args.at(-1))) as Made).memory = Number(option("--memory")[0]);
+        return ok();
+      }
       if (first === "image") return fake.images.has(third) ? ok() : bad(1, "No such image");
       if (first === "build") {
         fake.images.add(option("--tag")[0] ?? "");
@@ -74,7 +85,7 @@ function fakeDocker() {
       }
       if (first === "container") {
         const found = fake.containers.get(third);
-        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels }, State: { Running: found.running }, Image: "sha256:made", HostConfig: { Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
+        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels }, State: { Running: found.running }, Image: "sha256:made", HostConfig: { Memory: found.memory ?? 0, Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
       }
       if (first === "volume" && second === "inspect") {
         const found = fake.volumes.get(third);
@@ -85,7 +96,7 @@ function fakeDocker() {
       if (first === "create" || (first === "run" && args.includes("--detach"))) {
         const name = option("--name")[0] ?? "";
         if (fake.containers.has(name)) return bad(1, `Conflict. The container name "/${name}" is already in use`);
-        fake.containers.set(name, { running: first === "run", labels, args: [...args] });
+        fake.containers.set(name, { running: first === "run", labels, args: [...args], memory: Number(option("--memory")[0] ?? 0) });
       }
       if (first === "start" || first === "stop") (fake.containers.get(second) as Made).running = first === "start";
       if (first === "rm") fake.containers.delete(String(args.at(-1)));
@@ -96,6 +107,7 @@ function fakeDocker() {
           return key === undefined ? [] : [{ key, value }];
         });
         const found = [...fake.containers.entries()].filter(([, c]) => wanted.every(({ key, value }) => c.labels[key] === value));
+        if (args.includes("status=running")) return ok(found.flatMap(([, c]) => (c.running ? [c.labels["dev.nd-factory.session"]] : [])).join("\n"));
         if (args.includes("{{.Names}}")) return ok(found.map(([name]) => name).join("\n"));
         return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.running ? "running" : "exited"}`).join("\n"));
       }
@@ -107,7 +119,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], deliverSettings: async () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -399,7 +411,7 @@ describe("始める・停止・再開・削除", () => {
     await process(m, instruction({ generation: 2 }));
     const { args, running } = docker.containers.get(NAMES.sidecar) as Made;
     expect(running).toBe(true);
-    expect(args).toEqual(expect.arrayContaining(["--network", `container:${NAMES.container}`, "--memory", "4g"]));
+    expect(args).toEqual(expect.arrayContaining(["--network", `container:${NAMES.container}`, "--memory", String(4 * GIB), "--memory-swap", String(8 * GIB)]));
     expect(args).not.toContain("--privileged");
   });
 
@@ -429,6 +441,93 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(manager(docker, { onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
     expect(problems).toEqual(["session_work_not_shared"]);
     expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+  });
+});
+
+describe("サイドカーのメモリの上限（#930）", () => {
+  it.each([
+    ["30 GB の PC は半分", 30 * GIB, 15 * GIB],
+    ["8 GB の PC は 4 GB", 8 * GIB, 4 * GIB],
+    ["8 GB を割り当てた VM（7.7 GiB に見える）も 4 GB", 7.7 * GIB, 4 * GIB],
+    ["4 GB より少ない PC は、ある分だけ", 3 * GIB, 3 * GIB],
+    ["読めなければ 4 GB", null, 4 * GIB],
+  ])("%s", (_, total, expected) => {
+    expect(sidecarMemory(total)).toBe(expected);
+  });
+
+  /** 4 GB で作ったサイドカーが動いていて、Docker が使えるメモリを 30 GB と読める Docker */
+  const withOldSidecar = async (): Promise<FakeDocker> => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    await process(manager(docker), instruction());
+    expect(docker.containers.get(NAMES.sidecar)?.memory).toBe(4 * GIB);
+    docker.memTotal = String(30 * GIB);
+    docker.calls.length = 0;
+    return docker;
+  };
+  const updates = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "update");
+  const restarts = (docker: FakeDocker) => docker.calls.filter((c) => ["create", "start", "stop", "restart", "rm"].includes(c[0] as string));
+  const UPDATE = ["update", "--memory", String(15 * GIB), "--memory-swap", String(30 * GIB), NAMES.sidecar];
+
+  it("nd ランタイムを起動し直すと、動いているサイドカーを、作り直しも再起動もせずに 1 回だけ新しい上限にする", async () => {
+    const docker = await withOldSidecar();
+    const m = manager(docker);
+    await m.checkSidecars();
+    await m.checkSidecars();
+    expect(updates(docker)).toEqual([UPDATE]);
+    expect(restarts(docker)).toEqual([]);
+  });
+
+  it("セッションの起動でも、今あるサイドカーを作り直さずに新しい上限にする", async () => {
+    const docker = await withOldSidecar();
+    expect(await process(manager(docker), instruction({ generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "running" }]);
+    expect(updates(docker)).toEqual([UPDATE]);
+    expect(restarts(docker)).toEqual([]);
+  });
+
+  it("上限を変えられなくても、記録に残してセッションの起動を続け、次の見回りで試し直す", async () => {
+    const docker = await withOldSidecar();
+    const problems: string[] = [];
+    let fail = true;
+    const runner: CommandRunner = async (args, opts) => (fail && args[0] === "update" ? bad(1, "cannot update") : await docker.runner(args, opts));
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    expect(await process(m, instruction({ generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "running" }]);
+    expect(problems).toEqual(["session_sidecar_memory_not_updated"]);
+    fail = false;
+    await m.checkSidecars();
+    expect(docker.containers.get(NAMES.sidecar)?.memory).toBe(15 * GIB);
+  });
+
+  it("Docker が使えるメモリを読めない間は、上げた上限を 4 GB へ戻さない", async () => {
+    const docker = await withOldSidecar();
+    await manager(docker).checkSidecars();
+    docker.memTotal = "";
+    await manager(docker).checkSidecars();
+    expect(docker.containers.get(NAMES.sidecar)?.memory).toBe(15 * GIB);
+  });
+
+  it("強制終了の回数が増えたときだけ、セッションと回数を知らせる。起動し直した nd ランタイムは、前からの回数を知らせない", async () => {
+    const docker = await withOldSidecar();
+    docker.memoryKills = 4;
+    const kills: unknown[][] = [];
+    const m = manager(docker, { onOutOfMemory: (...args: unknown[]) => kills.push(args) });
+    await m.checkSidecars();
+    expect(kills).toEqual([]);
+    docker.memoryKills = 6;
+    await m.checkSidecars();
+    await m.checkSidecars();
+    expect(kills).toEqual([[SES, 2, 6]]);
+  });
+
+  it("起動したばかりのサイドカーは、最初の見回りまでの強制終了も知らせる", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    const kills: unknown[][] = [];
+    const m = manager(docker, { onOutOfMemory: (...args: unknown[]) => kills.push(args) });
+    await process(m, instruction());
+    docker.memoryKills = 1;
+    await m.checkSidecars();
+    expect(kills).toEqual([[SES, 1, 1]]);
   });
 });
 
@@ -884,6 +983,24 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.heartbeats.at(-1)?.containers).toMatchObject({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
     expect(server.heartbeats[0]?.containers?.free_memory_bytes).toBeGreaterThanOrEqual(0);
     expect(server.invalid).toBe(0);
+  });
+
+  it("nd ランタイムを起動すると、動いているサイドカーの上限を合わせ、その後に増えた強制終了をログに残す（#930）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const docker = fakeDocker();
+    docker.memTotal = String(30 * GIB);
+    for (const [name, role] of [[NAMES.container, "session"], [NAMES.sidecar, "docker"]] as const)
+      docker.containers.set(name, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": role, "dev.nd-factory.session": SES }, args: [], memory: 4 * GIB });
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const counted = () => docker.calls.filter((c) => c.at(-1) === "/sys/fs/cgroup/memory.events").length;
+    await h.runUntil(() => counted() > 0);
+    expect(docker.containers.get(NAMES.sidecar)?.memory).toBe(15 * GIB);
+    docker.memoryKills = 3;
+    await h.runFor(200_000);
+    await h.stop();
+    const lines = h.io.err.filter((line) => line.includes("session_out_of_memory"));
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([expect.objectContaining({ session_id: SES, killed: 3, total: 3 })]);
   });
 
   it("コンテナの中の実行が待つ承認を、要約値で知らせ、求められた資料を 1 回送り、答えをコンテナの中で打つ", async () => {

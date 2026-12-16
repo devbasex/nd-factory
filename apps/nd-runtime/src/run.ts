@@ -407,6 +407,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     ndfPollAtMs = at + RUNS_POLL_MS;
     if (ndfPolling) return;
     ndfPolling = true;
+    void sessionContainers.checkSidecars();
     void (async () => {
       const waiting = await readSessionApprovals(await sessionPlaces(), signal);
       if (signal?.aborted === true) return;
@@ -511,6 +512,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
+    // 増えたときだけ呼ばれるので、間引かずに残す
+    onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),
   });
   let sessionInstructionsDue = false;
   const ndfAuths = createNdfAuthManager({
