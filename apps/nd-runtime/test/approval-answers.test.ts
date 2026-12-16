@@ -179,6 +179,55 @@ describe("セッションの承認へ答えを渡す", () => {
   });
 });
 
+// NOTE: 現状固定（#801 のリファクタリングの前に、リリースの確認の答えと回答の打ち直しの分岐を固定する）。根拠は仕様でなく今の出力
+describe("リリースの確認の答えと、回答の打ち直し（現状固定）", () => {
+  const RELEASE = { kind: "release", name: "minor", repo: "/work/web", result: "asking", reason: "2.4.0 を出しますか", pulls: [] };
+  const release = (digest: string, over: Partial<ApprovalAnswer> = {}): ApprovalAnswer =>
+    ({ kind: "approval", container_id: SESSION, repository: "acme/web", issue: null, answer_id: ANSWER, digest, word: "approved", reason: null, ...over }) as ApprovalAnswer;
+
+  it("リリースの確認の要望を打てなければ、待たずに NDF の理由を添えて失敗にする", async () => {
+    const ndf = fakeNdf([RELEASE]);
+    ndf.run = async () => json(3, { cause: { kind: "precondition", detail: "キューが止まっている" } });
+    const digest = (await readReleases(ndf.runner, "/work/web"))?.[0]?.digest as string;
+    const { process } = await setup(ndf.runner);
+    expect(await process()(release(digest))).toMatchObject([{ state: "failed", issue: null, reason: "launch_failed", text: "キューが止まっている" }]);
+    expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=MINOR で出す"]]);
+  });
+
+  it("リリースの確認を待っていなければ、打たずに渡さない。打った後に待たなくなれば何も返さない", async () => {
+    const ndf = fakeNdf([RELEASE]);
+    const digest = (await readReleases(ndf.runner, "/work/web"))?.[0]?.digest as string;
+    const { process, clock } = await setup(ndf.runner);
+    const answer = release(digest);
+    ndf.items = [];
+    expect(await process()(answer)).toMatchObject([{ state: "failed", issue: null, reason: "approval_changed", text: null }]);
+    expect(ndf.calls).toEqual([]);
+    ndf.items = [RELEASE];
+    expect(await process()(answer)).toEqual([]);
+    ndf.items = [];
+    clock.ms += 20 * 60_000;
+    expect(await process()(answer)).toEqual([]);
+    expect(ndf.calls).toHaveLength(1);
+  });
+
+  it("回答を打って結果が分からなければ 60 秒ごとに 3 回まで打ち、4 回目は打たずに最後の理由を添えて失敗にする", async () => {
+    const calls: string[][] = [];
+    const runner = (async (args) => {
+      calls.push([...args]);
+      throw Object.assign(new Error("killed"), { code: "ETIMEDOUT" });
+    }) as CommandRunner;
+    const { process, clock } = await setup(runner);
+    const ask = { kind: "ask", container_id: SESSION, repository: "acme/web", issue: null, answer_id: ANSWER, digest: "d".repeat(64), question_id: "0123456789abcdef0123456789abcdef", option: "足さない", note: null, by: "acme-dev" } as ApprovalAnswer;
+    const take = process();
+    for (let i = 0; i < 3; i += 1) {
+      expect(await take(ask)).toEqual([]);
+      clock.ms += 60_000;
+    }
+    expect(await take(ask)).toMatchObject([{ state: "failed", reason: "launch_failed", text: "ndf が時間内に戻らなかった" }]);
+    expect(calls).toHaveLength(3);
+  });
+});
+
 describe("ndf ask の質問へ回答を渡す（#629）", () => {
   const QUESTION = "0123456789abcdef0123456789abcdef";
   type AskAnswer = Extract<ApprovalAnswer, { kind: "ask" }>;
