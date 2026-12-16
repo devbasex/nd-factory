@@ -1,5 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 import { createTranscriptEngine, MAIN_STREAM } from "../../transcript/engine.ts";
+import { commandText } from "../../transcript/subagent.ts";
 import type { ChunkIn } from "../../transcript/types.ts";
 
 // local_messages.list の行を、会話ログのパーサーが受けるチャンクへ写す。R17 の流れと、R2 の行の「最後の人の発言」とブランチが使う
@@ -44,10 +45,19 @@ export function lastBranchOf(rows: readonly MessageRow[]): string | null {
   return null;
 }
 
-/** 持っているチャンクの中の、最後の人の発言。無ければ null */
+/**
+ * 持っているチャンクの中の、最後の人の発言。引数を添えたコマンドも、打った形で発言に数える。
+ * 引数の無いコマンド（/exit など）は話題を持たないので、ほかに発言が無いときだけ使う。どれも無ければ null
+ */
 export function lastHumanOf(rows: readonly MessageRow[]): string | null {
   const reply = createTranscriptEngine().handle({ type: "append", stream: MAIN_STREAM, chunks: rows.map(toChunk) });
   if (reply?.type !== "units") return null;
-  const human = reply.units.findLast((unit) => unit.kind === "human" && unit.text.trim() !== "");
-  return human?.kind === "human" ? human.text : null;
+  let bareCommand: string | null = null;
+  for (const unit of [...reply.units].reverse()) {
+    if (unit.kind === "human" && unit.text.trim() !== "") return unit.text;
+    if (unit.kind !== "command" || unit.name === "") continue;
+    if (unit.args.trim() !== "") return commandText(unit);
+    bareCommand ??= commandText(unit);
+  }
+  return bareCommand;
 }
