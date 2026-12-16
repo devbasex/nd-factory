@@ -104,6 +104,14 @@
     "owner": "#752"
   },
   {
+    "operation": "machine.ndf_settings.list",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.ndf_setting_results.create",
+    "owner": "#752"
+  },
+  {
     "operation": "machine.session_secrets.list",
     "owner": "#754"
   },

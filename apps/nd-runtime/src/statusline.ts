@@ -3,19 +3,30 @@ import { join } from "node:path";
 import { contextUsage, type LocalSessionStatus, parseLocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
+import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import { createCommandRunner } from "./command.ts";
 import { containerPlace, NO_RELAY_ENV } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { exists } from "./questions.ts";
-import { statusPath } from "./sessions.ts";
-import { writeFileAtomic } from "./state.ts";
+import { statusPath, thresholdsPath } from "./sessions.ts";
+import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // Claude Code の statusLine から呼ばれ、標準入力の JSON からセッションの状態（LocalSessionStatus）のファイルを書き、端末に 1 行を出す部分。
 // 会話の中身・フルパス・メールアドレスは書かない。取れない値は、書きも出しもしない
 
 /** リポジトリの値。どれも、分からなければ無い */
 type Workspace = { repository?: string; branch?: string; commit?: string };
+
+/** NDF が会話を切り替える量。`decide_from` は判断開始の値、`limit` は運用上限 */
+const thresholdsSchema = z.object({ decide_from: z.int().min(1), limit: z.int().min(1) });
+type Thresholds = z.infer<typeof thresholdsSchema>;
+/** 控えの中身。`tried_at` は最後に読もうとした時刻。読めなければ、前に読めた値を残す */
+const thresholdsFile = z.object({ tried_at: z.number(), value: thresholdsSchema.optional() });
+type ThresholdsFile = z.infer<typeof thresholdsFile>;
+/** 読み直すまでの長さ。`ndf` の起動に約 1 秒かかるので、表示のたびには読まない */
+const THRESHOLDS_REREAD_MS = 60_000;
+const THRESHOLDS_TIMEOUT_MS = 10_000;
 
 /** 物の中の項目。途中が無いか物でなければ undefined */
 function at(value: unknown, ...keys: readonly string[]): unknown {
@@ -28,8 +39,20 @@ function usedTokens(input: unknown): number | undefined {
   return counts.every((count) => typeof count === "number") ? counts.reduce((sum, count) => sum + count, 0) : undefined;
 }
 
+const CLOUD_PROVIDERS = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"] as const;
+
+/**
+ * 従量で払うと分かるセッションか。利用上限は月額固定のときだけ渡るので、あれば従量としない。
+ * NDF の中継は、従量の接続で起動した会話の `NDF_CLAUDE_ACCOUNT` を `metered` か `key:<名前>` にし、API キーを環境変数に残さない
+ */
+function isMetered(input: unknown, env: NodeJS.ProcessEnv): boolean {
+  if (at(input, "rate_limits") != null) return false;
+  const cloud = CLOUD_PROVIDERS.some((name) => /^(?:1|true|yes|on)$/i.test(env[name] ?? ""));
+  return cloud || (env.ANTHROPIC_API_KEY ?? "").trim() !== "" || /^(?:metered$|key:)/.test(env.NDF_CLAUDE_ACCOUNT ?? "");
+}
+
 /** Claude Code が渡した値から、契約の形の状態を作る。形に外れた項目と知らない項目は落とす */
-function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspace; accountLabel: string | null }): LocalSessionStatus | null {
+function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspace; accountLabel: string | null; metered: boolean; thresholds: Thresholds | undefined }): LocalSessionStatus | null {
   return parseLocalSessionStatus({
     schema: 1,
     updated_at: more.updatedAt,
@@ -39,8 +62,10 @@ function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspac
       used_tokens: usedTokens(input),
       used_percentage: at(input, "context_window", "used_percentage"),
       window_size: at(input, "context_window", "context_window_size"),
+      ...more.thresholds,
     },
-    cost_usd: at(input, "cost", "total_cost_usd"),
+    // Claude Code は、月額固定でも API 換算の額を渡す
+    usd_metered: more.metered ? at(input, "cost", "total_cost_usd") : undefined,
     rate_limits: {
       five_hour_used_percentage: at(input, "rate_limits", "five_hour", "used_percentage"),
       seven_day_used_percentage: at(input, "rate_limits", "seven_day", "used_percentage"),
@@ -51,7 +76,7 @@ function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspac
   });
 }
 
-const LEVEL_TEXT = { plain: "", note: "（注意）", warn: "（警告）" } as const;
+const LEVEL_TEXT = { plain: "", note: "（注意）", warn: "（警告）", reached: "（上限）" } as const;
 
 /** 端末に出す 1 行。画面の入力欄の下と同じ値を、同じ並びで出す */
 export function statusLineText(status: LocalSessionStatus): string {
@@ -64,7 +89,7 @@ export function statusLineText(status: LocalSessionStatus): string {
     status.model?.display_name,
     status.effort ? `effort ${status.effort}` : null,
     context === null ? null : `コンテキスト ${context.text}${LEVEL_TEXT[context.level]}`,
-    status.cost_usd === undefined ? null : `$${status.cost_usd.toFixed(2)}`,
+    status.usd_metered === undefined ? null : `$${status.usd_metered.toFixed(2)}`,
     usage("5 時間", status.rate_limits?.five_hour_used_percentage),
     usage("7 日", status.rate_limits?.seven_day_used_percentage),
   ]
@@ -106,8 +131,9 @@ export async function statuslineCommand(io: Io, relayRoot: string = RELAY_ROOT, 
   const text = await readAll(io.stdin).catch(() => "");
   // Claude Code は次の更新で前の実行を打ち切るので、表示の終わりを待たずに書く
   const [shown, own] = await Promise.all([runDisplay(display, text), recordStatus(io, relayRoot, text)]);
-  const line = shown ?? own;
+  const line = shown ?? own.line;
   if (line) io.out(line);
+  await own.session?.refreshThresholds().catch(() => io.err(WRITE_FAILED));
   return 0;
 }
 
@@ -124,35 +150,89 @@ async function runDisplay([command, ...args]: readonly string[], input: string):
   return result?.code === 0 ? result.stdout.replace(/\n$/, "") : null;
 }
 
-/** 入力から状態のファイルを書き、端末の 1 行を返す。形が読めなければ null */
-async function recordStatus(io: Io, relayRoot: string, text: string): Promise<string | null> {
+// 例外の文には入力の一部が入り得るので出さない
+const WRITE_FAILED = "nd ランタイム: セッションの状態を書けませんでした";
+
+/** 入力から状態のファイルを書き、端末の 1 行と、書いた先の会話を返す。形が読めなければ 1 行は null、書かなければ会話は無い */
+async function recordStatus(io: Io, relayRoot: string, text: string): Promise<{ line: string | null; session?: StatusSession }> {
   let line: string | null = null;
   try {
     const input: unknown = JSON.parse(text);
+    const cwd = at(input, "workspace", "current_dir") ?? at(input, "cwd");
+    const session = await statusSession(io, relayRoot, at(input, "session_id"), cwd);
     const status = statusOf(input, {
       updatedAt: createClock().iso(),
-      workspace: await readWorkspace(io, at(input, "workspace", "current_dir") ?? at(input, "cwd")),
+      workspace: await readWorkspace(io, cwd),
       accountLabel: accountLabel(io.env.CLAUDE_CONFIG_DIR),
+      metered: isMetered(input, io.env),
+      thresholds: (await session?.readThresholds())?.value,
     });
-    if (status === null) return null;
+    if (status === null) return { line };
     line = statusLineText(status);
-    await writeStatus(io, relayRoot, at(input, "session_id"), status);
+    if (session === null) return { line };
+    await session.writeStatus(status);
+    return { line, session };
   } catch {
-    // 例外の文には入力の一部が入り得るので出さない
-    io.err("nd ランタイム: セッションの状態を書けませんでした");
+    io.err(WRITE_FAILED);
+    return { line };
   }
-  return line;
 }
 
-/** 送る会話（セッションファイルのあるもの）の状態だけを書く */
-async function writeStatus(io: Io, relayRoot: string, sessionId: unknown, status: LocalSessionStatus): Promise<void> {
-  if (typeof sessionId !== "string" || !WRAPPER_ID_PATTERN.test(sessionId) || (io.env[NO_RELAY_ENV] ?? "") !== "") return;
+type StatusSession = {
+  writeStatus(status: LocalSessionStatus): Promise<void>;
+  readThresholds(): Promise<ThresholdsFile | null>;
+  /** 控えが古ければ NDF に聞き直し、変わっていれば状態のファイルにも足す */
+  refreshThresholds(): Promise<void>;
+};
+
+/** 状態を書く会話。送る会話（セッションファイルのあるもの）でなければ null */
+async function statusSession(io: Io, relayRoot: string, id: unknown, cwd: unknown): Promise<StatusSession | null> {
+  if (typeof id !== "string" || !WRAPPER_ID_PATTERN.test(id) || (io.env[NO_RELAY_ENV] ?? "") !== "") return null;
   const place = await containerPlace(io.home, relayRoot);
-  if (place === null) return;
-  const session = join(place.dir, "sessions", `${sessionId}.json`);
-  if (!(await exists(session))) return;
-  const path = statusPath(place.dir, sessionId);
-  await writeFileAtomic(path, JSON.stringify(status), 0o600);
-  // 書いている間に会話が終わっていたら、状態だけを残さない
-  if (!(await exists(session))) await rm(path, { force: true });
+  if (place === null) return null;
+  const { dir } = place;
+  const sessionFile = join(dir, "sessions", `${id}.json`);
+  if (!(await exists(sessionFile))) return null;
+  const write = async (path: string, value: unknown): Promise<void> => {
+    await writeFileAtomic(path, JSON.stringify(value), 0o600);
+    // 書いている間に会話が終わっていたら、このファイルだけを残さない
+    if (!(await exists(sessionFile))) await rm(path, { force: true });
+  };
+  const writeStatus = (status: LocalSessionStatus): Promise<void> => write(statusPath(dir, id), status);
+  const readThresholds = async (): Promise<ThresholdsFile | null> => {
+    // 控えが読めなくても、状態は書く
+    try {
+      return thresholdsFile.parse(JSON.parse((await readTextOrNull(thresholdsPath(dir, id))) ?? "null"));
+    } catch {
+      return null;
+    }
+  };
+  return {
+    writeStatus,
+    readThresholds,
+    refreshThresholds: async () => {
+      if (typeof cwd !== "string") return;
+      const known = await readThresholds();
+      const now = createClock().epochMs();
+      if (known !== null && now - known.tried_at < THRESHOLDS_REREAD_MS) return;
+      // 次の更新が来ると打ち切られる。打ち切りが続いて表示まで止まらないよう、聞く前に時刻を残す
+      await write(thresholdsPath(dir, id), { ...known, tried_at: now });
+      const value = await resolveThresholds(io, cwd);
+      if (value === null || (value.decide_from === known?.value?.decide_from && value.limit === known.value.limit)) return;
+      await write(thresholdsPath(dir, id), { tried_at: now, value });
+      // 聞いている間に次の更新が書いていることがあるので、今のファイルに足す
+      const status = parseLocalSessionStatus(JSON.parse((await readTextOrNull(statusPath(dir, id))) ?? "null"));
+      if (status !== null) await writeStatus({ ...status, context: { ...status.context, ...value } });
+    },
+  };
+}
+
+/** この会話の作業場所と環境変数で効く値を NDF に聞く。`ndf` が無い・前の版で読めなければ null */
+async function resolveThresholds(io: Io, cwd: string): Promise<Thresholds | null> {
+  try {
+    const { stdout } = await createCommandRunner("ndf", io.env)(["relay", "context", "resolve"], { cwd, timeoutMs: THRESHOLDS_TIMEOUT_MS });
+    return thresholdsSchema.safeParse(at(JSON.parse(stdout), "metrics")).data ?? null;
+  } catch {
+    return null;
+  }
 }

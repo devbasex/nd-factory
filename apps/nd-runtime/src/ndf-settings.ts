@@ -11,6 +11,9 @@ import {
   ndfSettingDefinition,
   type NdfSettingProblem,
   type NdfSettingReading,
+  ndfSettingRule,
+  type NdfWritableScope,
+  ndfWritableScope,
   ndfSettingReading,
   type NdfSettingValue,
   ndfSettingValue,
@@ -25,13 +28,17 @@ import { isErrno } from "./state.ts";
 // 効いている値・決めたスコープ・使わなかった理由は NDF の答えのまま送り、優先順位と重ね方をここに書かない。
 // 実行の中身を決める区分の値は送らず、ほかの値も秘密の形を伏せてから送る
 
-/** 打つ `ndf` のサブコマンド。`version` は `ndf --version` */
+/** 打つ `ndf` のサブコマンド。`version` は `ndf --version`。`without-*` は、そのスコープのファイルが無いものとして打つ `list`（値を消した後に効く値） */
 export type SettingsCommand = "list" | "schema" | "version";
-export type SettingsRunner = (command: SettingsCommand) => Promise<CommandResult>;
+type Removal = `without-${NdfWritableScope}`;
+export type SettingsQuery = SettingsCommand | Removal;
+export type SettingsRunner = (command: SettingsQuery) => Promise<CommandResult>;
 export type SettingsPlace = {
   readonly place: string;
   /** 変わったら、見ていなくても読み直す値（所有PC の設定のファイルの中身など） */
   readonly stamp: string;
+  /** PC の設定のうち、この場所へ渡せなかったもの */
+  readonly undelivered?: NonNullable<NdfSettingReading["undelivered"]>;
   readonly run: SettingsRunner;
 };
 
@@ -49,12 +56,25 @@ const ROW_MAX_BYTES = 300_000;
 /** 行に収まるまで、1 つの値と説明の文の上限をこの順に下げる */
 const TEXT_LIMITS = [NDF_SETTING_VALUE_MAX, NDF_SETTING_TEXT_MAX, 200] as const;
 
-const ARGS: Readonly<Record<SettingsCommand, readonly string[]>> = { list: ["settings", "list"], schema: ["settings", "schema"], version: ["--version"] };
+/** 同時実行の上限は、nd ランタイムがコンテナごとに割り振るので（runner.md）、ここでは変えさせない */
+const CONCURRENCY_KEY = "queue.concurrency";
+/** 画面の 1 つの欄で確かめられない、JSON Schema の語。使う定義には形を付けず、変えられないキーにする */
+const OPEN_WORDS = ["const", "multipleOf", "format", "anyOf", "oneOf", "allOf", "not", "if", "$ref"];
 
+const ARGS: Readonly<Record<SettingsQuery, readonly string[]>> = {
+  list: ["settings", "list"],
+  schema: ["settings", "schema"],
+  version: ["--version"],
+  "without-user": ["without", "user", "settings", "list"],
+  "without-pc": ["without", "pc", "settings", "list"],
+};
+
+/** 引数が `without <スコープ> …` なら、設定の置き場を、そのスコープのファイルを除いた一時の写しにして打つ。元のファイルには触れない */
+const RUN_NDF = '[ "$1" = without ] || exec "$ndf" "$@"; from="${XDG_CONFIG_HOME:-$HOME/.config}/ndf/settings"; tmp=$(mktemp -d) && mkdir -p "$tmp/ndf/settings" || exit 1; for f in "$from"/*.json; do [ ! -f "$f" ] || [ "${f##*/}" = "$2.json" ] || cp "$f" "$tmp/ndf/settings/"; done; shift 2; XDG_CONFIG_HOME="$tmp" "$ndf" "$@"; code=$?; rm -rf "$tmp"; exit "$code"';
 /** セッションのコンテナ。リポジトリの作業場所で打つ（session-queues.ts と同じ） */
-const IN_REPO = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && exec ndf "$@"';
+const IN_REPO = `cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; ndf=$(command -v ndf) || exit 127; ${RUN_NDF}`;
 /** 開発コンテナ。NDF を Claude Code のプラグインとしてだけ入れていると PATH に無いので、プラグインの置き場の新しい版を使う */
-const IN_DEV = 'ndf=$(command -v ndf || ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/ai-plugins/ndf/*/bin/ndf 2> /dev/null | sort -V | tail -n 1); [ -n "$ndf" ] || exit 127; exec "$ndf" "$@"';
+const IN_DEV = 'ndf=$(command -v ndf || ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/ai-plugins/ndf/*/bin/ndf 2> /dev/null | sort -V | tail -n 1); [ -n "$ndf" ] || exit 127; ' + RUN_NDF;
 
 const inContainer =
   (script: string) =>
@@ -64,25 +84,43 @@ const inContainer =
 export const sessionSettingsRunner = inContainer(IN_REPO);
 export const devSettingsRunner = inContainer(IN_DEV);
 
-/** 「PC だけ」の場所。ネットワークも作業場所も渡さない一時のコンテナの NDF に、`input`（PC の設定のファイルの中身）を読ませる */
-export const pcSettingsRunner =
-  (docker: CommandRunner, argsOf: (command: SettingsCommand) => readonly string[], input: string, signal?: AbortSignal): SettingsRunner =>
-  (command) =>
-    docker(argsOf(command), { input, timeoutMs: ONE_OFF_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+/** コンテナの NDF に、PC の設定の写しを受け取らせる。書いた人の名前には nd-factory を残す */
+export type SettingsReceiver = (scope: NdfWritableScope, text: string) => Promise<CommandResult>;
+const receiverIn =
+  (script: string) =>
+  (docker: CommandRunner, container: string, signal?: AbortSignal): SettingsReceiver =>
+  (scope, text) =>
+    docker(["exec", "--interactive", container, "sh", "-c", script, "sh", "settings", "receive", "--scope", scope, "--by", "nd-factory"], { input: text, timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+export const sessionSettingsReceiver = receiverIn(IN_REPO);
+export const devSettingsReceiver = receiverIn(IN_DEV);
 
-/** PC にあるユーザーと所有PC の設定のファイルの中身を、session.sh の `settings` が受ける JSON にする。無いファイルは載せない */
-export async function readPcSettings(env: NodeJS.ProcessEnv, home: string): Promise<string> {
+/** PC にある、ユーザーと所有PC の設定のファイルの中身。無いファイルは載せない */
+export type PcSettings = Partial<Readonly<Record<NdfWritableScope, string>>>;
+
+/** 「PC だけ」の場所。ネットワークも作業場所も渡さない一時のコンテナの NDF に、PC の設定のファイルの中身を読ませる（session.sh の `settings`） */
+export const pcSettingsRunner =
+  (docker: CommandRunner, argsOf: (command: SettingsCommand) => readonly string[], files: PcSettings, signal?: AbortSignal): SettingsRunner =>
+  (command) => {
+    const without = ndfWritableScope.options.find((scope) => command === `without-${scope}`);
+    const input = JSON.stringify(Object.fromEntries(Object.entries(files).filter(([scope]) => scope !== without)));
+    return docker(argsOf(command === "schema" || command === "version" ? command : "list"), { input, timeoutMs: ONE_OFF_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+  };
+
+export function pcSettingsPath(env: NodeJS.ProcessEnv, home: string, scope: NdfWritableScope): string {
   const config = env["XDG_CONFIG_HOME"];
-  const dir = join(config !== undefined && isAbsolute(config) ? config : join(home, ".config"), "ndf", "settings");
-  const files: Record<string, string> = {};
-  for (const scope of ["user", "pc"]) {
+  return join(config !== undefined && isAbsolute(config) ? config : join(home, ".config"), "ndf", "settings", `${scope}.json`);
+}
+
+export async function readPcSettings(env: NodeJS.ProcessEnv, home: string): Promise<PcSettings> {
+  const files: Partial<Record<NdfWritableScope, string>> = {};
+  for (const scope of ndfWritableScope.options) {
     try {
-      files[scope] = await readFile(join(dir, `${scope}.json`), "utf8");
+      files[scope] = await readFile(pcSettingsPath(env, home, scope), "utf8");
     } catch (error) {
       if (!isErrno(error, "ENOENT")) throw error;
     }
   }
-  return JSON.stringify(files);
+  return files;
 }
 
 const output = z.looseObject({
@@ -99,6 +137,7 @@ const definitionItem = z.looseObject({
   class: z.string(),
   scopes: z.array(z.string()),
   pending: z.boolean().catch(false),
+  settable: z.boolean().catch(false),
 });
 const scopeValue = { scope: z.string(), value: z.unknown(), path: z.string().nullish().catch(null) };
 const valueItem = z.looseObject({
@@ -122,6 +161,16 @@ function outputOf(result: CommandResult): Output | null {
 
 /** ファイルのパスを、利用者の名前や作業場所の名前を含まない形に縮める。環境変数の名前はそのまま */
 export const shortPath = (text: string): string => text.replaceAll(/\/\S*?\/(\.ndf\/)/g, "$1").replaceAll(/\/\S*?\/(ndf\/settings\/)/g, "~/.config/$1");
+const reasonText = (text: string): string => cut(shortPath(String(redact(text))), NDF_SETTING_TEXT_MAX);
+
+/** NDF が書き込みを受けたか。`refused` は NDF が断った（試し直しても同じ）、null は今だけ打てなかった */
+export function writeOutcomeOf(result: CommandResult): { readonly refused: string | null } | null {
+  if (result.code === 0) return { refused: null };
+  const cause = outputOf(result)?.cause;
+  if (cause != null) return { refused: reasonText(cause.detail) };
+  // settings を知らない前の NDF（2）か、ndf が無い
+  return [2, 126, 127].includes(result.code) ? { refused: "" } : null;
+}
 const pathOf = (path: string | null | undefined): string | null => {
   if (path == null || path === "") return null;
   const short = shortPath(path);
@@ -140,17 +189,29 @@ function fit<T>(build: (max: number) => T[]): T[] {
 
 const parseAll = <T>(schema: z.ZodType<T>, items: readonly unknown[]): T[] => items.flatMap((item) => schema.safeParse(item).data ?? []);
 
+/** 画面の 1 つの欄で表せる形。表せなければ付けない */
+function ruleOf(definition: Readonly<Record<string, unknown>>): Pick<NdfSettingDefinition, "rule"> {
+  if (OPEN_WORDS.some((word) => word in definition)) return {};
+  const words = Object.keys(ndfSettingRule.shape).filter((word) => definition[word] !== undefined);
+  const rule = ndfSettingRule.safeParse(Object.fromEntries(words.map((word) => [word, definition[word]]))).data;
+  return rule === undefined ? {} : { rule };
+}
+
 function definitionsOf(items: readonly unknown[]): NdfSettingDefinition[] {
   const read = parseAll(definitionItem, items).slice(0, NDF_SETTINGS_MAX);
   return fit((max) =>
     read.flatMap((d) => {
       const text = (value: string): string => cut(value, Math.min(max, NDF_SETTING_TEXT_MAX));
-      return ndfSettingDefinition.safeParse({ key: d.key, description: text(d.description), description_en: d.description_en == null ? null : text(d.description_en), unit: d.unit || null, class: d.class, scopes: d.scopes.slice(0, NDF_SCOPES_MAX), pending: d.pending }).data ?? [];
+      return ndfSettingDefinition.safeParse({ key: d.key, description: text(d.description), description_en: d.description_en == null ? null : text(d.description_en), unit: d.unit || null, class: d.class, scopes: d.scopes.slice(0, NDF_SCOPES_MAX), pending: d.pending, settable: d.settable, ...ruleOf(d), ...(d.key === CONCURRENCY_KEY ? { managed: "concurrency" } : {}) }).data ?? [];
     }),
   );
 }
 
-function valuesOf(items: readonly unknown[], classes: ReadonlyMap<string, string>): NdfSettingValue[] {
+type Item = z.infer<typeof valueItem>;
+/** その値が、スコープ `scope` に書いてあるか */
+const isSetIn = (item: Item, scope: string): boolean => item.scope === scope || item.unused?.some((u) => u.scope === scope) === true || item.merged?.includes(scope) === true;
+
+function valuesOf(items: readonly unknown[], classes: ReadonlyMap<string, string>, removals: ReadonlyMap<NdfWritableScope, ReadonlyMap<string, Item>>): NdfSettingValue[] {
   const read = parseAll(valueItem, items).slice(0, NDF_SETTINGS_MAX);
   return fit((max) =>
     read.flatMap((item) => {
@@ -163,7 +224,11 @@ function valuesOf(items: readonly unknown[], classes: ReadonlyMap<string, string
         return text.length > max ? { ...place, value: null, omitted: "too_large" } : { ...place, value: text };
       };
       const unused = (item.unused ?? []).slice(0, NDF_SCOPES_MAX).map((u) => ({ ...sent(u), reason: u.reason }));
-      return ndfSettingValue.safeParse({ key: item.key, ...sent(item), merged: (item.merged ?? []).slice(0, NDF_SCOPES_MAX), unused }).data ?? [];
+      const after_removal = [...removals].flatMap(([removed, after]) => {
+        const next = isSetIn(item, removed) ? after.get(item.key) : undefined;
+        return next === undefined ? [] : [{ removed, ...sent(next) }];
+      });
+      return ndfSettingValue.safeParse({ key: item.key, ...sent(item), merged: (item.merged ?? []).slice(0, NDF_SCOPES_MAX), unused, ...(after_removal.length === 0 ? {} : { after_removal }) }).data ?? [];
     }),
   );
 }
@@ -177,7 +242,7 @@ type Read = { readonly reading: Omit<NdfSettingReading, "place" | "read_at">; re
  */
 export async function readNdfSettings(run: SettingsRunner, known: Definitions | null): Promise<Read | null> {
   const failed = (code: NdfSettingProblem["code"], version: string | null, text = ""): Read => ({
-    reading: { ndf_version: version, definitions_digest: null, problem: { code, text: cut(shortPath(String(redact(text))), NDF_SETTING_TEXT_MAX) }, values: [], unknown: [] },
+    reading: { ndf_version: version, definitions_digest: null, problem: { code, text: reasonText(text) }, values: [], unknown: [] },
     definitions: null,
   });
   const listed = await run("list");
@@ -206,7 +271,16 @@ export async function readNdfSettings(run: SettingsRunner, known: Definitions | 
   }
   const classes = new Map(definitions.items.map((d) => [d.key, d.class]));
   const unknown = parseAll(unknownItem, list.items).slice(0, NDF_SETTINGS_MAX).map(({ key, scope, path }) => ({ key, scope, path: pathOf(path) }));
-  return { reading: { ndf_version: version, definitions_digest: definitions.digest, problem: null, values: valuesOf(list.items, classes), unknown }, definitions };
+  // 値を消した後に効く値も、重ね方を計算せずに NDF に答えさせる。キーごとに独立なので、スコープごとに 1 回でそろう
+  const items = parseAll(valueItem, list.items);
+  const removals = new Map<NdfWritableScope, ReadonlyMap<string, Item>>();
+  for (const scope of ndfWritableScope.options) {
+    if (!items.some((item) => isSetIn(item, scope))) continue;
+    const result = await run(`without-${scope}`);
+    const after = result.code === 0 ? outputOf(result) : null;
+    if (after?.metrics.format === FORMAT) removals.set(scope, new Map(parseAll(valueItem, after.items).map((item) => [item.key, item])));
+  }
+  return { reading: { ndf_version: version, definitions_digest: definitions.digest, problem: null, values: valuesOf(list.items, classes, removals), unknown }, definitions };
 }
 
 export type NdfSettingsReader = {
@@ -230,16 +304,17 @@ export function createNdfSettingsReader(deps: { signal?: AbortSignal | undefined
 
   const isDue = ({ place, stamp }: SettingsPlace, viewed: string | null, atMs: number): boolean => {
     const last = tried.get(place);
-    if (last === undefined) return true;
-    return (last.stamp !== stamp || place === viewed) && atMs - last.atMs >= REREAD_MS;
+    // 読めた後に PC の設定が変わったら、画面の人が待っていることがあるので、すぐ読む
+    if (last === undefined || (last.stamp !== null && last.stamp !== stamp)) return true;
+    return (last.stamp === null || place === viewed) && atMs - last.atMs >= REREAD_MS;
   };
-  const read = async ({ place, stamp, run }: SettingsPlace, atMs: number): Promise<void> => {
+  const read = async ({ place, stamp, undelivered = [], run }: SettingsPlace, atMs: number): Promise<void> => {
     tried.set(place, { atMs, stamp: null });
     const result = await readNdfSettings(run, definitions.get(place) ?? null);
     if (result === null) return;
     if (result.definitions !== null) definitions.set(place, result.definitions);
     tried.set(place, { atMs, stamp });
-    outbox.set(place, { reading: ndfSettingReading.parse({ place, ...result.reading, read_at: new Date(atMs).toISOString() }) });
+    outbox.set(place, { reading: ndfSettingReading.parse({ place, ...result.reading, ...(undelivered.length === 0 ? {} : { undelivered }), read_at: new Date(atMs).toISOString() }) });
     deps.onReading();
   };
 

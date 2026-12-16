@@ -156,11 +156,11 @@ export function queueView(queue: SessionQueue): QueueView {
   return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
 }
 
-/** 会話の見出しの下の帯の件数。キューの無いセッションでは null。待機中は、待機を返さない前の NDF で 1 件も読めなければ、無いとは言えないので null */
+/** 会話の見出しの下の帯の件数。キューの無いセッションでは null。待機中は、読み取りに失敗したときか、待機を返さない前の NDF で、1 件も読めなければ、無いとは言えないので null */
 export function queueCounts(queue: SessionQueue | null): { approval: number; failed: number; running: number; blocked: number; waiting: number | null } | null {
   if (!hasQueue(queue)) return null;
   const { groups } = queueView(queue);
-  return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, blocked: groups.blocked.length, waiting: groups.waiting.length === 0 && !ndfListsQueuedRuns(queue.command) ? null : groups.waiting.length };
+  return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, blocked: groups.blocked.length, waiting: groups.waiting.length === 0 && (queue.unread === true || !ndfListsQueuedRuns(queue.command)) ? null : groups.waiting.length };
 }
 
 /** 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は実行の最終更新 */
@@ -189,9 +189,19 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, stopped 
   }));
 }
 
-/** キューか実行があるか。無ければ、何をすれば始まるかを案内する */
+/**
+ * 止まったセッションに、中断したキューか実行が残っているか。終わっていない分があれば中断とする。失敗・承認待ち・人が止めた実行と、
+ * Issue が閉じたか PR がマージされたものは数えない
+ */
+export function isInterrupted(queue: SessionQueue): boolean {
+  const { groups, paused } = queueView(queue);
+  const left = [...groups.running, ...groups.waiting, ...groups.blocked, ...groups.paused.filter((entry) => paused || entry.interrupted !== null)];
+  return left.some((entry) => entry.run?.settled !== true);
+}
+
+/** キューか実行があるか、読み取りに失敗して無いとは言えないか。無ければ、何をすれば始まるかを案内する */
 export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
-  return queue !== null && (queue.state !== null || queue.items.length > 0 || queue.runs.length > 0);
+  return queue !== null && (queue.unread === true || queue.state !== null || queue.items.length > 0 || queue.runs.length > 0);
 }
 
 /** 進みが見えるよう、パネルを初めから開いておくか。動いている・人を待つ実行か、動いているキューの待ちがあるとき */

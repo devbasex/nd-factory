@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "session_secrets" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "session_secrets" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
@@ -57,6 +57,10 @@ export type SendView = {
   runtimeUpdateDue: boolean;
   /** まだ送っていない、ndf設定の読み取りがある。会話を送らない設定でも送る。一時停止の間は偽にして渡す */
   settingsDue: boolean;
+  /** ndf設定の変更があると知らされて、まだ受け取っていない。会話を送らない設定でも受け取る。一時停止の間は偽にして渡す */
+  settingChangesDue: boolean;
+  /** まだ送っていない、ndf設定の変更の結果がある */
+  settingResultsDue: boolean;
   /** 画面が ndf設定の見る場所を開いた。どこかは、ハートビートの応答で受ける */
   settingsAsked: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
@@ -90,6 +94,8 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
     if (s.approvalDue) return go("approval");
     if (s.runtimeUpdateDue) return go("runtime_update");
     // 画面の人が待っている
+    if (s.settingResultsDue) return go("setting_results");
+    if (s.settingChangesDue) return go("setting_changes");
     if (s.settingsAsked) return go("heartbeat");
     if (s.settingsDue) return go("settings");
   }

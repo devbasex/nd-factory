@@ -40,7 +40,7 @@ function Usage({ cell }: { cell: StatusCell }) {
     <span className="nd-usage" data-cell={cell.id} data-level={cell.tone}>
       {cell.tone === "plain" ? null : <span aria-hidden="true">▲</span>}
       {usageText(t, cell.id, cell.text)}
-      {cell.tone === "plain" ? null : t(cell.tone === "note" ? "local.status.note" : "local.status.warn")}
+      {cell.tone === "plain" ? null : t(`local.status.${cell.tone}`)}
     </span>
   );
 }

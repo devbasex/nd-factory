@@ -24,6 +24,7 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals, WaitingBand } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
+import { ContextLimitNotice } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
@@ -773,7 +774,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
-          {fresh ? <SessionStartPanel client={client} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
+          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
           <QuestionAnswersContext value={answers}>
             <SessionRepoContext value={repo}>
               <ConversationFlow
@@ -790,6 +791,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                   <>
                     <ActionNotes action={action} online={online} />
                     <WaitingBand approvals={approvals.waiting} items={waitingItems} session={isSession} />
+                    {stopped || !isCurrent || session.state?.kind === "ended" ? null : <ContextLimitNotice session={session} queue={queueRow?.queue ?? null} relayed={isSession} />}
                     <SessionActivity
                       source={activitySource}
                       clock={io.clock}

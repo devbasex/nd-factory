@@ -470,7 +470,7 @@ export type SubmitContext = {
   // ルートの ID（アイテムの項目の名前と値）
   ids: Record<string, string>;
   // 確定を押した時点に画面が表示していた照合の値
-  check?: Record<string, string | number>;
+  check?: Record<string, string | number | null>;
   // 割り当ての受け入れの、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
   // 送り直しを始めた（「確定を確かめています」を出し、確定のボタンを押せなくする）

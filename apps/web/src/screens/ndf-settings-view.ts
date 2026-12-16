@@ -1,5 +1,6 @@
-import { NDF_PC_PLACE } from "@nd-factory/contracts/rows/local";
-import type { ListRow } from "../app/operations.ts";
+import { NDF_PC_PLACE, type NdfSettingDefinition, type NdfSettingRule, type NdfWritableScope } from "@nd-factory/contracts/rows/local";
+import { isNdfSettingWritable } from "@nd-factory/core/ndf-setting";
+import type { ListRow, OneItem } from "../app/operations.ts";
 import type { Translator } from "../i18n/translate.ts";
 import type { SessionFeed } from "./local/session-feed.ts";
 
@@ -8,6 +9,8 @@ import type { SessionFeed } from "./local/session-feed.ts";
 type Reading = ListRow<"ndf_settings.list">;
 type Value = Reading["values"][number];
 type ScopeValue = Pick<Value, "value" | "omitted">;
+export type Changes = OneItem<"ndf_setting_changes.get">;
+export type Change = Changes["changes"][number];
 
 /** 画面で選べるスコープ。並べる順であって、優先順位ではない */
 export const SCOPES = ["user", "pc", "container", "repo"] as const;
@@ -50,6 +53,8 @@ export type SettingRow = Value & {
   readonly description: string;
   readonly unit: string | null;
   readonly pending: boolean;
+  // その場所の NDF の定義。定義に無いキーは undefined
+  readonly definition: NdfSettingDefinition | undefined;
   // 4 つのスコープのうち、値の無いもの。allowed は、置けるスコープか
   readonly empty: readonly { readonly scope: Scope; readonly allowed: boolean }[];
 };
@@ -62,7 +67,7 @@ export function rowsOfReading({ values, definitions }: Pick<Reading, "values" | 
     const set = new Set([value.scope, ...value.unused.map((u) => u.scope), ...value.merged]);
     const empty = definition === undefined ? [] : SCOPES.filter((scope) => !set.has(scope)).map((scope) => ({ scope, allowed: definition.scopes.includes(scope) }));
     const description = (locale === "en" ? definition?.description_en : null) ?? definition?.description ?? "";
-    return { ...value, description, unit: definition?.unit ?? null, pending: definition?.pending ?? false, empty };
+    return { ...value, description, unit: definition?.unit ?? null, pending: definition?.pending ?? false, definition, empty };
   });
 }
 
@@ -92,4 +97,77 @@ export function valueText(t: Translator, { value, omitted }: ScopeValue, unit: s
   if (typeof parsed === "boolean") return t(parsed ? "settings.ndf.on" : "settings.ndf.off");
   const text = typeof parsed === "string" ? parsed : typeof parsed === "number" ? parsed.toLocaleString("en-US", { maximumFractionDigits: 10 }) : value;
   return unit === null || typeof parsed === "object" ? text : t("settings.ndf.withUnit", { value: text, unit });
+}
+
+// ---- 変更 ----
+
+export const isWritableScope = (scope: Scope): scope is NdfWritableScope => scope === "user" || scope === "pc";
+
+/** このスコープの値を画面から変えられない理由。変えられれば null */
+export type Blocked = "later" | "unknown" | "notAllowed" | "managed" | "pending" | "runtime" | "class" | "form";
+export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope: Scope): Blocked | null {
+  if (definition === undefined) return "unknown";
+  if (definition.managed !== undefined) return "managed";
+  if (!definition.scopes.includes(scope)) return "notAllowed";
+  if (!isWritableScope(scope)) return "later";
+  if (definition.pending) return "pending";
+  // 書けるかを送らない、前の nd ランタイムが読んだ定義
+  if (definition.settable === undefined) return "runtime";
+  if (definition.class !== "normal") return "class";
+  return isNdfSettingWritable(definition, scope) ? null : "form";
+}
+
+/** 選んで決める値の、選択肢の JSON。書いて決める値なら null */
+export function choicesOf(rule: NdfSettingRule): readonly string[] | null {
+  if (rule.enum !== undefined) return rule.enum.map((value) => JSON.stringify(value));
+  return rule.type === "boolean" ? ["true", "false"] : null;
+}
+
+/** 欄に出す文。値が無ければ空 */
+export function draftOf(rule: NdfSettingRule, value: string | null): string {
+  if (value === null || choicesOf(rule) !== null) return value ?? "";
+  const parsed: unknown = JSON.parse(value);
+  return typeof parsed === "string" ? parsed : String(parsed);
+}
+
+/** 欄の文が表す値の JSON。空か、数でなければ null */
+export function jsonOfDraft(rule: NdfSettingRule, draft: string): string | null {
+  if (draft.trim() === "") return null;
+  if (choicesOf(rule) !== null) return draft;
+  if (rule.type === "string") return JSON.stringify(draft);
+  const number = Number(draft);
+  return Number.isFinite(number) ? JSON.stringify(number) : null;
+}
+
+/** 数の範囲の文。範囲が無ければ空 */
+export function rangeText(t: Translator, { minimum, exclusiveMinimum, maximum, exclusiveMaximum }: NdfSettingRule): string {
+  const parts = [
+    minimum === undefined ? null : t("settings.ndf.edit.range.min", { value: minimum }),
+    exclusiveMinimum === undefined ? null : t("settings.ndf.edit.range.over", { value: exclusiveMinimum }),
+    // 実数の上限は、範囲として読めない
+    maximum === undefined || maximum > Number.MAX_SAFE_INTEGER ? null : t("settings.ndf.edit.range.max", { value: maximum }),
+    exclusiveMaximum === undefined ? null : t("settings.ndf.edit.range.under", { value: exclusiveMaximum }),
+  ];
+  return parts.filter((part) => part !== null).join(t("settings.ndf.edit.range.and"));
+}
+
+/** 変更の今の様子。waiting は、見ている場所でまだ読み直していない */
+export type ChangeStatus = "waiting" | "done" | "conflict" | "failed" | "withdrawn" | "expired";
+export function statusOf({ state, delivered, updated_at }: Change, receivedAt: string): ChangeStatus {
+  if (state === "pending" || state === "handed") return "waiting";
+  if (state !== "applied") return state;
+  const appliedAt = delivered === null ? updated_at : delivered.here_at;
+  return appliedAt !== null && Date.parse(appliedAt) <= Date.parse(receivedAt) ? "done" : "waiting";
+}
+
+/** このスコープで、このキーの値を決めている変更。取り下げたものは除く（一覧は新しい順） */
+export const latestChange = ({ changes }: Changes, scope: Scope, key: string): Change | undefined => changes.find((c) => c.scope === scope && c.key === key && c.state !== "withdrawn");
+
+/** 変更を送るときに、見ていた値とする今の値。ユーザーは nd-factory、所有PC は PC のファイルが正本 */
+export function currentOf(row: SettingRow, scope: NdfWritableScope, changes: Changes, receivedAt: string): string | null {
+  if (scope === "user") return changes.user_values.find((v) => v.key === row.key)?.value ?? null;
+  const latest = latestChange(changes, scope, row.key);
+  // PC のファイルへは書いたが、この場所の値をまだ読み直していない
+  if (latest?.state === "applied" && statusOf(latest, receivedAt) === "waiting") return latest.value;
+  return valueOfScope(row, scope)?.value ?? null;
 }
