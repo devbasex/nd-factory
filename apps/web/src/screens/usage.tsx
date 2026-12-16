@@ -113,7 +113,7 @@ function CapForm({ usage, action, online }: { usage: Usage; action: SettingsActi
   return (
     <section aria-label={t("screens.usage.sections.cap")} data-section="cap">
       <h2>{t("screens.usage.sections.cap")}</h2>
-      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} />
+      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} {...(usage.cap === null ? {} : { saved: String(major(usage.cap)) })} />
       <p className="nd-note">{t("screens.usage.items.currency", { currency })}</p>
       <p>
         <Button needsConnection={!online} disabled={action.busy} onClick={submit}>

@@ -315,11 +315,11 @@ textarea {
   stroke-width: 2;
   stroke-linecap: round;
 }
-/* 会話の末尾まで送っていても見えるように、上端に留める。フォーカスした要素は帯の下に隠さない */
+/* 会話の末尾まで送っていても見えるように、本文の列の中でヘッダーのすぐ下に留める。フォーカスした要素は帯の下に隠さない */
 .nd-update {
   position: sticky;
-  inset-block-start: 0;
-  z-index: 3;
+  inset-block-start: var(--nd-top-space);
+  z-index: 1;
   align-items: center;
 }
 .nd-spinner {
@@ -583,14 +583,23 @@ textarea {
   font-size: var(--font-size-body);
   line-height: 1.5;
 }
-.nd-tool-card > .nd-disclosure > .nd-disclosure-head {
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head {
   flex-wrap: nowrap;
 }
-.nd-tool-card > .nd-disclosure > .nd-disclosure-head > button {
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head > button {
   margin-inline-start: calc(var(--space-2) * -1);
+}
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head > button,
+.nd-task-notice > p {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.nd-task-notice > p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
 }
 .nd-tool-card .nd-badge {
   flex: none;
@@ -641,11 +650,13 @@ textarea {
 }
 /* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧と画面を 1 つずつ出す */
 :root {
-  /* 上端の新しい版の知らせの高さ。出ている間だけ、update-notice.tsx が測った値を入れる */
+  --nd-top-space: var(--size-header);
+  /* 古い版の知らせの高さ。出ている間だけ、update-notice.tsx が測った値を入れる */
   --nd-update-height: 0px;
-  --nd-top-space: calc(var(--size-header) + var(--nd-update-height));
+  /* 本文の列の中で上に留めるものの位置。左右のペインは、知らせに関わらず --nd-top-space にそろえる */
+  --nd-column-top: calc(var(--nd-top-space) + var(--nd-update-height));
   --nd-bar-height: env(safe-area-inset-bottom, 0px);
-  scroll-padding-block-start: calc(var(--nd-top-space) + var(--space-2));
+  scroll-padding-block-start: calc(var(--nd-column-top) + var(--space-2));
 }
 .nd-frame {
   display: flex;
@@ -673,7 +684,7 @@ textarea {
 
 .nd-header {
   position: sticky;
-  inset-block-start: var(--nd-update-height);
+  inset-block-start: 0;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -682,12 +693,6 @@ textarea {
   padding-inline: var(--space-1);
   background: var(--color-header-bg);
   color: var(--color-header-text);
-}
-/* スマートフォンでは、新しい版の知らせが上端に留まる間は、本文の高さを残すためにヘッダーを本文と一緒に送る */
-@media (max-width: 639px) {
-  :root:has(.nd-update) .nd-header {
-    position: static;
-  }
 }
 .nd-header > :focus-visible,
 .nd-header .nd-menu-button:focus-visible {
@@ -1967,11 +1972,11 @@ main > [data-part="signout"] {
 }
 .nd-queue-band[data-empty="false"] {
   position: sticky;
-  inset-block-start: var(--nd-top-space);
+  inset-block-start: var(--nd-column-top);
   z-index: 1;
 }
 :root:has(.nd-queue-band[data-empty="false"]) {
-  scroll-padding-block-start: calc(var(--nd-top-space) + var(--size-target-min) + var(--space-4));
+  scroll-padding-block-start: calc(var(--nd-column-top) + var(--size-target-min) + var(--space-4));
 }
 @media (max-width: 639px) {
   .nd-queue-band[data-empty="false"] {
@@ -1982,22 +1987,22 @@ main > [data-part="signout"] {
     display: none;
   }
 }
-/* 高さに余裕のある画面では、見出しも上に留める */
+/* 高さに余裕のある画面では、見出しも上に留める。古い版の知らせが留まる間は、本文の高さを残すため、実行のある帯だけを知らせの下に留める */
 @media (min-width: 640px) and (min-height: 600px) {
-  .nd-local-top {
+  :root:not(:has(.nd-update)) .nd-local-top {
     display: block;
     position: sticky;
     inset-block-start: var(--nd-top-space);
     z-index: 1;
   }
-  .nd-queue-band[data-empty="false"] {
+  :root:not(:has(.nd-update)) .nd-queue-band[data-empty="false"] {
     position: static;
   }
   :root:has(.nd-local-head) {
-    scroll-padding-block-start: calc(var(--nd-top-space) + 7rem);
+    scroll-padding-block-start: calc(var(--nd-column-top) + 7rem);
   }
   :root:has(.nd-queue-band[data-empty="false"]) {
-    scroll-padding-block-start: calc(var(--nd-top-space) + 10rem);
+    scroll-padding-block-start: calc(var(--nd-column-top) + 10rem);
   }
 }
 @media (min-width: 1024px) {
@@ -2009,6 +2014,10 @@ main > [data-part="signout"] {
     inset-inline-start: auto;
     inline-size: var(--size-panel);
     border-inline-start: 1px solid var(--color-border);
+  }
+  /* 古い版の知らせのボタンを、右のペインの下に隠さない */
+  .nd-body:has(.nd-panel) > .nd-update {
+    margin-inline-end: var(--size-panel);
   }
   /* 資料は読むものなので、会話 2・資料 3 の幅にする */
   .nd-frame:has(.nd-panel[data-panel="approval"]) {
@@ -2430,9 +2439,9 @@ li[data-step-state="done"] .nd-setup-no {
     grid-column: 2;
     grid-row: 1;
     position: sticky;
-    inset-block-start: calc(var(--nd-top-space) + var(--space-3));
+    inset-block-start: calc(var(--nd-column-top) + var(--space-3));
     align-self: start;
-    max-block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height) - var(--space-8));
+    max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
     overflow-y: auto;
   }
 }

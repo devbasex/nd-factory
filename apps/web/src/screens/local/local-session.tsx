@@ -80,12 +80,22 @@ function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "syst
     case "tool_result":
       return "tool";
     case "system":
+    case "task_notice":
     case "gap":
     case "file_switch":
       return "system";
     default:
       return "other";
   }
+}
+
+// 読み直しても変わらない、単位の指紋。読み直すと変わる番号と、後から足される続き・結果を除いた先頭の文から作る
+const CHANGING: ReadonlySet<string> = new Set(["key", "lastAt", "outputTokens", "source", "line", "count", "types", "units", "result", "resultAgentId", "output", "summary", "images"]);
+const MARK_CHARS = 500;
+export function markOf(unit: DisplayUnit): string {
+  const text = JSON.stringify(unit, (name, value: unknown) => (CHANGING.has(name) ? undefined : value)).slice(0, MARK_CHARS);
+  // 32 ビットの FNV-1a。端末に残るのは数だけで、文は読み戻せない
+  return [...text].reduce((hash, char) => Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0, 0x811c9dc5).toString(36);
 }
 
 // 末尾の単位が増えた・伸びたときに変わる値（末尾へ送る契機）
@@ -591,6 +601,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const notices = machine === null ? [] : machineNotices(machine).filter((n) => n.kind !== "collector" || containerId !== "host");
   const items = units.map((unit) => ({
     key: unit.key,
+    mark: () => markOf(unit),
     node: (
       <li>
         <article

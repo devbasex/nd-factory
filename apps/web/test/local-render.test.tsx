@@ -189,6 +189,29 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送信したメッセージ");
   });
 
+  const taskNotice = (over: Partial<Extract<DisplayUnit, { kind: "task_notice" }>>) =>
+    view({ ...base, kind: "task_notice", status: "done", name: "見本の作業", summary: "見本の要約の全文", body: null, ...over }).host;
+
+  it.each([
+    ["done", "✓ バックグラウンドの作業が終わりました: 見本の作業"],
+    ["failed", "✕ バックグラウンドの作業が失敗しました: 見本の作業"],
+    ["stopped", "■ バックグラウンドの作業が止まりました: 見本の作業"],
+    ["progress", "○ バックグラウンドの作業の途中の知らせ: 見本の作業"],
+  ] as const)("裏の作業の知らせ（%s）は、印と文の 1 行で、中身が無ければ開く操作を出さない", (status, expected) => {
+    const host = taskNotice({ status });
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe(expected);
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+  });
+
+  it("裏の作業の知らせの報告は畳み、押すと Markdown で出す。名前が無ければ文だけを出す", () => {
+    const host = taskNotice({ name: "", body: "# 見本の報告\n\n**強い**" });
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ ✓ バックグラウンドの作業が終わりました");
+    click(buttonNamed(host, "バックグラウンドの作業"));
+    expect(host.querySelector("h2")?.textContent).toBe("見本の報告");
+    expect(host.querySelector("strong")).not.toBeNull();
+  });
+
   it("人の発言は 40 行を超えたら 40 行と「残り N 行を表示」で畳み、押すと全部を出す", () => {
     const { host } = view(human(lines(41)));
     expect(host.querySelector(".nd-plain")?.textContent).toBe(lines(40));

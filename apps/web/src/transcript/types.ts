@@ -44,6 +44,9 @@ export type AssistantBlock =
 // unknown_type は表に無い type の行（畳んで出す）、unknown_shape は知っている type で形が違う行（発言かもしれないので開いたまま出す）
 export type RawReason = "bad_json" | "unknown_shape" | "unknown_type";
 
+// 裏の作業の終わり方。progress は、終わっていない作業の途中の知らせ
+export type TaskNoticeStatus = "done" | "failed" | "stopped" | "progress";
+
 export type DisplayUnit =
   // fromScreen は、端末で打ったのでなく nd-factory の画面から送った文
   | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; source: SourceRef }
@@ -53,6 +56,8 @@ export type DisplayUnit =
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: SourceRef }
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: SourceRef }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: SourceRef }
+  // 裏の作業の知らせ。name は 1 行に出す作業の名前、summary は Claude Code が書いた要約の全文、body は開いて読む報告か途中の知らせ
+  | { kind: "task_notice"; key: string; at: string | null; status: TaskNoticeStatus; name: string; summary: string; body: string | null; source: SourceRef }
   | { kind: "internal"; key: string; count: number; types: readonly string[]; source: SourceRef }
   | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: SourceRef }
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
@@ -81,6 +86,7 @@ export type LineEntry = EntryBase &
     | { kind: "human"; text: string; fromScreen?: true }
     | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
     | { kind: "system"; level: "error" | "warning"; text: string }
+    | { kind: "task_notice"; status: TaskNoticeStatus; name: string; summary: string; body: string | null }
     | { kind: "assistant_part"; messageId: string; model: string | null; outputTokens?: number; blocks: readonly AssistantBlock[] }
     | { kind: "compact_boundary"; preTokens: number | null }
     | { kind: "gap"; reason: GapReason }

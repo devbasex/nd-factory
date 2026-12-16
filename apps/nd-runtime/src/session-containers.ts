@@ -411,6 +411,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
   };
 
+  /** 作業場所を、サイドカーの中の 1000 番の利用者にも書けるようにする。前の版のイメージから作ったコンテナにも効くよう、今のイメージの一時のコンテナで打つ */
+  const shareWork = async (tag: string, work: string): Promise<void> => {
+    const shared = await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(work, WORK)], ["share"]), START_MS);
+    // ACL の無いファイルシステムなど。中の 0 番の利用者では今までどおり書けるので、続ける
+    if (shared.code !== 0) deps.onProblem("session_work_not_shared");
+  };
+
   const ensureSidecar = async (names: ReturnType<typeof sessionNames>, sessionId: string): Promise<void> => {
     const found = await inspectContainer(names.sidecar, sessionId);
     if (found === null) {
@@ -505,7 +512,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("repository");
     const exec = async (command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
     const cloned = await script(await exec(["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
-    if (cloned.includes("docker: yes")) await ensureSidecar(names, i.session_id);
+    if (cloned.includes("docker: yes")) {
+      await shareWork(tag, names.work);
+      await ensureSidecar(names, i.session_id);
+    }
 
     step("claude");
     await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");

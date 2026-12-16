@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
+import { useUnsaved } from "../../ui/draft.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 
 // 文書の版の選択。版は URL の ref= と API の ref で、branch:<名前>・tag:<名前>・pr:<番号>・commit:<SHA> と書く。無しは設定のブランチの先頭
@@ -24,6 +25,8 @@ export function DocumentRef({ current, onChoose }: { current: string | null; onC
   const { t } = useI18n();
   const id = useId();
   const [{ kind, value }, setParts] = useState(() => partsOf(current));
+  const opened = partsOf(current);
+  useUnsaved(kind !== opened.kind || value !== opened.value);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Pull Request の番号は、# を付けて書いてもよい
