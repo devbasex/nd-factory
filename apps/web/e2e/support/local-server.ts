@@ -29,9 +29,9 @@ const PAGE_BYTES = 4 * 1024 * 1024;
 export function sessionRow(over: Row = {}): Row {
   return {
     machine_id: MACHINE,
-    container_id: "host",
-    place: { kind: "host", name: null },
-    place_state: "online",
+    container_id: "dev-0",
+    place: { name: "dev-0" },
+    place_state: "running",
     session_id: "organizer-1",
     agent_id: null,
     parent_file_id: null,
@@ -153,7 +153,7 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
   return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
 }
 
-const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "session_containers.list"];
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list"];
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
@@ -176,7 +176,7 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
         world.session === null
           ? { ok: false, status: 404, reason: "not_found" }
           : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.session]);
-    } else if (name === "local_runs.list" || name === "local_inputs.list" || name === "session_containers.list") result = listOf([]);
+    } else if (name === "local_inputs.list" || name === "session_containers.list") result = listOf([]);
     else {
       result = pageOf(world.chunks, item);
       world.repliedAt.push(Date.now());
@@ -190,4 +190,4 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
   });
 }
 
-export const urlOf = (): string => `/m/${MACHINE}/c/host/sessions/organizer-1`;
+export const urlOf = (): string => `/m/${MACHINE}/c/dev-0/sessions/organizer-1`;

@@ -11,7 +11,7 @@ import {
 } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// ヘッダーのベル（#631）。自分の対応を待つもの（承認・質問・失敗・再ログイン）が並び、選ぶとその場所が開き、済むと消える
+// ヘッダーのベル（#631）。自分の対応を待つもの（承認・質問・再ログイン）が並び、選ぶとその場所が開き、済むと消える
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown =>
@@ -41,13 +41,13 @@ const { machine_id: MACHINE, container_id: CONTAINER } = MERGE["place"] as {
 const PROJECT = String(MERGE["project_id"]);
 const LOGIN_SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e4a1";
 const APPROVE_URL = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
-const ASK_URL = `/m/${MACHINE}/c/host/sessions/asker-1`;
+const ASK_URL = `/m/${MACHINE}/c/dev-0/sessions/asker-1`;
 
 function worldOf(): LocalWorld {
   const world = newWorld({
     session: sessionRow({
       container_id: CONTAINER,
-      place: { kind: "container", name: "dev" },
+      place: { name: "dev" },
       state: { kind: "working", at: new Date().toISOString() },
     }),
   });
@@ -68,19 +68,6 @@ function worldOf(): LocalWorld {
     "teams.list": TEAMS,
     "projects.list": PROJECTS,
     "approvals.list": listOf([MERGE]),
-    "local_runs.list": listOf([
-      {
-        machine_id: MACHINE,
-        repo: "web",
-        issue: 12,
-        step: "test",
-        pr: null,
-        state: "stopped",
-        reason: "テストが落ちた",
-        usd: 0.4,
-        updated_at: "2026-01-02T00:40:00.000Z",
-      },
-    ]),
     "session_containers.list": listOf([
       {
         machine_id: MACHINE,
@@ -112,7 +99,7 @@ async function openBell(page: Page): Promise<void> {
   await expect(items(page).first()).toBeVisible();
 }
 
-test("4 つの種類が待ち始めた古い順に並び、選ぶとその承認資料・質問のカード・実行の詳細・準備の画面が開き、済んだものは消える", async ({
+test("3 つの種類が待ち始めた古い順に並び、選ぶとその承認資料・質問のカード・準備の画面が開き、済んだものは消える", async ({
   page,
 }) => {
   // 待っている承認は 30 秒ごとに読み直すので、消えるのを待つ分だけ長く取る
@@ -122,8 +109,8 @@ test("4 つの種類が待ち始めた古い順に並び、選ぶとその承認
   await serveLocal(page, world);
   await signIn(page, ASK_URL);
 
-  // 件数は、セッションの一覧の要対応（承認・質問・失敗を待つ 2 つの会話）と同じ値から出る
-  await expect(bell(page).locator("[data-count]")).toHaveText("4");
+  // 件数は、セッションの一覧の要対応（承認・質問を待つ 2 つの会話）と、再ログインの 1 件を足した値になる
+  await expect(bell(page).locator("[data-count]")).toHaveText("3");
   // 実行中の会話も、承認を待っていれば要対応に並ぶ
   await expect(
     page.locator('[data-group="attention"] [data-local-session]'),
@@ -137,11 +124,10 @@ test("4 つの種類が待ち始めた古い順に並び、選ぶとその承認
     await items(page).evaluateAll((links) =>
       links.map((link) => link.getAttribute("data-bell-item")),
     ),
-  ).toEqual(["login", "approval", "failure", "question"]);
+  ).toEqual(["login", "approval", "question"]);
   await expect(items(page).nth(1)).toContainText("請求の API の本番へのマージ");
   await expect(items(page).nth(1)).toContainText("acme-organizer ・ acme-pc");
-  await expect(items(page).nth(2)).toContainText("web#12");
-  await expect(items(page).nth(3)).toContainText("acme-asker ・ acme-pc");
+  await expect(items(page).nth(2)).toContainText("acme-asker ・ acme-pc");
 
   // 承認: 会話の横の承認資料のパネル（通知の URL と同じ場所）
   await items(page).nth(1).click();
@@ -152,18 +138,9 @@ test("4 つの種類が待ち始めた古い順に並び、選ぶとその承認
     page.getByRole("complementary", { name: "承認資料" }),
   ).toBeFocused();
 
-  // 失敗: 実行の詳細のパネル
-  await openBell(page);
-  await items(page).nth(2).click();
-  await expect(page).toHaveURL(`${ASK_URL}?panel=run&repo=web&issue=12`);
-  // パネルは開くとフォーカスを中へ移す。フォーカスが外へ出るとベルの一覧は閉じるので、開き終えてからベルを押す
-  await expect(
-    page.getByRole("complementary", { name: "実行の詳細" }),
-  ).toBeFocused();
-
   // 質問: 会話（質問のカードは会話の末尾に出る）
   await openBell(page);
-  await items(page).nth(3).click();
+  await items(page).nth(2).click();
   await expect(page).toHaveURL(ASK_URL);
 
   // 再ログイン: 準備の画面。何をすればよいかを出す
@@ -190,7 +167,7 @@ test("4 つの種類が待ち始めた古い順に並び、選ぶとその承認
       },
     }),
   ];
-  await expect(bell(page).locator("[data-count]")).toHaveText("2", {
+  await expect(bell(page).locator("[data-count]")).toHaveText("1", {
     timeout: 40_000,
   });
   await openBell(page);
@@ -198,7 +175,7 @@ test("4 つの種類が待ち始めた古い順に並び、選ぶとその承認
     await items(page).evaluateAll((links) =>
       links.map((link) => link.getAttribute("data-bell-item")),
     ),
-  ).toEqual(["login", "failure"]);
+  ).toEqual(["login"]);
 });
 
 test("?open=notices を付けて開くとベルの一覧が開き、一覧の下から承認待ちの一覧へ移れる", async ({
@@ -208,7 +185,7 @@ test("?open=notices を付けて開くとベルの一覧が開き、一覧の下
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `${ASK_URL}?open=notices`);
-  await expect(items(page)).toHaveCount(4);
+  await expect(items(page)).toHaveCount(3);
   await expect(bell(page)).toHaveAttribute("aria-expanded", "true");
   await page.locator('.nd-bell [data-nav="approvals"]').click();
   await expect(page).toHaveURL("/approvals");

@@ -60,16 +60,16 @@ export async function putMessage(relayDir: string, sessionId: string, message: S
 type Place = { readonly container_id: string };
 
 /**
- * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文を決める。`knows` は、その置き場の会話を今読めているか。
+ * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文を決める。会話の状態を読めた回だけ呼ぶ。
  * 作業中の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま作業が始まったら、渡す前に戻す
  */
-export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[], knows: (containerId: string) => boolean): { results: InputResult[]; place: MachineInput[] } {
+export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[]): { results: InputResult[]; place: MachineInput[] } {
   const results: InputResult[] = [];
   const place: MachineInput[] = [];
   const seen = new Set<string>();
   for (const input of inputs) {
     const key = `${input.container_id} ${input.session_id}`;
-    if (input.question_id !== null || !knows(input.container_id) || seen.has(key)) continue;
+    if (input.question_id !== null || seen.has(key)) continue;
     seen.add(key);
     const state = states.find((s) => s.container_id === input.container_id && s.session_id === input.session_id);
     const report = (next: InputResult["state"]): void => void results.push({ input_id: input.input_id, state: next });

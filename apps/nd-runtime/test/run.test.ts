@@ -1699,7 +1699,7 @@ describe("runCommand: 一時停止（pause・resume）", () => {
 });
 
 describe("runCommand: 前の版が残した PC の会話", () => {
-  it("PC の会話の記録と install の設定を状態から除き、コンテナの会話の続きは残す。ndf run の進み具合は、起動の後に 1 回だけ空で送って消す", async () => {
+  it("PC の会話の記録と install の設定を状態から除き、コンテナの会話の続きは残す", async () => {
     const record = (container_id: string, session_id: string) => ({
       container_id,
       session_id,
@@ -1725,8 +1725,6 @@ describe("runCommand: 前の版が残した PC の会話", () => {
     await addPcSession(h, "w-pc", jsonlLine(1));
     h.start();
     await h.runUntil(() => heartbeatCount(h!) >= 3);
-    expect(h.server.heartbeats[0]!.runs).toEqual([]);
-    expect(h.server.heartbeats.slice(1).every((b) => b.runs === undefined)).toBe(true);
     const state = JSON.parse(await readFile(join(h.dir, "state.json"), "utf8")) as Record<string, unknown>;
     for (const name of ["run_repos", "tools", "extra_config_dirs"]) expect(state).not.toHaveProperty(name);
     expect(JSON.stringify(state)).not.toContain("w-pc");

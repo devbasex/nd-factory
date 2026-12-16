@@ -1,6 +1,6 @@
 import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { placeContainerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
@@ -156,7 +156,7 @@ async function endWorking(relay: string, id: string, startedMs: number): Promise
 /** 設置の手順を済ませた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */
 export async function containerPlace(home: string, relayRoot: string): Promise<{ id: string; dir: string } | null> {
   const id = (await readTextOrNull(join(home, ".config", "nd-relay", "container-id")))?.trim();
-  if (!placeContainerId.safeParse(id).success || id === undefined) return null;
+  if (!containerId.safeParse(id).success || id === undefined) return null;
   const dir = join(relayRoot, id);
   const info = await stat(dir).catch(() => null);
   return info?.isDirectory() === true ? { id, dir } : null;

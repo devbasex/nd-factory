@@ -1364,9 +1364,6 @@ textarea {
     font-size: var(--font-size-note);
     white-space: nowrap;
   }
-  .nd-bar > [data-fact="merged"] {
-    margin-inline-start: auto;
-  }
   .nd-list-head,
   .nd-list li a {
     display: grid;

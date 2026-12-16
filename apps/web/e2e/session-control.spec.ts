@@ -38,7 +38,7 @@ const accept = (world: LocalWorld, name: "stop" | "resume" | "delete", state: st
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
 
 async function openTalk(page: Page): Promise<LocalWorld> {
-  const world = newWorld({ session: sessionRow({ container_id: SES, place: { kind: "container", name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
   world.replies["session_queues.list"] = listOf([]);

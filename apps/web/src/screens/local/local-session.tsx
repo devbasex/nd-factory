@@ -1,3 +1,4 @@
+import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
@@ -102,7 +103,9 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
   const [agents, setAgents] = useState<readonly SessionRow[]>([]);
-  const [status, setStatus] = useState<ReadStatus>("loading");
+  // コンテナの ID の形でない URL（PC のシェルの会話を扱っていたころの host など）は、読まずに「見つかりません」にする
+  const exists = CONTAINER_ID_PATTERN.test(containerId);
+  const [status, setStatus] = useState<ReadStatus>(exists ? "loading" : "notFound");
   const [branch, setBranch] = useState<string | null>(null);
   const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
   // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
@@ -125,7 +128,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     loaded: false,
     restorable: true,
     newest: null,
-    gone: false,
+    gone: !exists,
   });
   // 読み出しと「古い分を読む」の入れ違いで連番の順を崩さない
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -270,8 +273,10 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
 
   // 端末のデータは画面より後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
   useEffect(() => {
-    if (io.device !== null) void restore().catch(() => {});
-  }, [io.device, restore]);
+    if (io.device === null) return;
+    if (exists) void restore().catch(() => {});
+    else cache.clear(io.device);
+  }, [io.device, restore, exists, cache]);
 
   // 画面を離れるか隠すときに、まだ書いていない分を書く
   useEffect(() => {
@@ -449,7 +454,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
   const feed = useContext(SessionFeedContext);
-  const { runs } = feed;
   const approvals = useSessionApprovals({ client, io, frame, session });
   const queueRow = useSessionQueue(client, machineId, containerId);
   const isSession = SESSION_CONTAINER.test(containerId);
@@ -553,8 +557,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     queueRunning: (queueCounts(queueRow?.queue ?? null)?.running ?? 0) > 0,
   });
   const units = transcript.units;
-  // ホストの会話には、収集コンテナの文言を出さない
-  const notices = machine === null ? [] : machineNotices(machine).filter((n) => n.kind !== "collector" || containerId !== "host");
+  const notices = machine === null ? [] : machineNotices(machine);
   const items = units.map((unit) => ({
     key: unit.key,
     node: (
@@ -660,13 +663,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              runs={runs.filter((run) => run.machine_id === machineId)}
               queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel
               waiting={approvals.waiting}
-              runs={runs.filter((run) => run.machine_id === machineId)}
               detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} {...runTarget(location.search)} search={location.search} /> : null}
             />
           ) : null}

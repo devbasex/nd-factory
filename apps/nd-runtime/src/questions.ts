@@ -88,16 +88,16 @@ export async function putAnswer(relayDir: string, sessionId: string, questionId:
 type Place = { readonly container_id: string };
 
 /**
- * 受けた入力のうち問いへの答えと、今の問いの状態から、サービスへ返す結果と、手元に置く答えを決める。`knows` は、その置き場の問いを今読めているか。
+ * 受けた入力のうち問いへの答えと、今の問いの状態から、サービスへ返す結果と、手元に置く答えを決める。問いを読めた回だけ呼ぶ。
  * 答えを置くのは claimed を記した後だけ（記した後は画面から取り下げられない）で、1 つの問いには 1 つずつ渡す
  */
-export function planAnswers(inputs: readonly MachineInput[], questions: readonly (QuestionState & Place)[], knows: (containerId: string) => boolean): { results: InputResult[]; place: AnswerInput[] } {
+export function planAnswers(inputs: readonly MachineInput[], questions: readonly (QuestionState & Place)[]): { results: InputResult[]; place: AnswerInput[] } {
   const results: InputResult[] = [];
   const place: AnswerInput[] = [];
   const busy = new Set<string>();
   for (const input of inputs) {
     const { question_id } = input;
-    if (question_id === null || !knows(input.container_id)) continue;
+    if (question_id === null) continue;
     const key = `${input.container_id} ${input.session_id} ${question_id}`;
     const question = questions.find((q) => q.container_id === input.container_id && q.session_id === input.session_id && q.question_id === question_id);
     if (question?.result?.input_id === input.input_id) results.push({ input_id: input.input_id, state: question.result.delivered ? "delivered" : "failed" });

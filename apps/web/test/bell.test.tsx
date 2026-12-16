@@ -5,13 +5,12 @@ import { type BellItem, bellItems, type BellSource, withAttention } from "../src
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// ヘッダーのベル: 自分の対応を待つもの（承認・質問・失敗・再ログイン）の決め方と描き方
+// ヘッダーのベル: 自分の対応を待つもの（承認・質問・再ログイン）の決め方と描き方
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
-type RunRow = ListRow<"local_runs.list">;
 
 afterEach(unmountAll);
 
@@ -23,9 +22,9 @@ const machine = (id: string, name: string) => ({ machine_id: id, name, state: "o
 const session = (id: string, kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) =>
   ({
     machine_id: PC,
-    container_id: "host",
-    place: { kind: "host", name: null },
-    place_state: "online",
+    container_id: "dev-0",
+    place: { name: "dev-0" },
+    place_state: "running",
     session_id: id,
     agent_id: null,
     name: id,
@@ -48,7 +47,7 @@ const approval = (id: string, over: Partial<ApprovalRow> = {}) =>
     state: "waiting",
     waiting_since: "2026-01-02T10:00:00.000Z",
     version: 1,
-    place: { machine_id: PC, container_id: "host", repository: "acme/web" },
+    place: { machine_id: PC, container_id: "dev-0", repository: "acme/web" },
     ...over,
   }) as unknown as ApprovalRow;
 const container = (id: string, over: Partial<ContainerRow> = {}) =>
@@ -66,8 +65,6 @@ const container = (id: string, over: Partial<ContainerRow> = {}) =>
     updated_at: "2026-01-02T09:00:00.000Z",
     ...over,
   }) as unknown as ContainerRow;
-const run = (issue: number, over: Partial<RunRow> = {}) =>
-  ({ machine_id: PC, repo: "web", issue, step: "test", pr: null, state: "stopped", reason: "落ちた", usd: 0.1, updated_at: "2026-01-02T11:00:00.000Z", ...over }) as unknown as RunRow;
 
 const TEAMS = [{ team_id: "team_a" }];
 const PROJECTS = [
@@ -78,23 +75,21 @@ const PROJECTS = [
 const MACHINES = [machine(PC, "acme-pc")];
 
 function sourceOf(sessions: SessionRow[], over: Partial<BellSource> = {}): BellSource {
-  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], runs: [], approvals: [], teams: TEAMS, projects: PROJECTS, ...over };
+  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], approvals: [], teams: TEAMS, projects: PROJECTS, ...over };
 }
 
 describe("ベルに並べるもの", () => {
-  it("承認・質問・失敗・再ログインの 4 つを、待ち始めた古い順に並べ、それぞれの場所を開く", () => {
+  it("承認・質問・再ログインの 3 つを、待ち始めた古い順に並べ、それぞれの場所を開く", () => {
     const items = bellItems(
-      sourceOf([session("work", "working"), session("ask", "asking", { status: { schema: 1, workspace: { repository: "acme/docs" } } as never })], {
+      sourceOf([session("work", "working"), session("ask", "asking", { container_id: "dev-1", place: { name: "dev-1" } })], {
         approvals: [approval("apr_1")],
-        runs: [run(7), run(8, { state: "running" }), run(9, { state: "done" })],
         containers: [container("ses_1"), container("ses_2", { problem: { code: "clone_failed", text: "" } })],
       }),
     )!;
     expect(items.map((item) => [item.kind, item.title, item.session, item.machine, item.since, item.to])).toEqual([
       ["login", null, "acme/api", "acme-pc", "2026-01-02T09:00:00.000Z", `/m/${PC}/c/ses_1/sessions/ses_1`],
-      ["approval", "題 apr_1", "work", "acme-pc", "2026-01-02T10:00:00.000Z", `/m/${PC}/c/host/sessions/work?panel=approval&id=apr_1`],
-      ["failure", "web#7", "work", "acme-pc", "2026-01-02T11:00:00.000Z", `/m/${PC}/c/host/sessions/work?panel=run&repo=web&issue=7`],
-      ["question", null, "ask", "acme-pc", AT, `/m/${PC}/c/host/sessions/ask`],
+      ["approval", "題 apr_1", "work", "acme-pc", "2026-01-02T10:00:00.000Z", `/m/${PC}/c/dev-0/sessions/work?panel=approval&id=apr_1`],
+      ["question", null, "ask", "acme-pc", AT, `/m/${PC}/c/dev-1/sessions/ask`],
     ]);
   });
 
@@ -107,7 +102,7 @@ describe("ベルに並べるもの", () => {
   it("答えた承認と、ほかの人のマシンの承認は並べない", () => {
     const items = bellItems(
       sourceOf([session("work", "working")], {
-        approvals: [approval("apr_done", { state: "answered" } as never), approval("apr_other", { place: { machine_id: OTHER_PC, container_id: "host", repository: "acme/web" } }), approval("apr_none", { place: null })],
+        approvals: [approval("apr_done", { state: "answered" } as never), approval("apr_other", { place: { machine_id: OTHER_PC, container_id: "dev-0", repository: "acme/web" } }), approval("apr_none", { place: null })],
       }),
     );
     expect(items).toEqual([]);
@@ -121,18 +116,18 @@ describe("ベルに並べるもの", () => {
 
 describe("席を失ったチーム", () => {
   it("席の無いチームの承認・コンテナの再ログイン・コンテナの会話の質問は出さない", () => {
-    const lostSession = session("lost", "asking", { container_id: "ses_lost", place: { kind: "container", name: "lost" } } as never);
+    const lostSession = session("lost", "asking", { container_id: "ses_lost", place: { name: "lost" } } as never);
     const items = bellItems(
       sourceOf([lostSession, session("mine", "asking")], {
         approvals: [approval("apr_lost", { project_id: "prj_x" }), approval("apr_gone", { project_id: "prj_unknown" })],
         containers: [container("ses_lost", { project_id: "prj_x", state: "running", problem: null }), container("ses_x", { project_id: "prj_x" })],
       }),
     )!;
-    expect(items.map((item) => item.key)).toEqual([`question:${PC}/host/mine`]);
+    expect(items.map((item) => item.key)).toEqual([`question:${PC}/dev-0/mine`]);
   });
 
   it("席を失ったチームの問いは、一覧でも要対応に数えない", () => {
-    const lostSession = session("lost", "asking", { container_id: "ses_lost", place: { kind: "container", name: "lost" } } as never);
+    const lostSession = session("lost", "asking", { container_id: "ses_lost", place: { name: "lost" } } as never);
     const source = sourceOf([lostSession], { containers: [container("ses_lost", { project_id: "prj_x", state: "running", problem: null })] });
     const rows = withAttention(source.rows, bellItems(source));
     expect(rows.map((row) => [row.row.session_id, row.state])).toEqual([["lost", "idle"]]);
@@ -144,22 +139,20 @@ describe("一覧の要対応との食い違い", () => {
     const sessions = [
       session("ask", "asking"),
       // 実行中でも、承認を待っていれば要対応
-      session("approve", "working", { container_id: "dev-1", place: { kind: "container", name: "dev" } } as never),
-      session("failed", "waiting", { status: { schema: 1, workspace: { repository: "acme/api" } } as never }),
+      session("approve", "working", { container_id: "dev-1", place: { name: "dev" } } as never),
       session("idle", "waiting", { status: { schema: 1, workspace: { repository: "acme/docs" } } as never }),
     ];
     const source = sourceOf(sessions, {
       approvals: [approval("apr_1", { place: { machine_id: PC, container_id: "dev-1", repository: "acme/web" } }), approval("apr_2", { place: { machine_id: PC, container_id: "dev-1", repository: "acme/web" } })],
-      runs: [run(3, { repo: "api" })],
     });
     const items = bellItems(source)!;
     const rows = withAttention(source.rows, items);
     const attention = byState(rows).find((group) => group.state === "attention")?.sessions ?? [];
     expect(new Set(items.map((item) => item.sessionKey))).toEqual(new Set(attention.map((row) => row.key)));
-    expect(attention.map((row) => row.row.session_id)).toEqual(["approve", "ask", "failed"].sort((a, b) => sessions.findIndex((s) => s.session_id === a) - sessions.findIndex((s) => s.session_id === b)));
-    expect(items).toHaveLength(4);
+    expect(attention.map((row) => row.row.session_id)).toEqual(["approve", "ask"].sort((a, b) => sessions.findIndex((s) => s.session_id === a) - sessions.findIndex((s) => s.session_id === b)));
+    expect(items).toHaveLength(3);
     // 要対応は一覧の先頭に並ぶ
-    expect(rows.slice(0, 3).every((row) => row.state === "attention")).toBe(true);
+    expect(rows.slice(0, 2).every((row) => row.state === "attention")).toBe(true);
     const teamOf = new Map([[rows[0]!.key, "team_a"]]);
     const choices = teamChoices([{ team_id: "team_a", name: "acme" }], rows.map((row) => ({ ...row, teamId: teamOf.get(row.key) ?? "team_a" })));
     expect(choices[0]?.attention).toBe(attention.length);
@@ -178,8 +171,8 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   session: "web",
   machine: "acme-pc",
   since: AT,
-  to: `/m/${PC}/c/host/sessions/web?panel=approval&id=apr_${n}`,
-  sessionKey: `${PC}/host/web`,
+  to: `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_${n}`,
+  sessionKey: `${PC}/dev-0/web`,
   ...over,
 });
 
@@ -207,7 +200,7 @@ describe("ベルの描き方", () => {
     click(button(host));
     const links = [...host.querySelectorAll("[data-bell-item]")];
     expect(links.map((link) => [link.getAttribute("data-bell-item"), link.getAttribute("href")])).toEqual([
-      ["approval", `/m/${PC}/c/host/sessions/web?panel=approval&id=apr_1`],
+      ["approval", `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_1`],
       ["login", `/m/${PC}/c/ses_1/sessions/ses_1`],
     ]);
     expect(links[0]?.textContent).toContain("承認");

@@ -14,7 +14,7 @@ const OPEN = `apr_${uuid(0xd002)}`;
 const CLOSED = `apr_${uuid(0xd042)}`;
 const CHANGED = `apr_${uuid(0xd052)}`;
 // 見本の手元の会話（packages/contracts/src/operations/local-sessions.ts の見本と同じ）
-const SESSION = `/m/mch_${uuid(0xe201)}/c/host/sessions/organizer-1`;
+const SESSION = `/m/mch_${uuid(0xe201)}/c/dev-1-a1b2c3/sessions/organizer-1`;
 // 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN の未読の通知）
 const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
 

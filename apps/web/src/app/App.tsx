@@ -494,10 +494,6 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           feed={feed}
           teamId={teamId}
           owned={owned}
-          onMachineList={() => {
-            choice.setTeam(null);
-            choice.setMode("machine");
-          }}
           onTeamList={choice.setTeam}
           side={paned ? choice.side : null}
         />

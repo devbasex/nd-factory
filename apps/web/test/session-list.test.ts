@@ -7,17 +7,16 @@ import { barFacts, byMachine, byState, containersWithoutSession, inTeam, type Li
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
-type RunRow = ListRow<"local_runs.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 const AT = "2026-01-02T12:00:00.000Z";
 const NOW = Date.parse(AT);
 const machine = (id: string, over: Partial<MachineRow> = {}) => ({ machine_id: id, name: id, state: "online", paused: false, places: [], ...over }) as unknown as MachineRow;
 const session = (id: string, over: Partial<SessionRow> = {}) =>
-  ({ machine_id: "pc", container_id: "host", place: { kind: "host", name: null }, place_state: "online", session_id: id, agent_id: null, name: id, role: "organizer", started_at: AT, last_chunk_at: AT, status: null, state: null, ...over }) as unknown as SessionRow;
+  ({ machine_id: "pc", container_id: "dev-0", place: { name: "dev-0" }, place_state: "running", session_id: id, agent_id: null, name: id, role: "organizer", started_at: AT, last_chunk_at: AT, status: null, state: null, ...over }) as unknown as SessionRow;
 const inState = (kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) => session(kind, { state: { kind, at: AT }, ...over });
 const inContainer = (id: string, state: SessionRow["place_state"], kind: NonNullable<SessionRow["state"]>["kind"]) =>
-  inState(kind, { session_id: id, container_id: `${id}-1`, place: { kind: "container", name: id }, place_state: state });
+  inState(kind, { session_id: id, container_id: `${id}-1`, place: { name: id }, place_state: state });
 const listed = (sessions: SessionRow[], over: Partial<ListSource> = {}) => listSessions({ machines: [machine("pc")], sessions, now: NOW, ...over });
 const idsOf = (rows: readonly { row: SessionRow }[]) => rows.map((row) => row.row.session_id);
 
@@ -147,13 +146,12 @@ describe("チームでの絞り込み", () => {
 describe("下端の帯の値", () => {
   const limits = (label: string | undefined, five: number, at: string, seven?: number) =>
     ({ schema: 1, updated_at: at, rate_limits: { five_hour_used_percentage: five, ...(seven === undefined ? {} : { seven_day_used_percentage: seven }) }, ...(label === undefined ? {} : { account_label: label }) }) as never;
-  const run = (over: Partial<RunRow>) => ({ machine_id: "pc", repo: "acme-app", issue: 1, step: "close", pr: 10, state: "done", reason: null, usd: 1.5, updated_at: AT, ...over }) as unknown as RunRow;
-  const facts = (sessions: SessionRow[], runs: RunRow[] = [], machines = [machine("pc")], timeZone = "UTC") =>
-    barFacts({ machines, rows: listed(sessions, { machines }), runs, now: NOW, timeZone });
+  const facts = (sessions: SessionRow[], machines = [machine("pc")]) =>
+    barFacts({ machines, rows: listed(sessions, { machines }), now: NOW });
 
   it("起動中の数は、今つながっているマシンだけを出す。つながらないマシンの数を 0 と見せない", () => {
     const machines = [machine("pc"), machine("down", { state: "offline" }), machine("held", { paused: true })];
-    expect(facts([inState("working"), inState("ended")], [], machines).machines).toEqual([{ id: "pc", name: "pc", active: 1 }]);
+    expect(facts([inState("working"), inState("ended")], machines).machines).toEqual([{ id: "pc", name: "pc", active: 1 }]);
   });
 
   it("使用率は、アカウントごとに最も新しいものを出し、5 分を過ぎたものは出さない", () => {
@@ -168,14 +166,6 @@ describe("下端の帯の値", () => {
       { label: "main", fiveHour: 42, sevenDay: 61 },
       { label: null, fiveHour: 5, sevenDay: null },
     ]);
-  });
-
-  it("本日のマージは利用者の時刻帯の今日で数え、ndf run の届いたものが無ければ出さない", () => {
-    const runs = [run({}), run({ issue: 2, usd: 2 }), run({ issue: 3, pr: null }), run({ issue: 4, state: "stopped" }), run({ issue: 5, updated_at: "2026-01-01T20:00:00.000Z", usd: 4 })];
-    expect(facts([], runs).merged).toEqual({ count: 2, usd: 3.5 });
-    // 日本では 1 月 2 日の 5 時
-    expect(facts([], runs, undefined, "Asia/Tokyo").merged).toEqual({ count: 3, usd: 7.5 });
-    expect(facts([], []).merged).toBeNull();
   });
 });
 

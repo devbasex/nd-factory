@@ -94,7 +94,6 @@ const GENERATED = [
   `${DUMMY_DIR}/machine_downloads.list.json`,
   `${DUMMY_DIR}/local_sessions.list.json`,
   `${DUMMY_DIR}/local_messages.list.json`,
-  `${DUMMY_DIR}/local_runs.list.json`,
   `${DUMMY_DIR}/local_inputs.list.json`,
   `${DUMMY_DIR}/local_inputs.create.json`,
   `${DUMMY_DIR}/local_inputs.withdraw.json`,

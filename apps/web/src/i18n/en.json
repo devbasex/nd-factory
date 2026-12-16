@@ -48,7 +48,6 @@
       "kinds": {
         "approval": "Approval",
         "question": "Question",
-        "failure": "Failed",
         "login": "Log in again"
       }
     },
@@ -65,18 +64,15 @@
       "offline": "Not connected",
       "machine_one": "{{machine}}: {{count}} active",
       "machine_other": "{{machine}}: {{count}} active",
-      "account": "Claude account",
-      "merged_one": "{{count}} merge today",
-      "merged_other": "{{count}} merges today"
+      "account": "Claude account"
     },
     "search": {
       "title": "Search and commands",
-      "label": "Find sessions, projects, issues, settings, and actions",
+      "label": "Find sessions, projects, settings, and actions",
       "results": "Results",
       "kinds": {
         "session": "Sessions",
         "project": "Projects",
-        "issue": "Queue issues",
         "setting": "Settings",
         "action": "Actions"
       },
@@ -764,7 +760,6 @@
         "tokenLost": "The token could not be received. Unregister this machine in the list and register it again",
         "register": "Run the following and paste the token when asked",
         "install": "Then install it as a background service",
-        "hook": "Install the Claude Code hook. Claude Code conversations you start after this appear on the screen. Run `hook-uninstall` to remove it",
         "noRelay": "To keep a conversation from being sent, start it with",
         "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
         "containerTitle": "For development container users",
@@ -799,16 +794,16 @@
           "linux": "Node.js 24 or later is required. If missing, install it following https://nodejs.org/.",
           "wsl": "Node.js 24 or later is required inside WSL. If missing, install it following https://nodejs.org/."
         },
-        "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service and the Claude Code hook",
+        "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
         "waiting": "Waiting for the machine to connect. This view updates by itself.",
         "reissue": "Create a new code",
         "legacy": "Register with the earlier method",
         "found": "Found {{name}} ({{os}}).",
-        "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service and the Claude Code hook are installed.",
-        "grants": "Once registered, this account's screen can start containers and run commands on this machine. The hook sends Claude Code conversations you start from now on to the screen.",
+        "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service is installed.",
+        "grants": "Once registered, this account's screen can start containers and run commands on this machine. Claude Code conversations inside containers are sent to the screen. Conversations you start in this machine's own shell are not.",
         "notYours": "If you did not run the command yourself, do not share the confirmation code with anyone and close this screen.",
-        "installing": "Installing the background service and the hook.",
+        "installing": "Installing the background service.",
         "environment": "Checking the environment. Once you fix what is missing, this view moves on by itself.",
         "dockerMissing": "is not running.",
         "dockerTooOld": "is too old (26 or later is required).",
@@ -1817,7 +1812,6 @@
     "session": {
       "flow": "Local conversation",
       "roleConductor": "Issue run",
-      "placeHost": "Host",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "Last received",
       "lastRead": "Last read",
@@ -1854,8 +1848,8 @@
       "paused": "Paused. Run `nd-runtime resume` on the machine to start sending again",
       "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
-      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running). Host conversations are arriving",
-      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
+      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
+      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable)",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
       "updateSteps": "How to update"
     },
@@ -1907,8 +1901,6 @@
       "failed": "Could not load the session list",
       "stopped_one": "{{count}} stopped",
       "stopped_other": "{{count}} stopped",
-      "runs_one": "{{count}} issue in ndf run",
-      "runs_other": "{{count}} issues in ndf run",
       "activeOf": "{{active}} active / {{total}} total",
       "containerStopped": "Container stopped",
       "ended": "Conversation ended",
@@ -2043,19 +2035,6 @@
       "noHeartbeat": "No connection from the machine yet",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
       "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
-    },
-    "runs": {
-      "title": "Issues in ndf run",
-      "running": "Running",
-      "stopped": "Stopped",
-      "done": "Done",
-      "step": "Step: {{step}}",
-      "stoppedStep": "Stopped at step: {{step}}",
-      "pr": "PR #{{pr}}",
-      "noPr": "No PR yet",
-      "cost": "Cost",
-      "updated": "Last change",
-      "reason": "Reason: {{reason}}"
     },
     "status": {
       "label": "Session status",

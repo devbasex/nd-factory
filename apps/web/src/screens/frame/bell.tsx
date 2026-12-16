@@ -11,11 +11,10 @@ import type { BellItem, BellKind } from "./bell-items.ts";
 const KIND_KEYS = {
   approval: "frame.bell.kinds.approval",
   question: "frame.bell.kinds.question",
-  failure: "frame.bell.kinds.failure",
   login: "frame.bell.kinds.login",
 } as const satisfies Record<BellKind, string>;
 
-const KIND_TONES = { approval: "waiting", question: "waiting", failure: "failed", login: "failed" } as const satisfies Record<BellKind, string>;
+const KIND_TONES = { approval: "waiting", question: "waiting", login: "failed" } as const satisfies Record<BellKind, string>;
 
 export type BellProps = {
   // 並べるもの。読めていなければ null

@@ -120,7 +120,7 @@ sequenceDiagram
 | 保存先 | 何を置くか | なぜそこか |
 | --- | --- | --- |
 | DynamoDB のサービスのテーブル | 利用者・チーム・プロジェクト・承認の依頼・冪等・操作の記録。持ち主のモジュールごとに分ける | 使った分だけの課金で、VPC の外から届く |
-| DynamoDB の `local` | 手元の会話の本文と、`ndf run` の進み具合を 30 日 | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
+| DynamoDB の `local` | 手元の会話の本文と、セッションのキューを 30 日 | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
 | Aurora PostgreSQL（進行テーブルの DB） | ホステッドの実行で NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使う側はこれから | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
 | 端末の IndexedDB | 暗号化したログイン情報と、画面が受け取った写し | つながらなくても読めるようにする（Value 3）。平文で残さない |
@@ -147,7 +147,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 利用者とチーム（`identity`） | 利用者・ログイン・セッションの取り消し・チーム・席・招待 | ある。委任はこれから |
 | 実行（`execution`） | 手元のマシンと登録・実行の場所 | 手元のマシンの分がある。ホステッドはこれから |
-| 手元の会話（`local`） | 会話ログとその続きの位置、`ndf run` の進み具合、画面からの答えと文 | 読み出し・問いへの答え・会話の送信 |
+| 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、画面からの答えと文 | 読み出し・問いへの答え・会話の送信 |
 | 操作の記録（`audit`） | だれが・いつ・どの入口から・何をしたか。追記だけ | プロジェクトの記録を読める。チームの操作の記録の読み出しはこれから |
 | プラットフォーム（`platform`） | DB の用意・共通のカラム・配布物 | 一部 |
 | プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て・GitHub App の導入 | ある |
@@ -301,7 +301,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
 | `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
-| PC の会話を、サービスと画面から除く | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
+| 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにホステッドで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |

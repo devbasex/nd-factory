@@ -27,7 +27,8 @@
 | 配布キー | — | 設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点 | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 応答キー | — | 設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 短命キー | — | API の関数がメモリの中で作り、応答ごとの署名に使うキー。応答キーが 24 時間の期限で証明する | — | — | `docs/nd-factory/detail/machine-security.md` |
-| 配布のマニフェスト | — | nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布キーで署名したファイル | — | — | `docs/nd-factory/detail/machine-security.md` |
+| 配布のマニフェスト | — | nd ランタイムの版と配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる | — | — | `docs/nd-factory/detail/machine-security.md` |
+| nd ランタイムの更新 | — | nd ランタイムが、配布のマニフェストで検証した新しい版へ自分を入れ替えて起き直すこと。持ち主が画面で求めるか、自動の更新（既定でオン）で始まり、起きられなければ前の版へ戻す | — | — | `docs/nd-factory/detail/machines.md` |
 | 画面の通信の部品 | — | 画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る | — | — | `docs/nd-factory/detail/web-data.md` |
 | 同じ対象の決まり | — | 1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、操作ごとの決まり。操作の定義の sameTarget が、対象を指すアイテムの項目の並びか、冪等キーを除いたアイテムの全体（"item"）で持つ。同じ対象を指すアイテムが 2 つあれば、要求全体が 400 duplicate_item になる | — | — | `docs/nd-factory/detail/contracts.md` |
 | リクエストの中で外へ働きかける操作 | — | 確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、リースの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作のリースだけ。中身が同じ送り直しは取り直す） | — | — | `docs/nd-factory/detail/api.md` |
@@ -35,7 +36,7 @@
 | 補助パネル | — | Claude セッションの会話の横に開く欄。キュー・実行の詳細・承認資料・判断資料のどれか 1 つを出す | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 実行の詳細 | — | 補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用を出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | キューの帯 | — | Claude セッションの会話の見出しの下に出す、キューの承認待ち・失敗・実行中・待機中の件数。押すとキューの補助パネルを開く。キューの無いセッションでは、無いことを出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
+| 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | セットアップ | — | サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 処理中の印 | — | マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 独自のドメイン | — | 設定のファイルの `domain` に書いた、画面を開くドメイン名。書いた設置は画面をこの名前で配り、CloudFront の既定の名前で開いた画面をこの名前へ移す | — | — | `docs/nd-factory/detail/app-stack.md` |

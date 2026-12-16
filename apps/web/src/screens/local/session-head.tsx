@@ -7,7 +7,7 @@ import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
-import { dataOf, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
+import { dataOf, placementLabel, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
@@ -142,7 +142,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
   const workspace = statusCells(session.status, now).cells.find((cell) => cell.id === "workspace");
   // ブランチの届いていない会話では、会話ログから取ったものを添える
   const where = session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
-  const place = session.place.kind === "host" ? t("local.session.placeHost") : (session.place.name ?? session.container_id.slice(0, 12));
+  const place = placementLabel(session.container_id, session.place.name);
   const data = dataOfRow(session);
   const asOf = machine === null ? null : stateAsOf(machine, session, now);
   return (

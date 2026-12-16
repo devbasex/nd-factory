@@ -17,11 +17,10 @@ const SESSION = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
 const ID = String(ASK["approval_id"]);
 
 function worldOf(): LocalWorld {
-  const world = newWorld({ session: sessionRow({ container_id: CONTAINER, place: { kind: "container", name: "dev" } }) });
+  const world = newWorld({ session: sessionRow({ container_id: CONTAINER, place: { name: "dev" } }) });
   pushLines(world, [humanLine(1)]);
   world.replies = {
     "projects.list": PROJECTS,
-    "local_runs.list": listOf([]),
     "approvals.list": listOf(ROWS.filter((row) => row["approval_id"] === ID)),
     "approvals.get": { ok: true, item: ASK },
     "approvals.answer": { ok: true, item: { approval_id: ID } },
