@@ -83,11 +83,15 @@ describe("新しいセッションのダイアログ", () => {
     vi.restoreAllMocks();
   });
   // auths はマシンの ID から認証の状態。null は読めない
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => []) => {
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
       if (name === "session_secrets.list") {
         const found = secrets(String(items[0]?.["repository"]));
         return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
+      }
+      if (name === "repositories.get") {
+        const found = isPrivate(String(items[0]?.["repository"]));
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, item: { ...items[0], private: found } }] } };
       }
       const statuses = name === "ndf_auths.get" ? auths(String(items[0]?.["machine_id"])) : null;
       return statuses === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, item: { statuses, reported_at: null, logins: [] } }] } };
@@ -160,9 +164,22 @@ describe("新しいセッションのダイアログ", () => {
     expect([...select.options].filter((o) => o.disabled).map((o) => o.value)).toEqual(["mch_acme-off", "mch_acme-old"]);
     const reasons = [...host.querySelectorAll("[data-machine-block]")].map((li) => li.textContent);
     expect(reasons).toEqual(["acme-off: このチームでの使用がオフです", "acme-old: Docker が古いです（26 以降が必要です）"]);
-    // 公開リポジトリでは、書き込み権限のある人の Issue だけを開発すると知らせる
-    expect(host.querySelector('[data-part="public-note"]')?.textContent).toContain("書き込み権限のある人が作成した Issue だけ");
     expect(host.querySelector('a[href="/t/team_a?item=projects&new=1"]')).not.toBeNull();
+  });
+
+  it("公開リポジトリの説明は、非公開を選ぶと出さず、公開のときと読めないときは、リポジトリを選ぶ欄のすぐ下に出す", async () => {
+    const known: Record<string, boolean | null> = { "acme/private": true, "acme/public": false, "acme/unread": null };
+    const repositories = Object.keys(known).map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+    const { host, field } = await show(feedOf({ repositories: repositories as never }), undefined, undefined, (repository) => known[repository] ?? null);
+    const noteIn = () => host.querySelector('[data-part="public-note"]');
+    expect(noteIn()).toBeNull();
+    for (const repository of ["acme/public", "acme/unread"]) {
+      await pick(field("リポジトリ"), repository);
+      expect(noteIn()?.textContent).toContain("書き込み権限のある人が作成した Issue だけ");
+      expect(noteIn()?.previousElementSibling?.contains(field("リポジトリ"))).toBe(true);
+    }
+    await pick(field("リポジトリ"), "acme/private");
+    expect(noteIn()).toBeNull();
   });
 
   it("選べるマシンが無ければ、マシンの設定へ案内する", async () => {
@@ -219,11 +236,19 @@ describe("新しいセッションのダイアログ", () => {
     const { host, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => READY, () => SECRETS);
     expect(host.querySelector('[data-part="secrets-given"]')?.textContent).toBe("ACME_REGISTRY_TOKEN ・ チーム");
     expect(host.querySelector('[data-part="secrets-missing"]')?.textContent).toContain("ACME_DATABASE_URL");
-    expect(host.querySelector('[data-part="secrets"]')?.textContent).toContain("AI とコードがすべて読めます");
+    expect(host.querySelector('[data-part="secrets"] [data-part="secrets-risk"]')?.textContent).toContain("AI とコードがすべて読めます");
     const choice = [...host.querySelectorAll('[data-part="secrets-ask"] label')].find((l) => l.textContent?.includes("ACME_API_KEY"));
     expect(choice?.querySelector("input")?.checked).toBe(false);
     click(choice?.querySelector("input"));
     expect(await start()).toEqual([expect.objectContaining({ secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "sec_01935b4e-7c2a-7d10-8f3e-00000000f402"] })]);
+  });
+
+  it("渡すシークレットが無ければ、渡した値の説明を出さない", async () => {
+    const onlyMissing = SECRETS.filter((secret) => !secret.has_value);
+    for (const secrets of [[], onlyMissing]) {
+      const { host } = await show(feedOf(), undefined, () => secrets);
+      expect(host.textContent).not.toContain("渡した値は");
+    }
   });
 
   it("リポジトリを替えると読み直し、前のリポジトリで選んだものを送らない", async () => {
