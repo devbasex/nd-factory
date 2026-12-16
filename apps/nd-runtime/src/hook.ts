@@ -112,7 +112,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       const transcriptPath = input.transcript_path;
       if (dev !== null && transcriptPath !== undefined && !(await exists(sessionPath(relay, input.session_id)))) await writeSession(dev, { ...input, transcript_path: transcriptPath }, io, { noRelay, interactive });
       if (interactive) await startWork(relay, input.session_id, startedMs);
-      if (!noRelay) await startWorking(relay, input.session_id, startedMs, io.env);
+      if (!noRelay) await startWorking(relay, input.session_id, startedMs, io.env, interactive);
       return 0;
     }
 
@@ -190,15 +190,21 @@ async function claudeProcess(env: NodeJS.ProcessEnv): Promise<SessionProcess | n
   return started === null ? null : { pid, started };
 }
 
-/** 作業が始まった印を置く。セッションファイルのプロセスが今のものと違えば（前の版の hook が書いた、など）直す */
-async function startWorking(relay: string, id: string, startedMs: number, env: NodeJS.ProcessEnv): Promise<void> {
+/**
+ * 作業が始まった印を置く。セッションファイルのプロセスが今のものと違えば（前の版の hook が書いた、など）直す。
+ * つなぎが無ければ見分け直す。始まりを前の版の hook が受けた会話は、中継の並びに載らず、次の切り替えでつながらなくなる
+ */
+async function startWorking(relay: string, id: string, startedMs: number, env: NodeJS.ProcessEnv, interactive: boolean): Promise<void> {
   const path = join(relay, "sessions", `${id}.json`);
   const text = await readTextOrNull(path);
   if (text === null) return;
   await writeFileAtomic(workingPath(relay, id), String(startedMs), 0o600);
   const file = JSON.parse(text) as Record<string, unknown>;
   const claude = await claudeProcess(env);
-  if (claude !== null && JSON.stringify(file["process"]) !== JSON.stringify(claude)) await writeFileAtomic(path, JSON.stringify({ ...file, process: claude }), 0o600);
+  if (claude === null) return;
+  const continues = interactive && file["continues"] === undefined ? await continueChain(relay, { id, source: undefined }, claude, env).catch(() => null) : null;
+  if (continues === null && JSON.stringify(file["process"]) === JSON.stringify(claude)) return;
+  await writeFileAtomic(path, JSON.stringify({ ...file, process: claude, ...(continues === null ? {} : { continues }) }), 0o600);
 }
 
 /** 作業の印を消す。この hook の起動が遅れ、その間に次の作業が始まっていれば残す */

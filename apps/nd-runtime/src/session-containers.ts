@@ -46,6 +46,8 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
+/** イメージに入れた配布物。会話を起動する手順（session.sh の `start`）が、ここから hook を入れ直す */
+const IMAGE_RUNTIME = "/opt/nd-session/nd-runtime.mjs";
 /** 標準入力の中身で `$1` のファイルを置き換えるシェルの文。`$2` は中身のバイト数で、途中で切れたら変えずに 1 で終わる */
 const receiveFile = (mode: string): string => `new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod ${mode} "$new" && mv -f "$new" "$1" || { rm -f "$new"; exit 1; }`;
 /** 写しを入れ替え、その写しで設定（hook と statusLine など）を入れ直す。まだ写しが無ければ変えない */
@@ -417,12 +419,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // ---- コンテナの中の手順・tmux の設定・NDF ----
 
-  /** tmux の設定を今の版にする。前のイメージから作ったコンテナにも、再開で届く。できなければ、今ある設定で続ける */
-  const refreshTmuxConf = async (container: string): Promise<void> => {
-    const text = (deps.files ?? (await readSessionFiles()))["tmux.conf"];
-    const done = await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", receiveFile("644"), "sh", TMUX_CONF, String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+  /** root のファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
+  const refreshFile = async (container: string, path: string, text: string, problem: string): Promise<void> => {
+    const done = await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", receiveFile("644"), "sh", path, String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
     if (signal?.aborted === true) throw new Superseded();
-    if (!done) deps.onProblem("session_tmux_conf_not_refreshed");
+    if (!done) deps.onProblem(problem);
+  };
+
+  /** Claude Code の起動の前に、tmux の設定と、hook の元になる nd ランタイムを今の版にする。前のイメージから作ったコンテナにも、再開で届く */
+  const refreshFiles = async (container: string): Promise<void> => {
+    await refreshFile(container, TMUX_CONF, (deps.files ?? (await readSessionFiles()))["tmux.conf"], "session_tmux_conf_not_refreshed");
+    // 前の版のままだと、会話の始まりを前の版の hook が受け、その版の知らないこと（続きの会話のつなぎなど）が抜ける
+    await refreshFile(container, IMAGE_RUNTIME, await readFile(deps.bundlePath, "utf8"), "session_hook_not_refreshed");
   };
 
   /** コンテナの中の手順を今の版にする。手順と `ndf` の入口は root のもので、会話の利用者（node）には書けないままにする */
@@ -649,7 +657,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         await workplace(["consult-import", i.repository], "clone_failed");
       });
       step("claude");
-      await refreshTmuxConf(names.container);
+      await refreshFiles(names.container);
       await updateNdf(names.container);
       await deliverSettings(i, names.container);
       // Claude Code の起動の前に置く。置けなければ始めない
@@ -669,11 +677,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (i.secrets === true || (found?.running === true && found.secrets)) await placeSecrets(i, names.container);
 
     step("claude");
-    await refreshTmuxConf(names.container);
+    await refreshFiles(names.container);
     await updateNdf(names.container);
     await deliverSettings(i, names.container);
     await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
-    // 前の版のイメージから作ったコンテナでは、上の手順が hook を前の版に戻す
+    // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
     const facts = repositoryFactsOf(cloned);
     return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }) };
