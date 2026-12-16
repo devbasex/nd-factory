@@ -15,11 +15,12 @@ import { isErrno, writeFileAtomic } from "./state.ts";
 /** 打った答えの記録（状態ディレクトリの中） */
 export const APPROVAL_ANSWERS_FILE = "approval-answers.json";
 const RECORDS_MAX = 200;
-/** 答えを打った後、同じ承認をまだ待っているときに打ち直すまでと、打つ回数の上限 */
-const ANSWER_RETRY_MS = 60_000;
-const ANSWER_TRIES = 3;
+/** 答えを打った後、まだ打ち直さない間と、打つ回数の上限 */
+type Retry = { readonly waitMs: number; readonly tries: number };
+/** 同じ承認か質問をまだ待っているときは、60 秒ごとに 3 回まで打つ */
+const ANSWER_RETRY: Retry = { waitMs: 60_000, tries: 3 };
 /** リリースの確認の答えは、`ndf queue` の次の判断が読むまで待つ。打ち直すと同じ要望が重なるので、1 回だけ打つ */
-const RELEASE_WAIT_MS = 15 * 60_000;
+const RELEASE_RETRY: Retry = { waitMs: 15 * 60_000, tries: 1 };
 
 /** `at` は最後に打つ前の時刻。`text` は答えを打ったときの NDF の理由 */
 const recordSchema = z.object({ answer_id: z.string(), at: z.int(), tries: z.int(), text: z.string().nullable().optional() });
@@ -91,30 +92,71 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     return clone.repository.toLowerCase() === i.repository.toLowerCase() ? { path: clone.path, ndf: session.run("ndf") } : `コンテナのクローンの origin が ${i.repository} でない`;
   };
 
+  /** 前に打った記録から、まだ打ち直さない（wait）か、回数が尽きた（spent）か、打つ（go）かを決める */
+  const retryOf = (before: Record | undefined, retry: Retry): "wait" | "spent" | "go" => {
+    if (before === undefined) return "go";
+    if (nowMs() - before.at < retry.waitMs) return "wait";
+    return before.tries >= retry.tries ? "spent" : "go";
+  };
+
+  /** 打つ前に回数を記し、打った後に NDF の理由を書き足す */
+  const recorded = async <T extends { readonly text: string | null }>(i: ApprovalAnswer, before: Record | undefined, run: () => Promise<T>): Promise<T> => {
+    const record: Record = { answer_id: i.answer_id, at: nowMs(), tries: (before?.tries ?? 0) + 1 };
+    await writeRecord(record);
+    const ran = await run();
+    if (ran.text !== null) await writeRecord({ ...record, text: ran.text });
+    return ran;
+  };
+
+  /** リリースの確認の答え（issue が null）と、Issue の承認の答えで違うところ */
+  type Lane = {
+    readonly retry: Retry;
+    readonly read: () => Promise<readonly (Approval | ReleaseApproval)[] | null>;
+    /** 答えを打ってよい NDF か */
+    readonly usable: () => Promise<boolean>;
+    readonly run: (waiting: Approval | ReleaseApproval) => Promise<NdfCommandResult>;
+    /** 打てなかったと分かれば、待たずに理由を返すか */
+    readonly failFast: boolean;
+  };
+  const laneOf = (i: RunAnswer, place: { path: string; ndf: CommandRunner }): Lane => {
+    const { issue } = i;
+    if (issue === null) {
+      return {
+        retry: RELEASE_RETRY,
+        read: () => readReleases(place.ndf, place.path, signal),
+        usable: async () => true,
+        run: (waiting) => answerRelease(place.ndf, place.path, "level" in waiting ? waiting.level : "", i, signal),
+        failFast: true,
+      };
+    }
+    return {
+      retry: ANSWER_RETRY,
+      read: () => readRunApprovals(place.ndf, place.path, signal),
+      // 古い NDF は、落ちて起動し直すときに答えを付け直し、読んでいない次の承認を通しうる（I5）
+      usable: () => ndfTakesAnswers(place.ndf, signal),
+      run: () => runNdfCommand(place.ndf, place.path, i.word === "approved" ? { kind: "approve", issue } : { kind: "reject", issue, reason: i.reason ?? "" }, signal),
+      failFast: false,
+    };
+  };
+
   /** 答えを渡す。打つ直前に読み直し、人が読んだ承認をまだ待っているときだけ打つ（I5） */
   const answerRun = async (i: RunAnswer): Promise<ApprovalAnswerResult | null> => {
-    const { issue } = i;
     const place = await placeOf(i);
     if (typeof place === "string") return failed(i, "launch_failed", place);
-    const approvals: readonly (Approval | ReleaseApproval)[] | null = issue === null ? await readReleases(place.ndf, place.path, signal) : await readRunApprovals(place.ndf, place.path, signal);
+    const lane = laneOf(i, place);
+    const approvals = await lane.read();
     if (approvals === null) return null;
-    const waiting = approvals.find((a) => a.issue === issue && a.digest === i.digest);
+    const waiting = approvals.find((a) => a.issue === i.issue && a.digest === i.digest);
     const before = await recordOf(i);
     // 打った後に待たなくなったか、別の承認を待つようになったら、渡っている。届いたことは、待っている承認の知らせを受けた API が決める
     if (waiting === undefined) return before === undefined ? failed(i, "approval_changed", null) : null;
-    if (before !== undefined && nowMs() - before.at < (issue === null ? RELEASE_WAIT_MS : ANSWER_RETRY_MS)) return null;
-    if (before !== undefined && before.tries >= (issue === null ? 1 : ANSWER_TRIES)) return failed(i, "launch_failed", before.text ?? null);
-    // 古い NDF は、落ちて起動し直すときに答えを付け直し、読んでいない次の承認を通しうる（I5）
-    if (issue !== null && !(await ndfTakesAnswers(place.ndf, signal))) return failed(i, "answer_unavailable", null);
-    const record: Record = { answer_id: i.answer_id, at: nowMs(), tries: (before?.tries ?? 0) + 1 };
-    await writeRecord(record);
-    const ran: NdfCommandResult =
-      issue === null
-        ? await answerRelease(place.ndf, place.path, "level" in waiting ? waiting.level : "", i, signal)
-        : await runNdfCommand(place.ndf, place.path, i.word === "approved" ? { kind: "approve", issue } : { kind: "reject", issue, reason: i.reason ?? "" }, signal);
-    if (ran.text !== null) await writeRecord({ ...record, text: ran.text });
+    const next = retryOf(before, lane.retry);
+    if (next === "wait") return null;
+    if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
+    if (!(await lane.usable())) return failed(i, "answer_unavailable", null);
+    const ran = await recorded(i, before, () => lane.run(waiting));
     // 打てなかったと分かれば、待たずに理由を返す
-    return issue === null && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
+    return lane.failFast && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
   };
 
   /**
@@ -123,14 +165,12 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
    */
   const answerQuestion = async (i: AskAnswer): Promise<ApprovalAnswerResult | null> => {
     const before = await recordOf(i);
-    if (before !== undefined && nowMs() - before.at < ANSWER_RETRY_MS) return null;
-    if (before !== undefined && before.tries >= ANSWER_TRIES) return failed(i, "launch_failed", before.text ?? null);
+    const next = retryOf(before, ANSWER_RETRY);
+    if (next === "wait") return null;
+    if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
     const place = await placeOf(i);
     if (typeof place === "string") return failed(i, "launch_failed", place);
-    const record: Record = { answer_id: i.answer_id, at: nowMs(), tries: (before?.tries ?? 0) + 1 };
-    await writeRecord(record);
-    const ran = await answerAsk(place.ndf, place.path, i, signal);
-    if (ran.text !== null) await writeRecord({ ...record, text: ran.text });
+    const ran = await recorded(i, before, () => answerAsk(place.ndf, place.path, i, signal));
     // 取り下げたか、違う回答が先に効いた質問には、もう渡せない
     return ran.state === "closed" ? failed(i, "approval_changed", ran.text) : null;
   };
