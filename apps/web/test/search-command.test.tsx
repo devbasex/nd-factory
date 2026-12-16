@@ -76,7 +76,7 @@ describe("候補", () => {
     const rows = all({ teamId: "team_b" });
     expect([ids(rows, "session:"), ids(rows, "project:")]).toEqual([["session:mch_1/dev-0/site-1"], ["project:prj_b"]]);
     expect(ids(rows, "setting:/t/team_a")).toEqual([]);
-    // 自分の設定は、チームによらず出す
+    // アカウントの設定は、チームによらず出す
     expect(ids(rows, "setting:/me")).toEqual([
       "setting:/me",
       "setting:/me?item=profile",

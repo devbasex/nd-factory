@@ -43,7 +43,7 @@ type SelfRow = z.infer<typeof selfRow>;
 // ログインをつなぐ流れの ID（認可の URL の state。rows/users.ts の LINK#<流れの ID>）
 const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
 
-// 自分の設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）
+// アカウントの設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）
 const UPDATE_FIELDS = z.strictObject({
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),

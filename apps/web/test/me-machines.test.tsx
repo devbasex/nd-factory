@@ -867,7 +867,7 @@ describe("R19 の NDF の認証（#626）", () => {
     // 名前の入力は、Claude アカウントの並びの最後の行で、押したときにその場に開き、入力欄へフォーカスが移る
     const add = panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-claude"] [data-part="ndf-auth-add"]')!;
     expect(add.querySelector("input")).toBeNull();
-    click(buttonNamed(add, "アカウントを追加"));
+    click(buttonNamed(add, "Claude アカウントを追加"));
     expect(document.activeElement).toBe(add.querySelector("input"));
     typeInto(add.querySelector("input"), "sub");
     click(buttonNamed(add.querySelector("form")!, "追加"));

@@ -59,7 +59,7 @@ test("空の利用者に結ばれた GitHub のログインを、Google の利�
   await stubNetwork(page, { loginReady: true, finishLogin: true, answer });
   await signIn(page, "/me?item=logins");
   await page.getByRole("button", { name: "GitHub と連携する" }).click();
-  // GitHub での認証を終えて戻ると、サインイン方法の項目を開いた自分の設定が開く
+  // GitHub での認証を終えて戻ると、サインイン方法の項目を開いた設定の「アカウント」が開く
   await expect(page).toHaveURL(/\/me\?item=logins$/);
 
   const dialog = page.getByRole("dialog");
@@ -80,7 +80,7 @@ test("移しの元にチームと PC が残っていれば、統合の確定を�
   await stubNetwork(page, { loginReady: true, finishLogin: true, answer });
   await signIn(page, "/me?item=logins");
   await page.getByRole("button", { name: "GitHub と連携する" }).click();
-  // GitHub での認証を終えて戻ると、サインイン方法の項目を開いた自分の設定が開く
+  // GitHub での認証を終えて戻ると、サインイン方法の項目を開いた設定の「アカウント」が開く
   await expect(page).toHaveURL(/\/me\?item=logins$/);
 
   const blocked = page.locator('[data-part="link-blocked"]');

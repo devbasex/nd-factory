@@ -380,7 +380,7 @@ describe("runUnlinkCurrent", () => {
     await expect(flag()).resolves.toMatchObject({ unlink_result: "not_unlinked", unlink_reason: "last_login", api_revoke: "confirmed" });
     await finishSignout(env);
     const reason = createTranslator("ja")("errors.reason.last_login");
-    expect(text("ja", env.seen.completed!)).toEqual([`サインイン方法の連携は解除されていません（${reason}）。サインインし直して、自分の設定で確認してください`]);
+    expect(text("ja", env.seen.completed!)).toEqual([`サインイン方法の連携は解除されていません（${reason}）。サインインし直して、設定の「アカウント」で確認してください`]);
     expect(text("en", env.seen.completed!)[0]).toContain(createTranslator("en")("errors.reason.last_login"));
   });
 

@@ -195,7 +195,7 @@ describe("シークレットの登録", () => {
 });
 
 describe("登録で選ぶツール", () => {
-  it.each([["自分", USER], ["チーム", TEAM], ["プロジェクト", PROJECT]])("%s の置き場でも最初にツールを選べ、検索で絞れる", async (_label, holder) => {
+  it.each([["アカウント", USER], ["チーム", TEAM], ["プロジェクト", PROJECT]])("%s の置き場でも最初にツールを選べ、検索で絞れる", async (_label, holder) => {
     const { host } = screen(holder, [[]]);
     await until(() => expect(buttonNamed(host, "シークレットを登録")).toBeDefined());
     click(buttonNamed(host, "シークレットを登録"));
