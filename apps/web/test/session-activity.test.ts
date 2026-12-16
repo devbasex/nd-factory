@@ -60,6 +60,13 @@ describe("状態ごとに出すもの", () => {
     expect(of({ approvalsWaiting: true, queue: queue([run(1)]) })).toMatchObject({ kind: "background" });
   });
 
+  it("裏のコマンドがブラウザーでの承認を待つ間は、裏の作業でなく、人の答えを待っていると出す。期限が切れたら数えない", () => {
+    const waiting = (expires_at: string) =>
+      of({ session: session({ background: { count: 1, since: ago(30) }, browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at } }) });
+    expect(waiting(ago(-60))).toEqual({ kind: "asking" });
+    expect(waiting(ago(1))).toMatchObject({ kind: "background" });
+  });
+
   it("次の指示を待っている・終わった実行だけ・中断したキュー・止まったコンテナ・一時停止・状態の届かない会話では、何も出さない", () => {
     expect(of({})).toBeNull();
     expect(of({ queue: queue([run(1, { result: "done" }), run(2, { result: "stopped" }), run(3, { result: "lost" })]) })).toBeNull();

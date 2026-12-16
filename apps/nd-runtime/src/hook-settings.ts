@@ -3,8 +3,8 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { Io } from "./io.ts";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
-// Claude Code の settings.json に、nd ランタイムを呼ぶ hook を入れる・外す部分。入れるのはコンテナの中だけで、PC では前の版が入れたものを外す。
-// ほかの hook と設定は変えない
+// Claude Code の settings.json に、nd ランタイムを呼ぶ hook と statusLine を入れる・外す部分。入れるのはコンテナの中だけで、PC では前の版が入れたものを外す。
+// ほかの hook と設定は変えない。statusLine は 1 つしか持てないので、既にあれば入れない
 
 const HOOK_TIMEOUT_SECONDS = 10;
 export const QUESTION_TOOL = "AskUserQuestion";
@@ -32,21 +32,24 @@ type HookGroup = { hooks: unknown[] };
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const isGroup = (value: unknown): value is HookGroup => isObject(value) && Array.isArray(value["hooks"]);
 
-/** hook のコマンドが、外すものか */
+/** hook か statusLine のコマンドが、外すものか */
 export type OwnCommand = (command: string) => boolean;
-const RUNTIME_HOOK = /nd-runtime\.mjs'? hook(?: wait)?$/;
-/** nd ランタイムが入れた hook のコマンド（`hookCommandLine` の形）。どの写しを呼ぶかは見ない */
+const RUNTIME_HOOK = /nd-runtime\.mjs'? (?:hook(?: wait)?|statusline)$/;
+/** nd ランタイムが入れた hook と statusLine のコマンド（`runtimeCall` の後に続く形）。どの写しを呼ぶかは見ない */
 export const anyRuntimeHook: OwnCommand = (command) => RUNTIME_HOOK.test(command);
 /** 写し `runtime` を呼ぶ hook だけ。`~/.claude` をコンテナと共有している人の、コンテナ用の hook は当たらない */
 export const hookCalling = (runtime: string): OwnCommand => {
-  const call = ` ${shellQuote(runtime)} hook`;
-  return (command) => command.endsWith(call) || command.endsWith(`${call} wait`);
+  const call = ` ${shellQuote(runtime)}`;
+  return (command) => ["hook", "hook wait", "statusline"].some((name) => command.endsWith(`${call} ${name}`));
 };
-export const hookCommandLine = (nodePath: string, runtime: string): string => `${shellQuote(nodePath)} ${shellQuote(runtime)} hook`;
+/** 写し `runtime` を呼ぶコマンドの、`hook`・`statusline` の前まで */
+export const runtimeCall = (nodePath: string, runtime: string): string => `${shellQuote(nodePath)} ${shellQuote(runtime)}`;
 
-/** 設定から `isOwn` の hook だけを除く。除くものが無ければ渡した値をそのまま返す。除いて空になった入れ物も消し、ほかの hook と設定は変えない */
-function withoutHook(settings: Json, isOwn: OwnCommand): Json {
+/** 設定から `isOwn` の hook と statusLine だけを除く。除くものが無ければ渡した値をそのまま返す。除いて空になった入れ物も消し、ほかの hook と設定は変えない */
+function withoutHook(all: Json, isOwn: OwnCommand): Json {
   const isOwnHook = (value: unknown): boolean => isObject(value) && typeof value["command"] === "string" && isOwn(value["command"]);
+  const { statusLine, ...others } = all;
+  const settings = isOwnHook(statusLine) ? others : all;
   const hooks = settings["hooks"];
   if (!isObject(hooks)) return settings;
   const next = { ...hooks };
@@ -69,7 +72,8 @@ function withoutHook(settings: Json, isOwn: OwnCommand): Json {
   return rest;
 }
 
-function withHook(settings: Json, command: string): Json {
+function withHook(settings: Json, call: string): Json {
+  const command = `${call} hook`;
   const base = withoutHook(settings, anyRuntimeHook);
   const hooks: Json = { ...(base["hooks"] as Json | undefined) };
   for (const event of HOOK_EVENTS) {
@@ -79,8 +83,11 @@ function withHook(settings: Json, command: string): Json {
     }));
     hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), ...own];
   }
-  return { ...base, hooks };
+  return { ...base, hooks, ...(hasOtherStatusLine(settings) ? {} : { statusLine: { type: "command", command: `${call} statusline` } }) };
 }
+
+/** 利用者が決めた statusLine があるか */
+const hasOtherStatusLine = (settings: Json): boolean => withoutHook(settings, anyRuntimeHook)["statusLine"] !== undefined;
 
 type SettingsFile = { path: string; text: string | null; value: Json; linked: boolean };
 
@@ -117,21 +124,24 @@ async function writeSettings(file: SettingsFile, value: Json): Promise<void> {
   const text = file.text ?? "\n";
   const indent = /^[ \t]+(?=")/m.exec(text)?.[0] ?? "  ";
   const mode = file.text === null ? 0o600 : (await stat(file.path)).mode & 0o777;
+  const next = JSON.stringify(value, null, indent) + (text.endsWith("\n") ? "\n" : "");
+  // 動いている Claude Code は変更を見て設定を読み直すので、同じ中身では書かない
+  if (next === file.text) return;
   await mkdir(dirname(file.path), { recursive: true });
-  await writeFileAtomic(file.path, JSON.stringify(value, null, indent) + (text.endsWith("\n") ? "\n" : ""), mode);
+  await writeFileAtomic(file.path, next, mode);
 }
 
-/** hook を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null */
-export async function prepareHook(written: string, io: Io): Promise<((command: string) => Promise<string>) | null> {
+/** hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽 */
+export async function prepareHook(written: string, io: Io): Promise<((call: string) => Promise<{ path: string; statusLine: boolean }>) | null> {
   const file = await readSettings(written, io);
   if (file === null) return null;
-  return async (command) => {
-    await writeSettings(file, withHook(file.value, command));
-    return file.path;
+  return async (call) => {
+    await writeSettings(file, withHook(file.value, call));
+    return { path: file.path, statusLine: !hasOtherStatusLine(file.value) };
   };
 }
 
-/** settings.json から `isOwn` の hook だけを外す。外したファイルのパスを返す。外すものが無ければ `none`、読めない形なら `unreadable` */
+/** settings.json から `isOwn` の hook と statusLine だけを外す。外したファイルのパスを返す。外すものが無ければ `none`、読めない形なら `unreadable` */
 export async function removeHook(written: string, isOwn: OwnCommand, io: Io): Promise<{ removed: string } | "none" | "unreadable"> {
   const file = await readSettings(written, io);
   if (file === null) return "unreadable";

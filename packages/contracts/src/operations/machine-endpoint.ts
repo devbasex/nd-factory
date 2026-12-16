@@ -17,6 +17,8 @@ import {
   branchName,
   imageBuildSteps,
   collectorState,
+  DEV_CONTAINERS_MAX,
+  devContainer,
   containerHostState,
   containerId,
   fileId,
@@ -404,6 +406,8 @@ export const heartbeatRequest = z
     containers: heartbeatContainers.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
+    // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
+    dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -415,8 +419,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と approvals_waiting と containers と queues を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.dev_containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と approvals_waiting と containers と queues と dev_containers を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });

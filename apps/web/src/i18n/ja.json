@@ -17,7 +17,7 @@
   },
   "nav": {
     "list": "セッションの一覧",
-    "waitingList": "対応待ちの一覧",
+    "waitingList": "承認待ち・問い合わせ",
     "team": "チーム {{name}} の管理"
   },
   "frame": {
@@ -38,18 +38,20 @@
     },
     "bell": {
       "name": "通知",
-      "title": "対応待ち",
-      "waiting_one": "対応待ち {{count}} 件",
-      "waiting_other": "対応待ち {{count}} 件",
+      "title": "承認待ち・問い合わせ",
+      "waiting_one": "回答や対処を待っているもの {{count}} 件",
+      "waiting_other": "回答や対処を待っているもの {{count}} 件",
       "unread": "読み込めていません",
-      "unreadList": "対応待ちを読み込めていません。オンラインになると表示できます",
-      "empty": "対応待ちはありません",
+      "unreadList": "一覧を読み込めていません。オンラインになると表示できます",
+      "empty": "回答や対処を待っているものはありません",
       "where": "{{session}} ・ {{machine}}",
       "kinds": {
         "approval": "承認",
         "question": "質問",
         "failure": "失敗",
-        "login": "再ログイン"
+        "login": "再ログイン",
+        "permission": "ツールの許可",
+        "browser": "ブラウザーでの承認"
       }
     },
     "account": {
@@ -95,7 +97,7 @@
   },
   "signin": {
     "title": "サインイン",
-    "description": "サインインすると、セッションと対応待ちの一覧を開けます",
+    "description": "サインインすると、セッションと「承認待ち・問い合わせ」を開けます",
     "failed": "サインインを完了できませんでした。もう一度サインインしてください",
     "moved": "この画面の URL が変わりました。サインインし直し、通知を受ける端末は自分の設定から通知先に追加し直してください",
     "first": {
@@ -171,7 +173,7 @@
       "title": "自分の設定"
     },
     "approvals": {
-      "title": "対応待ちの一覧"
+      "title": "承認待ち・問い合わせ"
     },
     "localSession": {
       "title": "セッション"
@@ -394,23 +396,69 @@
         "ask": "質問"
       },
       "actions": {
-        "filter": "プロジェクトで絞る"
+        "filter": "プロジェクトで絞る",
+        "filterKind": "種類で絞る"
       },
       "items": {
         "stopped": "止まったオーガナイザー",
-        "waiting": "対応待ち",
+        "waiting": "あなたの回答や対処を待っているもの",
         "allProjects": "すべて",
         "unread": "未読",
         "waitingFor": "待機 {{time}}",
-        "organizer": "始めたオーガナイザー: {{title}}"
+        "organizer": "始めたオーガナイザー: {{title}}",
+        "others": "ほかの人の回答を待っているもの",
+        "sent": "回答を送信しました"
       },
       "empty": {
-        "waiting": "対応待ちはありません"
+        "waiting": "回答や対処を待っているものはありません"
       },
       "states": {
         "stoppedUnread": "読めませんでした",
         "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
         "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
+      },
+      "titles": {
+        "approval": "承認の依頼",
+        "question": "Claude からの質問",
+        "permission": "PC のターミナルが選択を待っています",
+        "browser": "コマンドがブラウザーでの承認を待っています",
+        "failure": "失敗した Issue",
+        "login": "再ログインが必要です"
+      },
+      "blocks": {
+        "design": "回答するまで、この Issue の実装が始まりません",
+        "merge": "回答するまで、この変更はマージされません",
+        "release": "回答するまで、リリースされません",
+        "other": "回答するまで、この依頼の作業が進みません",
+        "issueRequest": "回答するまで、Issue は作成されません",
+        "ask": "この質問に関わる作業だけが止まっています。会話は続けられます",
+        "question": "回答するまで、会話が止まります",
+        "permission": "ターミナルで選択するまで、会話が止まります",
+        "browser": "承認するか期限が切れるまで、コマンドと会話が止まります",
+        "failure": "対処するまで、この Issue は進みません。会話は続けられます",
+        "login": "ログインし直すまで、セッションを開始できません"
+      },
+      "notes": {
+        "answered": "「{{title}}」は回答済みになりました",
+        "sent": "「{{title}}」への回答を送信しました"
+      },
+      "detail": {
+        "back": "一覧に戻る",
+        "gone": "もう回答や対処を待っていません",
+        "conversation": "会話を開く",
+        "questionLoading": "質問の内容を読み込んでいます。表示されないときは、会話を開いて回答してください",
+        "askPreparing": "質問の内容を PC から受け取っています。表示されないときは、会話を開いて確認してください",
+        "permission": "ツールの許可などの選択画面が、PC のターミナルに出ています。画面からは回答できません。次のコマンドでターミナルを開いて選択してください",
+        "browser": "「{{command}}」が、ブラウザーでの承認を待っています。URL を開き、コードを入力して承認してください",
+        "url": "URL",
+        "code": "コード",
+        "expires": "期限",
+        "left": "残り {{time}}",
+        "browserCare": "このコマンドに覚えがあるときだけ承認してください。覚えがないときは、会話を開いて止めてください",
+        "noReason": "失敗の理由は届いていません。実行の詳細を確認してください",
+        "openRun": "実行の詳細を開く",
+        "login": "Claude か GitHub のログインが切れています。準備の画面で手順を確認し、ログインし直してください",
+        "openLogin": "準備の画面を開く"
       }
     },
     "decision": {
@@ -482,7 +530,6 @@
         "fixes": "修正",
         "compatibility": "互換性",
         "levelReason": "バージョンの理由",
-        "changes": "変更量",
         "changeSize": "ファイル {{files}} 個、+{{additions}} −{{deletions}} 行",
         "codeDiff": "コードの差分を GitHub で開く",
         "criteria": "受け入れ条件",
@@ -495,8 +542,6 @@
         "githubNow": "今の GitHub:",
         "review": "レビューの指摘",
         "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
-        "count_one": "{{count}} 件",
-        "count_other": "{{count}} 件",
         "readDocuments": "この Pull Request の文書を読む"
       },
       "words": {
@@ -548,8 +593,7 @@
         "none": "なし: {{detail}}",
         "unavailable": "取得できませんでした: {{reason}}",
         "unsupported": "このバージョンの NDF は対応していません",
-        "noneShort": "なし",
-        "unavailableShort": "取得できませんでした"
+        "noneShort": "なし"
       },
       "impact": {
         "api": "API",
@@ -684,7 +728,7 @@
         "detailsHidden": "次の通知から、詳しい内容を表示しません",
         "remove": "削除",
         "removeTitle": "通知先を削除しますか",
-        "removeBody": "この通知先へ送らなくなります。通知は対応待ちの一覧に残ります",
+        "removeBody": "この通知先へ送らなくなります。通知は「承認待ち・問い合わせ」に残ります",
         "removed": "通知先を削除しました",
         "denied": "通知が許可されていません。ブラウザーの設定で、このサイトの通知を許可してください",
         "unsupported": "このブラウザーの通知には対応していません",
@@ -2089,7 +2133,7 @@
       "label": "PC の Claude Code へ送るメッセージ",
       "send": "送る",
       "withdraw": "取り下げる",
-      "note": "ここに入力しても許可や承認にはなりません。質問か承認のカード、または PC のターミナルで回答してください",
+      "note": "ここに入力しても許可や承認にはなりません。「承認待ち・問い合わせ」か PC のターミナルで回答してください",
       "pending": "PC への送信待ち",
       "claimed": "PC へ渡しています",
       "delivered": "PC の Claude Code へ渡しました",
@@ -2111,7 +2155,8 @@
         "terminal": "PC のターミナルが回答を待っています。ターミナルで回答すると渡せます",
         "working": "Claude が応答中です。応答が終わり次第渡します",
         "waiting": "PC が受け取るのを待っています。1 分たっても渡らないときは、ターミナルで会話を確認するか、セッションを停止して再開してください",
-        "unknown": "会話の状態を確認できません。PC の nd ランタイムと会話が動いているかを確認してください"
+        "unknown": "会話の状態を確認できません。PC の nd ランタイムと会話が動いているかを確認してください",
+        "asked": "質問への回答を待たずに渡します。1 分たっても渡らないときは、ターミナルで会話を確認してください"
       }
     },
     "panel": {
@@ -2121,15 +2166,18 @@
       "question": "判断資料"
     },
     "approval": {
-      "card": "承認カード: {{title}}",
+      "card": "承認の依頼: {{title}}",
       "read": "承認資料を読む",
       "ask": "質問する",
       "askDraft": "「{{title}}」の承認資料について質問です。",
-      "band_one": "承認待ち {{count}} 件",
-      "band_other": "承認待ち {{count}} 件",
+      "band_one": "回答や対処を待っているもの {{count}} 件（{{kinds}}）",
+      "band_other": "回答や対処を待っているもの {{count}} 件（{{kinds}}）",
       "waiting": "承認待ち",
       "empty": "この会話で待っている承認はありません。",
-      "noRun": "この実行は見つかりません"
+      "noRun": "この実行は見つかりません",
+      "openList": "一覧で回答する",
+      "settled": "もう回答を待っていません",
+      "bandStopped": "回答するまで、この会話は止まっています"
     },
     "queue": {
       "band": {
@@ -2210,7 +2258,7 @@
       }
     },
     "ask": {
-      "card": "質問のカード: {{title}}",
+      "card": "質問: {{title}}",
       "read": "判断資料を読む",
       "decide": "決めること",
       "blocked": "なぜ聞いているか",
@@ -2243,7 +2291,7 @@
       "answer": "回答する",
       "noOption": "選ばない（文だけで回答する）",
       "note": "回答の文（任意）",
-      "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認カードで回答してください",
+      "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認の依頼で回答してください",
       "answeredOption": "選んだ選択肢"
     },
     "control": {
@@ -2454,6 +2502,23 @@
       "containersNone": "セッションを開始すると、自動で作成されます",
       "containersCount_one": "収集元 {{count}} 件",
       "containersCount_other": "収集元 {{count}} 件",
+      "devContainers": {
+        "title": "開発コンテナ",
+        "summary": "会話を表示中 {{shown}} ・ 未設置 {{notInstalled}}",
+        "none": "Claude Code の入った開発コンテナはありません",
+        "notReported": "PC からまだ届いていません",
+        "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを 0.5.0 以降に更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
+        "lead": "このPCで、自分で作成した開発コンテナです。",
+        "states": {
+          "not_installed": "起動中 ・ 会話は表示していません",
+          "shown": "起動中 ・ 会話を表示しています",
+          "node_missing": "起動中 ・ コンテナに Node.js 24 以降をインストールすると表示できます。インストールの後に、PC で `nd-runtime dev-containers` を実行してください",
+          "read_only": "起動中 ・ 読み取り専用のコンテナなので表示できません。書き込めるように再作成してください",
+          "stopped": "停止中 ・ 起動すると表示できます"
+        },
+        "missing": "一覧に無いコンテナがあるとき",
+        "missingHelp": "Claude Code の無いコンテナと、自分のものと確認できないコンテナは表示しません。PC で `nd-runtime dev-containers` を実行すると、理由を確認できます。"
+      },
       "limits": "同時実行の上限",
       "teams": "使用するチーム",
       "teamsNone": "使うチームがありません",
@@ -2504,7 +2569,8 @@
     "failed": "コピーできませんでした",
     "message": "発言をコピー",
     "code": "コードをコピー",
-    "command": "コマンドをコピー"
+    "command": "コマンドをコピー",
+    "deviceCode": "コードをコピー"
   },
   "device": {
     "owner": {

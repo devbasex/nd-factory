@@ -7,10 +7,12 @@ import type { MessageKey } from "../../i18n/translate.ts";
 const DELIVERY_TARGET_MS = 10_000;
 
 /** 会話に文が届いていない理由。当てはまるもののうち、先に片付けないと届かないものを先に出す */
-export function delayReasonOf(machine: Pick<ListRow<"machines.list">, "state" | "paused"> | null, state: ListRow<"local_sessions.list">["state"]): MessageKey {
+export function delayReasonOf(machine: Pick<ListRow<"machines.list">, "state" | "paused"> | null, session: Pick<ListRow<"local_sessions.list">, "state" | "open_questions"> | null): MessageKey {
+  const state = session?.state ?? null;
   if (machine !== null && machine.state !== "online") return "local.message.delay.offline";
   if (machine?.paused === true) return "local.message.delay.paused";
-  if (state?.kind === "asking") return "local.message.delay.asking";
+  // `ndf ask` の質問（答えられる問いの ID が無い）を待つ間は、会話が続く。質問への回答を待たずに渡る
+  if (state?.kind === "asking") return (session?.open_questions ?? []).length > 0 ? "local.message.delay.asking" : "local.message.delay.asked";
   if (state?.terminal_waiting === true) return "local.message.delay.terminal";
   if (state?.kind === "working") return "local.message.delay.working";
   return state?.kind === "waiting" ? "local.message.delay.waiting" : "local.message.delay.unknown";

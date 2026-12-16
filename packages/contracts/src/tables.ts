@@ -6,16 +6,17 @@ import { costRecordCodec } from "./rows/usage.ts";
 import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
+import { secretCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, sessionContainerCodec, sessionQueueCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, devContainersCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, sessionContainerCodec, sessionQueueCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
 
-// サービスの 11 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
+// サービスの 12 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
 
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
@@ -210,9 +211,17 @@ export const TABLES = defineTables([
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
       { name: "auth_login", skPattern: new RegExp(`^AUTH#${ID}$`), codec: authLoginCodec, writes: "overwrite" },
       { name: "auth_states", skPattern: /^AUTHS$/, codec: authStatesCodec, writes: "overwrite" },
+      { name: "dev_containers", skPattern: /^DEV_CONTAINERS$/, codec: devContainersCodec, writes: "overwrite" },
       { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },
       { name: "chunk", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?#CHUNK#\\d{16}$`), codec: chunkCodec, writes: "append" },
       { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionCodec, writes: "overwrite" },
+    ],
+  }),
+  table("secrets", {
+    rows: [
+      { name: "secret", skPattern: new RegExp(`^SECRET#${ID}$`), codec: secretCodec, writes: "overwrite" },
+      { name: "secret_value", skPattern: new RegExp(`^VALUE#${ID}$`), codec: secretValueCodec, writes: "overwrite" },
+      { name: "secret_name", skPattern: new RegExp(`^NAME#${ID}$`), codec: secretNameCodec, writes: "append" },
     ],
   }),
 ]);
