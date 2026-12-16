@@ -34,6 +34,8 @@ const sw = self as unknown as Scope;
 const CURRENT = `${CACHE_PREFIX}${__VERSION__}`;
 const PRECACHE = new Set(__PRECACHE__);
 const CONFIG_PATH = "/config.json";
+// 設定の値の応答を待つ上限。待つ間は次の版が有効になれないので、過ぎたら保存した値を使う
+const CONFIG_MS = 5_000;
 
 const shellCaches = async () => (await caches.keys()).filter((name) => name.startsWith(CACHE_PREFIX));
 
@@ -41,7 +43,7 @@ const shellCaches = async () => (await caches.keys()).filter((name) => name.star
 async function readConfig(): Promise<{ response: Response | null; valid: boolean }> {
   const seq = await nextConfigSeq();
   try {
-    const response = await sw.fetch(CONFIG_PATH, { cache: "no-store" });
+    const response = await sw.fetch(CONFIG_PATH, { cache: "no-store", signal: AbortSignal.timeout(CONFIG_MS) });
     if (!response.ok) return { response, valid: false };
     const value: unknown = await response.clone().json();
     await saveConfig(CURRENT, value, seq);
