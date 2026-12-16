@@ -1,4 +1,4 @@
-import { LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus, type UsageLevel, usageLevel } from "@nd-factory/contracts/local-session-status";
+import { contextUsage, LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus, type UsageLevel, usageLevel } from "@nd-factory/contracts/local-session-status";
 
 // 手元の会話の status（会話ログの外の、モデル・使用率・料金など）の並べ方・古さ（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
 // text は値だけで、単位と言葉は描く側（session-status-view.tsx）が言語に合わせて付ける
@@ -16,7 +16,12 @@ export function isStale(status: LocalSessionStatus, now: number): boolean {
   return status.updated_at === undefined || now - Date.parse(status.updated_at) > STALE_MS;
 }
 
-function usageCell(id: "context" | "limit_5h" | "limit_7d", value: number | undefined, stale: boolean): StatusCell | null {
+function contextCell(context: LocalSessionStatus["context"], stale: boolean): StatusCell | null {
+  const used = contextUsage(context);
+  return used === null ? null : { id: "context", text: used.text, tone: stale ? "plain" : used.level };
+}
+
+function limitCell(id: "limit_5h" | "limit_7d", value: number | undefined, stale: boolean): StatusCell | null {
   const used = usageLevel(value);
   return used === null ? null : { id, text: String(used.percent), tone: stale ? "plain" : used.level };
 }
@@ -35,10 +40,10 @@ export function statusCells(status: LocalSessionStatus | null, now: number): { c
   const cells = present([
     textCell("model", status.model?.display_name),
     textCell("effort", status.effort),
-    usageCell("context", status.context?.used_percentage, stale),
+    contextCell(status.context, stale),
     textCell("cost", cost === undefined || !(cost >= 0) ? undefined : String(cost)),
-    usageCell("limit_5h", status.rate_limits?.five_hour_used_percentage, stale),
-    usageCell("limit_7d", status.rate_limits?.seven_day_used_percentage, stale),
+    limitCell("limit_5h", status.rate_limits?.five_hour_used_percentage, stale),
+    limitCell("limit_7d", status.rate_limits?.seven_day_used_percentage, stale),
     textCell("updated", status.updated_at),
     textCell("workspace", workspace.join("・")),
     textCell("version", status.claude_code_version),

@@ -69,7 +69,7 @@ const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   role: "organizer",
   started_at: "2026-01-02T00:00:00.000Z",
   last_chunk_at: "2026-01-02T23:59:00.000Z",
-  status: { schema: 1, updated_at: "2026-01-02T23:58:30.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_percentage: 42.5 } },
+  status: { schema: 1, updated_at: "2026-01-02T23:58:30.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_tokens: 85000, used_percentage: 42.5, window_size: 200000 } },
   status_received_at: "2026-01-02T23:58:40.000Z",
   open_questions: [],
   state: { kind: "waiting", at: "2026-01-02T23:59:30.000Z" },
