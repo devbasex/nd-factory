@@ -38,6 +38,10 @@ const PREPARE_RETRY_MS = 30 * 60_000;
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
 const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
+/** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
+const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
+/** 写しを標準入力の中身に入れ替える。まだ写しが無いか、途中で切れたら変えない */
+const REPLACE_HOOK = 'test -f "$1" || exit 0; new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod 600 "$new" && mv "$new" "$1" || { rm -f "$new"; exit 1; }';
 
 /** session.sh の終了コードが示す失敗の種類 */
 const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed", 15: "issue_authors_open" };
@@ -117,6 +121,11 @@ export type SessionManager = {
    * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）
    */
   prepareImage(): void;
+  /**
+   * 動いているセッションのコンテナの hook を、今の版に入れ替える。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
+   * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
+   */
+  refreshHooks(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
 };
 
 class SessionFailure extends Error {
@@ -219,6 +228,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   let imageProgress: ImageProgress | null = null;
   let prepared: { at: number; ok: boolean } | "running" | null = null;
   let teams: readonly string[] = [];
+  /** hook を今の版に入れ替えたか、入れ替えているセッション */
+  const refreshed = new Set<string>();
 
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
@@ -353,6 +364,22 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  // ---- 動いているコンテナの hook ----
+
+  const refreshHook = async (sessionId: string): Promise<void> => {
+    refreshed.add(sessionId);
+    try {
+      const runtime = await readFile(deps.bundlePath);
+      const { container } = sessionNames(sessionId, machineId);
+      const result = await docker(["exec", "--interactive", container, "sh", "-c", REPLACE_HOOK, "sh", HOOK_RUNTIME, String(runtime.length)], { input: runtime.toString("utf8"), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
+      if (result.code === 0) return;
+    } catch {
+      // 下で、次の機会に試し直す
+    }
+    refreshed.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_hook_not_refreshed");
+  };
+
   // ---- 始める・再開する ----
 
   type Step = (step: SessionStep) => void;
@@ -482,6 +509,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("claude");
     await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
+    // 前の版のイメージから作ったコンテナでは、上の手順が hook を前の版に戻す
+    await refreshHook(i.session_id);
     const facts = repositoryFactsOf(cloned);
     return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }) };
   };
@@ -625,6 +654,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           if (signal?.aborted !== true) deps.onProblem("image_prepare_failed");
         }
       })();
+    },
+    refreshHooks: (sessions) => {
+      for (const { session_id, state } of sessions) {
+        if (state !== "running") refreshed.delete(session_id);
+        else if (!refreshed.has(session_id)) void refreshHook(session_id);
+      }
     },
     authArgs: async (command, build, name, onImage) => {
       const prepared = await prepareAuth(build, onImage);

@@ -22,10 +22,10 @@ const assistantLine = (n: number): string => {
   return JSON.stringify({ type: "assistant", uuid: `a-${n}`, timestamp: "2026-01-02T00:00:01.000Z", message: { id: `msg-${n}`, role: "assistant", model: "example-model", content } });
 };
 
-async function openChat(page: Page, turns: number): Promise<LocalWorld> {
+async function openChat(page: Page, turns: number, inputs: readonly unknown[] = []): Promise<LocalWorld> {
   const world = newWorld({ session: sessionRow({ state: { kind: "working", at: new Date().toISOString() } }) });
   world.replies["local_inputs.create"] = { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303" } };
-  world.replies["local_inputs.list"] = listOf([]);
+  world.replies["local_inputs.list"] = listOf(inputs);
   pushLines(world, Array.from({ length: turns }, (_, i) => [humanLine(i), assistantLine(i)]).flat());
   await serveLocal(page, world);
   await signIn(page, urlOf());
@@ -179,4 +179,21 @@ test("見出しの「過去の会話」と「ターミナル」が、どの幅�
     expect(await fits(page)).toBe(true);
     await page.keyboard.press("Escape");
   }
+});
+
+test("届いていない文に理由が出て、端末が回答を待っていれば、送った文が無くてもターミナルへ案内する（#764）", async ({ page }) => {
+  const pending = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: ["現状は？"], state: "pending", created_at: new Date(Date.now() - 60_000).toISOString() };
+  const world = await openChat(page, 1, [pending]);
+  const delay = page.locator('.nd-composer [data-part="delay"]');
+  await expect(delay).toContainText("Claude が応答中です");
+  world.session = sessionRow({ state: { kind: "waiting", at: new Date().toISOString(), terminal_waiting: true } });
+  await expect(delay).toContainText("PC のターミナルが回答を待っています");
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  world.machine = { ...world.machine, state: "offline" };
+  await expect(delay).toContainText("PC がオフラインです");
+  world.machine = { ...world.machine, state: "online" };
+  world.replies["local_inputs.list"] = listOf([]);
+  await expect(delay).toHaveCount(0);
+  await expect(page.locator('.nd-composer [role="status"]')).toContainText("見出しの「ターミナル」のコマンドで接続して回答してください");
 });

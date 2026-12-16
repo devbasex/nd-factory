@@ -6,7 +6,7 @@ import { env } from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { sessionReport, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
@@ -165,6 +165,40 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(m, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
     expect(sessionCreates(docker)).toEqual([]);
     expect(docker.volumes.has(NAMES.work)).toBe(true);
+  });
+
+  const refreshes = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "exec" && c.includes(NAMES.container) && c.includes("/work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs"));
+
+  it("動いているコンテナの hook を、起動し直さずに今の版へ 1 回だけ入れ替える。失敗したら次に試し直す（#764）", async () => {
+    const docker = fakeDocker();
+    const inputs: (string | undefined)[] = [];
+    let fail = true;
+    const problems: string[] = [];
+    const flaky: CommandRunner = async (args, opts) => {
+      if (!args.includes("--interactive")) return await docker.runner(args, opts);
+      docker.calls.push([...args]);
+      inputs.push(opts?.input);
+      return fail ? bad(1, "") : ok();
+    };
+    const m = manager(docker, { docker: flaky, onProblem: (reason: string) => problems.push(reason) });
+    const running = [{ session_id: SES, state: "running" as const }];
+    m.refreshHooks([{ session_id: SES, state: "stopped" }]);
+    m.refreshHooks(running);
+    await vi.waitFor(() => expect(problems).toEqual(["session_hook_not_refreshed"]));
+    fail = false;
+    m.refreshHooks(running);
+    m.refreshHooks(running);
+    await vi.waitFor(() => expect(inputs).toEqual(["// runtime", "// runtime"]));
+    expect(refreshes(docker)).toHaveLength(2);
+    expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
+  });
+
+  it("再開では、前のイメージの hook に戻す手順の後で、今の版に入れ替える（#764）", async () => {
+    const docker = fakeDocker();
+    await process(manager(docker), instruction());
+    const started = docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
+    expect(refreshes(docker)).toHaveLength(1);
+    expect(docker.calls.indexOf(refreshes(docker)[0] as string[])).toBeGreaterThan(started);
   });
 
   it("二重の指示でも、コンテナは 1 つ。処理の途中と、結果を送る前の指示は、もう一度受けない", async () => {
