@@ -90,6 +90,13 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "メインの控え",
+      "identifier": "primary_repository",
+      "context": "project",
+      "meaning": "チームの中で、リポジトリをメイン（主リポジトリ）にしているプロジェクトを指す行。同時に届いた作成と移しの受け入れを 1 つずつ通し、同じメインのプロジェクトを 2 つ作らせない。主の正本はリポジトリの行が持つ",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
       "term": "プロジェクトの割り当て",
       "context": "project",
       "meaning": "プロジェクトを見られるチームを決める関係。作る・変える・外すのは `human_only`（P2）",

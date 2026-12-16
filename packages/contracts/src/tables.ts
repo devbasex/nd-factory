@@ -1,6 +1,6 @@
 import type { AnyRowCodec } from "./row-codec.ts";
 import { answerCodec, approvalCodec, approvalRefCodec, materialPartCodec, openApprovalCodec } from "./rows/decisions.ts";
-import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
+import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, primaryRepositoryCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
 import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
@@ -139,6 +139,7 @@ export const TABLES = defineTables([
       { name: "github_token", skPattern: new RegExp(`^GHTOKEN#${ID}#${ID}#\\d+$`), codec: githubTokenCodec, writes: "append" },
       { name: "github_flow", skPattern: new RegExp(`^GHFLOW#${ID}$`), codec: githubFlowCodec, writes: "overwrite" },
       { name: "github_installation", skPattern: new RegExp(`^GHINST#${ID}#\\d+$`), codec: githubInstallationCodec, writes: "overwrite" },
+      { name: "primary_repository", skPattern: /^PRIMARY#[^#/]+\/[^#/]+$/, codec: primaryRepositoryCodec, writes: "overwrite" },
     ],
   }),
   // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしないが、保存済みのデータを消さないので、表と索引を残す。

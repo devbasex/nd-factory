@@ -10,7 +10,8 @@ import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { type Loaded, loadProject, ownedProject, ownedTeam } from "./rows.ts";
+import { primaryClaim } from "./primary-repository.ts";
+import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
 
 // project_transfers.list・create・accept・delete と projects.archive、定期の処理が呼ぶ移しの続き。
 // 流れは docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」にある
@@ -138,14 +139,19 @@ export const transfersAcceptHandler =
     if (project === undefined || transfer === null || transfer.withdrawn) return refuse(404, "not_found");
     if ((await runningOf(ctx.db, project.row)) > 0) return refuse(409, "state_mismatch");
     if (project.row.version !== item.version) return refuse(409, "version_mismatch");
-    const assignId = newIdempotencyKey(deps.clock);
     const projectId = project.row.project_id;
+    const primary = (await repositoriesOf(ctx.db, projectId)).find((r) => r.row.primary);
+    if (primary === undefined) throw new Error("主のリポジトリが無いプロジェクト");
+    const claim = await primaryClaim(ctx, { teamId: item.team_id, githubRepo: primary.row.github_repo, projectId });
+    if (claim === null) return refuse(409, "primary_repository_taken");
+    const assignId = newIdempotencyKey(deps.clock);
     const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: item.team_id, confirmed_by: transfer.confirmedBy, accepted_by: owned.person, confirmed_at: deps.clock.iso() });
     return {
       result: { ok: true, item: { transfer_id: item.transfer_id, project_id: projectId } },
       writes: [
         replaceProject(project, { ...withoutTransfer(project.row), current_team_id: item.team_id, current_assign_id: assignId }, cond.eq("transfer_in_progress", item.transfer_id)),
         putIfAbsent({ table: "projects", item: assignment, onConflict: "state_mismatch" }),
+        claim,
         owned.seatCheck,
       ],
     };

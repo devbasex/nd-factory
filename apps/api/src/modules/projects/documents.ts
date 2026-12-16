@@ -262,7 +262,8 @@ async function reading(
 type Reading = { readonly set: DocumentSet; readonly oids: ReadonlyMap<string, string>; readonly bodies: Bodies };
 
 const scopeOf = (pull: number | null | undefined): ContentsScope => (pull == null ? "contents" : "contents_and_pulls");
-const outsideKey = (repository: RepositoryRow, commit: string, pull: number): string => `outside:${repository.github_repo}@${commit}#${pull}`;
+// 置き場はプロジェクトごとに違うので、同じリポジトリでもプロジェクトで分ける
+const outsideKey = (repository: RepositoryRow, commit: string, pull: number): string => `outside:${repository.project_id}:${repository.github_repo}@${commit}#${pull}`;
 
 // 1 つの版の文書の一覧と、題のために読んだ本文。版が無ければ null
 async function readingOf(github: GithubContents, repository: RepositoryRow, version: Version, cache: ByteCache): Promise<Reading | null> {

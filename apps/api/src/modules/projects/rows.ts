@@ -1,5 +1,5 @@
 import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
-import { projectCodec, type ProjectRow } from "@nd-factory/contracts/rows/projects";
+import { projectCodec, type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { ScopeReader, Target, TeamId } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
@@ -40,6 +40,8 @@ export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefi
 export const projectPk = (projectId: string): string => `PROJECT#${projectId}`;
 
 export const loadProject = (db: Db, projectId: string): Promise<Loaded<ProjectRow> | null> => load(db, projectCodec, { pk: projectPk(projectId), sk: "PROJECT" });
+
+export const repositoriesOf = (db: Db, projectId: string): Promise<Loaded<RepositoryRow>[]> => loadAll(db, repositoryCodec, projectPk(projectId), "REPO#");
 
 // 索引は候補を出すだけで、今の割り当ては本体を強い整合で読んで確かめる（決定 14）
 export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {
@@ -96,4 +98,14 @@ export async function ownedProject(ctx: HandlerContext, projectId: string): Prom
 // プロジェクトの行が読んだときのまま（今の割り当てを含む）であることの書かない照らし。外れたら組み直す
 export function projectUnchanged(project: Loaded<ProjectRow>): TransactItem {
   return checkIfVersion({ table: "projects", key: { pk: projectPk(project.row.project_id), sk: "PROJECT" }, expect: project.stored, onConflict: "rebuild" });
+}
+
+const CLAIMS = Symbol("projects.repository-claims");
+
+// 要求の中で先に key を取った要素か。組み直しの呼び直しは同じ実行の ID で来るため、取ったままになる
+export function claims(ctx: HandlerContext, key: string): boolean {
+  const taken = (ctx.requestScope.get(CLAIMS) ?? new Map()) as Map<string, string>;
+  ctx.requestScope.set(CLAIMS, taken);
+  if (!taken.has(key)) taken.set(key, ctx.attemptId);
+  return taken.get(key) === ctx.attemptId;
 }
