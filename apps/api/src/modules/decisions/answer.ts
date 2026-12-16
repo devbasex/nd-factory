@@ -4,6 +4,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import type { Id } from "@nd-factory/core/ids";
 import { personOf } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
+import { displayNameOf } from "../teams/seats.ts";
 import { readMaterial } from "./material.ts";
 import { sessionWaits } from "./session.ts";
 import { loadApproval } from "./waiting.ts";
@@ -53,6 +54,7 @@ export const approvalsAnswerHandler =
     if (approval.row.version !== item.version || approval.row.material_digest !== item.material_digest) return refuse(409, "version_mismatch");
 
     const now = ctx.clock.iso();
+    const name = item.answer === "reply" ? await displayNameOf(ctx.db, owner) : "";
     const { waiting_since: _waiting, delivery: _delivery, delivery_reason: _reason, delivery_text: _text, ...row } = approval.row;
     const next: ApprovalRow = { ...row, state: "answered", answer_id: item.idempotency_key, delivery: "pending" };
     return {
@@ -74,6 +76,7 @@ export const approvalsAnswerHandler =
             ...(item.option === undefined ? {} : { option: item.option }),
             material_digest: item.material_digest,
             answered_by: { kind: "human", user_id: owner },
+            ...(name === "" ? {} : { answered_by_name: name }),
             answered_at: now,
           }),
           onConflict: "rebuild",

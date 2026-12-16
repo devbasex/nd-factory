@@ -1649,7 +1649,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
   });
 
   it("会話の文は、受け取れる版の nd ランタイムにだけ、会話ごとに最も古い 1 つを持ち主の呼び名と返す。渡らなかった文は渡す前に戻せる", async () => {
-    const s = await online();
+    const s = await online({ grants: mh.OWNER_NAME_GRANTS });
     seedInput(s.e, 1);
     for (const n of [2, 3]) seedInput(s.e, n, { question_id: null });
     seedInput(s.e, 4, { question_id: null, session_id: "organizer-2" });

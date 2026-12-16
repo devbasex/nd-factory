@@ -12,6 +12,7 @@ import type { Db } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
@@ -129,13 +130,15 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const session = (over: Partial<SessionContainerRow> = {}) =>
     table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/Web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over }));
 
+  // マシン側の部品は、マシンの API の関数に許した表だけに触れる
+  const machineDb = grantedDb(db);
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
   const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id)) =>
-    approvalMachineRoutes.heartbeat(db, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), log });
-  const answers = () => approvalMachineRoutes.answers(db, MCH, log);
-  const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(db, MCH, result, new Date(now.ms).toISOString(), log);
+    approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), log });
+  const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
+  const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
-  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(db, { machine_id: machineId, user_id }, request, clock, log);
+  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
   return { waits, requestApproval, answers, answerFailed, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }
