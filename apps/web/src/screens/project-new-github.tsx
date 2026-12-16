@@ -6,6 +6,7 @@ import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { AskDialog } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
@@ -42,6 +43,8 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   const [verified, setVerified] = useState<Verified | null>(null);
   const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed", reload: () => undefined });
+  // 戻りの認可コードは 1 度しか使えないので、確かめた結果も失わない
+  useUnsaved(verified !== null);
   const ids = { ids: { team_id: teamId } };
   // 最後に押した操作の文言と後の処理。結果の分からない件を確かめ直して確定したら、同じに当てる
   const pressed = useRef<{ done: MessageKey; onConfirmed: (item: Record<string, unknown>) => void } | null>(null);

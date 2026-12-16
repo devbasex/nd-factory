@@ -10,7 +10,7 @@ import type { Io } from "./io.ts";
 import { closeSessionMessages, startWork, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { isSkipped, parseSessionFile, workingPath } from "./sessions.ts";
+import { backgroundPath, isSkipped, parseSessionFile, readBackground, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
@@ -45,6 +45,8 @@ const hookInputSchema = z.union([
   z.object({
     session_id: sessionId,
     hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
+    // 応答を終えたときに残っている裏の作業。形が違っても、ほかの役目は止めない
+    background_tasks: z.array(z.unknown()).optional().catch(undefined),
   }),
 ]);
 
@@ -77,7 +79,11 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
     const receives = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
     if (opts.wait === true) {
-      if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") await endWorking(relay, input.session_id, startedMs);
+      if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") {
+        // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
+        if (!noRelay && input.background_tasks !== undefined) await noteBackground(relay, input.session_id, input.background_tasks, startedMs);
+        await endWorking(relay, input.session_id, startedMs);
+      }
       // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
       if (!receives) return 0;
       const text = await waitForMessage(relay, input.session_id, startedMs, signal);
@@ -97,6 +103,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     if (input.hook_event_name === "SessionEnd") {
       await rm(path, { force: true });
       await rm(workingPath(relay, input.session_id), { force: true });
+      await rm(backgroundPath(relay, input.session_id), { force: true });
       await closeSessionQuestions(relay, input.session_id);
       await closeSessionMessages(relay, input.session_id);
       return 0;
@@ -117,8 +124,9 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     };
     if (isSkipped(parseSessionFile(file, input.session_id, container.id))) throw new Error("セッションファイルの形が合わない");
     await mkdir(sessions, { recursive: true, mode: 0o700 });
-    // 落ちた会話を続けたときに、前の作業の印を残さない
+    // 落ちた会話を続けたときに、前の作業と裏の作業の印を残さない
     await rm(workingPath(relay, input.session_id), { force: true });
+    await rm(backgroundPath(relay, input.session_id), { force: true });
     await writeFileAtomic(path, JSON.stringify(file), 0o600);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
@@ -150,6 +158,22 @@ async function startWorking(relay: string, id: string, startedMs: number, env: N
 async function endWorking(relay: string, id: string, startedMs: number): Promise<void> {
   const path = workingPath(relay, id);
   if (Number((await readTextOrNull(path)) ?? 0) <= startedMs) await rm(path, { force: true });
+}
+
+const backgroundTask = z.object({ id: z.string().min(1) });
+
+/**
+ * 応答を終えたときに残っている裏の作業を書く。前から残っているものは、初めて見つけた時刻を保つ。残っていなければ印を消す。
+ * コマンドの文と出力は会話の中身なので書かない
+ */
+async function noteBackground(relay: string, id: string, tasks: readonly unknown[], nowMs: number): Promise<void> {
+  const path = backgroundPath(relay, id);
+  if (tasks.length === 0) return await rm(path, { force: true });
+  // 会話が無ければ（終わった後に遅れて来た）、印だけを残さない
+  if ((await readTextOrNull(join(relay, "sessions", `${id}.json`))) === null) return;
+  const before = await readBackground(relay, id);
+  const keys = tasks.map((task, i) => backgroundTask.safeParse(task).data?.id ?? `#${i}`);
+  await writeFileAtomic(path, JSON.stringify(Object.fromEntries(keys.map((key) => [key, before[key] ?? Math.floor(nowMs)]))), 0o600);
 }
 
 /** 設置の手順を済ませた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */

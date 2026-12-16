@@ -198,9 +198,9 @@
     "offlineNotCachedNext": "Go to the session list"
   },
   "update": {
-    "waiting": "A new version is available",
+    "stale": "This screen is an old version, so some actions do not work",
     "apply": "Switch to the new version",
-    "writing": "Not switched because you have unsent text. In every tab, send it, clear it, or leave that screen, then try again"
+    "writing": "Not switched because there is unsaved input, an action being sent, or an open dialog. Finish it or leave that screen in every tab, and it switches automatically"
   },
   "offline": {
     "banner": "You are offline",
@@ -1786,6 +1786,13 @@
       "compactSummary": "Summary",
       "systemError": "Error",
       "systemWarning": "Warning",
+      "taskNotice": {
+        "done": "Background task finished",
+        "failed": "Background task failed",
+        "stopped": "Background task stopped",
+        "progress": "Background task update",
+        "line": "{{status}}: {{name}}"
+      },
       "internal": "{{count}} internal lines",
       "sidechain": "Subagent conversation ({{agentId}})",
       "rawBlock": "Block in an unknown shape",
@@ -2279,6 +2286,26 @@
           "body": "The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
           "action": "Delete including changes"
         }
+      }
+    },
+    "activity": {
+      "moving": "Working",
+      "thinking": "Thinking…",
+      "tool": "Running {{name}}…",
+      "background": "Working in the background: {{names}}",
+      "works_one": "{{count}} task",
+      "works_other": "{{count}} tasks",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
+      "time": " ({{time}})",
+      "timeTokens": " ({{time}} · ↓ {{tokens}} tokens)",
+      "asking": "Waiting for your answer",
+      "disconnected": "Disconnected. Last update received {{at}}",
+      "say": {
+        "working": "Claude is working",
+        "background": "Working in the background",
+        "disconnected": "Disconnected",
+        "done": "Finished working"
       }
     }
   },

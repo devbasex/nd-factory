@@ -5,6 +5,7 @@ import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -66,6 +67,8 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const primaryProjectOf = (repo: string) => primaryIn.get(repo.toLowerCase());
   const candidates = installations === null ? [] : availableRepositories(installations);
   const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
+
+  useUnsaved(primary !== "" || subs.length > 0);
 
   const choosePrimary = (repo: string) => {
     setPrimary(repo);

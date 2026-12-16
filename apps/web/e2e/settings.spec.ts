@@ -763,30 +763,37 @@ test("R14 は、長いメールアドレスが 2 つあっても「設定済み�
   expect(signout.x).toBe(list.x);
 });
 
-test("更新の知らせが出ても、折り返して高くなっても、送っても、左ペインの上端がヘッダーの下端にそろう（#757）", async ({ page }) => {
+test("古い版の知らせが出ても、折り返して高くなっても、送っても、知らせと左ペインの上端が、上端に固定したヘッダーの下端にそろう（#757・#760）", async ({ page }) => {
   test.skip(page.viewportSize()!.width < 640, "左ペインを横に並べる幅だけで見る");
   const edges = () =>
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-      return { notice: box(".nd-update")?.bottom ?? 0, headerTop: box(".nd-header")!.top, headerBottom: box(".nd-header")!.bottom, side: box(".nd-side")!.top, sideBottom: box(".nd-side")!.bottom, bar: box(".nd-bar")!.top };
+      const notice = box(".nd-update");
+      return { noticeTop: notice?.top ?? box(".nd-header")!.bottom, noticeHeight: notice?.height ?? 0, headerTop: box(".nd-header")!.top, headerBottom: box(".nd-header")!.bottom, side: box(".nd-side")!.top, sideBottom: box(".nd-side")!.bottom, bar: box(".nd-bar")!.top };
     });
   const expectJoined = async () => {
-    // 知らせの高さは描いた後に測るので、そろうまで待つ
-    await expect.poll(async () => ((e) => [e.headerTop - e.notice, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0]);
+    await expect.poll(async () => ((e) => [e.headerTop, e.noticeTop - e.headerBottom, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0, 0]);
   };
   await openMeWithLongEmails(page);
   await expectJoined();
   expect((await edges()).side).toBe(48);
 
   await stubUpdateWaiting(page);
+  // この版では読めない応答を返す
+  await page.route("https://api.example.com/v1/delegations/list", (route) =>
+    route.request().method() === "OPTIONS" ? route.fallback() : route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: [{ unexpected: true }] }),
+  );
   await page.reload();
   await expect(page.locator(".nd-update")).toBeVisible();
   await expectJoined();
-  const { notice } = await edges();
+  const { noticeHeight } = await edges();
   // 文が長いときと同じく、知らせを折り返させる
   await page.locator(".nd-update > span").first().evaluate((el) => (el.textContent = "長い知らせ".repeat(60)));
   await expectJoined();
-  expect((await edges()).notice).toBeGreaterThan(notice);
+  expect((await edges()).noticeHeight).toBeGreaterThan(noticeHeight);
+  // 本文の列で上に留めるものが使う高さも、折り返した後の高さに変わる
+  const passed = () => page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--nd-update-height")));
+  await expect.poll(async () => Math.abs((await passed()) - (await edges()).noticeHeight)).toBeLessThan(1);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expectJoined();
 });

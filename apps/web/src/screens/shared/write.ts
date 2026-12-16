@@ -284,6 +284,8 @@ export type UnconfirmedStoreDeps = {
   wallNow: () => number;
   // 記録をメモリにだけ持つ間、タブを離れる前にブラウザーの確認を出す
   unload?: Pick<Window, "addEventListener" | "removeEventListener">;
+  // 記録をメモリにだけ持つ間、新しい版への切り替えを止める。返す関数で放す
+  hold?: () => () => void;
 };
 
 type Mark = { n: string; until: number };
@@ -326,12 +328,18 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
   const memoryCount = () => (d.records === null ? [...slots.values()].reduce((n, s) => n + s.writes.size, 0) : 0);
   const onUnload = (event: Event) => event.preventDefault();
   let guarding = false;
+  let letGo: (() => void) | undefined;
   const guardUnload = () => {
     const want = memoryCount() > 0;
-    if (want === guarding || d.unload === undefined) return;
+    if (want === guarding) return;
     guarding = want;
-    if (want) d.unload.addEventListener("beforeunload", onUnload);
-    else d.unload.removeEventListener("beforeunload", onUnload);
+    if (want) {
+      letGo = d.hold?.();
+      d.unload?.addEventListener("beforeunload", onUnload);
+    } else {
+      letGo?.();
+      d.unload?.removeEventListener("beforeunload", onUnload);
+    }
   };
 
   // 排他ロックを ifAvailable で取り、放すまで持ち続ける。取れなければ null
