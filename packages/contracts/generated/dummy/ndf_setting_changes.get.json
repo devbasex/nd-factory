@@ -5,6 +5,7 @@
       "ok": true,
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "container_writable": true,
         "user_values": [
           {
             "key": "relay.context_limit",
@@ -16,6 +17,7 @@
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e602",
             "scope": "user",
+            "place": null,
             "key": "relay.context_limit",
             "value": "300000",
             "state": "applied",
@@ -30,8 +32,22 @@
             "updated_at": "2026-01-02T23:58:30.000Z"
           },
           {
+            "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e605",
+            "scope": "container",
+            "place": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+            "key": "relay.context_limit",
+            "value": "200000",
+            "state": "pending",
+            "current": null,
+            "text": "",
+            "delivered": null,
+            "created_at": "2026-01-02T23:58:00.000Z",
+            "updated_at": "2026-01-02T23:58:30.000Z"
+          },
+          {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e601",
             "scope": "pc",
+            "place": null,
             "key": "relay.context_limit",
             "value": "250000",
             "state": "applied",
@@ -55,6 +71,7 @@
       "ok": true,
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "container_writable": false,
         "user_values": [],
         "user_problems": [],
         "changes": []
@@ -64,6 +81,7 @@
       "ok": true,
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "container_writable": true,
         "user_values": [],
         "user_problems": [
           {
@@ -76,6 +94,7 @@
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e604",
             "scope": "pc",
+            "place": null,
             "key": "relay.context_limit",
             "value": "250000",
             "state": "conflict",
@@ -88,6 +107,7 @@
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e603",
             "scope": "pc",
+            "place": null,
             "key": "relay.context_limit",
             "value": null,
             "state": "pending",

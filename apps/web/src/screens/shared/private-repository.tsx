@@ -96,7 +96,7 @@ export function PrivateRepositoryChoice({ words, name, registered = [], children
           {repositories.map((repository) => {
             const block = blockOf(repository);
             return (
-              <label key={repository} className="nd-choice">
+              <label key={repository}>
                 <input type="radio" name={name} value={repository} checked={picked === repository} disabled={block !== null} onChange={() => setPicked(repository)} />
                 <span>
                   {repository}

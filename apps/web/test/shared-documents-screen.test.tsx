@@ -100,6 +100,30 @@ describe("共有文書の画面", () => {
     expect(frame()).toContain(`docs?doc=${NOTE}`);
   });
 
+  it("「動かす」を押した間だけ、文書の名前と動いていることを出して動かし、版を替えると止める", async () => {
+    const script = (item: Row) => ({ ok: true, item: { project_id: PROJECT_ID, repository: REPO, ...BODIES[[item["document_id"], item["commit"]].filter(Boolean).join(" ")], text: "<p onclick='go()'>切り替え</p>" } });
+    const { host, frame, version } = await open(`doc=${REPORT}`, { "documents.get": script });
+    const bar = () => host.querySelector(".nd-docs-live")!;
+    expect(bar().textContent).toContain("信用できるときだけ");
+    expect(frame()).not.toContain("allow-scripts");
+    click(button(host, "動かす"));
+    expect(host.querySelector("iframe")?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(bar().querySelector('[role="status"]')?.textContent).toContain("「遅い原因の報告」が動いています");
+    click(button(host, "止める"));
+    expect(host.querySelector("iframe")?.getAttribute("sandbox")).not.toContain("allow-scripts");
+    click(button(host, "動かす"));
+    choose(version()!, PAST);
+    await settle();
+    expect(button(host, "動かす")).toBeDefined();
+    expect(host.querySelector("iframe")?.getAttribute("sandbox")).not.toContain("allow-scripts");
+  });
+
+  it("スクリプトの無い HTML には「動かす」を出さない", async () => {
+    const { host } = await open(`doc=${REPORT}`);
+    expect(host.querySelector("iframe")).not.toBeNull();
+    expect(button(host, "動かす")).toBeUndefined();
+  });
+
   it("版を選ぶと ref の URL で前の版を開き、最新の版へ戻れる", async () => {
     const { host, calls, frame, url, version } = await open(`doc=${REPORT}`);
     choose(version()!, PAST);

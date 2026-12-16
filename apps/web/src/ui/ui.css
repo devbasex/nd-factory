@@ -1865,7 +1865,8 @@ main > [data-part="signout"] {
   margin: 0;
   padding: 0;
 }
-.nd-choice {
+/* チェックボックスとラジオボタンは、クラスを付けなくても、どの画面でも同じ見た目にする */
+label:has(> input:is([type="checkbox"], [type="radio"])) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1885,10 +1886,11 @@ main > [data-part="signout"] {
   border-radius: var(--radius-base);
 }
 /* 押せる範囲は決めた大きさのまま、見える印だけを文字に合わせた大きさにする */
-.nd-choice input {
+input:is([type="checkbox"], [type="radio"]) {
   appearance: none;
-  display: grid;
+  display: inline-grid;
   place-content: center;
+  vertical-align: middle;
   inline-size: var(--size-target-min);
   block-size: var(--size-target-min);
   flex: none;
@@ -1897,7 +1899,7 @@ main > [data-part="signout"] {
   border: 0;
   background: none;
 }
-.nd-choice input::before {
+input:is([type="checkbox"], [type="radio"])::before {
   content: "";
   inline-size: 1.25rem;
   block-size: 1.25rem;
@@ -1905,27 +1907,34 @@ main > [data-part="signout"] {
   border-radius: var(--space-1);
   background: var(--color-surface);
 }
-.nd-choice input[type="radio"]::before {
+input[type="radio"]::before {
   border-radius: 50%;
 }
-.nd-choice input:checked::before {
+input:is([type="checkbox"], [type="radio"]):checked::before {
   border-color: var(--color-primary-bg);
   background: var(--color-primary-bg);
   box-shadow: inset 0 0 0 3px var(--color-surface);
 }
-.nd-choice input:disabled::before {
+input:is([type="checkbox"], [type="radio"]):disabled::before {
   opacity: 0.5;
 }
-/* 色を OS が決める表示では、塗りが消えるので OS の部品に戻す */
+/* 文書のチェックの付いた一覧は文字の行に置く。書体の寸法に頼らず中央をそろえるため、余白を含む高さを 1 行分にする。
+   行からはみ出す分が、前後の行のリンクを覆って押せなくしないようにする（この印は押せない） */
+.task-list-item input {
+  vertical-align: top;
+  margin-block: calc((1lh - var(--size-target-min)) / 2);
+  pointer-events: none;
+}
+/* 色を OS が決める表示では、塗りが消えるので、選択中の印だけを OS の選択の色で塗る */
 @media (forced-colors: active) {
-  .nd-choice input {
-    appearance: auto;
-  }
-  .nd-choice input::before {
-    content: none;
+  input:is([type="checkbox"], [type="radio"]):checked::before {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    box-shadow: inset 0 0 0 3px Canvas;
   }
 }
-.nd-choice .nd-note {
+label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   display: block;
 }
 /* 選択肢の説明と見本（#624）。選択肢の名前の頭にそろえる */
@@ -2680,6 +2689,25 @@ li[data-step-state="done"] .nd-setup-no {
   background: #fff;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
+}
+/* 動かしている間は、文書の名前と「動いています」を、どこまで送っても枠の上に出す */
+.nd-docs-live {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.nd-docs-live > p {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--font-size-body);
+}
+.nd-docs-live[data-live="true"] {
+  position: sticky;
+  inset-block-start: var(--nd-column-top);
+  z-index: 1;
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
 }
 .nd-docs-view {
   max-inline-size: 16rem;

@@ -756,8 +756,11 @@ export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: cont
 export type NdfViewRow = z.infer<typeof ndfViewRow>;
 export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
 
-// 画面から変えられるスコープ。コンテナとリポジトリは、まだ変えられない
-export const ndfWritableScope = z.enum(["user", "pc"]);
+// PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ
+export const ndfPcFileScope = z.enum(["user", "pc"]);
+export type NdfPcFileScope = z.infer<typeof ndfPcFileScope>;
+// 画面から変えられるスコープ。リポジトリは、まだ変えられない
+export const ndfWritableScope = z.enum([...ndfPcFileScope.options, "container"]);
 export type NdfWritableScope = z.infer<typeof ndfWritableScope>;
 // 画面から書く値（値の JSON の文字列）の上限
 export const NDF_WRITTEN_VALUE_MAX = 1_000;
@@ -778,8 +781,9 @@ export type NdfUserReceiptRow = z.infer<typeof ndfUserReceiptRow>;
 export const ndfUserReceiptKey = (row: Pick<NdfUserReceiptRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_USER" });
 
 // 変更 1 つの行。所有PC の変更は MACHINE#<マシン>、ユーザーの変更は USER#<利用者> の下の NDF_CHANGE#<変更の ID>。value が null なら削除。
-// pending 渡す前・handed PC に渡した（結果待ち）・applied 反映した（ユーザーの変更は保存した）・conflict 待つ間に PC の値が変わった・
-// failed PC が断った・withdrawn 取り下げたか、後の変更に置き換えた。expected は画面で見ていた値、current は断ったときの PC の値。
+// コンテナの変更は place（見る場所）を持ち、MACHINE#<マシン> の下の NDF_CHANGE_IN#<変更の ID> に置く。place を知らない前の API が、所有PC の変更として読まないためである。
+// pending 渡す前・handed PC に渡した（結果待ち）・applied 反映した（ユーザーの変更は保存した）・conflict 待つ間に PC かコンテナの値が変わった・
+// failed PC かコンテナの NDF が断った・withdrawn 取り下げたか、後の変更に置き換えたか、コンテナが無くなった。expected は画面で見ていた値、current は断ったときの値。
 // settings_version は、ユーザーの変更を保存した版
 export const ndfChangeState = z.enum(["pending", "handed", "applied", "conflict", "failed", "withdrawn"]);
 export type NdfChangeState = z.infer<typeof ndfChangeState>;
@@ -788,6 +792,7 @@ export const ndfChangeRow = overwriteRow(1, {
   change_id: idOf("nsc"),
   user_id: idOf("usr"),
   machine_id: idOf("mch").nullable(),
+  place: containerId.optional(),
   key: ndfSettingKey,
   value: ndfWrittenValue.nullable(),
   expected: seenValue,
@@ -800,7 +805,10 @@ export const ndfChangeRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type NdfChangeRow = z.infer<typeof ndfChangeRow>;
-export const ndfChangeKey = (row: Pick<NdfChangeRow, "change_id" | "user_id" | "machine_id">): RowKey => ({ pk: row.machine_id === null ? `USER#${row.user_id}` : `MACHINE#${row.machine_id}`, sk: `NDF_CHANGE#${row.change_id}` });
+export const ndfChangeKey = (row: Pick<NdfChangeRow, "change_id" | "user_id" | "machine_id" | "place">): RowKey => ({
+  pk: row.machine_id === null ? `USER#${row.user_id}` : `MACHINE#${row.machine_id}`,
+  sk: `${row.place === undefined ? "NDF_CHANGE" : "NDF_CHANGE_IN"}#${row.change_id}`,
+});
 
 // ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
 

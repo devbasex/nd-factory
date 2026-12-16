@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { listOf } from "./support/local-server.ts";
-import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { oddChoices, overflowingLabels, smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
@@ -99,6 +99,7 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   await page.keyboard.press("Space");
   await expect(choice).toBeChecked();
   expect(await smallTargets(page)).toEqual([]);
+  expect(await oddChoices(page)).toEqual([]);
   await dialog.getByLabel("Slack の Incoming Webhook の URL").fill(["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/"));
   const sent = page.waitForFunction(() => document.querySelectorAll('[data-part="notification-targets"] [data-target]').length === 3);
   await dialog.getByRole("button", { name: "追加", exact: true }).click();
@@ -129,6 +130,8 @@ test("R14 の委任の発行のダイアログは token を 1 度だけ出し、
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("クライアント名").fill("acme-ci");
   await dialog.getByRole("checkbox").first().check();
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await oddChoices(page)).toEqual([]);
   await dialog.getByRole("button", { name: "発行する", exact: true }).click();
 
   const issued = page.getByRole("dialog");
@@ -277,6 +280,8 @@ test("プロジェクトを作る欄で主のリポジトリを選ばずに作�
   await expect(taken).toContainText("acme-web のメイン");
   await expect(taken.locator('input[type="radio"]')).toBeDisabled();
   await taken.locator('input[type="checkbox"]').check();
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await oddChoices(page)).toEqual([]);
   await button(page, "作成").click();
   await expect(project.locator('[data-field-error="primary_repository"]')).toHaveText("メインリポジトリを 1 つ選んでください");
   await expect(page).toHaveURL(newUrl);

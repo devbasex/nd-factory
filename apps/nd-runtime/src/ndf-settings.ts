@@ -12,6 +12,8 @@ import {
   type NdfSettingProblem,
   type NdfSettingReading,
   ndfSettingRule,
+  type NdfPcFileScope,
+  ndfPcFileScope,
   type NdfWritableScope,
   ndfWritableScope,
   ndfSettingReading,
@@ -67,6 +69,7 @@ const ARGS: Readonly<Record<SettingsQuery, readonly string[]>> = {
   version: ["--version"],
   "without-user": ["without", "user", "settings", "list"],
   "without-pc": ["without", "pc", "settings", "list"],
+  "without-container": ["without", "container", "settings", "list"],
 };
 
 /** 引数が `without <スコープ> …` なら、設定の置き場を、そのスコープのファイルを除いた一時の写しにして打つ。元のファイルには触れない */
@@ -85,35 +88,58 @@ export const sessionSettingsRunner = inContainer(IN_REPO);
 export const devSettingsRunner = inContainer(IN_DEV);
 
 /** コンテナの NDF に、PC の設定の写しを受け取らせる。書いた人の名前には nd-factory を残す */
-export type SettingsReceiver = (scope: NdfWritableScope, text: string) => Promise<CommandResult>;
+export type SettingsReceiver = (scope: NdfPcFileScope, text: string) => Promise<CommandResult>;
+const BY = ["--by", "nd-factory"];
 const receiverIn =
   (script: string) =>
   (docker: CommandRunner, container: string, signal?: AbortSignal): SettingsReceiver =>
   (scope, text) =>
-    docker(["exec", "--interactive", container, "sh", "-c", script, "sh", "settings", "receive", "--scope", scope, "--by", "nd-factory"], { input: text, timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    docker(["exec", "--interactive", container, "sh", "-c", script, "sh", "settings", "receive", "--scope", scope, ...BY], { input: text, timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
 export const sessionSettingsReceiver = receiverIn(IN_REPO);
 export const devSettingsReceiver = receiverIn(IN_DEV);
 
+/** コンテナの NDF の、コンテナのスコープだけを読み書きする */
+export type ContainerSettings = {
+  list(): Promise<CommandResult>;
+  schema(): Promise<CommandResult>;
+  /** `value` は `ndf settings set` の引数で、null は削除。`revision` は読んだファイルの中身のハッシュで、変わっていれば NDF が断る */
+  write(key: string, value: string | null, revision: string | null): Promise<CommandResult>;
+};
+const ownSettingsIn =
+  (script: string) =>
+  (docker: CommandRunner, container: string, signal?: AbortSignal): ContainerSettings => {
+    const run = (...args: readonly string[]): Promise<CommandResult> => docker(["exec", container, "sh", "-c", script, "sh", "settings", ...args], { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    const scope = ["--scope", "container"];
+    return {
+      list: () => run("list", ...scope),
+      schema: () => run("schema"),
+      // `--` より後は、- で始まる値も引数の名前と読まれない
+      write: (key, value, revision) => run(value === null ? "unset" : "set", ...scope, ...BY, ...(revision === null ? [] : ["--if-revision", revision]), "--", key, ...(value === null ? [] : [value])),
+    };
+  };
+export const sessionOwnSettings = ownSettingsIn(IN_REPO);
+export const devOwnSettings = ownSettingsIn(IN_DEV);
+
 /** PC にある、ユーザーと所有PC の設定のファイルの中身。無いファイルは載せない */
-export type PcSettings = Partial<Readonly<Record<NdfWritableScope, string>>>;
+export type PcSettings = Partial<Readonly<Record<NdfPcFileScope, string>>>;
 
 /** 「PC だけ」の場所。ネットワークも作業場所も渡さない一時のコンテナの NDF に、PC の設定のファイルの中身を読ませる（session.sh の `settings`） */
 export const pcSettingsRunner =
   (docker: CommandRunner, argsOf: (command: SettingsCommand) => readonly string[], files: PcSettings, signal?: AbortSignal): SettingsRunner =>
   (command) => {
-    const without = ndfWritableScope.options.find((scope) => command === `without-${scope}`);
+    const without = ndfPcFileScope.options.find((scope) => command === `without-${scope}`);
     const input = JSON.stringify(Object.fromEntries(Object.entries(files).filter(([scope]) => scope !== without)));
     return docker(argsOf(command === "schema" || command === "version" ? command : "list"), { input, timeoutMs: ONE_OFF_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
   };
 
-export function pcSettingsPath(env: NodeJS.ProcessEnv, home: string, scope: NdfWritableScope): string {
+export function pcSettingsPath(env: NodeJS.ProcessEnv, home: string, scope: NdfPcFileScope): string {
   const config = env["XDG_CONFIG_HOME"];
   return join(config !== undefined && isAbsolute(config) ? config : join(home, ".config"), "ndf", "settings", `${scope}.json`);
 }
 
 export async function readPcSettings(env: NodeJS.ProcessEnv, home: string): Promise<PcSettings> {
-  const files: Partial<Record<NdfWritableScope, string>> = {};
-  for (const scope of ndfWritableScope.options) {
+  const files: Partial<Record<NdfPcFileScope, string>> = {};
+  for (const scope of ndfPcFileScope.options) {
     try {
       files[scope] = await readFile(pcSettingsPath(env, home, scope), "utf8");
     } catch (error) {
@@ -125,7 +151,8 @@ export async function readPcSettings(env: NodeJS.ProcessEnv, home: string): Prom
 
 const output = z.looseObject({
   items: z.array(z.unknown()),
-  metrics: z.looseObject({ format: z.unknown().optional(), ndf_version: z.string().nullish().catch(null) }),
+  // revisions はスコープごとの、読んだファイルと中身のハッシュ。revision は、読んだ後にファイルが変わったので断ったときの、今のハッシュ
+  metrics: z.looseObject({ format: z.unknown().optional(), ndf_version: z.string().nullish().catch(null), revisions: z.record(z.string(), z.record(z.string(), z.string())).optional().catch(undefined), revision: z.string().optional().catch(undefined) }),
   cause: z.looseObject({ kind: z.string(), detail: z.string().catch("") }).nullish().catch(null),
 });
 const definitionItem = z.looseObject({
@@ -171,6 +198,10 @@ export function writeOutcomeOf(result: CommandResult): { readonly refused: strin
   // settings を知らない前の NDF（2）か、ndf が無い
   return [2, 126, 127].includes(result.code) ? { refused: "" } : null;
 }
+
+/** 読んだ後にファイルが変わったので、NDF が書かずに断ったか */
+export const isStaleWrite = (result: CommandResult): boolean => result.code !== 0 && outputOf(result)?.metrics.revision !== undefined;
+
 const pathOf = (path: string | null | undefined): string | null => {
   if (path == null || path === "") return null;
   const short = shortPath(path);
@@ -281,6 +312,24 @@ export async function readNdfSettings(run: SettingsRunner, known: Definitions | 
     if (after?.metrics.format === FORMAT) removals.set(scope, new Map(parseAll(valueItem, after.items).map((item) => [item.key, item])));
   }
   return { reading: { ndf_version: version, definitions_digest: definitions.digest, problem: null, values: valuesOf(list.items, classes, removals), unknown }, definitions };
+}
+
+/** コンテナのスコープに今書いてある値と、ファイルの中身のハッシュ（ファイルが無ければ null）。NDF が読めなければ `refused`、今だけ読めなければ null */
+export async function readContainerValue(own: ContainerSettings, key: string): Promise<{ readonly refused: string } | { readonly value: unknown; readonly revision: string | null } | null> {
+  const listed = await own.list();
+  const outcome = writeOutcomeOf(listed);
+  if (outcome === null) return null;
+  if (outcome.refused !== null) return { refused: outcome.refused };
+  const list = outputOf(listed);
+  if (list?.metrics.format !== FORMAT) return null;
+  return { value: parseAll(valueItem, list.items).find((item) => item.key === key)?.value, revision: Object.values(list.metrics.revisions?.["container"] ?? {})[0] ?? null };
+}
+
+/** コンテナの NDF の、キーの定義。今だけ読めなければ null */
+export async function readContainerDefinitions(own: ContainerSettings): Promise<readonly NdfSettingDefinition[] | null> {
+  const result = await own.schema();
+  const schema = result.code === 0 ? outputOf(result) : null;
+  return schema?.metrics.format === FORMAT ? definitionsOf(schema.items) : null;
 }
 
 export type NdfSettingsReader = {

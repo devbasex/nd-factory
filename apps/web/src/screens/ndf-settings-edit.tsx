@@ -13,12 +13,12 @@ import { StatusBadge, type Tone } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { scopeName } from "./ndf-settings-scope.ts";
-import { type Blocked, blockedOf, type Change, type Changes, type ChangeStatus, choicesOf, currentOf, draftOf, isWritableScope, jsonOfDraft, latestChange, rangeText, type Scope, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
+import { type Blocked, blockedOf, type Change, changesAt, type Changes, type ChangeStatus, choicesOf, currentOf, draftOf, isWritableScope, jsonOfDraft, latestChange, rangeText, type Scope, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// ndf設定の変更（#752。detail/ndf-settings.md の「変更の画面」）。1 つのキーを、ユーザーか所有PC のスコープで追加・変更・削除する。
+// ndf設定の変更（#752。detail/ndf-settings.md の「変更の画面」）。1 つのキーを、ユーザー・所有PC・コンテナのスコープで追加・変更・削除する。
 // 入力欄は NDF の定義の形から作り、変えられるかと値の形は、API・nd ランタイムと同じ規則（core の ndf-setting.ts）で見る
 
 const STATUS: Readonly<Record<ChangeStatus, { tone: Tone; key: MessageKey }>> = {
@@ -33,11 +33,19 @@ const BLOCKED_KEYS: Readonly<Record<Blocked, MessageKey>> = {
   later: "settings.ndf.edit.blocked.later",
   unknown: "settings.ndf.edit.blocked.unknown",
   notAllowed: "settings.ndf.edit.blocked.notAllowed",
+  noContainer: "settings.ndf.edit.blocked.noContainer",
   managed: "settings.ndf.edit.blocked.managed",
   pending: "settings.ndf.edit.blocked.pending",
   runtime: "settings.ndf.edit.blocked.runtime",
+  runtimeContainer: "settings.ndf.edit.blocked.runtimeContainer",
   class: "settings.ndf.edit.blocked.class",
   form: "settings.ndf.edit.blocked.form",
+};
+// そのスコープの値が、どこまで効くか
+const REACH_KEYS: Readonly<Record<NdfWritableScope, MessageKey>> = {
+  user: "settings.ndf.edit.wide",
+  pc: "settings.ndf.edit.pc",
+  container: "settings.ndf.edit.container",
 };
 
 // 反映を待つ間の、読み直しの間隔と長さ。過ぎたら、ほかの値と同じ間隔に戻す
@@ -48,6 +56,8 @@ export type Editing = {
   readonly client: RouteClient<"R23">;
   readonly io: ScreenIo;
   readonly machineId: string;
+  // 見る場所（コンテナの ID か「PC だけ」）
+  readonly container: string;
   // サーバーが、この場所の値を最後に受けた時刻
   readonly receivedAt: string;
   // まだ読めていなければ null
@@ -56,15 +66,18 @@ export type Editing = {
 };
 
 /** ユーザーの設定の正本と、最近の変更。反映を待つ変更がある間は、`reloadValues` と一緒に短い間隔で読み直す */
-export function useChanges(client: RouteClient<"R23">, io: ScreenIo, machineId: string, receivedAt: string | null, live: boolean, reloadValues: () => void): { changes: Changes | null; reload: () => void } {
+export function useChanges(client: RouteClient<"R23">, io: ScreenIo, machineId: string, container: string, receivedAt: string | null, live: boolean, reloadValues: () => void): { changes: Changes | null; reload: () => void } {
   const spec = useMemo(
     (): ReadSpec<"R23", Changes | null> => ({
       reads: [{ op: "ndf_setting_changes.get", item: { machine_id: machineId } }],
       offline: "unreadable",
       returnTo: routePath("R23"),
-      select: (parts) => (parts["ndf_setting_changes.get"] ?? null) as Changes | null,
+      select: (parts) => {
+        const all = (parts["ndf_setting_changes.get"] ?? null) as Changes | null;
+        return all === null ? null : changesAt(all, container);
+      },
     }),
-    [machineId],
+    [machineId, container],
   );
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
@@ -90,7 +103,7 @@ export function ChangeBadge({ change, receivedAt }: { change: Change; receivedAt
 /** 選んだスコープの値の欄。変えられなければ、理由を出す */
 export function ScopeEditor({ row, scope, editing }: { row: SettingRow; scope: Scope; editing: Editing }) {
   const { t } = useI18n();
-  const blocked = blockedOf(row, scope);
+  const blocked = blockedOf(row, scope, editing.container, editing.changes?.container_writable);
   const rule = row.definition?.rule;
   if (blocked !== null || rule === undefined || !isWritableScope(scope)) {
     return (
@@ -106,7 +119,7 @@ export function ScopeEditor({ row, scope, editing }: { row: SettingRow; scope: S
 
 function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope: NdfWritableScope; rule: NdfSettingRule; editing: Editing; changes: Changes }) {
   const { t } = useI18n();
-  const { client, io, machineId, receivedAt, reload } = editing;
+  const { client, io, machineId, container, receivedAt, reload } = editing;
   const action = useSettingsAction(client, io, { returnTo: routePath("R23"), failed: "screens.me.failed", reload });
   const [removing, setRemoving] = useState(false);
   const online = io.online();
@@ -115,13 +128,13 @@ function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope
   const status = latest === undefined ? null : statusOf(latest, receivedAt);
   const show = (value: string): string => valueText(t, { value }, row.unit);
   const send = (value: string | null, expected: string | null) =>
-    action.run("ndf_setting_changes.create", { value }, { ids: { machine_id: machineId, scope, key: row.key }, check: { expected } }, value === null ? "settings.ndf.edit.removed" : "settings.ndf.edit.saved");
+    action.run("ndf_setting_changes.create", { value }, { ids: { machine_id: machineId, ...(scope === "container" ? { place: container } : {}), scope, key: row.key }, check: { expected } }, value === null ? "settings.ndf.edit.removed" : "settings.ndf.edit.saved");
   const next = row.after_removal?.find((a) => a.removed === scope);
   const inFile = valueOfScope(row, scope)?.value ?? null;
   return (
     <section className="nd-ndf-edit" data-part="ndf-edit">
       <h3>{t("settings.ndf.edit.title", { scope: scopeName(t, scope) })}</h3>
-      <p className="nd-note">{t(scope === "user" ? "settings.ndf.edit.wide" : "settings.ndf.edit.pc")}</p>
+      <p className="nd-note">{t(REACH_KEYS[scope])}</p>
       {scope === "user" && status !== "waiting" && current === null && inFile !== null ? <p data-part="ndf-file-only">{t("settings.ndf.edit.fileOnly", { value: show(inFile) })}</p> : null}
       {row.scope === scope || row.scope === "default" ? null : <p data-part="ndf-other-scope">{t("settings.ndf.edit.other", { scope: scopeName(t, row.scope) })}</p>}
       {latest === undefined || status === "done" ? null : (

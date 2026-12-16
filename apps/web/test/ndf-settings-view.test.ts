@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { SessionFeed } from "../src/screens/local/session-feed.ts";
-import { blockedOf, type Change, type Changes, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, matchesQuery, placesOf, rangeText, rowsOfReading, type SettingRow, statusOf, valueOfScope, valueText } from "../src/screens/ndf-settings-view.ts";
+import { blockedOf, type Change, type Changes, changesAt, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, matchesQuery, placesOf, rangeText, rowsOfReading, type SettingRow, statusOf, valueOfScope, valueText } from "../src/screens/ndf-settings-view.ts";
 
 // ndf設定（R23）の見る場所と行の組み立て（#752）
 
@@ -91,7 +91,7 @@ describe("値の表示", () => {
 
 describe("変更できるか", () => {
   const definition = { key: "flow.turns", class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, settable: true, rule: { type: "integer" } };
-  const blocked = (over: object | null, scope: "user" | "pc" | "container" | "repo" = "pc") => blockedOf({ definition: over === null ? undefined : { ...definition, ...over } } as unknown as SettingRow, scope);
+  const blocked = (over: object | null, scope: "user" | "pc" | "container" | "repo" = "pc", place: string = SES, writable?: boolean) => blockedOf({ definition: over === null ? undefined : { ...definition, ...over } } as unknown as SettingRow, scope, place, writable);
 
   it("ふつうの区分で、欄を作れて、そのスコープに置けるキーだけを変えられる。ほかは理由を返す", () => {
     expect(blocked({})).toBeNull();
@@ -106,6 +106,10 @@ describe("変更できるか", () => {
     expect(blocked({ settable: false })).toBe("form");
     expect(blocked({ rule: undefined })).toBe("form");
     expect(blocked(null)).toBe("unknown");
+  });
+
+  it("コンテナの値は、コンテナを見ていて、nd ランタイムが受け取れる版のときに変えられる", () => {
+    expect([blocked({}, "container", SES, true), blocked({}, "container", "pc", true), blocked({}, "container", SES, false), blocked({}, "pc", SES, false)]).toEqual([null, "noContainer", "runtimeContainer", null]);
   });
 });
 
@@ -124,8 +128,8 @@ describe("入力欄", () => {
 
 describe("変更の様子", () => {
   const READ = "2026-01-02T00:10:00.000Z";
-  const change = (over: Partial<Change> = {}): Change => ({ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000c001", scope: "pc", key: "flow.turns", value: "8", state: "applied", current: null, text: "", delivered: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:05:00.000Z", ...over }) as Change;
-  const changesOf = (changes: Change[], user_values: Changes["user_values"] = []): Changes => ({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", user_values, user_problems: [], changes }) as Changes;
+  const change = (over: Partial<Change> = {}): Change => ({ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000c001", scope: "pc", place: null, key: "flow.turns", value: "8", state: "applied", current: null, text: "", delivered: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:05:00.000Z", ...over }) as Change;
+  const changesOf = (changes: Change[], user_values: Changes["user_values"] = []): Changes => ({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_writable: true, user_values, user_problems: [], changes }) as Changes;
 
   it("見ている場所の値が、PC へ書いた後に届いて、初めて反映済みになる", () => {
     expect(statusOf(change(), READ)).toBe("done");
@@ -144,6 +148,13 @@ describe("変更の様子", () => {
     expect(currentOf(row, "pc", changesOf([]), READ)).toBe("5");
     expect(currentOf(row, "pc", changesOf([change({ updated_at: "2026-01-02T00:11:00.000Z" })]), READ)).toBe("8");
     expect(currentOf(row, "pc", changesOf([change({ state: "pending" })]), READ)).toBe("5");
+  });
+
+  it("ほかのコンテナの変更は、見ている場所の変更に数えない", () => {
+    const here = change({ scope: "container", place: SES, value: "1" });
+    const all = changesOf([change({ scope: "container", place: "dev-0" }), here, change()]);
+    expect(latestChange(changesAt(all, SES), "container", "flow.turns")).toBe(here);
+    expect(changesAt(all, "pc").changes.map((c) => c.scope)).toEqual(["pc"]);
   });
 
   it("行に出す変更は、同じスコープとキーの新しいもの。取り下げたものは除く", () => {

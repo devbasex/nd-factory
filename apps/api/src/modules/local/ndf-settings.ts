@@ -14,9 +14,11 @@ import {
   ndfViewCodec,
   ndfViewKey,
   type NdfViewRow,
+  type PlaceEntry,
   type SessionContainerRow,
   sessionContainerCodec,
   sessionContainerKey,
+  type SessionContainerState,
 } from "@nd-factory/contracts/rows/local";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -97,11 +99,10 @@ export async function ndfSettingsViewed(db: Db, machineId: string, nowMs: number
   return view !== null && nowMs - Date.parse(view.viewed_at) <= VIEW_WINDOW_MS ? view.place : null;
 }
 
-// このマシンにある場所か。削除したセッションと、マシンが知らせていない開発コンテナの値は残さない
-async function knownPlace(db: Db, machine: Reporter, place: string): Promise<boolean> {
-  if (place === NDF_PC_PLACE) return true;
-  if (!isSessionContainer(place)) return machine.places?.some((p) => p.container_id === place) === true;
-  return (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local")) !== null;
+// コンテナの今の状態。削除したセッションと、マシンが知らせていない開発コンテナは null
+export async function containerStateOf(db: Db, machine: Reporter, place: string): Promise<PlaceEntry["state"] | SessionContainerState | null> {
+  if (!isSessionContainer(place)) return machine.places?.find((p) => p.container_id === place)?.state ?? null;
+  return (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local"))?.row.state ?? null;
 }
 
 const isUnsafe = (value: unknown): boolean => typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER;
@@ -119,7 +120,8 @@ function storableDefinition(definition: NdfSettingDefinition): NdfSettingDefinit
 export async function ndfSettingReportsCreate(db: Db, machine: Reporter, request: NdfSettingReportRequest, nowMs: number): Promise<{ result: "recorded" | "closed"; definitions_wanted: boolean }> {
   const { reading, definitions } = request;
   const { machine_id: machineId } = machine;
-  if (!(await knownPlace(db, machine, reading.place))) return { result: "closed", definitions_wanted: false };
+  // このマシンに無い場所の値は残さない
+  if (reading.place !== NDF_PC_PLACE && (await containerStateOf(db, machine, reading.place)) === null) return { result: "closed", definitions_wanted: false };
   const expire_at = Math.floor(nowMs / 1000) + RETENTION_SECONDS;
   const digest = reading.definitions_digest;
   if (digest !== null && definitions !== undefined) await writeAtomically(db, [overwrite(rowToCreate(ndfSchemaCodec, { version: 1, machine_id: machineId, digest, definitions: definitions.map(storableDefinition), expire_at }))]);

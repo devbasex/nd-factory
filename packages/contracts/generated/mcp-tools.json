@@ -16105,6 +16105,9 @@
                     "type": "string",
                     "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
+                  "container_writable": {
+                    "type": "boolean"
+                  },
                   "user_values": {
                     "maxItems": 500,
                     "type": "array",
@@ -16168,7 +16171,19 @@
                           "type": "string",
                           "enum": [
                             "user",
-                            "pc"
+                            "pc",
+                            "container"
+                          ]
+                        },
+                        "place": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "key": {
@@ -16270,6 +16285,7 @@
                       "required": [
                         "change_id",
                         "scope",
+                        "place",
                         "key",
                         "value",
                         "state",
@@ -16285,6 +16301,7 @@
                 },
                 "required": [
                   "machine_id",
+                  "container_writable",
                   "user_values",
                   "user_problems",
                   "changes"
