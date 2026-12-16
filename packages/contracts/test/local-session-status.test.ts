@@ -107,6 +107,20 @@ describe("contextUsage", () => {
     expect(contextUsage({ used_percentage: 63, window_size: 400_000 })).toEqual({ text: "252k", level: "plain" });
   });
 
+  // 作り物のしきい値。値は NDF が決める
+  it.each([
+    [119_999, "119k / 150k", "plain"],
+    [120_000, "120k / 150k", "note"],
+    [149_999, "149k / 150k", "note"],
+    [150_000, "150k / 150k", "reached"],
+  ])("NDF のしきい値が届いていれば、%d は使用率が低くても %s・%s", (used_tokens, text, level) => {
+    expect(contextUsage({ used_tokens, used_percentage: 12, decide_from: 120_000, limit: 150_000 })).toEqual({ text, level });
+  });
+
+  it("運用上限に届かなくても、使用率の警告は残す", () => {
+    expect(contextUsage({ used_tokens: 190_000, used_percentage: 95, decide_from: 300_000, limit: 350_000 })?.level).toBe("warn");
+  });
+
   it.each([undefined, {}, { used_percentage: 63 }, { window_size: 400_000 }, { used_percentage: 101, window_size: 400_000 }])("量が分からない %j は null", (context) => {
     expect(contextUsage(context)).toBeNull();
   });
