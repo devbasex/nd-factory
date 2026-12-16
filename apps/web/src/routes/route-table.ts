@@ -77,12 +77,16 @@ export function machineSettingsPath(machineId: string | undefined, item: "enviro
 
 /**
  * プロジェクトの文書を開く path。リポジトリと文書のパスを省くと、主のリポジトリの最初の文書を開く。
- * ref は文書の版（branch:<名前>・tag:<名前>・pr:<番号>・commit:<SHA>）で、省くと設定で決めたブランチの先頭
+ * ref は文書の版（branch:<名前>・tag:<名前>・pr:<番号>・commit:<SHA>）で、省くと設定で決めたブランチの先頭。
+ * doc は共有文書の ID で、渡すときは repo と path を渡さない。repo に SHARED_DOCUMENTS を渡すと、共有文書の一覧を開く
  */
-export function documentsPath(projectId: string, query: { readonly repo?: string; readonly ref?: string; readonly path?: string; readonly view?: "source" }, hash = ""): string {
+export function documentsPath(projectId: string, query: { readonly repo?: string; readonly doc?: string; readonly ref?: string; readonly path?: string; readonly view?: "source" }, hash = ""): string {
   const search = new URLSearchParams(query).toString();
   return `${routePath("R22").replace(":projectId", encodeURIComponent(projectId))}${search === "" ? "" : `?${search}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
 }
+
+/** 設定の「チーム」で、プロジェクトの設定を開く path */
+export const projectSettingsPath = (teamId: string, projectId: string): string => teamSettingsPath(teamId, { item: "projects", project: projectId }, "");
 
 /** 設定の「自分の仕事」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;

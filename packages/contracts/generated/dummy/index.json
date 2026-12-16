@@ -43,6 +43,7 @@
   "documents.list": "documents.list.json",
   "documents.get": "documents.get.json",
   "documents.search": "documents.search.json",
+  "documents.history": "documents.history.json",
   "work_repositories.create": "work_repositories.create.json",
   "themes.list": "themes.list.json",
   "themes.get": "themes.get.json",

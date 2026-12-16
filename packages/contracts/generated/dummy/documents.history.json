@@ -1,0 +1,94 @@
+{
+  "operation": "documents.history",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "document_id": "doc_01935b4e-7c2a-7d10-8f3e-00000000c001",
+        "repository": "acme/shared",
+        "versions": [
+          {
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "committed_at": "2026-01-02T00:00:00.000Z",
+            "deleted": false
+          },
+          {
+            "commit": "ffffffffffffffffffffffffffffffffffffffff",
+            "committed_at": "2026-01-01T00:00:00.000Z",
+            "deleted": false
+          }
+        ]
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "document_id": "doc_01935b4e-7c2a-7d10-8f3e-00000000c001",
+        "repository": "acme/shared",
+        "versions": [
+          {
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "committed_at": "2026-01-02T00:00:00.000Z",
+            "deleted": true
+          },
+          {
+            "commit": "ffffffffffffffffffffffffffffffffffffffff",
+            "committed_at": "2026-01-01T00:00:00.000Z",
+            "deleted": false
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repo_not_in_project"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "documents_unreadable"
+    },
+    {
+      "ok": false,
+      "status": 503,
+      "reason": "github_rate_limited"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "shared_document_place_unset"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "document_not_found"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

@@ -203,6 +203,7 @@ sequenceDiagram
 | I36 | 仕事のリポジトリの名前・テーマ・文書・件数は、本人と、本人がそのプロジェクトを名指しで選んだ委任だけに見せる | 守る | [仕事のリポジトリとテーマ](detail/work-repository.md#受け持つ不変条件) |
 | I37 | 「1 人だけ」のチームの席は、いつも 1 つ | 守る | 同上 |
 | I38 | 仕事のリポジトリが `private` でなければ、登録・相談・push をしない | 守る | 同上 |
+| I41 | 同じリポジトリを共有文書の置き場にするほかのプロジェクトの文書は、画面・API・検索・件数に出ない | 守る | [文書ビューア](detail/documents.md#受け持つ不変条件) |
 
 ## 主な決定と理由
 
@@ -306,7 +307,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | --- | --- |
 | ミッションモード（承認済みの設計。画面はまだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
-| 共有文書（置き場を決める所だけができている） | [shared-documents.md](shared-documents.md) と [mock/](mock/README.md#共有文書のモックを見る) |
+| 共有文書（置き場を決める所と、読む所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（承認済みの設計。まだ作っていない） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
@@ -362,7 +363,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 動いている。同時実行の上限は [ランナー](detail/runner.md#同時実行の上限) にある |
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
-| F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | 版を選んで Markdown と HTML を読み、検索できる（[文書ビューア](detail/documents.md)） |
+| F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | 版を選んで Markdown と HTML を読み、検索できる（[文書ビューア](detail/documents.md)）。[共有文書](detail/documents.md#共有文書) も読める |
 | F39 | NDF の設定を、ユーザー・所有PC・コンテナ・リポジトリのスコープごとに読み、追加・編集・削除する | 本人。読むだけなら、範囲を選んだ委任も | S17 | 一部。読むところまで（[ndf設定](detail/ndf-settings.md)） |
 | F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/machines.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | これから（[ミッションモード](mission-mode.md#最初の画面)） |

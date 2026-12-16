@@ -309,6 +309,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/documents/history",
+    "operation": "documents.history",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/work_repositories/create",
     "operation": "work_repositories.create",
     "endpoint": "user"

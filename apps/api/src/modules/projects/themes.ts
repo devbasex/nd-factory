@@ -7,7 +7,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { failed } from "../teams/rules.ts";
 import type { ByteCache } from "./byte-cache.ts";
 import { titleOf } from "./document-title.ts";
-import { baseName, bodiesOf, branchVersion, byPath, directoryOf, type File, formatOf, headOf, MAX_DOCUMENTS, placesOf, reading, recordOf, titledOf, treeOf } from "./documents.ts";
+import { baseName, bodiesOf, branchVersion, byPath, directoryOf, type File, formatOf, headOf, MAX_DOCUMENTS, placesOf, reading, titledOf, treeOf, updatedAtOf } from "./documents.ts";
 import type { GithubContents } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { personOf, repositoriesOf, workProjectOf } from "./rows.ts";
@@ -23,8 +23,6 @@ type FolderRow = ThemeSet["folders"][number];
 const THEME_FILE = "theme.md";
 const MAX_THEMES = 100;
 const MAX_FOLDERS = 300;
-// フォルダの最後のコミットを、1 回の GraphQL で読む数。GitHub は履歴をたどるので、小さく分けて並べて読む
-const BATCH_HISTORIES = 20;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
@@ -88,33 +86,6 @@ async function workOf(github: GithubContents, repository: RepositoryRow, cache: 
       themes: withProblems(read.map(({ path, oid }) => ({ path, file: readThemeFile(texts.get(oid) ?? "") }))),
     },
   };
-}
-
-// フォルダごとの、最後のコミットの時刻
-async function updatedAtOf(github: GithubContents, repository: string, { commit, committedAt }: Work, folders: readonly string[], cache: ByteCache): Promise<ReadonlyMap<string, string>> {
-  const found = new Map<string, string>([[".", committedAt]]);
-  const keyOf = (folder: string) => `updated:${repository}@${commit}:${folder}`;
-  const wanted = [...new Set(folders)].filter((folder) => {
-    const hit = cache.get(keyOf(folder));
-    if (hit !== undefined) found.set(folder, hit);
-    return !found.has(folder);
-  });
-  const batches = Array.from({ length: Math.ceil(wanted.length / BATCH_HISTORIES) }, (_, k) => wanted.slice(k * BATCH_HISTORIES, (k + 1) * BATCH_HISTORIES));
-  await Promise.all(
-    batches.map(async (batch) => {
-      const fields = batch.map((_, k) => `h${k}: history(first: 1, path: $h${k}) { nodes { committedDate } }`).join(" ");
-      const { at } = await github.query(`at: object(oid: ${JSON.stringify(commit)}) { ... on Commit { ${fields} } }`, batch.map((_, k) => `, $h${k}: String!`).join(""), Object.fromEntries(batch.map((folder, k) => [`h${k}`, folder])));
-      batch.forEach((folder, k) => {
-        const { nodes } = recordOf(recordOf(at)[`h${k}`]);
-        const date = Array.isArray(nodes) ? recordOf(nodes[0])["committedDate"] : undefined;
-        if (typeof date !== "string") return;
-        const iso = new Date(date).toISOString();
-        found.set(folder, iso);
-        cache.set(keyOf(folder), iso);
-      });
-    }),
-  );
-  return found;
 }
 
 const rowOf = ({ path, folder, file, problem }: Theme, updatedAt: ReadonlyMap<string, string>): ThemeRow => ({

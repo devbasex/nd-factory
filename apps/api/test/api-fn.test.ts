@@ -235,8 +235,8 @@ describe("defaultApiDeps", () => {
     expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(19);
   });
 
-  it("操作の表の F4〜F6・F8・F38・F43 の操作は 25 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(25);
+  it("操作の表の F4〜F6・F8・F38・F43 の操作は 26 ある", () => {
+    expect(PROJECT_OPERATIONS).toHaveLength(26);
   });
 
   it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 24 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
