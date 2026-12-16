@@ -92,7 +92,7 @@ const choose = (host: HTMLElement, label: string, value: string) =>
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
-const projectsShown = (host: HTMLElement) => [...host.querySelectorAll(".nd-choice")].map((l) => l.textContent);
+const projectsShown = (host: HTMLElement) => [...host.querySelectorAll('input[type="checkbox"]')].map((box) => box.closest("label")?.textContent);
 const exact = (host: Element, name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name);
 const dialog = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="dialog"]');
 
@@ -121,7 +121,7 @@ describe("シークレットの登録", () => {
     typeInto(field(host, "名前"), "ACME_API_KEY");
     expect(field(host, "値")!.type).toBe("password");
     typeInto(field(host, "値"), VALUE);
-    click(host.querySelector(".nd-choice input"));
+    click(host.querySelector('input[type="checkbox"]'));
     click(exact(host, "登録"));
     await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
     expect(sent("secrets.create")).toEqual([{ holder: "user", name: "ACME_API_KEY", kind: "env", delivery: "always", value: VALUE, project_ids: [PROJECT_A], idempotency_key: expect.any(String) }]);

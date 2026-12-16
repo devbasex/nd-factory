@@ -681,7 +681,7 @@ describe("手元の問いに画面から答える（#400）", () => {
   const asked = JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: INPUT }] } });
   const answeredLine = JSON.stringify({ type: "user", uuid: "u-2", timestamp: "2026-01-02T00:00:01.000Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_q", content: "案 B" }] } });
   const asking = (over: Row = {}): World => worldOf({ main: chunks([asked], 1000), session: sessionRow({ open_questions: [QUESTION], ...over }) });
-  const option = (host: HTMLElement, label: string) => [...host.querySelectorAll(".nd-choice")].find((l) => l.textContent === label)?.querySelector("input");
+  const option = (host: HTMLElement, label: string) => [...host.querySelectorAll(".nd-choice-item label")].find((l) => l.textContent === label)?.querySelector("input");
   const texts = (host: HTMLElement) => host.querySelectorAll('.nd-question-card .nd-field input');
   // 送信中の記録のロックの名前は、時計と関係なく解ける要約値（crypto.subtle）で決まるので、本物の時間でも待つ
   const press = async (host: HTMLElement, name: string) => {

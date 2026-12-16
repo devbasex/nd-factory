@@ -139,6 +139,24 @@ export async function smallTargets(page: Page): Promise<string[]> {
   });
 }
 
+// 見える印が 20 px でないか、名前の文字と縦の中央がずれたチェックボックスとラジオボタン（#928）。1 つも無ければ、それも返す
+export async function oddChoices(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLInputElement>('input:is([type="checkbox"], [type="radio"])')].filter((e) => e.checkVisibility());
+    if (all.length === 0) return ["チェックボックスもラジオボタンも無い"];
+    return all.flatMap((e) => {
+      const mark = getComputedStyle(e, "::before");
+      const text = document.createRange();
+      text.setStartAfter(e);
+      text.setEndAfter(e.parentElement!.lastChild!);
+      const [box, name] = [e.getBoundingClientRect(), text.getBoundingClientRect()];
+      const off = Math.abs(box.top + box.height / 2 - (name.top + name.height / 2));
+      const ok = getComputedStyle(e).appearance === "none" && mark.width === "20px" && mark.height === "20px" && off <= 1;
+      return ok ? [] : [`${text.toString().trim()} ${mark.width}x${mark.height} 中央のずれ ${off}`];
+    });
+  });
+}
+
 // 文言が枠からはみ出したボタンと見出し（#690）。省略記号で切ると決めた要素と、幅を持たない inline の要素は数えない
 export async function overflowingLabels(page: Page): Promise<string[]> {
   return page.evaluate(() => {

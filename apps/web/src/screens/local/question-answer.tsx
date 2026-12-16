@@ -100,7 +100,7 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
             {question.header === null ? null : <p className="nd-note">{question.header}</p>}
             {question.options.map((option, j) => (
               <div key={option.label} className="nd-choice-item">
-                <label className="nd-choice">
+                <label>
                   <input
                     type={question.multiSelect ? "checkbox" : "radio"}
                     name={`${name}-${i}`}

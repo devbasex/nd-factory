@@ -232,7 +232,7 @@ function Settings({ value, editing }: { value: Reading; editing: Editing }) {
         ))}
       </div>
       <TextField label={t("settings.ndf.search")} value={query} onChange={setQuery} saved={query} />
-      <label className="nd-choice">
+      <label>
         <input type="checkbox" checked={only} onChange={(event) => setOnly(event.target.checked)} /> {t("settings.ndf.onlyScope", { scope: scopeName(t, scope) })}
       </label>
       {rows.length === 0 ? <p role="status">{t("settings.ndf.noMatch")}</p> : null}

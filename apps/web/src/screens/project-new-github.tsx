@@ -154,7 +154,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
             <fieldset key={candidate.installation_id} className="nd-choices" data-link-installation={candidate.account}>
               <legend>{t("screens.projectNew.github.allow", { account: candidate.account })}</legend>
               {candidate.repositories.map((repo) => (
-                <label key={repo.repository_id} className="nd-choice">
+                <label key={repo.repository_id}>
                   <input type="checkbox" name="allowed_repositories" value={repo.name} checked={!excluded.has(repo.repository_id)} onChange={(event) => toggle(repo.repository_id, event.target.checked)} />
                   <span>{repo.name}</span>
                 </label>

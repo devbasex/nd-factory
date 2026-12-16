@@ -211,7 +211,7 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
         <fieldset className="nd-choices" aria-describedby={errors["option"] === undefined ? undefined : `${reasonId}-option-error`}>
           <legend>{t("fields.approvals_answer.option.label")}</legend>
           {[...ask.options.map((o) => o.label), ""].map((label) => (
-            <label key={label} className="nd-choice">
+            <label key={label}>
               <input type="radio" name={`${reasonId}-option`} value={label} checked={option === label} onChange={() => setOption(label)} />
               {label === "" ? t("local.ask.noOption") : label === ask.recommendation.option ? `${label}（${t("local.ask.recommended")}）` : label}
             </label>

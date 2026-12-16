@@ -1,6 +1,7 @@
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { expect, test } from "@playwright/test";
 import { listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
+import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 標準の質問（AskUserQuestion）のカード（#624）。選択肢の説明と見本・直前の本文のリンク・下書き・複数の問いと複数選択への答え
@@ -66,6 +67,7 @@ test("説明と見本と直前の本文のリンクが出て、複数の問い�
   await card.getByRole("radio", { name: "古い順" }).check();
   await card.getByRole("checkbox", { name: "設計書" }).check();
   await card.getByRole("checkbox", { name: "実装" }).check();
+  expect(await oddChoices(page)).toEqual([]);
   await card.getByRole("textbox", { name: "ほかの回答を入力する" }).nth(1).fill("e2e の見本");
   await card.getByRole("button", { name: "回答を送信" }).click();
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([

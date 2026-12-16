@@ -445,7 +445,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
     <div data-part="machine-teams">
       <p className="nd-note">{t("screens.me.machines.teams.help")}</p>
       <ActionNotes action={action} online={online} />
-      <ul>
+      <ul className="nd-queue">
         {(teams ?? []).map((team) => (
           <li key={team.team_id}>
             <label>
@@ -457,7 +457,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
                 onChange={(event) => (event.target.checked ? send(team.team_id, { use: "on" }) : setTurningOff(team))}
               />
               {team.name}
-            </label>{" "}
+            </label>
             <span className="nd-note">{projectsOf(team.team_id).join("・")}</span>
           </li>
         ))}
