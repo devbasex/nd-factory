@@ -89,9 +89,10 @@ function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "syst
   }
 }
 
-// 読み直しても変わらない、単位の指紋。読み直すと変わる番号と、後から足される続き・結果を除いた先頭の文から作る
+// 指紋に入れない項目。読み直すと変わる番号と、後から足される続き・結果
 const CHANGING: ReadonlySet<string> = new Set(["key", "lastAt", "outputTokens", "source", "line", "count", "types", "units", "result", "resultAgentId", "output", "summary", "images"]);
 const MARK_CHARS = 500;
+/** 読み直しても変わらない、単位の指紋。変わる項目を除いた先頭の文から作る。テストが確かめるために書き出す @internal */
 export function markOf(unit: DisplayUnit): string {
   const text = JSON.stringify(unit, (name, value: unknown) => (CHANGING.has(name) ? undefined : value)).slice(0, MARK_CHARS);
   // 32 ビットの FNV-1a。端末に残るのは数だけで、文は読み戻せない
