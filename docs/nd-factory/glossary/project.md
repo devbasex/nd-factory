@@ -17,5 +17,6 @@
 | 文書ビューア | — | プロジェクトのリポジトリにある仕様書・設計書（Markdown と HTML）を、GitHub App の導入で読み、nd-factory の画面に出す機能 | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の置き場 | — | 文書ビューアが文書を探す、リポジトリの中のディレクトリ。リポジトリごとに持ち主が決め、既定は docs | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の版 | — | 文書ビューアで読むコミット。ブランチ・タグ・Pull Request・コミットのどれかで指し、読み始めたときのコミットに決まる | — | — | `docs/nd-factory/detail/documents.md` |
-| 仕事のリポジトリ | — | 利用者が、雑多な構想や業務をためる自分のリポジトリ。仮の名前。1 人のチームのプロジェクトとして扱い、本人だけが見られる | — | — | `docs/nd-factory/mission-mode.md` |
-| テーマ | — | 仕事のリポジトリの中の、1 つの考えごと。ねらい・決めたことと理由・まだ決めていないことを文書に持つ。仮の名前 | — | — | `docs/nd-factory/mission-mode.md` |
+| 仕事のリポジトリ | — | 利用者が、雑多な構想や業務をためる自分のリポジトリ。専用の 1 人のチームのプロジェクトとして登録し、nd-factory では本人だけが見られる。1 人に 1 つ | — | — | `docs/nd-factory/mission-work.md` |
+| テーマ | — | 仕事のリポジトリの中の、1 つの考えごと。theme.md のあるフォルダを指し、ねらい・決めたことと理由・まだ決めていないこと・次に考えることを文書に持つ | — | — | `docs/nd-factory/mission-work.md` |
+| 材料 | — | 利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。相談の AI が読むだけで、元のプロジェクトには書かない | — | — | `docs/nd-factory/mission-work.md` |

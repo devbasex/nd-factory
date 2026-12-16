@@ -19,15 +19,13 @@ export type SearchCommandProps = {
   teamId: string | null;
   // 持ち主のチーム
   owned: readonly { team_id: string; name: string }[];
-  // すべてのチームの、マシン別の一覧にする
-  onMachineList: () => void;
   // そのチームのセッションの一覧にする
   onTeamList: (teamId: string) => void;
   // 左ペインの開閉。横に並べない幅では null
   side: { open: boolean; toggle: () => void } | null;
 };
 
-export function SearchCommand({ feed, teamId, owned, onMachineList, onTeamList, side }: SearchCommandProps) {
+export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchCommandProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [shown, setShown] = useState<"search" | "newSession" | null>(null);
@@ -42,11 +40,10 @@ export function SearchCommand({ feed, teamId, owned, onMachineList, onTeamList, 
     } else if ("toggle" in go) {
       close();
       side?.toggle();
-    } else if ("open" in go && go.open === "newSession") setShown("newSession");
+    } else if ("open" in go) setShown("newSession");
     else {
       close();
-      if ("teamList" in go) onTeamList(go.teamList);
-      else onMachineList();
+      onTeamList(go.teamList);
       void navigate(routePath("R2"), { state: { showList: true } });
     }
   };

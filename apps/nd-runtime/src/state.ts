@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { HOST_CONTAINER_ID, keyStorage, machineState, placeContainerId } from "@nd-factory/contracts/rows/local";
+import { HOST_CONTAINER_ID, keyStorage, machineState, containerId } from "@nd-factory/contracts/rows/local";
 import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
@@ -61,7 +61,7 @@ const devContainerChoiceSchema = z.object({
   /** 作り直しても同じコンテナとみなす単位（dev-containers.ts の `unitOf`） */
   unit: z.string(),
   /** 会話のコンテナの ID。作り直しても変えない */
-  container_id: placeContainerId,
+  container_id: containerId,
   shown: z.boolean(),
   /** 最後に設置した Docker のコンテナの ID と名前。まだなら null */
   installed: z.object({ docker_container_id: z.string(), name: z.string() }).nullable(),

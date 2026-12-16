@@ -23,7 +23,7 @@ export const API_URL = "https://api.example.com";
 export const SOCKET_URL = "wss://ws.example.com/prod";
 export const HEARTBEAT_PATH = "/v1/machine/heartbeats/create";
 export const INCARNATION = "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c";
-export const LIMITS = { maxStoredBytes: 1_073_741_824, maxRequestsPerMinute: 120, maxMachinesPerUser: 10, minRuntimeVersion: "0.2.0" };
+export const LIMITS = { maxStoredBytes: 1_073_741_824, maxRequestsPerMinute: 120, maxMachinesPerUser: 10, minRuntimeVersion: "0.3.0" };
 
 const id = <K extends string>(kind: K, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}` as `${K}_${string}`;
 export const OWNER = id("usr", 1);
@@ -164,7 +164,7 @@ export async function send(e: Env, options: SendOptions = {}): Promise<HttpRespo
   const requestNonce = `request-nonce-${(counter += 1)}`;
   const key = options.key ?? e.key;
   const headers: Record<string, string> = { "nd-request-nonce": requestNonce };
-  if (options.version !== null) headers["nd-runtime-version"] = options.version ?? "0.2.0";
+  if (options.version !== null) headers["nd-runtime-version"] = options.version ?? "0.3.0";
   if (token !== null) headers["authorization"] = `Bearer ${token}`;
   if (options.proof !== false && token !== null) {
     headers["dpop"] = await createDpopProof(

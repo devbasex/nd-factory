@@ -8,7 +8,7 @@ import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import { record } from "../machines/registry.ts";
 import { readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
-import { isExpired, readSession } from "./rows.ts";
+import { isExpired, isPcConversation, readSession } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -43,7 +43,7 @@ async function readInputs(db: Db, machineId: string, nowMs: number): Promise<Loc
     const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `MACHINE#${machineId}` }, sort: { column: "sk", op: "begins_with", value: "INPUT#" } }, { consistent: true, startKey });
     for (const raw of page.items) {
       const read = readRow(localInputCodec, raw);
-      if (read.ok && !isExpired(read.row.expire_at, nowMs)) rows.push(read.row);
+      if (read.ok && !isExpired(read.row.expire_at, nowMs) && !isPcConversation(read.row)) rows.push(read.row);
     }
     startKey = page.lastKey;
   } while (startKey !== null);

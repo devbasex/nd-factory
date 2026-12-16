@@ -8,7 +8,7 @@
 
 手元の会話は NDF の中継に頼らず、Claude Code の hook で見つける。NDF が中継とオーガナイザーを消すためである。
 
-扱う会話は、コンテナの中のものだけにする。nd ランタイムの側は済んでいる。サービスの側は、検証機の nd ランタイムを 0.3.0 に更新してから変える（[残りの変更](detail/machines.md#会話を扱う範囲をコンテナの中だけにする)）。
+扱う会話は、コンテナの中のものだけにする。nd ランタイムもサービスも画面も、PC のシェルの会話を扱わない（[残りの後片付け](detail/machines.md#会話を扱う範囲をコンテナの中だけにする)）。
 
 ## マイルストーン
 
@@ -108,7 +108,7 @@
 
 ### ミッションモード
 
-長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、オーナーの承認まで、ほかの Issue（[#804](https://github.com/devbasex/nd-factory/issues/804)〜[#806](https://github.com/devbasex/nd-factory/issues/806)）を始めない。承認の後の順は [実装の順](mission-mode.md#実装の順) の案にあり、承認されたら波としてここへ移す。
+長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[自分の仕事を進める場](mission-work.md)）も承認が済んだ。次は [#813](https://github.com/devbasex/nd-factory/issues/813) で、その後に [#804](https://github.com/devbasex/nd-factory/issues/804) へ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
 
 ## 波の決まり
 

@@ -38,7 +38,7 @@ function RunProgress({ entry, now }: { entry: QueueEntry; now: number }) {
   if (step === null && run.started_at === null) return null;
   return (
     <p className="nd-local-meta" data-part="run-progress">
-      {step === null ? null : <span>{t(group === "failed" ? "local.runs.stoppedStep" : "local.queue.run.step", { step: step.label })}</span>}
+      {step === null ? null : <span>{t(group === "failed" ? "local.queue.run.stoppedStep" : "local.queue.run.step", { step: step.label })}</span>}
       {step === null || step.place === null ? null : <span>{t("local.queue.run.place", step.place)}</span>}
       {run.started_at === null ? null : (
         <span className="nd-note">{t("local.queue.run.elapsed", { time: formatElapsed(run.started_at, group === "running" ? now : Date.parse(run.updated_at), { locale, timeZone }) })}</span>

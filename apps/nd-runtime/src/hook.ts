@@ -1,6 +1,6 @@
 import { mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { placeContainerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR, PROJECTS_LINKS, RELAY_ROOT } from "./collect.ts";
@@ -10,6 +10,7 @@ import type { Io } from "./io.ts";
 import { closeSessionMessages, startWork, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
+import { continueChain } from "./relay-chain.ts";
 import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
@@ -83,7 +84,8 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     if ("source" in input && input.source === "compact") return 0;
     const startedMs = opts.startedMs ?? createClock().epochMs();
     // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
-    const receives = dev === null && !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+    const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+    const receives = dev === null && interactive;
     if (opts.wait === true) {
       if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") {
         // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
@@ -92,7 +94,10 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       }
       // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
       if (!receives) return 0;
-      const text = await waitForMessage(relay, input.session_id, startedMs, signal);
+      const claude = await claudeProcess(io.env);
+      // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
+      const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
+      const text = await waitForMessage(relay, input.session_id, startedMs, signal, listening);
       if (text === null) return 0;
       io.err(text);
       return 2;
@@ -101,22 +106,17 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       if (input.hook_event_name !== "UserPromptSubmit") return 0;
       // hook を置く前から続いている会話には、始まりの知らせが来ない。次の発言で知らせる
       const transcriptPath = input.transcript_path;
-      if (dev !== null && transcriptPath !== undefined && !(await exists(sessionPath(relay, input.session_id)))) await writeSession(dev, { ...input, transcript_path: transcriptPath }, io, noRelay);
+      if (dev !== null && transcriptPath !== undefined && !(await exists(sessionPath(relay, input.session_id)))) await writeSession(dev, { ...input, transcript_path: transcriptPath }, io, { noRelay, interactive });
       if (receives) await startWork(relay, input.session_id, startedMs);
       if (!noRelay) await startWorking(relay, input.session_id, startedMs, io.env);
       return 0;
     }
 
     if (input.hook_event_name === "SessionEnd") {
-      await rm(sessionPath(relay, input.session_id), { force: true });
-      await rm(workingPath(relay, input.session_id), { force: true });
-      await rm(backgroundPath(relay, input.session_id), { force: true });
-      await rm(statusPath(relay, input.session_id), { force: true });
-      await closeSessionQuestions(relay, input.session_id);
-      await closeSessionMessages(relay, input.session_id);
+      await closeSession(relay, input.session_id);
       return 0;
     }
-    await writeSession(container, input, io, noRelay);
+    await writeSession(container, input, io, { noRelay, interactive });
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
     io.err("nd ランタイム: この会話を画面と連携するファイルを読み書きできませんでした");
@@ -129,10 +129,12 @@ const sessionPath = (relay: string, id: string): string => join(relay, "sessions
 type HookPlace = { readonly id: string; readonly dir: string; /** 画面から表示を始めた開発コンテナ */ readonly dev?: true };
 
 /** 会話のセッションファイルを書く。前の作業の印は消す */
-async function writeSession(container: HookPlace, input: { session_id: string; transcript_path: string; cwd?: string | undefined }, io: Io, noRelay: boolean): Promise<void> {
+async function writeSession(container: HookPlace, input: { session_id: string; transcript_path: string; source?: string | undefined; cwd?: string | undefined }, io: Io, { noRelay, interactive }: { noRelay: boolean; interactive: boolean }): Promise<void> {
   const relay = container.dir;
   const configDir = io.env.CLAUDE_CONFIG_DIR;
   const claude = await claudeProcess(io.env);
+  // つなぎが分からなくても、会話は送る
+  const continues = interactive && claude !== null ? await continueChain(relay, { id: input.session_id, source: input.source }, claude, io.env).catch(() => null) : null;
   const file = {
     session_id: input.session_id,
     name: basename(input.cwd ?? ""),
@@ -144,6 +146,7 @@ async function writeSession(container: HookPlace, input: { session_id: string; t
     ...(configDir === undefined || configDir === "" ? {} : { config_dir: configDir }),
     ...(noRelay ? { relay: false } : {}),
     ...(claude === null ? {} : { process: claude }),
+    ...(continues === null ? {} : { continues }),
   };
   if (isSkipped(parseSessionFile(file, input.session_id, container.id))) throw new Error("セッションファイルの形が合わない");
   await mkdir(join(relay, "sessions"), { recursive: true, mode: 0o700 });
@@ -151,6 +154,9 @@ async function writeSession(container: HookPlace, input: { session_id: string; t
   // 落ちた会話を続けたときに、前の作業と裏の作業の印を残さない
   await rm(workingPath(relay, input.session_id), { force: true });
   await rm(backgroundPath(relay, input.session_id), { force: true });
+  // 中継が切り替えのときに止めた前の会話には、SessionEnd が来ないことがある
+  const previous = continues?.at(-1);
+  if (previous !== undefined) await closeSession(relay, previous);
   await writeFileAtomic(sessionPath(relay, input.session_id), JSON.stringify(file), 0o600);
 }
 
@@ -163,6 +169,13 @@ async function noteProjects(relay: string, projects: string): Promise<void> {
   await symlink(real, join(links, sha256Hex(real).slice(0, 16))).catch((error: unknown) => {
     if (!isErrno(error, "EEXIST")) throw error;
   });
+}
+
+/** 終わった会話のセッションファイルと印を消し、問いと文の受け渡しを閉じる */
+async function closeSession(relay: string, id: string): Promise<void> {
+  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id)]) await rm(path, { force: true });
+  await closeSessionQuestions(relay, id);
+  await closeSessionMessages(relay, id);
 }
 
 /** この hook を呼んだ Claude Code のプロセス。分からなければ null（会話の状態を「分からない」として出す） */
@@ -213,7 +226,7 @@ async function noteBackground(relay: string, id: string, tasks: readonly unknown
 async function devContainerPlace(io: Io): Promise<HookPlace | null> {
   const base = dirname(io.scriptPath);
   const id = (await readTextOrNull(join(base, DEV_CONTAINER_ID_FILE)))?.trim();
-  if (id === undefined || !placeContainerId.safeParse(id).success) return null;
+  if (id === undefined || !containerId.safeParse(id).success) return null;
   const dir = join(base, DEV_RELAY_DIR, String(io.uid), id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   return { id, dir, dev: true };
@@ -222,7 +235,7 @@ async function devContainerPlace(io: Io): Promise<HookPlace | null> {
 /** 設置の手順を済ませた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */
 export async function containerPlace(home: string, relayRoot: string): Promise<{ id: string; dir: string } | null> {
   const id = (await readTextOrNull(join(home, ".config", "nd-relay", "container-id")))?.trim();
-  if (!placeContainerId.safeParse(id).success || id === undefined) return null;
+  if (!containerId.safeParse(id).success || id === undefined) return null;
   const dir = join(relayRoot, id);
   const info = await stat(dir).catch(() => null);
   return info?.isDirectory() === true ? { id, dir } : null;

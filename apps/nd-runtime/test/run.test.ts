@@ -32,7 +32,7 @@ const transcript = (harness: Harness, name: string): string => join(harness.fake
 const key = (container: string, session: string): string => `${container}/${session}/`;
 
 /** 会話ログを書き、そのセッションファイルを置く */
-async function addSession(harness: Harness, id: string, over: { process?: { pid: number; started: string }; role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
+async function addSession(harness: Harness, id: string, over: { process?: { pid: number; started: string }; continues?: string[]; role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
   const path = over.transcriptPath ?? transcript(harness, id);
   if (over.content !== undefined) await writeFile(path, over.content);
   await writeSessionFile(harness.fake.relay, {
@@ -41,6 +41,7 @@ async function addSession(harness: Harness, id: string, over: { process?: { pid:
     role: over.role ?? "organizer",
     transcriptPath: path,
     ...(over.process === undefined ? {} : { process: over.process }),
+    ...(over.continues === undefined ? {} : { continues: over.continues }),
     ...(over.configDir === undefined ? {} : { configDir: over.configDir }),
     ...(over.relay === undefined ? {} : { relay: over.relay }),
   });
@@ -1267,6 +1268,63 @@ describe("runCommand: 画面から会話へ送る文", () => {
     expect(states(h)).toEqual(["failed"]);
   });
 
+  describe("中継が会話を切り替えたとき", () => {
+    const at = (relay: string, id: string, kind: string): string => join(relay, "messages", `${id}.${kind}`);
+    const begin = async (): Promise<{ harness: Harness; relay: string }> => {
+      h = await createHarness();
+      await addSession(h, "w-org", { content: jsonlLine(1), continues: [] });
+      await become(h.fake.relay, "idle");
+      h.start();
+      await h.runUntil(() => h!.server.streams.has(key(CONTAINER_ID, "w-org")));
+      return { harness: h, relay: h.fake.relay };
+    };
+    /** 前の会話の SessionEnd の hook の代わり。渡した印は残る */
+    const end = async (relay: string): Promise<void> => {
+      await rm(join(relay, "sessions", "w-org.json"));
+      for (const kind of ["idle", "busy", "message"]) await rm(fileOf(relay, kind), { force: true });
+    };
+    const resumeAs = async (harness: Harness, id: string, continues: string[]): Promise<void> => {
+      await addSession(harness, id, { content: jsonlLine(2), continues });
+      await writeFile(at(harness.fake.relay, id, "busy"), "1");
+    };
+
+    it("前の会話へ置いてまだ渡っていない文は、失敗にせず待たせ、続きの会話へ 1 回だけ渡す", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1)];
+      await harness.runUntil(() => placed(relay));
+      await end(relay);
+      await harness.runFor(60_000);
+      expect(states(harness)).toEqual(["claimed", "pending"]);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await harness.runUntil(() => harness.server.heartbeats.at(-1)!.sessions.some((s) => s.session_id === "w-next" && s.continues === "w-org"));
+      await rm(at(relay, "w-next", "busy"));
+      await writeFile(at(relay, "w-next", "idle"), "1");
+      await harness.runUntil(() => existsSync(at(relay, "w-next", "message")));
+      await rename(at(relay, "w-next", "message"), at(relay, "w-next", "handed"));
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      await harness.runFor(10_000);
+      expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+      expect(existsSync(at(relay, "w-next", "handed"))).toBe(false);
+      expect(harness.server.invalid).toBe(0);
+    });
+
+    it("前の会話へ渡した直後に切り替わった文は、続きの会話へ二度渡さない", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1)];
+      await harness.runUntil(() => placed(relay));
+      await harness.stop();
+      await take(relay);
+      await end(relay);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await writeFile(at(relay, "w-next", "idle"), "1");
+      harness.start();
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(states(harness)).toEqual(["claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+    });
+  });
+
   it("開発コンテナの会話にも、収集コンテナを通して文を置き、結果を受け取る", async () => {
     h = await createHarness();
     const volume = join(h.root, "nd-relay");
@@ -1704,7 +1762,7 @@ describe("runCommand: 一時停止（pause・resume）", () => {
 });
 
 describe("runCommand: 前の版が残した PC の会話", () => {
-  it("PC の会話の記録と install の設定を状態から除き、コンテナの会話の続きは残す。ndf run の進み具合は、起動の後に 1 回だけ空で送って消す", async () => {
+  it("PC の会話の記録と install の設定を状態から除き、コンテナの会話の続きは残す", async () => {
     const record = (container_id: string, session_id: string) => ({
       container_id,
       session_id,
@@ -1730,8 +1788,6 @@ describe("runCommand: 前の版が残した PC の会話", () => {
     await addPcSession(h, "w-pc", jsonlLine(1));
     h.start();
     await h.runUntil(() => heartbeatCount(h!) >= 3);
-    expect(h.server.heartbeats[0]!.runs).toEqual([]);
-    expect(h.server.heartbeats.slice(1).every((b) => b.runs === undefined)).toBe(true);
     const state = JSON.parse(await readFile(join(h.dir, "state.json"), "utf8")) as Record<string, unknown>;
     for (const name of ["run_repos", "tools", "extra_config_dirs"]) expect(state).not.toHaveProperty(name);
     expect(JSON.stringify(state)).not.toContain("w-pc");
@@ -2077,7 +2133,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
       // 画面で選ばれて置くとき。中には、会話が 1 つある
       if (args.includes("sh") && opts?.input !== undefined && opts.input !== "" && !args.includes("collect")) {
         dev.containerId = args.at(-3)!;
-        await addContainerSession(await makeContainer(join(harness.root, "dev"), dev.containerId), "w-dev", { content: jsonlLine(1) });
+        await addContainerSession(await makeContainer(join(harness.root, "dev"), dev.containerId), "w-dev", { content: jsonlLine(1), continues: [] });
         return ok("");
       }
       if (args.includes("collect")) {
@@ -2134,6 +2190,11 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect((await readRunState(at.harness.dir)).dev_container_choices).toMatchObject([{ container_id: shown.container_id, shown: true }]);
     // 置き場に、ほかの人のコンテナは現れない
     expect(at.execs).not.toContain(THEIRS);
+    // 中継の子の会話でも、画面からの文は、続きの会話を待たずに渡せなかったと返す
+    const askedAt = at.harness.server.inputResults.length;
+    at.harness.server.inputs = [{ input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: shown.container_id!, session_id: "w-dev", question_id: null, answers: ["続けて"], state: "pending" }];
+    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    expect(at.harness.server.inputResults.slice(askedAt).map((r) => r.state)).toEqual(["failed"]);
     want(false);
     await at.harness.runUntil(() => at.lists().at(-1)?.[0]?.[1] === "not_installed");
     const sent = at.harness.server.chunkRequests.length;

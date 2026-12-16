@@ -8,7 +8,7 @@ const { chromium } = createRequire(new URL("../../../../apps/web/package.json", 
 const SHOTS = fileURLToPath(new URL("shots/", import.meta.url));
 const base = process.argv[2];
 const STATES = ["calm", "waiting", "alert", "empty", "first", "stale"];
-const HASHES = ["", "#theme/inquiry", "#judge", "#judge/release", "#runs"];
+const HASHES = ["", "#themes", "#theme/inquiry", "#judge", "#judge/release", "#runs"];
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -93,24 +93,80 @@ await has("案 A: 右の列で急ぎを分ける", ".aside", "急ぎ 1 件");
 await open("state=waiting&urgent=c");
 check("案 C: 開いたときにダイアログで止める", await page.locator("dialog[open]").count() === 1);
 
-// 4. テーマを開く → 相談 → 文書 → 新しいプロジェクト
+// 4. 登録する → テーマを開く → 相談 → 文書 → 既存のプロジェクトの Issue か、新しいプロジェクト
+await open("state=first");
+check("登録の前: 新しく考えはじめる欄を出さない", await page.locator("#begin").count() === 0);
+await page.click("[data-open=register]");
+check("登録: 公開のリポジトリは選べない", await page.locator("[value=public-blog]").isDisabled());
+await has("登録: 会話の残る期間を先に伝える", "#dialog", "7 日");
+await page.check("[value=my-work]");
+await page.click("#register .pri");
+await has("登録すると、テーマの続きが主役に出る", ".hero", "次に考えること");
+await page.click("a[href='#themes']");
+await has("テーマにしていないフォルダも、そのまま出る", ".page", "research/exhibition");
+await page.click("[data-folder='research/exhibition']");
+await has("フォルダをテーマにすると、相談が開く", ".talk", "続きの案");
+
 await open("state=calm");
 await page.click(".hero .pri");
-await page.fill("#say textarea", "請求書の再発行から始める");
-await page.click("#say button");
+await page.click("[data-open=where]");
+await has("どこに、いつまで残るかを読める", "#dialog", "最後のやり取りから 7 日");
+await page.click("#dialog .pri");
+await page.click("[data-open=material]");
+await page.check("[value=shop]");
+await page.click("#material .pri");
+await has("選んだプロジェクトだけが材料になる", ".materials", "shop の Issue・進み・文書");
+check("選んでいないプロジェクトは材料にならない", !(await text(".materials")).includes("web-app"));
+await page.fill("#say textarea", "最初に何から始めるか決めたい");
+await page.click("#say .pri");
+await has("書く前に、足す所と理由を読める", ".talk ins", "理由");
+check("押すまで、文書は変わらない", !(await text("article.doc")).includes("請求書の再発行"));
 await page.click("#decide");
-await has("相談で決めたことが文書に残る", ".doc", "請求書の再発行から始める");
-await page.click("[data-out=project]");
+await has("相談で決めたことが文書に残る", "article.doc", "請求書の再発行");
+
+await page.click("[data-out=tell]");
 await has("外へ渡す前に、渡す文を人が読む", "#dialog", "渡すのは上の文だけです");
+await page.selectOption("[name=to]", "docs");
+await has("渡す先をだれが読めるかが出る", "#readers", "だれでも読めます");
 await page.click("#out .pri");
 check("読んだ印が無いと渡せない", await page.locator("dialog[open]").count() === 1);
-await page.check("#out [type=checkbox]");
+await page.check("#read");
+const draft = await page.inputValue("#out textarea");
+await page.fill("#out textarea", `${draft}\n詳しくは my-work の team/roles を見る。予算は 300 万円。`);
+check("文を直すと、読んだ印が外れる", !(await page.isChecked("#read")));
+check("仕事のリポジトリの名前か場所が入ると渡せない", await page.isDisabled("#out .pri"));
+await has("金額を、人が読む所として出す", "#found", "300 万円");
+await page.fill("#out textarea", draft);
+await page.check("[name=mvv]");
+await page.check("#read");
 await page.click("#out .pri");
-await has("新しいプロジェクトにする", ".toast", "プロジェクトを作りました");
+await has("既存のプロジェクトの Issue になる", ".toast", "Issue #120");
+await has("渡したものがテーマに残る", "article.doc", "docs の Issue #120");
+await page.click("[data-out=project]");
+await page.fill("[name=name]", "inquiry-draft");
+await page.check("#read");
+await page.click("#out .pri");
+await has("新しいプロジェクトにする", ".toast", "inquiry-draft と Issue #1");
+await page.click("[data-out=slides]");
+await page.check("#read");
+await page.click("#out .pri");
+await has("資料の案が、テーマの文書に足される", "article.doc", "説明の資料の案");
 await page.click(".back");
 await page.fill("#begin input", "展示会で何を見せるか");
 await page.click("#begin button");
 await has("新しく考えはじめると、相談が開く", ".page h1", "展示会");
+
+// ダイアログも、狭い幅で横にはみ出さない
+await page.setViewportSize({ width: 360, height: 740 });
+for (const color of ["light", "dark"]) {
+  for (const [name, state, hash] of [["[data-open=register]", "first", ""], ["[data-open=where]", "calm", "#theme/inquiry"], ["[data-out=tell]", "calm", "#theme/inquiry"], ["[data-out=project]", "calm", "#theme/inquiry"], ["[data-out=slides]", "calm", "#theme/inquiry"]]) {
+    await open(`state=${state}&color=${color}`, hash);
+    await page.click(name);
+    check(`360 ${color}: ${name} が収まる`, await page.evaluate(() => { const box = document.querySelector("dialog"); return box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= document.documentElement.clientWidth; }));
+    await page.screenshot({ path: `${SHOTS}360-${color}-dialog-${name.replace(/[^a-z]/g, "")}.png` });
+  }
+}
+await page.setViewportSize({ width: 1280, height: 800 });
 
 // 5. チャットモードとの行き来。ui-v12 の側もはみ出さない
 for (const [width, height] of [[360, 740], [1280, 800]]) {

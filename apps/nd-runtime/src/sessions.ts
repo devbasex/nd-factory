@@ -5,7 +5,7 @@ import { LOCAL_STATUS_MAX_BYTES } from "@nd-factory/contracts/local-session-stat
 import { agentId, localRole, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
-import type { SessionProcess } from "./processes.ts";
+import { sessionProcess, type SessionProcess } from "./processes.ts";
 import { exists } from "./questions.ts";
 import { isErrno } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
@@ -31,6 +31,8 @@ export type SessionNotice = {
   noRelay?: true;
   /** この会話の Claude Code のプロセス。前の版の hook が書いたものと、hook が調べられなかったものには無い */
   process?: SessionProcess;
+  /** 中継（ndf relay）の子の会話が続きを受けた、前の会話の ID の並び（古い順）。続きでなければ空、中継の子でなければ無い */
+  continues?: readonly string[];
   /** 作業の途中（`UserPromptSubmit` から `Stop` まで） */
   working?: true;
   /** 今の作業を始めた時刻（ミリ秒）。作業の途中でなければ無い */
@@ -61,7 +63,8 @@ const sessionFileSchema = z.looseObject({
   config_dir: z.string().min(1).optional(),
   relay: z.boolean().optional(),
   // 形が違っても、会話は送る（状態が分からないものとして扱う）
-  process: z.object({ pid: z.int().min(1), started: z.string().min(1).max(64) }).optional().catch(undefined),
+  process: sessionProcess.optional().catch(undefined),
+  continues: z.array(z.string().regex(WRAPPER_ID_PATTERN)).optional().catch(undefined),
   // 下の 3 つはファイルには無い。収集コンテナが、印（`workingPath`・`backgroundPath`）から載せて返す
   working: z.boolean().optional().catch(undefined),
   working_since: epochMs.optional().catch(undefined),
@@ -171,6 +174,7 @@ export function parseSessionFile(json: unknown, idFromName: string, containerId:
     ...(file.config_dir === undefined ? {} : { configDir: file.config_dir }),
     ...(file.relay === false ? { noRelay: true as const } : {}),
     ...(file.process === undefined ? {} : { process: file.process }),
+    ...(file.continues === undefined ? {} : { continues: file.continues }),
     ...(file.working === true ? { working: true as const } : {}),
     ...(file.working_since === undefined ? {} : { workingSince: file.working_since }),
     ...(file.background === undefined ? {} : { background: file.background }),

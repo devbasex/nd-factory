@@ -8,7 +8,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
-import { ExternalLinkDialog } from "../ui/external-link-dialog.tsx";
+import { useExternalLink } from "../ui/external-link.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
@@ -363,7 +363,8 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
   const online = io.online();
   const [code, setCode] = useState("");
   const [sealing, setSealing] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
+  const { follow, dialog } = useExternalLink();
+  const url = login.url;
   const ids = { machine_id: machineId, login_id: login.login_id };
   const send = async () => {
     if (login.public_key === null || code.trim() === "") return;
@@ -397,7 +398,7 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
           </Button>
         </div>
       ) : null}
-      {login.state === "waiting" && login.url !== null ? (
+      {login.state === "waiting" && url !== null ? (
         <>
           {login.user_code === null ? null : (
             <>
@@ -407,7 +408,7 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
               </p>
             </>
           )}
-          <Button variant="primary" onClick={() => setLink(login.url)}>
+          <Button variant="primary" onClick={() => follow(url)}>
             {t("settings.machines.auth.openSite")}
           </Button>
           {login.public_key === null ? (
@@ -431,7 +432,7 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
       <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("ndf_auth_logins.cancel", {}, { ids }, "settings.machines.auth.cancelled")}>
         {t("common.cancel")}
       </Button>
-      {link === null ? null : <ExternalLinkDialog href={link} onClose={() => setLink(null)} />}
+      {dialog}
       <AskDialog action={action} />
     </section>
   );

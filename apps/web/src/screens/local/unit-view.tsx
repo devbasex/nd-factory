@@ -4,6 +4,7 @@ import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { commandText } from "../../transcript/subagent.ts";
 import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { LinkedText } from "./question-option.tsx";
@@ -122,7 +123,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
     case "command":
       return (
         <>
-          <p className="nd-plain">{t("local.render.command", { name: unit.name, args: unit.args })}</p>
+          <FoldedText text={t("local.render.command", { name: unit.name, args: unit.args })} limit={HUMAN_FOLD} variant="plain" />
           {unit.output === null ? null : (
             <Disclosure label={t("local.render.commandOutput")}>
               <FoldedText text={unit.output} limit={OUTPUT_FOLD} variant="code" />
@@ -179,6 +180,18 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
           <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />
         </>
       );
+    case "relay_switch":
+      return (
+        <>
+          <hr />
+          <p className="nd-note">{t("local.render.relaySwitch")}</p>
+          {unit.handover === null ? null : (
+            <Disclosure label={t("local.render.relayHandover")}>
+              <DocumentBody markdown={unit.handover} links="app-or-https-confirm" copyCode />
+            </Disclosure>
+          )}
+        </>
+      );
     case "file_switch":
       return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
     case "gap":
@@ -195,6 +208,7 @@ function sourceOf(unit: DisplayUnit): SourceRef | null {
 function copyTextOf(unit: DisplayUnit): string | null {
   let text = "";
   if (unit.kind === "human") text = unit.text;
+  else if (unit.kind === "command") text = commandText(unit);
   else if (unit.kind === "assistant") text = unit.blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n");
   return text.trim() === "" ? null : text;
 }

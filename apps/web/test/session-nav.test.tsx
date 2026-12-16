@@ -54,9 +54,9 @@ const machineRow = (over: Row = {}): Row => ({
 
 const sessionRow = (over: Row = {}): Row => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
@@ -72,14 +72,13 @@ const sessionRow = (over: Row = {}): Row => ({
 });
 
 const inContainer = (id: string, name: string, over: Row = {}): Row =>
-  sessionRow({ container_id: id, place: { kind: "container", name }, place_state: "running", ...over });
+  sessionRow({ container_id: id, place: { name }, place_state: "running", ...over });
 
-function clientOf(machines: Row[], sessions: Row[], runs: Row[], repositories: Row[], containers: Row[] = [], queues: Row[] = []) {
+function clientOf(machines: Row[], sessions: Row[], repositories: Row[], containers: Row[] = [], queues: Row[] = []) {
   const client = {
     call: async (name: string) => {
       if (name === "machines.list") return reply(list(machines));
       if (name === "local_sessions.list") return reply(list(sessions));
-      if (name === "local_runs.list") return reply(list(runs));
       if (name === "repositories.list") return reply(list(repositories));
       if (name === "session_containers.list") return reply(list(containers));
       if (name === "session_queues.list") return reply(list(queues));
@@ -120,10 +119,10 @@ function Probe({ client, device, teams, projects, writer }: { client: unknown; d
 
 type Team = { team_id: string; name: string };
 type Project = { project_id: string; team_id: string };
-type Given = { machines?: Row[]; sessions?: Row[]; runs?: Row[]; device?: ScreenDevice | null; teams?: Team[]; projects?: Project[]; repositories?: Row[]; containers?: Row[]; queues?: Row[]; writer?: boolean };
+type Given = { machines?: Row[]; sessions?: Row[]; device?: ScreenDevice | null; teams?: Team[]; projects?: Project[]; repositories?: Row[]; containers?: Row[]; queues?: Row[]; writer?: boolean };
 
-function show({ machines = [machineRow()], sessions = [], runs = [], device = null, teams = [], projects = [], repositories = [], containers = [], queues = [], writer = false }: Given) {
-  const { client } = clientOf(machines, sessions, runs, repositories, containers, queues);
+function show({ machines = [machineRow()], sessions = [], device = null, teams = [], projects = [], repositories = [], containers = [], queues = [], writer = false }: Given) {
+  const { client } = clientOf(machines, sessions, repositories, containers, queues);
   return render(<Probe client={client} device={device} teams={teams} projects={projects} writer={writer} />);
 }
 
@@ -235,24 +234,6 @@ describe("枠のセッションの一覧", () => {
     expect(idsIn(host)).toEqual(["lab", "web", "own"]);
   });
 
-  it("ndf run で流している Issue を、マシン別でマシンごとに畳んで出す。操作する手段は無い", async () => {
-    const run = (issue: number, over: Row): Row => ({ machine_id: MACHINE, repo: "acme-app", issue, step: "build", pr: null, state: "running", reason: null, usd: 0, updated_at: "2026-01-02T23:58:00.000Z", ...over });
-    const { host } = show({
-      machines: [machineRow(), machineRow({ machine_id: OTHER, name: "other-pc" })],
-      runs: [run(101, {}), run(102, { state: "stopped", step: "check", pr: 110, reason: "2 回直しても通らない", usd: 3.15 }), run(103, { state: "done", step: "close", pr: 111, usd: 4.96 })],
-    });
-    await until(() => expect(host.textContent).toContain("セッションがありません"));
-    click(buttonNamed(host, "PC 別"));
-    const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
-    expect(machine.querySelector("summary")!.textContent).toBe("ndf run の Issue 3 件");
-    const text = (issue: number) => machine.querySelector(`[data-run="${issue}"]`)!.textContent!;
-    for (const part of ["acme-app #101", "実行中", "工程: build", "PR はまだ無い"]) expect(text(101)).toContain(part);
-    for (const part of ["停止した工程: check", "理由: 2 回直しても通らない", "PR #110", "3.15"]) expect(text(102)).toContain(part);
-    for (const part of ["完了", "工程: close", "PR #111", "4.96"]) expect(text(103)).toContain(part);
-    expect(host.querySelector(`[data-machine="${OTHER}"] [data-run]`)).toBeNull();
-    expect(machine.querySelectorAll('[data-part="local-runs"] :is(button, a, input, form)')).toHaveLength(0);
-  });
-
   it("つながらないマシンの会話は、停止中と出さず、最後の状態と確かめた時刻を出す", async () => {
     const { host } = show({ machines: [machineRow({ state: "offline" })], sessions: [sessionRow({ state: { kind: "working", at: "2026-01-02T20:00:00.000Z" } })] });
     await until(() => expect(rowLinks(host)).toHaveLength(1));
@@ -269,7 +250,7 @@ describe("枠のセッションの一覧", () => {
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
     expect(machine.textContent).toContain("一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
     expect(machine.textContent).toContain("送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます");
-    expect(machine.textContent).toContain("コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています");
+    expect(machine.textContent).toContain("コンテナの中の会話を集められません（Docker を使えません）");
     // 版の文言から R14 の手順へ進める
     expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
     expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("一時停止中");
@@ -306,7 +287,7 @@ describe("枠のセッションの一覧", () => {
       begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
       apply: async (_t: unknown, _r: unknown, _p: unknown, showNow: () => void) => (showNow(), "shown"),
       readSnapshot: async (kind: string, targetId: string) =>
-        kind === "local-messages" && targetId === `${MACHINE}/host/spoken` ? { kind: "value", value: tail, receivedAt: NOW, generation: 0 } : { kind: "none" },
+        kind === "local-messages" && targetId === `${MACHINE}/dev-0/spoken` ? { kind: "value", value: tail, receivedAt: NOW, generation: 0 } : { kind: "none" },
       pendingOf: async () => null,
       remember: async () => {},
       subscribe: () => () => {},
@@ -339,8 +320,8 @@ describe("枠のセッションの一覧", () => {
     view.rerender(<Probe listed={{ machines: [machineRow()], sessions: [sessionRow()] }} />);
     await until(() => expect(cleared).toHaveLength(2));
     expect(cleared).toEqual([
-      { kind: "local-sessions", targetId: `${OTHER}/host/organizer-1`, value: { session: null } },
-      { kind: "local-messages", targetId: `${OTHER}/host/organizer-1`, value: { items: [], older: false } },
+      { kind: "local-sessions", targetId: `${OTHER}/dev-0/organizer-1`, value: { session: null } },
+      { kind: "local-messages", targetId: `${OTHER}/dev-0/organizer-1`, value: { items: [], older: false } },
     ]);
   });
 });

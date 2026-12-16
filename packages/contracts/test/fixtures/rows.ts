@@ -51,6 +51,8 @@ import {
 } from "../../src/rows/local.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
+  allowedDomainKey,
+  allowedDomainRow,
   cognitoSubjectKey,
   cognitoSubjectRow,
   delegationKey,
@@ -184,6 +186,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       lease_until: AT,
     },
   },
+  allowed_domain: {
+    schema: allowedDomainRow,
+    keyOf: allowedDomainKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, domain: "*.example.com", created_at: AT },
+  },
   delegation_used: {
     schema: delegationUsedRow,
     keyOf: delegationUsedKey,
@@ -280,7 +288,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: statusRow,
     keyOf: statusKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "host", session_id: "wrapper-1", status: { schema: 1 }, received_at: AT, expire_at: 1_900_000_000 },
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", status: { schema: 1 }, received_at: AT, expire_at: 1_900_000_000 },
   },
   runs: {
     schema: runsRow,
@@ -292,7 +300,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: tailRow,
     keyOf: tailKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "host", session_id: "wrapper-1", file_id: "0123456789abcdef-0", tail: new Uint8Array([1, 2, 3]), tail_since: AT, expire_at: 1_900_000_000 },
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", file_id: "0123456789abcdef-0", tail: new Uint8Array([1, 2, 3]), tail_since: AT, expire_at: 1_900_000_000 },
   },
   chunk: {
     schema: chunkRow,
@@ -302,7 +310,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       schema_version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       seq: 1_767_000_000_000,
       file_id: "0123456789abcdef-0",
@@ -325,7 +333,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       name: "acme-organizer",
       role: "organizer",
@@ -345,7 +353,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       incarnation: INC,
       machine_id: id("mch", 9),
       input_id: id("inp", 1),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       question_id: `${"0123456789abcdef".repeat(2)}-1767000000000`,
       answers: ["A"],
