@@ -54,6 +54,8 @@ const projectDetail = z.strictObject({
   version,
   transfer: transferView.nullable(),
   running_sessions: z.int().min(0),
+  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null
+  shared_document_repository: githubRepo.nullable(),
 });
 type ProjectDetail = z.infer<typeof projectDetail>;
 
@@ -120,8 +122,8 @@ const TRANSFER_A = `trf_${uuid(0xa201)}`;
 
 const one = <T>(item: T) => ({ ok: true, item });
 
-const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 2 };
-const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, running_sessions: 1 };
+const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 2, shared_document_repository: null };
+const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, running_sessions: 1, shared_document_repository: null };
 
 const repository = (n: number, over: Partial<RepositoryListRow>): RepositoryListRow => ({
   repo_id: `repo_${uuid(0xa100 + n)}`,
@@ -165,10 +167,14 @@ const CREATED_PROJECTS: ProjectDetail[] = Array.from({ length: AFTER_ROWS }, (_,
   version: 1,
   transfer: null,
   running_sessions: 0,
+  shared_document_repository: null,
 }));
 
 // 名前を変える入力欄（R8）
 const UPDATE_FIELDS = z.strictObject({ name: projectName });
+
+// 共有文書の置き場を決める入力欄（R9 のプロジェクトの項目）。null は外す
+const SHARED_DOCUMENT_PLACE_FIELDS = z.strictObject({ github_repo: githubRepo.nullable() });
 
 // 作るの入力欄（R10）。主のリポジトリはちょうど 1 つ（I1）なので 1 つの欄に持ち、サブは 0 以上を別の欄に持つ
 const CREATE_FIELDS = z.strictObject({
@@ -186,12 +192,16 @@ const REPOSITORY_UPDATE_FIELDS = z.strictObject({ doc_branch: docBranch, doc_pat
 // 画面を通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
 const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
 
+// 呼び出した人に見えるプロジェクトの、共有文書の置き場。登録すると、Issue とセッションの候補に出る
+export const REPOSITORY_IS_DOCUMENT_PLACE = { code: "repository_is_document_place", status: 409, when: "always" } as const;
+
 // 登録の 409。not_allowed は、登録する人が GitHub で読めると確かめて選んだ一覧（github_installations.link）の外か、導入が使えない
 const REPOSITORY_REASONS = [
   { code: "repository_not_allowed", status: 409, when: "always" },
   { code: "repository_already_added", status: 409, when: "always" },
   // 呼び出した人の仕事のリポジトリ。ほかのプロジェクトへ足すと、チームの人に見える（I36）
   { code: "repository_is_work", status: 409, when: "always" },
+  REPOSITORY_IS_DOCUMENT_PLACE,
 ] as const;
 
 // 同じチームの別のプロジェクトが、同じリポジトリをもうメインにしている（#775）
@@ -313,12 +323,14 @@ export const PROJECT_OPERATIONS = [
           ...PROJECT,
           name: "p".repeat(200),
           running_sessions: 999,
+          shared_document_repository: `${"o".repeat(39)}/${"r".repeat(100)}`,
           transfer: { ...transferred(PROJECT, "stopping").transfer!, to_team_name: "t".repeat(100) },
         }),
       ],
       after: {
         "projects.create": CREATED_PROJECTS.map(one),
         "projects.update": [one({ ...PROJECT, name: "acme-web-renamed", version: 2 }), one({ ...PROJECT_OTHER, name: "acme-api-renamed", version: 2 })],
+        "shared_document_places.update": [PROJECT, PROJECT_OTHER].map((p) => one({ ...p, shared_document_repository: "acme/docs", version: 2 })),
         "project_transfers.create": [one(transferred(PROJECT, "stopping")), one(transferred(PROJECT_OTHER, "stopping"))],
         "project_transfers.delete": [one(transferred(PROJECT, "withdrawn")), one(transferred(PROJECT_OTHER, "withdrawn"))],
       },
@@ -342,6 +354,23 @@ export const PROJECT_OPERATIONS = [
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
+    result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
+    after: [{ read: "projects.get", target: "item.project_id" }],
+    examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
+  }),
+  // 共有文書の置き場を決める・外す。見られる範囲を決めるので人だけ（P2）。projects.update に足さないのは、委任から呼べる操作と印を分けるため
+  human("shared_document_places.update", ["F4"], "projects.get", OWNER_ONLY, {
+    fields: SHARED_DOCUMENT_PLACE_FIELDS,
+    item: itemWith(SHARED_DOCUMENT_PLACE_FIELDS, { project_id: idOf("prj"), version }),
+    sameTarget: ["project_id"],
+    reasons: [
+      { code: "repository_not_allowed", status: 409, when: "always" },
+      // GitHub で private と確かめられない（公開・組織の内部への公開を含む）
+      { code: "repository_not_private", status: 409, when: "always" },
+      { code: "repository_is_work", status: 409, when: "always" },
+      // 呼び出した人に見えるプロジェクトが登録している。登録したリポジトリは、Issue とセッションの候補に出る
+      { code: "repository_in_project", status: 409, when: "always" },
+    ],
     result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },

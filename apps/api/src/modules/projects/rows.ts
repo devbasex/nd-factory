@@ -58,6 +58,18 @@ export async function workRepositoryNameOf(db: Db, userId: string): Promise<stri
   return (await repositoriesOf(db, project.row.project_id)).find((r) => r.row.primary)?.row.github_repo.toLowerCase() ?? null;
 }
 
+// 渡したプロジェクトのどれかが、そのリポジトリ（小文字の名前）を登録しているか
+export async function isRegisteredIn(db: Db, projectIds: readonly string[], name: string): Promise<boolean> {
+  const repositories = (await Promise.all(projectIds.map((id) => repositoriesOf(db, id)))).flat();
+  return repositories.some((r) => r.row.github_repo.toLowerCase() === name);
+}
+
+// 渡したプロジェクトのどれかが、そのリポジトリ（小文字の名前）のどれかを共有文書の置き場にしているか
+export async function isDocumentPlaceIn(db: Db, projectIds: readonly string[], names: readonly string[]): Promise<boolean> {
+  const projects = await Promise.all(projectIds.map((id) => loadProject(db, id)));
+  return projects.some((p) => p?.row.shared_documents !== undefined && names.includes(p.row.shared_documents.github_repo.toLowerCase()));
+}
+
 // 索引は候補を出すだけで、今の割り当ては本体を強い整合で読んで確かめる（決定 14）
 export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {
   return async (teamIds) => {
