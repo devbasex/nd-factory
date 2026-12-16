@@ -97,6 +97,8 @@ export type SessionManagerDeps = {
   freeMemory?: () => number;
   /** 始める途中のセッションに渡すシークレットを受け取る。受け取れなければ投げる */
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
+  /** 始めるか再開するコンテナの NDF に、ユーザーと所有PC の設定を渡す。渡せなくても、セッションは始める */
+  deliverSettings: (sessionId: string, container: string) => Promise<void>;
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
@@ -570,6 +572,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return { session_id: i.session_id, generation: i.generation, kind: "pushed" };
   };
 
+  /** Claude Code を起動する前に渡し、最初の工程から効かせる */
+  const deliverSettings = (i: SessionInstruction, container: string): Promise<void> => deps.deliverSettings(i.session_id, container).catch(() => deps.onProblem("ndf_settings_not_delivered"));
+
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
@@ -642,6 +647,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       step("claude");
       await refreshTmuxConf(names.container);
       await updateNdf(names.container);
+      await deliverSettings(i, names.container);
       // Claude Code の起動の前に置く。置けなければ始めない
       await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
       await script(await exec(["start", i.session_id, i.repository, theme_id, web ? "yes" : "no"], START_MS), "claude_failed");
@@ -661,6 +667,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("claude");
     await refreshTmuxConf(names.container);
     await updateNdf(names.container);
+    await deliverSettings(i, names.container);
     await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
     // 前の版のイメージから作ったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);

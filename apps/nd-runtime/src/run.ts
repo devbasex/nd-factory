@@ -13,6 +13,8 @@ import {
   inputResultsResponse,
   inputsResponse,
   ndfSettingReportResponse,
+  ndfSettingResultsResponse,
+  ndfSettingsResponse,
   sessionInstructionsResponse,
   authLoginsResponse,
   authReportsResponse,
@@ -106,7 +108,8 @@ import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type Ses
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
-import { createNdfSettingsReader, devSettingsRunner, pcSettingsRunner, readPcSettings, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
+import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
+import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { readSessionQueue } from "./session-queues.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
@@ -494,6 +497,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       });
   };
   const secretReceiver = createSecretReceiver(() => waker.wake());
+  /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
+  const settingsDelivery = createNdfSettingsDelivery();
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -503,6 +508,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     signal,
     now,
     receiveSecrets: secretReceiver.receive,
+    deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
   });
@@ -578,17 +584,43 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let settingsAsked = false;
   let settingsPollAtMs = 0;
   let settingsPolling = false;
-  /** 読める場所。動いているセッションのコンテナ・会話を表示している開発コンテナ・「PC だけ」（イメージがまだ無い間は出さない） */
+  /** 画面で変えた値を PC のファイルへ書く。書いたら、待たずにコンテナへ渡して読み直す */
+  const settingsWriter = createNdfSettingsWriter({
+    pathOf: (scope) => pcSettingsPath(io.env, io.home, scope),
+    runnerOf: async (files) => {
+      const argsOf = await sessionContainers.settingsArgs();
+      return argsOf === null ? null : pcSettingsRunner(collector.docker, argsOf, files, signal);
+    },
+    onResult: () => {
+      settingsPollAtMs = 0;
+      waker.wake();
+    },
+    onProblem: () => {
+      if (signal?.aborted !== true) log("ndf_settings_not_written", { reason: "error" });
+    },
+  });
+  let settingChangesDue = false;
+  /** 読める場所。先に PC の設定を渡してから読む。動いているセッションのコンテナ・会話を表示している開発コンテナ・「PC だけ」（イメージがまだ無い間は出さない） */
   const settingsPlaces = async (): Promise<SettingsPlace[]> => {
     const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
     const argsOf = await sessionContainers.settingsArgs();
-    const files = argsOf === null ? "" : await readPcSettings(io.env, io.home);
-    return [
-      ...running.map(({ session_id }) => ({ place: session_id as string, stamp: "", run: sessionSettingsRunner(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, signal) })),
+    const files = await readPcSettings(io.env, io.home);
+    const containers = [
+      ...running.map(({ session_id }) => {
+        const { container } = sessionNames(session_id, initial.machine_id ?? "");
+        return { place: session_id as string, run: sessionSettingsRunner(collector.docker, container, signal), receive: sessionSettingsReceiver(collector.docker, container, signal) };
+      }),
       ...(containerScan?.containers ?? []).flatMap(({ container_id, docker_container_id: docker }) =>
-        docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running" ? [] : [{ place: container_id, stamp: "", run: devSettingsRunner(collector.docker, docker, signal) }],
+        docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running"
+          ? []
+          : [{ place: container_id, run: devSettingsRunner(collector.docker, docker, signal), receive: devSettingsReceiver(collector.docker, docker, signal) }],
       ),
-      ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: files, run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
+    ];
+    settingsDelivery.retain(containers.map(({ place }) => place));
+    for (const { place, receive } of containers) await settingsDelivery.sync(place, receive, files);
+    return [
+      ...containers.map(({ place, run }) => ({ place, run, stamp: settingsDelivery.stampOf(place), undelivered: settingsDelivery.undeliveredOf(place) })),
+      ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: JSON.stringify(files), run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
     ];
   };
   /** 間隔が来ていれば、読むべき場所を調べて読み始める。一時停止の間は読まない */
@@ -910,6 +942,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       runtimeUpdateDue,
       settingsDue: !paused && ndfSettings.due() !== null,
       settingsAsked: !paused && settingsAsked,
+      settingChangesDue: !paused && settingChangesDue,
+      settingResultsDue: !paused && settingsWriter.results() !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -1265,6 +1299,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     if (response?.has_auth_logins === true) authLoginsDue = true;
     if (response?.has_runtime_update === true) runtimeUpdateDue = true;
+    if (response?.has_ndf_setting_changes === true) settingChangesDue = true;
     if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
     if (response !== undefined) {
       settingsViewed = response.ndf_settings_viewed ?? null;
@@ -1507,6 +1542,37 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
+  /** 画面で変えた ndf設定を受け取り、裏で書く */
+  const doSettingChanges = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "setting_changes";
+    settingChangesDue = false;
+    const result = await sendSigned("ndf_settings/list", {}, ctx);
+    const response = result.kind === "ok" ? ndfSettingsResponse.safeParse(result.body) : null;
+    if (response?.success !== true) {
+      // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
+      settingChangesDue = result.kind !== "ok" && result.kind !== "rejected";
+      return handleFailure(result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result);
+    }
+    void settingsWriter.accept(response.data);
+    await afterOk();
+    return {};
+  };
+
+  /** ndf設定の変更の結果を送る。閉じたと返った結果も片付ける */
+  const doSettingResults = async (): Promise<Step> => {
+    const request = settingsWriter.results();
+    if (request === null) return {};
+    lastRequestAtMs = now();
+    lastRequestKind = "setting_results";
+    const result = await sendSigned("ndf_setting_results/create", request, ctx);
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : ndfSettingResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") settingsWriter.sent(request);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
   const STEPS = {
     heartbeat: () => doHeartbeat(),
     chunk: () => doChunkStep(),
@@ -1522,6 +1588,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,
     settings: doSettings,
+    setting_changes: doSettingChanges,
+    setting_results: doSettingResults,
   };
 
   const doChunkStep = async (): Promise<Step> => {

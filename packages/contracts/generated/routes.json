@@ -687,6 +687,27 @@
 
   {
     "method": "POST",
+    "path": "/v1/ndf_setting_changes/get",
+    "operation": "ndf_setting_changes.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_setting_changes/create",
+    "operation": "ndf_setting_changes.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_setting_changes/withdraw",
+    "operation": "ndf_setting_changes.withdraw",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/secrets/list",
     "operation": "secrets.list",
     "endpoint": "user"
@@ -990,6 +1011,20 @@
     "method": "POST",
     "path": "/v1/machine/ndf_setting_reports/create",
     "operation": "machine.ndf_setting_reports.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/ndf_settings/list",
+    "operation": "machine.ndf_settings.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/ndf_setting_results/create",
+    "operation": "machine.ndf_setting_results.create",
     "endpoint": "machine"
   },
 
