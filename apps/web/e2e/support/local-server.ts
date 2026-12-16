@@ -139,7 +139,7 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
   return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
 }
 
-const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list"];
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list", "session_secrets.list"];
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 

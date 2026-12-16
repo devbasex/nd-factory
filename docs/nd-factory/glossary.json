@@ -971,6 +971,18 @@
       "context": "judgment",
       "meaning": "人の答えを待つもののうち、期限があるか、そのキューにほかに進められる Issue が 1 つも無いもの。ほかは、まとめて答えればよいものとして扱う",
       "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "共有文書",
+      "context": "project",
+      "meaning": "AI が作った報告・比較・図・モックのうち、URL でチームに渡し、どの Claude アカウントの会話からも直せるもの。HTML か Markdown の 1 つのファイルで、直しても URL は変わらない",
+      "source": "docs/nd-factory/shared-documents.md"
+    },
+    {
+      "term": "共有文書の置き場",
+      "context": "project",
+      "meaning": "プロジェクトの共有文書を置く、専用の非公開リポジトリの中のフォルダ。プロジェクトの持ち主が決める。文書ビューアの「文書の置き場」とは別のもの",
+      "source": "docs/nd-factory/shared-documents.md"
     }
   ]
 }

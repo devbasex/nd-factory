@@ -89,7 +89,7 @@ flowchart LR
 | GitHub App の client secret と秘密鍵（`github_app` を設定した設置だけ） | API の関数だけ |
 | 通知先の値（`<prefix>/<environment>/notify/` の下に、利用者と通知先ごとに 1 つ） | API の関数が作り・読み・消す。通知を送る関数は読むだけ |
 | Web Push の VAPID の秘密鍵（`web_push` を設定した設置だけ） | 通知を送る関数と、試しを送る API の関数 |
-| 利用者が登録したシークレットの値 | まだどの関数も読めない。API の関数は暗号化だけができる（[AWS に足すもの](secrets.md#aws-に足すもの)） |
+| 利用者が登録したシークレットの値 | マシンの API の関数だけが復号でき、API の関数は暗号化だけができる（[AWS に足すもの](secrets.md#aws-に足すもの)） |
 | Google と GitHub のサインインの client secret | どの関数も読まない。CloudFormation が動的な参照で利用者プールへ渡す |
 
 GitHub App の秘密の器は `github_app` を書くと作り、App の値（`github_app.app`）を書いた設置でだけ、API の関数に器の読み取りを許す。人が本物の値を入れる前に、自動で作った値を使わせないためである。関数へは値でなく器の ARN を渡し、値は実行のときに読む。Web Push の秘密鍵も同じ 2 段にし、`web_push.public_key` を書いた設置でだけ読み取りを許す。

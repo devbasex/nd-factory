@@ -230,6 +230,8 @@ describe("シークレットの削除と、読むだけの人", () => {
     const { host } = screen(TEAM, [[secretRow()]], { editable: false });
     await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
     expect(host.querySelectorAll("button")).toHaveLength(0);
+    // 変えた値は、動いているセッションに届かない
+    expect(host.textContent).toContain("動いているセッションの値は変わりません");
   });
 
   it("オフラインでは一覧を読まずにそう書き、登録を押せない", async () => {

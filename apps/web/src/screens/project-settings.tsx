@@ -26,6 +26,7 @@ import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdra
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・シークレット・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
@@ -237,7 +238,12 @@ function AddRepository({
   );
 }
 
+// 移すかアーカイブすると失われる、このプロジェクトのシークレット
+type LostSecrets = { client: RouteClient<"R9">; io: ScreenIo; returnTo: string };
+const lostSecrets = (project: Project, read: LostSecrets) => <SecretNames {...read} target={{ op: "secrets.list", item: { holder: "project", project_id: project.project_id } }} lead="screens.projectSettings.lostSecrets" />;
+
 type AssignmentProps = {
+  read: LostSecrets;
   project: Project;
   frame: FrameState;
   owner: boolean;
@@ -249,7 +255,7 @@ type AssignmentProps = {
 };
 
 // 割り当てたチームと、移す先と状態。移す・取り下げるは確定待ちの操作で、つながっていなければ確定待ちに置く
-function AssignmentSection({ project, frame, owner, action, pending, withdrawalPending, onWithdrawPending }: AssignmentProps) {
+function AssignmentSection({ read, project, frame, owner, action, pending, withdrawalPending, onWithdrawPending }: AssignmentProps) {
   const { t } = useI18n();
   const [to, setTo] = useState("");
   useUnsaved(to !== "");
@@ -349,7 +355,9 @@ function AssignmentSection({ project, frame, owner, action, pending, withdrawalP
         confirmLabel={t("screens.projectSettings.actions.transfer")}
         onConfirm={confirm}
         onClose={() => setConfirming(null)}
-      />
+      >
+        {lostSecrets(project, read)}
+      </ConfirmDialog>
       <ConfirmDialog
         open={confirming === "withdraw"}
         title={t("screens.projectSettings.withdraw.title")}
@@ -372,7 +380,7 @@ function AssignmentSection({ project, frame, owner, action, pending, withdrawalP
 
 // 危険な操作。元に戻せない操作だけを入れ、ほかの節と枠と色で分ける（web-screens.md の「設定」）。
 // 永久にアーカイブするは確定待ちの操作で、確定すると見えなくなるので最初の画面へ移る
-function DangerSection({ project, action, locked }: { project: Project; action: SettingsAction; locked: boolean }) {
+function DangerSection({ read, project, action, locked }: { read: LostSecrets; project: Project; action: SettingsAction; locked: boolean }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -417,6 +425,7 @@ function DangerSection({ project, action, locked }: { project: Project; action: 
         onConfirm={confirm}
         onClose={() => setOpen(false)}
       >
+        {lostSecrets(project, read)}
         <TextField
           label={t("screens.projectSettings.archive.confirmName", { name: project.name })}
           value={typedName}
@@ -487,6 +496,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
           <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} />
         </section>
         <AssignmentSection
+          read={{ client, io, returnTo }}
           project={project}
           frame={frame}
           owner={owner}
@@ -495,7 +505,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
           withdrawalPending={withdrawalPending}
           onWithdrawPending={(entry) => withdrawPending(io, entry, action, reload)}
         />
-        {owner && pending === null ? <DangerSection project={project} action={action} locked={action.busy || action.left !== null} /> : null}
+        {owner && pending === null ? <DangerSection read={{ client, io, returnTo }} project={project} action={action} locked={action.busy || action.left !== null} /> : null}
       </div>
     );
   }

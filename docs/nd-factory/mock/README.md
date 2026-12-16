@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | `ui-v12/index.html` | Claude セッションを中心にした画面。1 つのファイルで、押すと画面が変わる | 持ち主がレビューを終えた、新しい画面の手本（[作り直しの設計](../detail/web-routes.md#画面の作り直し)） |
 | `mission/index.html` | ミッションモード。自分の仕事の続きを主役にした画面 | 承認済み。画面の並べ方は [ミッションモード](../mission-mode.md)、登録・相談・材料・渡す画面は [自分の仕事を進める場](../mission-work.md) の設計 |
-| `account-auth/index.html` | 設定の「NDF の認証」。PC ごとに足りない認証を、続けて許可する画面 | 承認待ち。[設計](../account-auth.md) |
+| `documents/index.html` | 共有文書。AI が作った文書を URL で受け取り、読み、動かし、直す | 承認待ち。[共有文書](../shared-documents.md) の設計 |
+| `account-auth/index.html` | 設定の「NDF の認証」。PC ごとに足りない認証を、続けて許可する画面 | 承認済み。[設計](../account-auth.md) |
 | `project/`・`viewer.html` | 作り直す前の画面 | 古い。枚の名前の先頭に「［古い］」を付けた。付いていないサインイン（R1）と共通の状態は、新しいモックに無いので今も手本にする。配色は新しいモックに合わせる。残りは、サインインと共通の状態の手本が新しいモックにできたら消す |
 
 ## 新しいモックを見る
@@ -62,6 +63,21 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 2 つのモックは見本のデータを別に持つので、待つ件数は合わない（`ui-v12/` のベルは、セッションの数を出す）。実際の画面では同じ値から数える。
 
 モックを直したら、`node docs/nd-factory/mock/mission/check.mjs http://127.0.0.1:8000/mission/index.html` を打つ。360・768・1280 px と明暗と状態の組ではみ出さないこと、最初の画面に動いている様子を出さないこと、2 つのモードの行き来、上の流れを最後まで押せること、人が読む前に渡せないことを確認する。最後の行が `NG 0 errors []` なら通っている。画面の写しは `mission/shots/` に書き、Git には入れない。
+
+## 共有文書のモックを見る
+
+同じサーバーで http://127.0.0.1:8000/documents/index.html#chat を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/documents/index.html npm run mock:up` で開く。
+
+上端の帯の 1 → 2 → 3 の順に押すと、会話で URL を受け取り、読んで動かし、別の Claude アカウントの会話で直すまでを通せる。実際の画面には、この帯を出さない。
+
+| 選ぶもの | 値（URL の末尾） |
+| --- | --- |
+| 状態 | `?state=` の後に、`ok`（文書がある）・`empty`（まだ無い）・`unset`（置き場を決めていない）・`open`（置き場が非公開でなくなった） |
+| 配色 | `&color=` の後に、`light`・`dark` |
+
+「動かす」は、設計と同じ二重の枠で本当に動かしている。会話と設定の画面は流れを見せるための略図で、見た目の手本は `ui-v12/` である。
+
+モックを直したら、`node docs/nd-factory/mock/documents/check.mjs http://127.0.0.1:8000/documents/index.html` を打つ。360・768・1280 px と明暗と状態の組ではみ出さないこと、押すまで動かないこと、公開のリポジトリを選べないことなどを確認する。最後の行が `NG 0 errors []` なら通っている。画面の写しは `documents/shots/` に書き、Git には入れない。
 
 ## NDF の認証のモックを見る
 

@@ -104,7 +104,7 @@ test("設定の「自分」でシークレットを登録・変更・削除で�
   const world = await serve(page);
   await signIn(page, "/me?item=secrets");
   await expect(section(page)).toContainText("シークレットはまだありません");
-  await expect(section(page)).toContainText("値はまだセッションに届きません");
+  await expect(section(page)).toContainText("次にセッションを開始するか再開したときから渡ります");
 
   // 登録。欄を開くと見出しへ、戻ると一覧のボタンへフォーカスが移る
   await section(page).getByRole("button", { name: "シークレットを登録" }).click();

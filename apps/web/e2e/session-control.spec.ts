@@ -71,9 +71,16 @@ test("動いているセッションを停止し、停止中の会話から再�
 
   accept(world, "resume", "resuming");
   become(world, { state: "resuming", step: "claude" });
+  // 当たるシークレットがあれば、再開の前に選ぶ
+  const secret = (secret_id: string, name: string, delivery: "always" | "ask") => ({ secret_id, holder: "team", name, kind: "env", delivery, has_value: true });
+  world.replies["session_secrets.list"] = listOf([secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "ACME_REGISTRY_TOKEN", "always"), secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f402", "ACME_API_KEY", "ask")]);
   await head.getByRole("button", { name: "再開" }).click();
+  const resume = page.getByRole("dialog", { name: "セッションを再開しますか" });
+  await expect(resume.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
+  await resume.getByLabel("ACME_API_KEY").check();
+  await resume.getByRole("button", { name: "再開" }).click();
   await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
-  expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "sec_01935b4e-7c2a-7d10-8f3e-00000000f402"] }]);
   become(world, {});
   await expect(page).toHaveURL(new RegExp(`${TALK}$`), { timeout: 10_000 });
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });

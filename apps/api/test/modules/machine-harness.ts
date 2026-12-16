@@ -98,7 +98,7 @@ export function machineRowOf(key: KeyPair, secret: string, over: Partial<Machine
 }
 
 // 状態 pending のマシンの行（登録の token と端末キーのフィンガープリントを結んだもの）と持ち主の行を置いた環境
-export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS> } = {}): Promise<Env> {
+export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps> } = {}): Promise<Env> {
   const table = fakeTable();
   const key = await makeKey();
   const secret = newTokenSecret();
@@ -131,7 +131,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     logFor: (context) => createLogger(context, () => {}),
     socketUrl: SOCKET_URL,
   };
-  const localDeps: LocalDeps = { connections };
+  const localDeps: LocalDeps = { connections, ...over.local };
   const built: Env = { table, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), approvalMachineRoutes), key, secret, clock, afterMachineRead: null };
   env.current = built;
   return built;
