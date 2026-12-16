@@ -361,37 +361,38 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     expect(buildStepIn("#4 [docker 1/1] FROM docker\n")).toBeNull();
   });
 
-  /** 組み立ての出力を流し、`release` を呼ぶまで終わらない偽の Docker。`paused` は、層の段を出力して止まったら解決する */
+  /** 組み立ての出力を流し、`release` を呼ぶまで終わらない偽の Docker。`layer` は、層の組み立てが出力を流し終えたら解ける */
   const slowBuild = (docker: FakeDocker) => {
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    let pause = (): void => undefined;
-    const paused = new Promise<void>((resolve) => (pause = resolve));
+    let reached = (): void => undefined;
+    const layer = new Promise<void>((resolve) => (reached = resolve));
     const runner: CommandRunner = async (args, opts) => {
       if (args[0] === "build") {
         const base = args.some((a) => a.endsWith("base.Dockerfile"));
         opts?.onOutput?.(base ? "#5 [2/5] RUN apt-get update\n" : "#9 [3/6] RUN npm install -g\n");
         if (!base) {
-          pause();
+          reached();
           await gate;
         }
       }
       return await docker.runner(args, opts);
     };
-    return { runner, release, paused };
+    return { runner, release, layer };
   };
 
   it("組み立ての途中で裏の用意と別のログインが加わっても、組み立ては 1 つのままで、段は戻らずに進み、後から待った方にも今の段を渡す", async () => {
     const docker = fakeDocker();
-    const { runner, release, paused } = slowBuild(docker);
+    const { runner, release, layer } = slowBuild(docker);
     const m = manager(docker, { docker: runner });
     const first: ImageProgress[] = [];
     const started = m.authArgs(["login", "github"], true, "nd-auth-x", (p) => first.push(p));
-    await paused;
+    await layer;
     m.prepareImage();
     // ダイアログを開き直したように、別のログインが途中から待つ
     const later: ImageProgress[] = [];
     let joined: Promise<string[] | null> = Promise.resolve(null);
+    // 組み立てが終わる前に、今の段が渡るのを待つ
     await new Promise<void>((resolve) => {
       joined = m.authArgs(["login", "codex"], true, "nd-auth-y", (p) => {
         later.push(p);
@@ -423,8 +424,13 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     const docker = fakeDocker();
     docker.version = "";
     const problems: string[] = [];
-    manager(docker, { onProblem: (reason: string) => problems.push(reason) }).prepareImage();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise<void>((resolve) => {
+      const onProblem = (reason: string): void => {
+        problems.push(reason);
+        resolve();
+      };
+      manager(docker, { onProblem }).prepareImage();
+    });
     expect(docker.calls.filter((c) => c[0] === "build")).toEqual([]);
     expect(problems).toEqual(["image_prepare_failed"]);
   });

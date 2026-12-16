@@ -1850,6 +1850,31 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("セッションのコンテナのコマンドがブラウザーでの承認を待つ間だけ、URL・コード・期限を人が話す会話の状態に添える（#763）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    fake.processes.set("d9", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+    let output = "\u001egh\u001f60\u001fgh auth refresh -s project \u001fFirst copy your one-time code: AB12-CD34\nOpen https://github.com/login/device\n";
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return args.some((arg) => arg.includes("/proc/uptime")) ? { code: 0, stdout: output, stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const last = () => statesOf(h!).at(-1) as { kind: string; browser_approval?: { command: string; url: string; code: string } } | undefined;
+    await h.runUntil(() => last()?.browser_approval !== undefined);
+    expect(last()).toMatchObject({ kind: "waiting", browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "AB12-CD34" } });
+    // 承認されるか期限が切れると、コマンドが終わる
+    output = "";
+    await h.runUntil(() => last()?.browser_approval === undefined);
+    expect(last()?.kind).toBe("waiting");
+    expect(h.server.invalid).toBe(0);
+  });
+
   it("マシンを起こし直して、同じ番号を別のプロセスが使っていても「終わった」になる", async () => {
     const { harness } = await started([{ ...CLAUDE, started: "7" }]);
     await harness.runUntil(() => kind(harness) === "ended");
@@ -2025,5 +2050,62 @@ describe("runCommand: 会話のタイトル", () => {
     await h.runUntil(() => h!.server.chunkRequests.some((r) => r.chunks.some((c) => "gap" in c && c.offset + c.length === size)));
     await h.runFor(120_000);
     expect(new Set(h.server.heartbeats.flatMap((b) => b.sessions.map((s) => s.title)).filter((t) => t !== undefined))).toEqual(new Set(["見せてよい要約"]));
+  });
+});
+
+describe("runCommand: 開発コンテナの一覧（#792）", () => {
+  const [MINE, THEIRS] = ["a".repeat(64), "b".repeat(64)];
+  /** 自分で選んだ `mine` と、だれのものか分からない `secret-db` がある Docker。中でコマンドを動かしたコンテナの ID を `execs` に残す */
+  const prepare = async (state: Parameters<typeof createHarness>[0] = {}) => {
+    h = await createHarness(state);
+    const harness = h;
+    await writeFile(join(harness.dir, "dev-containers.json"), JSON.stringify({ added: [MINE], rechecked_at: 1 }));
+    const execs: string[] = [];
+    const world = { running: true };
+    const docker: CommandRunner = async (args, opts) => {
+      const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+      if (args[0] === "ps" && args.includes("--quiet")) return ok(`${MINE}\n${THEIRS}\n`);
+      if (args[0] === "container" && args[1] === "inspect") {
+        const line = (id: string, name: string, running: boolean) => JSON.stringify({ id, name: `/${name}`, running, paused: false, started_at: "t1", read_only: false, labels: {} });
+        return ok(`${line(MINE, "mine", world.running)}\n${line(THEIRS, "secret-db", true)}\n`);
+      }
+      const target = args.find((arg) => arg === MINE || arg === THEIRS);
+      if (args[0] !== "exec" || target === undefined) return await harness.docker.run(args, opts);
+      execs.push(target);
+      return ok("claude\nv24.1.0\nend\n");
+    };
+    const start = () => harness.start({ collector: createCollectorContext(docker, {}, join(harness.dir, "nd-runtime.mjs")) });
+    const lists = () => harness.server.heartbeats.flatMap((b) => (b.dev_containers === undefined ? [] : [b.dev_containers.map((c) => [c.name, c.state])]));
+    return { harness, execs, world, start, lists };
+  };
+
+  it("自分のものだけを、変わったときだけ送る。確かめられないものは名前も送らず、中でコマンドも動かさない。止まったものは一覧に残す", async () => {
+    const at = await prepare();
+    at.start();
+    await at.harness.runUntil(() => at.lists().length === 1);
+    expect(at.lists()).toEqual([[["mine", "not_installed"]]]);
+    await at.harness.runFor(180_000);
+    expect(at.lists()).toHaveLength(1);
+    at.world.running = false;
+    await at.harness.runUntil(() => at.lists().length === 2);
+    expect(at.lists()[1]).toEqual([["mine", "stopped"]]);
+    expect(at.execs).toEqual([MINE]);
+    expect(JSON.stringify(at.harness.server.heartbeats)).not.toContain("secret-db");
+    expect(JSON.stringify(at.harness.server.heartbeats)).not.toContain(THEIRS);
+  });
+
+  it("一時停止の間と、会話を送らない設定では、調べも送りもしない", async () => {
+    const at = await prepare();
+    await pauseCommand(at.harness.dir, at.harness.io.io, { nowMs: at.harness.clock.now });
+    at.start();
+    await at.harness.runFor(180_000);
+    expect(heartbeatCount(at.harness)).toBeGreaterThan(0);
+    expect([at.lists(), at.execs]).toEqual([[], []]);
+    await at.harness.cleanup();
+    const muted = await prepare({ state: { send_declined: true } });
+    muted.start();
+    await muted.harness.runFor(180_000);
+    expect(heartbeatCount(muted.harness)).toBeGreaterThan(0);
+    expect([muted.lists(), muted.execs]).toEqual([[], []]);
   });
 });

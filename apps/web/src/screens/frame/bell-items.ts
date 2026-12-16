@@ -1,28 +1,47 @@
 import { generatePath } from "react-router";
+import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
 import { stateKindOf, timeOf } from "../local/group-sessions.ts";
-import { type ListedSession, sortSessions } from "../local/session-list.ts";
+import type { QueueFailure } from "../local/queue-view.ts";
+import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
 import { isAtSession, sameRepository } from "../local/session-place.ts";
-import { withPanel } from "../local/side-panel.tsx";
+import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 
-// ヘッダーのベルに並べる、自分の対応を待つもの（docs/nd-factory/detail/web-routes.md の「ベルの一覧」）。
-// 枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
+// 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
+// ヘッダーのベル・会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 type RunRow = ListRow<"local_runs.list">;
 type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name">;
 
-/** 並べる種類。この 4 つだけを並べ、終わったことの知らせは並べない */
-export type BellKind = "approval" | "question" | "failure" | "login";
+/**
+ * 並べる種類。この 6 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、permission は端末で選ぶ許可など、
+ * browser は会話のコマンドが待つブラウザーでの承認
+ */
+export const BELL_KINDS = ["approval", "question", "permission", "browser", "failure", "login"] as const;
+export type BellKind = (typeof BELL_KINDS)[number];
+
+/** 答えるまで会話が進まない種類。`ndf ask` の質問・承認・失敗を待つ間は、会話を続けられる */
+export const blocksConversation = (item: Pick<BellItem, "about">): boolean => item.about.type === "question" || item.about.type === "permission" || item.about.type === "browser";
+
+/** 答えるのに要る値。`ndf ask` の質問は、承認と同じ依頼なので approval */
+type BellAbout =
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number }
+  // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
+  | { type: "question"; openQuestions: readonly string[] }
+  | { type: "permission" }
+  | { type: "browser"; approval: BrowserApproval }
+  | { type: "failure"; reason: string | null }
+  | { type: "login" };
 
 export type BellItem = {
   kind: BellKind;
   // 一覧の中で 1 つに決まる鍵
   key: string;
-  // 何を待っているか。承認は依頼の題、失敗は Issue（リポジトリと番号）。質問と再ログインは null（種類の名前だけを出す）
+  // 何を待っているか。承認と `ndf ask` の質問は依頼の題、失敗は Issue（リポジトリと番号）、ブラウザーでの承認はコマンド。ほかは null（種類の名前だけを出す）
   title: string | null;
   // どのセッションか。セッションの名前が分からなければ（会話の無いコンテナ・会話の消えた承認）null
   session: string | null;
@@ -34,6 +53,9 @@ export type BellItem = {
   to: string;
   // 結び付いた一覧の行の鍵。一覧の「要対応」に数える行。会話に結び付かなければ null
   sessionKey: string | null;
+  // 結び付いた会話。無ければ null
+  place: { machine_id: string; container_id: string; session_id: string } | null;
+  about: BellAbout;
 };
 
 export type BellSource = {
@@ -41,16 +63,22 @@ export type BellSource = {
   machines: readonly MachineRow[];
   containers: readonly ContainerRow[];
   runs: readonly RunRow[];
+  // セッションのコンテナのキューの、失敗した Issue
+  failures: readonly QueueFailure[];
   // 待っている承認。読めていなければ null
   approvals: readonly ApprovalRow[] | null;
   // 席のあるチーム。読めていなければ null
   teams: readonly { team_id: string }[] | null;
   // 見えるプロジェクトとそのチーム
   projects: readonly { project_id: string; team_id: string }[];
+  // 今の時刻。期限の切れたブラウザーでの承認を外す
+  now: number;
 };
 
 // 再ログインに当たるコンテナの失敗。直し方はマシンでログインし直すことだけ
 const LOGIN_PROBLEMS: ReadonlySet<string> = new Set(["claude_login_required", "github_login_required"]);
+
+const placeOf = ({ row }: ListedSession) => ({ machine_id: row.machine_id, container_id: row.container_id, session_id: row.session_id });
 
 const sessionPath = (row: ListedSession["row"]): string =>
   generatePath(routePath("R17"), { machineId: row.machine_id, containerId: row.container_id, sessionId: row.session_id });
@@ -58,11 +86,17 @@ const sessionPath = (row: ListedSession["row"]): string =>
 // 答えを渡せる会話か。止まったコンテナの会話は、一覧でも停止中にする（local-conversation.md の「セッションの一覧」）
 const live = (rows: readonly ListedSession[]): readonly ListedSession[] => rows.filter((row) => !row.containerStopped);
 
+/** 「承認待ち・問い合わせ」で、その行を選んで開く URL */
+export const waitingPath = (key?: string): string => (key === undefined ? routePath("R16") : `${routePath("R16")}?${new URLSearchParams({ item: key })}`);
+
+/** 承認と `ndf ask` の質問の行の鍵 */
+export const approvalKey = (approvalId: string): string => `approval:${approvalId}`;
+
 /**
  * ベルの一覧。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）は出さない
  */
-export function bellItems({ rows, machines, containers, runs, approvals, teams, projects }: BellSource): readonly BellItem[] | null {
+export function bellItems({ rows, machines, containers, runs, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
   const held = new Set(teams.map((team) => team.team_id));
   const projectTeam = new Map(projects.map((project) => [project.project_id, project.team_id]));
@@ -74,15 +108,18 @@ export function bellItems({ rows, machines, containers, runs, approvals, teams, 
   const answerable = live(rows).filter((row) => machineName.has(row.machine.machine_id) && !lostContainers.has(`${row.row.machine_id}/${row.row.container_id}`));
   const items: BellItem[] = [];
 
+  // `ndf ask` の質問を待つ会話。会話の状態は標準の質問と同じ asking だが、質問は依頼の行で並べる
+  const asked = new Set<string>();
   // プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする
   for (const approval of new Map(approvals.map((row) => [row.approval_id, row])).values()) {
     const place = approval.place;
     // ほかの人のマシンの承認は、自分では答えられないので数えない
     if (approval.state !== "waiting" || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id)) continue;
     const found = answerable.find(({ row }) => isAtSession(place, row)) ?? null;
+    if (approval.gate === "ask") for (const row of answerable) if (isAtSession(place, row.row)) asked.add(row.key);
     items.push({
-      kind: "approval",
-      key: `approval:${approval.approval_id}`,
+      kind: approval.gate === "ask" ? "question" : "approval",
+      key: approvalKey(approval.approval_id),
       title: approval.title,
       session: found?.name ?? null,
       machine: machineName.get(place.machine_id)!,
@@ -91,24 +128,35 @@ export function bellItems({ rows, machines, containers, runs, approvals, teams, 
       to:
         found === null
           ? generatePath(routePath("R6"), { projectId: approval.project_id, approvalId: approval.approval_id })
-          : `${sessionPath(found.row)}${withPanel("", { panel: "approval", id: approval.approval_id })}`,
+          : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
       sessionKey: found?.key ?? null,
+      place: found === null ? null : placeOf(found),
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version },
     });
   }
 
   for (const row of answerable) {
-    if (stateKindOf(row.row) !== "asking") continue;
-    items.push({
-      kind: "question",
-      key: `question:${row.key}`,
-      title: null,
+    const state = row.row.state ?? null;
+    const base = {
       session: row.name,
       machine: row.machine.name,
-      since: row.row.state?.at ?? row.row.last_chunk_at,
-      // 質問のカードは会話の末尾に出る
+      since: state?.at ?? row.row.last_chunk_at,
       to: sessionPath(row.row),
       sessionKey: row.key,
-    });
+      place: placeOf(row),
+    };
+    const openQuestions = row.row.open_questions ?? [];
+    // 質問のカードは会話の末尾に出る
+    if (stateKindOf(row.row) === "asking" && (openQuestions.length > 0 || !asked.has(row.key))) {
+      items.push({ ...base, kind: "question", key: `question:${row.key}`, title: null, about: { type: "question", openQuestions } });
+    }
+    // 端末の印とブラウザーでの承認は、同じコンテナの `ndf run` の会話にも付くことがあるので、人が話す会話だけに数える
+    if (row.row.role !== "organizer") continue;
+    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, about: { type: "permission" } });
+    const approval = state?.browser_approval;
+    if (approval !== undefined && Date.parse(approval.expires_at) > now) {
+      items.push({ ...base, kind: "browser", key: `browser:${row.key}/${approval.code}`, title: approval.command, about: { type: "browser", approval } });
+    }
   }
 
   for (const run of runs) {
@@ -125,6 +173,26 @@ export function bellItems({ rows, machines, containers, runs, approvals, teams, 
       since: run.updated_at,
       to: `${sessionPath(found.row)}${withPanel("", { panel: "run", repo: run.repo, issue: String(run.issue) })}`,
       sessionKey: found.key,
+      place: placeOf(found),
+      about: { type: "failure", reason: run.reason },
+    });
+  }
+
+  for (const { machine_id, session_id, name, title, repo, issue, reason, since } of failures) {
+    const current = currentConversation(answerable.map(({ row }) => row), { machine_id, container_id: session_id });
+    const found = answerable.find(({ row }) => row === current);
+    if (found === undefined) continue;
+    items.push({
+      kind: "failure",
+      key: `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`,
+      title: `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
+      session: found.name,
+      machine: found.machine.name,
+      since,
+      to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
+      sessionKey: found.key,
+      place: placeOf(found),
+      about: { type: "failure", reason },
     });
   }
 
@@ -141,6 +209,8 @@ export function bellItems({ rows, machines, containers, runs, approvals, teams, 
       since: container.updated_at,
       to: preparingPath(container.machine_id, container.session_id),
       sessionKey: null,
+      place: null,
+      about: { type: "login" },
     });
   }
 

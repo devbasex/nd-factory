@@ -384,7 +384,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // ---- 始める・再開する ----
 
   type Step = (step: SessionStep) => void;
-  const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
+  const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
   /** 認証の一時のコンテナの前に、イメージと認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null */
   const prepareAuth = async (build: boolean, onImage?: (progress: ImageProgress) => void): Promise<{ tag: string; auth: string } | null> => {
