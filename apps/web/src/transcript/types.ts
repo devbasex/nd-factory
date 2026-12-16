@@ -66,6 +66,8 @@ export type DisplayUnit =
   | { kind: "file_switch"; key: string; rewritten: boolean }
   // 中継が続きの会話へ切り替えた所。handover は、続きの会話へ最初に渡した引継ぎの文
   | { kind: "relay_switch"; key: string; at: string | null; handover: string | null; source: SourceRef }
+  // 中継が同じ会話を起動し直して送った文。人の発言ではない
+  | { kind: "relay_prompt"; key: string; at: string | null; text: string; source: SourceRef }
   | { kind: "gap"; key: string; reason: GapReason };
 
 // user の行の内容のブロックを分けたもの
@@ -84,7 +86,8 @@ export type LineEntry = EntryBase &
     | { kind: "raw"; reason: RawReason; type: string | null; text: string }
     | { kind: "sidechain"; agentId: string; inner: LineEntry }
     | { kind: "compact_summary"; text: string }
-    | { kind: "internal"; type: string }
+    // relayPrompt は、次の発言が中継の送った文だという印
+    | { kind: "internal"; type: string; relayPrompt?: true }
     | { kind: "command"; name: string; args: string }
     | { kind: "command_output"; text: string }
     | { kind: "human"; text: string; fromScreen?: true }

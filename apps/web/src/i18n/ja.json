@@ -2237,6 +2237,7 @@
       "compactSummary": "要約",
       "relaySwitch": "文脈を整理して続けています",
       "relayHandover": "引継ぎの内容",
+      "relayPrompt": "NDF が自動で指示を送りました",
       "systemError": "エラー",
       "systemWarning": "注意",
       "taskNotice": {

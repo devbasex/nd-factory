@@ -92,6 +92,7 @@ function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "syst
     case "gap":
     case "file_switch":
     case "relay_switch":
+    case "relay_prompt":
       return "system";
     default:
       return "other";
