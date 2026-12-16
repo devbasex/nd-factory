@@ -2673,6 +2673,25 @@ li[data-step-state="done"] .nd-setup-no {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
 }
+/* 動かしている間は、文書の名前と「動いています」を、どこまで送っても枠の上に出す */
+.nd-docs-live {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.nd-docs-live > p {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--font-size-body);
+}
+.nd-docs-live[data-live="true"] {
+  position: sticky;
+  inset-block-start: var(--nd-column-top);
+  z-index: 1;
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
 .nd-docs-view {
   max-inline-size: 16rem;
   margin-block-end: var(--space-2);

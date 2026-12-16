@@ -1349,6 +1349,13 @@
         "changesTruncated": "This pull request has many changes or is being updated, so some \"Changed\" marks and documents outside the document folders are missing"
       },
       "fromFork": "This pull request comes from a fork. The document may have been written by someone outside the team",
+      "live": {
+        "start": "Run",
+        "stop": "Stop",
+        "caution": "This document contains scripts. Run it only if you trust the person who wrote it",
+        "running": "\"{{title}}\" is running",
+        "runningHelp": "It cannot reach nd-factory operations or other documents. Links open after you stop it. If the page freezes, reopen this tab"
+      },
       "view": {
         "label": "HTML view",
         "rendered": "Rendered",

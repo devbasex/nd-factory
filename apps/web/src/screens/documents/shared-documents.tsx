@@ -141,7 +141,7 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
           <strong>{t("screens.documents.shared.past")}</strong> <Link to={documentsPath(projectId, { doc: id })}>{t("screens.documents.shared.openLatest")}</Link>
         </p>
       ) : null}
-      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} />
+      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} runnable />
     </>
   );
 }
