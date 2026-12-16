@@ -3,6 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, readMarkCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
+import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, KeyCondition } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps, type DispatchResult, type OperationCall } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
@@ -11,6 +12,7 @@ import { createLocalHandlers, localTargetOf } from "../../src/modules/local/inde
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "../../src/modules/local/quota.ts";
 import { judgeOffset } from "../../src/modules/local/accept.ts";
 import { readSession, readSessions, readStatuses, readSubagentSessions, requestIntervalOf } from "../../src/modules/local/rows.ts";
+import { inputResultsCreate } from "../../src/modules/local/inputs.ts";
 import { touchReadMark } from "../../src/modules/local/reads.ts";
 import { localReadAllowed } from "../../src/modules/local/visibility.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
@@ -1480,6 +1482,19 @@ describe("手元の入力（local_inputs.*）", () => {
     expect(await withdraw()).toEqual({ ok: true, item: { input_id: inputId } });
     expect(inputRow(e, inputId)).toMatchObject({ state: "withdrawn" });
     expect(await withdraw()).toMatchObject({ ok: false, status: 409, reason: "input_closed" });
+  });
+
+  it("渡せなかった文は、届いていないと確かかを一覧に返し、持ち主が消せる。渡せなかった答えは消せない（#849）", async () => {
+    const e = opened();
+    for (const [over, removed] of [[{ question_id: null, answers: ["続けて"] }, { ok: true }], [{}, { status: 409, reason: "input_closed" }]] as const) {
+      const { item } = (await create(e, over)) as { item: { input_id: string } };
+      const failed = { input_id: item.input_id, state: "failed" as const, ...("question_id" in over ? { failure: "not_delivered" as const } : {}) };
+      const recorded = await inputResultsCreate(e.table.db, MCH, { results: [failed] }, NOW);
+      expect(await writeAtomically(e.table.db, recorded!.writes)).toMatchObject({ ok: true });
+      expect(((await call(e, "local_inputs.list", sessionItem())) as { items: unknown[] }).items).toContainEqual(expect.objectContaining(failed));
+      expect(await call(e, "local_inputs.withdraw", { machine_id: MCH, input_id: item.input_id })).toMatchObject(removed);
+      if ("question_id" in over) expect(inputRow(e, item.input_id)).toMatchObject({ state: "withdrawn" });
+    }
   });
 
   it("24 時間を過ぎた入力は一覧に出ず、取り下げも 404", async () => {
