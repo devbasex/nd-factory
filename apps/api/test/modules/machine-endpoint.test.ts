@@ -17,7 +17,7 @@ import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { checkRuntimeVersion } from "../../src/modules/machines/version.ts";
-import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
+import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, OWNER_NAME_GRANTS, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
 
 // エンドポイント machine のハートビートの照合と書き込み。表は偽の表、端末キーは WebCrypto の P-256 で作り、本物の proof で確かめる
 
@@ -32,7 +32,7 @@ const writes = (e: Env) => e.table.transactions.filter((items) => items.some((it
 
 describe("最初のハートビート（登録待ちから online へ）", () => {
   it("登録待ちから online へ移り、手元の会話の行とキーの保存先が残り、応答に owner_name と socket_url と token が入る", async () => {
-    const e = await newEnv();
+    const e = await newEnv({ grants: OWNER_NAME_GRANTS });
     const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION, CONTAINER_A, CONTAINER_B], collector: "running", key_storage: "tpm" }, e.key) });
     expect(response.statusCode).toBe(200);
     const body = bodyOf(response);

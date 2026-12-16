@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
+import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { localValues, type Settings } from "@nd-factory/contracts/settings";
 import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
@@ -10,6 +11,7 @@ import routesData from "@nd-factory/contracts/generated/routes.json" with { type
 import { beforeAll, describe, expect, it } from "vitest";
 import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS, EXECUTION_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
+import { MACHINE_API_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -723,6 +725,19 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
       expect(keys.map((s) => s["Action"]), fn).toEqual([["kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]]);
       expect(JSON.stringify(keys[0]!["Resource"]), fn).toContain("LocalKey");
     }
+  });
+
+  it("マシンの API の関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じ（#939）", () => {
+    const fn = "acme-test-machine-api";
+    const indexes = JSON.stringify(statementsFor(built.template, functionNamed(built.template, fn), "dynamodb:Query"));
+    // usage の表は、まだスタックに無い
+    const granted = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => {
+      const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${purpose}`).id, "Arn"] }, "/index/*"]] };
+      return [purpose, [...tableActions(fn, purpose), ...(indexes.includes(JSON.stringify(index)) ? ["QueryIndex"] : [])].sort()];
+    });
+    const expected = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => [purpose, [...(MACHINE_API_GRANTS[purpose] ?? [])].sort()]);
+    expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(expected));
+    expect(MACHINE_API_GRANTS).not.toHaveProperty("usage");
   });
 
   it("ストリームを読む許可は、通知を送る関数だけが持つ", () => {
