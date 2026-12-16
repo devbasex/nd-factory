@@ -157,7 +157,7 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
       result =
         world.session === null
           ? { ok: false, status: 404, reason: "not_found" }
-          : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.session]);
+          : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.others.find((row) => row["session_id"] === item["session_id"]) ?? world.session]);
     } else if (name === "local_runs.list" || name === "local_inputs.list" || name === "session_containers.list") result = listOf([]);
     else {
       result = pageOf(world.chunks, item);

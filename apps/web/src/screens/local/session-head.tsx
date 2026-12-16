@@ -12,10 +12,10 @@ import { ControlButtons, ControlNotices, useSessionControl } from "./session-con
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { statusCells } from "./session-status.ts";
-import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
+import { useStatusNow } from "./session-status-view.tsx";
 import { withoutPanel } from "./side-panel.tsx";
 
-// 会話（R17）の見出し。名前・状態・置き場・ブランチ・使用率と、「過去の会話」「ターミナル」を置く
+// 会話（R17）の見出し。名前・状態・置き場・ブランチと、「過去の会話」「ターミナル」を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -194,7 +194,6 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
       </div>
       {control === null ? null : <ControlNotices control={control} />}
       <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
-      <SessionStatusBar status={session.status} now={now} />
     </header>
   );
 }

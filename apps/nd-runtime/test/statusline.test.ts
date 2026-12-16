@@ -1,0 +1,131 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ExecResult } from "../src/io.ts";
+import { main } from "../src/main.ts";
+import { statusLineText } from "../src/statusline.ts";
+import { fakeIo, type FakeIo } from "./support.ts";
+
+// Claude Code の statusLine の入力から、契約の形のファイルと端末の 1 行ができること（#772）
+
+const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+/** Claude Code が statusLine に渡す JSON の見本 */
+const sample = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  hook_event_name: "Status",
+  session_id: SESSION,
+  transcript_path: "/work/.nd/home/.claude/projects/-work-app/x.jsonl",
+  cwd: "/work/app",
+  model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
+  workspace: { current_dir: "/work/app", project_dir: "/work/app", added_dirs: [] },
+  version: "2.1.346",
+  output_style: { name: "default" },
+  cost: { total_cost_usd: 1.2801, total_duration_ms: 45000, total_lines_added: 1 },
+  context_window: { total_input_tokens: 84000, context_window_size: 200000, used_percentage: 42, remaining_percentage: 58, current_usage: { input_tokens: 1 } },
+  exceeds_200k_tokens: false,
+  effort: { level: "high" },
+  rate_limits: { five_hour: { used_percentage: 31.4, resets_at: 1797400000 }, seven_day: { used_percentage: 12, resets_at: 1797900000 } },
+  ...over,
+});
+
+let home: string;
+let relayRoot: string;
+let sessions: string;
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "nd-runtime-statusline-"));
+  relayRoot = join(home, "nd-relay");
+  sessions = join(relayRoot, "dev-1", "sessions");
+  await mkdir(sessions, { recursive: true });
+  await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
+  await writeFile(join(home, ".config", "nd-relay", "container-id"), "dev-1\n");
+  await writeFile(join(sessions, `${SESSION}.json`), "{}");
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+type Git = { head?: string; remote?: string };
+async function run(stdin: string, over: { env?: NodeJS.ProcessEnv; git?: Git } = {}): Promise<FakeIo & { code: number }> {
+  const fake = fakeIo({ home, env: over.env ?? {}, stdin });
+  const git = over.git ?? { head: `${COMMIT}\nmain\n`, remote: "https://github.com/acme/web.git\n" };
+  fake.io.exec = async (_command, args): Promise<ExecResult> => {
+    const output = args.includes("remote") ? git.remote : git.head;
+    return output === undefined ? { code: 128, output: "fatal: /work/app" } : { code: 0, output };
+  };
+  return { ...fake, code: await main(["statusline"], fake.io.env, { io: fake.io, uid: 0, relayRoot }) };
+}
+const written = async (): Promise<unknown> => JSON.parse(await readFile(join(sessions, `${SESSION}.status.json`), "utf8"));
+
+describe("statusline", () => {
+  it("入力の見本から契約の形のファイルを書き、同じ中身の 1 行を出す。知らない項目・会話ログの場所・フルパスは書かない", async () => {
+    const result = await run(JSON.stringify(sample({ unknown: "ひみつ" })), { env: { CLAUDE_CONFIG_DIR: "/work/.nd/home/.claude/ndf/accounts/acme-dev" } });
+    expect([result.code, result.out, result.err]).toEqual([0, ["Opus 5.5 · effort high · コンテキスト 42% · $1.28 · 5 時間 31% · 7 日 12%"], []]);
+    const status = await written();
+    expect(status).toEqual({
+      schema: 1,
+      updated_at: expect.any(String),
+      model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
+      effort: "high",
+      context: { used_percentage: 42, window_size: 200000 },
+      cost_usd: 1.2801,
+      rate_limits: { five_hour_used_percentage: 31.4, seven_day_used_percentage: 12 },
+      claude_code_version: "2.1.346",
+      workspace: { repository: "acme/web", branch: "main", commit: COMMIT },
+      account_label: "acme-dev",
+    });
+    expect(parseLocalSessionStatus(status)).toEqual(status);
+  });
+
+  it("欠けた項目と null の項目は、0 にせず、書きも出しもしない", async () => {
+    const input = sample({ effort: undefined, cost: {}, rate_limits: undefined, context_window: { context_window_size: 200000, used_percentage: null } });
+    expect((await run(JSON.stringify(input), { git: {} })).out).toEqual(["Opus 5.5"]);
+    expect(await written()).toEqual({ schema: 1, updated_at: expect.any(String), model: { id: "claude-opus-5-5", display_name: "Opus 5.5" }, context: { window_size: 200000 }, claude_code_version: "2.1.346" });
+  });
+
+  it.each([
+    ["git@github.com:acme/web.git", "acme/web"],
+    ["https://user:token@github.com/acme/web", "acme/web"],
+    ["https://git.example.com/acme/web.git", undefined],
+    ["/home/me/acme/web", undefined],
+  ])("取得元 %s のリポジトリは %s", async (remote, repository) => {
+    await run(JSON.stringify(sample()), { git: { head: `${COMMIT}\nHEAD\n`, remote } });
+    expect((await written()) as object).toMatchObject({ workspace: repository === undefined ? { commit: COMMIT } : { repository, commit: COMMIT } });
+    const text = JSON.stringify(await written());
+    for (const secret of ["token", "/home/me", "HEAD"]) expect(text).not.toContain(secret);
+  });
+
+  it("メールアドレスの形のアカウントの名前は書かない", async () => {
+    await run(JSON.stringify(sample()), { env: { CLAUDE_CONFIG_DIR: "/x/ndf/accounts/ops@example.com" } });
+    expect(JSON.stringify(await written())).not.toContain("ops");
+  });
+
+  it("送らない会話・セッションファイルの無い会話では、1 行だけを出して書かない", async () => {
+    expect((await run(JSON.stringify(sample()), { env: { ND_RUNTIME_NO_RELAY: "1" } })).out).toHaveLength(1);
+    for (const id of ["0190a0b0-0000-7000-8000-00000000000d", "../escape"]) expect((await run(JSON.stringify(sample({ session_id: id })))).out).toHaveLength(1);
+    expect(await readdir(sessions)).toEqual([`${SESSION}.json`]);
+  });
+
+  it("壊れた入力でも 0 で終わり中身を出さない。書けないときも 1 行を出して 0 で終わる", async () => {
+    const broken = await run("{ひみつ");
+    expect([broken.code, broken.out]).toEqual([0, []]);
+    expect(broken.err.join("\n")).not.toContain("ひみつ");
+    // 書く先がディレクトリで、置き換えられない
+    await mkdir(join(sessions, `${SESSION}.status.json`, "x"), { recursive: true });
+    const failed = await run(JSON.stringify(sample()));
+    expect([failed.code, failed.out.length, failed.err.length]).toEqual([0, 1, 1]);
+  });
+
+  it("会話が終わると、状態のファイルも消える", async () => {
+    await run(JSON.stringify(sample()));
+    const fake = fakeIo({ home, stdin: JSON.stringify({ session_id: SESSION, transcript_path: "/x.jsonl", hook_event_name: "SessionEnd" }) });
+    await main(["hook"], {}, { io: fake.io, relayRoot });
+    expect(await readdir(sessions)).toEqual([]);
+  });
+
+  it("80% からの注意と 95% からの警告も、画面と同じ言葉で出す", () => {
+    expect(statusLineText({ schema: 1, context: { used_percentage: 80 }, rate_limits: { five_hour_used_percentage: 95.5, seven_day_used_percentage: 101 } })).toBe("コンテキスト 80%（注意） · 5 時間 95%（警告）");
+  });
+});

@@ -6,11 +6,11 @@ import { OPERATIONS } from "../src/operations/index.ts";
 // 画面の側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
 const SCREENS_DOC = new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url);
 
-// 画面が受け持つ機能（web-routes.md の画面一覧の F1〜F20・F24・F27・F28・F30・F31・F33・F34・F35・F38。F27・F28 は R17 の手元の会話、F30 は R2 と R17 の新しいセッション、
-// F31 は R17 のセッションのキュー、F33 は R20 のコマンド 1 つの登録、F34 は R19 の NDF の認証、F35 は R19 の使用するチーム、F38 は R22 の文書ビューア）
+// 画面が受け持つ機能（web-routes.md の画面一覧の F1〜F20・F24・F27・F28・F30・F31・F33・F34・F35・F38・F40。F27・F28 は R17 の手元の会話、F30 は R2 と R17 の新しいセッション、
+// F31 は R17 のセッションのキュー、F33 は R20 のコマンド 1 つの登録、F34 は R19 の NDF の認証、F35 は R19 の使用するチーム、F38 は R22 の文書ビューア、F40 は R19 の開発コンテナの一覧）
 // スプリントとレーンと一緒にやめた機能（#632）
 const RETIRED = ["F9", "F10", "F13"];
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !RETIRED.includes(f)), "F24", "F27", "F28", "F30", "F31", "F33", "F34", "F35", "F38"];
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !RETIRED.includes(f)), "F24", "F27", "F28", "F30", "F31", "F33", "F34", "F35", "F38", "F40"];
 
 type ScreenRow = { route: string; features: string[]; operations: string[] };
 
@@ -34,15 +34,15 @@ function uncovered(row: ScreenRow): string[] {
 const ROWS = screenRows(readFileSync(SCREENS_DOC, "utf8"));
 
 describe("画面一覧の表とスキーマの正本の操作の対応", () => {
-  it("11 本のルートの行を読み、画面が呼ぶ 92 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
+  it("11 本のルートの行を読み、画面が呼ぶ 93 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
     // 設定を 3 区分にまとめ、R8・R10〜R13 を R9 へ移した（#621）。R3〜R5 はやめた（#632）。R18 はセットアップ（#630）、R20 はマシンの登録（#668）
     expect(ROWS.map((r) => r.route)).toEqual(["R1", "R2", "R6", "R9", "R14", "R16", "R17", "R18", "R19", "R20", "R22"]);
     const used = new Set(ROWS.flatMap((r) => r.operations));
-    expect(used.size).toBe(92);
+    expect(used.size).toBe(93);
     expect([...used].filter((name) => !FEATURES_BY_NAME.has(name))).toEqual([]);
   });
 
-  it("やめた機能を除く F1〜F20・F24・F27・F28・F30・F31・F33・F34・F35・F38 のそれぞれが、1 つ以上のルートに挙がる", () => {
+  it("やめた機能を除く F1〜F20・F24・F27・F28・F30・F31・F33・F34・F35・F38・F40 のそれぞれが、1 つ以上のルートに挙がる", () => {
     const listed = new Set(ROWS.flatMap((r) => r.features));
     expect(SCREEN_FEATURES.filter((f) => !listed.has(f))).toEqual([]);
     expect([...listed].filter((f) => !SCREEN_FEATURES.includes(f))).toEqual([]);

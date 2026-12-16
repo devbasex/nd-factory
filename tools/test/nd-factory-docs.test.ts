@@ -25,6 +25,11 @@ function coversOf(name: string): string[] {
   return Array.isArray(covers) ? covers.map(String) : [];
 }
 
+/** covers の glob に当たるか。記号の無い glob はパスそのものなので、文字列で比べる（全件を matchesGlob に通すと、混んだ CI で時間の上限を超える） */
+function covered(path: string, glob: string): boolean {
+  return /[*?[\]{}()!\\]/.test(glob) ? matchesGlob(path, glob) : path === glob;
+}
+
 /** コードの囲みを除いた本文 */
 function proseOf(path: string): string {
   return readFileSync(path, "utf8").replace(/^```[\s\S]*?^```$/gm, "");
@@ -81,7 +86,7 @@ describe("文書の一式 docs/nd-factory/", () => {
   it("Git の管理下のファイルが、ちょうど 1 本の詳細設計書の covers に当たる", () => {
     const covers = details.map((name) => ({ name, globs: coversOf(name) }));
     const wrong = trackedFiles().flatMap((path) => {
-      const owners = covers.filter(({ globs }) => globs.some((glob) => matchesGlob(path, glob))).map(({ name }) => name);
+      const owners = covers.filter(({ globs }) => globs.some((glob) => covered(path, glob))).map(({ name }) => name);
       return owners.length === 1 ? [] : [`${path}: ${owners.join(", ") || "受け持ちが無い"}`];
     });
     expect(wrong).toEqual([]);
@@ -92,7 +97,7 @@ describe("文書の一式 docs/nd-factory/", () => {
     const stale = details.flatMap((name) => {
       const globs = coversOf(name);
       if (globs.length === 0) return [`${name}: covers が無い`];
-      return globs.filter((glob) => !files.some((path) => matchesGlob(path, glob))).map((glob) => `${name}: ${glob}`);
+      return globs.filter((glob) => !files.some((path) => covered(path, glob))).map((glob) => `${name}: ${glob}`);
     });
     expect(stale).toEqual([]);
   });
