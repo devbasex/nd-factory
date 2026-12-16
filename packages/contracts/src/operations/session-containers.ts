@@ -84,6 +84,7 @@ const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at });
 
 const QUEUE: SessionQueue = {
+  command: "supervisor",
   status_version: "1",
   state: "running",
   concurrency: 2,

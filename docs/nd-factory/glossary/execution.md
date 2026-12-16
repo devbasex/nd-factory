@@ -27,7 +27,7 @@
 | スロット | — | Issue を同時に流せる場所。数は「同時実行の上限」で決まり、実行中の Issue だけが使う | 実行枠 | — | `docs/nd-factory/detail/runner.md` |
 | 中断 | — | Issue の実行が、工程の失敗でなく途中で終わったこと。セッションの停止で止めたものと、進めていたプロセスが消えたものを指す。人が止めたキューも「中断」と出す。止まった工程から続けられる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | Issue の実行 | — | スーパーバイザーか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す | レーン | — | `docs/nd-factory/detail/runner.md` |
-| 待機 | — | キューの中の Issue が、スロットが空けば流せる状態。画面の状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける | 順番待ち、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
+| 待機 | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。画面の状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける | 順番待ち、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | 前工程待ち | — | キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない | 完了待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | 続きから実行 | — | 失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 同時実行の上限 | — | 同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない | — | — | `docs/nd-factory/detail/runner.md` |

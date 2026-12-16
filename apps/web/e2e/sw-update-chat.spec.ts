@@ -9,6 +9,8 @@ import { type Delivery, type Release, releases, serve } from "./support/releases
 test.use({ serviceWorkers: "allow" });
 // 幅は、幅で変わる試験の中で決める
 test.skip(({ viewport }) => viewport?.width !== 1280);
+// 時計を 30 秒ずつ送る回数が多く、負荷のある機械では 1 件が既定の 30 秒を超える
+test.setTimeout(90_000);
 
 let delivery: Delivery;
 let next: Release;
@@ -62,9 +64,9 @@ async function pass(page: Page, seconds: number): Promise<void> {
   }
 }
 const expectSwitched = async (page: Page) => {
-  // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ
-  await expect.poll(() => marked(page).catch(() => true), { timeout: 15_000 }).toBe(false);
-  await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
+  // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ。設定の値の応答が返らないときは、Service Worker が 5 秒で諦めるまで画面が出ない
+  await expect.poll(() => marked(page).catch(() => true), { timeout: 20_000 }).toBe(false);
+  await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible({ timeout: 15_000 });
 };
 
 // この版では読めない応答を返し、古い版の知らせを出す

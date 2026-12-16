@@ -763,7 +763,7 @@
       "term": "待機",
       "identifier": "waiting",
       "context": "execution",
-      "meaning": "キューの中の Issue が、スロットが空けば流せる状態。画面の状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける",
+      "meaning": "キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。画面の状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける",
       "deprecated": [
         "順番待ち",
         "空き待ち"
