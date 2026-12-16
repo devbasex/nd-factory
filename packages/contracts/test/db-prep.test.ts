@@ -177,7 +177,7 @@ describe("DB_PREP_TIMING", () => {
     expect(latestEffectSeconds(DB_PREP_TIMING)).toBeLessThan(DB_PREP_TIMING.prepDeadlineSeconds);
   });
 
-  it("待ち行列の最大の年齢は MaximumEventAgeInSeconds の最小の 60 秒", () => {
+  it("キューの最大の年齢は MaximumEventAgeInSeconds の最小の 60 秒", () => {
     expect(DB_PREP_TIMING.maxEventAgeSeconds).toBe(MIN_EVENT_AGE_SECONDS);
   });
 

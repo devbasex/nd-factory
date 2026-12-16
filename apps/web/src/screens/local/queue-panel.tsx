@@ -23,7 +23,7 @@ function Label({ label }: { label: StateLabel }) {
 }
 
 /** 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける */
-const TONES: Readonly<Record<QueueEntry["group"], Tone>> = { approval: "waiting", failed: "failed", running: "running", paused: "stopped", waiting: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueEntry["group"], Tone>> = { approval: "waiting", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -53,7 +53,7 @@ function Wait({ wait }: { wait: WaitLabel }) {
 }
 
 /**
- * 実行中・承認待ち・失敗・待機中の件数と、最初の実行中の今の工程の帯。押すと進捗のパネルを開く。実行の無いセッションでは件数の代わりに
+ * 実行中・承認待ち・失敗・前工程待ち・待機中の件数と、最初の実行中の今の工程の帯。押すと進捗のパネルを開く。実行の無いセッションでは件数の代わりに
  * 無いことを出し、パネルで始め方を案内する。画面から始めたセッションのコンテナでなければ（実行を読めない）出さない
  */
 export function QueueBand({ queue, search, session, onOpen }: { queue: SessionQueue | null; search: string; session: boolean; onOpen: () => void }) {
@@ -81,6 +81,7 @@ function Counts({ counts, first }: { counts: NonNullable<ReturnType<typeof queue
       )}
       {counts.approval > 0 ? <span data-group="approval">{t("local.queue.band.approval", { count: counts.approval })}</span> : null}
       {counts.failed > 0 ? <span data-group="failed">{t("local.queue.band.failed", { count: counts.failed })}</span> : null}
+      {counts.blocked > 0 ? <span data-group="blocked">{t("local.queue.band.blocked", { count: counts.blocked })}</span> : null}
       <span data-group="waiting">{t("local.queue.band.waiting", { count: counts.waiting })}</span>
     </>
   );

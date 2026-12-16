@@ -1,6 +1,6 @@
 import { ADMIN_DATABASE, inTransaction, readFlag, type SqlExecutor } from "./sql-executor.ts";
 
-// 受け取りの行を残す日数。待ち行列の最大の年齢（60 秒）より十分長い
+// 受け取りの行を残す日数。キューの最大の年齢（60 秒）より十分長い
 export const PREP_RUN_RETENTION_DAYS = 7;
 
 // 表を作るときだけ取る排他の鎖。表の有無は 2 回見る: 鎖なしで見て、有れば鎖を取らない（ふだんの受け取りは鎖で直列に

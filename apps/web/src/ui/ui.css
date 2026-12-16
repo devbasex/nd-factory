@@ -2162,8 +2162,8 @@ main > [data-part="signout"] {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。待機中の件数は、ほかの件数があればパネルで読む（帯の 2 つ目になるのは、ほかの件数が無いとき） */
-  .nd-queue-band[data-empty="false"] > :is(strong, [data-group="waiting"]:not(:nth-child(2))) {
+  /* 今の工程の幅を残す。待機中と前工程待ちの件数は、実行中・承認待ち・失敗の件数があればパネルで読む */
+  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="approval"], [data-group="failed"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }
 }
