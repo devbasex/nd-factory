@@ -1239,6 +1239,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     expect(states(harness)).toEqual(["claimed"]);
     await harness.runUntil(() => harness.server.inputs.length === 0);
     expect(states(harness)).toEqual(["claimed", "failed"]);
+    expect(harness.server.inputResults.at(-1)).toMatchObject({ failure: "unconfirmed" });
     await harness.settle();
     expect(await readdir(join(relay, "messages"))).toEqual(["w-org.busy"]);
     // 同じ中身でもう一度送る
@@ -1293,7 +1294,47 @@ describe("runCommand: 画面から会話へ送る文", () => {
     h.server.inputs = [inputOf(1)];
     h.start();
     await h.runUntil(() => h!.server.inputs.length === 0);
-    expect(states(h)).toEqual(["failed"]);
+    expect(h.server.inputResults).toEqual([{ input_id: inputId(1), state: "failed", failure: "not_delivered" }]);
+  });
+
+  it("作業中に送った文は、待つ間にセッションを停止しても捨てず、再開すると 1 回だけ渡す（#849）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const volume = join(h.root, "nd-relay");
+    const container = await makeContainer(volume, id, { dockerId: "d9" });
+    const session = () => addContainerSession(container, "w-org", { content: jsonlLine(1), continues: [] });
+    await session();
+    await become(container.dir, "busy");
+    h.server.inputs = [inputOf(1, { container_id: id })];
+    const docker = fakeDocker(volume, { ps: ["d9 running"] });
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// bundle");
+    const collector = createCollectorContext(docker.run, {}, join(h.dir, "nd-runtime.mjs"));
+    h.start({ collector });
+    await h.runFor(60_000);
+    // 停止: SessionEnd の hook が、会話と文の印を消す
+    docker.ps = ["d9 exited"];
+    await rm(join(container.dir, "sessions", "w-org.json"));
+    await rm(fileOf(container.dir, "busy"));
+    await h.runFor(330_000);
+    expect(states(h)).toEqual([]);
+    // 止まっている間に nd ランタイムが起き直しても、捨てない
+    await h.stop();
+    h.start({ collector });
+    await h.runFor(60_000);
+    expect(states(h)).toEqual([]);
+    expect(h.server.inputs).toHaveLength(1);
+    // 再開
+    docker.ps = ["d9 running"];
+    await session();
+    await become(container.dir, "idle");
+    await h.runUntil(() => placed(container.dir));
+    await take(container.dir);
+    await h.runUntil(() => h!.server.inputs.length === 0);
+    await become(container.dir, "idle");
+    await h.runFor(130_000);
+    expect(states(h)).toEqual(["claimed", "delivered"]);
+    expect(placed(container.dir)).toBe(false);
+    expect(h.server.invalid).toBe(0);
   });
 
   describe("中継が会話を切り替えたとき", () => {
@@ -1947,6 +1988,65 @@ describe("runCommand: 会話の状態", () => {
     screen = "❯ 1. Yes\n  2. No";
     await h.runUntil(() => last()?.terminal_waiting === true);
     expect(Date.parse(last()!.terminal_waiting_since!)).toBeGreaterThan(Date.parse(since!) + 300_000);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、画面で見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const fake = fakeDocker(await relayRoot(h), { ps: [] });
+    await mkdir(join(h.fake.home, ".config", "ndf", "settings"), { recursive: true });
+    const pcFile = join(h.fake.home, ".config", "ndf", "settings", "pc.json");
+    await writeFile(pcFile, '{"version":1}');
+    const output = (items: object[]) => ({ code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.3.19" } }), stderr: "" });
+    let limit = 5;
+    const inputs: (string | undefined)[] = [];
+    const collector = createCollectorContext(
+      async (args, opts) => {
+        const command = args.at(-1);
+        if (!args.some((arg) => arg === "settings" || arg.includes("ndf"))) return await fake.run(args, opts);
+        if (command !== "list" && command !== "schema") return { code: 1, stdout: "", stderr: "" };
+        if (args[0] === "run" && command === "list") inputs.push(opts?.input);
+        return output(command === "list" ? [{ kind: "setting", key: "sample.limit", value: limit, scope: "container", unused: [] }] : [{ kind: "setting-definition", key: "sample.limit", description: "見本", scopes: ["container"], class: "normal", pending: false }]);
+      },
+      {},
+      join(h.dir, "nd-runtime.mjs"),
+    );
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return { code: args[0] === "image" ? 0 : 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector, sessionDocker });
+    const of = (place: string) => h!.server.settingReports.filter((r) => r.reading.place === place);
+    // 定義の本体は、求められてから、同じ読み取りに添えて送る
+    const withDefinitions = (place: string): boolean => of(place).some((r) => r.definitions !== undefined);
+    await h.runUntil(() => withDefinitions(id) && of("pc").length > 0);
+    expect(of(id).map((r) => r.definitions !== undefined)).toEqual([false, true]);
+    await h.runFor(10_000);
+    expect(inputs).toEqual(['{"pc":"{\\"version\\":1}"}']);
+    const sent = h.server.settingReports.length;
+    await h.runFor(200_000);
+    expect(h.server.settingReports).toHaveLength(sent);
+    // `ndf settings` で変えた値は、画面で見ている間の次の読み直しで届く
+    limit = 8;
+    h.server.settingsViewed = id;
+    await h.runUntil(() => of(id).at(-1)?.reading.values[0]?.value === "8");
+    const seen = of(id).length;
+    await h.runFor(200_000);
+    expect(of(id).length).toBeGreaterThanOrEqual(seen + 2);
+    expect(of(id).length).toBeLessThanOrEqual(seen + 4);
+    // PC の設定のファイルを変えると、見ていなくても届く
+    h.server.settingsViewed = null;
+    const pc = of("pc").length;
+    await writeFile(pcFile, '{"version":1,"sample":{"limit":8}}');
+    await h.runUntil(() => of("pc").length > pc);
+    await writeFile(join(h.dir, "paused"), "");
+    h.server.settingsViewed = id;
+    await h.runFor(70_000);
+    const before = h.server.settingReports.length;
+    await h.runFor(200_000);
+    expect(h.server.settingReports).toHaveLength(before);
     expect(h.server.invalid).toBe(0);
   });
 

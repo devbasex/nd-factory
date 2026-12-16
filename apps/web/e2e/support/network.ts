@@ -33,7 +33,7 @@ const SELF = {
 /** サインインの画面を開き、Google を選ぶ。戻りの完了は呼んだ側が画面の表示で待つ */
 export async function signIn(page: Page, path: string): Promise<void> {
   await page.goto(path);
-  await page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" }).click();
+  await page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }).click();
 }
 
 /** Service Worker の取得は差し替えを通らないので、設定の値の保存が済んでからサインインの頁の移動を始める */

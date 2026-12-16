@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, inputAnswers, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, inputAnswers, inputFailure, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
@@ -125,8 +125,9 @@ const SESSIONS_FILTER = {
 const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, session_id: wrapperId };
 
 // 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた。
+// failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
 // interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
-const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: inputAnswers, interrupt: z.literal(true).optional(), state: localInputState, created_at: at });
+const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: inputAnswers, interrupt: z.literal(true).optional(), state: localInputState, failure: inputFailure.optional(), created_at: at });
 type LocalInput = z.infer<typeof localInput>;
 
 const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
@@ -205,6 +206,7 @@ export const LOCAL_OPERATIONS = [
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x10 + k, {}).input_id })), edge: [] },
   }),
+  // 渡す前の答えと文を取り下げる。渡せなかった会話の文は、画面から消す
   human("local_inputs.withdraw", ["F28"], "local_inputs.list", {}, {
     fields: NO_FIELDS,
     item: itemWith(NO_FIELDS, { machine_id: idOf("mch"), input_id: idOf("inp") }),

@@ -119,6 +119,7 @@ const GENERATED = [
   `${DUMMY_DIR}/ndf_auth_logins.cancel.json`,
   `${DUMMY_DIR}/dev_containers.list.json`,
   `${DUMMY_DIR}/dev_containers.update.json`,
+  `${DUMMY_DIR}/ndf_settings.list.json`,
   `${DUMMY_DIR}/secrets.list.json`,
   `${DUMMY_DIR}/secrets.create.json`,
   `${DUMMY_DIR}/secrets.update.json`,

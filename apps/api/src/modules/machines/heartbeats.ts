@@ -150,7 +150,12 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   }
 
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
-  const [interval, hasInputs, hasAuthLogins] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs), local.hasAuthLogins(deps.db, auth.machineId, nowMs)]);
+  const [interval, hasInputs, hasAuthLogins, settingsViewed] = await Promise.all([
+    local.intervalFor(deps.db, auth.userId, nowMs),
+    local.hasInputs(deps.db, auth.machineId, nowMs),
+    local.hasAuthLogins(deps.db, auth.machineId, nowMs),
+    local.ndfSettingsViewed(deps.db, auth.machineId, nowMs),
+  ]);
   return {
     kind: "ok",
     body: {
@@ -162,6 +167,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...approvalsReply,
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
+      ...(settingsViewed === null ? {} : { ndf_settings_viewed: settingsViewed }),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...(runtimeUpdateWanted(row, context.runtimeVersion, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),

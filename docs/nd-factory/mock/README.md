@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `ui-v12/index.html` | Claude セッションを中心にした画面。1 つのファイルで、押すと画面が変わる | 持ち主がレビューを終えた、新しい画面の手本（[作り直しの設計](../detail/web-routes.md#画面の作り直し)） |
 | `mission/index.html` | ミッションモード。自分の仕事の続きを主役にした画面 | 承認済み。画面の並べ方は [ミッションモード](../mission-mode.md)、登録・相談・材料・渡す画面は [自分の仕事を進める場](../mission-work.md) の設計 |
-| `documents/index.html` | 共有文書。AI が作った文書を URL で受け取り、読み、動かし、直す | 承認待ち。[共有文書](../shared-documents.md) の設計 |
+| `documents/index.html` | 共有文書。AI が作った文書を URL で受け取り、読み、動かし、直す | 承認済み。[共有文書](../shared-documents.md) の設計 |
 | `account-auth/index.html` | 設定の「NDF の認証」。PC ごとに足りない認証を、続けて許可する画面 | 承認済み。[設計](../account-auth.md) |
 | `project/`・`viewer.html` | 作り直す前の画面 | 古い。枚の名前の先頭に「［古い］」を付けた。付いていないサインイン（R1）と共通の状態は、新しいモックに無いので今も手本にする。配色は新しいモックに合わせる。残りは、サインインと共通の状態の手本が新しいモックにできたら消す |
 
@@ -23,7 +23,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | 利用中 | 無し |
 | サインイン直後（最初の 1 人） | `?s=first` |
 | サインイン直後（招待された人） | `?s=invited` |
-| ndf設定（[設計](../detail/web-screens.md#ndf設定)） | `#ndf`。採らなかった置き場所の案は `?nd=b#ndf` |
+| ndf設定（[設計](../detail/ndf-settings.md)） | `#ndf`。採らなかった置き場所の案は `?nd=b#ndf` |
 | 開発コンテナ（[設計](../detail/machines.md#開発コンテナを作り直さずに表示する)） | `#devc` |
 
 画面の上端の「表示する状態」でも切り替えられる。点線の枠の「モックの操作」は、実際の画面には出さない。

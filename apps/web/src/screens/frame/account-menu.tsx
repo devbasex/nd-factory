@@ -15,12 +15,13 @@ export type AccountMenuProps = {
   signout: ReactNode;
 };
 
-// 左下のアカウント欄。設定・マシン・所属チーム・サインアウトを開く。設定の要対応の件数を、欄と「設定」に出す
+// 左下のアカウント欄。設定・マシン・ndf設定・所属チーム・サインアウトを開く。設定の要対応の件数を、欄と「設定」に出す
 export function AccountMenu({ name, teams, attention, signout }: AccountMenuProps) {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const me = routePath("R14");
   const machines = routePath("R19");
+  const ndf = routePath("R23");
   const count = <AttentionCount count={attention} at="settings" />;
   const here = (to: string) => (pathname === to ? "page" : undefined);
   return (
@@ -46,6 +47,11 @@ export function AccountMenu({ name, teams, attention, signout }: AccountMenuProp
             <li>
               <Link to={machines} aria-current={here(machines)} onClick={close}>
                 {t("frame.account.machines")}
+              </Link>
+            </li>
+            <li>
+              <Link to={ndf} aria-current={here(ndf)} onClick={close}>
+                {t("frame.account.ndf")}
               </Link>
             </li>
           </ul>

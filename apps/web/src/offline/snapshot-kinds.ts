@@ -21,6 +21,8 @@ const SNAPSHOT_KINDS = {
   "local-sessions": { operations: ["machines.list", "local_sessions.list"] },
   // 設定の「自分のマシン」（R19）。マシンと、集めている置き場を出すための会話の一覧
   "own-machines": { operations: [] },
+  // ndf設定（R23）の、見る場所ごとの最後に読んだ値
+  "ndf-settings": { operations: ["ndf_settings.list"] },
   // 仕事のリポジトリのテーマの一覧（R14）と、開いたテーマ（R24）。ほかの文書は端末に置かない
   themes: { operations: ["themes.list"] },
   theme: { operations: ["themes.get"] },
