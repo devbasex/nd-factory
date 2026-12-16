@@ -27,7 +27,7 @@ import {
   containerId,
   fileId,
   gapReason,
-  inputAnswers, inputQuestionId,
+  inputAnswers, inputFailure, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -578,7 +578,8 @@ export const inputsResponse = z.strictObject({
 
 // claimed は手元へ渡す直前に記す（記した後は取り下げられない）。failed は、渡す時点で問いが閉じていたか、会話が受け取れない。
 // pending は会話の文だけが使い、渡し始めたが渡らなかったと分かったときに渡す前へ戻す
-export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending"]) });
+// failure は、渡せなかった会話の文にだけ付ける
+export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending"]), failure: inputFailure.optional() });
 export type InputResult = z.infer<typeof inputResult>;
 export const inputResultsRequest = z.strictObject({ results: z.array(inputResult).min(1).max(INPUT_BATCH_MAX) });
 

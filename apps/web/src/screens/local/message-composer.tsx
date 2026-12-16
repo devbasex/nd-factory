@@ -1,5 +1,6 @@
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
@@ -17,8 +18,15 @@ const STATES = {
   pending: { tone: "pending", labelKey: "local.message.pending" },
   claimed: { tone: "running", labelKey: "local.message.claimed" },
   delivered: { tone: "done", labelKey: "local.message.delivered" },
-  failed: { tone: "failed", labelKey: "local.message.failed" },
+  failed: { tone: "failed", labelKey: "local.message.unconfirmed" },
 } as const;
+
+/** 渡せなかった文は、届いていないと確かなときだけ、そう言い切る */
+const stateOf = (input: LocalInput & { state: keyof typeof STATES }) =>
+  input.state === "failed" && input.failure === "not_delivered" ? ({ tone: "failed", labelKey: "local.message.failed" } as const) : STATES[input.state];
+
+/** 書きかけの文を消さずに、その後ろへ足す */
+const appendTo = (draft: string, text: string): string => (draft.trim() === "" ? text : `${draft}\n${text}`);
 
 // 外から入れる下書き。変わるたびに欄へ入れて、欄へ移る。送らない。
 // append は質問のカード（#624）と承認資料の「質問する」（#623）で、書きかけの後ろへ足す。replace は開始の画面（#627）で、欄の文と入れ替える
@@ -45,6 +53,8 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
+  // 画面から再開できるセッションか。止まっている間の文は、再開した後に渡る
+  resumable: boolean;
   // 今の時刻と、渡っていない文に出す理由
   now: number;
   delayReason: MessageKey;
@@ -53,8 +63,10 @@ export type MessageComposerProps = {
   preset?: ComposerPreset | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
-  /** 渡す前の文を取り下げる。確定したら onWithdrawn を呼ぶ */
-  withdraw(inputId: string, onWithdrawn: () => void): void;
+  /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
+  withdraw(inputId: string, done: MessageKey, onWithdrawn?: () => void): void;
+  /** 許可か承認を待っている間の、答える画面の行き先。待っていなければ null */
+  approvalPath: string | null;
   /** 今の応答を止める。止められる応答が無ければ null */
   stop: (() => void) | null;
   // 応答を止めている途中か、止めた結果。どちらも無ければ null
@@ -65,7 +77,7 @@ export type MessageComposerProps = {
   statusLine?: ReactNode;
 };
 
-export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, now, delayReason, terminalWaiting, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -77,7 +89,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
   const focused = useRef<{ text: string; count: number } | null>(null);
   // append では書きかけの文を消さずに、その後ろへ足す
   useEffect(() => {
-    if (preset !== null) setText((last) => (preset.mode === "replace" || last.trim() === "" ? preset.text : `${last}\n${preset.text}`));
+    if (preset !== null) setText((last) => (preset.mode === "replace" ? preset.text : appendTo(last, preset.text)));
   }, [preset]);
   useEffect(() => {
     if (preset === null || covered || focused.current === preset) return;
@@ -142,10 +154,11 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
   const messages = inputs.filter(isMessage);
   const waiting = messages.findLast((input) => input.state === "pending");
   const stopping = stopState === "stopping";
-  const pullBack = (input: LocalInput) => {
-    setWithdrawing(true);
-    withdraw(input.input_id, () => {
-      setText(input.answers.join("\n"));
+  // 文を会話の待ちから外してから、欄へ戻す。送り直しも人が Enter で送るので、同じ文が 2 回渡らない
+  const pullBack = (input: LocalInput, done: MessageKey) => {
+    setWithdrawing(input.state === "pending");
+    withdraw(input.input_id, done, () => {
+      setText((last) => appendTo(last, input.answers.join("\n")));
       box.current?.focus({ preventScroll: true });
     });
   };
@@ -154,7 +167,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
     text.trim() !== ""
       ? null
       : waiting !== undefined
-        ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: busy, press: () => pullBack(waiting) } as const)
+        ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: busy, press: () => pullBack(waiting, "local.message.withdrawn") } as const)
         : stop !== null || stopping
           ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
           : null;
@@ -168,9 +181,32 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
             <div key={input.input_id} data-message={input.state}>
               <p className="nd-plain">{input.answers.join("\n")}</p>
               <p>
-                <StatusBadge {...STATES[input.state]} />
+                <StatusBadge {...stateOf({ ...input, state: input.state })} />
               </p>
               {!stopped && isDelayed(input, now) ? <p className="nd-note" data-part="delay">{t(delayReason)}</p> : null}
+              {stopped && input.state === "pending" ? (
+                <>
+                  {resumable ? <p className="nd-note" data-part="resume-first">{t("local.message.resumeFirst")}</p> : null}
+                  <p>
+                    <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.withdrawn")}>
+                      {t("local.message.withdraw")}
+                    </Button>
+                  </p>
+                </>
+              ) : null}
+              {input.state === "failed" ? (
+                <p className="nd-sent-actions">
+                  {/* 停止中は、戻す欄が無い */}
+                  {stopped ? null : (
+                    <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.returned")}>
+                      {t("local.message.resend")}
+                    </Button>
+                  )}
+                  <Button needsConnection={!online} disabled={busy} onClick={() => withdraw(input.input_id, "local.message.removed")}>
+                    {t("local.message.remove")}
+                  </Button>
+                </p>
+              ) : null}
             </div>
           );
         })}
@@ -235,11 +271,16 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
           {statusLine}
           {error === null ? (
             <p key="note" className="nd-note" id={`${id}-note`}>
-              {`${t(working ? "local.message.queued" : "local.message.keys")} ${t("local.message.note")}`}
+              {t(working ? "local.message.queued" : "local.message.keys")}
             </p>
           ) : (
             <p key={error} className="nd-error" id={`${id}-note`} role="alert">
               {t(error)}
+            </p>
+          )}
+          {approvalPath === null ? null : (
+            <p className="nd-note" data-part="not-approval">
+              {t("local.message.note")} <Link to={approvalPath}>{t("nav.waitingList")}</Link>
             </p>
           )}
         </>
