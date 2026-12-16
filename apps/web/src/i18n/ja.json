@@ -2624,6 +2624,7 @@
         "approval": "承認待ち {{count}}",
         "failed": "失敗 {{count}}",
         "running": "実行中 {{count}}",
+        "paused": "中断 {{count}}",
         "waiting": "待機中 {{count}}",
         "waitingUnknown": "待機中 不明",
         "blocked": "前工程待ち {{count}}",

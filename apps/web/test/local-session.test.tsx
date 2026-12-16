@@ -6,6 +6,7 @@ import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
+import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { connectCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
@@ -1099,8 +1100,9 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(menu).toMatch(/VS Code では Shift.*macOS では Option/);
   });
 
-  async function openSession(rows: readonly Row[], at = "/") {
-    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" } }) });
+  async function openSession(rows: readonly Row[], at = "/", state: { container: string; kind: string } | null = null) {
+    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: "2026-01-02T00:00:00.000Z" } }) }) });
+    const containers = state === null ? [] : [{ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: state.container, step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z" }];
     const base = clientOf(world);
     const client = {
       call: async (name: string, items: readonly Row[]) => {
@@ -1109,7 +1111,13 @@ describe("R17: セッションのキュー（#625）", () => {
         return reply({ ok: true, items: rows, next_cursor: null });
       },
     } as unknown as RouteClient<"R17">;
-    const view = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />, {}, at);
+    const view = render(
+      <SessionFeedContext value={{ ...NO_FEED, containers: containers as never }}>
+        <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />
+      </SessionFeedContext>,
+      {},
+      at,
+    );
     await advance(0);
     await advance(0);
     return { ...view, world };
@@ -1126,6 +1134,18 @@ describe("R17: セッションのキュー（#625）", () => {
   it("パネルを開くと、キューの中身を出す", async () => {
     const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue");
     expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')).not.toBeNull();
+  });
+
+  // 見出しと枠の一覧が使うコンテナの行。会話だけが終わったときと、コンテナが止まったときを分ける
+  it.each([
+    ["stopped", "waiting", "中断 1", "paused"],
+    ["resuming", "waiting", "中断 1", "paused"],
+    ["stopping", "waiting", "実行中 1", "running"],
+    ["running", "ended", "実行中 1", "running"],
+  ])("コンテナが %s・会話が %s なら、最後に実行中と届いたキューを、帯とパネルで「%s」と出す（#900）", async (container, kind, count, group) => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue", { container, kind });
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain(count);
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')?.getAttribute("data-group")).toBe(group);
   });
 
   it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {

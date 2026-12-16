@@ -11,7 +11,7 @@ import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { failuresOf, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
-import { type BarFacts, barFacts, containerKey, containersWithoutSession, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
+import { type BarFacts, barFacts, containerKey, containersWithoutSession, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
 import { useStatusTick } from "./session-status-view.tsx";
 
 // 枠のセッションの一覧と下端の帯が使うデータの読み出し。画面を移っても読み直さないよう、ログインの間に 1 つだけ置く
@@ -219,7 +219,7 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
   const [held, setHeld] = useState("");
   const live = containers
     .filter((c) => c.state !== "preparing" && c.state !== "deleting")
-    .map(({ machine_id, session_id, state }) => ({ place: { machine_id, session_id }, stopped: state !== "running" && state !== "stopping" }));
+    .map(({ machine_id, session_id, state }) => ({ place: { machine_id, session_id }, halted: isHalted({ state }) }));
   // 一覧は読み直すたびに新しい配列になるので、対象が変わったときだけ読み始め直す
   const targets = JSON.stringify(live);
   useEffect(() => {
@@ -235,9 +235,9 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
         if (reply.kind !== "response" || !reply.result.ok) throw new Error("read");
         found.push(...reply.result.results.flatMap((result) => (result.ok ? result.items : [])));
       }
-      const stopped = new Set(items.flatMap((item) => (item.stopped ? [containerKey(item.place)] : [])));
-      const running = [...new Set(found.filter((row) => !stopped.has(containerKey(row)) && (queueCounts(row.queue)?.running ?? 0) > 0).map(containerKey))].sort();
-      if (alive) setHeld(JSON.stringify({ running, failures: found.flatMap((row) => failuresOf(row, stopped.has(containerKey(row)))) }));
+      const halted = new Set(items.flatMap((item) => (item.halted ? [containerKey(item.place)] : [])));
+      const running = [...new Set(found.filter((row) => (queueCounts(row.queue, halted.has(containerKey(row)))?.running ?? 0) > 0).map(containerKey))].sort();
+      if (alive) setHeld(JSON.stringify({ running, failures: found.flatMap((row) => failuresOf(row, halted.has(containerKey(row)))) }));
     };
     const stop = startForegroundPolling(read, QUEUE_POLL_MS);
     return () => {

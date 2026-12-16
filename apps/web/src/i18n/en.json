@@ -2624,6 +2624,7 @@
         "approval": "Awaiting approval {{count}}",
         "failed": "Failed {{count}}",
         "running": "Running {{count}}",
+        "paused": "Paused {{count}}",
         "waiting": "Waiting {{count}}",
         "waitingUnknown": "Waiting unknown",
         "blocked": "Blocked {{count}}",
