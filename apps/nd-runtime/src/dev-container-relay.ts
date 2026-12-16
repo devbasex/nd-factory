@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
+import { collectResponse, type CollectRequest, type CollectResponse, type MessageState, type ProjectDocumentPlace, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, type DevContainer, type DevContainerRequest } from "@nd-factory/contracts/rows/local";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { COLLECT_TIMEOUT_MS, type CollectResult, type Cursor, DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR } from "./collect.ts";
@@ -7,12 +7,14 @@ import { confirmMine, type DevContainerDeps, type DevContainerScan } from "./dev
 import { hookSettingsText, shellQuote } from "./hook-settings.ts";
 import { RUNTIME_FILE } from "./install.ts";
 import type { QuestionAnswer } from "./questions.ts";
+import { DEV_DOCUMENT_PLACE_FILE, DOCUMENT_ENTRY, placeDocumentsArgs } from "./shared-documents.ts";
 import type { DevContainerChoice } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 import type { TitleRequest } from "./titles.ts";
 
 // 開発コンテナを作り直さずに、中の会話を集める部分（docs/nd-factory/detail/machines.md の「開発コンテナを作り直さずに表示する」）。
 // 持ち主が画面かラベルで選んだコンテナにだけ、`docker exec` で配布物と hook を置き、hook が知らせた会話の会話ログを `docker exec` で読む。
+// 共有文書の置き場と `nd-doc` も、同じように置く。
 // 置くのはコンテナの中だけの場所で、利用者の settings.json と、ほかのコンテナと共有しうるホームとボリュームには書かない。
 // 置く前と読む前に、今も自分のコンテナかを確かめ直す。画面からの答えと文を渡してよいかは、呼ぶ側（run.ts）が決める
 
@@ -23,6 +25,8 @@ const SETTINGS_FILE = `${SETTINGS_DIR}/50-nd-runtime.json`;
 const LAUNCHER = `${DEV_DIR}/run`;
 const INSTALL_TIMEOUT_MS = 30_000;
 const CONTAINER_NAME_MAX = 64;
+
+const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec sh ${LAUNCHER} nd-doc --dev "$@"`;
 
 /** hook のコマンド。置いたものを消した後に、動いている会話が覚えている hook が呼んでも、失敗させない */
 const HOOK_COMMAND = `sh -c '[ ! -f ${LAUNCHER} ] || exec sh ${LAUNCHER} hook "$@"' hook`;
@@ -57,14 +61,15 @@ ${NUDGE}`;
 
 /** 置いたものを消す。空になった設定のディレクトリも消す */
 const UNINSTALL = `set -eu
-rm -f ${SETTINGS_FILE}
+rm -f ${SETTINGS_FILE} ${DOCUMENT_ENTRY}
 rm -rf ${DEV_DIR}
 rmdir ${SETTINGS_DIR} /etc/claude-code 2> /dev/null || true`;
 
-/** 動かす利用者に見える Node.js を選ぶ。1 つも無ければ、会話を止めないよう何もせずに終わる */
+/** 動かす利用者に見える Node.js を選ぶ。1 つも無ければ、会話を止めないよう何もせずに終わる。`nd-doc` だけは、公開できたと取り違えないよう失敗にする */
 const launcherText = (nodes: readonly string[]): string => `for node in ${nodes.map(shellQuote).join(" ")}; do
   [ -x "$node" ] && exec "$node" ${DEV_DIR}/${RUNTIME_FILE} "$@"
 done
+[ "$1" != nd-doc ] || { echo 'nd-doc を実行できる Node.js が見つかりません' >&2; exit 1; }
 exit 0
 `;
 
@@ -83,7 +88,7 @@ type DevContainerRelayDeps = DevContainerDeps & {
   readonly choices: readonly DevContainerChoice[];
   /** 作り直したコンテナに設置した。会話ログのファイルの同一性が変わっている */
   readonly onRecreated: (containerId: string) => void;
-  readonly onProblem: (reason: "install_failed" | "uninstall_failed" | "not_read") => void;
+  readonly onProblem: (reason: "install_failed" | "uninstall_failed" | "not_read" | "documents_not_placed") => void;
 };
 
 export function createDevContainerRelay(deps: DevContainerRelayDeps) {
@@ -91,6 +96,8 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
   let wanted: readonly DevContainerRequest[] = [];
   /** 置き終えた・消し終えたコンテナ。起動し直すまで、1 回だけ行う。nd ランタイムを更新すると空から始まるので、写しも入れ替わる */
   const done = new Map<string, string>();
+  /** Docker のコンテナの ID ごとに、置き終えたか置いている、共有文書の置き場（JSON） */
+  const documentPlaces = new Map<string, string>();
   /** コンテナの ID ごとに、最後に読めた結果 */
   const last = new Map<string, CollectResult>();
 
@@ -149,6 +156,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
     if (!shown) {
       if (await execMine(added, id, ["-c", UNINSTALL], "")) {
         done.set(id, key);
+        documentPlaces.delete(id);
         last.delete(container_id);
         return settled;
       }
@@ -233,6 +241,23 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
       applyWanted(scan);
       applyLabels(scan);
       return await Promise.all(scan.listed.map((item) => settle(item, scan, added)));
+    },
+    /** 表示しているコンテナに、共有文書の置き場と `nd-doc` を置く（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。前に置いたものから変わったときだけ置き、止まっているものと置けなかったものは、次に呼ばれたときに試し直す */
+    placeDocuments: async (added: ReadonlySet<string>, places: readonly ProjectDocumentPlace[]): Promise<void> => {
+      const text = JSON.stringify(places);
+      const targets = shownNow().filter(({ dockerId }) => documentPlaces.get(dockerId) !== text);
+      if (targets.length === 0) return;
+      for (const { dockerId } of targets) documentPlaces.set(dockerId, text);
+      const mine = await confirmed(added, targets).catch(() => null);
+      await Promise.all(
+        targets.map(async ({ dockerId }) => {
+          const running = mine?.get(dockerId)?.running === true;
+          if (running && (await exec(dockerId, placeDocumentsArgs(DEV_DOCUMENT_PLACE_FILE, text, DOCUMENT_ENTRY_TEXT), text, INSTALL_TIMEOUT_MS).then((result) => result.code === 0, () => false))) return;
+          // 待つ間に新しい置き場を置き始めていれば、その結果に任せる
+          if (documentPlaces.get(dockerId) === text) documentPlaces.delete(dockerId);
+          if (running && deps.signal?.aborted !== true) deps.onProblem("documents_not_placed");
+        }),
+      );
     },
     /** 表示しているコンテナを並べて読む。止まったものと、この回に読めないものは、前の回の会話の一覧を返す。無くなったものと、自分のものと確かめられないものは返さない */
     collect: async (added: ReadonlySet<string>, cursors: readonly Cursor[], changedSince: number | undefined): Promise<readonly DevRead[]> => {

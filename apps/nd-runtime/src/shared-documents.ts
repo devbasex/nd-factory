@@ -3,20 +3,28 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { DOCUMENT_MAX_BYTES, sharedDocumentIdOf } from "@nd-factory/contracts/document-outline";
-import { type SharedDocumentPlace, sharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type ProjectDocumentPlace, projectDocumentPlace, type SharedDocumentPlace, sharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { createClock } from "@nd-factory/core/clock";
 import { type DocumentFormat, formatOf, titleOf } from "@nd-factory/core/document-title";
 import { newId, parseId } from "@nd-factory/core/ids";
 import { secretShapeIn } from "@nd-factory/core/redact";
-import { type CommandResult, type CommandRunner, createCommandRunner } from "./command.ts";
+import { z } from "zod";
+import { type CommandResult, type CommandRunner, createCommandRunner, receiveFile } from "./command.ts";
 import type { Io } from "./io.ts";
 import { isErrno } from "./state.ts";
 
-// セッションのコンテナの中の `nd-doc`（docs/nd-factory/shared-documents.md の「出す・直す」）。共有文書を置き場のリポジトリへ直に push し、
+// セッションのコンテナと開発コンテナの中の `nd-doc`（docs/nd-factory/shared-documents.md の「出す・直す」）。共有文書を置き場のリポジトリへ直に push し、
 // URL を返す。会話の作業場所には触れず、一時の bare の clone の中でコミットを組む。API は呼べない（I29）ので、置き場はファイルで受ける
 
 /** 置き場を書いたファイル。nd ランタイムが root で置く（session-containers.ts） */
 export const DOCUMENT_PLACE_FILE = "/opt/nd-session/nd-doc.json";
+/** 開発コンテナでの置き場のファイル（dev-container-relay.ts）。使えるプロジェクトの全部が入る */
+export const DEV_DOCUMENT_PLACE_FILE = "/opt/nd-runtime/nd-doc.json";
+/** コンテナの中の `nd-doc` の入口 */
+export const DOCUMENT_ENTRY = "/usr/local/bin/nd-doc";
+const PLACE_DOCUMENTS = `${receiveFile("644")}; printf '%s\\n' "$4" > "$3.new" && chmod 755 "$3.new" && mv -f "$3.new" "$3"`;
+/** 標準入力の置き場 `text` をファイル `placeFile` に、`entry` を `nd-doc` の入口に置く、`sh` の引数。root で打つ */
+export const placeDocumentsArgs = (placeFile: string, text: string, entry: string): readonly string[] => ["-c", PLACE_DOCUMENTS, "sh", placeFile, String(Buffer.byteLength(text)), DOCUMENT_ENTRY, entry];
 
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
@@ -24,6 +32,8 @@ const COMMAND_MS = 60_000;
 /** ほかの文書の push とぶつかったときに、取り込んで出し直す回数 */
 const PUSH_RETRIES = 3;
 const ERROR_TEXT_MAX = 800;
+/** gh のログインで GitHub に接続させる。開発コンテナでは、利用者の git の設定に無いことがある */
+const GH_CREDENTIAL = ["-c", "credential.https://github.com.helper=!gh auth git-credential"];
 const EMPTY_OID = "0".repeat(40);
 const FILE_NAMES: Readonly<Record<DocumentFormat, string>> = { html: "index.html", markdown: "index.md" };
 
@@ -32,7 +42,8 @@ const USAGE = `使い方: nd-doc <コマンド>
   publish <ファイル> --url <URL>   同じ URL のまま、新しいバージョンを公開する
   get <URL> <フォルダ>             最新のバージョンをフォルダに取得する
   list                             このプロジェクトの共有文書の更新日時・タイトル・URL を出す
-  remove <URL>                     共有文書を削除する`;
+  remove <URL>                     共有文書を削除する
+開発コンテナでは、現在のリポジトリの origin からプロジェクトを選ぶ。1 つに決まらないときは、どのコマンドにも --project <プロジェクトの ID> を付ける`;
 
 /** 画面の枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
 const NOT_RUNNING: readonly { readonly pattern: RegExp; readonly text: string }[] = [
@@ -48,7 +59,7 @@ class Refusal extends Error {
   }
 }
 
-type NdDocDeps = { readonly placeFile?: string; readonly git?: CommandRunner; readonly gh?: CommandRunner };
+type NdDocDeps = { readonly placeFile?: string; readonly cwd?: string; readonly git?: CommandRunner; readonly gh?: CommandRunner };
 /** 決まった置き場。`held` は、get か publish で持ったバージョンを文書ごとに残すディレクトリ */
 type Desk = { readonly place: SharedDocumentPlace; readonly repository: string; readonly git: CommandRunner; readonly gh: CommandRunner; readonly held: string };
 type Git = (args: readonly string[], input?: string) => Promise<CommandResult>;
@@ -64,7 +75,7 @@ export async function ndDocCommand(argv: readonly string[], io: Io, deps: NdDocD
     return EXIT_USAGE;
   }
   try {
-    const desk = await deskOf(io, deps);
+    const desk = await deskOf(args, io, deps);
     switch (args.command) {
       case "publish":
         io.out(await publish(desk, args.file, args.url, io));
@@ -87,17 +98,21 @@ export async function ndDocCommand(argv: readonly string[], io: Io, deps: NdDocD
   }
 }
 
-type Args = { command: "publish"; file: string; url: string | undefined } | { command: "get"; url: string; folder: string } | { command: "list" } | { command: "remove"; url: string };
+type Command = { command: "publish"; file: string; url: string | undefined } | { command: "get"; url: string; folder: string } | { command: "list" } | { command: "remove"; url: string };
+/** `dev` は、開発コンテナの入口（dev-container-relay.ts）が付ける */
+type Scope = { readonly dev: boolean; readonly project: string | undefined };
+type Args = Command & Scope;
 
 function parse(argv: readonly string[]): Args | null {
   try {
-    const { values, positionals } = parseArgs({ args: [...argv], options: { url: { type: "string" } }, allowPositionals: true, strict: true });
+    const { values, positionals } = parseArgs({ args: [...argv], options: { url: { type: "string" }, project: { type: "string" }, dev: { type: "boolean", default: false } }, allowPositionals: true, strict: true });
     const [command, first, second, ...rest] = positionals;
+    const scope: Scope = { dev: values.dev, project: values.project };
     if (rest.length > 0 || (values.url !== undefined && command !== "publish")) return null;
-    if (command === "publish" && first !== undefined && second === undefined) return { command, file: first, url: values.url };
-    if (command === "get" && first !== undefined && second !== undefined) return { command, url: first, folder: second };
-    if (command === "list" && first === undefined) return { command };
-    if (command === "remove" && first !== undefined && second === undefined) return { command, url: first };
+    if (command === "publish" && first !== undefined && second === undefined) return { ...scope, command, file: first, url: values.url };
+    if (command === "get" && first !== undefined && second !== undefined) return { ...scope, command, url: first, folder: second };
+    if (command === "list" && first === undefined) return { ...scope, command };
+    if (command === "remove" && first !== undefined && second === undefined) return { ...scope, command, url: first };
     return null;
   } catch {
     return null;
@@ -106,19 +121,37 @@ function parse(argv: readonly string[]): Args | null {
 
 // ---- 置き場 ----
 
-async function deskOf(io: Io, deps: NdDocDeps): Promise<Desk> {
-  const text = await readFile(deps.placeFile ?? DOCUMENT_PLACE_FILE, "utf8").catch((error: unknown) => {
+/** GitHub の URL（https・ssh・git@）が指すリポジトリの名前。GitHub でなければ null */
+const repositoryIn = (url: string): string | null => /^(?:(?:https?|ssh):\/\/)?(?:[^@/]+@)?(?:ssh\.)?github\.com(?::\d+\/|[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url.trim())?.[1]?.toLowerCase() ?? null;
+
+/** 開発コンテナで使うプロジェクト。`--project` が無ければ、今いるリポジトリの origin で選ぶ。1 つに決まらなければ止める */
+async function choosePlace(places: readonly ProjectDocumentPlace[], project: string | undefined, originUrl: () => Promise<string>): Promise<ProjectDocumentPlace> {
+  if (places.length === 0) throw new Refusal("project_unavailable", "共有文書を公開できるプロジェクトがありません。設定の「所有PC」で、このPCで使用するチームを確認してください");
+  const repository = project === undefined ? repositoryIn(await originUrl()) : null;
+  const found = places.filter((p) => (project === undefined ? p.repositories.some((name) => name.toLowerCase() === repository) : p.project_id === project));
+  if (found.length === 1) return found[0]!;
+  const choices = (found.length === 0 ? places : found).map((p) => `\n  ${p.project_id}  ${p.repositories.join(", ")}`).join("");
+  if (project !== undefined) throw new Refusal("project_not_found", `このPCで使えるプロジェクトに ${project} がありません。次の中から選んでください${choices}`);
+  throw new Refusal("project_undetermined", `現在のリポジトリの origin から、プロジェクトが 1 つに決まりません。--project <プロジェクトの ID> を付けて、もう一度実行してください${choices}`);
+}
+
+async function deskOf({ dev, project }: Scope, io: Io, deps: NdDocDeps): Promise<Desk> {
+  const text = await readFile(deps.placeFile ?? (dev ? DEV_DOCUMENT_PLACE_FILE : DOCUMENT_PLACE_FILE), "utf8").catch((error: unknown) => {
     if (isErrno(error, "ENOENT")) throw new Refusal("shared_document_place_unknown", "共有文書の保存先をまだ受け取っていません。1 分ほど待って、もう一度実行してください");
     throw error;
   });
-  const place = sharedDocumentPlace.parse(JSON.parse(text));
+  // 出力を読んで見分けるので、言語をそろえる。認証を聞く入力では待たない
+  const env = { ...io.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" };
+  const run = deps.git ?? createCommandRunner("git", env);
+  const given: unknown = JSON.parse(text);
+  const originUrl = async (): Promise<string> => (await run(["remote", "get-url", "origin"], { timeoutMs: COMMAND_MS, ...(deps.cwd === undefined ? {} : { cwd: deps.cwd }) })).stdout;
+  const place = dev ? await choosePlace(z.array(projectDocumentPlace).parse(given), project, originUrl) : sharedDocumentPlace.parse(given);
+  if (project !== undefined && project !== place.project_id) throw new Refusal("project_not_found", `このセッションのプロジェクトは ${place.project_id} です。--project を付けずに実行してください`);
   if (place.github_repo === null) {
     const settings = `${place.web_origin}/t/${place.team_id}?item=projects&project=${place.project_id}`;
     throw new Refusal("shared_document_place_unset", `共有文書の保存先が決まっていません。プロジェクトのオーナーがこの画面で決めると公開できます: ${settings}`);
   }
-  // 出力を読んで見分けるので、言語をそろえる。認証を聞く入力では待たない
-  const env = { ...io.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" };
-  return { place, repository: place.github_repo, git: deps.git ?? createCommandRunner("git", env), gh: deps.gh ?? createCommandRunner("gh", env), held: join(io.home, ".local", "state", "nd-doc") };
+  return { place, repository: place.github_repo, git: (args, opts) => run([...GH_CREDENTIAL, ...args], opts), gh: deps.gh ?? createCommandRunner("gh", env), held: join(io.home, ".local", "state", "nd-doc") };
 }
 
 const urlOf = ({ place }: Desk, id: string): string => `${place.web_origin}/p/${place.project_id}/docs?doc=${id}`;

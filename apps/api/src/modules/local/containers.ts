@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type SessionDocumentPlace, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type SessionDocumentPlace, type SessionInstruction, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
@@ -17,7 +17,7 @@ import {
   type SessionQueueRow,
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
-import { repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
+import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -373,6 +373,9 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   return seatless.size > 0 || rows.some((row) => row.instruction !== null);
 }
 
+/** コンテナの `nd-doc` に渡す、プロジェクトの共有文書の置き場 */
+export const documentPlaceOf = (webOrigin: string, team_id: string, project: ProjectRow): SharedDocumentPlace => ({ web_origin: webOrigin, team_id, project_id: project.project_id, github_repo: project.shared_documents?.github_repo ?? null });
+
 // 始めるか動いているセッションごとの、共有文書の置き場（shared-documents.md の「置き場をコンテナへ伝える」）。相談のセッションと、
 // 持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
 export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, webOrigin: string): Promise<SessionDocumentPlace[]> {
@@ -382,7 +385,7 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
   return rows.flatMap(({ session_id, team_id, project_id }) => {
     const project = projects.get(project_id);
     if (seatless.has(session_id) || project === undefined || project.current_team_id !== team_id) return [];
-    return [{ session_id, place: { web_origin: webOrigin, team_id, project_id, github_repo: project.shared_documents?.github_repo ?? null } }];
+    return [{ session_id, place: documentPlaceOf(webOrigin, team_id, project) }];
   });
 }
 

@@ -2,8 +2,8 @@ import type { DevContainer } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { bodyOf, fakeConnections, heartbeatBody, machineRowNow, MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
-import { delegation, human, INC, MCH as WORLD_MCH, MEMBER, OWNER, refusal, world } from "./world.ts";
-import { buildDevContainersWrite } from "../../src/modules/local/dev-containers.ts";
+import { delegation, human, INC, MCH as WORLD_MCH, MEMBER, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, TEAM, world } from "./world.ts";
+import { buildDevContainersWrite, devContainerDocumentPlaces } from "../../src/modules/local/dev-containers.ts";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
@@ -79,6 +79,57 @@ describe("dev_containers.update", () => {
     expect(await at.update(true, {}, human(MEMBER))).toEqual(refusal(404, "not_found"));
     expect(await at.update(true, {}, withMachines)).not.toMatchObject({ ok: true });
     expect(at.requests()).toBeUndefined();
+  });
+});
+
+describe("開発コンテナに渡す共有文書の置き場（#863）", () => {
+  const WEB = "https://nd.example.com";
+  const SHOWN: DevContainer = { ...container("dev-1", "shown"), container_id: "dev-1-a1b2c3" };
+  const setup = async (items: readonly DevContainer[] = [SHOWN]) => {
+    const w = world();
+    w.project(OTHER_PRJ, OTHER_TEAM, { shared_documents: { github_repo: "acme/secret", installation_id: 1001 } });
+    await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, items, w.now.ms)]);
+    const places = (enabled_team_ids?: string[]) => devContainerDocumentPlaces(w.db, { machine_id: WORLD_MCH, user_id: OWNER, ...(enabled_team_ids === undefined ? {} : { enabled_team_ids }) } as never, WEB);
+    const ids = async (enabled?: string[]) => (await places(enabled))?.map((p) => p.project_id);
+    return { w, places, ids };
+  };
+
+  it("持ち主に見えるプロジェクトの置き場と、登録したリポジトリを返す。席の無いチームの分は返さない", async () => {
+    const at = await setup();
+    const place = { web_origin: WEB, team_id: TEAM, project_id: PRJ, github_repo: null, repositories: expect.arrayContaining(["acme/Web"]) as unknown };
+    expect(await at.places()).toEqual([place]);
+    at.w.project(PRJ, TEAM, { shared_documents: { github_repo: "acme/shared", installation_id: 1001 } });
+    expect(await at.places()).toEqual([{ ...place, github_repo: "acme/shared" }]);
+  });
+
+  it("席があっても、このマシンで使用しないチームの分は返さない。席を失ったチームの分も返さない", async () => {
+    const at = await setup();
+    at.w.seat(OTHER_TEAM, OWNER, "member");
+    expect(new Set(await at.ids())).toEqual(new Set([PRJ, OTHER_PRJ]));
+    expect(await at.ids([TEAM])).toEqual([PRJ]);
+    expect(await at.ids([])).toEqual([]);
+    await at.w.unseat(TEAM, OWNER);
+    expect(await at.ids([TEAM])).toEqual([]);
+  });
+
+  it.each<[string, DevContainer[]]>([
+    ["表示していない", [container("dev-1")]],
+    ["前の手順で設置した", [container("dev-1", "shown")]],
+    ["1 つも無い", []],
+  ])("nd ランタイムが置ける、表示している開発コンテナが無ければ null: %s", async (_name, items) => {
+    expect(await (await setup(items)).places()).toBeNull();
+  });
+
+  it("ハートビートの応答には、表示を知らせたその回から載せる。表示していなければ、一時停止の間も載せない", async () => {
+    const e = await newEnv();
+    const first = await register(e, { dev_containers: [container("dev-1")] });
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(bodyOf(second)).not.toHaveProperty("dev_container_document_places");
+    const third = await send(e, { token: String(bodyOf(second)["token"]), nonce: second.headers["DPoP-Nonce"] ?? "", body: heartbeatBody({ dev_containers: [SHOWN] }) });
+    expect(bodyOf(third)["dev_container_document_places"]).toEqual([]);
+    const paused = await send(e, { token: String(bodyOf(third)["token"]), nonce: third.headers["DPoP-Nonce"] ?? "", body: heartbeatBody({ paused: true }) });
+    expect(paused.statusCode).toBe(200);
+    expect(bodyOf(paused)).not.toHaveProperty("dev_container_document_places");
   });
 });
 

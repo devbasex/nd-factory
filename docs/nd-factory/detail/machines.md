@@ -40,7 +40,7 @@ covers:
 | 答えの受け渡し | `src/approval-answers.ts` | 画面からの承認と質問の答えを、コンテナの中の NDF へ渡す。決まりは [ランナー](runner.md) にある |
 | 会話へ送る文 | `src/messages.ts`・`src/message-landing.ts`・`modules/local/inputs.ts` | 会話が止まっているかの見分けと、文の受け渡し。会話ログに載ったかの確かめ |
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](#セッションのコンテナ) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを持つ |
-| 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
+| 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡す |
@@ -968,6 +968,21 @@ sequenceDiagram
 | --- | --- | --- |
 | I40 | push の前に毎回、GitHub へ公開の範囲を聞く。`private` のほかと、聞けなかったときは、出す・直す・消すのどれも push しない | `apps/nd-runtime/test/shared-documents.test.ts`。GitHub の応答を `public`・`internal`・失敗に替え、出し直す間に変わる場合も試す |
 
+#### 開発コンテナから出す
+
+[画面に表示している開発コンテナ](#開発コンテナを作り直さずに表示する) にも、作り直さずに同じ `nd-doc` を置く。違うのは次の点である。
+
+| 決まり | 中身と理由 |
+| --- | --- |
+| 渡すもの | 持ち主が席を持ち、そのマシンで使用するチームのプロジェクトごとの、置き場と登録したリポジトリの一覧。開発コンテナは、どのプロジェクトのものかが決まっていないためである。ハートビートの応答の `dev_container_document_places` に載せ、表示している開発コンテナが無ければ載せない |
+| 置く場所 | `/opt/nd-runtime/nd-doc.json` と `/usr/local/bin/nd-doc`。置く前に、今も自分のものかを確かめ直す。置けなければ、記録の `dev_container_problem` に `documents_not_placed` を残し、次のハートビートで試し直す。「表示を終了する」を押すと消す |
+| プロジェクトの選び方 | 今いるリポジトリの `origin` と、登録したリポジトリの名前を比べる。当たるプロジェクトが 1 つでなければ、使えるものが 1 つだけのときも `project_undetermined` で止め、候補の ID とリポジトリを出して `--project <プロジェクトの ID>` を求める。別のチームへ黙って出さないためである |
+| ログイン | そのコンテナの `gh` のログインを使う。利用者の git の設定に無くても使えるよう、`nd-doc` が打つ git にだけ `gh auth git-credential` を足す。コミットの作者は、利用者の git の設定の `user.name` と `user.email` である |
+| Node.js が見つからないとき | 1 で終わる。同じ起動のスクリプトを使う hook は、会話を止めないよう何もせずに 0 で終わるが、`nd-doc` まで 0 にすると、AI が公開できたと取り違える |
+| 持った版 | 利用者のホームに残す。ホームを共有するコンテナの間では、持った版も共有する |
+
+[前の手順で設置した開発コンテナ](#前の手順で設置した開発コンテナ) には置かない。開発コンテナの会話には [案内](#セッションの-claude-への案内) が届かないので、`nd-doc` で出すよう会話で頼む。
+
 ### セッションの端末
 
 会話の見出しの「ターミナル」のコマンドでつなぐと、ホイールで過去の表示へさかのぼれ、一番下まで戻すと入力に戻る。tmux の既定（`mouse off`）のままにすると、端末アプリがホイールを上下の矢印キーに変えて送るので、過去の表示へ戻れず、固まったように見える。設定の各項目と理由の正本は `session/tmux.conf` で、nd ランタイムが作るすべてのセッションのコンテナに同じものを使う。
@@ -1267,9 +1282,10 @@ sequenceDiagram
 | nd ランタイムの写しと、使える Node.js で起動するスクリプト、会話のコンテナの ID | `/opt/nd-runtime/` |
 | 共有ディレクトリ。会話ログは移さず、hook が書くセッションファイルと、会話ログの置き場へのリンクだけが入る | `/opt/nd-runtime/relay/<利用者の番号>/<コンテナの ID>/` |
 | hook の設定 | `/etc/claude-code/managed-settings.d/50-nd-runtime.json` |
+| 共有文書を出す `nd-doc` と、[その置き場](#開発コンテナから出す) | `/usr/local/bin/nd-doc`・`/opt/nd-runtime/nd-doc.json` |
 
 - 共有ディレクトリを `/nd-relay` に置かないのは、前の手順のボリュームがそこにマウントされたコンテナで、ほかのコンテナと混ざるためである
-- 「表示を終了する」を押すと、`/opt/nd-runtime` と hook の設定を消す。届いた会話は期限まで読めるが、まだ送っていない分は送らない。動いている会話が覚えている hook は、呼ぶものが無ければ何もせずに終わる
+- 「表示を終了する」を押すと、`/opt/nd-runtime` と hook の設定と `nd-doc` を消す。届いた会話は期限まで読めるが、まだ送っていない分は送らない。動いている会話が覚えている hook は、呼ぶものが無ければ何もせずに終わる
 - 登録を解除しても、`uninstall` を打っても、置いたものは残る。先に「表示を終了する」を押す
 
 #### 動いている会話への反映

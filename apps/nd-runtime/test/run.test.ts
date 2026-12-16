@@ -13,6 +13,7 @@ import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
 import { addSubagent, jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
 import { devContainersInputCommand } from "../src/dev-containers.ts";
+import { DEV_DOCUMENT_PLACE_FILE } from "../src/shared-documents.ts";
 import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
@@ -2412,6 +2413,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     const execs: string[] = [];
     const world = { running: true };
     const dev = { containerId: "" };
+    const documents: { target: string; places: unknown }[] = [];
     const docker: CommandRunner = async (args, opts) => {
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
       if (args[0] === "ps" && args.includes("--quiet")) return ok(`${MINE}\n${THEIRS}\n`);
@@ -2422,6 +2424,10 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
       const target = args.find((arg) => arg === MINE || arg === THEIRS);
       if (args[0] !== "exec" || target === undefined) return await harness.docker.run(args, opts);
       execs.push(target);
+      if (args.includes(DEV_DOCUMENT_PLACE_FILE)) {
+        documents.push({ target, places: JSON.parse(opts?.input ?? "") as unknown });
+        return ok("");
+      }
       // 画面で選ばれて置くとき。中には、会話が 1 つある
       if (args.includes("sh") && opts?.input !== undefined && opts.input !== "" && !args.includes("collect")) {
         dev.containerId = args.at(-3)!;
@@ -2437,7 +2443,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     };
     const start = () => harness.start({ collector: createCollectorContext(docker, {}, join(harness.dir, "nd-runtime.mjs")) });
     const lists = () => harness.server.heartbeats.flatMap((b) => (b.dev_containers === undefined ? [] : [b.dev_containers.map((c) => [c.name, c.state])]));
-    return { harness, execs, world, start, lists, dev };
+    return { harness, execs, world, start, lists, dev, documents };
   };
 
   it("自分のものだけを、変わったときだけ送る。確かめられないものは名前も送らず、中でコマンドも動かさない。止まったものは一覧に残す", async () => {
@@ -2493,6 +2499,19 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     const sent = at.harness.server.chunkRequests.length;
     await at.harness.runFor(180_000);
     expect(at.harness.server.chunkRequests).toHaveLength(sent);
+  });
+
+  it("応答の共有文書の置き場を、表示している開発コンテナにだけ置く（#863）", async () => {
+    const at = await prepare();
+    const places = [{ web_origin: "https://nd.example.com", team_id: "team_01890a5d-ac96-774b-bcce-000000000001", project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo: "acme/shared", repositories: ["acme/web"] }];
+    at.harness.server.devDocumentPlaces = places;
+    at.start();
+    await at.harness.runUntil(() => at.lists().length === 1);
+    expect(at.documents).toEqual([]);
+    at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show: true, requested_at: "2026-12-10T01:00:00.000Z" }];
+    await at.harness.runUntil(() => at.documents.length > 0);
+    await at.harness.runFor(180_000);
+    expect(at.documents).toEqual([{ target: MINE, places }]);
   });
 
   it("PC で許すと、待たずに知らせて文を開発コンテナの中へ置く。取り消すと、何も置かずに断る（#794）", async () => {

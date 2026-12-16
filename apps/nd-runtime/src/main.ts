@@ -49,7 +49,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
-  nd-doc                                     セッションのコンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
+  nd-doc                                     コンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 

@@ -473,6 +473,9 @@ export const sharedDocumentPlace = z.object({ web_origin: z.url(), team_id: idOf
 export type SharedDocumentPlace = z.infer<typeof sharedDocumentPlace>;
 const sessionDocumentPlace = z.object({ session_id: idOf("ses"), place: sharedDocumentPlace });
 export type SessionDocumentPlace = z.infer<typeof sessionDocumentPlace>;
+// 開発コンテナの `nd-doc` に伝える、プロジェクト 1 つの置き場。repositories は登録したリポジトリの全部で、今いるリポジトリの origin からプロジェクトを選ぶのに使う
+export const projectDocumentPlace = sharedDocumentPlace.extend({ repositories: z.array(githubRepo) });
+export type ProjectDocumentPlace = z.infer<typeof projectDocumentPlace>;
 
 export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
@@ -505,6 +508,8 @@ export const heartbeatResponse = z.object({
   has_ndf_setting_changes: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
+  // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
+  dev_container_document_places: z.array(projectDocumentPlace).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
