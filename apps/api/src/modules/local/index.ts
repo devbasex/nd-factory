@@ -6,7 +6,7 @@ import type { Logger } from "@nd-factory/core/log";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
-import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionInstructions, sessionReportsCreate } from "./containers.ts";
+import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionReportsCreate } from "./containers.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { buildDevContainersWrite, devContainersListHandler, devContainersUpdateHandler } from "./dev-containers.ts";
@@ -54,6 +54,8 @@ export type LocalMachineRoutes = {
   // セッションのコンテナとキュー（containers.ts）。この 4 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly containersHeartbeat: typeof containersHeartbeat;
   readonly queuesHeartbeat: typeof queuesHeartbeat;
+  // 読むだけ
+  readonly sessionDocumentPlaces: typeof sessionDocumentPlaces;
   readonly sessionInstructions: typeof sessionInstructions;
   readonly sessionReportsCreate: typeof sessionReportsCreate;
   // セッションに渡すシークレット（session-secrets.ts）。渡した記録の書き込みを返すだけで、自分では書かない
@@ -74,7 +76,7 @@ export type LocalMachineRoutes = {
 };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {

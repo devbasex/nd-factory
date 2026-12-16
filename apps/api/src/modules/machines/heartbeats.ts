@@ -150,6 +150,14 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     context.log.error("セッションのキューを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
 
+  // 読めなければ載せない。nd ランタイムは、前に受けた置き場を使い続ける
+  let documentPlaces: Awaited<ReturnType<typeof local.sessionDocumentPlaces>> | null = null;
+  try {
+    if (deps.webOrigin !== null && !request.paused) documentPlaces = await local.sessionDocumentPlaces(deps.db, auth, deps.webOrigin);
+  } catch (error) {
+    context.log.error("共有文書の置き場を読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
+
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
   const [interval, hasInputs, hasAuthLogins, settingsViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -171,6 +179,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
       ...(settingsViewed === null ? {} : { ndf_settings_viewed: settingsViewed }),
       ...(hasNdfChanges ? { has_ndf_setting_changes: true } : {}),
+      ...(documentPlaces === null ? {} : { shared_document_places: documentPlaces }),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...(runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),

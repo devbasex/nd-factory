@@ -7,7 +7,7 @@ const REDACTED = "[redacted]";
 const CYCLE = "[cycle]";
 
 const KEY_NAMES = SECRET_SHAPES.keyNames;
-const VALUE_PATTERNS = SECRET_SHAPES.valuePatterns.map((p) => new RegExp(p.pattern, "u"));
+const VALUE_PATTERNS = SECRET_SHAPES.valuePatterns.map((p) => ({ name: p.name, pattern: new RegExp(p.pattern, "u") }));
 
 // 鍵の名前は大文字と小文字を分けず、秘密の名前を含めば当たる（access_token・Authorization など）
 function isSecretKey(key: string): boolean {
@@ -17,7 +17,16 @@ function isSecretKey(key: string): boolean {
 
 // 当たった文字列は丸ごと伏せる。当たった所だけを替えると、私有鍵の本体のように形の外へ続く秘密が残る
 function isSecretText(text: string): boolean {
-  return VALUE_PATTERNS.some((pattern) => pattern.test(text));
+  return VALUE_PATTERNS.some(({ pattern }) => pattern.test(text));
+}
+
+/** 文の中の、秘密の形に当たる最初の所。形の名前と行の番号だけを返し、値は返さない。無ければ null */
+export function secretShapeIn(text: string): { readonly name: string; readonly line: number } | null {
+  for (const { name, pattern } of VALUE_PATTERNS) {
+    const at = text.search(pattern);
+    if (at !== -1) return { name, line: text.slice(0, at).split("\n").length };
+  }
+  return null;
 }
 
 function isSecretKeyValue(key: unknown): boolean {

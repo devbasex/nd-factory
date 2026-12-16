@@ -10,11 +10,6 @@ import { list, one, PROJECT_A } from "./samples.ts";
 
 /** 読む先が、プロジェクトの共有文書の置き場であることを指す値。リポジトリの名前には / があるので重ならない */
 export const SHARED_DOCUMENTS = "shared_documents";
-/** 共有文書のパス（<プロジェクトの ID>/<文書の ID>/index.html か index.md）から、文書の ID を取り出す。共有文書でなければ null */
-export const sharedDocumentIdOf = (path: string): string | null => {
-  const [, id, file, ...rest] = path.split("/");
-  return rest.length === 0 && (file === "index.html" || file === "index.md") && idOf("doc").safeParse(id).success ? id! : null;
-};
 /** documents.history が返す版の上限 */
 const HISTORY_MAX = 20;
 

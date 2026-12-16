@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redact } from "../src/redact.ts";
+import { redact, secretShapeIn } from "../src/redact.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
 
 const R = "[redacted]";
@@ -107,5 +107,12 @@ describe("redact", () => {
     const out = redact({ set: new Set(["a", secret]), map: new Map<unknown, unknown>([["user_id", "usr_1"], ["token", "x"], [1, { password: "p" }]]) });
     expect(out).toEqual({ set: ["a", R], map: [["user_id", "usr_1"], ["token", R], [1, { password: R }]] });
     expect(leakedSecrets(JSON.stringify(out))).toEqual([]);
+  });
+});
+
+describe("secretShapeIn", () => {
+  it("当たった形の名前と行だけを返す。無ければ null", () => {
+    expect(secretShapeIn(`# 報告\n\n${"ghp_"}${"x".repeat(36)}\n`)).toEqual({ name: "github_personal_token", line: 3 });
+    expect(secretShapeIn("# 報告\n")).toBeNull();
   });
 });

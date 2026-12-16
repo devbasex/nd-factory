@@ -356,6 +356,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
     clock,
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
+    webOrigin: httpsUrl(env[API_ENV.webOrigin], true),
   };
 }
 

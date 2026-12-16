@@ -467,6 +467,13 @@ export const heartbeatRequest = z
   });
 export type HeartbeatRequest = z.infer<typeof heartbeatRequest>;
 
+// セッションのコンテナの `nd-doc` に伝える、共有文書の置き場（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。秘密は入らない。
+// github_repo は、決めていなければ null。team_id は、置き場を決める画面の URL に使う
+export const sharedDocumentPlace = z.object({ web_origin: z.url(), team_id: idOf("team"), project_id: idOf("prj"), github_repo: githubRepo.nullable() });
+export type SharedDocumentPlace = z.infer<typeof sharedDocumentPlace>;
+const sessionDocumentPlace = z.object({ session_id: idOf("ses"), place: sharedDocumentPlace });
+export type SessionDocumentPlace = z.infer<typeof sessionDocumentPlace>;
+
 export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
   // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
@@ -496,6 +503,8 @@ export const heartbeatResponse = z.object({
   ndf_settings_viewed: containerId.optional(),
   // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
   has_ndf_setting_changes: z.literal(true).optional(),
+  // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
+  shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
