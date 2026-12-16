@@ -18,6 +18,7 @@ export { SHARED_DOCUMENTS } from "./documents.ts";
 export { READERS_MAX } from "./projects.ts";
 export { SAMPLE_SELF_ID } from "./organizers.ts";
 export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
+export { HIDDEN_FROM_DELEGATION } from "./ndf-auths.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";

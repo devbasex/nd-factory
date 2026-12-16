@@ -5,7 +5,7 @@ import { createOpeningKey, sealCode } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { authLoginsList, authReportsCreate, hasAuthLogins } from "../../src/modules/local/ndf-auths.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, T0, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, OWNER, refusal, T0, uuid, world } from "./world.ts";
 
 // NDF の認証の操作と、マシンとの受け渡し（machines.md の「画面からの認証」）
 
@@ -35,7 +35,8 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
     return { loginId, key };
   };
   const everything = () => JSON.stringify([...["local", "audit", "idempotency"].flatMap((t) => w.table.rows(t as never)), ...logs]);
-  return { ...w, logs, create, get, code, cancel, remove, report, listed, handed, waiting, everything };
+  const setUnused = (item: object = {}, principal = human(OWNER)) => w.call(principal, "ndf_auths.update", { machine_id: MCH, kind: "claude", name: "sub", unused: true, ...item }, false);
+  return { ...w, setUnused, logs, create, get, code, cancel, remove, report, listed, handed, waiting, everything };
 };
 
 describe("Claude アカウントのログイン", () => {
@@ -289,6 +290,48 @@ describe("持ち主だけ", () => {
     expect(await at.get(delegation(OWNER))).not.toMatchObject({ ok: true });
     expect(await at.create({ name: "sub" }, delegation(OWNER))).not.toMatchObject({ ok: true });
     expect(await at.remove({ name: "sub" }, delegation(OWNER))).not.toMatchObject({ ok: true });
+  });
+});
+
+describe("この PC では使わない（#896）", () => {
+  const SUB = { kind: "claude", name: "sub" };
+  const CODEX = { kind: "codex", name: null };
+
+  it("種類と Claude アカウントの名前ごとに印を付け、「使う」に戻すとその印だけが消える", async () => {
+    const at = setup();
+    expect((await at.get()).item).toMatchObject({ unused: [] });
+    expect(await at.setUnused()).toEqual({ ok: true, item: { machine_id: MCH, unused: [SUB] } });
+    await at.setUnused({ kind: "codex", name: undefined });
+    // 同じ認証にもう一度付けても増えない
+    await at.setUnused();
+    expect((await at.get()).item["unused"]).toEqual([CODEX, SUB]);
+    await at.setUnused({ unused: false });
+    expect((await at.get()).item["unused"]).toEqual([CODEX]);
+  });
+
+  it("印は PC ごとに持ち、マシンの状態の知らせでは消えない", async () => {
+    const at = setup();
+    await at.setUnused();
+    await at.report([], [{ kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }]);
+    expect((await at.get()).item["unused"]).toEqual([SUB]);
+    expect((await at.read(human(OWNER), "ndf_auths.get", { machine_id: MCH2 })).item["unused"]).toEqual([]);
+  });
+
+  it("GitHub と、名前の無い Claude アカウントは断り、印を残さない", async () => {
+    const at = setup();
+    expect(await at.setUnused({ kind: "github", name: undefined })).toMatchObject({ ok: false, status: 400 });
+    expect(await at.setUnused({ name: undefined })).toEqual(refusal(400, "auth_name_required"));
+    expect((await at.get()).item["unused"]).toEqual([]);
+  });
+
+  it("ほかの人と、持ち主の委任は、印を読むのも書くのも 404", async () => {
+    const at = setup();
+    await at.setUnused();
+    for (const principal of [human(MEMBER), delegation(OWNER)]) {
+      expect(await at.get(principal)).toEqual(NOT_FOUND);
+      expect(await at.setUnused({ unused: false }, principal)).toEqual(NOT_FOUND);
+    }
+    expect((await at.get()).item["unused"]).toEqual([SUB]);
   });
 });
 

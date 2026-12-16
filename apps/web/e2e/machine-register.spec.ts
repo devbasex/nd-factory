@@ -19,7 +19,7 @@ const registration = (over: Record<string, unknown> = {}) => ({
   ok: true,
   item: { machine_id: MACHINE, step: "waiting", name: null, os: null, update: false, attempts_left: 3, containers: null, runtime_outdated: false, expires_at: "2026-01-03T00:10:00.000Z", ...over },
 });
-const auths = (over: Record<string, unknown> = {}) => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [], ...over } });
+const auths = (over: Record<string, unknown> = {}) => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [], ...over } });
 const githubLogin = (over: Record<string, unknown>) => ({
   login_id: LOGIN,
   kind: "github",
@@ -305,4 +305,44 @@ test("アカウントの「NDF の認証」は、足りない認証を続けて�
   w.replies["ndf_auths.get"] = auths({ statuses: [ready("github"), ready("claude", "main")], logins: [githubLogin({ login_id: claude, kind: "claude", name: "main", state: "succeeded", url: null, user_code: null })] });
   await expect(setup).toContainText("の認証がそろいました", { timeout: 10_000 });
   await check("finished");
+});
+
+// 「この PC では使わない」の表示と切り替え（#896）。設定の「アカウント」と「所有PC」の両方
+test("「このPCでは使わない」は、アカウントと所有PC のどちらで切り替えても、横にはみ出さない", async ({ page }, testInfo) => {
+  const w = world();
+  const LONG = "account-with-a-very-long-name-01";
+  const ready = (kind: string, name: string | null = null, state = "ready") => ({ kind, name, state, usage_percent: null, resets_at: null });
+  const statuses = [ready("github"), ready("claude", "main"), ready("claude", LONG, "relogin"), ready("codex", null, "relogin")];
+  w.replies["ndf_auths.get"] = auths({ statuses });
+  w.replies["ndf_auths.update"] = { ok: true, item: { machine_id: MACHINE, unused: [] } };
+  await serveLocal(page, w);
+  await signIn(page, `/me?item=auth&machine=${MACHINE}`);
+  const check = async (part: string, name: string) => {
+    expect(await fits(page), name).toBe(true);
+    expect(await smallTargets(page), name).toEqual([]);
+    const { violations } = await new AxeBuilder({ page }).include(`main [data-part="${part}"]`).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => v.id), name).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`unused-${name}.png`), fullPage: true });
+  };
+  const setup = page.locator('main [data-part="auth-setup"]');
+  await expect(setup.getByRole("button", { name: /このPCでは使わない/ })).toHaveCount(2);
+  await check("auth-setup", "account-choose");
+  const unused = [{ kind: "claude", name: LONG }, { kind: "codex", name: null }];
+  w.replies["ndf_auths.get"] = auths({ statuses, unused });
+  await setup.getByRole("button", { name: `このPCでは使わない: Claude アカウント ${LONG}` }).click();
+  await expect(setup).toContainText("の認証がそろいました");
+  expect(w.calls.find((c) => c.name === "ndf_auths.update")?.item).toEqual({ machine_id: MACHINE, kind: "claude", name: LONG, unused: true });
+  await setup.getByRole("button", { name: "閉じる" }).click();
+  await expect(setup.getByRole("button", { name: /^使う/ })).toHaveCount(2);
+  await check("auth-setup", "account-list");
+
+  await page.goto(`/me/machines?machine=${MACHINE}&item=auth`);
+  const panel = page.locator('main [data-part="ndf-auths"]');
+  const row = panel.locator(`[data-name="${LONG}"]`);
+  await expect(row).toContainText("使わない");
+  await check("ndf-auths", "machine-unused");
+  w.replies["ndf_auths.get"] = auths({ statuses });
+  await row.getByRole("button", { name: "使う" }).click();
+  await expect(row.getByRole("button", { name: "このPCでは使わない" })).toBeVisible();
+  await check("ndf-auths", "machine-choose");
 });

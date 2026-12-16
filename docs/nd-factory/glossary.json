@@ -867,6 +867,12 @@
       "source": "docs/nd-factory/account-auth.md"
     },
     {
+      "term": "この PC では使わない",
+      "context": "execution",
+      "meaning": "足りない NDF の認証に数えないと、持ち主が PC ごとに決める印。Claude アカウント・Codex・Kiro に付けられ、いつでも「使う」に戻せる。設定した認証は外さない",
+      "source": "docs/nd-factory/account-auth.md"
+    },
+    {
       "term": "認証コード",
       "context": "execution",
       "meaning": "Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する",

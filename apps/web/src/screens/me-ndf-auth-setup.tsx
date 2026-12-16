@@ -10,7 +10,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { type AuthTarget, matchesTarget, type MissingAuth, missingAuths, type SetupRun, setupStep } from "./me-ndf-auth-steps.ts";
-import { KIND_KEYS, LoginResult, type NdfAuths, OPEN_STATES, OpenLogin, POLL_MS, titleOf } from "./me-ndf-auths.tsx";
+import { canStopUsing, KIND_KEYS, LoginResult, type NdfAuths, OPEN_STATES, OpenLogin, POLL_MS, saveUnused, titleOf } from "./me-ndf-auths.tsx";
 import { readNdfAuths } from "./setup/setup-feed.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -137,7 +137,7 @@ export function AuthSetupPanel({ client, io, setup }: PanelProps) {
     body = (
       <ul className="nd-auth-rows">
         {setup.machines.map((m) => (
-          <MachineLine key={m.machine.machine_id} auths={m} settled={setup.settled} onStart={() => show(m.machine.machine_id)} />
+          <MachineLine key={m.machine.machine_id} {...{ client, io }} reload={setup.reload} auths={m} settled={setup.settled} onStart={() => show(m.machine.machine_id)} />
         ))}
       </ul>
     );
@@ -150,8 +150,38 @@ export function AuthSetupPanel({ client, io, setup }: PanelProps) {
   );
 }
 
-// PC 1 台の行。足りない件数と名前・「続けて許可」・その PC の設定へのリンク
-function MachineLine({ auths: { machine, value, missing }, settled, onStart }: { auths: MachineAuths; settled: boolean; onStart: () => void }) {
+// 「この PC では使わない」にした認証と、「使う」に戻すボタン（#896）。設定済みの認証は出さない。印だけを変えるので、PC がつながっていなくても押せる
+function UnusedAuths({ client, io, machineId, value, reload }: Pick<PanelProps, "client" | "io"> & { machineId: string; value: NdfAuths; reload: () => void }) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: authSetupPath(machineId), failed: "screens.me.failed", reload });
+  const unused = value.unused.filter((auth) => !value.statuses.some((s) => s.kind === auth.kind && s.name === auth.name && s.state === "ready"));
+  return (
+    <div className="nd-auth-unused" data-part="auth-setup-unused">
+      <ActionNotes action={action} online />
+      {unused.length === 0 ? null : (
+        <>
+          <p className="nd-note">{t("settings.authSetup.unusedLead")}</p>
+          <ul>
+            {unused.map((auth) => (
+              <li key={`${auth.kind}:${auth.name ?? ""}`}>
+                <span>{titleOf(t, auth)}</span>
+                <Button disabled={action.busy} aria-label={t("settings.authSetup.useName", { name: titleOf(t, auth) })} onClick={() => saveUnused(action, machineId, auth, false)}>
+                  {t("settings.machines.auth.use")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <AskDialog action={action} />
+    </div>
+  );
+}
+
+type LineProps = Pick<PanelProps, "client" | "io"> & { auths: MachineAuths; settled: boolean; reload: () => void; onStart: () => void };
+
+// PC 1 台の行。足りない件数と名前・「続けて許可」・その PC の設定へのリンク・使わない認証
+function MachineLine({ client, io, auths: { machine, value, missing }, settled, reload, onStart }: LineProps) {
   const { t } = useI18n();
   const working = value?.logins.some((login) => !login.removal && OPEN_STATES.has(login.state)) === true;
   const names = missing.map((auth) => (auth.relogin ? t("settings.authSetup.reloginName", { name: titleOf(t, auth) }) : titleOf(t, auth)));
@@ -187,6 +217,7 @@ function MachineLine({ auths: { machine, value, missing }, settled, onStart }: {
           </Link>
         </div>
       </div>
+      {value === null ? null : <UnusedAuths {...{ client, io, value, reload }} machineId={machine.machine_id} />}
     </li>
   );
 }
@@ -204,13 +235,19 @@ function Wizard({ client, io, setup, auths: { machine, missing }, value, startNo
   // 始めたログイン。一覧に載るまで、次を決めずに待つ
   const [created, setCreated] = useState<string | null>(null);
   const waiting = created !== null && !value.logins.some((login) => login.login_id === created);
-  const step = setupStep(missing, value.logins, run);
+  const step = setupStep(missing, value, run);
   const canStart = connected(machine);
   const ready = canStart && !action.busy && !waiting;
 
   const start = ({ kind, name }: AuthTarget) => {
     setRun((before) => ({ ...before, running: true, tried: [...before.tried, { kind, name }] }));
     action.run("ndf_auth_logins.create", { kind, ...(name === null ? {} : { name }) }, { ids: { machine_id: machineId } }, "settings.machines.auth.started", (item) => setCreated(String(item["login_id"])));
+  };
+  // 進んでいるログインは、止めてから印を付ける。残すと、次の認証を始められない
+  const stopUsing = (auth: AuthTarget) => {
+    const mark = () => saveUnused(action, machineId, auth, true);
+    if (step.kind === "login" && matchesTarget(auth, step.login)) action.run("ndf_auth_logins.cancel", {}, { ids: { machine_id: machineId, login_id: step.login.login_id } }, "settings.machines.auth.cancelled", mark);
+    else mark();
   };
   useEffect(() => {
     follow(waiting ? machineId : null);
@@ -289,10 +326,15 @@ function Wizard({ client, io, setup, auths: { machine, missing }, value, startNo
       ) : (
         <>
           <p className="nd-note">{t("settings.authSetup.missing", { count: missing.length })}</p>
-          <ol>
+          <ol className="nd-auth-unused">
             {missing.map((auth) => (
               <li key={`${auth.kind}:${auth.name ?? ""}`} aria-current={current !== null && matchesTarget(auth, current) ? "step" : undefined}>
                 {skipped(auth) ? t("settings.authSetup.skippedName", { name: titleOf(t, auth) }) : auth.relogin ? t("settings.authSetup.reloginName", { name: titleOf(t, auth) }) : titleOf(t, auth)}
+                {canStopUsing(auth) ? (
+                  <Button disabled={action.busy || waiting} aria-label={t("settings.authSetup.stopUsingName", { name: titleOf(t, auth) })} onClick={() => stopUsing(auth)}>
+                    {t("settings.machines.auth.stopUsing")}
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -306,6 +348,7 @@ function Wizard({ client, io, setup, auths: { machine, missing }, value, startNo
       {/* 始めたことは、下のログインの表示が示す */}
       {action.note?.key === "settings.machines.auth.started" ? null : <ActionNotes action={action} online />}
       {body}
+      <UnusedAuths {...{ client, io, machineId, value, reload }} />
       <p>
         <Button onClick={onClose}>{t(step.kind === "finished" ? "common.close" : "settings.authSetup.later")}</Button>
       </p>
