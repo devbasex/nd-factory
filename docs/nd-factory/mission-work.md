@@ -2,11 +2,11 @@
 
 [ミッションモード](mission-mode.md) の主役である「自分の仕事」の中身を決める設計である。構想・分析・提案・文書の作成を、AI と相談しながら進め、決まったことを開発へ渡す。nd-factory が回す開発（B）のための機能で、依頼は [#806](https://github.com/devbasex/nd-factory/issues/806) にある。
 
-**オーナーの承認を待つ案で、まだ 1 つも作っていない。** 承認の前に、[#813](https://github.com/devbasex/nd-factory/issues/813) と [#804](https://github.com/devbasex/nd-factory/issues/804) を始めない。画面の並べ方・切り替え・ルートは [ミッションモード](mission-mode.md) が持ち、ここには書かない。見た目は [モック](mock/README.md#ミッションモードのモックを見る) にある。
+**設計はオーナーが 2026-12-16 に承認した。まだ 1 つも作っていない。** 作る順は [実装の分け方](#実装の分け方) にある。画面の並べ方・切り替え・ルートは [ミッションモード](mission-mode.md) が持ち、ここには書かない。見た目は [モック](mock/README.md#ミッションモードのモックを見る) にある。
 
-## 決めること
+## 承認で決めたこと
 
-| # | 問い | この案 | 詳しい所 |
+| # | 問い | 決めたこと | 詳しい所 |
 | --- | --- | --- | --- |
 | 1 | 最初の版で扱う仕事 | 既存のプロジェクトの方向の見直しと、新しいプロジェクトの立ち上げの 2 つ | [最初に扱う仕事](#最初に扱う仕事) |
 | 2 | 仕事の単位と残り方 | フォルダに `theme.md` を 1 つ足したものをテーマにする。ほかのファイルは動かさない | [テーマの形](#テーマの形) |
@@ -366,19 +366,19 @@ nd-factory は、場（一覧・文書・相談の画面）と受け渡し（登
 
 ## 実装の分け方
 
-どれも、この設計の承認の後に始める。2 から後の Issue は、承認の後に起票する。
+上から順に、待つものが済んだら始める。
 
 | 順 | 作るもの | Issue | 待つもの |
 | --- | --- | --- | --- |
-| 1 | 専用のチーム・登録・公開の範囲の判定（I36〜I38）、テーマとフォルダの一覧、`theme.md` と文書を読む画面 | [#813](https://github.com/devbasex/nd-factory/issues/813) | この承認 |
-| 2 | 相談のコンテナ。GitHub のログインを渡さない起動、別のコンテナでの clone と push、会話の 7 日の期限 | 新しく起票 | 1 |
-| 3 | テーマの画面での相談と「文書に書く」、「テーマにする」「新しく考えはじめる」 | 新しく起票 | 2・[#804](https://github.com/devbasex/nd-factory/issues/804) |
-| 4 | 材料を足す | 新しく起票 | 3 |
-| 5 | 既存のプロジェクトへ伝える（渡す前の検査と I39 を含む） | 新しく起票 | 3 |
-| 6 | 新しいプロジェクトにする | 新しく起票 | 5 |
-| 7 | 説明の資料にする | 新しく起票 | 3 |
-| 8 | 考える材料の 1 行 | 新しく起票 | 1・#804。理由 (1) だけは 5 も |
-| — | NDF に足りない 3 つ | `devbasex/ai-plugins` に起票 | この承認 |
+| 1 | 専用のチーム・登録・公開の範囲の判定（I36〜I38）、テーマとフォルダの一覧、`theme.md` と文書を読む画面 | [#813](https://github.com/devbasex/nd-factory/issues/813) | 無し |
+| 2 | 相談のコンテナ。GitHub のログインを渡さない起動、別のコンテナでの clone と push、会話の 7 日の期限 | [#818](https://github.com/devbasex/nd-factory/issues/818) | 1 |
+| 3 | テーマの画面での相談と「文書に書く」、「テーマにする」「新しく考えはじめる」 | [#819](https://github.com/devbasex/nd-factory/issues/819) | 2・[#804](https://github.com/devbasex/nd-factory/issues/804) |
+| 4 | 材料を足す | [#820](https://github.com/devbasex/nd-factory/issues/820) | 3 |
+| 5 | 既存のプロジェクトへ伝える（渡す前の検査と I39 を含む） | [#821](https://github.com/devbasex/nd-factory/issues/821) | 3 |
+| 6 | 新しいプロジェクトにする | [#822](https://github.com/devbasex/nd-factory/issues/822) | 5 |
+| 7 | 説明の資料にする | [#823](https://github.com/devbasex/nd-factory/issues/823) | 3 |
+| 8 | 考える材料の 1 行 | [#824](https://github.com/devbasex/nd-factory/issues/824) | 1・#804。理由 (1) だけは 5 も |
+| — | NDF に足りない 3 つ | [ai-plugins#6296](https://github.com/devbasex/ai-plugins/issues/6296)・[ai-plugins#6297](https://github.com/devbasex/ai-plugins/issues/6297)・[ai-plugins#6298](https://github.com/devbasex/ai-plugins/issues/6298) | 無し |
 
 4〜8 は、待つものが済めば並べて進められる。すべてに共通の受け入れ条件は次のとおりにする。
 

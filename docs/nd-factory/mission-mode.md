@@ -4,7 +4,7 @@
 
 **まだ 1 つも作っていない。実装（[#804](https://github.com/devbasex/nd-factory/issues/804)・[#805](https://github.com/devbasex/nd-factory/issues/805)・[#806](https://github.com/devbasex/nd-factory/issues/806)）は、この設計の決めた順で始める。** 設計はオーナーが 2026-12-16 に承認した。 チャットモードの開発は、この設計を理由に止めない。最初の実装で、コードを `covers:` に持つ詳細設計書（`detail/mission-mode.md`）へ移す。
 
-見た目は [モック](mock/README.md#ミッションモードのモックを見る) にある。テーマの中身・仕事のリポジトリの登録と守り・開発への渡し方は、[自分の仕事を進める場](mission-work.md)（承認を待つ案）が持つ。
+見た目は [モック](mock/README.md#ミッションモードのモックを見る) にある。テーマの中身・仕事のリポジトリの登録と守り・開発への渡し方は、[自分の仕事を進める場](mission-work.md)が持つ。
 
 ## 承認で決めたこと
 
