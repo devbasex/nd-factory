@@ -48,6 +48,8 @@ import {
 } from "../../src/rows/local.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
+  allowedDomainKey,
+  allowedDomainRow,
   cognitoSubjectKey,
   cognitoSubjectRow,
   delegationKey,
@@ -179,6 +181,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       lease_key: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
       lease_until: AT,
     },
+  },
+  allowed_domain: {
+    schema: allowedDomainRow,
+    keyOf: allowedDomainKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, domain: "*.example.com", created_at: AT },
   },
   delegation_used: {
     schema: delegationUsedRow,

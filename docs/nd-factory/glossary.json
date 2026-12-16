@@ -363,6 +363,12 @@
       "source": "docs/nd-factory/detail/signin.md"
     },
     {
+      "term": "許可されたドメイン",
+      "context": "identity",
+      "meaning": "利用者が、外部のリンクを確認のダイアログを出さずに新しいタブで開いてよいと登録したドメイン。利用者ごとにサーバーに置き、`https:` でホスト名が完全に一致するときだけ効く。`*.example.com` はサブドメインも含む",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
       "term": "空の利用者",
       "context": "identity",
       "meaning": "移すログインのほかに、席・PC・ほかのログイン・連携の解除の予約・委任・通知と通知先・そのほかの行を持たない利用者。ログインの移しの元にできる",

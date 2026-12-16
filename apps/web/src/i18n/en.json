@@ -250,6 +250,8 @@
       "item_invalid": "Some of the input is not valid. Correct it and try again",
       "idempotency_key_reused": "This differs from what was sent before. Reload the page and try again",
       "in_progress": "The same operation is still in progress. Check again in a moment",
+      "domain_too_broad": "That range is too broad. You cannot allow all subdomains of a domain that anyone can use",
+      "allowed_domain_limit": "You have reached the limit on allowed domains. Delete the ones you no longer need",
       "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
       "last_login": "This is your last sign-in method, so it cannot be removed. Link another one first",
       "login_delete_in_progress": "Another sign-in method is being unlinked. Try again after it finishes",
@@ -690,6 +692,16 @@
         "unsupported": "This browser's notifications are not supported",
         "subscribeFailed": "This device could not be added. Try again",
         "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there"
+      },
+      "domains": {
+        "help": "https links to these domains open in a new tab without asking",
+        "empty": "No allowed domains yet",
+        "wildcard": "To include subdomains, enter *.example.com",
+        "add": "Add",
+        "added": "Added the allowed domain",
+        "remove": "Delete",
+        "removeOf": "Delete {{domain}}",
+        "removed": "Deleted the allowed domain. You'll be asked again from now on"
       },
       "machines": {
         "title": "Local machines",
@@ -1691,6 +1703,13 @@
         "invalid": "Rewrite the answer"
       }
     },
+    "allowed_domains_create": {
+      "domain": {
+        "label": "Domain to add",
+        "required": "Enter a domain",
+        "invalid": "Enter only a domain, such as example.com. IP addresses and port numbers are not allowed"
+      }
+    },
     "notification_targets_create": {
       "webhook_url": {
         "label": "Slack Incoming Webhook URL",
@@ -2285,7 +2304,9 @@
   "externalLink": {
     "title": "Open an external site",
     "body": "This opens the following URL in a new tab.",
-    "open": "Open"
+    "open": "Open",
+    "always": "Always open {{domain}} without asking",
+    "notAllowed": "Couldn't add {{domain}} to your allowed domains ({{reason}}). You'll be asked again next time"
   },
   "plans": {
     "unlimited": "Unlimited"
@@ -2323,6 +2344,10 @@
       "notificationsNone": "Get approval requests and more even when the app is closed",
       "notificationsCount_one": "{{count}} destination",
       "notificationsCount_other": "{{count}} destinations",
+      "domains": "Allowed domains",
+      "domainsNone": "You confirm the destination every time you open an external link",
+      "domainsCount_one": "{{count}} domain opens without asking",
+      "domainsCount_other": "{{count}} domains open without asking",
       "delegations": "Delegations",
       "delegationsCount_one": "{{count}} active delegation",
       "delegationsCount_other": "{{count}} active delegations",
