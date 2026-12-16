@@ -75,8 +75,12 @@ describe("新しいセッションのダイアログ", () => {
     vi.restoreAllMocks();
   });
   // auths はマシンの ID から認証の状態。null は読めない
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY) => {
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => []) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
+      if (name === "session_secrets.list") {
+        const found = secrets(String(items[0]?.["repository"]));
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
+      }
       const statuses = name === "ndf_auths.get" ? auths(String(items[0]?.["machine_id"])) : null;
       return statuses === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, item: { statuses, reported_at: null, logins: [] } }] } };
     });
@@ -148,6 +152,47 @@ describe("新しいセッションのダイアログ", () => {
     const [sent] = await start();
     expect(sent).toMatchObject({ name: "ログインの改善" });
     expect(sent).not.toHaveProperty("branch");
+    // 当たるシークレットが無ければ、何も出さず、何も送らない
+    expect(host.querySelector('[data-part="secrets"]')).toBeNull();
+    expect(sent).not.toHaveProperty("secret_ids");
+  });
+
+  const SECRETS = [
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true },
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402", holder: "user", name: "ACME_API_KEY", kind: "env", delivery: "ask", has_value: true },
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f403", holder: "project", name: "ACME_OTHER", kind: "env", delivery: "ask", has_value: true },
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f404", holder: "project", name: "ACME_DATABASE_URL", kind: "env", delivery: "always", has_value: false },
+  ];
+
+  it("渡るシークレットと値の無い名前を出し、いつも渡すものと選んだものだけを送る", async () => {
+    const { host, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => READY, () => SECRETS);
+    expect(host.querySelector('[data-part="secrets-given"]')?.textContent).toBe("ACME_REGISTRY_TOKEN ・ チーム");
+    expect(host.querySelector('[data-part="secrets-missing"]')?.textContent).toContain("ACME_DATABASE_URL");
+    expect(host.querySelector('[data-part="secrets"]')?.textContent).toContain("AI とコードがすべて読めます");
+    const choice = [...host.querySelectorAll('[data-part="secrets-ask"] label')].find((l) => l.textContent?.includes("ACME_API_KEY"));
+    expect(choice?.querySelector("input")?.checked).toBe(false);
+    click(choice?.querySelector("input"));
+    expect(await start()).toEqual([expect.objectContaining({ secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "sec_01935b4e-7c2a-7d10-8f3e-00000000f402"] })]);
+  });
+
+  it("リポジトリを替えると読み直し、前のリポジトリで選んだものを送らない", async () => {
+    const repositories = ["acme/web", "acme/api"].map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+    const { host, field, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never, repositories: repositories as never }), () => READY, () => SECRETS);
+    click(host.querySelector('[data-part="secrets-ask"] input'));
+    const select = field("リポジトリ") as unknown as HTMLSelectElement;
+    await act(async () => {
+      select.value = "acme/api";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(await start()).toEqual([expect.objectContaining({ repository: "acme/api", secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] })]);
+  });
+
+  it("渡るシークレットを読めなければそう書き、選択を送らずに始められる", async () => {
+    const { host, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => READY, () => null);
+    expect(host.querySelector('[data-part="secrets-unread"]')).not.toBeNull();
+    const [sent] = await start();
+    expect(sent).toMatchObject({ repository: "acme/web" });
+    expect(sent).not.toHaveProperty("secret_ids");
   });
 });
 

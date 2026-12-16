@@ -19,6 +19,7 @@ import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import type { Mask } from "./session-secrets.ts";
 
 // セッションのコンテナの中のキュー（`ndf queue --status`）と実行（`ndf run --status`）を読み、送る形にする
 // （docs/nd-factory/detail/machines.md の「セッションのキュー」）。
@@ -113,7 +114,8 @@ function safeTail(text: string, max: number): { text: string; cut: boolean } {
 
 const word = (text: string): string => cut(text, 32) || "-";
 const repoName = (path: string): string => cut(posix.basename(path) || "-", 128);
-const lastJson = (stdout: string): unknown => JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+/** 最後の行の JSON。渡したシークレットの値を、切る前に伏せる */
+const lastJson = (stdout: string, mask: Mask): unknown => JSON.parse(stdout.trim().split("\n").at(-1) ?? "", (_key, value: unknown) => (typeof value === "string" ? mask(value) : value));
 
 /** キューの 1 件。形が違えば null */
 function queueItemOf(raw: unknown): QueueItem | null {
@@ -176,14 +178,14 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
   return run.success ? run.data : null;
 }
 
-type Exec = (args: readonly string[]) => Promise<CommandResult | null>;
+type Exec = { readonly run: (args: readonly string[]) => Promise<CommandResult | null>; readonly mask: Mask };
 
 async function readJson(exec: Exec, args: readonly string[]): Promise<{ ok: true; json: unknown } | { ok: false; refused: boolean }> {
-  const result = await exec(args);
+  const result = await exec.run(args);
   if (result === null) return { ok: false, refused: false };
   let json: unknown;
   try {
-    json = lastJson(result.stdout);
+    json = lastJson(result.stdout, exec.mask);
   } catch {
     // 知らないサブコマンドは、JSON でなく使い方を出して止まる版がある
     return { ok: false, refused: result.code === 2 };
@@ -248,10 +250,10 @@ async function readTitles(exec: Exec, issues: readonly number[], titles: Map<num
 
 /**
  * 動いているセッションのコンテナの中のキューと実行を読む。`titles` は、このセッションで読めた題（呼ぶ側が持ち続ける）。キューも実行も読めなければ null（送らず、サーバーは前の値を保つ）。
- * 止める合図のほかでは投げない
+ * `mask` は、このセッションに渡したシークレットの値を伏せる。止める合図のほかでは投げない
  */
-export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, titles: Map<number, string>, signal?: AbortSignal): Promise<SessionQueue | null> {
-  const exec: Exec = async (args) => {
+export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, titles: Map<number, string>, mask: Mask, signal?: AbortSignal): Promise<SessionQueue | null> {
+  const run = async (args: readonly string[]): Promise<CommandResult | null> => {
     // `ndf` と、題を読む `gh` のほかは打たない。リポジトリの中で打つものは、決まった 1 行のシェルに引数で渡す
     const command = args[0] === "sh" ? args : ["ndf", ...args];
     try {
@@ -261,6 +263,7 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
       return null;
     }
   };
+  const exec: Exec = { run, mask };
   const plan = await readPlan(exec);
   const issues = new Set((plan?.items ?? []).flatMap((item) => (item.kind === "issue" && /^#\d+$/.test(item.name) ? [Number(item.name.slice(1))] : [])));
   const found = await readRuns(exec, issues, nowMs);

@@ -32,7 +32,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
       },
     }),
   } as unknown as GithubApp;
-  const w = world({ github: app });
+  const w = world({ github: app, encrypt: async (value) => new Uint8Array(Buffer.from(value)) });
   w.project(WORK, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" }));
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));
@@ -42,7 +42,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
   const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, web: true, ...over });
   const list = async () => (await w.read(ME, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const instructions = async (withConsultations = true) => (await sessionInstructions(w.db, machineRow(), false, withConsultations)).instructions;
+  const instructions = async (withConsultations = true) => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations, nowMs: w.now.ms })).instructions;
   const report = async (over: object) => {
     const { session_id, generation } = (await instructions())[0]!;
     return sessionReportsCreate(w.db, MCH, [{ session_id, generation, ...over } as SessionReport], w.now.ms);
@@ -93,6 +93,21 @@ describe("相談を始める", () => {
     await at.report({ kind: "stopped" });
     expect((await at.consult()).item).toEqual({ session_id: session, state: "resuming" });
     expect((await at.instructions())[0]).toMatchObject({ kind: "start", consultation: { theme_id: THEME, web: true } });
+  });
+
+  it("いつも渡すシークレットがあっても、始めるときも再開するときも渡さず、選んで送ったものは断る（#754）", async () => {
+    const at = setup();
+    const made = await at.call(ME, "secrets.create", { holder: "project", project_id: WORK, name: "ACME_TOKEN", kind: "env", delivery: "always", value: "token-value-1" });
+    expect(made).toMatchObject({ ok: true });
+    const session = (await at.consult()).item["session_id"] as string;
+    expect((await at.instructions())[0]).not.toHaveProperty("secrets");
+    await at.report({ kind: "running" });
+    await at.change("stop", session);
+    await at.report({ kind: "stopped" });
+    expect(await at.read(ME, "session_containers.resume", { machine_id: MCH, session_id: session, secret_ids: [made.item["secret_id"]] })).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.change("resume", session)).toMatchObject({ ok: true });
+    expect((await at.instructions())[0]).toMatchObject({ kind: "start" });
+    expect((await at.instructions())[0]).not.toHaveProperty("secrets");
   });
 
   it("仕事のリポジトリでないプロジェクトは、無いときと同じに断る", async () => {

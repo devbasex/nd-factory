@@ -118,6 +118,8 @@ const SHAPED: readonly string[] = [
   "secrets.create",
   "secrets.update",
   "secrets.delete",
+  "session_secrets.list",
+  "given_secrets.list",
   "spend_caps.update",
   "audit_records.list",
 ];
@@ -195,12 +197,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 114 と自分向けの 25 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(114);
-    expect(SELF_ROUTES).toHaveLength(25);
-    expect(userOps).toHaveLength(114);
-    expect(selfOps).toHaveLength(25);
-    expect(OPERATIONS).toHaveLength(139);
+  it("利用者向けの 116 と自分向けの 26 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(116);
+    expect(SELF_ROUTES).toHaveLength(26);
+    expect(userOps).toHaveLength(116);
+    expect(selfOps).toHaveLength(26);
+    expect(OPERATIONS).toHaveLength(142);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

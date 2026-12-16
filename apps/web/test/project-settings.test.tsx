@@ -269,6 +269,25 @@ describe("プロジェクトの設定（R8）", () => {
     expect(host.querySelector('[data-section="danger"]')).toBeNull();
   });
 
+  it("移管とアーカイブの確認に、失われるプロジェクトのシークレットの名前を出し、読めなければそう書く", async () => {
+    const { host, named } = settingsScreen(handlerOf({ "secrets.list": () => list([{ name: "ACME_DATABASE_URL", secret_id: "sec_example", kind: "env", delivery: "always", project_ids: null, has_value: true, updated_at: "2026-01-02T23:00:00.000Z" }]) }));
+    await rowsReady(host);
+    choose(section(host, "assignment").querySelector("select"), TEAM_B);
+    const names = () => host.querySelector('[role="dialog"] [data-part="secret-names"]')?.textContent;
+    click(buttonNamed(section(host, "assignment"), "移管"));
+    await until(() => expect(names()).toContain("ACME_DATABASE_URL"));
+    click(dialogButton(host, "キャンセル"));
+    openArchive(host);
+    await until(() => expect(names()).toContain("ACME_DATABASE_URL"));
+    expect(named("secrets.list").every((c) => c.item["holder"] === "project" && c.item["project_id"] === PROJECT_ID)).toBe(true);
+    unmountAll();
+
+    const refused = settingsScreen(handlerOf({ "secrets.list": () => ({ ok: false, status: 503, reason: "unavailable" }) }));
+    await rowsReady(refused.host);
+    openArchive(refused.host);
+    await until(() => expect(refused.host.querySelector('[role="dialog"] [data-part="secret-names-unread"]')).not.toBeNull());
+  });
+
   it("表示したまま接続が切れたら、永久にアーカイブするを確定待ちに置ける", async () => {
     const { device, press } = deviceOf();
     const { host, named } = settingsScreen(handlerOf(), { device });

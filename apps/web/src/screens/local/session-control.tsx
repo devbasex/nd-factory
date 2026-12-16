@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -10,6 +10,7 @@ import { type SettingsAction, useSettingsAction } from "../shared/settings-actio
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
+import { useResume } from "./session-secrets.tsx";
 
 // セッションの停止・再開・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」）。
 // 枠の一覧の行と、会話（R17）の見出しが使う。画面は指示を送るだけで、止める・消すのはマシンの nd ランタイムが行う
@@ -55,6 +56,9 @@ export type SessionControl = {
   // 指示を送った後に行が変わったか。変わったら「指示しました」を出し続けない
   moved: boolean;
   online: boolean;
+  // 再開で渡るシークレットを読んでいる間と、渡るものの確かめ
+  resuming: boolean;
+  resumeDialog: ReactNode;
   block: (kind: ControlKind) => MessageKey | null;
   press: (kind: ControlKind) => void;
   // 開いている確かめのダイアログ。unsaved は、開いたときに見せた数（送るのもこの数にする）
@@ -82,20 +86,23 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   const online = io.online();
   // 指示を送ったときの行の時刻
   const [sentAt, setSentAt] = useState<string | null>(null);
+  const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
+  // 準備の段階と失敗の直し方は準備の画面が出し、動き始めたら会話へ戻す
+  const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
   if (container === null) return null;
 
-  const ids = { machine_id: container.machine_id, session_id: container.session_id };
   return {
     container,
     kinds: KINDS[container.state],
     action,
     moved: container.updated_at !== sentAt,
     online,
+    resuming: resume.reading,
+    resumeDialog: resume.dialog,
     block: (kind) => controlBlock(kind, { online, machine, teamId }),
     press: (kind) => {
       if (kind !== "resume") setAsking({ kind, unsaved: kind === "delete" ? container.unsaved : null });
-      // 準備の段階と失敗の直し方は準備の画面が出し、動き始めたら会話へ戻す
-      else action.run("session_containers.resume", {}, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id)));
+      else resume.press(container);
     },
     asking,
     confirm: () => {
@@ -123,7 +130,7 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
           key={kind}
           variant={kind === "resume" ? "primary" : "normal"}
           data-control={kind}
-          disabled={control.action.busy || control.block(kind) !== null}
+          disabled={control.action.busy || control.resuming || control.block(kind) !== null}
           aria-describedby={reasons.length === 0 ? undefined : note}
           onClick={() => control.press(kind)}
         >
@@ -180,6 +187,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           )}
         </ConfirmDialog>
       )}
+      {control.resumeDialog}
       <AskDialog action={action} />
     </>
   );

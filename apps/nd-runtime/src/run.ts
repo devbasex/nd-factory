@@ -16,6 +16,7 @@ import {
   authLoginsResponse,
   authReportsResponse,
   sessionReportsResponse,
+  sessionSecretsResponse,
   STATUS_BATCH_MAX,
   type HeartbeatContainers,
   type HeartbeatPlace,
@@ -105,6 +106,7 @@ import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { readSessionQueue } from "./session-queues.ts";
+import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, withoutHostRecords, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
@@ -489,6 +491,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         if (now() >= devPollAtMs) waker.wake();
       });
   };
+  const secretReceiver = createSecretReceiver(() => waker.wake());
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -497,6 +500,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     bundlePath: collector.bundlePath,
     signal,
     now,
+    receiveSecrets: secretReceiver.receive,
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
   });
@@ -536,7 +540,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const { session_id } of running) {
       const known = issueTitles.get(session_id) ?? new Map<number, string>();
       issueTitles.set(session_id, known);
-      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, signal);
+      const mask = await sessionContainers.maskOf(session_id);
+      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, signal);
       read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
@@ -862,6 +867,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       answerResultsDue: !paused && answerRunner.results().length > 0,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
+      sessionSecretsDue: !paused && secretReceiver.due(),
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
@@ -1348,7 +1354,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestAtMs = now();
     lastRequestKind = "session_instructions";
     sessionInstructionsDue = false;
-    const result = await sendSigned("session_instructions/list", { teams: true, consultations: true }, ctx);
+    const result = await sendSigned("session_instructions/list", { teams: true, secrets: true, consultations: true }, ctx);
     const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
@@ -1369,6 +1375,23 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const result = await sendSigned("session_reports/create", { reports }, ctx);
     const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : sessionReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
     if (failed === null || failed.kind === "rejected") sessionContainers.sent(reports);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  /** 始める途中のセッション 1 つに渡すシークレットを受け取る。応答の本文はログに出さない */
+  const doSessionSecrets = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "session_secrets";
+    let failed: Exclude<SendResult, { kind: "ok" }> | null = null;
+    await secretReceiver.exchange(async (request) => {
+      const result = await sendSigned("session_secrets/list", request, ctx);
+      const response = result.kind === "ok" ? sessionSecretsResponse.safeParse(result.body) : null;
+      if (response?.success === true) return response.data;
+      failed = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      return null;
+    });
     if (failed !== null) return handleFailure(failed);
     await afterOk();
     return {};
@@ -1435,6 +1458,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     answer_results: doAnswerResults,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
+    session_secrets: doSessionSecrets,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,

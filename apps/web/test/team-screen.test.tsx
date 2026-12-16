@@ -365,6 +365,17 @@ describe("チーム（R9）", () => {
     await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("役割を変更しました"));
   });
 
+  it("外す確認に、その人に渡したことのあるシークレットの名前と、替える案内を出す", async () => {
+    const { host, named } = screen(handlerOf({ "given_secrets.list": () => list([{ secret_id: "sec_example", name: "ACME_API_KEY", given_at: "2026-01-02T23:00:00.000Z" }]) }));
+    await rowsReady(host);
+    const member = seatWithRole("member");
+    expect(named("given_secrets.list")).toHaveLength(0);
+    click(buttonNamed(seatRow(host, member["user_id"]), "削除"));
+    await until(() => expect(dialog(host)?.querySelector('[data-part="secret-names"] li')?.textContent).toBe("ACME_API_KEY"));
+    expect(dialog(host)?.textContent).toContain("元のサービスで新しい値に替えてください");
+    expect(named("given_secrets.list")[0]!.item).toMatchObject({ team_id: TEAM_ID, user_id: member["user_id"] });
+  });
+
   it("外すは確認のダイアログを通し、理由の欄の値を送る。409 を受けると理由を出す", async () => {
     const { host, named } = screen(handlerOf({ "seats.delete": () => ({ ok: false, status: 409, reason: "state_mismatch" }) }));
     await rowsReady(host);
