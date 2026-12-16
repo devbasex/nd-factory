@@ -336,7 +336,7 @@
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
-      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations or continuing runs). Update it on the machine, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container). Update it on the machine, then try again",
       "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
       "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
       "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
@@ -3125,7 +3125,7 @@
       "count_other": "{{count}} registered"
     },
     "ndf": {
-      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change its User or Machine value.",
+      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change its User, Machine or Container value.",
       "place": "Place",
       "pcOnly": "Machine only",
       "sessionPlace": "Session: {{name}}",
@@ -3216,6 +3216,7 @@
         },
         "wide": "Applies to all of your machines.",
         "pc": "Applies to every container on this machine.",
+        "container": "Applies only to the container shown here. If it is stopped, the change is applied the next time it runs. Deleting the container also deletes the value.",
         "other": "The {{scope}} value is in effect now. Saving may not change the value in effect at this place.",
         "fileOnly": "The settings file on this machine has {{value}}. Once you save a User setting, the file keeps only the values saved in nd-factory.",
         "save": "Save",
@@ -3237,16 +3238,18 @@
           "later": "{{scope}} values cannot be changed on this screen yet. Run ndf settings set --scope {{word}} in a terminal at that place.",
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
+          "noContainer": "Machine only has no container. Choose the container to change under Place.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
+          "runtimeContainer": "To change Container values, update the nd runtime on the machine to the latest version.",
           "class": "This setting affects commands or safeguards, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository.",
           "form": "This setting does not fit in a single field, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository."
         }
       },
       "changes": {
         "title": "Changes in the last 30 days",
-        "lead": "Changes made while the machine is offline are applied when it is back online. They expire if they cannot be applied for 30 days.",
+        "lead": "Changes made while the machine is offline or the container is stopped are applied when it runs again. They expire if they cannot be applied for 30 days.",
         "none": "No changes yet.",
         "set": "Changed {{key}} to {{value}} in {{scope}}",
         "remove": "Removed {{key}} from {{scope}}",

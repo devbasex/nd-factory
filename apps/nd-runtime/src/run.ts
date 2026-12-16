@@ -109,7 +109,7 @@ import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
-import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
+import { createNdfSettingsReader, devOwnSettings, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionOwnSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
@@ -590,13 +590,29 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let settingsAsked = false;
   let settingsPollAtMs = 0;
   let settingsPolling = false;
-  /** 画面で変えた値を PC のファイルへ書く。書いたら、待たずにコンテナへ渡して読み直す */
+  /** NDF の設定を読み書きできるコンテナ。動いているセッションのコンテナと、会話を表示している開発コンテナ */
+  const settingsContainers = async () => {
+    const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
+    return [
+      ...running.map(({ session_id }) => {
+        const { container } = sessionNames(session_id, initial.machine_id ?? "");
+        return { place: session_id as string, run: sessionSettingsRunner(collector.docker, container, signal), receive: sessionSettingsReceiver(collector.docker, container, signal), own: sessionOwnSettings(collector.docker, container, signal) };
+      }),
+      ...(containerScan?.containers ?? []).flatMap(({ container_id, docker_container_id: docker }) =>
+        docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running"
+          ? []
+          : [{ place: container_id, run: devSettingsRunner(collector.docker, docker, signal), receive: devSettingsReceiver(collector.docker, docker, signal), own: devOwnSettings(collector.docker, docker, signal) }],
+      ),
+    ];
+  };
+  /** 画面で変えた値を PC のファイルかコンテナの NDF へ書く。書いたら、待たずにコンテナへ渡して読み直す */
   const settingsWriter = createNdfSettingsWriter({
     pathOf: (scope) => pcSettingsPath(io.env, io.home, scope),
     runnerOf: async (files) => {
       const argsOf = await sessionContainers.settingsArgs();
       return argsOf === null ? null : pcSettingsRunner(collector.docker, argsOf, files, signal);
     },
+    containerOf: async (place) => (await settingsContainers()).find((c) => c.place === place)?.own ?? null,
     onResult: () => {
       settingsPollAtMs = 0;
       waker.wake();
@@ -606,26 +622,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     },
   });
   let settingChangesDue = false;
-  /** 読める場所。先に PC の設定を渡してから読む。動いているセッションのコンテナ・会話を表示している開発コンテナ・「PC だけ」（イメージがまだ無い間は出さない） */
+  /** 読める場所。先に PC の設定を渡してから読む。コンテナと「PC だけ」（イメージがまだ無い間は出さない） */
   const settingsPlaces = async (): Promise<SettingsPlace[]> => {
-    const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
     const argsOf = await sessionContainers.settingsArgs();
     const files = await readPcSettings(io.env, io.home);
-    const containers = [
-      ...running.map(({ session_id }) => {
-        const { container } = sessionNames(session_id, initial.machine_id ?? "");
-        return { place: session_id as string, run: sessionSettingsRunner(collector.docker, container, signal), receive: sessionSettingsReceiver(collector.docker, container, signal) };
-      }),
-      ...(containerScan?.containers ?? []).flatMap(({ container_id, docker_container_id: docker }) =>
-        docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running"
-          ? []
-          : [{ place: container_id, run: devSettingsRunner(collector.docker, docker, signal), receive: devSettingsReceiver(collector.docker, docker, signal) }],
-      ),
-    ];
+    const containers = await settingsContainers();
     settingsDelivery.retain(containers.map(({ place }) => place));
     for (const { place, receive } of containers) await settingsDelivery.sync(place, receive, files);
     return [
-      ...containers.map(({ place, run }) => ({ place, run, stamp: settingsDelivery.stampOf(place), undelivered: settingsDelivery.undeliveredOf(place) })),
+      ...containers.map(({ place, run }) => ({ place, run, stamp: `${settingsDelivery.stampOf(place)}/${settingsWriter.writesOf(place)}`, undelivered: settingsDelivery.undeliveredOf(place) })),
       ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: JSON.stringify(files), run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
     ];
   };

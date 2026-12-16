@@ -21,7 +21,7 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
 
 // R23 ndf設定（#752。detail/ndf-settings.md）。見る場所を 1 つ選び、NDF の今効いている値と決めたスコープを読む。
-// ユーザーと所有PC の値は、行を開いて変える（ndf-settings-edit.tsx）。
+// ユーザー・所有PC・コンテナの値は、行を開いて変える（ndf-settings-edit.tsx）。
 // 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前も画面のコードに書かない
 
 type Reading = ListRow<"ndf_settings.list">;
@@ -141,7 +141,7 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
   useVisibleReload(reload, io);
   const value = valueOf(read);
   const receivedAt = value?.received_at ?? null;
-  const { changes, reload: reloadChanges } = useChanges(client, io, machineId, receivedAt, place.live, reload);
+  const { changes, reload: reloadChanges } = useChanges(client, io, machineId, container, receivedAt, place.live, reload);
   useVisibleReload(reloadChanges, io);
   // 開いた時より前の値なら、PC が読み直すまで短い間隔で読む
   const [openedAt] = useState(() => io.clock.epochMs());
@@ -190,7 +190,7 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
         </p>
       ))}
       {value.problem === null ? (
-        <Settings value={value} editing={{ client, io, machineId, receivedAt: value.received_at, changes, reload: reloadAll }} />
+        <Settings value={value} editing={{ client, io, machineId, container, receivedAt: value.received_at, changes, reload: reloadAll }} />
       ) : (
         <div data-part="ndf-problem" data-problem={value.problem.code}>
           <p>{t(PROBLEM_KEYS[value.problem.code])}</p>

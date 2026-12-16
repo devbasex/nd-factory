@@ -91,19 +91,20 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
   let running: Promise<number> | null = null;
 
   // `run` が待ちの外で動いている間は真。通知で切り上げた待ちは時計に残るので、待ちの数だけでは `run` が待っているかが分からない。
-  // 時計を読んだら動いている、待ちを登録したら待っている、最後に登録した待ちが解けたらまた動いている、とみなす
+  // 待ちを登録したら待っている、最後に登録した待ちが解けるか切り上げられたらまた動いている、とみなす。
+  // 時計の読み取りでは決めない。`run` が待ちに入った後も裏の処理（開発コンテナの調べなど）が時計を読むので、動いていると取り違えて `settle` が上限まで止まる
   let busy = false;
   let lastSleep = 0;
-  const nowMs = (): number => {
-    busy = true;
-    return clock.now();
-  };
-  const sleep = async (ms: number): Promise<void> => {
+  const sleep = async (ms: number, signal?: AbortSignal): Promise<void> => {
     lastSleep += 1;
     const id = lastSleep;
+    const resumed = (): void => {
+      if (id === lastSleep) busy = true;
+    };
     busy = false;
+    signal?.addEventListener("abort", resumed, { once: true });
     await clock.sleep(ms);
-    if (id === lastSleep) busy = true;
+    resumed();
   };
 
   const noteTimes = (): void => {
@@ -140,7 +141,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
       running = runCommand(dir, io.io, {
         version: "0.1.0",
         signal: abort.signal,
-        nowMs,
+        nowMs: clock.now,
         sleep,
         collector: createCollectorContext(docker.run, {}, join(dir, "nd-runtime.mjs")),
         logger: testLogger(io),
