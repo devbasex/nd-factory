@@ -24,7 +24,7 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly logFor: (context: LogContext) => Logger;
   // WebSocket API の URL（応答の socket_url）。無ければ載せない
   readonly socketUrl: string | null;
-  // 画面の URL。共有文書の URL に使う。無ければ、共有文書の置き場を伝えない
+  // 画面の URL。共有文書の URL に使う。無ければ、共有文書の置き場を伝えず、エラーのログに残す（createMachineHandler）
   readonly webOrigin: string | null;
   // 応答に署名する関数。無ければ署名しない
   readonly signResponse?: ResponseSigner;

@@ -1,0 +1,46 @@
+import { API_ENV_NAMES } from "../../src/api-env.ts";
+import { TABLE_PURPOSES } from "../../src/tables.ts";
+
+// マシンの API の関数が読む環境変数（#943）。infra のテストがスタックの渡す名前と、apps/api のテストが起点の読む名前と照らす。
+// 環境変数を読むコードを足したら、ここのどれかへ分ける。分けないと apps/api のテストが落ち、required に足してスタックで渡し忘れると infra のテストが落ちる
+
+/** 無いと機能が欠ける。スタックは、どの設置でも渡す */
+const required: readonly string[] = [
+  ...TABLE_PURPOSES.map((purpose) => `${purpose.toUpperCase()}_TABLE`),
+  "API_URL",
+  "LOCAL_MAX_MACHINES_PER_USER",
+  "LOCAL_MAX_REQUESTS_PER_MINUTE",
+  "LOCAL_MAX_STORED_BYTES",
+  "MACHINE_SOCKET_ENDPOINT",
+  "MACHINE_SOCKET_URL",
+  "ND_RUNTIME_DOWNLOAD_URL",
+  "ND_RUNTIME_MIN_VERSION",
+  "ND_RUNTIME_SHA256",
+  API_ENV_NAMES.secretsKeyId,
+  API_ENV_NAMES.webOrigin,
+];
+
+/** 設定か反映の経路によって渡す。無いことが正しい設置がある */
+const optional: readonly string[] = ["ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.serviceVersion];
+
+/** 同じ起点を使う api-fn の操作だけが使う。マシンの API の関数には渡さない。AWS_REGION は Lambda が入れる */
+const userOnly: readonly string[] = [
+  "AWS_REGION",
+  "LOGIN_PROMPTS",
+  API_ENV_NAMES.userPoolId,
+  API_ENV_NAMES.appClientId,
+  API_ENV_NAMES.authorizeUrl,
+  API_ENV_NAMES.tokenUrl,
+  API_ENV_NAMES.idpNames,
+  API_ENV_NAMES.enabledIdps,
+  API_ENV_NAMES.githubAppId,
+  API_ENV_NAMES.githubAppClientId,
+  API_ENV_NAMES.githubAppSlug,
+  API_ENV_NAMES.githubAppClientSecretId,
+  API_ENV_NAMES.githubAppPrivateKeyId,
+  API_ENV_NAMES.notifySecretPrefix,
+  API_ENV_NAMES.vapidPublicKey,
+  API_ENV_NAMES.vapidPrivateKeyId,
+];
+
+export const MACHINE_API_ENV = { required, optional, userOnly };
