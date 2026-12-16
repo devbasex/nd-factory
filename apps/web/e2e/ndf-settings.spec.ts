@@ -191,6 +191,30 @@ test("所有PC の値を追加すると「反映前」と出し、PC が反映�
   await expect(page.locator('[data-part="ndf-changes"]')).toContainText("反映済み");
 });
 
+test("ユーザーの値を追加して編集でき、オフラインの PC に渡るまで「反映前」と渡せた台数を出す（#752）", async ({ page }) => {
+  const world = await serve(page);
+  const onUser = (saved: string | null, changes: Row[]): Row => changesOf(changes, { user_values: saved === null ? [] : [{ key: TURNS, value: saved }] });
+  const sent = () => world.calls.filter((call) => call.name === "ndf_setting_changes.create").map((call) => call.item);
+  world.machine = { ...world.machine, state: "offline" };
+  world.replies["ndf_setting_changes.get"] = onUser(null, []);
+  await signIn(page, `/me/ndf-settings?scope=user&key=${TURNS}`);
+  const edit = page.locator('[data-part="ndf-edit"]');
+  // PC のファイルにだけある値は、保存の前に見せる
+  await expect(edit.locator('[data-part="ndf-file-only"]')).toContainText("3 回");
+  await edit.getByLabel("値（回）").fill("4");
+  world.replies["ndf_setting_changes.get"] = onUser("4", [change({ scope: "user", value: "4", state: "applied", delivered: { done: 1, total: 2, here_at: null } })]);
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(edit.locator('[data-part="ndf-change"]')).toContainText("反映前");
+  await expect(edit.locator('[data-part="ndf-change"]')).toContainText("反映済み 1 / 2 台");
+  await expect(edit.getByLabel("値（回）")).toHaveValue("4");
+  await edit.getByLabel("値（回）").fill("6");
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect.poll(sent).toMatchObject([
+    { scope: "user", key: TURNS, value: "4", expected: null },
+    { scope: "user", key: TURNS, value: "6", expected: "4" },
+  ]);
+});
+
 test("値の削除は、次に効く値とスコープを見せてから送る（#752）", async ({ page }) => {
   const world = await serve(page);
   await signIn(page, `/me/ndf-settings?key=${TURNS}`);
