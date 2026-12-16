@@ -646,9 +646,9 @@ describe("installCommand", () => {
     expect(await readState(stateDirOf())).toMatchObject({ token: "rotated", session_titles: false });
   });
 
-  it("--session-titles は on か off だけを受ける。やめた --config-dir・--run-repo・--tool は引数の誤りにする", async () => {
+  it("--session-titles は on か off だけを受ける。やめた --lane-repo・--concurrency・--config-dir・--run-repo・--tool は引数の誤りにする", async () => {
     await writeState(stateDirOf(), registered);
-    for (const args of [["--session-titles", "no"], ["--config-dir", home], ["--run-repo", home], ["--tool", "pnpm"]]) {
+    for (const args of [["--session-titles", "no"], ["--lane-repo", home], ["--concurrency", "2"], ["--config-dir", home], ["--run-repo", home], ["--tool", "pnpm"]]) {
       const f = fakeIo();
       expect(await main(["install", "--yes", ...args], {}, { io: f.io, uid: 1000 })).toBe(2);
       expect(real(f.calls)).toEqual([]);
