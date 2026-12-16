@@ -43,7 +43,7 @@ covers:
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
-| NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡す |
+| NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡し、リポジトリの値は Pull Request にする |
 | 開発コンテナの一覧 | `src/dev-containers.ts`・`modules/local/dev-containers.ts`・`apps/web/src/screens/me-dev-containers.tsx` | [自分の開発コンテナ](#開発コンテナの一覧) を見分けて並べる |
 | 開発コンテナの会話 | `src/dev-container-relay.ts` | 画面かラベルで選んだ開発コンテナに hook を置き、[作り直さずに会話を読み](#開発コンテナを作り直さずに表示する)、画面からの答えと文を渡す。やめると消す |
 | 収集の役 | `src/collect.ts` | 収集コンテナの中で、ボリュームを使うすべてのコンテナの会話と問いをまとめて読み、答えと文を置く。会話を表示している開発コンテナでは、そのコンテナの中で同じことをする |
@@ -1608,6 +1608,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `consultation` | [相談のセッション](work-repository.md) | 0.8.0 |
 | `continue_run` | 止まった実行の続き | 0.12.0 |
 | `container_settings` | [ndf設定](ndf-settings.md) の、コンテナの変更の受け取り | なし |
+| `repository_settings` | [ndf設定](ndf-settings.md#リポジトリの変更) の、リポジトリの変更の受け取り | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
 - 日付のバージョンで知らせが無ければ、どの機能も使えないとみなす
@@ -1651,7 +1652,6 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 - コマンド 1 つの登録の残り。動作環境のうちコンテナイメージの確かめ（今は登録の後に裏で作るが、登録の画面の段階には出さない）、端末で Ctrl+C を押してやめたときの後片付け、Linux の実機と Windows の WSL2 での全体の確かめ
 - [セッションのコンテナ](#セッションのコンテナ) の残り。土台のイメージを GHCR に公開して SHA-256 で取ること、使われなくなったイメージの片付け、登録を解除したマシンに残るコンテナと認証ボリュームの片付け
 - [画面からの認証](#画面からの認証) の残り。従量課金の接続（`ndf relay account add-api-key`・`add-bedrock`）、画面の下端の帯の使用率と、通知のベルの「要対応」。開発してよいリポジトリの許可は [手元のマシンの守り](machine-security.md#開発してよいリポジトリの許可) にある
-- リポジトリの NDF の設定を、画面から変えること。設計は [ndf設定](ndf-settings.md#これから作るもの) にある
 
 ### 会話を扱う範囲をコンテナの中だけにする
 

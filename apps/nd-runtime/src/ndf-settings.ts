@@ -70,10 +70,14 @@ const ARGS: Readonly<Record<SettingsQuery, readonly string[]>> = {
   "without-user": ["without", "user", "settings", "list"],
   "without-pc": ["without", "pc", "settings", "list"],
   "without-container": ["without", "container", "settings", "list"],
+  "without-repo": ["without", "repo", "settings", "list"],
 };
 
-/** 引数が `without <スコープ> …` なら、設定の置き場を、そのスコープのファイルを除いた一時の写しにして打つ。元のファイルには触れない */
-const RUN_NDF = '[ "$1" = without ] || exec "$ndf" "$@"; from="${XDG_CONFIG_HOME:-$HOME/.config}/ndf/settings"; tmp=$(mktemp -d) && mkdir -p "$tmp/ndf/settings" || exit 1; for f in "$from"/*.json; do [ ! -f "$f" ] || [ "${f##*/}" = "$2.json" ] || cp "$f" "$tmp/ndf/settings/"; done; shift 2; XDG_CONFIG_HOME="$tmp" "$ndf" "$@"; code=$?; rm -rf "$tmp"; exit "$code"';
+/**
+ * 引数が `without <スコープ> …` なら、設定の置き場を、そのスコープのファイルを除いた一時の写しにして打つ。元のファイルには触れない。
+ * リポジトリを除くときは、この作業場所だけの値（.ndf/*.local.json）だけを写した、一時の git のリポジトリで打つ
+ */
+const RUN_NDF = '[ "$1" = without ] || exec "$ndf" "$@"; from="${XDG_CONFIG_HOME:-$HOME/.config}/ndf/settings"; tmp=$(mktemp -d) && mkdir -p "$tmp/ndf/settings" || exit 1; for f in "$from"/*.json; do [ ! -f "$f" ] || [ "${f##*/}" = "$2.json" ] || cp "$f" "$tmp/ndf/settings/"; done; if [ "$2" = repo ]; then mkdir -p "$tmp/repo/.ndf" && git init -q "$tmp/repo" || exit 1; for f in .ndf/*.local.json; do [ ! -f "$f" ] || cp "$f" "$tmp/repo/.ndf/"; done; cd "$tmp/repo" || exit 1; fi; shift 2; XDG_CONFIG_HOME="$tmp" "$ndf" "$@"; code=$?; rm -rf "$tmp"; exit "$code"';
 /** セッションのコンテナ。リポジトリの作業場所で打つ（session-queues.ts と同じ） */
 const IN_REPO = `cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; ndf=$(command -v ndf) || exit 127; ${RUN_NDF}`;
 /** 開発コンテナ。NDF を Claude Code のプラグインとしてだけ入れていると PATH に無いので、プラグインの置き場の新しい版を使う */

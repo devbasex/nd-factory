@@ -1329,6 +1329,23 @@ main > [data-part="signout"] {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.nd-ndf-reason {
+  overflow-wrap: anywhere;
+}
+/* ためた変更は、一覧のどこを見ていても Pull Request にできるよう、下の帯の上に留める */
+.nd-ndf-drafts {
+  position: sticky;
+  inset-block-end: var(--nd-bar-height);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
 /* 項目の中身を入れ替えて開く欄の、見出し（「‹ 一覧 / 開いているもの」）と、下に並べる確定・キャンセル */
 .nd-pane-heading {
   display: flex;

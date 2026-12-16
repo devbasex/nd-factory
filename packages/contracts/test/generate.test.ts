@@ -128,6 +128,7 @@ const GENERATED = [
   `${DUMMY_DIR}/ndf_setting_changes.get.json`,
   `${DUMMY_DIR}/ndf_setting_changes.create.json`,
   `${DUMMY_DIR}/ndf_setting_changes.withdraw.json`,
+  `${DUMMY_DIR}/ndf_setting_pulls.create.json`,
   `${DUMMY_DIR}/secrets.list.json`,
   `${DUMMY_DIR}/secrets.create.json`,
   `${DUMMY_DIR}/secrets.update.json`,

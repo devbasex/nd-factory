@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { SessionFeed } from "../src/screens/local/session-feed.ts";
-import { blockedOf, type Change, type Changes, changesAt, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, matchesQuery, placesOf, rangeText, rowsOfReading, type SettingRow, statusOf, valueOfScope, valueText } from "../src/screens/ndf-settings-view.ts";
+import { blockedOf, type Change, type Changes, changesAt, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, latestPull, matchesQuery, type NdfPlace, placesOf, type Pull, rangeText, repositoryValueOf, rowsOfReading, type SettingRow, statusOf, valueOfScope, valueText, withDraft } from "../src/screens/ndf-settings-view.ts";
 
 // ndf設定（R23）の見る場所と行の組み立て（#752）
 
 type Reading = ListRow<"ndf_settings.list">;
 
 const t = createTranslator("ja");
+const REPO = { projectId: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011", name: "acme/web" };
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000c001";
 
 describe("見る場所", () => {
@@ -27,7 +28,10 @@ describe("見る場所", () => {
       },
       { machine_id: "mch_b", name: "acme-note", state: "offline", paused: false, places: [] },
     ],
-    containers: [{ machine_id: "mch_a", session_id: SES, repository: "acme/web", name: "画面の直し", state: "stopped" }],
+    containers: [
+      { machine_id: "mch_a", session_id: SES, project_id: REPO.projectId, repository: "acme/web", name: "画面の直し", state: "stopped", consultation: null },
+      { machine_id: "mch_b", session_id: "ses_b", project_id: REPO.projectId, repository: "acme/notes", name: "相談", state: "running", consultation: { theme_id: "thm_a", web: false } },
+    ],
     rows: [],
   } as unknown as SessionFeed;
 
@@ -36,8 +40,11 @@ describe("見る場所", () => {
       [`mch_a/${SES}`, "session", "画面の直し（acme/web）", false],
       ["mch_a/dev-0", "dev", "acme-dev", true],
       ["mch_a/pc", "pc", "", true],
+      ["mch_b/ses_b", "session", "相談（acme/notes）", false],
       ["mch_b/pc", "pc", "", false],
     ]);
+    // リポジトリを変えられるのは、相談でないセッションだけ
+    expect(placesOf(feed).flatMap((p) => (p.repository === null ? [] : [[p.id, p.repository]]))).toEqual([[`mch_a/${SES}`, REPO]]);
   });
   it("最初は最後に開いたセッションを出し、一覧に無ければ先頭を出す", () => {
     const places = placesOf(feed);
@@ -91,12 +98,12 @@ describe("値の表示", () => {
 
 describe("変更できるか", () => {
   const definition = { key: "flow.turns", class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, settable: true, rule: { type: "integer" } };
-  const blocked = (over: object | null, scope: "user" | "pc" | "container" | "repo" = "pc", place: string = SES, writable?: boolean) => blockedOf({ definition: over === null ? undefined : { ...definition, ...over } } as unknown as SettingRow, scope, place, writable);
+  const blocked = (over: object | null, scope: "user" | "pc" | "container" | "repo" = "pc", container: string = SES, writable: boolean | null = null, repository: NdfPlace["repository"] = null) => blockedOf({ definition: over === null ? undefined : { ...definition, ...over } } as unknown as SettingRow, scope, { container, repository }, writable === null ? null : { container_writable: writable, repository_writable: writable });
 
   it("ふつうの区分で、欄を作れて、そのスコープに置けるキーだけを変えられる。ほかは理由を返す", () => {
     expect(blocked({})).toBeNull();
     expect(blocked({}, "user")).toBeNull();
-    expect(blocked({}, "repo")).toBe("later");
+    expect([blocked({}, "repo"), blocked({}, "repo", SES, true, REPO), blocked({}, "repo", SES, false, REPO)]).toEqual(["noRepository", null, "runtimeRepository"]);
     expect(blocked({ scopes: ["repo"] })).toBe("notAllowed");
     expect(blocked({ managed: "concurrency" }, "container")).toBe("managed");
     expect(blocked({ pending: true })).toBe("pending");
@@ -129,7 +136,7 @@ describe("入力欄", () => {
 describe("変更の様子", () => {
   const READ = "2026-01-02T00:10:00.000Z";
   const change = (over: Partial<Change> = {}): Change => ({ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000c001", scope: "pc", place: null, key: "flow.turns", value: "8", state: "applied", current: null, text: "", delivered: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:05:00.000Z", ...over }) as Change;
-  const changesOf = (changes: Change[], user_values: Changes["user_values"] = []): Changes => ({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_writable: true, user_values, user_problems: [], changes }) as Changes;
+  const changesOf = (changes: Change[], user_values: Changes["user_values"] = []): Changes => ({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_writable: true, repository_writable: true, user_values, user_problems: [], changes, pulls: [] }) as Changes;
 
   it("見ている場所の値が、PC へ書いた後に届いて、初めて反映済みになる", () => {
     expect(statusOf(change(), READ)).toBe("done");
@@ -153,13 +160,42 @@ describe("変更の様子", () => {
   it("ほかのコンテナの変更は、見ている場所の変更に数えない", () => {
     const here = change({ scope: "container", place: SES, value: "1" });
     const all = changesOf([change({ scope: "container", place: "dev-0" }), here, change()]);
-    expect(latestChange(changesAt(all, SES), "container", "flow.turns")).toBe(here);
-    expect(changesAt(all, "pc").changes.map((c) => c.scope)).toEqual(["pc"]);
+    expect(latestChange(changesAt(all, { container: SES, repository: null }), "container", "flow.turns")).toBe(here);
+    expect(changesAt(all, { container: "pc", repository: null }).changes.map((c) => c.scope)).toEqual(["pc"]);
   });
 
   it("行に出す変更は、同じスコープとキーの新しいもの。取り下げたものは除く", () => {
     const old = change({ value: "7" });
     expect(latestChange(changesOf([change({ state: "withdrawn" }), old]), "pc", "flow.turns")).toBe(old);
     expect(latestChange(changesOf([old]), "user", "flow.turns")).toBeUndefined();
+  });
+});
+
+describe("リポジトリの変更", () => {
+  const pull = (over: Partial<Pull>): Pull => ({ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000c001", repository: "acme/Web", changes: [{ key: "flow.turns", value: "8" }], state: "open", number: 42, conflicts: [], problem: null, text: "", created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", ...over }) as Pull;
+  const changesOf = (pulls: Pull[]) => ({ changes: [], pulls }) as unknown as Changes;
+  const row = { key: "flow.turns", scope: "repo", value: "5", unused: [] } as unknown as SettingRow;
+
+  it("今の値は、開いている Pull Request の値、無ければリポジトリのファイルの値にする", () => {
+    expect(repositoryValueOf(row, changesOf([]))).toBe("5");
+    expect(repositoryValueOf(row, changesOf([pull({})]))).toBe("8");
+    expect(repositoryValueOf(row, changesOf([pull({ changes: [{ key: "flow.turns", value: null }] })]))).toBeNull();
+    // 後の変更が作れなくても、前の Pull Request は開いている
+    expect(repositoryValueOf(row, changesOf([pull({ state: "conflict", changes: [{ key: "flow.turns", value: "9" }] }), pull({})]))).toBe("8");
+    for (const state of ["merged", "closed", "failed", "withdrawn", "expired"] as const) expect(repositoryValueOf(row, changesOf([pull({ state })]))).toBe("5");
+  });
+
+  it("行に出すのは、このキーを含む新しいもの。見ているリポジトリのものだけで、取り下げたものは除く", () => {
+    const mine = pull({});
+    const all = changesOf([pull({ state: "withdrawn" }), pull({ changes: [{ key: "other", value: "1" }] }), mine, pull({ repository: "acme/api" })]);
+    expect(latestPull(all, "flow.turns")).toBe(mine);
+    expect(changesAt(all, { container: SES, repository: REPO }).pulls).toHaveLength(3);
+    expect(changesAt(all, { container: "pc", repository: null }).pulls).toEqual([]);
+  });
+
+  it("変更をためる。見ていた値に戻したら外す", () => {
+    const one = withDraft({}, "flow.turns", "8", "5");
+    expect(withDraft(one, "flow.mode", null, '"low"')).toEqual({ "flow.turns": { value: "8", expected: "5" }, "flow.mode": { value: null, expected: '"low"' } });
+    expect(withDraft(one, "flow.turns", "5", "5")).toEqual({});
   });
 });

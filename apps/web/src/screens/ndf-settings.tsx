@@ -14,14 +14,14 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { scopeName } from "./ndf-settings-scope.ts";
-import { ChangeBadge, type Editing, RecentChanges, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
-import { defaultPlace, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
+import { ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
+import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
 
 // R23 ndf設定（#752。detail/ndf-settings.md）。見る場所を 1 つ選び、NDF の今効いている値と決めたスコープを読む。
-// ユーザー・所有PC・コンテナの値は、行を開いて変える（ndf-settings-edit.tsx）。
+// 値は、行を開いて変える（ndf-settings-edit.tsx）。
 // 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前も画面のコードに書かない
 
 type Reading = ListRow<"ndf_settings.list">;
@@ -141,7 +141,8 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
   useVisibleReload(reload, io);
   const value = valueOf(read);
   const receivedAt = value?.received_at ?? null;
-  const { changes, reload: reloadChanges } = useChanges(client, io, machineId, container, receivedAt, place.live, reload);
+  const { changes, reload: reloadChanges } = useChanges(client, io, place, receivedAt, reload);
+  const [drafts, setDrafts] = useState<Drafts>({});
   useVisibleReload(reloadChanges, io);
   // 開いた時より前の値なら、PC が読み直すまで短い間隔で読む
   const [openedAt] = useState(() => io.clock.epochMs());
@@ -190,7 +191,7 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
         </p>
       ))}
       {value.problem === null ? (
-        <Settings value={value} editing={{ client, io, machineId, container, receivedAt: value.received_at, changes, reload: reloadAll }} />
+        <Settings value={value} editing={{ client, io, place, receivedAt: value.received_at, changes, drafts, setDrafts, reload: reloadAll }} />
       ) : (
         <div data-part="ndf-problem" data-problem={value.problem.code}>
           <p>{t(PROBLEM_KEYS[value.problem.code])}</p>
@@ -261,7 +262,8 @@ function Settings({ value, editing }: { value: Reading; editing: Editing }) {
           </ul>
         </section>
       )}
-      {editing.changes === null ? null : <RecentChanges changes={editing.changes} receivedAt={editing.receivedAt} rows={all} />}
+      {editing.changes === null ? null : <RecentChanges changes={editing.changes} editing={editing} rows={all} />}
+      <DraftBar editing={editing} />
     </>
   );
 }
@@ -283,6 +285,7 @@ function SettingItem({ row, scope, editing, open, onToggle }: { row: SettingRow;
           <StatusBadge tone={row.scope === "default" ? "neutral" : "done"} text={t("settings.ndf.decided", { scope: scopeName(t, row.scope) })} />
           {here === null || row.scope === scope ? null : <small className="nd-note">{t("settings.ndf.here", { scope: scopeName(t, scope), value: valueText(t, here, row.unit) })}</small>}
           {latest === undefined || statusOf(latest, editing.receivedAt) === "done" ? null : <ChangeBadge change={latest} receivedAt={editing.receivedAt} />}
+          {scope === "repo" ? <RepositoryBadge editing={editing} settingKey={row.key} /> : null}
         </span>
       </button>
       <div id={body} className="nd-settings-body" hidden={!open}>

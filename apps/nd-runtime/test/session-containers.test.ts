@@ -629,6 +629,21 @@ describe("ndf設定を読む一時のコンテナ（#752）", () => {
   });
 });
 
+describe("ndf設定のリポジトリの変更を Pull Request にする一時のコンテナ（#752）", () => {
+  it("GitHub のログインだけを渡し、セッションの作業場所とほかの認証情報は渡さない。イメージがまだ無ければ null にして組み立てない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    expect(await m.settingsPullArgs()).toBeNull();
+    expect(docker.calls.some((c) => c[0] === "build")).toBe(false);
+    await m.authArgs(["status"], true);
+    const args = (await m.settingsPullArgs())?.(["settings-pull", "acme/web", "nd-factory/ndf-settings-1"]) ?? [];
+    const mounts = args.filter((_, i) => args[i - 1] === "--mount");
+    expect(mounts).toEqual([expect.stringContaining("volume-subpath=gh")]);
+    expect(args.join(" ")).toContain("--interactive --cap-drop ALL");
+    expect(args.slice(-5)).toEqual(["bash", "/opt/nd-session/session.sh", "settings-pull", "acme/web", "nd-factory/ndf-settings-1"]);
+  });
+});
+
 describe("Claude アカウントのログインの待ちのコンテナ（#705）", () => {
   it("待ちのコンテナは、認証ボリュームだけをマウントして裏で起動し、期限で自ら終わって消える。1 段目と 2 段目は、そこへ標準入力を渡せる docker exec で打つ", async () => {
     const m = manager(fakeDocker());

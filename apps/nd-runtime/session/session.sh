@@ -67,6 +67,24 @@ must_be_private() {
   visibility=$(gh api "repos/$1" --jq .visibility 2>&1) || fail 17 "$visibility"
   [ "$visibility" = private ] || fail 17 "$1 は private ではありません（$visibility）"
 }
+# GitHub のログインと、リポジトリ $1 への書き込みの権限があるか
+must_be_writable() {
+  local allowed
+  gh auth token --hostname github.com > /dev/null 2>&1 || fail 10 "GitHub にログインしていません"
+  allowed=$(gh api "repos/$1" --jq .permissions.push 2>&1) || {
+    case "$allowed" in *"HTTP 401"*) fail 10 "$allowed" ;; *"HTTP 404"* | *"HTTP 403"*) fail 11 "$allowed" ;; *) fail 1 "$allowed" ;; esac
+  }
+  [ "$allowed" = true ] || fail 11 "$1 への書き込みの権限がありません"
+}
+# コミットに書く名前とメールアドレス（タブ区切り）。GitHub のログインのもので、アドレスは GitHub の非公開用のもの
+identity() { gh api user --jq '[.name // .login, "\(.id)+\(.login)@users.noreply.github.com"] | @tsv'; }
+# $1 のコミット $2 をブランチ $3 へ push する。進んでいるブランチを上書きしない。理由の分からない失敗は $4 で返す
+push_to() {
+  local out
+  out=$(quiet_git -C "$1" push origin "$2:refs/heads/$3" 2>&1) || {
+    case "$out" in *"[remote rejected]"*) fail 20 "$out" ;; *"[rejected]"*) fail 19 "$out" ;; *"403"*) fail 11 "$out" ;; *) fail "$4" "$out" ;; esac
+  }
+}
 exchange=${ND_EXCHANGE:-/nd-exchange}
 # 相談の作業場所で git を打つ。作業場所の設定が指すフックとコマンドを動かさない
 quiet_git() { git -c safe.directory='*' -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
@@ -214,12 +232,90 @@ settings)
 
 # 認証ボリュームだけをマウントした一時のコンテナで、GitHub のログインと、リポジトリへの書き込みの権限を確かめる
 access)
-  gh auth token --hostname github.com > /dev/null 2>&1 || fail 10 "GitHub にログインしていません"
-  allowed=$(gh api "repos/$2" --jq .permissions.push 2>&1) || {
-    case "$allowed" in *"HTTP 401"*) fail 10 "$allowed" ;; *"HTTP 404"* | *"HTTP 403"*) fail 11 "$allowed" ;; *) fail 1 "$allowed" ;; esac
-  }
-  [ "$allowed" = true ] || fail 11 "$2 への書き込みの権限がありません"
+  must_be_writable "$2"
   [ "${3-}" != private ] || must_be_private "$2"
+  ;;
+
+# ---- ndf設定のリポジトリの変更（docs/nd-factory/detail/ndf-settings.md の「リポジトリの変更」）。GitHub のログインだけをマウントした一時のコンテナで打ち、
+# セッションの作業場所には触れない。答えは標準出力の最後の 1 行の JSON {state, number, conflicts} ----
+
+# 標準入力の変更の一覧 [{key, value, expected}]（値は JSON の文字列。value が null なら削除）を、リポジトリ $2 の .ndf/ だけを変える Pull Request にする。
+# nd-factory の開いている Pull Request があればそのブランチに足し、無ければブランチ $3 で作る。$3 は変更ごとに決まるので、途中で落ちて打ち直しても増えない
+settings-pull)
+  repo=$2 own=$3 number='' branch='' out=''
+  changes=$(cat) tree=$(mktemp -d)/repo
+  answer() { jq -cn --arg state "$1" --argjson number "${2:-null}" --argjson conflicts "${3:-[]}" '$ARGS.named' && exit 0; }
+  # GitHub のブランチ（空なら既定のブランチ）の .ndf/ だけを取り出す。シンボリックリンクは張らない
+  checkout() {
+    rm -rf "$tree"
+    git clone -q --depth 1 --no-tags --no-checkout -c core.symlinks=false ${1:+--branch "$1"} -- "https://github.com/$repo.git" "$tree" >&2 || fail 12 "git clone が失敗しました"
+    { quiet_git -C "$tree" sparse-checkout set --no-cone /.ndf/ && quiet_git -C "$tree" checkout -q; } >&2 || fail 12 "git checkout が失敗しました"
+  }
+  settings() { out=$(cd "$tree" && ndf settings "$@" < /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
+  must_be_writable "$repo"
+  made=$(gh pr list --repo "$repo" --head "$own" --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.state | ascii_downcase) \(.number)"' 2>&1) || fail 22 "$made"
+  # 前に打ったときに作り終えている
+  [ -z "$made" ] || answer "${made% *}" "${made#* }"
+  opened=$(gh pr list --repo "$repo" --state open --limit 1000 --json number,headRefName,isCrossRepository --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("nd-factory/ndf-settings-")))] | max_by(.number) // empty | "\(.number) \(.headRefName)"' 2>&1) || fail 22 "$opened"
+  if [ -n "$opened" ]; then
+    number=${opened%% *} branch=${opened#* }
+    checkout "$branch"
+  else
+    checkout ''
+    base=$(quiet_git -C "$tree" symbolic-ref --short HEAD) default=$base
+    settings list --scope repo
+    configured=$(jq -r '[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty' <<< "$out")
+    base=${configured:-$base}
+    # push した後、Pull Request を作る前に落ちていれば、そのブランチを続ける
+    if [ -n "$(quiet_git -C "$tree" ls-remote --heads origin "refs/heads/$own")" ]; then
+      branch=$own
+      checkout "$own"
+    elif [ "$base" != "$default" ]; then
+      checkout "$base"
+    fi
+  fi
+  settings list --scope repo
+  # 望む値と違うものだけを書く。画面で見ていた値と違うものが 1 つでもあれば、何も書かない
+  judged=$(jq -c --argjson changes "$changes" '
+    def same($a; $b): if $a == null or $b == null then $a == $b else ($a | fromjson) == ($b | fromjson) end;
+    (reduce (.items[] | select(.kind == "setting")) as $i ({}; .[$i.key] = ($i.value | tojson))) as $now
+    | [$changes[] | .now = $now[.key] | select(same(.now; .value) | not)]
+    | {write: ., conflicts: [.[] | select(same(.now; .expected) | not) | {key, current: .now}]}' <<< "$out")
+  [ "$(jq '.conflicts | length' <<< "$judged")" = 0 ] || answer conflict '' "$(jq -c .conflicts <<< "$judged")"
+  while IFS= read -r change; do
+    key=$(jq -r .key <<< "$change")
+    if [ "$(jq '.value == null' <<< "$change")" = true ]; then
+      settings unset --scope repo --by nd-factory -- "$key"
+    else
+      # 文字列はそのまま、ほかは JSON で渡す。末尾の改行を落とさない
+      value=$(jq -j '.value | fromjson | if type == "string" then . else tojson end' <<< "$change"; printf x)
+      settings set --scope repo --by nd-factory -- "$key" "${value%x}"
+    fi
+  done < <(jq -c '.write[]' <<< "$judged")
+  ! quiet_git -C "$tree" status --porcelain --untracked-files=all | cut -c4- | grep -v '^"\{0,1\}\.ndf/' >&2 || fail 21 ".ndf/ の外のファイルが変わりました"
+  if [ -d "$tree/.ndf" ]; then quiet_git -C "$tree" add -A -- .ndf; fi
+  if ! quiet_git -C "$tree" diff --cached --quiet; then
+    who=$(identity) || fail 10 "GitHub の利用者を読めません"
+    quiet_git -C "$tree" -c "user.name=${who%%$'\t'*}" -c "user.email=${who#*$'\t'}" commit -q -m "ndf設定を変更する" -m "$(jq -r '.write[] | "- " + .key + (if .value == null then "（削除）" else "" end)' <<< "$judged")" >&2 || fail 1 "git commit が失敗しました"
+    push_to "$tree" HEAD "${branch:-$own}" 20
+  elif [ -z "$branch" ]; then
+    answer unchanged
+  fi
+  if [ -n "$number" ]; then
+    # 足している間にマージされたか閉じられていたら、次に打ったときに新しく作る
+    [ "$(gh pr view "$number" --repo "$repo" --json state --jq .state 2> /dev/null)" = OPEN ] || fail 19 "Pull Request #$number が開いていません"
+    answer open "$number"
+  fi
+  url=$(gh pr create --repo "$repo" --head "$own" --base "$base" --title "ndf設定を変更する" --body "$(jq -r '"nd-factory の ndf設定の画面で変えた、リポジトリの設定です。マージすると効きます。\n\n変えたキー:\n\n" + ([.[] | "- `" + .key + "`" + (if .value == null then "（削除）" else "" end)] | join("\n"))' <<< "$changes")" 2>&1 | tail -n 1) || fail 22 "$url"
+  number=${url##*/}
+  [[ "$number" =~ ^[0-9]+$ ]] || fail 22 "$url"
+  answer open "$number"
+  ;;
+
+# リポジトリ $2 の Pull Request $3 が、開いているか・マージしたか・閉じたか
+settings-pull-state)
+  state=$(gh pr view "$3" --repo "$2" --json state --jq '.state | ascii_downcase' 2>&1) || fail 1 "$state"
+  jq -cn --arg state "$state" --argjson number "$3" '{state: $state, number: $number, conflicts: []}'
   ;;
 
 # ---- 相談のリポジトリの受け渡し。GitHub のログインのある一時のコンテナ（fetch・push）と、相談の作業場所をマウントした一時のコンテナ
@@ -232,7 +328,7 @@ consult-fetch)
   git clone -q --bare --single-branch --no-tags ${3:+--branch "$3"} -- "https://github.com/$2.git" "$fresh" 2>&1 || fail 12 "git clone が失敗しました"
   git -C "$fresh" symbolic-ref --short HEAD > "$exchange/branch"
   if git -C "$fresh" rev-parse -q --verify HEAD > /dev/null; then git -C "$fresh" bundle create -q "$exchange/fetch.bundle" "refs/heads/$(cat "$exchange/branch")" HEAD; fi
-  gh api user --jq '[.name // .login, "\(.id)+\(.login)@users.noreply.github.com"] | @tsv' > "$exchange/identity" 2> /dev/null || rm -f "$exchange/identity"
+  identity > "$exchange/identity" 2> /dev/null || rm -f "$exchange/identity"
   ;;
 
 # 束を相談の作業場所に取り込む。2 回目からは、手元のコミットと書きかけを変えずに進められるときだけ進める
@@ -279,9 +375,7 @@ consult-push)
     git -C "$fresh" merge-base --is-ancestor "$tip" "$3" || git -C "$fresh" merge-base --is-ancestor "$3" "$tip" || fail 19 "GitHub の $branch が、先に進んでいます"
   fi
   if [ -z "$tip" ] || ! git -C "$fresh" merge-base --is-ancestor "$3" "$tip"; then
-    out=$(git -C "$fresh" push origin "$3:refs/heads/$branch" 2>&1) || {
-      case "$out" in *"[remote rejected]"*) fail 20 "$out" ;; *"[rejected]"*) fail 19 "$out" ;; *"403"*) fail 11 "$out" ;; *) fail 1 "$out" ;; esac
-    }
+    push_to "$fresh" "$3" "$branch" 1
   fi
   echo "branch: $branch"
   ;;
@@ -307,7 +401,7 @@ clone)
   if [ ! -d "$dir" ]; then
     rm -rf "$work/.nd/clone"
     git clone ${branch:+--branch "$branch"} -- "https://github.com/$2.git" "$work/.nd/clone" 2>&1 || fail 12 "git clone が失敗しました"
-    who=$(gh api user --jq '[.name // .login, "\(.id)+\(.login)@users.noreply.github.com"] | @tsv' 2> /dev/null) && {
+    who=$(identity 2> /dev/null) && {
       git config --global user.name "${who%%$'\t'*}"
       git config --global user.email "${who#*$'\t'}"
     }

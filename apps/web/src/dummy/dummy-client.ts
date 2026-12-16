@@ -53,6 +53,7 @@ import ndfAuthsUpdate from "@nd-factory/contracts/generated/dummy/ndf_auths.upda
 import ndfSettingChangesCreate from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.create.json";
 import ndfSettingChangesGet from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.get.json";
 import ndfSettingChangesWithdraw from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.withdraw.json";
+import ndfSettingPullsCreate from "@nd-factory/contracts/generated/dummy/ndf_setting_pulls.create.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
@@ -265,6 +266,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_setting_changes.get": ndfSettingChangesGet as DummyDoc,
   "ndf_setting_changes.create": ndfSettingChangesCreate as DummyDoc,
   "ndf_setting_changes.withdraw": ndfSettingChangesWithdraw as DummyDoc,
+  "ndf_setting_pulls.create": ndfSettingPullsCreate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
   "ndf_auths.update": ndfAuthsUpdate as DummyDoc,

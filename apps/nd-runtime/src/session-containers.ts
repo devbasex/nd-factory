@@ -71,7 +71,7 @@ const PLACE_DOCUMENTS = `${receiveFile("644")}; printf '%s\\n' "$4" > "$3.new" &
 /** 渡したシークレットの一覧を読む。渡していなければ何も出さない */
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
 
-/** session.sh の終了コードが示す失敗の種類 */
+/** session.sh の終了コードが示す失敗の種類。21 と 22 は、ndf設定のリポジトリの変更だけが返す（ndf-setting-pulls.ts） */
 const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed", 15: "issue_authors_open", 17: "repo_not_private", 18: "push_changed", 19: "push_conflict", 20: "push_refused" };
 
 /** イメージの組み立ての進み具合。`step` は済んだ段の数、`total` は全体の段の数。分からなければ null */
@@ -156,6 +156,11 @@ export type SessionManager = {
    * イメージがまだ無ければ null（組み立てない）
    */
   settingsArgs(): Promise<((command: SettingsCommand) => string[]) | null>;
+  /**
+   * ndf設定のリポジトリの変更を Pull Request にする `docker` の引数を作る関数（session.sh の `settings-pull` と `settings-pull-state`）。
+   * 渡す認証情報は GitHub のログインだけで、セッションの作業場所はマウントしない。イメージがまだ無ければ null（組み立てない）
+   */
+  settingsPullArgs(): Promise<((command: readonly string[]) => string[]) | null>;
   /**
    * Claude アカウントのログインの待ちを残すコンテナを、裏で起動する `docker` の引数（session.sh の `hold`）。
    * 1 段目と 2 段目は、このコンテナへ `authExecArgs` で打つ。`seconds` で自ら終わり、`--rm` で消える。イメージがまだ無ければ組み立てる
@@ -1027,6 +1032,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (tag === null) return null;
       return (command) => {
         const args = oneOff(tag, ["--interactive", "--cap-drop", "ALL", "--network", "none"], ["settings", command]);
+        refuseUnsafeArgs(args);
+        return args;
+      };
+    },
+    settingsPullArgs: async () => {
+      const prepared = await prepareAuth(false);
+      if (prepared === null) return null;
+      return (command) => {
+        const args = oneOff(prepared.tag, ["--interactive", "--cap-drop", "ALL", ...authMounts(prepared.auth, ["gh"])], command);
         refuseUnsafeArgs(args);
         return args;
       };
