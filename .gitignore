@@ -12,6 +12,7 @@ playwright-report/
 infra/settings.json
 infra/settings.*.json
 !infra/settings.example.json
-# 画面のモックの確認のスクリプト（docs/nd-factory/mock/ の ui-v12/ と mission/）が書く画面の写し
+# 画面のモックの確認のスクリプト（docs/nd-factory/mock/ の ui-v12/・mission/・documents/）が書く画面の写し
 docs/nd-factory/mock/ui-v12/shots/
 docs/nd-factory/mock/mission/shots/
+docs/nd-factory/mock/documents/shots/
