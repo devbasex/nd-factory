@@ -2057,6 +2057,10 @@ main > [data-part="signout"] {
   padding-inline-start: var(--space-3);
   border-inline-start: 2px solid var(--color-border);
 }
+/* 続けて許可には名前の列が無いので、左端から出す（#895） */
+[data-part="auth-setup-wizard"] .nd-auth-progress {
+  margin-inline-start: 0;
+}
 /* タブレットの幅では、補足を下の段に回す */
 @media (max-width: 1023px) {
   .nd-auth-line {

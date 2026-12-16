@@ -17,6 +17,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
+import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { SecretList } from "./secrets.tsx";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
@@ -30,7 +31,7 @@ import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・許可されたドメイン・シークレット・委任・所属チーム・自分の仕事を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任・所属チーム・自分の仕事を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -194,6 +195,9 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
   const [secrets, setSecrets] = useState<number | null>(null);
   const [delegations, setDelegations] = useState<number | null>(null);
 
+  const authSetup = useAuthSetup(client, io);
+  const missing = io.online() ? missingCount(authSetup) : null;
+
   // 読めないときの表示。起動が読んだ利用者（本番）は、識別の表示を出したまま読み直しを出す
   let status: ReactNode = null;
   if (row !== null) {
@@ -247,6 +251,14 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             state: "done",
             value: row.logins.map((l) => `${t(IDP_KEYS[l.idp])}（${l.account_label}）`).join(" ・ "),
             body: <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />,
+          },
+          {
+            id: "auth",
+            title: "settings.machines.auth.title",
+            // 足りなくても要対応にはしない（account-auth.md の「足りない認証の求め方」）
+            state: missing === null ? null : missing === 0 ? "done" : "unset",
+            value: missing === null ? null : missing === 0 ? t("settings.authSetup.none") : t("settings.authSetup.missing", { count: missing }),
+            body: <AuthSetupPanel {...{ client, io }} setup={authSetup} />,
           },
           {
             id: "notifications",

@@ -75,6 +75,11 @@ export function machineSettingsPath(machineId: string | undefined, item: "enviro
   return `${routePath("R19")}?${new URLSearchParams({ machine: machineId, item }).toString()}`;
 }
 
+/** 設定の「アカウント」の「NDF の認証」を開く path。PC を指すと、その PC の続けて許可を開く */
+export function authSetupPath(machineId?: string): string {
+  return `${routePath("R14")}?${new URLSearchParams({ item: "auth", ...(machineId === undefined ? {} : { machine: machineId }) }).toString()}`;
+}
+
 /**
  * プロジェクトの文書を開く path。リポジトリと文書のパスを省くと、主のリポジトリの最初の文書を開く。
  * ref は文書の版（branch:<名前>・tag:<名前>・pr:<番号>・commit:<SHA>）で、省くと設定で決めたブランチの先頭
