@@ -31,7 +31,8 @@ const run = async (file: string, args: readonly string[], more: Record<string, s
   );
 const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
 async function sh(command: string): Promise<string> {
-  const { code, out } = await run("bash", ["-euc", command], { HOME: join(root, "tmp"), ...IDENT });
+  // 標準入力がソケットなので、--norc が無いと bash は /etc/bash.bashrc を読み、その警告（Ubuntu では PS1 が未定義）が値に混ざる
+  const { code, out } = await run("bash", ["--norc", "-euc", command], { HOME: join(root, "tmp"), ...IDENT });
   if (code !== 0) throw new Error(out);
   return out.trim();
 }
