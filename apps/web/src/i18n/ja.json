@@ -2538,12 +2538,21 @@
       "limit7d": "7 日 {{used}}%",
       "note": "（注意）",
       "warn": "（警告）",
+      "reached": "（上限）",
       "updatedAt": "{{at}}に更新",
       "staleAt": "{{at}}の値",
       "stale": "（古い値）",
       "details": "詳しく",
       "version": "Claude Code {{version}}",
       "account": "アカウント {{account}}"
+    },
+    "contextLimit": {
+      "title": "会話の量が上限に達しました（{{used}}）。故障ではありません。",
+      "relayed": "新しい会話へ切り替わるのを待っています。引継ぎが終わると自動で切り替わり、この画面のまま続けられます。それまで、Claude はほかの操作をできないことがあります。",
+      "other": "新しい会話へ切り替えると続けられます。「ndf relay」で動かしていれば、引継ぎが終わると自動で切り替わります。動かしていなければ、Claude が最後に出す引継ぎのブロックを、新しい会話へ貼ってください。",
+      "waiting_one": "裏の作業 {{count}} 件が残っていて、終わるのを待っています。",
+      "waiting_other": "裏の作業 {{count}} 件が残っていて、終わるのを待っています。",
+      "runs": "実行中の ndf run: {{runs}}"
     },
     "message": {
       "label": "PC の Claude Code へ送るメッセージ",
