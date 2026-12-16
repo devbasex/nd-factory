@@ -29,6 +29,8 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "a
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
+import { createSecretEncryptor, type SecretEncryptor } from "../modules/secrets/encrypt.ts";
+import { createSecretHandlers } from "../modules/secrets/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
@@ -37,7 +39,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、実行の場所の 2 操作（#6）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）
+// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、実行の場所の 2 操作（#6）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）、シークレットの 4 操作（#754）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -300,11 +302,12 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 17 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 17 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 4 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects">,
   notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
+  encrypt: SecretEncryptor,
 ): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
@@ -313,6 +316,7 @@ export function createApiHandlers(
     ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers(projects),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
+    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, encrypt }),
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
@@ -426,6 +430,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         },
         { github, visibleProjects: (principal) => visibleProjectIds(principal, scope) },
         notices,
+        createSecretEncryptor(env[API_ENV.secretsKeyId]),
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),

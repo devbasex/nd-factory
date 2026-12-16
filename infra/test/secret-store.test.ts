@@ -55,10 +55,20 @@ describe.each([
     expect(table).toMatchObject({ DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain", Properties: { Replicas: [{ PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } }] } });
   });
 
-  it("使う操作ができるまで、どのロールにも鍵とテーブルの権限を与えない", () => {
+  it("消した記録の行は期限で消える", () => {
+    const table = all.find(([, r]) => r.Properties?.["TableName"] === "acme-test-db-secrets")![1];
+    expect(table.Properties).toMatchObject({ TimeToLiveSpecification: { AttributeName: "expire_at", Enabled: true } });
+  });
+
+  it("鍵とテーブルの権限は api-fn だけが持ち、鍵は用途の文脈つきの暗号化だけで、復号はどのロールにも許さない", () => {
     const tableId = all.find(([, r]) => r.Properties?.["TableName"] === "acme-test-db-secrets")![0];
-    const policies = all.filter(([, r]) => r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::Role").map(([, r]) => JSON.stringify(r.Properties));
-    expect(policies.length).toBeGreaterThan(0);
-    for (const id of [keyId, tableId]) expect(policies.filter((p) => p.includes(id))).toEqual([]);
+    const fn = all.find(([, r]) => r.Properties?.["FunctionName"] === "acme-test-api-fn")![1];
+    const roleId = (fn.Properties!["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const granted = (id: string) => all.filter(([, r]) => (r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::ManagedPolicy" || r.Type === "AWS::IAM::Role") && JSON.stringify(r.Properties).includes(id)).map(([, r]) => r);
+    for (const id of [keyId, tableId]) expect(granted(id).map((r) => r.Properties!["Roles"])).toEqual([[{ Ref: roleId }]]);
+    const statements = (granted(keyId)[0]!.Properties!["PolicyDocument"] as { Statement: Statement[] }).Statement;
+    expect(statements.filter((s) => JSON.stringify(s).includes(keyId))).toEqual([
+      { Effect: "Allow", Action: "kms:Encrypt", Resource: { "Fn::GetAtt": [keyId, "Arn"] }, Condition: { StringEquals: { "kms:EncryptionContext:purpose": "secret" } } },
+    ]);
   });
 });

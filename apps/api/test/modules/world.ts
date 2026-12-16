@@ -21,6 +21,8 @@ import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
+import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
+import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
@@ -58,7 +60,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; encrypt?: SecretEncryptor; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -105,6 +107,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
       ...createTeamHandlers({ clock, log }),
       ...createAllowedDomainHandlers(),
       ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
+      ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt })),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },
     scope,

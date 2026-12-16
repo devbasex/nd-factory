@@ -289,6 +289,7 @@ describe("defineOperation の既定の値を検査が読む", () => {
       "allOrNothing",
       "idempotencyKey",
       "resultOnlyField",
+      "secretFields",
       "onceOnly",
       "fields",
       "after",
@@ -375,6 +376,7 @@ describe("defineOperation が返す定義", () => {
       idempotencyKey: true,
       sameTarget: ["report_id"],
       resultOnlyField: "lookup",
+      secretFields: ["title"],
       onceOnly: ["item.token"],
       item,
       result,
@@ -408,6 +410,7 @@ describe("defineOperation が返す定義", () => {
       idempotencyKey: true,
       sameTarget: ["report_id"],
       resultOnlyField: "lookup",
+      secretFields: ["title"],
       onceOnly: ["item.token"],
       item,
       result,
@@ -434,7 +437,7 @@ describe("defineOperation が返す定義", () => {
   it("入力に無い項目を定義に足さない", () => {
     const op = defineOperation({ ...read(), extra: 1 } as Input);
     expect(Object.hasOwn(op, "extra")).toBe(false);
-    expect(Object.keys(op)).toHaveLength(30);
+    expect(Object.keys(op)).toHaveLength(31);
   });
 
   it("入力の値を書き換えない", () => {

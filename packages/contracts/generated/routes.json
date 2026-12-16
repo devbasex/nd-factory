@@ -666,6 +666,34 @@
 
   {
     "method": "POST",
+    "path": "/v1/secrets/list",
+    "operation": "secrets.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secrets/create",
+    "operation": "secrets.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secrets/update",
+    "operation": "secrets.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secrets/delete",
+    "operation": "secrets.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"
