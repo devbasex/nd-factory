@@ -1508,12 +1508,12 @@
         "items": {
           "aws_sso": {
             "name": "AWS (SSO configuration)",
-            "how": "Run aws configure sso on your PC and paste the contents of the resulting file (usually ~/.aws/config) as the value. Before use, run aws sso login --use-device-code --profile <profile name> inside the session. The AWS CLI is required.",
+            "how": "Run aws configure sso on your PC and paste the contents of the resulting file (usually ~/.aws/config) as the value. The AWS CLI is included in sessions that receive this configuration (nd runtime 0.13.0 or later). Before use, ask Claude in the conversation to sign in to AWS, then sign in with the URL and code it shows. To do it yourself, run aws sso login --use-device-code --profile <profile name> inside the session.",
             "scope": "Use a profile with a read-only permission set. Keep only the profiles you need, and do not include access keys."
           },
           "gcp_adc": {
             "name": "Google Cloud (user ADC)",
-            "how": "Run gcloud auth application-default login on your PC and paste the contents of the resulting application_default_credentials.json as the value.",
+            "how": "Run gcloud auth application-default login on your PC and paste the contents of the resulting application_default_credentials.json as the value. gcloud is included in sessions that receive this file (nd runtime 0.13.0 or later). No sign-in is needed inside the session, and both gcloud and the SDKs can use it.",
             "scope": "Sign in with an account that has only read roles, such as Viewer, on the projects you need. When you are done, revoke it with gcloud auth application-default revoke."
           },
           "gcp_project": {
@@ -2617,6 +2617,7 @@
         "running": "Running {{count}}",
         "waiting": "Waiting {{count}}",
         "waitingUnknown": "Waiting unknown",
+        "blocked": "Blocked {{count}}",
         "none": "No runs"
       },
       "group": {
@@ -2625,6 +2626,7 @@
         "running": "Running",
         "paused": "Paused",
         "waiting": "Waiting",
+        "blocked": "Blocked",
         "other": "Other states",
         "done": "Done"
       },
@@ -2641,7 +2643,7 @@
       "result": {
         "running": "Running",
         "queued": "Waiting",
-        "blocked": "Waiting for other Issues",
+        "blocked": "Blocked",
         "locked": "Running on another machine",
         "answered": "Answer waiting to be sent",
         "asking": "Awaiting approval",
@@ -2657,7 +2659,7 @@
       },
       "wait": {
         "slot": "Waiting for a free slot",
-        "blocked_by": "Waiting for {{issues}} to finish",
+        "blocked_by": "Blocked by {{issues}}",
         "account_limit": "Waiting for account limits",
         "auth": "Waiting for sign-in to be fixed",
         "paused": "Paused",

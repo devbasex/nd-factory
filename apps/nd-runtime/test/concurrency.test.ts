@@ -41,7 +41,7 @@ describe("割り当て", () => {
     expect(total(limits)).toBe(8);
     expect([...startedTo(loads, limits).values()].reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(8);
     for (const value of limits.values()) expect(value).toBeLessThanOrEqual(5);
-    // 枠が余っていても、コンテナごとの上限と待っている数を超えては渡さない
+    // スロットが余っていても、コンテナごとの上限と待っている数を超えては渡さない
     const roomy = allot([load("a", 1, 2), load("b", 0, 9)], { container: 5, machine: 20 }, none, null);
     expect(Object.fromEntries(roomy.limits)).toEqual({ a: 3, b: 5 });
   });
@@ -122,7 +122,7 @@ describe("コマンド", () => {
     expect(await readDockerMemory(async () => Promise.reject(new Error("ENOENT")))).toBeNull();
   });
 
-  it("キューを回すプロセスが居るときだけ、上限を引数で渡す", async () => {
+  it("スーパーバイザーが居るときだけ、上限を引数で渡す", async () => {
     const calls: (readonly string[])[] = [];
     const docker = (code: number): CommandRunner => async (args) => (calls.push(args), { code, stdout: "", stderr: "" });
     expect(await applyLimit(docker(0), "nd-abc", 3, "supervisor")).toBe("applied");
