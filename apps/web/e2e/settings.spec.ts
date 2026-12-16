@@ -588,7 +588,7 @@ test("利用量と上限のメンバーには変える操作を出さず、読�
   await expect(button(page, "上限額を保存する")).toHaveCount(0);
   await expect(main(page).getByLabel("月間上限額", { exact: true })).toHaveCount(0);
   // 選べる実行の場所が自分のマシンだけの間は、項目を出さない（web-routes.md の「やめるルート」）
-  await expect(main(page).locator("[data-item]")).toHaveCount(6);
+  await expect(main(page).locator("[data-item]")).toHaveCount(7);
   await expect(main(page).locator('[data-item="execution"]')).toHaveCount(0);
 });
 

@@ -454,6 +454,16 @@ describe("プロジェクトの設定（R8）", () => {
     expect(named("repositories.update")).toHaveLength(0);
   });
 
+  it("シークレットはこのプロジェクトの置き場を読み、持ち主にだけ登録を出す", async () => {
+    for (const role of ["owner", "member"] as const) {
+      const { host, named } = settingsScreen(handlerOf({ "secrets.list": () => list([]) }), { role });
+      await until(() => expect(section(host, "secrets")?.textContent).toContain("シークレットはまだありません"));
+      expect(named("secrets.list").map((c) => c.item)).toEqual([{ holder: "project", project_id: PROJECT_ID }]);
+      expect(section(host, "secrets").querySelectorAll("button")).toHaveLength(role === "owner" ? 1 : 0);
+      unmountAll();
+    }
+  });
+
   it("メンバーには操作を出さず、名前・リポジトリ・割り当てたチーム・移す先と状態を読むだけ。導入は読まない", async () => {
     const { host, calls } = settingsScreen(handlerOf(), { role: "member" });
     await rowsReady(host);
