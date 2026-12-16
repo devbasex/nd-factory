@@ -8,10 +8,10 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { isDelayed } from "./message-delay.ts";
-import { draftOf, moveRecall, type Recall, startRecall } from "./message-history.ts";
+import { draftOf, isMessage, moveRecall, type Recall, startRecall } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
-// 手元の会話へ文を送る欄（#401）。送った文は、終わっていないものと渡せなかったものと、最後の 1 つを、状態を添えて並べる
+// 手元の会話へ文を送る欄（#401）。送った文は、終わっていないものと渡せなかったものを、状態を添えて並べる。渡した文は、最後の 1 つだけを、会話に載るまで並べる
 
 const STATES = {
   pending: { tone: "pending", labelKey: "local.message.pending" },
@@ -35,6 +35,8 @@ function problemOf(text: string): "local.message.required" | "local.message.tooL
 
 export type MessageComposerProps = {
   inputs: readonly LocalInput[];
+  /** 渡した文のうち、会話に載ったもの */
+  landed: ReadonlySet<LocalInput>;
   /** この会話で人が送った文（古い順）。たどり始めたときに読む */
   history(): readonly string[];
   online: boolean;
@@ -63,7 +65,7 @@ export type MessageComposerProps = {
   statusLine?: ReactNode;
 };
 
-export function MessageComposer({ inputs, history, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -137,7 +139,7 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
     if (event.altKey) document.execCommand("insertText", false, "\n");
     else if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
-  const messages = inputs.filter((input) => input.question_id === null && input.interrupt !== true);
+  const messages = inputs.filter(isMessage);
   const waiting = messages.findLast((input) => input.state === "pending");
   const stopping = stopState === "stopping";
   const pullBack = (input: LocalInput) => {
@@ -161,7 +163,7 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
     <form className="nd-composer" onSubmit={submit} noValidate>
       <div className="nd-sent-messages">
         {messages.map((input, i) => {
-          if (input.state === "withdrawn" || (input.state === "delivered" && i < messages.length - 1)) return null;
+          if (input.state === "withdrawn" || (input.state === "delivered" && (i < messages.length - 1 || landed.has(input)))) return null;
           return (
             <div key={input.input_id} data-message={input.state}>
               <p className="nd-plain">{input.answers.join("\n")}</p>
