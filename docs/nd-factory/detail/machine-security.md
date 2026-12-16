@@ -5,7 +5,6 @@ covers:
   - "packages/core/src/auth/runtime-manifest.ts"
   - "packages/core/src/sealed-code.ts"
   - "apps/api/src/modules/machines/**"
-  - "apps/api/test/modules/machine-endpoint.test.ts"
   - "infra/lib/response-key-chain.ts"
   - "infra/lib/response-keys.ts"
   - "infra/lib/runtime-release.ts"
