@@ -77,6 +77,7 @@ function worldOf(): LocalWorld {
         branch: null,
         name: null,
         repository_facts: null,
+        consultation: null,
         state: "failed",
         step: "claude",
         problem: { code: "claude_login_required", text: "claude login" },

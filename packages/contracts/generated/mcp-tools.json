@@ -12773,7 +12773,9 @@
 
   {
     "name": "session_containers.list",
+
     "description": "list session_containers",
+
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -12797,8 +12799,10 @@
         "items"
       ]
     },
+
     "outputSchema": {
       "type": "array",
+
       "items": {
         "oneOf": [
           {
@@ -12882,6 +12886,107 @@
                         }
                       ]
                     },
+                    "consultation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "theme_id": {
+                              "type": "string",
+                              "pattern": "^thm_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                            },
+                            "web": {
+                              "type": "boolean"
+                            },
+                            "push": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "commit": {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{40}$"
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pushing",
+                                        "pushed",
+                                        "failed"
+                                      ]
+                                    },
+                                    "problem": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "code": {
+                                              "type": "string",
+                                              "enum": [
+                                                "team_not_enabled",
+                                                "docker_unavailable",
+                                                "docker_too_old",
+                                                "image_failed",
+                                                "github_login_required",
+                                                "repo_not_writable",
+                                                "name_taken",
+                                                "container_failed",
+                                                "container_missing",
+                                                "clone_failed",
+                                                "issue_authors_open",
+                                                "claude_login_required",
+                                                "claude_failed",
+                                                "stop_failed",
+                                                "delete_failed",
+                                                "repo_not_private",
+                                                "push_changed",
+                                                "push_conflict",
+                                                "push_refused",
+                                                "push_failed"
+                                              ]
+                                            },
+                                            "text": {
+                                              "type": "string",
+                                              "maxLength": 1000
+                                            }
+                                          },
+                                          "required": [
+                                            "code",
+                                            "text"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "commit",
+                                    "state",
+                                    "problem"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "theme_id",
+                            "web",
+                            "push"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "state": {
                       "type": "string",
                       "enum": [
@@ -12905,7 +13010,8 @@
                             "repository",
                             "claude",
                             "stop",
-                            "delete"
+                            "delete",
+                            "push"
                           ]
                         },
                         {
@@ -12935,7 +13041,12 @@
                                 "claude_login_required",
                                 "claude_failed",
                                 "stop_failed",
-                                "delete_failed"
+                                "delete_failed",
+                                "repo_not_private",
+                                "push_changed",
+                                "push_conflict",
+                                "push_refused",
+                                "push_failed"
                               ]
                             },
                             "text": {
@@ -13010,6 +13121,7 @@
                     "branch",
                     "name",
                     "repository_facts",
+                    "consultation",
                     "state",
                     "step",
                     "problem",
@@ -13034,6 +13146,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {
@@ -13128,6 +13241,7 @@
         ]
       }
     },
+
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": false,

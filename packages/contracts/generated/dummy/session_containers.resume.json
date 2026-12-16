@@ -56,6 +56,16 @@
       "ok": false,
       "status": 409,
       "reason": "project_transfer_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "runtime_outdated"
     }
   ],
   "byRole": null,

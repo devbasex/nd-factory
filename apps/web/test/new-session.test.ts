@@ -47,6 +47,7 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
   branch: null,
   name: null,
   repository_facts: null,
+  consultation: null,
   state: "running",
   step: null,
   problem: null,

@@ -13,6 +13,8 @@ import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } from "./ndf-auths.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "./reads.ts";
 import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
+import { retentionOf } from "./consultations.ts";
+import type { GithubApp } from "../projects/github-app.ts";
 import type { ConnectionApi } from "./wake.ts";
 
 // 手元の会話のモジュール（#399・#400・#402・#617・#625・#626）。この入口は、会話の読み出しと、手元の入力とセッションのコンテナの操作のハンドラーの表と、
@@ -23,12 +25,16 @@ export type LocalDeps = {
   readonly log?: Logger;
   // WebSocket の接続への通知（wake）の送り手。無ければ起こさない
   readonly connections?: ConnectionApi;
+  // 仕事のリポジトリが今も private かを確かめる GitHub App（I38）。無ければ、相談と push を断る
+  readonly github?: Pick<GithubApp, "contents"> | null;
 };
 
 // 手元のマシンのモジュール（エンドポイント machine）が、照合の後に呼ぶ手元の会話の部品。書き込みは返すだけで、自分では書かない
 export type LocalMachineRoutes = {
   // チャンクの受け取り。受けるチャンクの書き込みとマシンの行に重ねる列を返す
   readonly messagesCreate: typeof messagesCreate;
+  // 会話を残す長さ。下の 2 つに渡す
+  readonly retentionOf: typeof retentionOf;
   readonly buildSessionWrites: typeof buildSessionWrites;
   readonly buildStatusWrites: typeof buildStatusWrites;
   readonly buildDevContainersWrite: typeof buildDevContainersWrite;
@@ -49,7 +55,7 @@ export type LocalMachineRoutes = {
 };
 
 export function createLocalMachineRoutes(_deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, hasAuthLogins, authLoginsList, authReportsCreate, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, hasAuthLogins, authLoginsList, authReportsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
@@ -57,7 +63,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "local_sessions.list": localSessionsListHandler(deps),
     "local_messages.list": localMessagesListHandler(deps),
     "local_inputs.list": localInputsListHandler(deps),
-    "local_inputs.create": localInputsCreateHandler(),
+    "local_inputs.create": localInputsCreateHandler(deps),
     "local_inputs.withdraw": localInputsWithdrawHandler(),
     "local_inputs.interrupt": localInputsInterruptHandler(),
     ...sessionContainersHandlers(deps),
@@ -69,7 +75,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）
