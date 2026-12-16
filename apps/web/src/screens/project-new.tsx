@@ -5,6 +5,7 @@ import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -13,6 +14,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { availableRepositories, INSTALLATION_STATES } from "./project-new-github.tsx";
+import { useBackToList, useCancel, useFromList } from "./settings/settings-pane.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -34,6 +36,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
+  const fromList = useFromList();
   const returnTo = `${location.pathname}?item=projects&new=1`;
   const teamId = params["teamId"] ?? "";
   const online = io.online();
@@ -65,6 +68,8 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const candidates = installations === null ? [] : availableRepositories(installations);
   const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
 
+  useUnsaved(primary !== "" || subs.length > 0);
+
   const choosePrimary = (repo: string) => {
     setPrimary(repo);
     setSubs((list) => list.filter((r) => r !== repo));
@@ -83,11 +88,17 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
       const projectId = item["project_id"];
       if (typeof projectId === "string") {
         const query = new URLSearchParams({ item: "projects", project: projectId });
-        navigate(`${generatePath(routePath("R9"), { teamId })}?${query}`, { state: { created: true } });
+        // 作成の欄を履歴に残さず、作ったプロジェクトの設定から「戻る」で一覧へ戻す
+        navigate(`${generatePath(routePath("R9"), { teamId })}?${query}`, { replace: true, state: { created: true, fromList } });
       }
     });
   };
 
+  const { back } = useBackToList("projects");
+  const cancel = useCancel({ dirty: name !== "" || primary !== "" || subs.length > 0, busy: action.busy, onCancel: back });
+
+  // 入力の欄を出しているか。出していなければ取り消すものが無いので、「閉じる」だけを置く
+  let filling = false;
   let body;
   if (role === "member") {
     // メンバーには作る操作を出さない（決定 120）
@@ -117,6 +128,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
       </section>
     );
   } else {
+    filling = true;
     const primaryError = errors["primary_repository"];
     const subsError = errors["sub_repositories"];
     body = (
@@ -174,35 +186,33 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
             </p>
           )}
         </section>
-        <section data-create="">
-          {action.note === null ? null : (
-            <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
-              {t(action.note.key)}
-            </p>
-          )}
-          {action.left === null ? (
-            <p>
-              <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={submit}>
-                {t("screens.projectNew.actions.create")}
-              </Button>
-            </p>
-          ) : (
-            <p>
-              <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
-                {t("write.resume.recheck")}
-              </Button>
-            </p>
-          )}
-        </section>
+        {action.note === null ? null : (
+          <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
+            {t(action.note.key)}
+          </p>
+        )}
       </div>
     );
   }
 
   return (
-    <>
-      <h2>{t("routes.projectNew.title")}</h2>
+    <div ref={cancel.box}>
+      <h2 tabIndex={-1} data-pane-title="">
+        {t("routes.projectNew.title")}
+      </h2>
       {body}
+      <div className="nd-pane-actions">
+        {filling ? (
+          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.left === null ? submit : action.recheck}>
+            {t(action.left === null ? "screens.projectNew.actions.create" : "write.resume.recheck")}
+          </Button>
+        ) : null}
+        <Button disabled={action.busy} onClick={cancel.request}>
+          {t(filling ? "common.cancel" : "common.close")}
+        </Button>
+      </div>
+      {cancel.dialog}
       <AskDialog action={action} />
-    </>
+    </div>
   );
 }

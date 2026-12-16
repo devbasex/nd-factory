@@ -95,7 +95,7 @@ function ApprovalCard({ client, io, row, waiting }: { client: ApprovalClient; io
   // 会話に関わらなくなった依頼は、カードを残さない
   if (approval?.state === "canceled") return null;
   return (
-    <section className="nd-approval-card" aria-label={t(panel === "question" ? "local.ask.card" : "local.approval.card", { title: row.title })} data-approval={row.approval_id}>
+    <section className="nd-approval-card" data-waiting={waiting} aria-label={t(panel === "question" ? "local.ask.card" : "local.approval.card", { title: row.title })} data-approval={row.approval_id}>
       <p>
         <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
       </p>

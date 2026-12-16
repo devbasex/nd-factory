@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
 // 会話のどこを見ていても見える、ndf run と ndf queue の進み（#761）。広い幅は右のパネル、狭い幅は上に留めた帯で確かめる
 
@@ -46,7 +47,7 @@ const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
 async function open(page: Page, at: number | null): Promise<LocalWorld> {
   if (isWide(page)) await page.setViewportSize({ width: 1440, height: 900 });
-  const world = newWorld({ session: sessionRow({ container_id: SES, place: { kind: "container", name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
   world.replies["session_queues.list"] = listOf([runOnly(at)]);
   pushLines(world, Array.from({ length: 40 }, (_, i) => humanLine(i, "。長い発言です".repeat(20))));
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -118,4 +119,21 @@ test("右のパネルを閉じると、読み直しても閉じたままで、�
   await band(page).click();
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1`);
   await expect(row(page)).toBeVisible();
+});
+
+test("古い版の知らせが留まっている間も、会話の末尾で、進捗の帯が知らせのすぐ下に見える（#760）", async ({ page }) => {
+  const world = await open(page, 2);
+  await stubUpdateWaiting(page);
+  // この版では読めない応答を返す
+  world.replies["local_inputs.list"] = { unexpected: true };
+  await page.reload();
+  await expect(page.locator("main .nd-chat-flow")).toContainText("発言 39");
+  await expect(page.locator(".nd-update")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  const edges = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      return [box(".nd-header").top, box(".nd-update").top - box(".nd-header").bottom, box(".nd-queue-band").top - box(".nd-update").bottom].map(Math.round);
+    });
+  await expect.poll(edges).toEqual([0, 0, 0]);
 });

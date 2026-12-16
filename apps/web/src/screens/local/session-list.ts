@@ -48,12 +48,17 @@ export type StateFacts = {
 /** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする */
 export function listStateOf(row: SessionRow, { containerStopped, container, queueRunning }: StateFacts): ListState {
   if (containerStopped) return "stopped";
-  const state = STATE_OF[stateKindOf(row)];
+  const known = STATE_OF[stateKindOf(row)];
+  // 次の指示を待っていても、裏の作業が残っていれば動いている
+  const state = known === "idle" && row.state?.background !== undefined ? "running" : known;
   if (container === null || state === "attention") return state;
   if (queueRunning || isStarting(container)) return "running";
   // コンテナは動いているので、会話が終わっていても停止中にしない
   return state === "stopped" ? "idle" : state;
 }
+
+/** 動いている印を出すか。今の状態だと確かめられている（asOf が null の）間だけ出す */
+export const isMoving = ({ state, asOf, machine }: Pick<ListedSession, "state" | "asOf" | "machine">): boolean => state === "running" && asOf === null && machine.state === "online" && !machine.paused;
 
 export type ListedSession = SessionData & {
   machine: MachineRow;

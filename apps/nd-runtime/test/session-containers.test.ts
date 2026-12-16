@@ -321,6 +321,34 @@ describe("始める・停止・再開・削除", () => {
     expect(args).toEqual(expect.arrayContaining(["--network", `container:${NAMES.container}`, "--memory", "4g"]));
     expect(args).not.toContain("--privileged");
   });
+
+  const shares = (docker: FakeDocker) => docker.calls.filter((c) => c.at(-1) === "share");
+
+  it("docker を使うリポジトリでは、始めるときも再開のときも、サイドカーの前に作業場所だけをマウントした一時のコンテナで権限を付ける（#773）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    expect(shares(docker)).toEqual([]);
+    docker.scripts["clone"] = ok("docker: yes\n");
+    await process(m, instruction({ generation: 2 }));
+    const [share] = shares(docker) as [string[]];
+    expect(share.filter((_, n) => share[n - 1] === "--mount")).toEqual([`type=volume,src=${NAMES.work},dst=/work`]);
+    expect(share).toEqual(expect.arrayContaining(["--rm", "--network", "none", "no-new-privileges"]));
+    expect(docker.calls.indexOf(share)).toBeLessThan(docker.calls.findIndex((c) => c[0] === "start" && c[1] === NAMES.sidecar));
+    await process(m, instruction({ kind: "stop", generation: 3 }));
+    await process(m, instruction({ generation: 4 }));
+    expect(shares(docker)).toHaveLength(2);
+  });
+
+  it("作業場所に権限を付けられなくても、理由を記録してセッションを始める（#773）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    docker.scripts["clone"] = ok("docker: yes\n");
+    docker.scripts["share"] = bad(1, "setfacl: /work: Operation not supported");
+    expect(await process(manager(docker, { onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["session_work_not_shared"]);
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+  });
 });
 
 describe("イメージの用意の進み具合と、裏での用意（#691）", () => {

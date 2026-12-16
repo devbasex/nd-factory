@@ -155,7 +155,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
           <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} container={container} onPick={close} />}</Menu>
-          <Menu label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
+          <Menu className="nd-terminal-menu" label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
           {control === null || control.kinds.length === 0 ? null : (
             <>
               <Menu label={t("local.control.menu")}>{() => <ControlButtons control={control} only={["stop", "delete"]} />}</Menu>

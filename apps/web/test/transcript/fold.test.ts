@@ -43,6 +43,17 @@ describe("foldEntries の正常", () => {
     expect(units[10]).toMatchObject({ kind: "human", text: "見本: 画像つきの発言", images: [{ line: 17, path: [1], mediaType: "image/png" }] });
   });
 
+  it("出力の token の数は、会話ログに書かれた値を 1 つの応答で 1 回だけ持ち、書かれていなければ持たない", () => {
+    const part = (uuid: string, id: string, at: string, usage?: object) => JSON.stringify({ type: "assistant", uuid, timestamp: at, message: { id, model: "m", ...(usage === undefined ? {} : { usage }), content: [{ type: "text", text: "見本" }] } });
+    const units = fold(sourceLines([
+      part("a", "m1", "2026-01-02T00:00:00.000Z", { output_tokens: 300 }),
+      part("b", "m1", "2026-01-02T00:00:05.000Z", { output_tokens: 300 }),
+      part("c", "m2", "2026-01-02T00:00:06.000Z"),
+    ]));
+    expect(units[0]).toMatchObject({ outputTokens: 300, at: "2026-01-02T00:00:00.000Z", lastAt: "2026-01-02T00:00:05.000Z" });
+    expect(units[1]).not.toHaveProperty("outputTokens");
+  });
+
   it("同じ message.id の 3 行（thinking・text・tool_use）が 1 単位になり、結果が呼び出しのカードへ付く", () => {
     const units = foldIds(["a-0001", "a-0002", "a-0003", "u-0002"]);
     expect(units).toHaveLength(1);

@@ -11,12 +11,13 @@ import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { placementLabel } from "./group-sessions.ts";
+import { MovingMark } from "./session-activity-view.tsx";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
-import { byMachine, byState, inTeam, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
+import { byMachine, byState, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { withoutPanel } from "./side-panel.tsx";
 
 // 枠の左の列のセッションの一覧（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。行から会話（R17）を開く
@@ -224,8 +225,8 @@ type SessionLinkProps = {
   asOfAgo: string | null;
 };
 
-// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前だけを比べる
-const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, session, props]);
+// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前と、動いている印だけを比べる
+const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), session, props]);
 
 // 行の中身。一覧は受信のたびに新しい値になるので、描く値が変わった行だけを描き直す
 const SessionLink = memo(function SessionLink({ session, team, badge, lastAgo, asOfAgo }: SessionLinkProps) {
@@ -238,6 +239,11 @@ const SessionLink = memo(function SessionLink({ session, team, badge, lastAgo, a
   const place = placementLabel(row.container_id, row.place?.name ?? null);
   return (
     <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
+      {isMoving(session) ? (
+        <span data-part="moving" role="img" aria-label={t("local.activity.moving")}>
+          <MovingMark />
+        </span>
+      ) : null}
       {/* 1 行に収まらない名前は、ポインターを載せるか、開いた会話の見出しで全文を読める */}
       <span className="nd-session-name" title={name}>
         {name}

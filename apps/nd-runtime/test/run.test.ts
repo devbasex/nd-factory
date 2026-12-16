@@ -1776,6 +1776,24 @@ describe("runCommand: 会話の状態", () => {
     expect(harness.server.invalid).toBe(0);
   });
 
+  it("作業を始めた時刻と、待機中に残る裏の作業を状態に添え、変わったらすぐに知らせる（#762）", async () => {
+    const { harness, relay } = await started([CLAUDE]);
+    await harness.runUntil(() => kind(harness) === "waiting");
+    expect(statesOf(harness).at(-1)).not.toHaveProperty("background");
+    const [since, found] = [Date.parse("2026-01-02T00:00:00.000Z"), Date.parse("2026-01-02T00:01:00.000Z")];
+    await writeFile(working(relay), String(since));
+    await harness.runUntil(() => kind(harness) === "working", 20);
+    expect(statesOf(harness).at(-1)).toMatchObject({ since: "2026-01-02T00:00:00.000Z" });
+    const background = join(relay, "sessions", "w-org.background");
+    await writeFile(background, JSON.stringify({ b1: found, b2: found + 1 }));
+    await rm(working(relay));
+    await harness.runUntil(() => kind(harness) === "waiting", 20);
+    expect(statesOf(harness).at(-1)).toMatchObject({ background: { count: 2, since: "2026-01-02T00:01:00.000Z" } });
+    await rm(background);
+    await harness.runUntil(() => !("background" in statesOf(harness).at(-1)!), 20);
+    expect(harness.server.invalid).toBe(0);
+  });
+
   it("SessionEnd の来ないままプロセスが無くなった会話は、70 秒までに「終わった」になり、起き直した後も知らせ直さない", async () => {
     const { harness, relay } = await started([CLAUDE]);
     await writeFile(working(relay), "1");

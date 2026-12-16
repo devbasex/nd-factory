@@ -12,6 +12,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -157,6 +158,7 @@ export function UpdateMachineDialog({ client, io, onClose }: { client: RouteClie
   );
   const read = useScreenRead(spec, client, io);
   const download = valueOf(read)?.[0];
+  useUnsaved(true);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
