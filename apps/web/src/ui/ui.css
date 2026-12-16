@@ -2061,6 +2061,10 @@ main > [data-part="signout"] {
 [data-part="auth-setup-wizard"] .nd-auth-progress {
   margin-inline-start: 0;
 }
+/* 追加の行は、ボタンを名前の列の左端に置き、幅は名前の列に縛らず行の右端までを使う（#926） */
+[data-part="ndf-auth-add"] .nd-auth-name {
+  grid-column: 2 / -1;
+}
 /* タブレットの幅では、補足を下の段に回す */
 @media (max-width: 1023px) {
   .nd-auth-line {

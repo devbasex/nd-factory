@@ -3,7 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { snapshotCount } from "./support/device-db.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
+import { CREATED_AT, goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 
 // マシンの登録（R20）と NDF の認証（R19 の項目）を途中で読み直しても続きから進むことと、つながらないときの R19（#668）。
 // 登録と認証の進みは作り物のサーバーが持ち、答えを変えて、ターミナルとマシンの側の進みを表す。コードはどれも作り物の値
@@ -226,6 +226,45 @@ test("NDF の認証は、どの行も左端・状態のラベル・操作のボ�
   expect(await fits(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("ndf-auths-in-progress.png"), fullPage: true });
 });
+
+// 要素の文字が並ぶ行の数
+const textLines = (locator: Locator) =>
+  locator.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  });
+
+for (const [locale, label] of [
+  ["ja", "Claude アカウントを追加"],
+  ["en", "Add Claude account"],
+] as const) {
+  test(`「${label}」のボタンは、名前の列の左端から 1 行で出て、横にはみ出さない（#926）`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "幅は試験の中で 1440・1280・360 px に変える");
+    const w = world();
+    const logins = [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }];
+    w.replies["users.get"] = { ok: true, item: { user_id: USER_ID, display_name: "acme", locale, time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins, version: 1 } };
+    const statuses = [
+      { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
+      { kind: "claude", name: "main", state: "ready", usage_percent: null, resets_at: null },
+    ];
+    w.replies["ndf_auths.get"] = auths({ statuses });
+    await serveLocal(page, w);
+    await signIn(page, `/me/machines?machine=${MACHINE}&item=auth`);
+    const panel = page.locator('main [data-part="ndf-auths"]');
+    const add = panel.locator('[data-part="ndf-auth-add"]').getByRole("button", { name: label, exact: true });
+    await expect(add).toBeVisible();
+    const rows = panel.locator(".nd-auth-row:not([data-part='ndf-auth-add'])");
+    for (const width of [1440, 1280, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await textLines(add), `${width}`).toBe(1);
+      // 広い幅では名前の列の左端に、スマートフォンの幅では行の左端（状態のラベルの左端）にそろう
+      const [x] = await lefts(rows, width < 640 ? ".nd-badge" : ".nd-auth-name");
+      expect(Math.round((await add.boundingBox())!.x), `${width}`).toBe(x);
+      expect(await fits(page), `${width}`).toBe(true);
+    }
+  });
+}
 
 test.describe("つながらないとき", () => {
   test.use({ serviceWorkers: "allow" });
