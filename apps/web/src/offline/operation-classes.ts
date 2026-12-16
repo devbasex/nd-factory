@@ -70,6 +70,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "machine_runtime.update": ONLINE,
   "machine_auto_update.update": ONLINE,
   "dev_containers.update": ONLINE,
+  "ndf_setting_changes.create": ONLINE,
+  "ndf_setting_changes.withdraw": ONLINE,
   "local_inputs.create": ONLINE,
   "local_inputs.withdraw": ONLINE,
   "local_inputs.interrupt": ONLINE,

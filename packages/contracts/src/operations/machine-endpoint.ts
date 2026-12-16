@@ -11,8 +11,14 @@ import {
   ndfAccountName,
   ndfAuthKind,
   ndfAuthStatus,
+  NDF_SETTING_TEXT_MAX,
+  NDF_SETTING_VALUE_MAX,
+  NDF_SETTINGS_MAX,
   ndfDefinitions,
+  ndfSettingKey,
   ndfSettingReading,
+  ndfWrittenSetting,
+  ndfWrittenValue,
   sealedCode,
   sealedSecrets,
   BATCH_BODY_LIMIT,
@@ -88,6 +94,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfAuth("machine", "machine.auth_reports.create", "write"),
   selfUpdate("machine", "machine.runtime_updates.create", "write"),
   selfSettings("machine", "machine.ndf_setting_reports.create", "write"),
+  selfSettings("machine", "machine.ndf_settings.list", "write"),
+  selfSettings("machine", "machine.ndf_setting_results.create", "write"),
   // どのセッションへどのシークレットを渡したかを、操作の記録に残す
   selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
 ] as const;
@@ -486,6 +494,8 @@ export const heartbeatResponse = z.object({
   has_runtime_update: z.literal(true).optional(),
   // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
   ndf_settings_viewed: containerId.optional(),
+  // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
+  has_ndf_setting_changes: z.literal(true).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
@@ -523,6 +533,34 @@ export type NdfSettingReportRequest = z.infer<typeof ndfSettingReportRequest>;
 // closed は、サーバーが知らない場所（削除したセッションなど）の読み取りで、何も残さない。definitions_wanted は、定義の本体を持っていないこと
 export const ndfSettingReportResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), definitions_wanted: z.boolean(), request_interval_seconds: requestIntervalSeconds });
 export type NdfSettingReportResponse = z.infer<typeof ndfSettingReportResponse>;
+
+// 1 回に渡す変更の数の上限。残りは次の回に渡す
+export const NDF_CHANGE_BATCH_MAX = 50;
+export const ndfSettingsRequest = z.strictObject({});
+// 所有PC の変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
+export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
+export type MachineNdfChange = z.infer<typeof machineNdfChange>;
+// user はユーザーの設定の全体と版。画面から 1 度も保存していなければ null で、PC のファイルには触れない
+export const ndfSettingsResponse = z.strictObject({
+  user: z.strictObject({ version: z.int().min(1), values: z.array(ndfWrittenSetting).max(NDF_SETTINGS_MAX) }).nullable(),
+  changes: z.array(machineNdfChange).max(NDF_CHANGE_BATCH_MAX),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type NdfSettingsResponse = z.infer<typeof ndfSettingsResponse>;
+
+// 変更ごとの結果と、ユーザーの設定を受け取った結果。current は conflict のときの PC の今の値（無ければ null）、text と problem は断った理由
+export const ndfChangeResult = z.strictObject({
+  change_id: idOf("nsc"),
+  state: z.enum(["applied", "conflict", "failed"]),
+  current: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(),
+  text: z.string().max(NDF_SETTING_TEXT_MAX),
+});
+export type NdfChangeResult = z.infer<typeof ndfChangeResult>;
+export const ndfSettingResultsRequest = z
+  .strictObject({ results: z.array(ndfChangeResult).max(NDF_CHANGE_BATCH_MAX), user: z.strictObject({ version: z.int().min(1), problem: z.string().max(NDF_SETTING_TEXT_MAX).nullable() }).optional() })
+  .refine((v) => v.results.length > 0 || v.user !== undefined, { message: "results か user のどちらかを載せる" });
+export type NdfSettingResultsRequest = z.infer<typeof ndfSettingResultsRequest>;
+export const ndfSettingResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_CHANGE_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // ---- NDF の認証のログイン（#626。machines.md の「画面からの認証」） ----
 
@@ -595,7 +633,7 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
-// update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定の画面で見る場所を開いたこと、wake は見ている人が来たことだけを知らせる
+// update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定の画面で見る場所を開いたか、設定を変えたこと、wake は見ている人が来たことだけを知らせる
 export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update", "settings"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 

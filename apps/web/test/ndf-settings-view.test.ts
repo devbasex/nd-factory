@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { SessionFeed } from "../src/screens/local/session-feed.ts";
-import { defaultPlace, groupsOf, matchesQuery, placesOf, rowsOfReading, valueOfScope, valueText } from "../src/screens/ndf-settings-view.ts";
+import { blockedOf, type Change, type Changes, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, matchesQuery, placesOf, rangeText, rowsOfReading, type SettingRow, statusOf, valueOfScope, valueText } from "../src/screens/ndf-settings-view.ts";
 
 // ndf設定（R23）の見る場所と行の組み立て（#752）
 
@@ -86,5 +86,69 @@ describe("値の表示", () => {
   it("送られなかった値は、値があることだけを出す", () => {
     expect(valueText(t, { value: null, omitted: "command" }, null)).toBe("設定あり（値は表示しません）");
     expect(valueText(t, { value: null, omitted: "too_large" }, null)).toBe("設定あり（大きいため表示しません）");
+  });
+});
+
+describe("変更できるか", () => {
+  const definition = { key: "flow.turns", class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, settable: true, rule: { type: "integer" } };
+  const blocked = (over: object | null, scope: "user" | "pc" | "container" | "repo" = "pc") => blockedOf({ definition: over === null ? undefined : { ...definition, ...over } } as unknown as SettingRow, scope);
+
+  it("ふつうの区分で、欄を作れて、そのスコープに置けるキーだけを変えられる。ほかは理由を返す", () => {
+    expect(blocked({})).toBeNull();
+    expect(blocked({}, "user")).toBeNull();
+    expect(blocked({}, "repo")).toBe("later");
+    expect(blocked({ scopes: ["repo"] })).toBe("notAllowed");
+    expect(blocked({ managed: "concurrency" }, "container")).toBe("managed");
+    expect(blocked({ pending: true })).toBe("pending");
+    expect(blocked({ settable: undefined })).toBe("runtime");
+    expect(blocked({ class: "guard" })).toBe("class");
+    expect(blocked({ class: "brand_new" })).toBe("class");
+    expect(blocked({ settable: false })).toBe("form");
+    expect(blocked({ rule: undefined })).toBe("form");
+    expect(blocked(null)).toBe("unknown");
+  });
+});
+
+describe("入力欄", () => {
+  it("欄の文と値を、型ごとに行き来する。空と、数でない文は値にしない", () => {
+    expect([draftOf({ type: "string" }, '"a b"'), draftOf({ type: "integer" }, "300000"), draftOf({ type: "boolean" }, "true"), draftOf({ type: "string", enum: ["low"] }, '"low"'), draftOf({ type: "integer" }, null)]).toEqual(["a b", "300000", "true", '"low"', ""]);
+    expect([jsonOfDraft({ type: "string" }, "12"), jsonOfDraft({ type: "integer" }, " 12 "), jsonOfDraft({ type: "boolean" }, "false"), jsonOfDraft({ type: "string", enum: ["low"] }, '"low"')]).toEqual(['"12"', "12", "false", '"low"']);
+    expect([jsonOfDraft({ type: "integer" }, ""), jsonOfDraft({ type: "integer" }, "12回")]).toEqual([null, null]);
+  });
+  it("範囲は、決めてある端だけを出す", () => {
+    expect(rangeText(t, { type: "integer", minimum: 1, maximum: 9 })).toBe("1 以上、9 以下");
+    expect(rangeText(t, { type: "number", exclusiveMinimum: 0, maximum: Number.MAX_VALUE })).toBe("0 より大きい");
+    expect(rangeText(t, { type: "string" })).toBe("");
+  });
+});
+
+describe("変更の様子", () => {
+  const READ = "2026-01-02T00:10:00.000Z";
+  const change = (over: Partial<Change> = {}): Change => ({ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000c001", scope: "pc", key: "flow.turns", value: "8", state: "applied", current: null, text: "", delivered: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:05:00.000Z", ...over }) as Change;
+  const changesOf = (changes: Change[], user_values: Changes["user_values"] = []): Changes => ({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", user_values, user_problems: [], changes }) as Changes;
+
+  it("見ている場所の値が、PC へ書いた後に届いて、初めて反映済みになる", () => {
+    expect(statusOf(change(), READ)).toBe("done");
+    expect(statusOf(change({ updated_at: "2026-01-02T00:11:00.000Z" }), READ)).toBe("waiting");
+    expect(statusOf(change({ state: "handed" }), READ)).toBe("waiting");
+    expect(statusOf(change({ state: "conflict" }), READ)).toBe("conflict");
+    // ユーザーの変更は、この PC が受け取った時刻で見る
+    expect(statusOf(change({ scope: "user", delivered: { done: 1, total: 2, here_at: null } }), READ)).toBe("waiting");
+    expect(statusOf(change({ scope: "user", delivered: { done: 2, total: 2, here_at: "2026-01-02T00:06:00.000Z" } }), READ)).toBe("done");
+  });
+
+  it("見ていた値は、ユーザーは nd-factory の値、所有PC は届いた値か、書き終えてまだ届いていない値にする", () => {
+    const row = { key: "flow.turns", scope: "pc", value: "5", unused: [{ scope: "user", value: "3" }] } as unknown as SettingRow;
+    expect(currentOf(row, "user", changesOf([]), READ)).toBeNull();
+    expect(currentOf(row, "user", changesOf([], [{ key: "flow.turns", value: "4" }]), READ)).toBe("4");
+    expect(currentOf(row, "pc", changesOf([]), READ)).toBe("5");
+    expect(currentOf(row, "pc", changesOf([change({ updated_at: "2026-01-02T00:11:00.000Z" })]), READ)).toBe("8");
+    expect(currentOf(row, "pc", changesOf([change({ state: "pending" })]), READ)).toBe("5");
+  });
+
+  it("行に出す変更は、同じスコープとキーの新しいもの。取り下げたものは除く", () => {
+    const old = change({ value: "7" });
+    expect(latestChange(changesOf([change({ state: "withdrawn" }), old]), "pc", "flow.turns")).toBe(old);
+    expect(latestChange(changesOf([old]), "user", "flow.turns")).toBeUndefined();
   });
 });

@@ -309,11 +309,14 @@ const continueRun: Change = async (row, ctx, machine, item) => {
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
+/** 止まっているセッションでは、画面が中断と出す結果（apps/web の queue-view.ts）。実行中か、スロットの空きを待ったまま止まったもの */
+const HALTED_RESULTS: ReadonlySet<string> = new Set(["running", "queued"]);
+
 // 止まった実行を「承認待ち・問い合わせ」から外す。止まっているセッションの実行は、止まる間に進んだ最終更新がまだ届いていないので、外した時刻まで隠す
 const dismissRun: Change = async (row, ctx, _machine, item) => {
   const run = await shownRun(ctx, row, item);
   const halted = row.state === "stopped" || row.state === "failed";
-  if (run === null || !(NDF_UNFINISHED_RESULTS.has(run.result) || (halted && run.result === "running"))) return STATE_MISMATCH;
+  if (run === null || !(NDF_UNFINISHED_RESULTS.has(run.result) || (halted && HALTED_RESULTS.has(run.result)))) return STATE_MISMATCH;
   const before = row.dismissed_runs ?? [];
   if (before.some((d) => d.issue === run.issue && d.until >= run.updated_at)) return accepted(row);
   const now = ctx.clock.iso();

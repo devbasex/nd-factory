@@ -77,6 +77,8 @@ export type InstallPaths = {
   /** 打った配布物 */
   bundlePath: string;
   bundleSha256: string;
+  /** 打った時の `XDG_CONFIG_HOME`。NDF の設定のファイルを、利用者の端末と同じ場所で読み書きするよう、サービスにも同じ値を渡す */
+  xdgConfigHome: string | null;
   /** Linux で `XDG_STATE_HOME` を使って入れたときの値。サービスにも同じ値を渡す */
   xdgStateHome: string | null;
   /** この回に `state.json` の設定（`session_titles`）を変える */
@@ -205,6 +207,7 @@ function serviceEnvironment(platform: keyof typeof SERVICE_PATH_DIRS, paths: Ins
   return [
     ["PATH", [...new Set([...ordered, ...dirs])].join(delimiter)],
     ...(paths.claudeConfigDir === null ? [] : [["CLAUDE_CONFIG_DIR", paths.claudeConfigDir] satisfies [string, string]]),
+    ...(paths.xdgConfigHome === null ? [] : [["XDG_CONFIG_HOME", paths.xdgConfigHome] satisfies [string, string]]),
   ];
 }
 
@@ -295,6 +298,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     hookedSettings: await settingsWithHook(io, join(dir, RUNTIME_FILE), state.extra_config_dirs ?? []),
     bundlePath: io.scriptPath,
     bundleSha256: await sha256OfFile(io.scriptPath),
+    xdgConfigHome: io.env.XDG_CONFIG_HOME !== undefined && isAbsolute(io.env.XDG_CONFIG_HOME) ? io.env.XDG_CONFIG_HOME : null,
     xdgStateHome: io.platform === "linux" && io.env.XDG_STATE_HOME?.startsWith("/") ? io.env.XDG_STATE_HOME : null,
     configChanged,
     current: await currentStatus(io, dir),

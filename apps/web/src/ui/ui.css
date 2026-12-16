@@ -1320,6 +1320,14 @@ main > [data-part="signout"] {
   text-align: start;
   vertical-align: top;
 }
+.nd-ndf-edit {
+  margin-block-start: var(--space-4);
+}
+.nd-ndf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 /* 項目の中身を入れ替えて開く欄の、見出し（「‹ 一覧 / 開いているもの」）と、下に並べる確定・キャンセル */
 .nd-pane-heading {
   display: flex;
@@ -2049,6 +2057,10 @@ main > [data-part="signout"] {
   padding-inline-start: var(--space-3);
   border-inline-start: 2px solid var(--color-border);
 }
+/* 続けて許可には名前の列が無いので、左端から出す（#895） */
+[data-part="auth-setup-wizard"] .nd-auth-progress {
+  margin-inline-start: 0;
+}
 /* タブレットの幅では、補足を下の段に回す */
 @media (max-width: 1023px) {
   .nd-auth-line {
@@ -2222,8 +2234,8 @@ main > [data-part="signout"] {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。待機中と前工程待ちの件数は、実行中・承認待ち・失敗の件数があればパネルで読む */
-  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="approval"], [data-group="failed"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
+  /* 今の工程の幅を残す。中断・待機中・前工程待ちの件数は、実行中・承認待ち・失敗の件数があればパネルで読む。中断があれば、待機中と前工程待ちもパネルで読む */
+  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="approval"], [data-group="failed"]) ~ [data-group="paused"], :is([data-group="running"], [data-group="approval"], [data-group="failed"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }
 }

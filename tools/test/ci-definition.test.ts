@@ -1225,6 +1225,13 @@ describe("CI の定義", () => {
     expect(integrationJobViolations(ci, files)).toEqual([]);
   });
 
+  it("PostgreSQL のイメージは、匿名の取得を断られる Docker Hub でなく public.ecr.aws から、1 つの要約値で取る", () => {
+    const images = workflows.flatMap((workflow) => workflow.text.match(/\S*postgres:\S*@sha256:\S+/g) ?? []);
+    expect(images.length).toBeGreaterThan(0);
+    expect(new Set(images).size).toBe(1);
+    expect(images[0]).toMatch(/^public\.ecr\.aws\/docker\/library\/postgres:/);
+  });
+
   it("ジョブの名前がワークフローの間で重ならない", () => {
     expect(duplicatedJobs(workflows)).toEqual([]);
   });

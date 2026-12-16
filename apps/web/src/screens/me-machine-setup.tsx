@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
-import { routePath, titleKeyOf } from "../routes/route-table.ts";
+import { authSetupPath, routePath, titleKeyOf } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -338,12 +338,11 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
   }
   if (finished) {
     // 更新では、登録の ID が今あるマシンの ID と違うので、マシンを指さずに開く
-    const auth = new URLSearchParams({ ...(value.update ? {} : { machine: machineId }), item: "auth" });
     return (
       <div data-step="done">
         <p role="status">{t(value.update ? "screens.me.setup.updated" : "screens.me.setup.done", { name: value.name ?? "" })}</p>
         <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-        <Link className="nd-button" data-variant="primary" to={`${routePath("R19")}?${auth}`}>
+        <Link className="nd-button" data-variant="primary" to={authSetupPath(value.update ? undefined : machineId)}>
           {t("screens.me.setup.nextAuth")}
         </Link>
       </div>

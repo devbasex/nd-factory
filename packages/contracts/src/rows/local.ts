@@ -645,12 +645,27 @@ export const NDF_SETTINGS_MAX = 500;
 export const NDF_SCOPES_MAX = 16;
 export const NDF_SETTING_VALUE_MAX = 4_000;
 export const NDF_SETTING_TEXT_MAX = 1_000;
-const ndfSettingKey = z.string().min(1).max(200);
+export const ndfSettingKey = z.string().min(1).max(200);
 // スコープ・区分・使わなかった理由の語は NDF が決める。NDF が語を足しても受けられるよう、形だけを縛る
 const ndfSettingWord = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 const ndfSettingPath = z.string().min(1).max(300).nullable();
 
-// キーの定義（`ndf settings schema`）のうち、画面が使うもの。pending は、NDF がまだこの設定を使わないこと（書いても動きは変わらない）
+// 画面から値を入れられるキーの形（NDF の定義の JSON Schema のうち、1 つの欄で表せるもの）。ほかの語を使う定義には付けず、変えられないキーとして扱う
+export const ndfSettingRule = z.strictObject({
+  type: z.enum(["string", "integer", "number", "boolean"]),
+  enum: z.array(z.union([z.string().max(200), z.number()])).min(1).max(100).optional(),
+  minimum: z.number().optional(),
+  maximum: z.number().optional(),
+  exclusiveMinimum: z.number().optional(),
+  exclusiveMaximum: z.number().optional(),
+  minLength: z.int().min(0).optional(),
+  maxLength: z.int().min(0).optional(),
+  pattern: z.string().min(1).max(500).optional(),
+});
+export type NdfSettingRule = z.infer<typeof ndfSettingRule>;
+
+// キーの定義（`ndf settings schema`）のうち、画面が使うもの。pending は、NDF がまだこの設定を使わないこと（書いても動きは変わらない）。
+// settable は NDF がコマンドからの書き込みを受けるか、managed は別の画面で決めるので ndf設定では変えないこと。rule とこの 2 つを付けない前の nd ランタイムのキーは、変えられない
 export const ndfSettingDefinition = z.strictObject({
   key: ndfSettingKey,
   description: z.string().max(NDF_SETTING_TEXT_MAX),
@@ -659,6 +674,9 @@ export const ndfSettingDefinition = z.strictObject({
   class: ndfSettingWord,
   scopes: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
   pending: z.boolean(),
+  settable: z.boolean().optional(),
+  rule: ndfSettingRule.optional(),
+  managed: z.literal("concurrency").optional(),
 });
 export type NdfSettingDefinition = z.infer<typeof ndfSettingDefinition>;
 
@@ -671,13 +689,15 @@ const ndfScopeValue = {
 };
 const checkOmitted = (v: { value: string | null; omitted?: string | undefined }): boolean => (v.value === null) === (v.omitted !== undefined);
 const OMITTED = { message: "値が無いのは、送らなかった理由があるときだけ" };
-// 効いている値と、決めたスコープ（`ndf settings list`）。unused は使わなかった値と、その理由。merged は重ねて 1 つの値にしたスコープ
+// 効いている値と、決めたスコープ（`ndf settings list`）。unused は使わなかった値と、その理由。merged は重ねて 1 つの値にしたスコープ。
+// after_removal は、removed のスコープの値を消した後に効く値と、決めるスコープ（NDF に、そのスコープの無い設定を読ませた答え）
 export const ndfSettingValue = z
   .strictObject({
     key: ndfSettingKey,
     ...ndfScopeValue,
     merged: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
     unused: z.array(z.strictObject({ ...ndfScopeValue, reason: ndfSettingWord }).refine(checkOmitted, OMITTED)).max(NDF_SCOPES_MAX),
+    after_removal: z.array(z.strictObject({ ...ndfScopeValue, removed: ndfSettingWord }).refine(checkOmitted, OMITTED)).max(NDF_SCOPES_MAX).optional(),
   })
   .refine(checkOmitted, OMITTED);
 export type NdfSettingValue = z.infer<typeof ndfSettingValue>;
@@ -687,7 +707,8 @@ export type NdfSettingValue = z.infer<typeof ndfSettingValue>;
 export const ndfSettingProblem = z.strictObject({ code: z.enum(["unsupported", "format_unknown", "ndf_missing", "unreadable"]), text: z.string().max(NDF_SETTING_TEXT_MAX) });
 export type NdfSettingProblem = z.infer<typeof ndfSettingProblem>;
 
-// 見る場所 1 つの読み取り。definitions_digest はキーの定義の要約値で、読めなければ null。unknown は、その NDF が知らないキー
+// 見る場所 1 つの読み取り。definitions_digest はキーの定義の要約値で、読めなければ null。unknown は、その NDF が知らないキー。
+// undelivered は、PC の設定をこの場所の NDF へ渡せなかったスコープと、NDF の断った理由
 export const ndfSettingReading = z.strictObject({
   place: containerId,
   ndf_version: z.string().min(1).max(64).nullable(),
@@ -695,6 +716,7 @@ export const ndfSettingReading = z.strictObject({
   problem: ndfSettingProblem.nullable(),
   values: z.array(ndfSettingValue).max(NDF_SETTINGS_MAX),
   unknown: z.array(z.strictObject({ key: ndfSettingKey, scope: ndfSettingWord, path: ndfSettingPath })).max(NDF_SETTINGS_MAX),
+  undelivered: z.array(z.strictObject({ scope: ndfSettingWord, text: z.string().max(NDF_SETTING_TEXT_MAX) })).max(NDF_SCOPES_MAX).optional(),
   read_at: utcDateTime,
 });
 export type NdfSettingReading = z.infer<typeof ndfSettingReading>;
@@ -714,6 +736,52 @@ export const ndfSchemaKey = (row: Pick<NdfSchemaRow, "machine_id" | "digest">): 
 export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: containerId, viewed_at: utcDateTime, expire_at: expireAt });
 export type NdfViewRow = z.infer<typeof ndfViewRow>;
 export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
+
+// 画面から変えられるスコープ。コンテナとリポジトリは、まだ変えられない
+export const ndfWritableScope = z.enum(["user", "pc"]);
+export type NdfWritableScope = z.infer<typeof ndfWritableScope>;
+// 画面から書く値（値の JSON の文字列）の上限
+export const NDF_WRITTEN_VALUE_MAX = 1_000;
+// 画面に返す変更の数の上限（新しい順）
+export const NDF_CHANGES_SHOWN_MAX = 100;
+export const ndfWrittenValue = z.string().min(1).max(NDF_WRITTEN_VALUE_MAX);
+export const ndfWrittenSetting = z.strictObject({ key: ndfSettingKey, value: ndfWrittenValue });
+export type NdfWrittenSetting = z.infer<typeof ndfWrittenSetting>;
+
+// ユーザーの設定の正本の行（USER#<利用者> / NDF_SETTINGS）。version は、PC が受け取ったかを比べる版でもある
+export const ndfUserSettingsRow = overwriteRow(1, { user_id: idOf("usr"), values: z.array(ndfWrittenSetting).max(NDF_SETTINGS_MAX), updated_at: utcDateTime });
+export type NdfUserSettingsRow = z.infer<typeof ndfUserSettingsRow>;
+export const ndfUserSettingsKey = (row: Pick<NdfUserSettingsRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "NDF_SETTINGS" });
+
+// PC がユーザーの設定を受け取った結果の行（MACHINE#<マシン> / NDF_USER）。settings_version は最後に試した版で、problem は書けなかった理由（書けたら null）
+export const ndfUserReceiptRow = overwriteRow(1, { machine_id: idOf("mch"), settings_version: z.int().min(1), problem: z.string().max(NDF_SETTING_TEXT_MAX).nullable(), reported_at: utcDateTime });
+export type NdfUserReceiptRow = z.infer<typeof ndfUserReceiptRow>;
+export const ndfUserReceiptKey = (row: Pick<NdfUserReceiptRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_USER" });
+
+// 変更 1 つの行。所有PC の変更は MACHINE#<マシン>、ユーザーの変更は USER#<利用者> の下の NDF_CHANGE#<変更の ID>。value が null なら削除。
+// pending 渡す前・handed PC に渡した（結果待ち）・applied 反映した（ユーザーの変更は保存した）・conflict 待つ間に PC の値が変わった・
+// failed PC が断った・withdrawn 取り下げたか、後の変更に置き換えた。expected は画面で見ていた値、current は断ったときの PC の値。
+// settings_version は、ユーザーの変更を保存した版
+export const ndfChangeState = z.enum(["pending", "handed", "applied", "conflict", "failed", "withdrawn"]);
+export type NdfChangeState = z.infer<typeof ndfChangeState>;
+const seenValue = z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable();
+export const ndfChangeRow = overwriteRow(1, {
+  change_id: idOf("nsc"),
+  user_id: idOf("usr"),
+  machine_id: idOf("mch").nullable(),
+  key: ndfSettingKey,
+  value: ndfWrittenValue.nullable(),
+  expected: seenValue,
+  state: ndfChangeState,
+  current: seenValue,
+  text: z.string().max(NDF_SETTING_TEXT_MAX),
+  settings_version: z.int().min(1).nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type NdfChangeRow = z.infer<typeof ndfChangeRow>;
+export const ndfChangeKey = (row: Pick<NdfChangeRow, "change_id" | "user_id" | "machine_id">): RowKey => ({ pk: row.machine_id === null ? `USER#${row.user_id}` : `MACHINE#${row.machine_id}`, sk: `NDF_CHANGE#${row.change_id}` });
 
 // ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
 
@@ -867,6 +935,9 @@ export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessio
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
 export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
+export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
+export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
+export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

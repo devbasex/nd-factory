@@ -107,7 +107,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], deliverSettings: async () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -122,6 +122,25 @@ const DONE = { session_id: SES, generation: 1 };
 const sessionCreates = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "create" && c.includes(NAMES.container));
 
 describe("始める・停止・再開・削除", () => {
+  it("ユーザーと所有PC の ndf設定は、始めるときも再開するときも、Claude Code を起動する前に渡す。渡せなくても始める（#752）", async () => {
+    const docker = fakeDocker();
+    const started: boolean[] = [];
+    const problems: string[] = [];
+    const deliverSettings = async (sessionId: string, container: string): Promise<void> => {
+      expect([sessionId, container]).toEqual([SES, NAMES.container]);
+      started.push(docker.calls.some((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
+      docker.calls.length = 0;
+      throw new Error("docker が応えない");
+    };
+    const m = manager(docker, { deliverSettings, onProblem: (code: string) => problems.push(code) });
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    await process(m, instruction({ generation: 2, kind: "stop" }));
+    docker.calls.length = 0;
+    expect(await process(m, instruction({ generation: 3, kind: "start" }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+    expect(started).toEqual([false, false]);
+    expect(problems).toEqual(["ndf_settings_not_delivered", "ndf_settings_not_delivered"]);
+  });
+
   it("イメージ・コンテナ・リポジトリ・Claude の順に進め、段階を知らせる", async () => {
     const docker = fakeDocker();
     const steps: string[] = [];
@@ -1192,6 +1211,37 @@ esac
     return { args: (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1), limit: await readFile(join(root, "limit"), "utf8"), environment: Object.fromEntries((await readFile(join(root, "environment"), "utf8")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
   };
   const resolved = (limit: number): string => JSON.stringify({ metrics: { limit } });
+
+  it.each([
+    ["再開した会話が選択画面で止まっていれば、止めずに残す", true, "❯ Continue as ops@example.com\n\n enter to confirm", 0],
+    ["再開した会話が、分からない画面で止まっていれば失敗にする", true, "ops@example.com", 14],
+    ["初めての会話が選択画面で止まっていれば失敗にする", false, "❯ Continue as ops@example.com\n\n enter to confirm", 14],
+  ])("start: %s。端末の画面の中身は出力しない（#903）", async (_name, resumes, screen, expected) => {
+    const bin = join(root, "bin");
+    const projects = join(root, ".claude", "projects", "web");
+    for (const dir of [join(root, "web"), join(root, ".nd"), bin, projects]) await mkdir(dir, { recursive: true });
+    await writeFile(join(root, ".claude.json"), JSON.stringify({ projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } }));
+    if (resumes) await writeFile(join(projects, `${SES.slice(4)}.jsonl`), "");
+    const ndf = `#!/bin/bash
+case "$1 $2" in
+"relay spawn") touch "${root}/up" ;;
+"relay account") echo '{"items":[{}]}' ;;
+"relay ls") [ -e "${root}/up" ] && echo '{"items":[{"name":"session","running":true}]}' || echo '{"items":[]}' ;;
+*) echo '{"metrics":{}}' ;;
+esac
+`;
+    await writeFile(join(bin, "ndf"), ndf, { mode: 0o755 });
+    await writeFile(join(root, "screen"), screen);
+    await writeFile(join(bin, "tmux"), `#!/bin/bash\ncat "${root}/screen"\n`, { mode: 0o755 });
+    for (const name of ["sh", "node", "sleep"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const result = await new Promise<{ code: number; output: string }>((resolve) =>
+      execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), output: stdout + stderr })),
+    );
+    expect(result.code, result.output).toBe(expected);
+    expect(result.output).not.toContain("ops@example.com");
+    if (expected !== 0) expect(await readFile(join(root, ".nd", "screen.log"), "utf8")).toContain("ops@example.com");
+  });
 
   it("secrets・start: 標準入力の一覧を持ち主だけが読める所に置き、起動する Claude の環境変数だけに入れる。引数には載せない（#754）", async () => {
     const secrets = join(root, "secrets");

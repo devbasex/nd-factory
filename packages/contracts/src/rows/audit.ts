@@ -22,6 +22,9 @@ export const auditResult = z.strictObject({
   reasons: z.array(reasonCode),
 });
 
+export const auditSetting = z.strictObject({ scope: z.enum(["user", "pc"]), key: z.string().min(1).max(200), action: z.enum(["add", "change", "remove"]) });
+export type AuditSetting = z.infer<typeof auditSetting>;
+
 // 操作の記録（PROJECT#・USER#・TEAM#・ANON#<UTC の年月日> / <時刻>#<ID>）。記録を残す日数で TTL
 export const auditRow = auditRecordRow(1, {
   audit_id: idOf("aud"),
@@ -36,6 +39,8 @@ export const auditRow = auditRecordRow(1, {
   project_id: idOf("prj").optional(),
   // 要素の番号。要約の行は持たない
   item_index: z.int().min(0).optional(),
+  // ndf設定の変更（#752）で、どのスコープのどのキーを追加・変更・削除したか。値は書かない。成功した要素の行だけが持つ
+  setting: auditSetting.optional(),
   result: auditResult,
   expire_at: expireAt,
 });

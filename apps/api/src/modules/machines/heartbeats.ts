@@ -151,11 +151,12 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   }
 
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
-  const [interval, hasInputs, hasAuthLogins, settingsViewed] = await Promise.all([
+  const [interval, hasInputs, hasAuthLogins, settingsViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
     local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
     local.ndfSettingsViewed(deps.db, auth.machineId, nowMs),
+    local.hasNdfSettingChanges(deps.db, row, nowMs),
   ]);
   return {
     kind: "ok",
@@ -169,6 +170,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
       ...(settingsViewed === null ? {} : { ndf_settings_viewed: settingsViewed }),
+      ...(hasNdfChanges ? { has_ndf_setting_changes: true } : {}),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...(runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),

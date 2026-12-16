@@ -19,6 +19,7 @@
     "./runtime-manifest": "./src/auth/runtime-manifest.ts",
     "./sealed-code": "./src/sealed-code.ts",
     "./audit": "./src/audit.ts",
+    "./ndf-setting": "./src/ndf-setting.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",
     "./dispatch": "./src/dispatch/dispatch.ts"
