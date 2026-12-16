@@ -124,7 +124,7 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(m, instruction({ branch: "feature/login" }))).toEqual([{ ...DONE, kind: "running" }]);
     expect(steps).toEqual(["image", "access", "container", "repository", "claude"]);
     const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
-    expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["clone", "acme/web", "feature/login"], ["start", SES, "acme/web"]]);
+    expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["clone", "acme/web", "feature/login"], [expect.stringMatching(/^\d+$/)], ["update-ndf"], ["start", SES, "acme/web"]]);
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
     expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }], free_memory_bytes: 4096 });
   });
@@ -201,6 +201,34 @@ describe("始める・停止・再開・削除", () => {
     const started = docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
     expect(refreshes(docker)).toHaveLength(1);
     expect(docker.calls.indexOf(refreshes(docker)[0] as string[])).toBeGreaterThan(started);
+  });
+
+  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の手順を今の版に入れ替えて NDF を新しくする（#810）", async () => {
+    const docker = fakeDocker();
+    const inputs: string[] = [];
+    const m = manager(docker, {
+      docker: (async (args, opts) => {
+        if (args.includes("--user") && args[0] === "exec") inputs.push(opts?.input ?? "");
+        return await docker.runner(args, opts);
+      }) satisfies CommandRunner,
+    });
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    await process(m, instruction());
+    expect(order()).toEqual(["replace", "update-ndf", "start"]);
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+    docker.calls.length = 0;
+    await process(m, instruction({ generation: 3 }));
+    expect(order()).toEqual(["replace", "update-ndf", "start"]);
+    const script = await readFile(new URL("../session/session.sh", import.meta.url), "utf8");
+    expect(inputs).toEqual([script, script]);
+  });
+
+  it("NDF を新しくできなくても、今ある版で会話を始め、記録に残す（#810）", async () => {
+    const docker = fakeDocker();
+    docker.scripts["update-ndf"] = bad(1, "could not resolve host");
+    const problems: string[] = [];
+    expect(await process(manager(docker, { onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["session_ndf_not_updated"]);
   });
 
   it("二重の指示でも、コンテナは 1 つ。処理の途中と、結果を送る前の指示は、もう一度受けない", async () => {
@@ -737,7 +765,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
 
 describe("session.sh", () => {
   /** 偽の gh と git で手順を打ち、終了コードを返す */
-  const run = async (args: string[], gh: string, settings?: object): Promise<number> => {
+  const run = async (args: string[], gh: string, settings?: object, more: NodeJS.ProcessEnv = {}): Promise<number> => {
     const bin = join(root, "bin");
     await mkdir(join(root, "web", ".ndf"), { recursive: true });
     await mkdir(bin, { recursive: true });
@@ -745,7 +773,7 @@ describe("session.sh", () => {
     await writeFile(join(bin, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     if (settings !== undefined) await writeFile(join(root, "web", ".ndf", "release.json"), JSON.stringify(settings));
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
-    return await new Promise((resolve) => execFile("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, ND_WORK: root } }, (error) => resolve(error === null ? 0 : Number(error.code))));
+    return await new Promise((resolve) => execFile("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, ND_WORK: root, ...more } }, (error) => resolve(error === null ? 0 : Number(error.code))));
   };
 
   it.each([
@@ -768,9 +796,9 @@ describe("session.sh", () => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
   });
 
-  it("start: 起動する Claude に、! の入力を頼まず自分で起動する案内を渡す（#782）", async () => {
+  /** 偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す。`resolved` は `ndf relay context resolve` の出力 */
+  const spawned = async (resolved: string): Promise<{ args: string[]; limit: string }> => {
     const bin = join(root, "bin");
-    const conversation = SES.replace("ses_", "");
     await mkdir(join(root, "web"));
     await mkdir(join(root, ".nd"));
     await mkdir(bin);
@@ -778,7 +806,8 @@ describe("session.sh", () => {
     // 起動の代わりに引数を残し、hook の代わりにセッションファイルを書く
     const ndf = `#!/bin/sh
 case "$1 $2" in
-"relay spawn") shift 2; printf '%s\\0' "$@" > "${root}/spawned"; mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json" ;;
+"relay context") echo '${resolved}' ;;
+"relay spawn") shift 2; printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/limit"; printf '%s\\0' "$@" > "${root}/spawned"; mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json" ;;
 "relay account") echo '{"items":[{}]}' ;;
 "relay ls") echo '{"items":[]}' ;;
 *) echo '{"metrics":{}}' ;;
@@ -791,11 +820,59 @@ esac
       execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root } }, (error) => resolve(error === null ? 0 : error.code)),
     );
     expect(code).toBe(0);
-    const args = (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1);
+    return { args: (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1), limit: await readFile(join(root, "limit"), "utf8") };
+  };
+  const resolved = (limit: number): string => JSON.stringify({ metrics: { limit } });
+
+  it.each([
+    ["大きければ下げる（NDF 12.2.9 の既定）", resolved(600_000), "350000"],
+    ["小さければ変えない", resolved(300_000), ""],
+    ["読めなければ下げる", "", "350000"],
+  ])("start: 中継の運用上限が、通常の自動要約の動く量（約 36.7 万）より小さい: %s（#810）", async (_name, output, limit) => {
+    expect((await spawned(output)).limit).toBe(limit);
+  });
+
+  it("start: 起動する Claude に、! の入力を頼まず自分で起動する案内を渡す（#782）", async () => {
+    const conversation = SES.replace("ses_", "");
+    const { args } = await spawned(resolved(350_000));
     const at = args.indexOf("--append-system-prompt");
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
     for (const part of [/画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+  });
+
+  it("ndf-entry: ndf は、入っているプラグインの版を呼ぶ。プラグインが新しくなれば、次から新しい版になる（#810）", async () => {
+    const entry = join(root, "ndf");
+    const plugins = join(root, ".claude", "plugins");
+    await mkdir(plugins, { recursive: true });
+    const sh = async (args: string[]): Promise<string> =>
+      await new Promise((resolve, reject) => execFile("bash", args, { env: { PATH: env["PATH"] ?? "", HOME: root, ND_NDF_ENTRY: entry } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
+    await sh([fileURLToPath(new URL("../session/session.sh", import.meta.url)), "ndf-entry"]);
+    for (const version of ["12.2.9", "12.3.17"]) {
+      const installPath = join(root, version);
+      await mkdir(join(installPath, "bin"), { recursive: true });
+      await writeFile(join(installPath, "bin", "ndf"), `#!/bin/sh\necho "${version} $*"\n`, { mode: 0o755 });
+      await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": [{ scope: "user", installPath }] } }));
+      expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe(`${version} relay ls\n`);
+    }
+  });
+
+  it.each([
+    ["イメージの中の版を指していれば、公開のリポジトリに替えてから更新する", { source: "directory", path: "/opt/ai-plugins" }, "plugin marketplace add https://github.com/devbasex/ai-plugins.git"],
+    ["ほかの取得元なら、替えずに更新する", { source: "git", url: "https://example.com/fork.git" }, "plugin marketplace update ai-plugins"],
+  ])("update-ndf: %s（#810）", async (_name, source, market) => {
+    const bin = join(root, "bin");
+    const plugins = join(root, ".claude", "plugins");
+    const settings = join(root, ".claude", "settings.json");
+    await mkdir(bin);
+    await mkdir(plugins, { recursive: true });
+    await writeFile(join(plugins, "known_marketplaces.json"), JSON.stringify({ "ai-plugins": { source } }));
+    await writeFile(settings, JSON.stringify({ model: "opus", extraKnownMarketplaces: { "ai-plugins": { source } } }));
+    for (const name of ["claude", "ndf"]) await writeFile(join(bin, name), `#!/bin/sh\necho "$*" >> "${root}/${name}.log"\n`, { mode: 0o755 });
+    expect(await run(["update-ndf"], "", undefined, { HOME: root })).toBe(0);
+    expect((await readFile(join(root, "claude.log"), "utf8")).trim().split("\n")).toEqual([market, "plugin update ndf@ai-plugins -y --scope user"]);
+    const want = source.source === "directory" ? { source: "git", url: "https://github.com/devbasex/ai-plugins.git" } : source;
+    expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({ model: "opus", extraKnownMarketplaces: { "ai-plugins": { source: want } } });
   });
 
   it("hold: 渡した秒だけ待って終わる", async () => {

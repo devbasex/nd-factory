@@ -8,6 +8,8 @@ relay=${ND_RELAY:-/nd-relay}
 fail() { echo "$2" >&2; exit "$1"; }
 clone_dir() { echo "$work/${1##*/}"; }
 wrapper=session
+# 中継（ndf relay）の運用上限の、上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替えるよう、これより大きければ下げる
+context_limit_max=350000
 # セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る
 guide='利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。
 - 利用者に「! で始まるコマンドを入力欄に打って」と頼まない。
@@ -165,6 +167,34 @@ share)
   find "$work" -path "$work/.nd" -prune -o -type d -perm /070 -exec setfacl -P -m "$acl,d:u:1000:rwX,d:u:100999:rwX" {} + -o -type f -perm /070 -exec setfacl -P -m "$acl" {} +
   ;;
 
+# root で打つ。`ndf` の入口を、入っている NDF のプラグインを呼ぶものに置き換える。イメージに入れた版を直に指すと、プラグインを新しくしても
+# 古い版が動き、中継も「動いている導入先と一致する導入が無い」と自分の更新を飛ばす（#810）。プラグインが読めなければ、イメージの版を呼ぶ
+ndf-entry)
+  entry=${ND_NDF_ENTRY:-/usr/local/bin/ndf}
+  cat > "$entry.new" << 'EOF'
+#!/bin/sh
+root=$(jq -r '.plugins["ndf@ai-plugins"][]? | select(.scope == "user") | .installPath' "$HOME/.claude/plugins/installed_plugins.json" 2> /dev/null)
+[ -x "$root/bin/ndf" ] || root=/opt/ai-plugins/plugins/ndf
+exec "$root/bin/ndf" "$@"
+EOF
+  chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
+  ;;
+
+# NDF のプラグインを、公開のリポジトリの新しい版にする。続く `ndf --version` で、新しい版の実行環境も用意する
+update-ndf)
+  plugins=$HOME/.claude/plugins settings=$HOME/.claude/settings.json url=https://github.com/devbasex/ai-plugins.git
+  if [ "$(jq -r '.["ai-plugins"].source.path // empty' "$plugins/known_marketplaces.json")" = /opt/ai-plugins ]; then
+    # イメージの中の決まった版を指したままでは、新しい版が見つからない。Claude Code は、設定と違う取得元の追加を断るので、設定を先に変える
+    changed=$(jq --arg url "$url" '.extraKnownMarketplaces["ai-plugins"].source = {source: "git", url: $url}' "$settings")
+    printf '%s\n' "$changed" > "$settings"
+    timeout 150 claude plugin marketplace add "$url" >&2
+  else
+    timeout 150 claude plugin marketplace update ai-plugins >&2
+  fi
+  timeout 120 claude plugin update ndf@ai-plugins -y --scope user >&2
+  timeout 240 ndf --version
+  ;;
+
 # Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける
 start)
   id=$2 dir=$(clone_dir "$3")
@@ -184,7 +214,10 @@ start)
     if find -L "$HOME/.claude/projects" -maxdepth 2 -name "$last.jsonl" | grep -q .; then how=--resume; else how=--session-id; fi
     rm -f "$relay/$id/sessions/"*.json
     trust "$dir"
-    ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
+    lower=()
+    [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$context_limit_max" ] || lower=("NDF_CONTEXT_LIMIT=$context_limit_max")
+    env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
