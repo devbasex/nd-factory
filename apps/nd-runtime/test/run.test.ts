@@ -574,10 +574,10 @@ describe("runCommand: status", () => {
     // 会話ログを変えずに何度書き換えても、要求は増えず、最後の値だけがハートビートに載る
     const before = h.server.chunkRequests.length;
     for (const cost of [1.5, 2]) {
-      await writeStatusFile(h.fake.relay, "w-org", sampleStatus({ cost_usd: cost }));
+      await writeStatusFile(h.fake.relay, "w-org", sampleStatus({ usd_metered: cost }));
       await h.runFor(4_000);
     }
-    const second = sampleStatus({ updated_at: "2026-12-10T01:09:00Z", cost_usd: 2.5 });
+    const second = sampleStatus({ updated_at: "2026-12-10T01:09:00Z", usd_metered: 2.5 });
     await writeStatusFile(h.fake.relay, "w-org", second);
     await h.runUntil(() => allStatuses().length >= 2);
     expect(allStatuses()[1]).toMatchObject({ status: second });
@@ -2126,6 +2126,43 @@ describe("runCommand: 会話の状態", () => {
     const before = h.server.settingReports.length;
     await h.runFor(200_000);
     expect(h.server.settingReports).toHaveLength(before);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("ndf設定: 画面で変えた値を PC のファイルへ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。一時停止の間は受け取らない（#752）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const fake = fakeDocker(await relayRoot(h), { ps: [] });
+    const output = (items: object[]) => ({ code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.3.20" } }), stderr: "" });
+    const received: [string, string | undefined][] = [];
+    const collector = createCollectorContext(
+      async (args, opts) => {
+        if (!args.includes("settings") && !args.some((arg) => arg.includes("ndf"))) return await fake.run(args, opts);
+        if (args.includes("receive")) return received.push([args[args.indexOf("--scope") + 1] ?? "", opts?.input]), output([]);
+        if (args.at(-1) === "schema") return output([{ kind: "setting-definition", key: "sample.limit", type: "integer", description: "見本", scopes: ["user", "pc"], class: "normal", settable: true, pending: false }]);
+        return args.at(-1) === "list" ? output([{ kind: "setting", key: "sample.limit", value: received.length, scope: "pc", unused: [] }]) : { code: 1, stdout: "", stderr: "" };
+      },
+      {},
+      join(h.dir, "nd-runtime.mjs"),
+    );
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return { code: args[0] === "image" ? 0 : 1, stdout: "", stderr: "" };
+    };
+    await writeFile(join(h.dir, "paused"), "");
+    h.server.settingChanges = { user: { version: 1, values: [{ key: "sample.limit", value: "4" }] }, changes: [{ change_id: "nsc_01890a5d-ac96-774b-bcce-0000000000a1", key: "sample.limit", value: "8", expected: null }] };
+    h.start({ collector, sessionDocker });
+    await h.runFor(70_000);
+    expect(h.server.paths.some((p) => p.endsWith("/ndf_settings/list"))).toBe(false);
+    await rm(join(h.dir, "paused"));
+    const report = () => h!.server.settingReports.filter((r) => r.reading.place === id).at(-1);
+    await h.runUntil(() => h!.server.settingResults.length > 0 && report()?.reading.values[0]?.value === "2");
+    expect(h.server.settingResults.flatMap((r) => r.results)).toMatchObject([{ state: "applied" }]);
+    expect(h.server.settingResults.flatMap((r) => r.user ?? [])).toEqual([{ version: 1, problem: null }]);
+    const text = (scope: string): Promise<string> => readFile(join(h!.fake.home, ".config", "ndf", "settings", `${scope}.json`), "utf8");
+    expect(JSON.parse(await text("pc"))).toEqual({ version: 1, sample: { limit: 8 } });
+    expect(received).toEqual([["user", await text("user")], ["pc", await text("pc")]]);
     expect(h.server.invalid).toBe(0);
   });
 

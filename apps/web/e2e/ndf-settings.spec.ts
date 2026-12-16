@@ -12,7 +12,12 @@ const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const TURNS = "implement.fix_turns";
 const LONG = "review.reviewers_that_have_a_rather_long_key_name";
 
+const CHANGE = "nsc_01935b4e-7c2a-7d10-8f3e-00000000f001";
+
 type Row = Record<string, unknown>;
+
+const changesOf = (changes: Row[] = [], over: Row = {}): Row => ({ ok: true, item: { machine_id: MACHINE, user_values: [{ key: TURNS, value: "3" }], user_problems: [], changes, ...over } });
+const change = (over: Row = {}): Row => ({ change_id: CHANGE, scope: "pc", key: TURNS, value: "8", state: "pending", current: null, text: "", delivered: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
 
 const definition = (key: string, over: Row = {}): Row => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, ...over });
 const value = (key: string, over: Row = {}): Row => ({ key, scope: "default", value: "null", path: null, merged: [], unused: [], ...over });
@@ -23,12 +28,12 @@ const reading = (over: Row = {}): Row => ({
   ndf_version: "12.3.19",
   problem: null,
   definitions: [
-    definition(TURNS, { description: "失敗を直す回数の上限", unit: "回" }),
+    definition(TURNS, { description: "失敗を直す回数の上限", unit: "回", settable: true, rule: { type: "integer", minimum: 1, maximum: 9 } }),
     definition(LONG, { description: "レビューに使う AI の一覧です。長い説明でも、狭い画面の横にはみ出さずに折り返して表示します。" }),
     definition("test.command", { class: "command", scopes: ["repo"] }),
   ],
   values: [
-    value(TURNS, { scope: "repo", value: "5", path: ".ndf/config.toml", unused: [{ scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml", reason: "overridden" }] }),
+    value(TURNS, { scope: "repo", value: "5", path: ".ndf/config.toml", unused: [{ scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml", reason: "overridden" }], after_removal: [{ removed: "user", scope: "repo", value: "5", path: ".ndf/config.toml" }] }),
     value(LONG, { value: JSON.stringify(["codex", "kiro", "claude", "a-very-long-reviewer-name-without-any-break-in-it"]) }),
     value("test.command", { scope: "repo", value: null, omitted: "command", path: ".ndf/config.toml" }),
   ],
@@ -60,6 +65,9 @@ async function serve(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld>
       },
     ]),
     "ndf_settings.list": listOf(rows),
+    "ndf_setting_changes.get": changesOf(),
+    "ndf_setting_changes.create": { ok: true, item: { change_id: CHANGE, state: "pending" } },
+    "ndf_setting_changes.withdraw": { ok: true, item: { change_id: CHANGE, state: "withdrawn" } },
   };
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
@@ -158,14 +166,90 @@ test("NDF が古いときと、まだ値が無いときは、その旨を出す"
   await expect(page.locator('[data-part="ndf-missing"]')).toContainText("PC から読み取っています");
 });
 
+test("所有PC の値を追加すると「反映前」と出し、PC が反映すると値が変わる（#752）", async ({ page }) => {
+  const world = await serve(page);
+  await signIn(page, `/me/ndf-settings?scope=pc&key=${TURNS}`);
+  const edit = page.locator('[data-part="ndf-edit"]');
+  await expect(edit).toContainText("今はリポジトリの値が効いています");
+  const field = edit.getByLabel("値（回）");
+  // 範囲の外の値は送らない
+  await field.fill("10");
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(edit).toContainText("設定できない値です");
+  expect(world.calls.some((call) => call.name === "ndf_setting_changes.create")).toBe(false);
+  await field.fill("8");
+  world.replies["ndf_setting_changes.get"] = changesOf([change()]);
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(edit.locator('[data-part="ndf-change"]')).toContainText("反映前");
+  expect(world.calls.find((call) => call.name === "ndf_setting_changes.create")?.item).toMatchObject({ machine_id: MACHINE, scope: "pc", key: TURNS, value: "8", expected: null });
+  await expect(page.locator('[data-part="ndf-changes"]')).toContainText(`所有PCの ${TURNS} を 8 回 に変更`);
+  // PC が書き、読み直した値が届いた後
+  world.replies["ndf_setting_changes.get"] = changesOf([change({ state: "applied", updated_at: new Date(Date.now() - 1_000).toISOString() })]);
+  world.replies["ndf_settings.list"] = listOf([reading({ values: [value(TURNS, { scope: "pc", value: "8", path: "~/.config/ndf/settings/pc.json" })] })]);
+  await expect(effective(page, TURNS)).toHaveText("8 回", { timeout: 15_000 });
+  await expect(edit.locator('[data-part="ndf-change"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="ndf-changes"]')).toContainText("反映済み");
+});
+
+test("ユーザーの値を追加して編集でき、オフラインの PC に渡るまで「反映前」と渡せた台数を出す（#752）", async ({ page }) => {
+  const world = await serve(page);
+  const onUser = (saved: string | null, changes: Row[]): Row => changesOf(changes, { user_values: saved === null ? [] : [{ key: TURNS, value: saved }] });
+  const sent = () => world.calls.filter((call) => call.name === "ndf_setting_changes.create").map((call) => call.item);
+  world.machine = { ...world.machine, state: "offline" };
+  world.replies["ndf_setting_changes.get"] = onUser(null, []);
+  await signIn(page, `/me/ndf-settings?scope=user&key=${TURNS}`);
+  const edit = page.locator('[data-part="ndf-edit"]');
+  // PC のファイルにだけある値は、保存の前に見せる
+  await expect(edit.locator('[data-part="ndf-file-only"]')).toContainText("3 回");
+  await edit.getByLabel("値（回）").fill("4");
+  world.replies["ndf_setting_changes.get"] = onUser("4", [change({ scope: "user", value: "4", state: "applied", delivered: { done: 1, total: 2, here_at: null } })]);
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(edit.locator('[data-part="ndf-change"]')).toContainText("反映前");
+  await expect(edit.locator('[data-part="ndf-change"]')).toContainText("反映済み 1 / 2 台");
+  await expect(edit.getByLabel("値（回）")).toHaveValue("4");
+  await edit.getByLabel("値（回）").fill("6");
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect.poll(sent).toMatchObject([
+    { scope: "user", key: TURNS, value: "4", expected: null },
+    { scope: "user", key: TURNS, value: "6", expected: "4" },
+  ]);
+});
+
+test("値の削除は、次に効く値とスコープを見せてから送る（#752）", async ({ page }) => {
+  const world = await serve(page);
+  await signIn(page, `/me/ndf-settings?key=${TURNS}`);
+  await page.getByRole("button", { name: "値を削除" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("リポジトリの値（5 回）が効きます");
+  await dialog.getByRole("button", { name: "値を削除" }).click();
+  await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.create")?.item).toMatchObject({ scope: "user", key: TURNS, value: null, expected: "3" });
+});
+
+test("行き違いは 2 つの値を見せて選び直せ、待っている変更は取り下げられ、変えられないキーは理由を出す（#752）", async ({ page }) => {
+  const world = await serve(page);
+  world.replies["ndf_setting_changes.get"] = changesOf([change({ state: "conflict", current: "6" })], { user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "形が違う" }] });
+  await signIn(page, `/me/ndf-settings?scope=pc&key=${TURNS}`);
+  const edit = page.locator('[data-part="ndf-edit"]');
+  await expect(edit).toContainText("今の値は 6 回、保存しようとした値は 8 回");
+  await expect(page.locator('[data-part="ndf-user-problem"]')).toContainText("acme-pc");
+  world.replies["ndf_setting_changes.get"] = changesOf([change()]);
+  await edit.getByRole("button", { name: "8 回 に変更" }).click();
+  await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.create")?.item).toMatchObject({ value: "8", expected: "6" });
+  await edit.getByRole("button", { name: "変更を取り下げる" }).click();
+  await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.withdraw")?.item).toEqual({ machine_id: MACHINE, change_id: CHANGE });
+  await setting(page, "test.command").getByRole("button").click();
+  await expect(setting(page, "test.command").locator("[data-blocked]")).toHaveAttribute("data-blocked", "notAllowed");
+});
+
 for (const width of [390, 834]) {
-  for (const colorScheme of ["light", "dark"] as const) {
+  for (const [colorScheme, open] of [["light", LONG], ["dark", TURNS]] as const) {
     test(`幅 ${width} px で、長いキーと値でも横にはみ出さず、文字の対比を満たす（${colorScheme}）`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme });
-      await serve(page);
-      await signIn(page, `/me/ndf-settings?key=${LONG}`);
-      await expect(setting(page, LONG).getByRole("table")).toBeVisible();
+      const world = await serve(page);
+      world.replies["ndf_setting_changes.get"] = changesOf([change(), change({ change_id: CHANGE.replace("f001", "f002"), key: LONG, state: "failed", text: "a-very-long-reason-without-any-break-in-it-a-very-long-reason-without-any-break-in-it" })]);
+      await signIn(page, `/me/ndf-settings?scope=pc&key=${open}`);
+      await expect(setting(page, open).getByRole("table")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(await smallTargets(page)).toEqual([]);
       expect(await overflowingLabels(page)).toEqual([]);

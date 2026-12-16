@@ -16,7 +16,6 @@ const statusOf = (over: Record<string, unknown> = {}): Record<string, unknown> =
   model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
   effort: "high",
   context: { used_tokens: 252000, used_percentage: 63, window_size: 400000 },
-  cost_usd: 1.25,
   rate_limits: { five_hour_used_percentage: 30, seven_day_used_percentage: 41 },
   claude_code_version: "2.1.0",
   workspace: { repository: "acme-app", branch: "main" },
@@ -68,7 +67,7 @@ const shown = (page: Page) => bar(page).locator("[data-cell]").filter({ visible:
 const details = (page: Page) => bar(page).getByRole("button", { name: "詳しく" });
 
 test("statusLine のコマンドを動かすと、その値が入力欄のすぐ下に 1 行で出て、端末の 1 行と合い、次の値に置き換わる。一覧の行と下端の帯にも出る（#772）", async ({ page }, testInfo) => {
-  expect(await rig.runStatusLine(SESSION, claudeInput(252_000, 1.28, 31))).toBe("Opus 5.5 · effort high · コンテキスト 252k · $1.28 · 5 時間 31% · 7 日 12%");
+  expect(await rig.runStatusLine(SESSION, claudeInput(252_000, 1.28, 31))).toBe("Opus 5.5 · effort high · コンテキスト 252k · 5 時間 31% · 7 日 12%");
   await rig.start();
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await serveLocal(page, worldFrom(rig));
@@ -88,7 +87,7 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   }
   expect(await smallTargets(page)).toEqual([]);
   await details(page).click();
-  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k / 350k", "$1.28", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k / 350k", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   expect(await fits(page)).toBe(true);
 
   // 会話が進むと、再読み込みなしで置き換わる
@@ -96,7 +95,8 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   await rig.addSession(SESSION, `${humanLine(1)}\n${humanLine(2)}\n`);
   await expect(bar(page)).toContainText("コンテキスト 340k / 350k（注意）", { timeout: 15_000 });
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
-  await expect(bar(page)).toContainText("$2.50");
+  // 月額固定では、API 換算のドルをどこにも出さない（#884）
+  await expect(page.locator("body")).not.toContainText("$");
   // 警告の利用上限は、閉じても見える
   await details(page).click();
   await expect(shown(page)).toHaveText(["Opus 5.5", /コンテキスト 340k \/ 350k（注意）/, /5 時間 96%（警告）/]);
@@ -109,6 +109,17 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   else await expect(account).toHaveText("acme-dev 5 時間 96% 7 日 12%");
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
+});
+
+test("従量のセッションでは、端末の 1 行と「詳しく」に費用のドルが出る（#884）", async ({ page }) => {
+  const line = await rig.runStatusLine(SESSION, { ...claudeInput(252_000, 1.28, 0), rate_limits: undefined }, { CLAUDE_CODE_USE_BEDROCK: "1" });
+  expect(line).toBe("Opus 5.5 · effort high · コンテキスト 252k · $1.28");
+  await rig.start();
+  await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  await serveLocal(page, worldFrom(rig));
+  await signIn(page, urlOf());
+  await details(page).click();
+  await expect(bar(page).locator('[data-cell="cost"]')).toHaveText("$1.28");
 });
 
 test("nd ランタイムは開発コンテナの会話だけを送り、PC のシェルで始めた会話は送らない", async () => {

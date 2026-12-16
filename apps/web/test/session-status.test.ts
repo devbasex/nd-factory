@@ -17,7 +17,7 @@ const full = (over: Partial<LocalSessionStatus> = {}): LocalSessionStatus => ({
   model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
   effort: "high",
   context: { used_tokens: 85800, used_percentage: 42.9, window_size: 200000 },
-  cost_usd: 1.837,
+  usd_metered: 1.837,
   rate_limits: { five_hour_used_percentage: 86.2, seven_day_used_percentage: 41 },
   claude_code_version: "2.1.0",
   workspace: { repository: "acme-app", branch: "main" },
@@ -75,7 +75,7 @@ describe("statusCells", () => {
   it("欠けた項目と範囲の外の使用率と空の文字は出さず、ほかの項目は残す", () => {
     expect(brief(statusCells({ schema: 1, updated_at: ago(0), effort: "high" }, NOW).cells)).toEqual(["effort:high:plain", `updated:${ago(0)}:plain`]);
     expect(statusCells({ schema: 1, updated_at: ago(0), context: { used_percentage: 42 } }, NOW).cells.map((c) => c.id)).toEqual(["updated"]);
-    expect(statusCells(limits(-1, 100.1, { cost_usd: -1, effort: "" }), NOW).cells.map((c) => c.id)).toEqual(["model", "context", "updated", "workspace", "version", "account"]);
+    expect(statusCells(limits(-1, 100.1, { usd_metered: -1, effort: "" }), NOW).cells.map((c) => c.id)).toEqual(["model", "context", "updated", "workspace", "version", "account"]);
     expect(statusCells(full({ workspace: { branch: "main" } }), NOW).cells.find((c) => c.id === "workspace")?.text).toBe("main");
   });
 
@@ -117,6 +117,14 @@ describe("SessionStatusBar", () => {
     expect(host.querySelector(".nd-status")?.getAttribute("data-open")).toBe("true");
     expect(buttonNamed(host, "詳しく")?.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector("[data-stale]")?.getAttribute("data-stale")).toBe("false");
+  });
+
+  it("費用の無い（月額固定の）セッションでは、「詳しく」を開いてもドルが出ない（#884）", () => {
+    const { usd_metered: _omitted, ...flat } = full();
+    const host = bar(flat);
+    click(buttonNamed(host, "詳しく"));
+    expect(host.querySelector('[data-cell="cost"]')).toBeNull();
+    expect(host.textContent).not.toContain("$");
   });
 
   it.each([

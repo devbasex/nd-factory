@@ -20,7 +20,13 @@
                 "container",
                 "repo"
               ],
-              "pending": false
+              "pending": false,
+              "settable": true,
+              "managed": "concurrency",
+              "rule": {
+                "type": "integer",
+                "minimum": 1
+              }
             },
             {
               "key": "relay.context_limit",
@@ -34,7 +40,12 @@
                 "container",
                 "repo"
               ],
-              "pending": false
+              "pending": false,
+              "settable": true,
+              "rule": {
+                "type": "integer",
+                "minimum": 1
+              }
             },
             {
               "key": "run.checks",
@@ -86,6 +97,20 @@
                   "value": "250000",
                   "path": "~/.config/ndf/settings/pc.json",
                   "reason": "overridden"
+                }
+              ],
+              "after_removal": [
+                {
+                  "removed": "user",
+                  "scope": "repo",
+                  "value": "400000",
+                  "path": ".ndf/project.json"
+                },
+                {
+                  "removed": "pc",
+                  "scope": "repo",
+                  "value": "400000",
+                  "path": ".ndf/project.json"
                 }
               ]
             },

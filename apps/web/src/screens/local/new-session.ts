@@ -1,5 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { containerKey } from "./session-list.ts";
 
 // 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、画面を持たない判定。
 // 選べるマシンと選べない理由・リポジトリの状態・勧める作業を決める
@@ -71,11 +72,12 @@ export function unregisteredRepos(candidates: readonly string[], registered: rea
 
 // ---- 開始の画面 ----
 
-/** リポジトリの状態。unknown は判定できない */
+/** リポジトリの状態。stopped は停止中のセッションがあること、interrupted はそこに中断したキューか実行もあること、unknown は判定できないこと */
 export type RepoSituation =
   | { kind: "ndfMissing" }
   | { kind: "noIssues" }
   | { kind: "openIssues"; count: number }
+  | { kind: "stopped"; container: ContainerRow }
   | { kind: "interrupted"; container: ContainerRow }
   | { kind: "runningElsewhere"; container: ContainerRow }
   | { kind: "unknown" };
@@ -85,6 +87,8 @@ export type SituationFacts = {
   self: Pick<ContainerRow, "session_id" | "repository">;
   // 自分のすべてのマシンのセッションのコンテナ。読めていなければ null
   containers: readonly ContainerRow[] | null;
+  // 中断したキューか実行のある、止まったセッションの鍵
+  interrupted: ReadonlySet<string>;
   // NDF の設定がリポジトリにあるか。読めなければ null
   ndf: boolean | null;
   // 開いている Issue の数。読めなければ null
@@ -106,18 +110,19 @@ export function knownRepository(containers: readonly ContainerRow[], repository:
 }
 
 /** 同じリポジトリの、開くか再開できるセッション。動いているものを先に見て、無ければ停止中のものにする。どちらも最後に使った 1 つを返す */
-export function existingSession(containers: readonly ContainerRow[], repository: string): Extract<RepoSituation, { container: ContainerRow }> | null {
+export function existingSession(containers: readonly ContainerRow[], repository: string): Extract<RepoSituation, { kind: "stopped" | "runningElsewhere" }> | null {
   const same = containers.filter((c) => sameRepo(c.repository, repository)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const running = same.find((c) => c.state === "running");
   if (running !== undefined) return { kind: "runningElsewhere", container: running };
   const stopped = same.find((c) => c.state === "stopped");
-  return stopped === undefined ? null : { kind: "interrupted", container: stopped };
+  return stopped === undefined ? null : { kind: "stopped", container: stopped };
 }
 
 /** 状態を、ほかのセッションの様子 → NDF の設定 → Issue の順に決める。決めるのに要る値が読めなければ unknown */
-export function repoSituation({ self, containers, ndf, openIssues }: SituationFacts): RepoSituation {
+export function repoSituation({ self, containers, interrupted, ndf, openIssues }: SituationFacts): RepoSituation {
   if (containers === null) return { kind: "unknown" };
   const existing = existingSession(containers.filter((c) => c.session_id !== self.session_id), self.repository);
+  if (existing?.kind === "stopped" && interrupted.has(containerKey(existing.container))) return { kind: "interrupted", container: existing.container };
   if (existing !== null) return existing;
   if (ndf === false) return { kind: "ndfMissing" };
   if (openIssues === null) return { kind: "unknown" };
@@ -135,7 +140,7 @@ export function suggestionFor(situation: RepoSituation): { heading: MessageKey; 
   if (situation.kind === "unknown") return null;
   const { heading, title, note } = keysOf(situation.kind);
   let action: Suggestion["action"];
-  if (situation.kind === "interrupted") action = { resume: situation.container };
+  if (situation.kind === "stopped" || situation.kind === "interrupted") action = { resume: situation.container };
   else if (situation.kind === "runningElsewhere") action = { open: situation.container };
   else action = { prompt: `local.start.suggest.${situation.kind}.prompt` };
   return { heading, suggestion: { title, note, action } };

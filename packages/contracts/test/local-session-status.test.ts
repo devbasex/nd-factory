@@ -8,7 +8,7 @@ const FULL = {
   model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" },
   effort: "high",
   context: { used_tokens: 85000, used_percentage: 42.5, window_size: 200000 },
-  cost_usd: 1.25,
+  usd_metered: 1.25,
   rate_limits: { five_hour_used_percentage: 10, seven_day_used_percentage: 20 },
   claude_code_version: "2.1.0",
   workspace: { repository: "acme-app", branch: "feature/x", commit: "4e1c9a7" },
@@ -45,8 +45,12 @@ describe("parseLocalSessionStatus", () => {
     expect(parseLocalSessionStatus({ ...FULL, extra: "x", model: { id: "m", unknown: 1 } })).toEqual({ ...FULL, model: { id: "m" } });
   });
 
+  it("前の nd ランタイムが送る API 換算の額（cost_usd）は、従量の費用と読まずに落とす（#884）", () => {
+    expect(parseLocalSessionStatus({ schema: 1, effort: "high", cost_usd: 1.25 })).toEqual({ schema: 1, effort: "high" });
+  });
+
   it("数でない使用率と上限を超えた文字列は、その項目だけ落ちてほかは残る", () => {
-    const parsed = parseLocalSessionStatus({ ...FULL, context: { used_percentage: "x", window_size: 200000 }, effort: "e".repeat(33), cost_usd: -1 });
+    const parsed = parseLocalSessionStatus({ ...FULL, context: { used_percentage: "x", window_size: 200000 }, effort: "e".repeat(33), usd_metered: -1 });
     expect(parsed).toEqual({
       schema: 1,
       updated_at: FULL.updated_at,
@@ -77,7 +81,7 @@ describe("parseLocalSessionStatus", () => {
   });
 
   it("値を書き換えない（丸めない）", () => {
-    expect(parseLocalSessionStatus({ schema: 1, cost_usd: 0.123456789 })?.cost_usd).toBe(0.123456789);
+    expect(parseLocalSessionStatus({ schema: 1, usd_metered: 0.123456789 })?.usd_metered).toBe(0.123456789);
   });
 
   it("上限の定数", () => {
@@ -95,6 +99,8 @@ describe("contextUsage", () => {
     [999_999, "999k"],
     [1_000_000, "1.0M"],
     [1_299_999, "1.2M"],
+    [9_999_999, "9.9M"],
+    [42_999_999, "42M"],
   ])("token の量 %d は %s と出す", (used_tokens, text) => {
     expect(contextUsage({ used_tokens })).toEqual({ text, level: "plain" });
   });

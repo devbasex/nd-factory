@@ -20,24 +20,25 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 // R19 の「NDF の認証」の項目（#626。machines.md の「画面からの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直し、認証を 1 つずつ外す。
 // 認証コードは、マシンが出した公開鍵でこのブラウザーの中で暗号化してから送り、平文はこの部品の入力欄の外へ出さない（送ったら消す）。
 // 認証はどれも同じ形の行（状態・名前・補足・操作）で並べ、ログインと外す処理の途中は、その行の下に続けて出す（#712）。
+// 進めているログインと、終わったログインの結果の部品は、R14 の続けて許可（me-ndf-auth-setup.tsx）も使う（#895）
 // ログインの途中は、マシンが URL とコードを出すまで間隔ごとに読み直す。待っている間は、どの段階でも処理中の印と、今していることの一文を出す（#691）
 
 export type NdfAuths = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "ndf_auths.get" }>>, { ok: true }>["item"];
-type Login = NdfAuths["logins"][number];
+export type Login = NdfAuths["logins"][number];
 type Status = NdfAuths["statuses"][number];
-type Kind = Status["kind"];
+export type Kind = Status["kind"];
 
 // 読み直す間隔（ミリ秒）
-const POLL_MS = 2_000;
+export const POLL_MS = 2_000;
 // マシンからの応答がこの長さ無ければ、応答が無いと出す（ミリ秒）。nd ランタイムは準備の間 20 秒ごとに知らせ直す
 const NO_RESPONSE_MS = 60_000;
 // 応答の無さを見直す間隔（ミリ秒）
 const STAGE_TICK_MS = 5_000;
-const OPEN_STATES: ReadonlySet<Login["state"]> = new Set(["requested", "waiting", "sent", "received"]);
+export const OPEN_STATES: ReadonlySet<Login["state"]> = new Set(["requested", "waiting", "sent", "received"]);
 const REQUIRED: readonly Kind[] = ["github", "claude"];
 const OPTIONAL: readonly Kind[] = ["codex", "kiro"];
 
-const KIND_KEYS: Record<Kind, { title: MessageKey; lead: MessageKey }> = {
+export const KIND_KEYS: Record<Kind, { title: MessageKey; lead: MessageKey }> = {
   github: { title: "settings.machines.auth.kinds.github", lead: "settings.machines.auth.leads.github" },
   claude: { title: "settings.machines.auth.kinds.claude", lead: "settings.machines.auth.leads.claude" },
   codex: { title: "settings.machines.auth.kinds.codex", lead: "settings.machines.auth.leads.codex" },
@@ -149,7 +150,7 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
       online={online}
       onStart={() => start(kind, name ?? undefined)}
       onRemove={() => setRemoving({ kind, name })}
-      open={{ client, io, machineId, reload }}
+      open={{ client, io, machineId, returnTo: routePath("R19"), reload }}
     />
   );
   // 登録したアカウントと、追加の途中のアカウントを 1 行ずつ並べる
@@ -201,7 +202,7 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
   );
 }
 
-const titleOf = (t: ReturnType<typeof useI18n>["t"], { kind, name }: RowKey): string => (name === null ? t(KIND_KEYS[kind].title) : `${t(KIND_KEYS[kind].title)} ${name}`);
+export const titleOf = (t: ReturnType<typeof useI18n>["t"], { kind, name }: RowKey): string => (name === null ? t(KIND_KEYS[kind].title) : `${t(KIND_KEYS[kind].title)} ${name}`);
 
 type RowProps = RowKey & {
   status: Status | null;
@@ -211,7 +212,7 @@ type RowProps = RowKey & {
   online: boolean;
   onStart: () => void;
   onRemove: () => void;
-  open: { client: RouteClient<"R19">; io: ScreenIo; machineId: string; reload: () => void };
+  open: Omit<OpenLoginProps<"R19">, "login" | "onRetry">;
 };
 
 // 認証 1 つの行。状態・名前・補足・操作を同じ列に置き、進めている処理はその行の下に続けて出す（#712）
@@ -316,7 +317,7 @@ function AddAccountRow({ busy, online, onAdd }: { busy: boolean; online: boolean
   );
 }
 
-function LoginResult({ login }: { login: Login }) {
+export function LoginResult({ login }: { login: Login }) {
   const { t } = useI18n();
   if (login.state === "succeeded") {
     // 成功は行の状態のラベルが示すので、見た目には重ねず、読み上げにだけ伝える（#711）
@@ -348,8 +349,19 @@ function OpenRemoval({ login }: { login: Login }) {
   );
 }
 
+type OpenLoginProps<R extends "R14" | "R19"> = {
+  login: Login;
+  client: RouteClient<R>;
+  io: ScreenIo;
+  machineId: string;
+  /** サインインの戻り先 */
+  returnTo: string;
+  reload: () => void;
+  onRetry: () => void;
+};
+
 // 進めているログイン 1 つ。その認証の行の下に出す。マシンの用意を待ち、URL とコードを出し、Claude アカウントは認証コードを暗号化して送る
-function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: Login; client: RouteClient<"R19">; io: ScreenIo; machineId: string; reload: () => void; onRetry: () => void }) {
+export function OpenLogin<R extends "R14" | "R19">({ login, client, io, machineId, returnTo, reload, onRetry }: OpenLoginProps<R>) {
   const { t, now } = useI18n();
   const [, setTick] = useState(0);
   // 読み直しで値が変わらなくても、応答の無さを見直す
@@ -359,7 +371,7 @@ function OpenLogin({ login, client, io, machineId, reload, onRetry }: { login: L
     return () => clearInterval(timer);
   }, [login.state]);
   const stage = loginStage(login, now());
-  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
   const online = io.online();
   const [code, setCode] = useState("");
   const [sealing, setSealing] = useState(false);

@@ -93,7 +93,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
     onClose();
     // 停止中なら、再開のボタンのある準備の画面へ移る
-    void navigate(kind === "interrupted" ? preparingPath(container.machine_id, container.session_id) : containerPath(feed, container));
+    void navigate(kind === "stopped" ? preparingPath(container.machine_id, container.session_id) : containerPath(feed, container));
   };
 
   const start = () => {
