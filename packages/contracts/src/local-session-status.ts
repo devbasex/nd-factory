@@ -24,11 +24,12 @@ export function usageLevel(used: number | undefined): { percent: number; level: 
   return { percent: Math.floor(used), level: used >= WARN_FROM ? "warn" : used >= NOTE_FROM ? "note" : "plain" };
 }
 
-// token の量の表し方。1,000 未満はそのまま、100 万未満は `252k`、100 万以上は `1.2M`。切り替えのしきい値に届く前に届いたと見せないよう、端数は切り捨てる
-function tokensText(tokens: number): string {
+// token の量の表し方。1,000 未満はそのまま、100 万未満は `252k`、100 万以上は `1.2M`、1,000 万以上は `42M`。切り替えのしきい値に届く前に届いたと見せないよう、端数は切り捨てる
+export function tokensText(tokens: number): string {
   if (tokens < 1_000) return String(tokens);
   if (tokens < 1_000_000) return `${Math.floor(tokens / 1_000)}k`;
-  return `${(Math.floor(tokens / 100_000) / 10).toFixed(1)}M`;
+  if (tokens < 10_000_000) return `${(Math.floor(tokens / 100_000) / 10).toFixed(1)}M`;
+  return `${Math.floor(tokens / 1_000_000)}M`;
 }
 
 // コンテキストの見せ方。画面と端末の 1 行が同じ決まりで出す。量を送らない古い nd ランタイムの値は、使用率とウィンドウの大きさから逆算する。
@@ -53,7 +54,9 @@ const fields = {
   model: { id: str(128), display_name: str(128) },
   effort: str(32),
   context: { used_tokens: z.int().min(0), used_percentage: pct, window_size: z.int().min(1) },
-  cost_usd: pct,
+  // 従量で払うセッションの費用。月額固定か、どちらか分からないセッションには付けない。
+  // 前の nd ランタイムは、どちらでも API 換算の額を `cost_usd` で送る。知らない項目として落ちるので、画面に出ない（#884）
+  usd_metered: pct,
   rate_limits: { five_hour_used_percentage: pct, seven_day_used_percentage: pct },
   claude_code_version: str(32),
   workspace: { repository: str(128), branch: str(256), commit },

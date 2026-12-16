@@ -48,9 +48,9 @@ export type RuntimeRig = {
   writeStatus(id: string, status: unknown): Promise<void>;
   /**
    * 開発コンテナの中で `hook-install` を打ち、その設定の `statusLine` のコマンドを、Claude Code と同じく標準入力に JSON を渡して動かす。
-   * 作業フォルダは、`acme/web` から取得した `main` のリポジトリにする。端末に出た文を返す
+   * 作業フォルダは、`acme/web` から取得した `main` のリポジトリにする。端末に出た文を返す。`env` は、会話の環境変数に足すもの
    */
-  runStatusLine(id: string, input: Record<string, unknown>): Promise<string>;
+  runStatusLine(id: string, input: Record<string, unknown>, env?: Record<string, string>): Promise<string>;
   /** 端末キーを作り、登録し、常駐を始める */
   start(): Promise<void>;
   close(): Promise<void>;
@@ -154,9 +154,9 @@ export async function createRuntimeRig(): Promise<RuntimeRig> {
     reported,
     addSession: (id, transcript) => putSession(id, transcript, { projects, sessions, containerId: CONTAINER_ID }),
     writeStatus: (id, status) => replaceFile(join(sessions, `${id}.status.json`), JSON.stringify(status)),
-    runStatusLine: async (id, input) => {
+    runStatusLine: async (id, input, more = {}) => {
       const command = await (statusLine ??= installStatusLine());
-      const child = spawn(command, { shell: true, env: { ...inside, CLAUDE_CONFIG_DIR: join(inside.HOME, ".claude", "ndf", "accounts", "acme-dev") }, stdio: "pipe" });
+      const child = spawn(command, { shell: true, env: { ...inside, CLAUDE_CONFIG_DIR: join(inside.HOME, ".claude", "ndf", "accounts", "acme-dev"), ...more }, stdio: "pipe" });
       let shown = "";
       child.stdout.on("data", (text: Buffer) => (shown += text.toString("utf8")));
       child.stderr.on("data", (text: Buffer) => log.push(text.toString("utf8")));

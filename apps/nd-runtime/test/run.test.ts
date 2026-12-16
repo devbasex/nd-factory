@@ -574,10 +574,10 @@ describe("runCommand: status", () => {
     // 会話ログを変えずに何度書き換えても、要求は増えず、最後の値だけがハートビートに載る
     const before = h.server.chunkRequests.length;
     for (const cost of [1.5, 2]) {
-      await writeStatusFile(h.fake.relay, "w-org", sampleStatus({ cost_usd: cost }));
+      await writeStatusFile(h.fake.relay, "w-org", sampleStatus({ usd_metered: cost }));
       await h.runFor(4_000);
     }
-    const second = sampleStatus({ updated_at: "2026-12-10T01:09:00Z", cost_usd: 2.5 });
+    const second = sampleStatus({ updated_at: "2026-12-10T01:09:00Z", usd_metered: 2.5 });
     await writeStatusFile(h.fake.relay, "w-org", second);
     await h.runUntil(() => allStatuses().length >= 2);
     expect(allStatuses()[1]).toMatchObject({ status: second });

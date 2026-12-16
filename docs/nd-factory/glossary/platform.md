@@ -34,7 +34,7 @@
 | リクエストの中で外へ働きかける操作 | — | 確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、リースの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作のリースだけ。中身が同じ送り直しは取り直す） | — | — | `docs/nd-factory/detail/api.md` |
 | 左ペイン | — | 640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 補助パネル | — | Claude セッションの会話の横に開く欄。進捗・実行の詳細・承認資料・判断資料のどれか 1 つを出す | — | — | `docs/nd-factory/detail/web-screens.md` |
-| 実行の詳細 | — | 補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用を出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 実行の詳細 | — | 補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出す。従量で払った実行には費用も出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 進捗 | — | 補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 進捗の帯 | — | Claude セッションの会話の見出しの下に留める、実行中・承認待ち・失敗・待機中の件数と今の工程。押すと進捗のパネルを開く。実行の無いセッションでは、無いことを出す | キューの帯 | — | `docs/nd-factory/detail/local-conversation.md` |
 | 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
