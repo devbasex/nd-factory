@@ -349,7 +349,10 @@
       "work_repository_exists": "You have already registered a work repository. Each person can have one",
       "repository_not_private": "This repository cannot be used because it could not be confirmed as private on GitHub. Check its visibility",
       "repository_in_project": "This repository is already in another of your projects. Your team can see it there, so it cannot be your work repository",
-      "repository_is_work": "This is your work repository. Adding it to another project would show it to your team"
+      "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
+      "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
+      "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
+      "value_too_long": "The value is too long. Keep it within 4,096 bytes"
     }
   },
   "held": {
@@ -1402,6 +1405,45 @@
       "documents": "Documents",
       "noDocuments": "This theme has no documents yet",
       "documentsOmitted": "There are {{omitted}} more documents"
+    },
+    "secrets": {
+      "notDelivered": "Delivery to sessions is not ready yet. You can register secrets now, but their values do not reach sessions.",
+      "risk": "Registered values cannot be shown on this screen. The AI and code in a session can read every value passed to it. Choose only the projects that need it, and use read-only credentials.",
+      "empty": "No secrets yet",
+      "unread": "Could not load",
+      "noValue": "No value registered",
+      "projects": "Passed to: {{names}}",
+      "noProjects": "No projects selected",
+      "noCandidates": "No projects to choose from",
+      "updatedAt": "Updated",
+      "kinds": {
+        "env": "Environment variable",
+        "file": "File"
+      },
+      "deliveries": {
+        "always": "Always pass",
+        "ask": "Pass only when chosen at start"
+      },
+      "add": "Register a secret",
+      "create": "Register",
+      "save": "Save",
+      "edit": "Edit",
+      "editOf": "Edit {{name}}",
+      "delete": "Delete",
+      "deleteOf": "Delete {{name}}",
+      "nameNote": "The environment variable name. Use uppercase letters, digits, and _. You cannot change it later",
+      "envNote": "Line breaks are not allowed. For a value with line breaks, choose \"File\"",
+      "fileNote": "The content is placed in a file, and the environment variable holds its path",
+      "keepNote": "Leave it empty to keep the current value",
+      "emptyNote": "Leave the value empty to register only the name that is needed",
+      "deliveryNote": "For values with production access, choose \"Pass only when chosen at start\"",
+      "created": "Registered the secret",
+      "updated": "Updated the secret",
+      "deleted": "Deleted the secret",
+      "failed": "Could not complete the operation",
+      "nameTaken": "A secret with this name already exists. Edit it from the list",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "You cannot undo this. Recovery backups keep it for up to 35 days. If the value was leaked, also revoke it at the service that issued it"
     }
   },
   "fields": {
@@ -1823,6 +1865,72 @@
         "label": "Slack Incoming Webhook URL",
         "required": "Enter the URL",
         "invalid": "Enter a URL that starts with https://hooks.slack.com/services/"
+      }
+    },
+    "secrets_create": {
+      "name": {
+        "label": "Name",
+        "required": "Enter a name",
+        "tooLong": "The name is too long",
+        "invalid": "Use uppercase letters, digits, and _, like ACME_API_KEY. It cannot start with a digit"
+      },
+      "kind": {
+        "label": "Pass as",
+        "required": "Choose how to pass it",
+        "invalid": "Choose how to pass it again"
+      },
+      "delivery": {
+        "label": "When to pass",
+        "required": "Choose when to pass it",
+        "invalid": "Choose when to pass it again"
+      },
+      "description": {
+        "label": "Description (optional)",
+        "required": "Enter a description",
+        "tooLong": "The description is too long",
+        "invalid": "Enter the description again"
+      },
+      "project_ids": {
+        "label": "Projects to pass to",
+        "required": "Choose the projects",
+        "tooMany": "Too many projects",
+        "invalid": "Choose the projects again"
+      },
+      "value": {
+        "label": "Value",
+        "required": "Enter a value",
+        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "invalid": "The value has characters that cannot be used. Enter it again"
+      }
+    },
+    "secrets_update": {
+      "kind": {
+        "label": "Pass as",
+        "required": "Choose how to pass it",
+        "invalid": "Choose how to pass it again"
+      },
+      "delivery": {
+        "label": "When to pass",
+        "required": "Choose when to pass it",
+        "invalid": "Choose when to pass it again"
+      },
+      "description": {
+        "label": "Description (optional)",
+        "required": "Enter a description",
+        "tooLong": "The description is too long",
+        "invalid": "Enter the description again"
+      },
+      "project_ids": {
+        "label": "Projects to pass to",
+        "required": "Choose the projects",
+        "tooMany": "Too many projects",
+        "invalid": "Choose the projects again"
+      },
+      "value": {
+        "label": "New value",
+        "required": "Enter a value",
+        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "invalid": "The value has characters that cannot be used. Enter it again"
       }
     }
   },
@@ -2682,6 +2790,12 @@
       "solo": "Just you",
       "soloMembers": "This team is for one person only. To keep your work repository out of other people's sight, you cannot invite anyone or transfer projects",
       "backToWork": "Go back to My work and choose a repository"
+    },
+    "secrets": {
+      "title": "Secrets",
+      "none": "Register API keys and connection details",
+      "count_one": "{{count}} registered",
+      "count_other": "{{count}} registered"
     }
   },
   "copy": {

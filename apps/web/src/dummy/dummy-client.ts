@@ -89,6 +89,10 @@ import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
 import repositoriesUpdate from "@nd-factory/contracts/generated/dummy/repositories.update.json";
+import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.json";
+import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
+import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
+import secretsUpdate from "@nd-factory/contracts/generated/dummy/secrets.update.json";
 import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
 import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
 import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
@@ -204,6 +208,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "allowed_domains.list": allowedDomainsList as DummyDoc,
   "allowed_domains.create": allowedDomainsCreate as DummyDoc,
   "allowed_domains.delete": allowedDomainsDelete as DummyDoc,
+  "secrets.list": secretsList as DummyDoc,
+  "secrets.create": secretsCreate as DummyDoc,
+  "secrets.update": secretsUpdate as DummyDoc,
+  "secrets.delete": secretsDelete as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,
   "delegations.create": delegationsCreate as DummyDoc,
   "delegations.revoke": delegationsRevoke as DummyDoc,

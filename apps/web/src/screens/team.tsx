@@ -26,6 +26,7 @@ import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project
 import { ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
+import { SecretList } from "./secrets.tsx";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { FROM_LIST, usePaneFocus } from "./settings/settings-pane.tsx";
 import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
@@ -36,7 +37,7 @@ import { ActionNotes, AskDialog, errorsOf, ListState as SharedListState, rowsOf 
 import { CreateTeamEntry } from "./team-create.tsx";
 import { type UsageSummary, UsageScreen } from "./usage.tsx";
 
-// R9 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・受け入れ待ちの割り当て）・利用量と上限・監査ログを
+// R9 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・受け入れ待ちの割り当て）・シークレット・利用量と上限・監査ログを
 // 項目に並べる（users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。一番上に、開いているチームの名前と自分の役割を出し、
 // 押すとヘッダーと同じ切り替えでチームを替え・作れる。選んでいるチームはヘッダーとそろえる。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
@@ -609,6 +610,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   const detail = read.kind === "rows" ? read.value : null;
   const team = detail?.team ?? null;
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [secrets, setSecrets] = useState<number | null>(null);
   const openProject = search.get("project");
   const creating = search.get("new") === "1";
   const projectsPane = usePaneFocus(openProject ?? (creating ? "new" : null));
@@ -676,6 +678,13 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
             )}
           </div>
         ),
+      },
+      {
+        id: "secrets",
+        title: "settings.secrets.title",
+        state: secrets === null ? null : secrets === 0 ? "unset" : "done",
+        value: secrets === null ? null : secrets === 0 ? t("settings.secrets.none") : t("settings.secrets.count", { count: secrets }),
+        body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onCount={setSecrets} />,
       },
       {
         id: "usage",
