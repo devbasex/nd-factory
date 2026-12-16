@@ -105,7 +105,7 @@ test.describe("つながらないとき", () => {
     await expect(page.locator("main .nd-chat-flow").first()).toContainText("発言 1");
     await page.keyboard.press("Control+k");
     await input(page).fill("portal");
-    await expect(options(page)).toHaveText([/acme-portal/, /acme-portal の文書/]);
+    await expect(options(page)).toHaveText([/acme-portal/, /acme-portal の文書/, /acme-portal の共有文書/]);
     await page.keyboard.press("Escape");
 
     await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages", "team-places"]));
@@ -115,7 +115,7 @@ test.describe("つながらないとき", () => {
     await expect(page.locator("main h1")).toBeVisible();
     await page.keyboard.press("Control+k");
     await input(page).fill("portal");
-    await expect(options(page)).toHaveText([/acme-portal/, /acme-portal の文書/]);
+    await expect(options(page)).toHaveText([/acme-portal/, /acme-portal の文書/, /acme-portal の共有文書/]);
     await input(page).fill("acme-organizer");
     await expect(selected(page)).toHaveAccessibleName(/acme-organizer/);
     await page.keyboard.press("Enter");

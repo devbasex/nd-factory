@@ -176,7 +176,7 @@ describe("コンテナの変更", () => {
   const OTHER = `ses_${uuid(0x52)}` as const;
   const withContainers = async (over: Partial<MachineRow> = {}) => {
     const s = await setup();
-    const machine = { runtime_version: "0.15.0", places: [{ container_id: "dev-0", container_name: null, state: "running" as const, last_seen_at: new Date(s.w.now.ms).toISOString() }], ...over };
+    const machine = { runtime_version: "2026.1216.2230", runtime_features: ["container_settings"], places: [{ container_id: "dev-0", container_name: null, state: "running" as const, last_seen_at: new Date(s.w.now.ms).toISOString() }], ...over };
     s.w.machine(MCH, OWNER, { containers: "ready", ...machine });
     const state = (session_id: SessionContainerRow["session_id"], value: SessionContainerRow["state"]) => s.w.session({ session_id, machine_id: MCH, state: value });
     state(SES, "running");
@@ -243,7 +243,8 @@ describe("コンテナの変更", () => {
     for (const place of [undefined, "pc", "dev-9", `ses_${uuid(0x99)}`]) expect(await s.changeIn(place)).toMatchObject(refusal(404, "not_found"));
     expect(await s.changeIn(SES, { key: "sample.hook", value: '"rm"' })).toMatchObject(refusal(409, "ndf_setting_not_allowed"));
     expect(await s.changeIn(SES, { value: "0" })).toMatchObject(refusal(409, "ndf_setting_invalid"));
-    const old = await withContainers({ runtime_version: "0.14.1" });
+    // 0.x は番号によらず受け取れない
+    const old = await withContainers({ runtime_version: "0.15.0", runtime_features: undefined });
     expect(await old.changeIn(SES)).toMatchObject(refusal(409, "runtime_outdated"));
     expect([(await s.get()).changes, await old.get()]).toMatchObject([[], { container_writable: false, changes: [] }]);
   });

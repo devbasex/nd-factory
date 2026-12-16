@@ -51,7 +51,8 @@ export function newApp(): App {
 }
 
 // 束ねた nd ランタイムの代わり。中身を持つ一時のファイル（名前の SHA-256 の先頭 12 字が中身で決まる）
-const ND_RUNTIME_BUNDLE_CONTENT = "export const main = () => 0;\n";
+export const ND_RUNTIME_BUNDLE_VERSION = "2026.1216.2230";
+const ND_RUNTIME_BUNDLE_CONTENT = `// nd-runtime ${ND_RUNTIME_BUNDLE_VERSION}\nexport const main = () => 0;\n`;
 
 export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));

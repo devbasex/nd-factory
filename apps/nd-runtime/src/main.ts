@@ -23,7 +23,7 @@ import type { ExecResult, Io } from "./io.ts";
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
 
-// esbuild の define が package.json の版を入れる（scripts/bundle.ts）。束ねない実行（テスト）では仮の値
+// esbuild の define が、コミットの時刻から決めたバージョンを入れる（scripts/bundle.ts）。束ねない実行（テスト）では仮の値
 declare const __ND_RUNTIME_VERSION__: string | undefined;
 export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? __ND_RUNTIME_VERSION__ : "0.0.0-dev";
 

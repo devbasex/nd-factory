@@ -79,6 +79,11 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "shared_document_place_unset"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "version_not_found"
     }
   ],

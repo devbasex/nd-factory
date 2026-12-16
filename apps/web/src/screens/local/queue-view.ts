@@ -14,7 +14,7 @@ export type QueueItem = SessionQueue["items"][number];
 export type QueueRun = SessionQueue["runs"][number];
 
 /** パネルの組。並びはパネルに出す順 */
-export const GROUPS = ["approval", "failed", "running", "paused", "waiting", "blocked", "other", "done"] as const;
+export const GROUPS = ["approval", "human_work", "failed", "running", "paused", "waiting", "blocked", "other", "done"] as const;
 type QueueGroup = (typeof GROUPS)[number];
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
@@ -55,6 +55,9 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
   locked: { group: "waiting", key: "local.queue.result.locked" },
   answered: { group: "waiting", key: "local.queue.result.answered" },
   asking: { group: "approval", key: "local.queue.result.asking" },
+  human_work: { group: "human_work", key: "local.queue.result.human_work" },
+  // スロットが空いても始まらず、先に終わるべき Issue を待つのでもないので、待機中にも前工程待ちにも入れない
+  waiting_on: { group: "other", key: "local.queue.result.waiting_on" },
   stuck: { group: "failed", key: "local.queue.result.stuck" },
   repeated: { group: "failed", key: "local.queue.result.repeated" },
   auth_stopped: { group: "failed", key: "local.queue.result.auth_stopped" },
@@ -167,8 +170,8 @@ export function queueView(queue: SessionQueue, halted = false): QueueView {
   const entries = halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns];
   for (const entry of entries) groups[entry.group].push(entry);
   for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
-  // 同時実行に数えるのは実行中だけ。NDF が数を出す版ではそれを使う
-  const running = paused || halted ? 0 : (queue.running ?? groups.running.length);
+  // 同時実行に数えるのは実行中の組だけ。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
+  const running = groups.running.length;
   const limit = queue.concurrency;
   return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
 }

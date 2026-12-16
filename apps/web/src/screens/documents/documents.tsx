@@ -1,5 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
-import { type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
+import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
+import { useCallback, useContext, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { ListRow, OpNamed, RouteScreenProps } from "../../app/operations.ts";
@@ -10,14 +11,12 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
-import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
+import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { DocumentList, type DocumentRow, type DocumentSet, documentsOf } from "./document-list.tsx";
 import { tagOf } from "./document-ref.tsx";
-import { githubFileUrl, ID_PREFIX } from "./links.ts";
-import { HtmlFrame } from "./html-frame.tsx";
-import { type Heading, markdownTree } from "./markdown.ts";
-import { MarkdownView } from "./markdown-view.tsx";
-import { useMedia } from "./media.ts";
+import { type DocumentTo, DocumentView, unread, ViewSwitch } from "./document-view.tsx";
+import { githubFileUrl } from "./links.ts";
+import { SharedDocuments } from "./shared-documents.tsx";
 import { DocumentSideContext } from "./side-slot.ts";
 
 // R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。文書の一覧は枠の左の列に、本文は画面に描く
@@ -26,53 +25,6 @@ type Repository = ListRow<"repositories.list">;
 type Body = Extract<ResultOf<OpNamed<"documents.get">>, { ok: true }>["item"];
 type ScreenProps = RouteScreenProps<"R22">;
 
-// 見出しの目次に出す段
-const CONTENTS_DEPTH = 3;
-
-// 読めていないときの表示。読めていれば null
-function unread<T>(read: ScreenReadView<T>): ReactNode {
-  if (read.kind === "loading") return <Loading />;
-  if (read.kind === "error") return <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />;
-  if (read.kind === "notFound" || read.kind === "held") return <EmptyState kind="notFound" nextTo={routePath("R2")} />;
-  if (read.kind === "offline") return <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />;
-  return null;
-}
-
-function Contents({ headings, to }: { headings: readonly Heading[]; to: (slug: string) => string }) {
-  const { t } = useI18n();
-  // 広い画面では本文の右に並べ、初めから開く
-  const wide = useMedia("(min-width: 1440px)");
-  const shown = headings.filter((heading) => heading.depth <= CONTENTS_DEPTH);
-  if (shown.length < 2) return null;
-  return (
-    <details key={String(wide)} className="nd-docs-contents" open={wide}>
-      <summary>{t("screens.documents.contents")}</summary>
-      <ul>
-        {shown.map((heading) => (
-          <li key={heading.slug} data-depth={heading.depth}>
-            <Link to={to(heading.slug)}>{heading.text}</Link>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
-// HTML の文書を、描いて読むかソースで読むか
-function ViewSwitch({ source, onChange }: { source: boolean; onChange: (source: boolean) => void }) {
-  const { t } = useI18n();
-  return (
-    <div className="nd-modes nd-docs-view" role="group" aria-label={t("screens.documents.view.label")}>
-      {[false, true].map((value) => (
-        <button key={String(value)} type="button" aria-pressed={value === source} onClick={() => onChange(value)}>
-          {t(value ? "screens.documents.view.source" : "screens.documents.view.rendered")}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-type DocumentTo = (path: string, hash?: string, view?: "source") => string;
 type PaneProps = Pick<ScreenProps, "client" | "io"> & { projectId: string; set: DocumentSet; documentRef: string | null; current: DocumentRow; chosen: boolean; documentTo: DocumentTo };
 
 function DocumentPane({ client, io, projectId, set, documentRef, current, chosen, documentTo }: PaneProps) {
@@ -97,24 +49,8 @@ function DocumentPane({ client, io, projectId, set, documentRef, current, chosen
   // 開く文書を替えた直後は、前の文書の本文がまだ残っている
   const value = valueOf(read);
   const body = value?.path === path ? value : null;
-  const tree = useMemo(() => (body === null || body.format === "html" ? null : markdownTree(body.text, t("screens.documents.footnotes"))), [body, t]);
   const documents = useMemo(() => documentsOf(set), [set]);
   const open = useMemo(() => ({ repository, commit, path, paths: new Set(documents.map((d) => d.path)) }), [repository, commit, path, documents]);
-
-  // 見出しを指す URL ならその見出しへ、そうでなければ文書の先頭へ送る
-  const ready = body !== null;
-  useEffect(() => {
-    if (!ready) return;
-    let slug = location.hash.slice(1);
-    try {
-      slug = decodeURIComponent(slug);
-    } catch {
-      // 書き方の崩れた見出しは、そのままの文字で探す
-    }
-    const target = slug === "" ? null : document.getElementById(`${ID_PREFIX}${slug}`);
-    if (target !== null) target.scrollIntoView();
-    else if (slug === "") window.scrollTo(0, 0);
-  }, [ready, path, location.hash, location.key]);
 
   const index = documents.findIndex((d) => d.path === path);
   const neighbors = [["previous", documents[index - 1]], ["next", documents[index + 1]]] as const;
@@ -144,18 +80,7 @@ function DocumentPane({ client, io, projectId, set, documentRef, current, chosen
           {refused ? <a href={githubFileUrl(set, path)} target="_blank" rel="noopener noreferrer">{t("screens.documents.openGithub")}</a> : null}
         </>
       ) : (
-        <div className="nd-docs-columns">
-          {tree === null ? null : <Contents headings={tree.headings} to={(slug) => documentTo(path, slug)} />}
-          <article className="nd-document nd-docs-body">
-            {tree !== null ? (
-              <MarkdownView tree={tree} open={open} documentTo={documentTo} />
-            ) : body.format === "html" && !source ? (
-              <HtmlFrame key={`${commit} ${path}`} html={body.text} title={current.title} open={open} documentTo={documentTo} />
-            ) : (
-              <p className="nd-plain">{body.text}</p>
-            )}
-          </article>
-        </div>
+        <DocumentView text={body.text} format={body.format} title={current.title} source={source} open={open} documentTo={documentTo} />
       )}
       <nav className="nd-docs-neighbors" aria-label={t("screens.documents.neighbors")}>
         {neighbors.map(([key, neighbor]) =>
@@ -201,6 +126,7 @@ function RepositoryDocuments({ client, io, projectId, repository, repositories, 
   const current = asked === null ? (documents.find((d) => d.changed) ?? documents[0]) : documents.find((d) => d.path === asked);
   const list = (
     <DocumentList
+      projectId={projectId}
       client={client}
       io={io}
       repositories={repositories}
@@ -236,9 +162,8 @@ function RepositoryDocuments({ client, io, projectId, repository, repositories, 
   );
 }
 
-export function DocumentsScreen({ client, io, params }: ScreenProps) {
+function RepositoriesOfProject({ client, io, projectId }: Pick<ScreenProps, "client" | "io"> & { projectId: string }) {
   const { t } = useI18n();
-  const projectId = params["projectId"] ?? "";
   const [search] = useSearchParams();
   const spec = useMemo(
     (): ReadSpec<"R22", Repository[]> => ({
@@ -263,5 +188,16 @@ export function DocumentsScreen({ client, io, params }: ScreenProps) {
         <RepositoryDocuments key={`${repository} ${documentRef}`} client={client} io={io} projectId={projectId} repository={repository} repositories={names} documentRef={documentRef} />
       )}
     </>
+  );
+}
+
+export function DocumentsScreen({ client, io, params, frame }: ScreenProps) {
+  const projectId = params["projectId"] ?? "";
+  const [search] = useSearchParams();
+  const id = search.get("doc");
+  return id !== null || search.get("repo") === SHARED_DOCUMENTS ? (
+    <SharedDocuments client={client} io={io} projectId={projectId} teamId={frame.projectTeams?.get(projectId) ?? null} id={id} />
+  ) : (
+    <RepositoriesOfProject client={client} io={io} projectId={projectId} />
   );
 }

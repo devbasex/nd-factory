@@ -1,4 +1,4 @@
-import { CONTAINER_SETTINGS_MIN_VERSION, type MachineNdfChange, NDF_CHANGE_BATCH_MAX, type NdfSettingResultsRequest, type NdfSettingsResponse } from "@nd-factory/contracts/machine-endpoint";
+import { type MachineNdfChange, NDF_CHANGE_BATCH_MAX, type NdfSettingResultsRequest, type NdfSettingsResponse } from "@nd-factory/contracts/machine-endpoint";
 import {
   type MachineRow,
   NDF_CHANGES_SHOWN_MAX,
@@ -20,8 +20,8 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
+import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
-import { compareVersions } from "../machines/version.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import { hiddenContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
@@ -58,9 +58,7 @@ const isExpiredChange = (row: NdfChangeRow, nowMs: number): boolean => (row.stat
 type Target = Pick<NdfChangeRow, "place" | "key">;
 const isSameTarget = (a: Target, b: Target): boolean => a.place === b.place && a.key === b.key;
 
-const supportsContainerSettings = ({ runtime_version }: Pick<MachineRow, "runtime_version">): boolean => (compareVersions(runtime_version ?? "", CONTAINER_SETTINGS_MIN_VERSION) ?? -1) >= 0;
-
-type Owned = Pick<MachineRow, "machine_id" | "user_id" | "places" | "runtime_version">;
+type Owned = Pick<MachineRow, "machine_id" | "user_id" | "places" | "runtime_version" | "runtime_features">;
 type Due = { readonly row: NdfChangeRow; readonly gone: boolean };
 
 // PC が受け取る変更を古い順に返す。結果を受けていない変更と同じ所の同じキーの変更は、結果が出るまで渡さない。
@@ -75,7 +73,7 @@ async function dueChanges(db: Db, machine: Owned, nowMs: number): Promise<Due[]>
       if (row.place !== undefined) {
         const state = states.get(row.place) ?? null;
         if (state === null || state === "removed") return [{ row, gone: true }];
-        if (state !== "running" || !supportsContainerSettings(machine)) return [];
+        if (state !== "running" || !supportsFeature(machine, "container_settings")) return [];
       }
       return row.state === "handed" || !handed.some((h) => isSameTarget(h, row)) ? [{ row, gone: false }] : [];
     })
@@ -131,7 +129,7 @@ async function changeOnContainer(deps: LocalDeps, given: Given): Promise<Handler
   const { item: { place }, ctx, machine } = given;
   const state = place === undefined ? null : await containerStateOf(ctx.db, machine, place);
   if (place === undefined || state === null || state === "removed") return NOT_FOUND;
-  if (!supportsContainerSettings(machine)) return refuse(409, "runtime_outdated");
+  if (!supportsFeature(machine, "container_settings")) return refuse(409, "runtime_outdated");
   return await changeOnMachine(deps, given, place);
 }
 
@@ -242,7 +240,7 @@ const getHandler: Handler = async (raw, ctx) => {
       updated_at: row.updated_at,
     }));
   const user_problems = receipts.flatMap(({ machine: m, receipt }) => (receipt === null || receipt.problem === null || receipt.settings_version !== settings?.version ? [] : [{ machine_id: m.machine_id, name: m.name, text: receipt.problem }]));
-  return { result: { ok: true, item: { machine_id: machine.machine_id, container_writable: supportsContainerSettings(machine), user_values: settings?.values ?? [], user_problems, changes } }, writes: [] };
+  return { result: { ok: true, item: { machine_id: machine.machine_id, container_writable: supportsFeature(machine, "container_settings"), user_values: settings?.values ?? [], user_problems, changes } }, writes: [] };
 };
 
 export const ndfSettingChangeHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({

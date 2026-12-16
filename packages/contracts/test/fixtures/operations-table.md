@@ -52,6 +52,7 @@
 | `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
 | `documents.search` | `/v1/documents/search` | F38 | ツール | — | 読む（read） |
+| `documents.history` | `/v1/documents/history` | F38 | ツール | — | 読む（read） |
 | `work_repositories.create` | `/v1/work_repositories/create` | F43 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
 | `themes.list` | `/v1/themes/list` | F43 | ツール | — | 読む（read） |
 | `themes.get` | `/v1/themes/get` | F43 | ツール | — | 読む（read） |

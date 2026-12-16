@@ -1,11 +1,9 @@
-import { CONSULTATION_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
 import { sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { cond, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import type { GithubApp } from "../projects/github-app.ts";
 import { loadAll, repositoriesOf, workProjectOf } from "../projects/rows.ts";
-import { compareVersions } from "../machines/version.ts";
 
 // 仕事のリポジトリの相談のセッション（docs/nd-factory/mission-work.md の「相談のコンテナ」）が、ふつうのセッションと違う所。
 // 会話を残す長さ・本人のほかに見せないこと（I36）・GitHub で private と確かめること（I38）
@@ -33,9 +31,6 @@ export async function hiddenContainers(ctx: HandlerContext, machineIds: readonly
   const isWork = (row: SessionContainerRow): boolean => row.consultation !== undefined || row.project_id === work?.row.project_id;
   return new Set(rows.flat().filter((row) => isWork(row) && !principal.scope.projectIds.some((id) => id === row.project_id)).map((row) => row.session_id));
 }
-
-/** このマシンの nd ランタイムが、相談のセッションを扱えるか */
-export const supportsConsultation = (runtimeVersion: string | undefined): boolean => (compareVersions(runtimeVersion ?? "", CONSULTATION_MIN_VERSION) ?? -1) >= 0;
 
 /** 本人の仕事のリポジトリが、今も GitHub で private か。確かめられなければ偽（I38） */
 export async function isWorkRepositoryPrivate(github: Pick<GithubApp, "contents"> | null | undefined, db: Db, userId: string, projectId: string): Promise<boolean> {

@@ -44,12 +44,15 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
+const SERVICE_VERSION_HEADER = "nd-service-version";
 
 // 振り分けの依存。ログの書き手は要求ごとに文脈（要求の ID と受け口）を持って作るため、作り方を渡す
 export type ApiDeps = Omit<DispatchDeps, "log"> & {
   readonly log: (context: LogContext) => Logger;
   // エンドポイント machine（/v1/machine/…）の要求の処理。dispatch を通さず、本文のバイト列と応答のヘッダを扱う。無ければ今の振り分けへ流す
   readonly machine?: (event: HttpEvent) => Promise<HttpResponse>;
+  // どの応答のヘッダにも載せる、サービスのバージョンとコミットの番号（2026.12.16-2230+0123456789ab）。無ければ載せない
+  readonly serviceVersion?: string;
 };
 
 function unavailable(): HttpResponse {
@@ -58,8 +61,8 @@ function unavailable(): HttpResponse {
 
 // 事前条件: deps.handlers の鍵は操作の表の名前。どの応答も Cache-Control: no-store を持ち、500 を返さない
 export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2> {
-  const { log: logOf, machine, ...rest } = deps;
-  return async (event, context) => {
+  const { log: logOf, machine, serviceVersion, ...rest } = deps;
+  const respond = async (event: APIGatewayProxyEventV2, context: Context): Promise<HttpResponse> => {
     try {
       // エンドポイント machine の要求は、dispatch を通さずに手元のマシンのモジュールへ渡す（本文のバイト列・要求の nonce・DPoP-Nonce のヘッダが要るため）。
       // 経路は形の正本の経路の登録から引く。表に無い経路は今の振り分けが 404 にする
@@ -72,6 +75,10 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
       // 要求を読めない（形の違うイベント）か、振り分けの外で投げた。ログの書き手を作れないこともあるため、値を出さずに 503 にする
       return unavailable();
     }
+  };
+  return async (event, context) => {
+    const response = await respond(event, context);
+    return serviceVersion === undefined ? response : { ...response, headers: { ...response.headers, [SERVICE_VERSION_HEADER]: serviceVersion } };
   };
 }
 
@@ -399,6 +406,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
   const isPrivateRepository = createPrivateRepositoryCheck(github, log);
   const secretsKeyId = env[API_ENV.secretsKeyId];
+  const serviceVersion = env[API_ENV.serviceVersion];
   const localDeps = { github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
   const notices = {
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
@@ -421,6 +429,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       }),
   };
   return {
+    ...(serviceVersion === undefined ? {} : { serviceVersion }),
     operations: OPERATIONS,
     handlers: {
       ...createApiHandlers(

@@ -535,8 +535,20 @@
     {
       "term": "配布のマニフェスト",
       "context": "platform",
-      "meaning": "nd ランタイムの版と配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる",
+      "meaning": "nd ランタイムのバージョンと配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる",
       "source": "docs/nd-factory/detail/machine-security.md"
+    },
+    {
+      "term": "日付と時刻のバージョン",
+      "context": "platform",
+      "meaning": "画面と API・nd ランタイム・main へのリリースのバージョン。コミットの時刻（日本時間）から自動で決まり、`2026.12.16-2230` の形で見せる。nd ランタイムの中では、比べるために `2026.1216.2230` の形で持つ",
+      "source": "docs/nd-factory/detail/repository.md"
+    },
+    {
+      "term": "使える機能",
+      "context": "local",
+      "meaning": "nd ランタイムが要求のたびにサービスへ送る、扱える機能の名前。サービスは、バージョンの大小でなくこの有無で、できることを決める",
+      "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "nd ランタイムの更新",
@@ -745,7 +757,7 @@
       "term": "キュー",
       "identifier": "queue",
       "context": "execution",
-      "meaning": "1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・実行中・承認待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの",
+      "meaning": "1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・着手の条件待ち・実行中・承認待ち・人の作業待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの",
       "deprecated": [
         "スプリント",
         "待ち行列"
@@ -797,6 +809,20 @@
         "完了待ち"
       ],
       "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
+      "term": "人の作業待ち",
+      "identifier": "human_work",
+      "context": "execution",
+      "meaning": "キューの Issue が、本文の着手の条件に残る人の作業を待つ状態。人が作業して結果を書くまで流さない。「承認待ち」とは別のもの",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "着手の条件待ち",
+      "identifier": "waiting_on",
+      "context": "execution",
+      "meaning": "キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "続きから実行",

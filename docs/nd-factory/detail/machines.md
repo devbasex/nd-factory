@@ -50,7 +50,7 @@ covers:
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・画面の 3 つの側。前の手順の画面は `me-machine-legacy.tsx` |
 | 会話を塞ぐ待ち | `src/terminal.ts`・`src/browser-approval.ts` | 端末の選択画面と、コマンドが待つブラウザーでの承認を見つける（[会話の状態](#会話の状態)） |
 | NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`me-ndf-auth-setup.tsx`・`me-ndf-auth-steps.ts`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
-| nd ランタイムの更新 | `src/runtime-update.ts`・`modules/machines/runtime-updates.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [画面からの更新](#画面からの更新) の端末・API・画面の 3 つの側 |
+| nd ランタイムの更新 | `src/runtime-update.ts`・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [画面からの更新](#画面からの更新) の端末・API・画面の 3 つの側 |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
 | 会話と進み具合の保存と読み出し | `modules/local/` | 続きの照合・量の上限・だれに見えるか |
 | 裏の処理 | `entries/` の 3 つ | WebSocket の接続・登録を解除したマシンの消去・定期の処理。定期の処理は、量の少ない[割り当ての移しの続き](users-and-teams.md#割り当てを変える流れ)を、会話の消去より先に行う |
@@ -846,7 +846,7 @@ sequenceDiagram
 | --- | --- |
 | `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。渡すシークレットは `secret_ids` で選ぶ（[渡し方の決まり](secrets.md#渡し方の決まり)）。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
 | `session_containers.stop`・`delete` | 席を外れた後も受ける。自分のマシンの片付けを止めない |
-| `session_runs.continue` | 動いているセッションの、止まった実行 1 つの続きを始める指示を残す。再開と同じ照らしを通す。画面が見せた実行の最終更新（`updated_at`）と今の値が違うか、止まっていなければ 409 `state_mismatch`。0.12.0 より前の nd ランタイムは扱えないので 409 `runtime_outdated`。相談のセッションでは開発の工程を流さないので 404。結果は `session_containers.list` の `continued_run` で返す。始める途中で停止か削除を指示すると、続きは失敗として残る |
+| `session_runs.continue` | 動いているセッションの、止まった実行 1 つの続きを始める指示を残す。再開と同じ照らしを通す。画面が見せた実行の最終更新（`updated_at`）と今の値が違うか、止まっていなければ 409 `state_mismatch`。[この機能](#使える機能の知らせ)を知らせない nd ランタイムは扱えないので 409 `runtime_outdated`。相談のセッションでは開発の工程を流さないので 404。結果は `session_containers.list` の `continued_run` で返す。始める途中で停止か削除を指示すると、続きは失敗として残る |
 | `session_runs.dismiss` | 止まった実行を [一覧から外す](web-routes.md#止まった実行の対処)。指示は残さず、コンテナの行の `dismissed_runs` に Issue の番号と時刻を 30 件まで持つ。最終更新がその時刻より後の実行は、また一覧に出る。止まっているセッションでは、止まる間に進んだ最終更新がまだ届いていないので、押した時刻までを外す |
 | `session_containers.list` | 自分のマシンの分だけを返す。範囲を選んだ委任も読める（[仕事のリポジトリの分](work-repository.md#会話を残す長さ) を除く）。本人が読んだとき、残して 10 秒以内の指示があれば、そのマシンへ知らせる。[読む操作で知らせる理由](#手元の会話へ送る操作) は、答えと文と同じである |
 | `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す。持ち主が席を持つ、使用するチームの一覧も添える。[仕事のリポジトリの相談](work-repository.md#相談のコンテナ) と、実行の続きを始める指示は、扱えると答えた nd ランタイムにだけ返す。始める指示には、要る [クラウドの CLI](secrets.md#aws-と-google-cloud) を添える |
@@ -1097,7 +1097,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | --- | --- | --- |
 | `ndf supervisor` の名前（`command`） | キューを読めた名前 | `queue`（[改名の前の NDF](runner.md#改名の前の-ndf)）。どちらの名前も知らない NDF と、前の nd ランタイムでは項目が無い。画面は、案内するコマンドには `supervisor` を使い、[待機を返す版](local-conversation.md#進捗と実行の詳細) とはみなさない |
 | 読めなかった印（`unread`） | キューか実行の片方だけを読めなかったとき | 付けない。NDF が知らない名前として断ったときは、読めなかったことにしない |
-| 計画の状態・同時実行の上限・上限と比べる実行中の数 | `metrics.state`・`concurrency`・`running` | 上限と数は null。画面が実行中の行を数える |
+| 計画の状態・同時実行の上限・上限と比べる実行中の数 | `metrics.state`・`concurrency`・`running` | 上限と数は null。実行中の数は画面に使わず、[実行中の行を数える](local-conversation.md#進捗と実行の詳細) |
 | キューの 1 件（種類・リポジトリのディレクトリの名前・番号・状態・理由・題・並び順・待つ理由） | `items[]` | 題・並び順・待つ理由は null |
 | 実行の 1 件（番号・状態・今の工程・理由・PR・API 換算の額・時刻） | `ndf run --status` の `items[]` | `ndf supervisor` を前の名前でも知らない版でも送る。キューは計画の無いもの（`state` が null）にする |
 | 実行のトークン量（`tokens`。入力・出力・キャッシュの書き込みの和と、キャッシュの読み取り）と、従量で払った額（`usd_metered`） | `ndf run --status` の `items[].tokens`・`usd_metered` | 項目を付けない。12.4.1 より前は返さない。0 のときも付けない |
@@ -1518,12 +1518,29 @@ sequenceDiagram
 
 配布キーをまだ固定していないマシンは、署名を確かめられないので更新を入れない。前から登録しているマシンも、署名のある応答を初めて受けたときに固定するので、登録し直さなくてよい（[配布キーの固定](machine-security.md#配布キーの固定と切り替え)）。
 
+### 使える機能の知らせ
+
+nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に、使える機能の名前を並べる。サービスはそれをマシンの行に残し、機能の有無をこれだけで決める。[日付と時刻のバージョン](repository.md#バージョン) はマージするまで決まらず、コードに「どのバージョンから」と書けないためである。
+
+| 名前 | 機能 | 知らせない 0.x で使える最初のバージョン |
+| --- | --- | --- |
+| `runtime_update` | [画面からの更新](#画面からの更新) | 0.4.0 |
+| `consultation` | [相談のセッション](work-repository.md) | 0.8.0 |
+| `continue_run` | 止まった実行の続き | 0.12.0 |
+| `container_settings` | [ndf設定](ndf-settings.md) の、コンテナの変更の受け取り | なし |
+
+- 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
+- 日付のバージョンで知らせが無ければ、どの機能も使えないとみなす
+- 前の版へ戻ったときに古い知らせが残らないよう、ハートビートと更新の受け渡しのたびに書き直す
+- 要求に付ける印（`secrets`・`clis`・`removals` など）で、その応答だけを変えるものは、今のまま要求の本文で知らせる
+
 ### 最初にこの仕組みのある版へ上げる
 
 0.4.0 より古い版は、入れる版を受け取るコードを持たない。**最後に 1 回だけ、[手順](../../operations/nd-runtime-setup.md#5-nd-ランタイムを更新する) で手で更新する。** 画面は、その PC にだけ手順を出す。古い版が受けられるのはセッションのコンテナで打つ指示だけで、それで入れ替えるには、コンテナからマシンの側を書き換える道が要る。[コンテナの隔離](machine-security.md#何から守るか) を壊すので、使わない。
 
 ### 更新で確かめていないこと
 
+- 0.x の PC が、macOS と Linux の実機で、画面のボタンと自動の更新のどちらでも日付のバージョンへ上がること
 - macOS と Linux の実機で、本物の常駐サービス（launchd・systemd）が入れ替えの後に起こし直し、見張りが残ること。テストは、束ねた実物をテストが起こし直して行った
 - 動いているセッションのコンテナと `ndf run` が、実機の入れ替えをまたいで続くこと
 
