@@ -1,3 +1,4 @@
+import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
@@ -155,7 +156,7 @@ export function QueuePanelBody({ queue, receivedAt, stopped, search, now }: { qu
   );
 }
 
-/** 実行の詳細の中身。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用 */
+/** 実行の詳細の中身。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
 export function RunDetailBody({ queue, repo, issue, search }: { queue: SessionQueue | null; repo: string | null; issue: number | null; search: string }) {
   const { t } = useI18n();
   const entry = findEntry(queue, repo, issue);
@@ -186,9 +187,14 @@ export function RunDetailBody({ queue, repo, issue, search }: { queue: SessionQu
         {run === null ? null : (
           <>
             {run.pr === null ? null : <span>{t("local.queue.run.pr", { pr: run.pr })}</span>}
-            <span>
-              {t("local.queue.run.cost")} <MoneyText amount={run.usd} currency="USD" />
-            </span>
+            {run.tokens === undefined ? null : (
+              <span data-part="run-tokens">{t("local.queue.run.tokens", { used: tokensText(run.tokens.used), cached: tokensText(run.tokens.cache_read) })}</span>
+            )}
+            {run.usd_metered === undefined ? null : (
+              <span>
+                {t("local.queue.run.cost")} <MoneyText amount={run.usd_metered} currency="USD" />
+              </span>
+            )}
             {run.started_at === null ? null : (
               <span className="nd-note">
                 {t("local.queue.run.started")} <TimeText iso={run.started_at} mode="relative" />

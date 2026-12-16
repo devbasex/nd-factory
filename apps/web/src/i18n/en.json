@@ -2677,6 +2677,7 @@
       },
       "run": {
         "back": "Back to progress",
+        "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
         "started": "Started",
         "updated": "Last change",

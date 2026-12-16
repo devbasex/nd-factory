@@ -128,6 +128,24 @@ describe("readSessionQueue", () => {
     expect(calls.every((c) => c[0] === "exec" && c[1] === "nd-ses_a")).toBe(true);
   });
 
+  it("トークン量と、従量で払った額を送る。量の無い実行・形の違う量・0 では項目を付けない（#884）", async () => {
+    // NDF 12.4.1 の `ndf run --status` の形
+    const tokens = { input_tokens: 100_000, output_tokens: 700_000, cache_creation_input_tokens: 1_000_000, cache_read_input_tokens: 42_000_000, unread: 0 };
+    const zero = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, unread: 1 };
+    const runOf = (issue: number, over: object) => ({ ...RUNS.items[0], name: `#${issue}`, ...over });
+    const items = [runOf(21, { tokens, usd_metered: 0 }), runOf(22, { tokens, usd_metered: 0.12 }), runOf(23, { tokens: zero, usd_metered: 0 }), runOf(24, { tokens: { ...tokens, input_tokens: "x" } }), runOf(25, {})];
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items: [] }) : ok({ ...RUNS, items })));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS);
+    const used = { used: 1_800_000, cache_read: 42_000_000 };
+    expect(queue?.runs.map((r) => [r.issue, r.tokens, r.usd_metered]).sort()).toEqual([
+      [21, used, undefined],
+      [22, used, 0.12],
+      [23, undefined, undefined],
+      [24, undefined, undefined],
+      [25, undefined, undefined],
+    ]);
+  });
+
   it("項目の無い前の NDF でも、読めた範囲（状態・工程・費用）で返す", async () => {
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok(OLD_QUEUE) : ok(RUNS)));
     const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);

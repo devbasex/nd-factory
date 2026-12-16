@@ -12037,7 +12037,7 @@
                               },
                               "additionalProperties": false
                             },
-                            "cost_usd": {
+                            "usd_metered": {
                               "type": "number",
                               "minimum": 0
                             },
@@ -13806,6 +13806,30 @@
                                 ]
                               },
                               "usd": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "tokens": {
+                                "type": "object",
+                                "properties": {
+                                  "used": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cache_read": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "used",
+                                  "cache_read"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "usd_metered": {
                                 "type": "number",
                                 "minimum": 0
                               },

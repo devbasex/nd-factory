@@ -102,6 +102,8 @@ const stepSchema = z.looseObject({
   retries: z.int().nullish().catch(null),
   output: z.looseObject({ text: z.string(), truncated: z.boolean().nullish().catch(null) }).nullish().catch(null),
 });
+const tokenCount = z.int().min(0);
+const runTokensSchema = z.looseObject({ input_tokens: tokenCount, output_tokens: tokenCount, cache_creation_input_tokens: tokenCount, cache_read_input_tokens: tokenCount });
 const runItemSchema = z.looseObject({
   name: z.string().regex(/^#\d+$/),
   result: z.string(),
@@ -110,6 +112,8 @@ const runItemSchema = z.looseObject({
   position: looseInt,
   pr: looseInt,
   usd: z.number().nullish().catch(null),
+  tokens: runTokensSchema.optional().catch(undefined),
+  usd_metered: z.number().nullish().catch(null),
   started_at: z.iso.datetime({ offset: true }).nullish().catch(null),
   updated_at: z.iso.datetime({ offset: true }),
   step_progress: z.array(z.unknown()).optional().catch(undefined),
@@ -178,11 +182,19 @@ function stepOf(raw: unknown): QueueStep | null {
   return step.success ? step.data : null;
 }
 
+/** 実行のトークン量。量を返さない版と、まだ使っていない実行では undefined */
+function runTokensOf(raw: z.infer<typeof runTokensSchema> | undefined): QueueRun["tokens"] {
+  if (raw === undefined) return undefined;
+  const used = raw.input_tokens + raw.output_tokens + raw.cache_creation_input_tokens;
+  return used + raw.cache_read_input_tokens === 0 ? undefined : { used, cache_read: raw.cache_read_input_tokens };
+}
+
 /** 実行の 1 件。`steps` は工程ごとの経過を持つ版で 1 件を指して読んだときだけで、ほかは null。形が違えば null */
 function queueRunOf(repo: string, raw: unknown): QueueRun | null {
   const parsed = runItemSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { name, result, step, reason, position, pr, usd, started_at, updated_at, step_progress } = parsed.data;
+  const { name, result, step, reason, position, pr, usd, usd_metered, started_at, updated_at, step_progress } = parsed.data;
+  const tokens = runTokensOf(parsed.data.tokens);
   const steps = step_progress === undefined ? null : step_progress.flatMap((s) => stepOf(s) ?? []).slice(0, QUEUE_STEPS_MAX);
   const run = queueRun.safeParse({
     repo,
@@ -193,6 +205,8 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
     ...(position != null && position >= 1 ? { position } : {}),
     pr: pr != null && pr >= 1 ? pr : null,
     usd: usd != null && usd >= 0 ? usd : 0,
+    ...(tokens === undefined ? {} : { tokens }),
+    ...(usd_metered != null && usd_metered > 0 ? { usd_metered } : {}),
     started_at: started_at == null ? null : new Date(started_at).toISOString(),
     updated_at: new Date(updated_at).toISOString(),
     steps,

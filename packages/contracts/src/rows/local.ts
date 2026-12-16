@@ -593,7 +593,13 @@ export const queueRun = z.strictObject({
   // まだ始めていない実行（queued）にだけ付く並び順。前の nd ランタイムは送らない
   position: z.int().min(1).optional(),
   pr: z.int().min(1).nullable(),
+  // API の単価で換算した額の累計。月額固定では払う額と合わないので、画面に出さない
   usd: z.number().min(0),
+  // トークン量の累計。used は入力・出力・キャッシュの書き込みの和で、cache_read（キャッシュの読み取り）を含まない。
+  // 量を返さない前の NDF と、まだ使っていない実行では付けない。前の nd ランタイムは送らない
+  tokens: z.strictObject({ used: z.int().min(0), cache_read: z.int().min(0) }).optional(),
+  // usd のうち、従量で払った額。払っていなければ付けない。前の nd ランタイムは送らない
+  usd_metered: z.number().min(0).optional(),
   started_at: utcDateTime.nullable(),
   updated_at: utcDateTime,
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
