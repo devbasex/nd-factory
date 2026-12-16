@@ -29,5 +29,6 @@
 | 使用するチーム | — | 手元のマシンの持ち主が、そのマシンで開発してよいと決めたチーム。オンのチームのプロジェクトだけでセッションを始められる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 動作環境 | — | 手元のマシンでセッションを動かすために要るもの（Docker・Node.js・nd ランタイム・コンテナイメージ）と、その状態 | — | — | `docs/nd-factory/detail/web-routes.md` |
 | NDF の認証 | — | マシンの中で NDF が使う GitHub・Claude アカウント・Codex などのログイン。nd-factory へのサインインと、チームの GitHub App の導入とは別のもの | — | — | `docs/nd-factory/detail/web-routes.md` |
+| アカウントの GitHub ログイン | — | 利用者が 1 回だけ許可し、サーバーに暗号化して置き、本人のすべての PC の認証ボリュームへ渡す GitHub のログイン。PC ごとに、その PC だけのログインへ替えられる。承認待ちの設計で、まだ作っていない | — | — | `docs/nd-factory/account-auth.md` |
 | 認証コード | — | Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する | — | — | `docs/nd-factory/detail/machines.md` |
 | 初回の準備 | — | マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを組み立てること。数分かかり、2 回目からは要らない | — | — | `docs/nd-factory/detail/machines.md` |

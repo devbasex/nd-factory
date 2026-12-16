@@ -755,6 +755,12 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "アカウントの GitHub ログイン",
+      "context": "execution",
+      "meaning": "利用者が 1 回だけ許可し、サーバーに暗号化して置き、本人のすべての PC の認証ボリュームへ渡す GitHub のログイン。PC ごとに、その PC だけのログインへ替えられる。承認待ちの設計で、まだ作っていない",
+      "source": "docs/nd-factory/account-auth.md"
+    },
+    {
       "term": "認証コード",
       "context": "execution",
       "meaning": "Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する",
