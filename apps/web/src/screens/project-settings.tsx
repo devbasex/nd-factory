@@ -19,6 +19,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
 import { availableRepositories } from "./project-new-github.tsx";
+import { PaneHeading } from "./settings/settings-pane.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -502,7 +503,9 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
 
   return (
     <>
-      <h2 data-part="project-title">{project?.name ?? projectNameOf(frame, projectId)}</h2>
+      <PaneHeading item="projects" list={t("settings.team.projects")}>
+        {project?.name ?? projectNameOf(frame, projectId)}
+      </PaneHeading>
       {body}
       <AskDialog action={action} />
     </>

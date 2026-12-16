@@ -10,6 +10,8 @@ export type ConfirmProps = {
   confirmLabel: string;
   // 元に戻せない操作なら真。確定のボタンを赤くする
   danger?: boolean;
+  // やめるボタンの文言。「キャンセル」では何をやめるのか分からないとき（入力の取り消しの確認など）だけ渡す
+  closeLabel?: string;
   onConfirm: () => void;
   onClose: () => void;
   // 確定の前に書く欄（取り消しの理由など）
@@ -25,7 +27,7 @@ export function ConfirmDialog(props: ConfirmProps) {
   return props.open ? <OpenDialog {...props} /> : null;
 }
 
-function OpenDialog({ title, body, confirmLabel, danger = false, onConfirm, onClose, children, actions }: ConfirmProps) {
+function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, onConfirm, onClose, children, actions }: ConfirmProps) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -67,7 +69,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, onConfirm, onCl
       {children}
       <div className="nd-dialog-actions">
         {actions}
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
+        <Button onClick={onClose}>{closeLabel ?? t("common.cancel")}</Button>
         <Button variant={danger ? "danger" : "primary"} onClick={onConfirm}>
           {confirmLabel}
         </Button>

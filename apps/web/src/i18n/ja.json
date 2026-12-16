@@ -2433,6 +2433,12 @@
       "removalValue": "使わなくなったとき、紛失・盗難のとき",
       "removalLead": "解除すると、このPCではセッションを開始できなくなります。"
     },
+    "cancel": {
+      "title": "書きかけの入力を捨てますか",
+      "body": "入力した内容は保存されません。",
+      "confirm": "入力を捨てる",
+      "keep": "入力を続ける"
+    },
     "team": {
       "roles": {
         "owner": "オーナー",
@@ -2458,7 +2464,6 @@
       "projects": "プロジェクト",
       "editProject": "設定",
       "viewProject": "表示",
-      "backToProjects": "プロジェクトの一覧へ戻る",
       "usage": "利用量と上限",
       "audit": "監査ログ",
       "auditOwner": "承認・招待・設定の変更の記録",
