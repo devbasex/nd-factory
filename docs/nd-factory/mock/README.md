@@ -21,6 +21,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | サインイン直後（最初の 1 人） | `?s=first` |
 | サインイン直後（招待された人） | `?s=invited` |
 | ndf設定（[設計](../detail/web-screens.md#ndf設定)） | `#ndf`。採らなかった置き場所の案は `?nd=b#ndf` |
+| 開発コンテナ（[設計](../detail/machines.md#開発コンテナを作り直さずに表示する)。承認待ち） | `#devc` |
 
 画面の上端の「表示する状態」でも切り替えられる。点線の枠の「モックの操作」は、実際の画面には出さない。
 
@@ -29,7 +30,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | コマンド | 確かめること | 通った印 |
 | --- | --- | --- |
 | `node docs/nd-factory/mock/ui-v12/setup-shot.mjs <URL>` | サインイン直後の 2 つの道順を最後まで押せる。狭い幅ではみ出さない | 「はみ出し」「開かない」の行が無く、`errors []` |
-| `node docs/nd-factory/mock/ui-v12/flow.mjs <URL>` | 承認・回答・設定の結果が、ほかの画面にも出る。ndf設定の追加・変更・削除・オフライン・Pull Request を押せ、狭い幅ではみ出さない | `NG 0 errors []` |
+| `node docs/nd-factory/mock/ui-v12/flow.mjs <URL>` | 承認・回答・設定の結果が、ほかの画面にも出る。ndf設定の追加・変更・削除・オフライン・Pull Request を押せ、開発コンテナの表示の開始・取りやめ・送信の許可を押せ、狭い幅ではみ出さない | `NG 0 errors []` |
 | `node docs/nd-factory/mock/ui-v12/audit.mjs <URL>` | 各画面の文字を書き出す。件数と名前の食い違いを読んで探す | `errors []` |
 
 `<URL>` は `http://127.0.0.1:8000/ui-v12/index.html` である。

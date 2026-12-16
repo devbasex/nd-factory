@@ -845,6 +845,12 @@
       "context": "local",
       "meaning": "ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッションか、PC だけを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ",
       "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "開発コンテナ",
+      "context": "local",
+      "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。nd ランタイムが作るセッションのコンテナとは別のもの。設置を済ませると、中の会話が画面に出る",
+      "source": "docs/nd-factory/detail/machines.md"
     }
   ]
 }

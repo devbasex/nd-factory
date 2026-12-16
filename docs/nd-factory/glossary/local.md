@@ -30,3 +30,4 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。設定の 4 つ目の区分。nd-factory 自体の設定（自分・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 見る場所 | — | ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッションか、PC だけを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ | — | — | `docs/nd-factory/detail/web-screens.md` |
+| 開発コンテナ | — | 利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。nd ランタイムが作るセッションのコンテナとは別のもの。設置を済ませると、中の会話が画面に出る | — | — | `docs/nd-factory/detail/machines.md` |
