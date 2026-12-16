@@ -12686,6 +12686,10 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "workflow_missing": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [

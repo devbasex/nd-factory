@@ -236,6 +236,13 @@ describe("取り消しと、認証を外す指示", () => {
     expect(await at.handed()).toEqual([]);
   });
 
+  it("GitHub に workflow の権限が無いという知らせを、画面へ返す（#781）", async () => {
+    const at = setup();
+    const github = { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null };
+    await at.report([], [{ ...github, workflow_missing: true }]);
+    expect((await at.get()).item["statuses"]).toEqual([{ ...github, workflow_missing: true }]);
+  });
+
   it("外す指示の間は同じ相手のログインも外す指示も始められず、外す指示は取り消せない。名前の無い Claude アカウントは断る", async () => {
     const at = setup();
     const asked = await at.remove();

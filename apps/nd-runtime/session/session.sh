@@ -32,6 +32,12 @@ has_auth() {
   claude) [ -e "$accounts_dir/$2/account.json" ] || compgen -G "$accounts_dir/.removing/$2/*" > /dev/null ;;
   esac
 }
+# GitHub のログインに、CI の定義（.github/workflows/）を変える権限 workflow が無いか。権限の一覧を読めないときと、一覧の無い token では、無いとは言わない
+lacks_workflow() {
+  local scopes
+  scopes=$(timeout 30 gh api --hostname github.com --include user 2> /dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:' | cut -d: -f2- | tr -d ' ') || return 1
+  [ -n "$scopes" ] && [[ ",$scopes," != *,workflow,* ]]
+}
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
 accounts_dir="${HOME-}/.claude/ndf/accounts"
 
@@ -59,7 +65,8 @@ hold) exec sleep "$2" ;;
 # URL とコードは出力へ出す。Claude アカウントの認証コードは標準入力の 1 行で受け、引数・環境変数・ファイルに置かない。CLI が無ければ 127
 login)
   case "$2" in
-  github) exec gh auth login --hostname github.com --git-protocol https --web ;;
+  # gh が初めから求める権限（repo・read:org・gist）に、CI の定義を変える Issue を push するための workflow を足す
+  github) exec gh auth login --hostname github.com --git-protocol https --web --scopes workflow ;;
   claude-url) exec ndf relay account add "$3" ;;
   claude-code) exec ndf relay account add "$3" --code - ;;
   codex) command -v codex > /dev/null || exit 127 && exec codex login --device-auth ;;
@@ -101,11 +108,14 @@ logout)
 status)
   state() { if has_auth "$1"; then if "${@:2}" > /dev/null 2>&1; then echo ready; else echo relogin; fi; else echo unset; fi; }
   accounts=$(ndf relay account list 2> /dev/null || echo '{"items":[]}')
-  jq -n --arg github "$(state github gh auth token --hostname github.com)" \
+  github=$(state github gh auth token --hostname github.com)
+  workflow_missing=false
+  if [ "$github" = ready ] && lacks_workflow; then workflow_missing=true; fi
+  jq -n --arg github "$github" --argjson workflow_missing "$workflow_missing" \
     --arg codex "$(state codex codex login status)" \
     --arg kiro "$(state kiro kiro-cli whoami)" \
     --argjson accounts "$accounts" \
-    '{github: $github, codex: $codex, kiro: $kiro, accounts: [$accounts.items[]? | select(.kind == "oauth") | {name, error: (.error != null), five_hour, seven_day, five_hour_resets_at, seven_day_resets_at}]}'
+    '{github: $github, github_workflow_missing: $workflow_missing, codex: $codex, kiro: $kiro, accounts: [$accounts.items[]? | select(.kind == "oauth") | {name, error: (.error != null), five_hour, seven_day, five_hour_resets_at, seven_day_resets_at}]}'
   ;;
 
 # 認証ボリュームだけをマウントした一時のコンテナで、GitHub のログインと、リポジトリへの書き込みの権限を確かめる

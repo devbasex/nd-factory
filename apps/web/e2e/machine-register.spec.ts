@@ -135,6 +135,31 @@ test("NDF の認証の途中で読み直しても、同じログインのコー�
   await expect(github).toContainText("設定済み", { timeout: 10_000 });
 });
 
+test("workflow の権限が無い GitHub の行に案内と「権限を足す」が出て、足すと消える（#781）", async ({ page }, testInfo) => {
+  const w = world();
+  const ready = { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null };
+  w.replies["ndf_auths.get"] = auths({ statuses: [{ ...ready, workflow_missing: true }] });
+  w.replies["ndf_auth_logins.create"] = { ok: true, item: { login_id: LOGIN, state: "requested" } };
+  await serveLocal(page, w);
+  await signIn(page, `/me/machines?machine=${MACHINE}&item=auth`);
+  const github = page.locator('main [data-part="ndf-auth-github"]');
+  await expect(github).toContainText("CI の定義を変える権限がありません");
+  await expect(github.locator(".nd-badge")).toContainText("設定済み");
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath("ndf-auths-workflow-missing.png"), fullPage: true });
+
+  w.replies["ndf_auths.get"] = auths({ statuses: [{ ...ready, workflow_missing: true }], logins: [githubLogin({})] });
+  await github.getByRole("button", { name: "権限を足す" }).click();
+  await expect(github.locator('[data-part="ndf-auth-user-code"]')).toHaveText("ABCD-1234", { timeout: 10_000 });
+  expect(w.calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ kind: "github" });
+
+  w.replies["ndf_auths.get"] = auths({ statuses: [ready], logins: [githubLogin({ state: "succeeded", url: null, user_code: null })] });
+  await expect(github.getByRole("button", { name: "ログインし直す" })).toBeVisible({ timeout: 10_000 });
+  await expect(github).not.toContainText("CI の定義を変える権限がありません");
+  await expect(github.getByRole("button", { name: "権限を足す" })).toHaveCount(0);
+});
+
 // 行の要素の左端の x 座標。行どうしで比べる
 const lefts = async (rows: Locator, part: string): Promise<number[]> => {
   const xs: number[] = [];
