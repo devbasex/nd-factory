@@ -98,7 +98,7 @@
     "title": "Sign in",
     "description": "Sign in to open your sessions and the items waiting for you",
     "failed": "Could not finish signing in. Please sign in again",
-    "moved": "The address of this app has changed. Sign in again, and add this device as a notification destination again in your settings",
+    "moved": "The address of this app has changed. Sign in again, and add this device as a notification destination again in \"Account\" in the settings",
     "first": {
       "title": "This is your first sign-in",
       "description": "If you already use this app with another method, sign in with that method, then add this one in your settings",
@@ -127,9 +127,9 @@
     "notice": {
       "apiUnconfirmed": "We could not confirm that this device's session was ended by the API. The token used on this device will stop working within 15 minutes",
       "unconfirmed": "We could not confirm that this device's session was ended by either the API or Cognito. If the token was copied off this device, that session may remain usable until it expires",
-      "notUnlinked": "The login was not unlinked ({{reason}}). Sign in again and check your settings",
-      "notUnlinkedNoReason": "The login was not unlinked. Sign in again and check your settings",
-      "unlinkUnknown": "We could not confirm whether the login was unlinked. Sign in again and check your settings"
+      "notUnlinked": "The login was not unlinked ({{reason}}). Sign in again and check \"Account\" in the settings",
+      "notUnlinkedNoReason": "The login was not unlinked. Sign in again and check \"Account\" in the settings",
+      "unlinkUnknown": "We could not confirm whether the login was unlinked. Sign in again and check \"Account\" in the settings"
     },
     "unlink": {
       "unconfirmed": "We could not confirm whether the login was unlinked. Check your current sign-in methods in the list",
@@ -169,7 +169,7 @@
       "title": "Audit log"
     },
     "me": {
-      "title": "My settings"
+      "title": "Account"
     },
     "approvals": {
       "title": "Waiting for you"
@@ -269,7 +269,7 @@
       "account_unidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
       "login_not_movable": "The sign-in method cannot be merged because the other user still has teams, PCs, or other data",
       "first_signin": "This is your first sign-in. Choose whether to start new",
-      "result_unknown": "Could not confirm whether the sign-in method was unlinked. Check My settings",
+      "result_unknown": "Could not confirm whether the sign-in method was unlinked. Check \"Account\" in the settings",
       "invitation_accepted": "This invitation has already been accepted",
       "invitation_withdrawn": "This invitation has been withdrawn",
       "invitation_expired": "This invitation has expired",
@@ -345,7 +345,7 @@
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong",
       "login_in_progress": "A sign-in or a removal for the same target is in progress. Finish or cancel it first.",
-      "auth_name_required": "Enter an account name.",
+      "auth_name_required": "Enter a Claude account name.",
       "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
       "login_closed": "This sign-in has already ended.",
       "sessions_not_stopped": "The project cannot be archived while sessions are running. Stop them first",
@@ -389,7 +389,7 @@
     }
   },
   "operations": {
-    "users_update": "Change your settings",
+    "users_update": "Change your account settings",
     "notices_mark_read": "Mark a notice as read",
     "organizer_messages_create": "Send to the organizer chat",
     "organizer_messages_withdraw": "Withdraw a chat item",
@@ -1138,7 +1138,7 @@
         "addKey": "Add a key",
         "add": "Add",
         "remove": "Remove",
-        "machines": "Open your settings"
+        "machines": "Open \"Account\" in the settings"
       },
       "items": {
         "addedAt": "Added",
@@ -2437,7 +2437,7 @@
         "risk": "The AI and the code in the session can read every value you pass.",
         "unread": "The secrets to pass could not be read. If you continue, only the secrets set to \"Always pass\" are passed, and only for a private repository.",
         "holders": {
-          "user": "Yours",
+          "user": "Account",
           "project": "Project",
           "team": "Team"
         },
@@ -2575,6 +2575,8 @@
       "queued": "Delivered when the current work ends",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
+      "movedOn": "This conversation has ended. Another conversation is running in the same session.",
+      "openRunning": "Open the running conversation",
       "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",
@@ -2629,8 +2631,8 @@
       "slotsNoLimit": "Running at once {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
-      "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf queue --resume in the terminal, to continue from where it paused",
-      "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf queue --detach in the terminal, to start. Running and waiting Issues appear here",
+      "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
+      "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
@@ -2813,7 +2815,7 @@
     },
     "tabs": {
       "label": "Settings sections",
-      "me": "You",
+      "me": "Account",
       "machines": "Your machines",
       "team": "Team",
       "ndf": "NDF settings"
@@ -2884,10 +2886,10 @@
         "readyValue_one": "GitHub · {{count}} Claude account",
         "readyValue_other": "GitHub · {{count}} Claude accounts",
         "usage": "Usage {{percent}}%",
-        "noAccounts": "No accounts yet.",
-        "accountName": "Account name (lowercase letters, digits, - and _, up to 32)",
-        "addAccount": "Add account",
-        "twoAccounts": "With two or more accounts, work continues on another account when one reaches its usage limit. NDF picks the account each time it starts.",
+        "noAccounts": "No Claude accounts yet.",
+        "accountName": "Claude account name (lowercase letters, digits, - and _, up to 32)",
+        "addAccount": "Add Claude account",
+        "twoAccounts": "With two or more Claude accounts, work continues on another one when one reaches its usage limit. NDF picks the Claude account each time it starts.",
         "separateLogin": "To use a Claude account you already use on this computer, sign in once here. Your existing sign-in on the computer keeps working.",
         "workflowLead": "Also asks for the workflow scope, to push issues that change CI definitions.",
         "workflowMissing": "No permission to change CI definitions. Once added, running sessions can use it right away.",
@@ -2908,7 +2910,7 @@
           "expired": "The sign-in was canceled after 10 minutes. Please retry.",
           "cancelled": "Sign-in cancelled.",
           "rejected": "The code is wrong or expired. Please retry.",
-          "account_in_use": "A running session uses this account, so it cannot be registered again.",
+          "account_in_use": "A running session uses this Claude account, so it cannot be registered again.",
           "cli_missing": "The machine's image does not have this CLI.",
           "cli_failed": "The machine could not proceed with the sign-in. Please retry.",
           "image_failed": "The first-time preparation (the container image used for logins) failed. Check that Docker is running on your PC and that there is enough free disk space, then try again.",
@@ -2919,13 +2921,13 @@
         "removeBody": "This deletes the {{name}} sign-in from this machine. To use it again, sign in again.",
         "removeRunning_one": "{{count}} session is running on this machine. Work that uses this sign-in will fail once it is removed.",
         "removeRunning_other": "{{count}} sessions are running on this machine. Work that uses this sign-in will fail once it is removed.",
-        "removeRunningClaude_one": "{{count}} session is running on this machine. If it uses this account, the account is kept and you will be told.",
-        "removeRunningClaude_other": "{{count}} sessions are running on this machine. If any of them uses this account, the account is kept and you will be told.",
+        "removeRunningClaude_one": "{{count}} session is running on this machine. If it uses this Claude account, the account is kept and you will be told.",
+        "removeRunningClaude_other": "{{count}} sessions are running on this machine. If any of them uses this Claude account, the account is kept and you will be told.",
         "removalStarted": "Asked the machine to remove the sign-in.",
         "removing": "The machine is removing the {{name}} sign-in.",
         "removed": "Sign-in removed.",
         "removalProblems": {
-          "account_in_use": "A running session uses this account, so it was not removed. Stop the session, then remove it again.",
+          "account_in_use": "A running session uses this Claude account, so it was not removed. Stop the session, then remove it again.",
           "expired": "No result arrived from the machine within 10 minutes. Check that the machine is connected and its nd runtime is up to date, then try again.",
           "failed": "The machine could not remove the sign-in. Please try again."
         },

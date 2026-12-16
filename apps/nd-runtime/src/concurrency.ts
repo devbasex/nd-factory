@@ -1,21 +1,22 @@
+import type { NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
 import { CONTAINER_CONCURRENCY_DEFAULT, MACHINE_CONCURRENCY_DEFAULT, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "./command.ts";
 
 // 同時実行の上限（docs/nd-factory/detail/runner.md の「同時実行の上限」。#628）。
 // 上限は、コンテナごと（ふだん調整する値）とマシン全体（使いすぎを防ぐ安全弁）の 2 段。数えるのは実行中の `ndf run` だけで、
-// 承認待ちと止まったものは数えない。nd ランタイムは、キューの待ちがあるコンテナに 1 つずつ順に枠を渡し、各コンテナの `ndf queue` に数を伝える。
-// 割り当ては覚えておかず、読むたびに各コンテナの `ndf queue --status` から数え直す（起こし直しても同じ結果になる）
+// 承認待ちと止まったものは数えない。nd ランタイムは、キューの待ちがあるコンテナに 1 つずつ順に枠を渡し、各コンテナの `ndf supervisor` に数を伝える。
+// 割り当ては覚えておかず、読むたびに各コンテナの `ndf supervisor --status` から数え直す（起こし直しても同じ結果になる）
 
 const GIB = 1024 ** 3;
 /** マシン全体の既定から引く、待機中のセッションと OS の分（GB） */
 const MEMORY_RESERVE_GB = 4;
-/** 1 回の `ndf queue` を待つ上限（ミリ秒） */
+/** 1 回の `ndf supervisor` を待つ上限（ミリ秒） */
 const APPLY_TIMEOUT_MS = 30_000;
 /**
- * セッションのリポジトリで、キューを回すプロセスが居るときだけ上限を渡す。居なければ渡さない（`ndf queue` が計画を回し始めてしまう）。
+ * セッションのリポジトリで、キューを回すプロセスが居るときだけ上限を渡す。居なければ渡さない（`ndf supervisor` が計画を回し始めてしまう）。
  * 回っている計画へは、止めずに次の読み直しから効く（NDF の `concurrency.json`。ai-plugins#5997）
  */
-const APPLY = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && { ndf --output-format=json queue --status | jq -e ".metrics.runner != null" > /dev/null || exit 3; } && exec ndf --output-format=json queue --concurrency "$1" --detach';
+const APPLY = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && { ndf --output-format=json "$2" --status | jq -e ".metrics.runner != null" > /dev/null || exit 3; } && exec ndf --output-format=json "$2" --concurrency "$1" --detach';
 /** キューを回すプロセスが居ないときの終了コード */
 const NO_RUNNER = 3;
 
@@ -118,12 +119,12 @@ export async function readDockerMemory(docker: CommandRunner, signal?: AbortSign
 }
 
 /**
- * コンテナのキューに上限を伝える。キューを回すプロセスが居なければ伝えない（no_runner）。次の読み取りで、もう一度試す。
+ * コンテナのキューに上限を伝える。`command` は、キューを読めたときの `ndf supervisor` の名前。キューを回すプロセスが居なければ伝えない（no_runner）。次の読み取りで、もう一度試す。
  * 止める合図のほかでは投げない
  */
-export async function applyLimit(docker: CommandRunner, container: string, limit: number, signal?: AbortSignal): Promise<"applied" | "no_runner" | "failed"> {
+export async function applyLimit(docker: CommandRunner, container: string, limit: number, command: NdfSupervisorName, signal?: AbortSignal): Promise<"applied" | "no_runner" | "failed"> {
   try {
-    const result = await docker(["exec", container, "sh", "-c", APPLY, "sh", String(limit)], { timeoutMs: APPLY_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    const result = await docker(["exec", container, "sh", "-c", APPLY, "sh", String(limit), command], { timeoutMs: APPLY_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     return result.code === 0 ? "applied" : result.code === NO_RUNNER ? "no_runner" : "failed";
   } catch {
     signal?.throwIfAborted();

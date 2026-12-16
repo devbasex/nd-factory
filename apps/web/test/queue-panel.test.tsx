@@ -152,13 +152,21 @@ describe("新しい項目の無い古い NDF", () => {
     expect(host.querySelector('[data-part="run-no-steps"]')).not.toBeNull();
   });
 
-  it("ndf queue を持たない版でも、実行だけで出す。何も無ければ、始め方を案内する", () => {
+  it("案内するコマンドは、そのコンテナの NDF が受ける名前にする（#854）", () => {
+    const guides = (over: Partial<SessionQueue>) =>
+      [queueOf({ ...over, state: "paused", items: [item("#1", "queued")] }), queueOf({ ...over, state: null })].map((queue) => render(<QueuePanelBody queue={queue} receivedAt={null} stopped={false} search="" now={NOW} />).host.textContent);
+    for (const [over, name] of [[{}, "supervisor"], [{ command: "supervisor" }, "supervisor"], [{ command: "queue" }, "queue"]] as const) {
+      expect(guides(over)).toEqual([expect.stringContaining(`ndf ${name} --resume`), expect.stringContaining(`ndf ${name} --detach`)]);
+    }
+  });
+
+  it("ndf supervisor を持たない版でも、実行だけで出す。何も無ければ、始め方を案内する", () => {
     const runsOnly = queueOf({ status_version: "none", state: null, concurrency: null, runs: [run(9, "stopped")] });
     expect(queueCounts(runsOnly)).toEqual({ approval: 0, failed: 1, running: 0, waiting: 0 });
     const empty = queueOf({ status_version: "none", state: null });
     expect(queueCounts(empty)).toBeNull();
     const { host } = render(<QueuePanelBody queue={empty} receivedAt={null} stopped={false} search="" now={NOW} />);
-    expect(host.querySelector('[data-part="queue-empty"]')?.textContent).toContain("ndf queue --detach");
+    expect(host.querySelector('[data-part="queue-empty"]')?.textContent).toContain("ndf supervisor --detach");
     expect(render(<QueueBand queue={empty} search="" session={true} onOpen={() => {}} />).host.textContent).toContain("実行はありません");
     // 画面から始めたセッションのコンテナでなければ、帯を出さない
     expect(render(<QueueBand queue={null} search="" session={false} onOpen={() => {}} />).host.textContent).toBe("");
@@ -233,6 +241,12 @@ describe("行と帯の進み（#761）", () => {
     for (const n of [2, 3, 4]) expect(textOf(host, `-/#${n}`)).toContain("経過 10 分");
     expect(textOf(host, "-/#3")).toContain("停止した工程: build");
     expect(textOf(host, "-/#4")).not.toContain("工程");
+  });
+
+  it("同時実行の空きを待つ実行は、待機中に置き、理由を出す（#854）", () => {
+    const host = panel(runOnly(run(9, "queued", { step: null, started_at: null, reason: "同時に流す数のスロットが空くのを待っている（1 番目）" })));
+    expect(groupOf(host, "-/#9")).toBe("waiting");
+    for (const part of ["待機中", "1 番目"]) expect(textOf(host, "-/#9")).toContain(part);
   });
 
   it("帯に、実行中の件数と今の工程を出す", () => {

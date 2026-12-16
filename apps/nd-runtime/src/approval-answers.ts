@@ -9,7 +9,7 @@ import { cloneOf, type SessionPlace } from "./session-approvals.ts";
 import { answerAsk } from "./session-asks.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
 
-// 画面からの答えを、セッションのコンテナの中の `ndf run`・`ndf queue`・`ndf ask` へ渡す（docs/nd-factory/detail/runner.md）。
+// 画面からの答えを、セッションのコンテナの中の `ndf run`・`ndf supervisor`・`ndf ask` へ渡す（docs/nd-factory/detail/runner.md）。
 // 起き直した後も打つ回数の上限を守れるように、打つ前にファイルへ書く
 
 /** 打った答えの記録（状態ディレクトリの中） */
@@ -19,7 +19,7 @@ const RECORDS_MAX = 200;
 type Retry = { readonly waitMs: number; readonly tries: number };
 /** 同じ承認か質問をまだ待っているときは、60 秒ごとに 3 回まで打つ */
 const ANSWER_RETRY: Retry = { waitMs: 60_000, tries: 3 };
-/** リリースの確認の答えは、`ndf queue` の次の判断が読むまで待つ。打ち直すと同じ要望が重なるので、1 回だけ打つ */
+/** リリースの確認の答えは、`ndf supervisor` の次の判断が読むまで待つ。打ち直すと同じ要望が重なるので、1 回だけ打つ */
 const RELEASE_RETRY: Retry = { waitMs: 15 * 60_000, tries: 1 };
 
 /** `at` は最後に打つ前の時刻。`text` は答えを打ったときの NDF の理由 */

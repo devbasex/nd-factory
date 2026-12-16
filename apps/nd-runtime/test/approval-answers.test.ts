@@ -172,7 +172,7 @@ describe("セッションの承認へ答えを渡す", () => {
     expect(await process()(answer)).toEqual([]);
     clock.ms += 14 * 60_000;
     expect(await process()(answer)).toEqual([]);
-    expect(ndf.calls).toEqual([["--output-format=json", "queue", `--ask=${text}`]]);
+    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", `--ask=${text}`]]);
     clock.ms += 60_000;
     expect(await process()(answer)).toEqual([expect.objectContaining({ state: "failed", issue: null, reason: "launch_failed" })]);
     expect(ndf.calls).toHaveLength(1);
@@ -185,13 +185,22 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
   const release = (digest: string, over: Partial<ApprovalAnswer> = {}): ApprovalAnswer =>
     ({ kind: "approval", container_id: SESSION, repository: "acme/web", issue: null, answer_id: ANSWER, digest, word: "approved", reason: null, ...over }) as ApprovalAnswer;
 
+  it("改名の前の NDF では、確認を前の名前（ndf queue）で読み、答えも前の名前で 1 回だけ効かせる（#854）", async () => {
+    const ndf = fakeNdf([RELEASE]);
+    const before: CommandRunner = async (args, opts) => (args.includes("supervisor") ? json(2, { cause: { kind: "invalid" } }) : await ndf.runner(args, opts));
+    const digest = (await readReleases(before, "/work/web"))?.[0]?.digest as string;
+    const { process } = await setup(before);
+    expect(await process()(release(digest))).toEqual([]);
+    expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=MINOR で出す"]]);
+  });
+
   it("リリースの確認の要望を打てなければ、待たずに NDF の理由を添えて失敗にする", async () => {
     const ndf = fakeNdf([RELEASE]);
     ndf.run = async () => json(3, { cause: { kind: "precondition", detail: "キューが止まっている" } });
     const digest = (await readReleases(ndf.runner, "/work/web"))?.[0]?.digest as string;
     const { process } = await setup(ndf.runner);
     expect(await process()(release(digest))).toMatchObject([{ state: "failed", issue: null, reason: "launch_failed", text: "キューが止まっている" }]);
-    expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=MINOR で出す"]]);
+    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", "--ask=MINOR で出す"]]);
   });
 
   it("リリースの確認を待っていなければ、打たずに渡さない。打った後に待たなくなれば何も返さない", async () => {

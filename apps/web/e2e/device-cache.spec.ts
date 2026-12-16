@@ -43,7 +43,7 @@ async function signedIn(page: Page, network: StubOptions = { ...NETWORK }): Prom
   return rec;
 }
 
-test("つながらないまま開き直すと、承認待ちの一覧・承認資料・自分の設定を端末の写しから出し、つながると続けて使える", async ({ page }) => {
+test("つながらないまま開き直すと、承認待ちの一覧・承認資料・アカウントの設定を端末の写しから出し、つながると続けて使える", async ({ page }) => {
   const rec = await signedIn(page);
   // token は暗号化した IndexedDB だけに置く
   const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }));
