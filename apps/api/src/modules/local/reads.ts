@@ -8,13 +8,12 @@ import { parseId, type Id } from "@nd-factory/core/ids";
 import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
-import { stateOf } from "../machines/limits.ts";
 import type { LocalDeps } from "./index.ts";
-import { isExpired, readMarkKeyOf, readReadMark, readRuns, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
+import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）と ndf run の進み具合の読み出し（local_runs.list）、最終閲覧時刻の書き込み。
+// 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）、最終閲覧時刻の書き込み。
 // 読めるのはマシンの持ち主の本人のログインと、持ち主が範囲に手元のマシンを選んだふつうの委任だけで、チームの席は読まない（machines.md の決定 218・I30）。
 // 読めない主体・登録を解除したマシン・無いマシンは、一覧は空、1 件を指す読み出しは 404 にして、存在を漏らさない
 
@@ -95,20 +94,19 @@ export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, 
   }
 }
 
-// 置き場の状態。ホストの会話はマシンの状態（online・offline）、コンテナの会話はマシンの行の places のそのコンテナの状態で、places に無ければ unknown
-function placeStateOf(machine: MachineRow, containerId: string, nowMs: number): "online" | "offline" | "running" | "stopped" | "removed" | "unknown" {
-  if (containerId === "host") return stateOf(machine, nowMs) === "online" ? "online" : "offline";
+// 置き場の状態。マシンの行の places のそのコンテナの状態で、places に無ければ unknown
+function placeStateOf(machine: MachineRow, containerId: string): "running" | "stopped" | "removed" | "unknown" {
   return machine.places?.find((place) => place.container_id === containerId)?.state ?? "unknown";
 }
 
-function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>, nowMs: number): Record<string, unknown> {
+function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>): Record<string, unknown> {
   // サブエージェントの会話は状態を持たない
   const status = row.agent_id === undefined ? statuses.get(`${row.container_id}#${row.session_id}`) : undefined;
   return {
     machine_id: row.machine_id,
     container_id: row.container_id,
-    place: row.container_id === "host" ? { kind: "host", name: null } : { kind: "container", name: row.container_name ?? null },
-    place_state: placeStateOf(machine, row.container_id, nowMs),
+    place: { name: row.container_name ?? null },
+    place_state: placeStateOf(machine, row.container_id),
     session_id: row.session_id,
     agent_id: row.agent_id ?? null,
     parent_file_id: row.parent_file_id ?? null,
@@ -144,7 +142,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
       const [rows, statuses] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs)]);
-      for (const row of rows) if (!isExpired(row.expire_at, nowMs)) items.push(sessionView(machine, row, statuses, nowMs));
+      for (const row of rows) if (!isExpired(row.expire_at, nowMs)) items.push(sessionView(machine, row, statuses));
     }
     if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
@@ -155,19 +153,6 @@ async function rowsOf(db: Db, machineId: Id<"mch">, containerId: string | null, 
   if (containerId === null || sessionId === null) return readSessions(db, machineId);
   const [main, subagents] = await Promise.all([readSession(db, machineId, containerId, sessionId, null), readSubagentSessions(db, machineId, containerId, sessionId, nowMs)]);
   return main === null ? subagents : [main, ...subagents];
-}
-
-// 読める持ち主のすべてのマシンの、ndf run の進み具合を返す
-export function localRunsListHandler(): Handler {
-  return async (_item, ctx): Promise<HandlerOutput> => {
-    const owner = readerOf(ctx.principal);
-    if (owner === null) return empty;
-    const machines = await readOwnerMachines(ctx.db, owner);
-    const items = await Promise.all(
-      machines.map(async (machine) => (await readRuns(ctx.db, machine.machine_id as Id<"mch">, ctx.clock.epochMs())).map((run) => ({ machine_id: machine.machine_id, ...run }))),
-    );
-    return { result: { ok: true, items: items.flat(), next_cursor: null }, writes: [] };
-  };
 }
 
 const CURSOR_PATTERN = /^\d{1,16}$/;

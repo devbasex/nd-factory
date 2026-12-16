@@ -12,7 +12,7 @@ type MessageRow = ListRow<"local_messages.list">;
 const MACHINE = { machine_id: "pc", name: "pc", state: "online", paused: false, places: [] } as unknown as ListRow<"machines.list">;
 const at = (minute: number): string => new Date(Date.UTC(2026, 0, 2, 0, minute)).toISOString();
 const row = (id: string, minute: number, continues: string | null = null, over: Partial<SessionRow> = {}): SessionRow =>
-  ({ machine_id: "pc", container_id: "ses_1", place: { kind: "container", name: null }, place_state: "running", session_id: id, agent_id: null, name: "app", title: id, role: "organizer", started_at: at(minute), last_chunk_at: at(minute), status: null, status_received_at: null, open_questions: [], state: null, continues, ...over }) as unknown as SessionRow;
+  ({ machine_id: "pc", container_id: "ses_1", place: { name: null }, place_state: "running", session_id: id, agent_id: null, name: "app", title: id, role: "organizer", started_at: at(minute), last_chunk_at: at(minute), status: null, status_received_at: null, open_questions: [], state: null, continues, ...over }) as unknown as SessionRow;
 const idsOf = (rows: readonly SessionRow[]) => conversationsOf(rows).map((c) => [...c.earlier.map((one) => one.session_id), c.row.session_id].join(">"));
 const at811 = { machine_id: "pc", container_id: "ses_1" };
 

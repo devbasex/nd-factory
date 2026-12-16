@@ -62,8 +62,6 @@ type Conversation = Pick<MachineInput, "container_id" | "session_id">;
 
 /** 会話の今の様子。中継が切り替えた会話への文は、続きの会話へ渡す */
 export type ConversationView = {
-  /** その置き場の会話を今読めているか */
-  knows: (containerId: string) => boolean;
   /** 会話の続きの、今の会話の ID。続きが無ければ同じ ID */
   currentOf: (conversation: Conversation) => string;
   /** 中継が切り替えている途中で、続きの会話がまだ文を受けられないか */
@@ -71,7 +69,7 @@ export type ConversationView = {
 };
 
 /**
- * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文（`session_id` は渡す先の会話）を決める。
+ * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文（`session_id` は渡す先の会話）を決める。会話の状態を読めた回だけ呼ぶ。
  * 作業中と切り替えの途中の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま作業が始まったら、渡す前に戻す
  */
 export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[], view: ConversationView): { results: InputResult[]; place: MachineInput[] } {
@@ -79,7 +77,7 @@ export function planMessages(inputs: readonly MachineInput[], states: readonly (
   const place: MachineInput[] = [];
   const seen = new Set<string>();
   for (const input of inputs) {
-    if (input.question_id !== null || !view.knows(input.container_id)) continue;
+    if (input.question_id !== null) continue;
     const target = { ...input, session_id: view.currentOf(input) };
     const key = `${target.container_id} ${target.session_id}`;
     if (seen.has(key)) continue;

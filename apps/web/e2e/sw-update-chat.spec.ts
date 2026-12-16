@@ -176,7 +176,7 @@ for (const width of [360, 820, 1440]) {
 
     // この版では読めない応答を返し、新しい版を待たせる
     await deploy(page);
-    world.replies["local_runs.list"] = { unexpected: true };
+    world.replies["local_inputs.list"] = { unexpected: true };
     const notice = page.locator(".nd-update");
     await pass(page, 30);
     await expect(notice).toBeVisible();

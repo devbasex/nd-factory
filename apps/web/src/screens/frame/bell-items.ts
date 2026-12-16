@@ -6,7 +6,7 @@ import { preparingPath } from "../local/new-session-dialog.tsx";
 import { stateKindOf, timeOf } from "../local/group-sessions.ts";
 import type { QueueFailure } from "../local/queue-view.ts";
 import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
-import { isAtSession, sameRepository } from "../local/session-place.ts";
+import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 
 // 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
@@ -14,7 +14,6 @@ import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
-type RunRow = ListRow<"local_runs.list">;
 type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name">;
 
 /**
@@ -62,7 +61,6 @@ export type BellSource = {
   rows: readonly ListedSession[];
   machines: readonly MachineRow[];
   containers: readonly ContainerRow[];
-  runs: readonly RunRow[];
   // セッションのコンテナのキューの、失敗した Issue
   failures: readonly QueueFailure[];
   // 待っている承認。読めていなければ null
@@ -165,30 +163,7 @@ function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellConte
   });
 }
 
-function failureItems(runs: readonly RunRow[], { answerable }: BellContext): BellItem[] {
-  return runs.flatMap((run): BellItem[] => {
-    // 止まった実行。結び付く会話が無いと、実行の詳細のパネルを開けないので並べない
-    if (run.state !== "stopped") return [];
-    const found = answerable.find(({ row }) => row.machine_id === run.machine_id && sameRepository(row.status?.workspace?.repository, run.repo));
-    if (found === undefined) return [];
-    return [
-      {
-        kind: "failure",
-        key: `failure:${run.machine_id}/${run.repo}#${run.issue}`,
-        title: `${run.repo}#${run.issue}`,
-        session: found.name,
-        machine: found.machine.name,
-        since: run.updated_at,
-        to: `${sessionPath(found.row)}${withPanel("", { panel: "run", repo: run.repo, issue: String(run.issue) })}`,
-        sessionKey: found.key,
-        place: placeOf(found),
-        about: { type: "failure", reason: run.reason },
-      },
-    ];
-  });
-}
-
-function queueFailureItems(failures: readonly QueueFailure[], { answerable }: BellContext): BellItem[] {
+function failureItems(failures: readonly QueueFailure[], { answerable }: BellContext): BellItem[] {
   return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, since }): BellItem[] => {
     const current = currentConversation(answerable.map(({ row }) => row), { machine_id, container_id: session_id });
     const found = answerable.find(({ row }) => row === current);
@@ -236,7 +211,7 @@ function loginItems(containers: readonly ContainerRow[], { machineName, heldProj
  * ベルの一覧。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）は出さない
  */
-export function bellItems({ rows, machines, containers, runs, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
+export function bellItems({ rows, machines, containers, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
   const held = new Set(teams.map((team) => team.team_id));
   const projectTeam = new Map(projects.map((project) => [project.project_id, project.team_id]));
@@ -254,8 +229,7 @@ export function bellItems({ rows, machines, containers, runs, failures, approval
   const items = [
     ...approvalItems(approvalsOpen, context),
     ...sessionItems(asked, context),
-    ...failureItems(runs, context),
-    ...queueFailureItems(failures, context),
+    ...failureItems(failures, context),
     ...loginItems(containers, context),
   ];
   return items.sort((a, b) => timeOf(a.since) - timeOf(b.since));

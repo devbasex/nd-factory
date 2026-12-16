@@ -12,7 +12,6 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { useVisibleReload } from "../shared/visible-reload.ts";
 import { approvalKey, BELL_KINDS, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { KIND_KEYS } from "../frame/bell.tsx";
-import { RunList, type RunRow } from "./run-list.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isAtSession, sameRepository } from "./session-place.ts";
 import { panelOfGate, withPanel } from "./side-panel.tsx";
@@ -167,15 +166,9 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
   );
 }
 
-type PanelRows = { waiting: readonly ApprovalRow[]; runs: readonly RunRow[] };
-
-/**
- * 進捗のパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にし、
- * 代わりに `ndf run` の実行を並べて実行の詳細への入口にする
- */
-export function QueuePanel({ waiting, runs, queue }: PanelRows & { queue: ReactNode | null }) {
+/** 進捗のパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にする */
+export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]; queue: ReactNode | null }) {
   const { t } = useI18n();
-  const { search } = useLocation();
   return (
     <>
       {queue !== null && waiting.length === 0 ? null : (
@@ -184,40 +177,22 @@ export function QueuePanel({ waiting, runs, queue }: PanelRows & { queue: ReactN
           {waiting.length === 0 ? <p className="nd-note">{t("local.approval.empty")}</p> : <WaitingRows rows={waiting} />}
         </section>
       )}
-      {queue ??
-        (runs.length === 0 ? null : (
-          <section data-section="runs">
-            <h3>{t("local.runs.title")}</h3>
-            <ul className="nd-queue">
-              {runs.map((run, index) => (
-                <li key={`${run.repo}#${run.issue}/${index}`}>
-                  <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: "run", repo: run.repo, issue: String(run.issue) }) }}>
-                    {run.repo} #{run.issue}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+      {queue}
     </>
   );
 }
 
-/**
- * 実行の詳細のパネル。その実行の承認待ちの行を添える。detail は画面から始めたセッションの実行の詳細（#625）で、ほかの会話では null にし、
- * 代わりに `ndf run` の実行の状態を出す
- */
-export function RunPanel({ waiting, runs, detail }: PanelRows & { detail: ReactNode | null }) {
+/** 実行の詳細のパネル。その実行の承認待ちの行を添える。detail は画面から始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
+export function RunPanel({ waiting, detail }: { waiting: readonly ApprovalRow[]; detail: ReactNode | null }) {
   const { t } = useI18n();
   const params = new URLSearchParams(useLocation().search);
   const repository = params.get("repo") ?? "";
   const issue = params.get("issue") ?? "";
-  const run = runs.filter((row) => sameRepository(row.repo, repository) && String(row.issue) === issue);
   const own = waiting.filter((row) => row.issues.some((ref) => ref.endsWith(`#${issue}`) && sameRepository(ref.split("#")[0], repository)));
   return (
     <>
       {own.length === 0 ? null : <WaitingRows rows={own} />}
-      {detail ?? (run.length === 0 ? <p className="nd-note">{t("local.approval.noRun")}</p> : <RunList runs={run} />)}
+      {detail ?? <p className="nd-note">{t("local.approval.noRun")}</p>}
     </>
   );
 }

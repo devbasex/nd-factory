@@ -92,7 +92,6 @@ const SHAPED: readonly string[] = [
   "machine_downloads.list",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
@@ -185,12 +184,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 104 と自分向けの 25 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(104);
+  it("利用者向けの 103 と自分向けの 25 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(103);
     expect(SELF_ROUTES).toHaveLength(25);
-    expect(userOps).toHaveLength(104);
+    expect(userOps).toHaveLength(103);
     expect(selfOps).toHaveLength(25);
-    expect(OPERATIONS).toHaveLength(129);
+    expect(OPERATIONS).toHaveLength(128);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

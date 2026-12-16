@@ -25,7 +25,7 @@ const phase = (session_id: string, value: MessageState["phase"]): MessageState &
 
 describe("切り替えの途中の文", () => {
   const planAt = (relayed: ReturnType<typeof createRelayedSessions>, at: number, one: MachineInput, states = [] as ReturnType<typeof phase>[]) =>
-    planMessages([one], states, { knows: () => true, ...relayed.view(at) });
+    planMessages([one], states, relayed.view(at));
 
   it("中継の会話が閉じてから待つ長さまでは、渡す前のまま待たせ、過ぎたら渡せなかったと返す", () => {
     const relayed = createRelayedSessions();

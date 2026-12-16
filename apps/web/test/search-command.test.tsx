@@ -28,9 +28,9 @@ const REPOSITORIES = [
 ];
 const session = (id: string, repository: string | null) => ({
   machine_id: "mch_1",
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: id,
   agent_id: null,
   name: id,
@@ -40,7 +40,6 @@ const session = (id: string, repository: string | null) => ({
   status: repository === null ? null : { workspace: { repository, branch: "main" } },
   state: null,
 });
-const run = (repo: string, issue: number) => ({ machine_id: "mch_1", repo, issue, step: "build", pr: null, state: "running", reason: null, usd: 0, updated_at: "2026-01-02T00:00:00.000Z" });
 
 const teamOf = teamFinder(TEAMS, PROJECTS, REPOSITORIES);
 const FEED: SessionFeed = {
@@ -48,7 +47,6 @@ const FEED: SessionFeed = {
   kind: "ready",
   machines: [MACHINE] as never,
   rows: listSessions({ machines: [MACHINE] as never, sessions: [session("app-1", "acme/app"), session("site-1", "site"), session("lost-1", null)] as never, teamOf, now: NOW }),
-  runs: [run("app", 7), run("site", 8), run("tool", 9)].map((row) => ({ ...row, teamId: teamOf(row.repo) })) as never,
   teams: TEAMS,
   projects: PROJECTS,
 };
@@ -73,11 +71,10 @@ describe("候補", () => {
     expect(JSON.stringify(unread)).not.toContain("/t/");
   });
 
-  it("選んだチームのものだけにし、チームの分からない会話と Issue は「すべてのチーム」のときだけ出す", () => {
+  it("選んだチームのものだけにし、チームの分からない会話は「すべてのチーム」のときだけ出す", () => {
     expect(ids(all(), "session:")).toHaveLength(3);
-    expect(ids(all(), "issue:")).toHaveLength(3);
     const rows = all({ teamId: "team_b" });
-    expect([ids(rows, "session:"), ids(rows, "issue:"), ids(rows, "project:")]).toEqual([["session:mch_1/host/site-1"], ["issue:mch_1/site#8/0"], ["project:prj_b"]]);
+    expect([ids(rows, "session:"), ids(rows, "project:")]).toEqual([["session:mch_1/dev-0/site-1"], ["project:prj_b"]]);
     expect(ids(rows, "setting:/t/team_a")).toEqual([]);
     // 自分の設定は、チームによらず出す
     expect(ids(rows, "setting:/me")).toEqual([
@@ -104,11 +101,8 @@ describe("候補", () => {
     expect(targets.filter((to) => /\/settings$|\/execution$|\/usage$|\/audit$|\/projects\/new$|#/.test(to ?? ""))).toEqual([]);
   });
 
-  it("Issue は、同じマシンの同じリポジトリのセッションで実行の詳細を開き、無ければマシン別の一覧を出す", () => {
-    const rows = all({ search: "?role=owner" });
-    expect(toOf("issue:mch_1/app#7/0", rows)).toBe("/m/mch_1/c/host/sessions/app-1?role=owner&panel=run&repo=app&issue=7");
-    expect(toOf("issue:mch_1/tool#9/2", rows)).toBe("machineList");
-    expect(toOf("session:mch_1/host/app-1", rows)).toBe("/m/mch_1/c/host/sessions/app-1?role=owner");
+  it("会話は、URL の後ろの値を残して開く", () => {
+    expect(toOf("session:mch_1/dev-0/app-1", all({ search: "?role=owner" }))).toBe("/m/mch_1/c/dev-0/sessions/app-1?role=owner");
   });
 
   it("名前の無い古い写しのプロジェクトは出さない", () => {
@@ -120,7 +114,7 @@ describe("絞り込み", () => {
   const found = (query: string) => findCandidates(all(), query).groups.flatMap((group) => ids(group.items));
 
   it("空白で区切った語をすべて含むものを、全角と半角・大文字と小文字を分けずに探す", () => {
-    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/host/site-1", "project:prj_b", "documents:prj_b", "issue:mch_1/site#8/1"]);
+    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/dev-0/site-1", "project:prj_b", "documents:prj_b"]);
     expect(found("通知")).toEqual(["setting:/me?item=notifications"]);
     expect(found("無い名前")).toEqual([]);
   });
@@ -136,16 +130,16 @@ describe("絞り込み", () => {
 
 describe("開いた面", () => {
   const Where = () => <p data-at="">{`${useLocation().pathname}${useLocation().search}`}</p>;
-  const show = (onMachineList = vi.fn(), onTeamList = vi.fn(), side: Parameters<typeof SearchCommand>[0]["side"] = null) => {
+  const show = (onTeamList = vi.fn(), side: Parameters<typeof SearchCommand>[0]["side"] = null) => {
     const { host } = render(
       <>
         <NewSessionWriterContext value={{ client: { call: vi.fn() }, io: { online: () => true } } as never}>
-          <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} onTeamList={onTeamList} side={side} />
+          <SearchCommand feed={FEED} teamId={null} owned={[]} onTeamList={onTeamList} side={side} />
         </NewSessionWriterContext>
         <Where />
       </>,
     );
-    return { host, onMachineList, onTeamList, at: () => host.querySelector("[data-at]")!.textContent, input: () => host.querySelector<HTMLInputElement>('[role="combobox"]') };
+    return { host, onTeamList, at: () => host.querySelector("[data-at]")!.textContent, input: () => host.querySelector<HTMLInputElement>('[role="combobox"]') };
   };
   const press = (target: EventTarget, key: string, init: KeyboardEventInit = {}) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
@@ -196,25 +190,18 @@ describe("開いた面", () => {
     expect(input()).toBeNull();
   });
 
-  it("新しいセッションはプロジェクトとマシンを選ぶダイアログを開き、セッションの無い Issue は、すべてのチームのマシン別の一覧にする", () => {
-    const { host, input, onMachineList } = show();
+  it("新しいセッションはプロジェクトとマシンを選ぶダイアログを開く", () => {
+    const { host } = show();
     click(host.querySelector('[data-nav="search"]'));
     click(host.querySelector('[data-candidate="action:new-session"]'));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("新しいセッション");
     expect(host.querySelector('[data-part="new-session"]')).not.toBeNull();
-    unmountAll();
-    const again = show(onMachineList);
-    click(again.host.querySelector('[data-nav="search"]'));
-    typeInto(again.input(), "tool #9");
-    press(again.input()!, "Enter");
-    expect(onMachineList).toHaveBeenCalledOnce();
-    expect(input()).toBeNull();
   });
   it("左ペインの開閉は、今と逆の操作だけを出して切り替える。横に並べない幅（null）では出さない", () => {
     const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => row.id === "action:toggle-side").map((row) => row.label);
     expect([labels(true), labels(false), labels(null)]).toEqual([["左ペインを閉じる"], ["左ペインを開く"], []]);
     const toggle = vi.fn();
-    const { host, input } = show(vi.fn(), vi.fn(), { open: true, toggle });
+    const { host, input } = show(vi.fn(), { open: true, toggle });
     click(host.querySelector('[data-nav="search"]'));
     typeInto(input(), "左ペイン");
     press(input()!, "Enter");

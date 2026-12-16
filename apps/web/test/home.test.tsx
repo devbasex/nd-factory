@@ -15,8 +15,8 @@ import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.ts
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = { machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, places: [] };
-const ROW = { machine_id: "mch_1", container_id: "host", session_id: "s-1" };
-const rows = listSessions({ machines: [MACHINE] as never, sessions: [{ ...ROW, agent_id: null, name: "acme", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: null, status: null, state: null, place_state: "online" }] as never, now: NOW });
+const ROW = { machine_id: "mch_1", container_id: "dev-0", session_id: "s-1" };
+const rows = listSessions({ machines: [MACHINE] as never, sessions: [{ ...ROW, agent_id: null, name: "acme", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: null, status: null, state: null, place_state: "running" }] as never, now: NOW });
 const FEED: SessionFeed = { ...NO_FEED, kind: "ready", machines: [MACHINE] as never, rows };
 
 const deviceOf = (value: unknown) =>
@@ -63,7 +63,7 @@ describe("最初の画面（R2）", () => {
   it("最後に開いたセッションが今も一覧にあれば、その会話を開く", async () => {
     const { path } = show({ last: ROW as never });
     await settle();
-    expect(path()).toBe("/m/mch_1/c/host/sessions/s-1");
+    expect(path()).toBe("/m/mch_1/c/dev-0/sessions/s-1");
   });
 
   it("「一覧」から来たとき・消えたセッション・前の版が置いた値・まだ開いていないときは、一覧から選ぶ案内を出す", async () => {
@@ -190,14 +190,14 @@ describe("アカウント欄", () => {
 describe("下端の帯", () => {
   const texts = (host: HTMLElement) => [...host.querySelectorAll("[data-fact]")].map((e) => e.textContent);
 
-  it("つながり・マシンごとの起動中の数・使用率・本日のマージを出す", () => {
-    const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [{ label: "main", fiveHour: 42.9, sevenDay: null }], merged: { count: 3, usd: 9.8 } };
+  it("つながり・マシンごとの起動中の数・使用率を出す", () => {
+    const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [{ label: "main", fiveHour: 42.9, sevenDay: null }] };
     const { host } = render(<StatusLine online facts={facts} />);
-    expect(texts(host)).toEqual(["● 接続中", "acme-pc 起動中 2", "main 5 時間 42%", expect.stringMatching(/^本日のマージ 3 件 .*9\.80/)]);
+    expect(texts(host)).toEqual(["● 接続中", "acme-pc 起動中 2", "main 5 時間 42%"]);
   });
 
   it("取れない値は 0 と見せず、出さない", () => {
     expect(texts(render(<StatusLine online={false} facts={null} />).host)).toEqual(["○ オフライン"]);
-    expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [], merged: null }} />).host)).toEqual(["● 接続中"]);
+    expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [] }} />).host)).toEqual(["● 接続中"]);
   });
 });

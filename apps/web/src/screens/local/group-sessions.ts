@@ -48,8 +48,7 @@ export function stateAsOf(machine: Pick<MachineRow, "state" | "paused">, row: Se
 
 export type PlacementData = {
   containerId: string;
-  kind: "host" | "container";
-  // コンテナの表示の名前。ホストと、名前の分からないコンテナは null
+  // コンテナの表示の名前。分からなければ null
   name: string | null;
   stopped: boolean;
   lastReceivedAt: string | null;
@@ -60,11 +59,8 @@ export type PlacementData = {
 export const sessionKey = (row: Pick<SessionRow, "machine_id" | "container_id" | "session_id">): string =>
   `${row.machine_id}/${row.container_id}/${row.session_id}`;
 
-/** 置き場の小見出し。ホストは text が null（呼ぶ側が翻訳の「ホスト」を出す）。title はコンテナの ID の全体 */
-export function placementLabel(placement: { kind: "host" } | { kind: "container"; id: string; name: string | null }): { text: string | null; title: string } {
-  if (placement.kind === "host") return { text: null, title: "" };
-  return { text: placement.name ?? placement.id.slice(0, SHORT_ID), title: placement.id };
-}
+/** 会話の場所に出す名前。コンテナの名前で、分からなければ ID の頭 */
+export const placementLabel = (containerId: string, name: string | null): string => name ?? containerId.slice(0, SHORT_ID);
 
 export const timeOf = (iso: string | null): number => (iso === null ? 0 : Date.parse(iso));
 const latestOf = (times: readonly (string | null)[]): string | null =>
@@ -74,17 +70,13 @@ const latestOf = (times: readonly (string | null)[]): string | null =>
 const byRoleThenTime = (a: SessionData, b: SessionData): number =>
   Number(a.row.role === "conductor") - Number(b.row.role === "conductor") || timeOf(b.row.last_chunk_at) - timeOf(a.row.last_chunk_at);
 
-// ホストを先に、ほかはコンテナの名前（無ければ ID）の順
+// コンテナの名前（無ければ ID）の順
 const byPlace = (a: PlacementData, b: PlacementData): number =>
-  Number(a.kind === "container") - Number(b.kind === "container") || (a.name ?? a.containerId).localeCompare(b.name ?? b.containerId);
+  (a.name ?? a.containerId).localeCompare(b.name ?? b.containerId);
 
 export const byNameOrder = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
 
-// 置き場の無い行（古い形）はホストに入れる
-const containerOf = (row: SessionRow): string => row.container_id ?? "host";
-
-export function dataOf(given: SessionRow, names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): SessionData {
-  const row = { ...given, container_id: containerOf(given) };
+export function dataOf(row: SessionRow, names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): SessionData {
   const key = sessionKey(row);
   const lastHuman = names.get(key) ?? null;
   const folder = row.name === "" ? null : row.name;
@@ -102,11 +94,9 @@ export const isPlaceStopped = (machine: Pick<MachineRow, "places">, containerId:
 
 function placementOf(machine: MachineRow, containerId: string, sessions: readonly SessionData[]): PlacementData {
   const collected = (machine.places ?? []).find((place) => place.container_id === containerId);
-  const kind = containerId === "host" ? "host" : "container";
-  const name = kind === "host" ? null : (sessions.find((s) => (s.row.place?.name ?? null) !== null)?.row.place.name ?? collected?.container_name ?? null);
+  const name = sessions.find((s) => (s.row.place?.name ?? null) !== null)?.row.place.name ?? collected?.container_name ?? null;
   return {
     containerId,
-    kind,
     name,
     stopped: isPlaceStopped(machine, containerId, sessions.map((s) => s.row)),
     lastReceivedAt: latestOf(sessions.map((s) => s.row.last_chunk_at)),
@@ -120,7 +110,7 @@ function placementsOf(machine: MachineRow, sessions: readonly SessionRow[]): Pla
   for (const { row: current, earlier } of conversationsOf(sessions)) {
     if (current.machine_id !== machine.machine_id) continue;
     const row = withEarlier(current, earlier);
-    const id = containerOf(row);
+    const id = row.container_id;
     byContainer.set(id, [...(byContainer.get(id) ?? []), dataOf(row, new Map(), new Map())]);
   }
   return [...byContainer].map(([id, rows]) => placementOf(machine, id, rows)).sort(byPlace);

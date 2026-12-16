@@ -830,7 +830,7 @@
     {
       "term": "検索・コマンド",
       "context": "platform",
-      "meaning": "ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄",
+      "meaning": "ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄",
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
