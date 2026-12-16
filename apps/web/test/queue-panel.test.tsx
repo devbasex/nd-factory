@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
-import { failuresOf, isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
+import { failuresOf, isInterrupted, isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { render, unmountAll } from "./support/render.tsx";
 
@@ -331,6 +331,28 @@ describe("失敗と中断（#865）", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} stopped={true} search="" now={NOW} />);
     expect(textOf(host, "acme-app/#1")).toContain("今の工程: AI がコードを書く");
     expect(textOf(host, "acme-app/#2")).toContain("今の工程: build");
+  });
+
+  it.each<[string, Partial<SessionQueue>]>([
+    ["実行中の Issue", { items: [item("#1", "running")] }],
+    ["待機中の Issue", { items: [item("#1", "done"), item("#2", "queued")] }],
+    ["前工程待ちの Issue", { items: [item("#1", "blocked")] }],
+    ["中断したキューの実行中の Issue", { state: "paused", items: [item("#1", "running")] }],
+    ["キューに無い実行中の実行", { state: null, runs: [run(1, "running")] }],
+    ["セッションの停止で止めた実行", { state: null, runs: [run(1, "stopped_by_user", { interrupted: true })] }],
+    ["途中で消えた実行", { state: null, runs: [run(1, "lost")] }],
+  ])("止まったセッションに%sが残っていれば、中断したキューがあるとする（#897）", (_name, over) => {
+    expect(isInterrupted(queueOf(over))).toBe(true);
+  });
+
+  it.each<[string, Partial<SessionQueue>]>([
+    ["空のキュー", { state: null }],
+    ["終わった Issue と実行", { items: [item("#1", "done"), item("#2", "verifying")], runs: [run(3, "done")] }],
+    ["失敗と承認待ち", { items: [item("#1", "stuck"), item("#2", "asking")] }],
+    ["人が止めた実行", { state: null, runs: [run(1, "stopped_by_user")] }],
+    ["Issue が閉じた実行", { state: null, runs: [run(1, "lost", { settled: true })] }],
+  ])("%sだけなら、中断したキューがあるとしない（#897）", (_name, over) => {
+    expect(isInterrupted(queueOf(over))).toBe(false);
   });
 
   it("Issue が閉じたか PR がマージされた実行を除く", () => {

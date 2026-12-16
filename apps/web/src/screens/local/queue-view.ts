@@ -189,6 +189,16 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, stopped 
   }));
 }
 
+/**
+ * 止まったセッションに、中断したキューか実行が残っているか。終わっていない分があれば中断とする。失敗・承認待ち・人が止めた実行と、
+ * Issue が閉じたか PR がマージされたものは数えない
+ */
+export function isInterrupted(queue: SessionQueue): boolean {
+  const { groups, paused } = queueView(queue);
+  const left = [...groups.running, ...groups.waiting, ...groups.blocked, ...groups.paused.filter((entry) => paused || entry.interrupted !== null)];
+  return left.some((entry) => entry.run?.settled !== true);
+}
+
 /** キューか実行があるか。無ければ、何をすれば始まるかを案内する */
 export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
   return queue !== null && (queue.state !== null || queue.items.length > 0 || queue.runs.length > 0);

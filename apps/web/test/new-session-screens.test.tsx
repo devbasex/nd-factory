@@ -55,6 +55,15 @@ const feedOf = (over: Partial<SessionFeed> = {}): SessionFeed => ({
   ...over,
 });
 
+const IO = {
+  online: () => true,
+  readTime: async () => null,
+  // 端末のデータを使えないと、送る前に確かめのダイアログが出る
+  device: { begin: async () => ({}), pendingOf: async () => null, watch: () => () => {}, records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} }, subscribe: () => () => {} },
+  auth: { current: () => ({ userId: "usr_example-a", fingerprint: "fp-a" }), isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+  clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") },
+};
+
 afterEach(() => {
   unmountAll();
   vi.restoreAllMocks();
@@ -62,14 +71,6 @@ afterEach(() => {
 
 describe("新しいセッションのダイアログ", () => {
   const READY = ["github", "claude"].map((kind) => ({ kind, name: null, state: "ready", usage_percent: null, resets_at: null }));
-  const IO = {
-    online: () => true,
-    readTime: async () => null,
-    // 端末のデータを使えないと、送る前に確かめのダイアログが出る
-    device: { begin: async () => ({}), pendingOf: async () => null, watch: () => () => {}, records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} }, subscribe: () => () => {} },
-    auth: { current: () => ({ userId: "usr_example-a", fingerprint: "fp-a" }), isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-    clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") },
-  };
   beforeEach(() => {
     // ロックの名前の要約は本物だと別のスレッドで終わり、いつ送るかが機械の負荷で変わる。同じ値をその場で返す
     vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => new Uint8Array(createHash("sha256").update(data as Uint8Array).digest()).buffer);
@@ -254,7 +255,7 @@ describe("開始の画面", () => {
     const { host } = render(
       <SessionFeedContext value={feed}>
         <SessionCleanupContext value={{ kept: [], discard: () => {}, cancel: () => {}, dismiss: () => {}, ...cleanup }}>
-          <SessionStartPanel client={{ call } as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
+          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
         </SessionCleanupContext>
       </SessionFeedContext>,
     );
@@ -299,6 +300,17 @@ describe("開始の画面", () => {
     expect(host.querySelector("[data-suggestion]")?.textContent).toContain("空のセッションは自動で削除します");
     click(host.querySelector("[data-suggestion]"));
     expect(discard).toHaveBeenCalledWith(expect.objectContaining({ session_id: SELF }), expect.objectContaining({ session_id: other }));
+  });
+
+  it("停止中のセッションを再開できないマシンなら、押せなくして理由を出す。中断したキューが無ければ、あるとは書かない", async () => {
+    const other = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
+    const { host } = show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, state: "offline" })] as never, containers: [container(SELF), container(other, { state: "stopped" })] as never }), []);
+    await settle();
+    const suggestion = host.querySelector<HTMLButtonElement>('[data-suggestion="stopped"]')!;
+    expect(suggestion.disabled).toBe(true);
+    expect(host.querySelector(`#${CSS.escape(suggestion.getAttribute("aria-describedby")!)}`)?.textContent).toBe("オフライン");
+    expect(host.textContent).toContain("停止中のセッションがあります");
+    expect(host.textContent).not.toContain("中断した");
   });
 
   it("判定できないときは、分からないと示し、勧める作業を出さない", async () => {
