@@ -52,6 +52,7 @@ const ROLE_CASES: readonly RoleCase[] = [
   { item: "members", query: "", read: (p) => inItem("members")(p).locator('[data-section="seats"] [data-seat]').first(), manage: byButton("members", "メンバーを招待") },
   { item: "projects", query: `&project=${PROJECT_A}`, read: (p) => inItem("projects")(p).locator('[data-section="name"]'), manage: byButton("projects", "移管") },
   { item: "projects", query: "&new=1", read: (p, role) => inItem("projects")(p).locator(role === "owner" ? "[data-candidate]" : "[data-member]").first(), manage: byButton("projects", "作成") },
+  { item: "secrets", query: "", read: (p) => inItem("secrets")(p).locator("[data-secret]").first(), manage: byButton("secrets", "シークレットを登録") },
   { item: "usage", query: "", read: (p) => inItem("usage")(p).locator('[data-section="usage"]'), manage: byButton("usage", "上限額を保存する") },
   { item: "audit", query: "", read: (p) => inItem("audit")(p).locator("[data-record]").first(), manage: (p) => inItem("audit")(p).getByLabel("実行者") },
 ];

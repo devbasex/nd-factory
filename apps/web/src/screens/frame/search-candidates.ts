@@ -44,6 +44,7 @@ const ME_ITEMS: readonly { id: string; title: MessageKey }[] = [
   { id: "profile", title: "settings.me.profile" },
   { id: "logins", title: "settings.me.logins" },
   { id: "notifications", title: "settings.me.notifications" },
+  { id: "secrets", title: "settings.secrets.title" },
   { id: "delegations", title: "settings.me.delegations" },
   { id: "teams", title: "settings.me.teams" },
   { id: "work", title: "settings.me.work" },
@@ -55,6 +56,7 @@ const TEAM_ITEMS: readonly { id: string; title: MessageKey }[] = [
   { id: "members", title: "settings.team.members" },
   { id: "github", title: "settings.team.github" },
   { id: "projects", title: "settings.team.projects" },
+  { id: "secrets", title: "settings.secrets.title" },
   { id: "usage", title: "settings.team.usage" },
   { id: "audit", title: "settings.team.audit" },
 ];

@@ -19,12 +19,12 @@ const TEAMS = [{ team_id: "team_a", name: "acme-lab" }, { team_id: "team_b", nam
 const PROJECTS = [
   { project_id: "prj_a", team_id: "team_a", name: "acme-app" },
   { project_id: "prj_b", team_id: "team_b", name: "acme-site" },
-  { project_id: "prj_x", team_id: "team_x", name: "secret-app" },
+  { project_id: "prj_x", team_id: "team_x", name: "hidden-app" },
 ];
 const REPOSITORIES = [
   { project_id: "prj_a", github_repo: "acme/app" },
   { project_id: "prj_b", github_repo: "acme/site" },
-  { project_id: "prj_x", github_repo: "other/secret" },
+  { project_id: "prj_x", github_repo: "other/hidden" },
 ];
 const session = (id: string, repository: string | null) => ({
   machine_id: "mch_1",
@@ -62,9 +62,9 @@ afterEach(unmountAll);
 
 describe("候補", () => {
   it("席の無いチームのものを、プロジェクト・設定・チームの名前のどれにも出さない", () => {
-    const rows = all({ owned: [...TEAMS, { team_id: "team_x", name: "secret-team" }] });
+    const rows = all({ owned: [...TEAMS, { team_id: "team_x", name: "hidden-team" }] });
     expect(ids(rows, "project:")).toEqual(["project:prj_a", "project:prj_b"]);
-    expect(JSON.stringify(rows)).not.toMatch(/secret|team_x|prj_x/);
+    expect(JSON.stringify(rows)).not.toMatch(/hidden|team_x|prj_x/);
     // 席のあるチームを読めていなければ、どのチームのものも出さない
     const unread = all({ feed: { ...FEED, teams: null } });
     expect(ids(unread, "project:")).toEqual([]);
@@ -82,6 +82,7 @@ describe("候補", () => {
       "setting:/me?item=profile",
       "setting:/me?item=logins",
       "setting:/me?item=notifications",
+      "setting:/me?item=secrets",
       "setting:/me?item=delegations",
       "setting:/me?item=teams",
       "setting:/me?item=work",
@@ -90,7 +91,7 @@ describe("候補", () => {
   });
 
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
-    const items = ["name", "members", "github", "projects", "usage", "audit"];
+    const items = ["name", "members", "github", "projects", "secrets", "usage", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);
     expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
     expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);
