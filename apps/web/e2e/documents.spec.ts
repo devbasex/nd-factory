@@ -66,7 +66,12 @@ test("図を描き、描けない図は理由とソースを出し、ほかの�
   const [natural, shown] = await page.locator('[data-diagram="drawn"] img').first().evaluate((img: HTMLImageElement) => [img.naturalWidth, img.getBoundingClientRect().width]);
   expect(natural).toBeGreaterThan(50);
   expect(shown).toBeLessThanOrEqual(natural! + 1);
-  expect(await oddChoices(page)).toEqual([]);
+  // 端末の書体によって文字の上下の寸法が違っても、チェックの印は文字の中央にそろう
+  for (const font of ["", "sans-serif", "serif", "monospace"]) {
+    await page.locator(".nd-docs-body").evaluate((e: HTMLElement, f) => void (e.style.fontFamily = f), font);
+    expect(await oddChoices(page), `書体: ${font || "既定"}`).toEqual([]);
+  }
+  await page.locator(".nd-docs-body").evaluate((e: HTMLElement) => void (e.style.fontFamily = ""));
   // ソースも読める
   await page.locator('[data-diagram="drawn"] summary').first().click();
   await expect(page.locator('[data-diagram="drawn"] pre').first()).toContainText("A[画面] --> B[API]");

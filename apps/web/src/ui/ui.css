@@ -1917,9 +1917,12 @@ input:is([type="checkbox"], [type="radio"]):checked::before {
 input:is([type="checkbox"], [type="radio"]):disabled::before {
   opacity: 0.5;
 }
-/* 文書のチェックの付いた一覧は文字の行に置くので、文字の中央まで上げる */
+/* 文書のチェックの付いた一覧は文字の行に置く。書体の寸法に頼らず中央をそろえるため、余白を含む高さを 1 行分にする。
+   行からはみ出す分が、前後の行のリンクを覆って押せなくしないようにする（この印は押せない） */
 .task-list-item input {
-  translate: 0 -0.15em;
+  vertical-align: top;
+  margin-block: calc((1lh - var(--size-target-min)) / 2);
+  pointer-events: none;
 }
 /* 色を OS が決める表示では、塗りが消えるので、選択中の印だけを OS の選択の色で塗る */
 @media (forced-colors: active) {
