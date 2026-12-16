@@ -13,14 +13,13 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
-import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { collectedPlaces, type PlacementData, placementLabel } from "./local/group-sessions.ts";
+import { collectedPlaces } from "./local/group-sessions.ts";
 import { MachineDot } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { DevContainersPanel, DevContainersSummary, useDevContainers } from "./me-dev-containers.tsx";
+import { NdfContainersPanel, NdfContainersSummary, OtherContainersPanel, OtherContainersSummary, splitContainers, useDevContainers } from "./me-dev-containers.tsx";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
 import { type MissingAuth, missingAuths } from "./me-ndf-auth-steps.ts";
 import { type NdfAuths, NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
@@ -35,7 +34,7 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・開発コンテナ（#792）・同時実行の上限・登録の解除を項目に並べる。
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931）・同時実行の上限・登録の解除を項目に並べる。
 // 登録は R20 の画面で行う。コンテナの操作（#617）は、その課題がこの枠に項目を足す（web-screens.md の「設定」）。
 // 一覧は端末に写しを置き、つながらないときも読める。NDF の認証は写しに置かない。登録の後に状態が変わるので、間隔ごとに読み直す
 
@@ -193,7 +192,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       },
     ];
   } else if (value !== null && machine !== null) {
-    const places = collectedPlaces(machine, value.sessions);
+    const { ndf, others } = splitContainers(machine, collectedPlaces(machine, value.sessions), devContainers.value?.items ?? []);
     items = [
       {
         id: "environment",
@@ -223,33 +222,25 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       {
         id: "containers",
         title: "settings.machines.containers",
-        state: places.length === 0 ? "unset" : "done",
-        value: places.length === 0 ? t("settings.machines.containersNone") : t("settings.machines.containersCount", { count: places.length }),
-        body:
-          places.length === 0 ? (
-            <p className="nd-note">{t("settings.machines.containersNone")}</p>
-          ) : (
-            <ul>
-              {places.map((place) => (
-                <PlaceItem key={place.containerId} place={place} />
-              ))}
-            </ul>
-          ),
+        state: ndf.length === 0 ? "unset" : "done",
+        value: <NdfContainersSummary rows={ndf} />,
+        body: (
+          <NdfContainersPanel
+            machine={machine}
+            client={client}
+            io={io}
+            reload={devContainers.reload}
+            rows={ndf}
+            conversations={(containerId) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length}
+          />
+        ),
       },
       {
         id: "dev-containers",
         title: "settings.machines.devContainers.title",
         state: null,
-        value: <DevContainersSummary value={devContainers.value} />,
-        body: (
-          <DevContainersPanel
-            machine={machine}
-            {...devContainers}
-            client={client}
-            io={io}
-            conversations={(containerId) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length}
-          />
-        ),
+        value: <OtherContainersSummary value={devContainers.value} others={others} />,
+        body: <OtherContainersPanel machine={machine} client={client} io={io} others={others} {...devContainers} />,
       },
       {
         id: "limits",
@@ -534,21 +525,5 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
       </p>
       <AskDialog action={action} />
     </div>
-  );
-}
-
-function PlaceItem({ place }: { place: PlacementData }) {
-  const { t } = useI18n();
-  return (
-    <li data-place={place.containerId}>
-      <span>{placementLabel(place.containerId, place.name)}</span>
-      <code>{place.containerId}</code>
-      {place.stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
-      {place.lastReceivedAt === null ? null : (
-        <span className="nd-note">
-          {t("local.session.lastReceived")} <TimeText iso={place.lastReceivedAt} mode="relative" />
-        </span>
-      )}
-    </li>
   );
 }

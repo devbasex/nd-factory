@@ -42,15 +42,15 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
                                              （--session-titles は会話の状況を表すタイトルを自動で作成するか。既定は on）
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
-  dev-containers [add <名前>]                 画面に出す開発コンテナと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
+  dev-containers [add <名前>]                 自分で作成したコンテナのうち画面に出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
-  dev-containers input <on|off>              開発コンテナの会話への、画面からの送信と回答を許可する・止める（既定は off）
+  dev-containers input <on|off>              自分で作成したコンテナの会話への、画面からの送信と回答を許可する・止める（既定は off）
   hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
   nd-doc                                     セッションのコンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
-  collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で実行する）
+  collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
 export type MainDeps = {

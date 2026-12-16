@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushBytes, pushGap, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { snapshotKinds } from "./support/device-db.ts";
@@ -289,24 +289,41 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   await expect(page.locator(".nd-teams > button")).toHaveText("acme");
 });
 
-test("R19 の開発コンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792）", async ({ page }) => {
+test("R19 の ndfコンテナとその他のコンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792・#931）", async ({ page }) => {
   const world = newWorld();
   // PC で打つコマンド（#794）も出す
   world.machine["dev_container_input"] = false;
-  const container = (name: string, state: string) => ({ docker_container_id: name.charAt(0).repeat(64), name, source: { kind: "devcontainer", name: "f".repeat(128) }, state, requested: null });
+  const container = (name: string, state: string) => ({
+    docker_container_id: name.charAt(0).repeat(64),
+    name,
+    source: { kind: "devcontainer", name: "f".repeat(128) },
+    state,
+    requested: null,
+    ...(state === "shown" ? { container_id: `${"x".repeat(57)}-a1b2c3` } : {}),
+  });
   const states = ["not_installed", "shown", "install_failed", "node_missing", "read_only", "stopped"];
   world.replies["dev_containers.list"] = listOf([{ machine_id: world.machine["machine_id"], items: states.map((state, i) => container(`${i}${"x".repeat(127)}`, state)), reported_at: new Date().toISOString() }]);
   await serveLocal(page, world);
-  await signIn(page, "/me/machines?item=dev-containers");
-  const panel = page.locator('[data-part="dev-containers"]');
-  await expect(panel.locator("[data-dev-container]:visible")).toHaveCount(6);
-  await panel.getByRole("button", { name: "会話を表示する" }).first().click();
-  await expect(panel.getByText("コンテナは再作成しません")).toBeVisible();
-  await panel.getByText("一覧に無いコンテナがあるとき").click();
-  await expect(panel.getByText("理由を確認できます")).toBeVisible();
-  await expect(panel.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
-  expect(await fits(page)).toBe(true);
   // 枠の中でも、はみ出して隠れる行が無い（コマンドは、枠の中を横に送って読む）
-  expect(await panel.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((e) => e.closest(".nd-scroll") === null && e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.tagName))).toEqual([]);
-  expect(await smallTargets(page)).toEqual([]);
+  const fitsIn = async (panel: Locator) => {
+    expect(await fits(page)).toBe(true);
+    expect(await panel.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((e) => e.closest(".nd-scroll") === null && e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.tagName))).toEqual([]);
+    expect(await smallTargets(page)).toEqual([]);
+  };
+  await signIn(page, "/me/machines?item=dev-containers");
+  const others = page.locator('[data-part="dev-containers"]');
+  await expect(others.locator("[data-dev-container]:visible")).toHaveCount(4);
+  await expect(others).toContainText("設定すると「ndfコンテナ」になり");
+  await others.getByRole("button", { name: "会話を表示する" }).first().click();
+  await expect(others.getByText("コンテナは再作成しません")).toBeVisible();
+  await others.getByText("一覧に無いコンテナがあるとき").click();
+  await expect(others.getByText("理由を確認できます")).toBeVisible();
+  await expect(others.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
+  await fitsIn(others);
+  await page.goto("/me/machines?item=containers");
+  const ndf = page.locator('[data-part="ndf-containers"]');
+  await expect(ndf.locator("[data-dev-container]:visible")).toHaveCount(2);
+  await expect(ndf.getByRole("button", { name: "表示を終了する" })).toHaveCount(2);
+  await expect(ndf.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
+  await fitsIn(ndf);
 });
