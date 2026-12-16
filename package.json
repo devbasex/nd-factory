@@ -2,6 +2,7 @@
   "name": "nd-factory",
   "private": true,
   "type": "module",
+  "repository": "github:devbasex/nd-factory",
   "workspaces": [
     "packages/*",
     "apps/*",
@@ -25,6 +26,7 @@
     "build:web": "npm run bundle -w apps/nd-runtime && npm run build -w apps/web",
     "synth": "npm run synth -w infra",
     "e2e": "npm run e2e -w apps/web && npm run e2e:speed -w apps/web",
+    "service-version": "node packages/contracts/scripts/git-version.ts",
     "nd-setup": "node infra/setup/nd-setup.ts",
     "app-bootstrap": "node infra/bin/app-bootstrap.ts",
     "ref-check": "node tools/ref-check/src/ref-check.ts",

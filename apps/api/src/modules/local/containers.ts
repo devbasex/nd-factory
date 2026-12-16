@@ -1,4 +1,4 @@
-import { CONTINUE_RUN_MIN_VERSION, type HeartbeatContainers, type HeartbeatQueue, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
@@ -24,12 +24,12 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
-import { compareVersions } from "../machines/version.ts";
+import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers, supportsConsultation } from "./consultations.ts";
+import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine } from "./inputs.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { localReadAllowed } from "./visibility.ts";
@@ -228,7 +228,7 @@ export async function stopTeamContainers(ctx: HandlerContext, machineId: string,
 
 // 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう
 async function consultationRefused(deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, projectId: string): Promise<HandlerOutput | null> {
-  if (!supportsConsultation(machine.runtime_version)) return refuse(409, "runtime_outdated");
+  if (!supportsFeature(machine, "consultation")) return refuse(409, "runtime_outdated");
   return (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, projectId)) ? null : refuse(409, "repository_not_private");
 }
 
@@ -301,7 +301,7 @@ const continueRun: Change = async (row, ctx, machine, item) => {
   if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
   const run = await shownRun(ctx, row, item);
   if (run === null || !NDF_UNFINISHED_RESULTS.has(run.result)) return STATE_MISMATCH;
-  if ((compareVersions(machine.runtime_version ?? "", CONTINUE_RUN_MIN_VERSION) ?? -1) < 0) return refuse(409, "runtime_outdated");
+  if (!supportsFeature(machine, "continue_run")) return refuse(409, "runtime_outdated");
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   const now = ctx.clock.iso();

@@ -9,6 +9,7 @@ import {
 } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineOs } from "@nd-factory/contracts/rows/local";
 import { registrationCode } from "@nd-factory/contracts/tokens";
+import { displayVersion } from "@nd-factory/contracts/version";
 import { createClock } from "@nd-factory/core/clock";
 import { createDpopProof } from "@nd-factory/core/dpop";
 import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
@@ -269,7 +270,7 @@ function registrationSender(dir: string, api: string, opts: SetupOptions, state:
 
 function messageOf(status: number, reason: string, json: unknown): string {
   const outdated = machineProblem.safeParse(json);
-  if (status === 426 && outdated.success && outdated.data.status === 426) return `nd ランタイムが古いです（必要なバージョン ${outdated.data.min_version}）。画面のコマンドをもう一度実行してください`;
+  if (status === 426 && outdated.success && outdated.data.status === 426) return `nd ランタイムが古いです（必要なバージョン ${displayVersion(outdated.data.min_version)}）。画面のコマンドをもう一度実行してください`;
   if (reason === "registration_closed") return "この登録コードは使えません（期限切れか使用済み）。画面で「再発行」を押し、新しいコマンドを実行してください";
   if (reason === "registration_invalid" && typeof json === "object" && json !== null && (json as Record<string, unknown>)["detail"] === "clock_skew") return "PC の時計がずれています。時計を合わせてもう一度実行してください";
   if (reason === "registration_invalid") return "この登録コードは使えません。画面に出たコマンドをそのままコピーしてください";

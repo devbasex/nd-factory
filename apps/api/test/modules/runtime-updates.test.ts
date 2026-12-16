@@ -37,8 +37,8 @@ async function setup(version = "0.4.0") {
     return result.kind === "items" ? (result.items[0] as Record<string, unknown>) : (result as unknown as Record<string, unknown>);
   };
   let { token, nonce } = await register(e);
-  const post = async (path: string, body: unknown, options: { version?: string } = {}) => {
-    const response = await send(e, { path, body, token, nonce, version: options.version ?? version });
+  const post = async (path: string, body: unknown, options: { version?: string; features?: string } = {}) => {
+    const response = await send(e, { path, body, token, nonce, version: options.version ?? version, ...(options.features === undefined ? {} : { features: options.features }) });
     nonce = serverNonceOf(response) || nonce;
     const replied = bodyOf(response);
     if (typeof replied["token"] === "string") token = replied["token"];
@@ -47,8 +47,8 @@ async function setup(version = "0.4.0") {
   const at = {
     e,
     call,
-    ask: (report?: object, options: { version?: string } = {}) => post(PATH, report === undefined ? {} : { report }, options),
-    heartbeat: (options: { version?: string } = {}) => post("/v1/machine/heartbeats/create", heartbeatBody(), options),
+    ask: (report?: object, options: { version?: string; features?: string } = {}) => post(PATH, report === undefined ? {} : { report }, options),
+    heartbeat: (options: { version?: string; features?: string } = {}) => post("/v1/machine/heartbeats/create", heartbeatBody(), options),
     press: (principal: Principal = human) => call("machine_runtime.update", { machine_id: MCH }, principal),
     auto: (enabled: boolean) => call("machine_auto_update.update", { machine_id: MCH, enabled }),
     view: async () => ((await call("machines.list", {}))["items"] as Record<string, unknown>[])[0]?.["runtime_update"] as Record<string, unknown>,
@@ -60,6 +60,40 @@ async function setup(version = "0.4.0") {
 let at: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => {
   at = await setup();
+});
+
+describe("日付のバージョン", () => {
+  const DATED = { version: "2026.1216.2230", manifest: "example.manifest.jws" };
+  const FEATURES = "runtime_update,consultation,continue_run";
+
+  it("0.13 の PC を、画面のボタンでも自動でも日付のバージョンへ上げる", async () => {
+    at = await setup("0.13.3");
+    Object.assign(at.e.deps, { release: DATED });
+    expect((await at.ask()).body).toMatchObject({ wanted: "auto", release: { version: DATED.version } });
+    expect(await at.press()).toEqual({ ok: true, item: { machine_id: MCH, version: DATED.version } });
+    expect((await at.ask()).body).toMatchObject({ wanted: "requested", release: { version: DATED.version } });
+    await at.heartbeat({ version: DATED.version, features: FEATURES });
+    expect(await at.view()).toMatchObject({ available_version: null, supported: true, state: { phase: "succeeded", version: DATED.version } });
+  });
+
+  it("日付のバージョンの PC には、0.x も同じバージョンも勧めず、年をまたいだ次は勧める", async () => {
+    const dated = { version: "2026.1231.2359", features: FEATURES };
+    for (const version of ["0.13.3", "2026.1231.2359", "2026.1231.903"]) {
+      Object.assign(at.e.deps, { release: { ...DATED, version } });
+      expect((await at.ask(undefined, dated)).body).toMatchObject({ wanted: null });
+      expect((await at.heartbeat(dated)).body).not.toHaveProperty("has_runtime_update");
+      expect(await at.view()).toMatchObject({ available_version: null });
+    }
+    Object.assign(at.e.deps, { release: { ...DATED, version: "2027.101.3" } });
+    expect((await at.ask(undefined, dated)).body).toMatchObject({ wanted: "auto", release: { version: "2027.101.3" } });
+  });
+
+  it("知らせた機能をマシンの行に書き、0.x へ戻ったら、番号から決めた機能に置き換える", async () => {
+    await at.heartbeat({ version: DATED.version, features: "runtime_update,later_feature" });
+    expect(machineRowNow(at.e)).toMatchObject({ runtime_version: DATED.version, runtime_features: ["runtime_update", "later_feature"] });
+    await at.heartbeat({ version: "0.8.0" });
+    expect(machineRowNow(at.e)).toMatchObject({ runtime_version: "0.8.0", runtime_features: ["runtime_update", "consultation"] });
+  });
 });
 
 describe("画面の「更新する」", () => {

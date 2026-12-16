@@ -16,6 +16,7 @@ covers:
   - "apps/web/src/app/App.tsx"
   - "apps/web/src/app/compose.ts"
   - "apps/web/src/app/operations.ts"
+  - "apps/web/src/app/service-version.ts"
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
   - "apps/web/src/screens/frame/**"
@@ -35,6 +36,7 @@ covers:
 | 枠の中身 | `screens/frame/` | チームの切り替え（設定の「チーム」の一番上も同じ部品を使う）・「検索・コマンド」・[「承認待ち・問い合わせ」の入口](web-routes.md#承認待ち問い合わせ)・ベルの一覧・アカウント欄・左ペインの開閉と幅・下端の帯・最初の画面 |
 | 共通の部品 | `ui/` | ボタン・一覧・状態の表示・確認・エラーの案内・金額と日時の文字 |
 | 描く失敗の受け止め | `screens/shared/error-boundary.tsx` | 描くときの失敗を、囲んだ範囲の中に留める |
+| サービスのバージョン | `app/service-version.ts` | 組み立てのときに埋めた [バージョンとコミットの番号](repository.md#バージョン) を読む |
 | 言語 | `i18n/` | 日本語と英語の文言、日時と金額の書式 |
 | 見本のデータ | `dummy/` | API の無い画面を操作できるようにする |
 | 生成と検査 | `scripts/` の一部 | 色の CSS・Service Worker を作り、見本の混入を調べる |
