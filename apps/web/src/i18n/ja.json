@@ -2680,6 +2680,7 @@
       },
       "group": {
         "approval": "承認待ち",
+        "human_work": "人の作業待ち",
         "failed": "失敗",
         "running": "実行中",
         "paused": "中断",
@@ -2706,6 +2707,8 @@
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
         "asking": "承認待ち",
+        "human_work": "人の作業待ち",
+        "waiting_on": "着手の条件待ち",
         "release": "リリースの判断待ち",
         "stuck": "失敗",
         "repeated": "同じ失敗が続いたため停止",
