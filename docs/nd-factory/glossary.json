@@ -755,9 +755,9 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
-      "term": "アカウントの GitHub ログイン",
+      "term": "続けて許可",
       "context": "execution",
-      "meaning": "利用者が 1 回だけ許可し、サーバーに暗号化して置き、本人のすべての PC の認証ボリュームへ渡す GitHub のログイン。PC ごとに、その PC だけのログインへ替えられる。承認待ちの設計で、まだ作っていない",
+      "meaning": "1 台の PC に足りない NDF の認証を、1 つの画面で 1 件ずつ順にログインする操作。1 件の許可が済むと、次のログインが始まる。許可の回数は減らさない。承認待ちの設計で、まだ作っていない",
       "source": "docs/nd-factory/account-auth.md"
     },
     {

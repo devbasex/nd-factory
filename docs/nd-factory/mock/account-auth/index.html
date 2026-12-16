@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>NDF の認証（アカウント単位）のモック</title>
+<title>NDF の認証を続けて許可するモック</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 /* 色は ../mission/index.html と同じ値にそろえる */
@@ -57,94 +57,87 @@ label.pick input { min-height: 0 }
 <label class="pick">配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
 <main id="main"></main>
 <script type="module">
-const STATES = { newpc: '新しい PC を登録した', first: 'まだ何も設定していない', ready: 'すべて設定済み', migrate: '今の PC ごとの設定から移す', relogin: 'GitHub が失効した', left: '登録を解除した PC に残っている', offline: 'オフライン' };
+const STATES = { newpc: '2 台目の PC を登録した', first: '1 台目の PC を登録した', ready: 'すべて設定済み', relogin: '1 台だけ GitHub が失効した', away: 'PC がつながっていない', offline: 'オフライン' };
 const params = new URLSearchParams(location.search);
 let state = STATES[params.get('state')] ? params.get('state') : 'newpc';
 const color = params.get('color') ?? '';
 if (color) document.documentElement.dataset.theme = color;
-const AUTHS = [['Claude アカウント main', 'claude'], ['Claude アカウント sub', 'claude'], ['Codex', 'device'], ['Kiro', 'device']];
-const PCS = ['自宅の Mac', '会社のノート PC'];
-let done, unused, source, dialog, step, pc;
-const reset = () => {
-  const all = AUTHS.map(([name]) => name);
-  done = [state === 'first' ? [] : [...all], ['first', 'newpc'].includes(state) ? [] : [...all]];
-  unused = [[], []]; source = [state === 'migrate' ? 'own' : 'account', state === 'migrate' ? 'own' : 'account'];
-  dialog = null; step = 0; pc = 1;
-};
-reset();
+// 1 台目の PC には比べる PC が無いので、必須の認証だけを求め、Claude アカウントの名前を入力する
+const FIRST = state === 'first';
+const AUTHS = FIRST ? [['GitHub', 'device'], ['Claude アカウント', 'claude']] : [['GitHub', 'device'], ['Claude アカウント main', 'claude'], ['Claude アカウント sub', 'claude'], ['Codex', 'device'], ['Kiro', 'device']];
+const ALL = AUTHS.map(([name]) => name);
+const PCS = FIRST ? ['自宅の Mac'] : ['自宅の Mac', '会社のノート PC'];
+let pc = PCS.length - 1;
+const done = PCS.map((_, i) => (state === 'ready' || state === 'relogin' || (i === 0 && !FIRST) ? [...ALL] : []));
+const unused = PCS.map(() => []);
+const expired = PCS.map(() => []);
+if (state === 'relogin') { done[pc] = ALL.filter((name) => name !== 'GitHub'); expired[pc] = ['GitHub']; }
+// plan は続けて許可で順に進める認証、failed は期限が切れた認証、removing は削除を確かめている認証
+let dialog = null, plan = [], at = 0, failed = false, named = false, removing = '';
 const esc = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const off = () => (state === 'offline' ? 'disabled' : '');
 const row = (tone, label, name, note, acts = '') => `<div class="row"><span class="st ${tone}">${label}</span><div><b>${esc(name)}</b><br><small>${note}</small></div><div class="acts">${acts}</div></div>`;
-const btn = (act, text, cls = '', arg = '') => `<button class="${cls}" data-act="${act}" data-arg="${arg}" ${off()}>${text}</button>`;
-const missing = (i) => AUTHS.filter(([name]) => !done[i].includes(name) && !unused[i].includes(name));
-const unset = () => state === 'first' || state === 'migrate';
+const btn = (act, text, cls = '', arg = '', disabled = false) => `<button class="${cls}" data-act="${act}" data-arg="${esc(String(arg))}" ${disabled ? 'disabled' : ''}>${text}</button>`;
+const away = (i) => state === 'away' && i === PCS.length - 1;
+const missing = (i) => ALL.filter((name) => !done[i].includes(name) && !unused[i].includes(name));
+const PRIVACY = '<p><small>認証情報は PC の中だけに保存し、nd-factory のサーバーには保存しません。同じログインを 2 台で使うと片方が切れることがあるので、PC ごとに許可します。</small></p>';
 
-const github = () => {
-  if (unset()) return row('warn', '未設定', 'GitHub', '1 回のログインで、すべての PC で使えます。Issue・PR・push に使い、CI の定義を変える権限（workflow）も求めます', btn('github', '設定する', 'pri'));
-  if (state === 'relogin') return row('bad', '再ログイン', 'GitHub（octo）', 'GitHub がこのログインを無効にしました。1 回ログインし直すと、すべての PC で直ります', btn('github', 'ログインし直す', 'pri'));
-  return row('ok', '設定済み', 'GitHub（octo）', `${source.filter((s) => s === 'account').length} 台の PC で使用中 ・ 2026/12/16 に設定`, btn('github', 'ログインし直す') + btn('removeAll', 'すべての PC から外す'));
-};
-const self = () => `
-<section class="card" aria-labelledby="h-all"><h2 id="h-all">すべての PC で使う認証</h2>
-<p><small>nd-factory のサーバーに暗号化して保存し、あなたの PC にだけ渡します。画面に値を出す操作はありません。</small></p>${github()}</section>
-<section class="card" aria-labelledby="h-pc"><h2 id="h-pc">PC ごとに許可する認証</h2>
-<p><small>Claude・Codex・Kiro は、同じログインを 2 台で使うと片方が切れるので、PC ごとに許可します。認証情報は PC の中だけに保存し、サーバーには保存しません。</small></p>
-${PCS.map((name, i) => {
-  const left = missing(i);
-  const have = AUTHS.length - left.length - unused[i].length;
-  return row(left.length ? 'warn' : 'ok', left.length ? `あと ${left.length} 件` : '設定済み', name, left.length ? `足りない認証: ${left.map(([n]) => n).join('・')}` : `${have} 件を設定済み${unused[i].length ? ` ・ 使わない ${unused[i].length} 件` : ''}`, (left.length ? btn('wizard', `${left.length} 件を続けて許可`, unset() ? '' : 'pri', i) : '') + `<button data-act="openpc" data-arg="${i}">この PC を見る</button>`);
-}).join('')}</section>`;
-const top = () => {
-  if (state === 'offline') return '<div class="next" role="status"><p><b>オフラインです</b><br>認証の状態は端末に残していません。つながると、最新の状態を読みます。</p></div>';
-  if (state === 'migrate') return `<div class="next"><p><b>GitHub のログインを 1 つにまとめられます</b><br>まとめるまで、2 台とも今のログインのまま動きます。</p>${btn('github', 'まとめる', 'pri')}</div>`;
-  if (state === 'relogin') return `<div class="next"><p><b>GitHub の再ログインが必要です</b><br>2 台の PC で push と Issue の読み取りが止まっています。</p>${btn('github', 'ログインし直す', 'pri')}</div>`;
-  if (state === 'left') return `<div class="next"><p><b>登録を解除した「古い PC」に、GitHub のログインが残っています</b><br>PC とつながらず、消せたことを確認できません。手元に無い PC なら、失効させてください。ほかの PC は、1 回ログインし直すと戻ります。</p><div class="acts">${btn('revoke', '失効させる', 'pri')}${btn('keep', '手元にあるので残す')}</div></div>`;
-  if (state === 'newpc' && missing(1).length) return `<div class="next"><p><b>会社のノート PC: GitHub は設定済みです</b><br>残りの ${missing(1).length} 件は、この PC での許可が必要です。</p>${btn('wizard', `${missing(1).length} 件を続けて許可`, 'pri', 1)}</div>`;
-  return '';
+const account = () => {
+  const i = PCS.length - 1, left = missing(i);
+  const next = !left.length ? '' : away(i) ? `<div class="next" role="status"><p><b>${PCS[i]} がつながっていません</b><br>ログインは PC の中で行います。PC を起動すると、続けて許可できます。</p></div>`
+    : `<div class="next"><p><b>${PCS[i]} の認証が、あと ${left.length} 件必要です</b><br>${state === 'relogin' ? 'GitHub がこの PC のログインを無効にしました。ほかの PC はそのまま使えます。' : '1 件ずつ順に許可します。途中で閉じても、残りから続けられます。'}</p>${btn('wizard', left.length > 1 ? `${left.length} 件を続けて許可` : '許可する', 'pri', i)}</div>`;
+  return `<h2>NDF の認証</h2>${next}<section class="card" aria-labelledby="h-pc"><h2 id="h-pc">PC ごとの認証</h2>${PRIVACY}
+${PCS.map((name, k) => {
+    const rest = missing(k), off = unused[k].length ? ` ・ 使わない ${unused[k].length} 件` : '';
+    return row(rest.length ? 'warn' : 'ok', rest.length ? `あと ${rest.length} 件` : '設定済み', name, rest.length ? `足りない認証: ${rest.map((n) => esc(n) + (expired[k].includes(n) ? '（再ログイン）' : '')).join('・')}${off}` : `${done[k].length} 件を設定済み${off}`, btn('openpc', 'この PC を見る', '', k));
+  }).join('')}</section>`;
 };
 const machine = () => `<label>PC <select id="pc">${PCS.map((name, i) => `<option value="${i}" ${i === pc ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
-<section class="card"><h2>この PC の NDF の認証</h2>
-${state === 'first' ? row('warn', '未設定', 'GitHub', '設定の「自分」で 1 回設定すると届きます') : state === 'relogin' ? row('bad', '再ログイン', 'GitHub', 'アカウントのログインが失効しました。設定の「自分」で直せます') : row('ok', '設定済み', 'GitHub', source[pc] === 'account' ? 'アカウントのログインを使用中' : 'この PC だけのログインを使用中', btn('source', '変更'))}
-${AUTHS.map(([name]) => done[pc].includes(name) ? row('ok', '設定済み', name, 'この PC だけの許可', btn('remove', '削除', '', name)) : unused[pc].includes(name) ? row('', '使わない', name, 'この PC では足りない認証に数えません', btn('use', '使う', '', name)) : row('warn', '未設定', name, 'ほかの PC では設定済みです', btn('unuse', 'この PC では使わない', '', name))).join('')}
-<div class="acts"><button data-act="self">認証を追加・やり直す（設定の「自分」）</button></div></section>`;
+<section class="card"><h2>この PC の NDF の認証</h2>${PRIVACY}
+${away(pc) ? '<p role="status"><b>この PC はつながっていません。</b>最後に知らせた状態を出しています。</p>' : ''}${missing(pc).length ? `<div class="acts">${btn('wizard', `${missing(pc).length} 件を続けて許可`, 'pri', pc, away(pc))}</div>` : ''}
+${ALL.map((name) => {
+    const skip = name === 'GitHub' || FIRST ? '' : btn('unuse', 'この PC では使わない', '', name);
+    if (done[pc].includes(name)) return row('ok', '設定済み', name, name.startsWith('Claude') ? '使用率 42%（5 時間の枠）' : 'この PC だけのログイン', btn('one', 'ログインし直す', '', name, away(pc)) + btn('remove', '削除', '', name, away(pc)));
+    if (unused[pc].includes(name)) return row('', '使わない', name, '足りない認証に数えません', btn('use', '使う', '', name));
+    if (expired[pc].includes(name)) return row('bad', '再ログイン', name, 'GitHub がこの PC のログインを無効にしました', btn('one', 'ログインし直す', '', name, away(pc)));
+    return row('warn', '未設定', name, FIRST ? '必須の認証です' : 'ほかの PC では設定済みです', skip);
+  }).join('')}</section>`;
 
-const DIALOGS = {
-  github: () => `<h1>GitHub にログイン</h1><p>次のコードを GitHub の画面に入力してください。</p><p class="code">ABCD-1234</p>
-<p><small>ログインは「${PCS[0]}」の中で行い、暗号化してサーバーに預けます。求める権限: リポジトリの読み書き・CI の定義の変更（workflow）。許可すると、あなたが書き込めるすべてのリポジトリに届きます。</small></p>
-${state === 'migrate' ? `<fieldset class="card"><legend>まとめる PC</legend>${PCS.map((name, i) => `<label class="pick"><input type="checkbox" name="move" value="${i}" ${i === 0 ? 'checked' : ''}><span>${name}（今のログイン: ${i === 0 ? 'octo' : 'octo-work。別のアカウントなので、選ぶまで今のまま使います'}）</span></label>`).join('')}</fieldset>` : ''}
-<div class="acts"><button class="pri">GitHub の画面を開く</button>${btn('close', 'キャンセル')}</div><button class="mockop" data-act="githubDone">モックの操作: GitHub で許可した</button>`,
-  wizard: () => {
-    const left = missing(pc);
-    if (!left.length) return `<h1>${PCS[pc]} の認証がそろいました</h1><p>この PC でセッションを始められます。</p><div class="acts">${btn('close', '閉じる', 'pri')}</div>`;
-    const [name, kind] = left[0];
-    const total = step + left.length;
-    return `<h1>${PCS[pc]} の認証（${step + 1} / ${total}）</h1>
-<ol class="steps"><li>✓ GitHub: 設定済み（アカウントのログインが届きました）</li>${AUTHS.filter(([n]) => !unused[pc].includes(n)).map(([n]) => `<li ${n === name ? 'aria-current="step"' : ''}>${done[pc].includes(n) ? '✓' : n === name ? '▶' : '・'} ${n}</li>`).join('')}</ol>
-<section class="card"><h2>${name}</h2>${kind === 'claude' ? '<p>許可の画面で出たコードを貼り付けてください。</p><label>認証コード <input type="password" autocomplete="off"></label>' : '<p>次のコードを許可の画面に入力してください。</p><p class="code">WXYZ-5678</p>'}
-<div class="acts"><button class="pri">許可の画面を開く</button>${btn('unuse', 'この PC では使わない', '', name)}</div></section>
-<p><small>許可が済むと、自動で次へ進みます。途中で閉じても、済んだ分は残ります。</small></p>
-<div class="acts">${btn('close', 'あとで続ける')}</div><button class="mockop" data-act="stepDone" data-arg="${name}">モックの操作: 許可した</button>`;
-  },
-  source: () => `<h1>${PCS[pc]} の GitHub</h1>
-<label class="pick"><input type="radio" name="src" value="account" ${source[pc] === 'account' ? 'checked' : ''}><span>アカウントのログインを使う（octo）</span></label>
-<label class="pick"><input type="radio" name="src" value="own" ${source[pc] === 'own' ? 'checked' : ''}><span>この PC だけのログインを使う<br><small>会社の PC だけ別の GitHub アカウントにするときに選びます。この PC のログインは、サーバーに預けず、ほかの PC にも渡しません。</small></span></label>
-<div class="acts">${btn('sourceSave', '変更する', 'pri')}${btn('close', 'キャンセル')}</div>`,
-  removeAll: () => `<h1>GitHub をすべての PC から外しますか</h1><p>GitHub の側でログインを失効させ、預けた値を消します。つながっていない PC でも使えなくなります。</p><p><b>動いているセッション 2 件は、push と Issue の読み取りができなくなります。</b></p><div class="acts">${btn('removeAllDone', '外す', 'pri')}${btn('close', 'キャンセル')}</div>`,
+const step = () => {
+  if (at >= plan.length) {
+    const left = missing(pc).length;
+    return `<h1>${left ? `あと ${left} 件残っています` : `${PCS[pc]} の認証がそろいました`}</h1><p>${left ? '飛ばした認証は、あとから続けられます。' : 'この PC でセッションを始められます。'}</p><div class="acts">${btn('close', '閉じる', 'pri')}</div>`;
+  }
+  const name = plan[at], claude = name.startsWith('Claude'), last = at + 1 === plan.length;
+  const list = plan.length < 2 ? '' : `<ol class="steps">${plan.map((n, i) => `<li ${i === at ? 'aria-current="step"' : ''}>${done[pc].includes(n) ? '✓' : i === at ? '▶' : '・'} ${esc(n)}${i < at && !done[pc].includes(n) ? `（${unused[pc].includes(n) ? '使わない' : '飛ばした'}）` : ''}</li>`).join('')}</ol>`;
+  const head = `<h1>${PCS[pc]} の認証${plan.length < 2 ? '' : `（${at + 1} / ${plan.length}）`}</h1>${list}`;
+  const skip = last ? '' : btn('skip', '飛ばす');
+  if (failed) return `${head}<section class="card" role="alert"><h2>${esc(name)}</h2><p><b>コードの期限が切れました。</b>やり直すと、新しいコードが出ます。</p><div class="acts">${btn('retry', 'やり直す', 'pri')}${skip}</div></section><div class="acts">${btn('close', 'あとで続ける')}</div>`;
+  if (FIRST && claude && !named) return `${head}<section class="card"><h2>${esc(name)}</h2><label>アカウントの名前（英小文字と数字。例: main） <input id="name" value="main"></label><div class="acts">${btn('name', '次へ', 'pri')}</div></section><div class="acts">${btn('close', 'あとで続ける')}</div>`;
+  return `${head}<section class="card"><h2>${esc(name)}</h2>${claude ? '<p>許可の画面で出たコードを貼り付けてください。</p><label>認証コード <input type="password" autocomplete="off"></label>' : '<p>次のコードを許可の画面に入力してください。</p><p class="code">ABCD-1234</p>'}
+${name === 'GitHub' ? '<p><small>求める権限: リポジトリの読み書き・CI の定義の変更（workflow）。あなたが書き込めるすべてのリポジトリに届きます。</small></p>' : ''}
+<div class="acts"><button class="pri">許可の画面を開く</button>${claude ? '<button>コードを送る</button>' : ''}${skip}${name === 'GitHub' || FIRST || plan.length < 2 ? '' : btn('unuse', 'この PC では使わない', '', name)}</div></section>
+<p><small>${last ? '許可が済むと、完了を知らせます。' : '許可が済むと、自動で次へ進みます。途中で閉じても、済んだ分は残ります。'}</small></p>
+<div class="acts">${btn('close', 'あとで続ける')}</div><div class="acts"><button class="mockop" data-act="allowed">モックの操作: 許可した</button><button class="mockop" data-act="expire">モックの操作: 期限が切れた</button></div>`;
 };
+const remove = () => `<h1>${PCS[pc]} から ${esc(removing)} を削除しますか</h1><p>この PC の認証情報だけを消します。ほかの PC はそのまま使えます。</p><div class="acts">${btn('removeDone', '削除', 'pri')}${btn('close', 'キャンセル')}</div>`;
+const OFFLINE = '<div class="next" role="status"><p><b>オフラインです</b><br>認証の状態は端末に残していません。つながると、最新の状態を読みます。</p></div>';
 const draw = () => {
-  const tab = location.hash === '#pc' ? 'pc' : 'self';
-  document.querySelector('#main').innerHTML = dialog ? DIALOGS[dialog]() : `<h1>設定</h1><nav class="tabs" aria-label="設定の区分"><button data-act="self" ${tab === 'self' ? 'aria-current="page"' : ''}>自分</button><button data-act="pc" ${tab === 'pc' ? 'aria-current="page"' : ''}>所有PC</button></nav>${state === 'offline' ? top() : tab === 'self' ? `<h2>NDF の認証</h2>${top()}${self()}` : machine()}`;
+  const tab = location.hash === '#pc' ? 'pc' : 'account';
+  const tabs = `<h1>設定</h1><nav class="tabs" aria-label="設定の区分">${btn('account', 'アカウント')}${btn('pc', '所有PC')}</nav>`;
+  document.querySelector('#main').innerHTML = dialog === 'step' ? step() : dialog === 'remove' ? remove() : tabs + (state === 'offline' ? OFFLINE : tab === 'pc' ? machine() : account());
+  document.querySelector(`.tabs [data-act=${tab}]`)?.setAttribute('aria-current', 'page');
 };
-const go = (hash) => { if (location.hash === hash) draw(); else location.hash = hash; };
+const go = (hash) => { if (location.hash !== hash) location.hash = hash; };
+const start = (i, names) => { pc = i; plan = names; at = 0; failed = false; named = false; dialog = 'step'; };
+const advance = () => { at += 1; failed = false; };
+const drop = (list, name) => { list[pc] = list[pc].filter((n) => n !== name); };
 const ACTS = {
-  self: () => go('#self'), pc: () => go('#pc'), openpc: (i) => { pc = Number(i); go('#pc'); },
-  github: () => { dialog = 'github'; }, removeAll: () => { dialog = 'removeAll'; }, source: () => { dialog = 'source'; },
-  wizard: (i) => { pc = Number(i); step = 0; dialog = 'wizard'; }, close: () => { dialog = null; },
-  stepDone: (name) => { done[pc].push(name); step += 1; },
-  githubDone: () => { document.querySelectorAll('[name=move]').forEach((box) => { source[box.value] = box.checked ? 'account' : 'own'; }); state = state === 'first' ? 'newpc' : 'ready'; dialog = null; },
-  sourceSave: () => { source[pc] = document.querySelector('[name=src]:checked').value; dialog = null; },
-  removeAllDone: () => { state = 'first'; dialog = null; }, revoke: () => { state = 'relogin'; }, keep: () => { state = 'ready'; },
-  unuse: (name) => { unused[pc].push(name); }, use: (name) => { unused[pc] = unused[pc].filter((n) => n !== name); }, remove: (name) => { done[pc] = done[pc].filter((n) => n !== name); },
+  account: () => go('#account'), pc: () => go('#pc'), openpc: (i) => { pc = Number(i); go('#pc'); },
+  wizard: (i) => start(Number(i), missing(Number(i))), one: (name) => start(pc, [name]), close: () => { dialog = null; },
+  allowed: () => { drop(done, plan[at]); drop(expired, plan[at]); done[pc].push(plan[at]); advance(); },
+  expire: () => { failed = true; }, retry: () => { failed = false; }, skip: advance, name: () => { named = true; },
+  unuse: (name) => { unused[pc].push(name); if (dialog === 'step') advance(); }, use: (name) => drop(unused, name),
+  remove: (name) => { removing = name; dialog = 'remove'; }, removeDone: () => { drop(done, removing); dialog = null; },
 };
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-act]');
