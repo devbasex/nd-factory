@@ -1,7 +1,5 @@
 ---
 covers:
-  - "apps/web/e2e/settings.spec.ts"
-  - "apps/web/test/project-settings.test.tsx"
   - "apps/web/src/screens/approval-detail.tsx"
   - "apps/web/src/screens/approvals.tsx"
   - "apps/web/src/screens/audit.tsx"
