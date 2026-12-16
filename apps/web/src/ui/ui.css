@@ -628,12 +628,11 @@ textarea {
 }
 /* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧と画面を 1 つずつ出す */
 :root {
-  --nd-top-space: var(--size-header);
+  /* 上端の新しい版の知らせの高さ。出ている間だけ、update-notice.tsx が測った値を入れる */
+  --nd-update-height: 0px;
+  --nd-top-space: calc(var(--size-header) + var(--nd-update-height));
   --nd-bar-height: env(safe-area-inset-bottom, 0px);
   scroll-padding-block-start: calc(var(--nd-top-space) + var(--space-2));
-}
-:root:has(.nd-update) {
-  --nd-top-space: calc(var(--size-header) + var(--size-target-min) * 2 + var(--space-8));
 }
 .nd-frame {
   display: flex;
@@ -661,7 +660,7 @@ textarea {
 
 .nd-header {
   position: sticky;
-  inset-block-start: 0;
+  inset-block-start: var(--nd-update-height);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -671,9 +670,11 @@ textarea {
   background: var(--color-header-bg);
   color: var(--color-header-text);
 }
-/* 新しい版の知らせが上端に留まる間は、重ねずに本文と一緒に送る */
-:root:has(.nd-update) .nd-header {
-  position: static;
+/* スマートフォンでは、新しい版の知らせが上端に留まる間は、本文の高さを残すためにヘッダーを本文と一緒に送る */
+@media (max-width: 639px) {
+  :root:has(.nd-update) .nd-header {
+    position: static;
+  }
 }
 .nd-header > :focus-visible,
 .nd-header .nd-menu-button:focus-visible {
@@ -871,7 +872,7 @@ textarea {
 }
 .nd-bell > .nd-menu-panel {
   position: fixed;
-  inset-block-start: var(--size-header);
+  inset-block-start: var(--nd-top-space);
   inset-inline-end: var(--space-2);
 }
 .nd-bell-title {
@@ -1055,6 +1056,10 @@ textarea {
 .nd-settings {
   padding: var(--space-4);
 }
+/* 設定の枠の外に出るサインアウトも、左端を一覧にそろえる */
+main > [data-part="signout"] {
+  padding-inline: var(--space-4);
+}
 .nd-settings-title {
   margin: 0 0 var(--space-3);
 }
@@ -1176,6 +1181,10 @@ textarea {
   margin-inline-end: auto;
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+/* 状態は、今の値が長くても縮めずに 1 行で出す */
+.nd-settings-head > [data-part="item-state"] {
+  flex: none;
 }
 .nd-settings-mark {
   flex: none;

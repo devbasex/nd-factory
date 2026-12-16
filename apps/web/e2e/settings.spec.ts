@@ -2,7 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { listOf } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
+import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
 // 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「自分」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
 // 「チーム」（R9）。項目は ?item= で開いて操作する（#621）。
@@ -608,4 +609,64 @@ test("設定の開いた項目は、見出しの帯に色が付き、中身は�
       await expect(head).toHaveAttribute("aria-expanded", "false");
     }
   }
+});
+
+// メールアドレスの長いサインイン方法を 2 つ持つ利用者で、本番の配信の R14 を開く（#757）
+async function openMeWithLongEmails(page: Page): Promise<void> {
+  const login = (idp: string, is_current: boolean) => ({ idp, subject: `acme-${idp}`, account_label: `operations.${"long".repeat(6)}.${idp}@example.com`, is_current, bound_auth_time: CREATED_AT, delete_pending: false });
+  const item = { user_id: USER_ID, display_name: "acme", locale: "ja", time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins: [login("google", true), login("github", false)], version: 1 };
+  await stubNetwork(page, {
+    loginReady: true,
+    finishLogin: true,
+    samples: true,
+    answer: (op) => (op === "users.get" ? { status: 200, json: [{ ok: true, item }] } : undefined),
+  });
+  await signIn(page, "/me");
+  await expect(main(page).locator('[data-item="logins"]')).toBeVisible();
+}
+
+test("R14 は、長いメールアドレスが 2 つあっても「設定済み」を 1 行で出し、「サインアウト」の左端を一覧の左端にそろえる（#757）", async ({ page }) => {
+  await openMeWithLongEmails(page);
+  const state = main(page).locator('[data-item="logins"] [data-part="item-state"]');
+  await expect(state).toHaveText("設定済み");
+  // 描いた文字の行の数
+  const lines = await state.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  });
+  expect(lines).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  const list = (await main(page).locator(".nd-settings-items").boundingBox())!;
+  const signout = (await button(page, "サインアウト").boundingBox())!;
+  expect(signout.x).toBe(list.x);
+});
+
+test("更新の知らせが出ても、折り返して高くなっても、送っても、左ペインの上端がヘッダーの下端にそろう（#757）", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 640, "左ペインを横に並べる幅だけで見る");
+  const edges = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      return { notice: box(".nd-update")?.bottom ?? 0, headerTop: box(".nd-header")!.top, headerBottom: box(".nd-header")!.bottom, side: box(".nd-side")!.top, sideBottom: box(".nd-side")!.bottom, bar: box(".nd-bar")!.top };
+    });
+  const expectJoined = async () => {
+    // 知らせの高さは描いた後に測るので、そろうまで待つ
+    await expect.poll(async () => ((e) => [e.headerTop - e.notice, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0]);
+  };
+  await openMeWithLongEmails(page);
+  await expectJoined();
+  expect((await edges()).side).toBe(48);
+
+  await stubUpdateWaiting(page);
+  await page.reload();
+  await expect(page.locator(".nd-update")).toBeVisible();
+  await expectJoined();
+  const { notice } = await edges();
+  // 文が長いときと同じく、知らせを折り返させる
+  await page.locator(".nd-update > span").first().evaluate((el) => (el.textContent = "長い知らせ".repeat(60)));
+  await expectJoined();
+  expect((await edges()).notice).toBeGreaterThan(notice);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expectJoined();
 });
