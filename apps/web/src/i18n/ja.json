@@ -2453,6 +2453,23 @@
       "containersNone": "セッションを開始すると、自動で作成されます",
       "containersCount_one": "収集元 {{count}} 件",
       "containersCount_other": "収集元 {{count}} 件",
+      "devContainers": {
+        "title": "開発コンテナ",
+        "summary": "会話を表示中 {{shown}} ・ 未設置 {{notInstalled}}",
+        "none": "Claude Code の入った開発コンテナはありません",
+        "notReported": "PC からまだ届いていません",
+        "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを 0.5.0 以降に更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
+        "lead": "このPCで、自分で作成した開発コンテナです。",
+        "states": {
+          "not_installed": "起動中 ・ 会話は表示していません",
+          "shown": "起動中 ・ 会話を表示しています",
+          "node_missing": "起動中 ・ コンテナに Node.js 24 以降をインストールすると表示できます。インストールの後に、PC で `nd-runtime dev-containers` を実行してください",
+          "read_only": "起動中 ・ 読み取り専用のコンテナなので表示できません。書き込めるように再作成してください",
+          "stopped": "停止中 ・ 起動すると表示できます"
+        },
+        "missing": "一覧に無いコンテナがあるとき",
+        "missingHelp": "Claude Code の無いコンテナと、自分のものと確認できないコンテナは表示しません。PC で `nd-runtime dev-containers` を実行すると、理由を確認できます。"
+      },
       "limits": "同時実行の上限",
       "teams": "使用するチーム",
       "teamsNone": "使うチームがありません",

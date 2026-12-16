@@ -7,6 +7,7 @@ covers:
   - "packages/contracts/scripts/**"
   - "packages/contracts/*/*.ts"
   - "packages/contracts/src/operations/delegations.ts"
+  - "packages/contracts/src/operations/dev-containers.ts"
   - "packages/contracts/src/operations/fields.ts"
   - "packages/contracts/src/operations/index.ts"
   - "packages/contracts/src/operations/local.ts"
