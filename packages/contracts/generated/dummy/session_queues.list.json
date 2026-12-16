@@ -89,6 +89,10 @@
                 "reason": null,
                 "pr": null,
                 "usd": 0.8,
+                "tokens": {
+                  "used": 1800000,
+                  "cache_read": 42000000
+                },
                 "started_at": "2026-01-02T23:30:00.000Z",
                 "updated_at": "2026-01-02T23:50:00.000Z",
                 "steps": [
@@ -126,6 +130,11 @@
                 "reason": "検査が 3 回落ちた",
                 "pr": null,
                 "usd": 1.2,
+                "tokens": {
+                  "used": 950000,
+                  "cache_read": 12500000
+                },
+                "usd_metered": 1.2,
                 "started_at": "2026-01-02T23:00:00.000Z",
                 "updated_at": "2026-01-02T23:40:00.000Z",
                 "steps": [

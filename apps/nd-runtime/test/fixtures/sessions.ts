@@ -75,7 +75,7 @@ export function sampleStatus(over: Record<string, unknown> = {}): Record<string,
     model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
     effort: "high",
     context: { used_percentage: 12.5, window_size: 200000 },
-    cost_usd: 1.25,
+    usd_metered: 1.25,
     workspace: { repository: "nd-factory", branch: "main" },
     ...over,
   };

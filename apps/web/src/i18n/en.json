@@ -2549,12 +2549,21 @@
       "limit7d": "7 days {{used}}%",
       "note": " (caution)",
       "warn": " (warning)",
+      "reached": " (limit)",
       "updatedAt": "Updated {{at}}",
       "staleAt": "Value from {{at}}",
       "stale": "(old value)",
       "details": "Details",
       "version": "Claude Code {{version}}",
       "account": "Account {{account}}"
+    },
+    "contextLimit": {
+      "title": "This conversation has reached its size limit ({{used}}). This is not a malfunction.",
+      "relayed": "Waiting to switch to a new conversation. It switches automatically once the handover is done, and you can continue on this screen. Until then, Claude may be unable to do anything else.",
+      "other": "You can continue in a new conversation. If it runs under \"ndf relay\", it switches automatically once the handover is done. Otherwise, paste the handover block that Claude shows last into a new conversation.",
+      "waiting_one": "Waiting for {{count}} background task to finish.",
+      "waiting_other": "Waiting for {{count}} background tasks to finish.",
+      "runs": " Running ndf run: {{runs}}"
     },
     "message": {
       "label": "Message to your local Claude Code",
@@ -2678,6 +2687,7 @@
       },
       "run": {
         "back": "Back to progress",
+        "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
         "started": "Started",
         "updated": "Last change",
