@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
+import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
 import { commitSha, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
@@ -532,7 +533,7 @@ export const givenSecretRow = overwriteRow(1, {
 export type GivenSecretRow = z.infer<typeof givenSecretRow>;
 export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" | "secret_id">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `GIVEN#${row.user_id}#${row.secret_id}` });
 
-// セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf queue --status` と
+// セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf supervisor --status` と
 // `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
 export const QUEUE_ITEMS_MAX = 60;
 export const QUEUE_RUNS_MAX = 30;
@@ -587,8 +588,9 @@ export const queueRun = z.strictObject({
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
-// どちらも項目を持たない前の NDF では null
+// どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、画面の案内に使う。前の nd ランタイムは送らない
 export const sessionQueue = z.strictObject({
+  command: z.enum(NDF_SUPERVISOR_NAMES).optional(),
   status_version: z.string().min(1).max(64),
   state: queueWord.nullable(),
   concurrency: z.int().min(1).nullable(),

@@ -25,6 +25,7 @@ import {
   ContractFetchError,
   type ContractFiles,
   fetchContract,
+  MATERIAL_PATH,
   NDF_REPO_URL,
   readPinnedCommit,
   RESULT_PATH,
@@ -62,11 +63,15 @@ const ITEM_SAMPLE = {
   approval: { what: "merge", pr: "https://github.com/acme/app/pull/34", summary: null, diff: "diff --git" },
 };
 
-/** スキーマに通らない所を返す。通れば null */
-function schemaError(schema: Record<string, unknown>, value: unknown): string | null {
+/** 契約のファイルの `$id`。相対の参照（`$ref`）を、NDF のリポジトリの中の置き場から引くためだけに使う */
+const schemaId = (path: string): string => `https://ndf.invalid/${CONTRACT_DIR}/${path}`;
+
+/** スキーマに通らない所を返す。通れば null。`refs` は、スキーマが参照する契約のファイル */
+function schemaError(schema: Record<string, unknown>, value: unknown, refs: readonly Record<string, unknown>[] = []): string | null {
   try {
     // 上流だけの語（`x-ndf-positional`）で止めない
     const ajv = new Ajv2020({ strict: false });
+    for (const ref of refs) ajv.addSchema(ref);
     const validate = ajv.compile(schema);
     return validate(value) ? null : ajv.errorsText(validate.errors);
   } catch (error) {
@@ -110,6 +115,8 @@ function checkResult(files: ContractFiles): ContractFinding[] {
   const parsed = resultSchema.safeParse(files.json[RESULT_PATH]);
   if (!parsed.success) return [{ check: 2, path, detail: "契約のファイルの形が読めない" }];
   const { metrics, items } = parsed.data.properties;
+  const material = schemaNode.safeParse(files.json[MATERIAL_PATH]).data;
+  const refs = material === undefined ? [] : [{ ...material, $id: schemaId(MATERIAL_PATH) }];
   const findings: ContractFinding[] = [];
 
   const read = [
@@ -125,7 +132,7 @@ function checkResult(files: ContractFiles): ContractFinding[] {
 
   for (const result of NDF_STATUS_RESULTS) {
     const sample = { metrics: { status_version: 1 }, items: [{ ...ITEM_SAMPLE, result }] };
-    const error = schemaError({ type: "object", properties: { metrics, items } }, sample);
+    const error = schemaError({ $id: schemaId(RESULT_PATH), type: "object", properties: { metrics, items } }, sample, refs);
     if (error !== null) findings.push({ check: 4, path, id: result, detail: `読める見本がスキーマに通らない: ${error}` });
     const output = ndfStatusOutput.safeParse(sample);
     if (!output.success || !output.data.items.every((item) => ndfStatusItem.safeParse(item).success)) {

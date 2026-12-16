@@ -9,7 +9,7 @@ const NOW = Date.parse("2026-12-14T10:00:00Z");
 const SECRET = `ghp_${"A1b2".repeat(9)}`;
 const ok = (body: unknown): CommandResult => ({ code: 0, stdout: `${JSON.stringify(body)}\n`, stderr: "" });
 
-// NDF 12.2.7 の `ndf queue --status` の形（題・並び順・待つ理由・上限・実行中の数を持たない）。値は作り物
+// NDF 12.2.7 の `ndf supervisor --status` の形（題・並び順・待つ理由・上限・実行中の数を持たない）。値は作り物
 const OLD_QUEUE = {
   tool: "queue",
   status: "ok",
@@ -65,7 +65,7 @@ function fakeDocker(answer: (container: string, command: readonly string[]) => C
   };
   return { docker, calls };
 }
-const isQueue = (command: readonly string[]): boolean => command.includes("queue");
+const isQueue = (command: readonly string[]): boolean => command.includes("supervisor");
 /** 題を読む `gh` が指した Issue。ほかのコマンドなら null */
 const titleOf = (command: readonly string[]): number | null => (command.some((part) => part.includes("gh issue view")) ? Number(command.at(-1)) : null);
 const detailOf = (command: readonly string[]): number | null => {
@@ -135,9 +135,18 @@ describe("readSessionQueue", () => {
     expect(queue?.runs[0]).toMatchObject({ issue: 11, step: "build", usd: 0.5, steps: null });
   });
 
-  it("ndf queue を知らない版では計画の無いキューにし、実行だけを返す", async () => {
+  it("改名の前の NDF では、前の名前（ndf queue）で読み、その名前を添える。新しい版では打ち直さない（#854）", async () => {
+    const refused: CommandResult = { code: 2, stdout: JSON.stringify({ tool: "cli", status: "stopped", items: [], metrics: {}, cause: { kind: "invalid" } }), stderr: "" };
+    const old = fakeDocker((_c, command) => (isQueue(command) ? refused : command.includes("queue") ? ok(OLD_QUEUE) : ok(RUNS)));
+    expect(await readSessionQueue(old.docker, "nd-ses_a", NOW, new Map(), AS_IS)).toMatchObject({ command: "queue", state: "running", items: [{ name: "#11" }, {}, {}] });
+    const renamed = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : ok(RUNS)));
+    expect(await readSessionQueue(renamed.docker, "nd-ses_a", NOW, new Map(), AS_IS)).toMatchObject({ command: "supervisor", state: "running" });
+    expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
+  });
+
+  it("ndf supervisor を知らない版では計画の無いキューにし、実行だけを返す", async () => {
     const refused: CommandResult = { code: 2, stdout: "", stderr: "usage: ndf ..." };
-    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? refused : ok(RUNS)));
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) || command.includes("queue") ? refused : ok(RUNS)));
     const queue = await readSessionQueue(docker, "nd-ses_a", NOW, new Map(), AS_IS);
     expect(queue).toMatchObject({ status_version: "none", state: null, items: [] });
     expect(queue?.runs.map((r) => r.issue)).toEqual([11, 9, 5]);

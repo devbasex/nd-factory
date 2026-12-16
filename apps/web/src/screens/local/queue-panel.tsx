@@ -117,7 +117,9 @@ function EntryRow({ entry, search, now }: { entry: QueueEntry; search: string; n
 /** 進捗のパネルの中身。stopped はセッションが止まっているか（中断したキューの続け方を変える）、now は経過時間を数える今の時刻 */
 export function QueuePanelBody({ queue, receivedAt, stopped, search, now }: { queue: SessionQueue | null; receivedAt: string | null; stopped: boolean; search: string; now: number }) {
   const { t } = useI18n();
-  if (!hasQueue(queue)) return <p className="nd-note" data-part="queue-empty">{t("local.queue.empty")}</p>;
+  // そのコンテナの NDF が受ける名前で案内する
+  const command = queue?.command ?? "supervisor";
+  if (!hasQueue(queue)) return <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
   const view = queueView(queue);
   const { slots } = view;
   return (
@@ -131,7 +133,7 @@ export function QueuePanelBody({ queue, receivedAt, stopped, search, now }: { qu
         )}
       </p>
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
-      {view.paused || (stopped && queue.state !== null) ? <p className="nd-note" data-part="queue-paused">{t(stopped ? "local.queue.pausedStopped" : "local.queue.pausedRunning")}</p> : null}
+      {view.paused || (stopped && queue.state !== null) ? <p className="nd-note" data-part="queue-paused">{stopped ? t("local.queue.pausedStopped") : t("local.queue.pausedRunning", { command })}</p> : null}
       {GROUPS.map((group) =>
         view.groups[group].length === 0 ? null : (
           <section key={group} data-group={group} aria-label={t(`local.queue.group.${group}`)}>

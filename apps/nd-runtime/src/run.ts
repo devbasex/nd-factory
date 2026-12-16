@@ -566,7 +566,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const load of loads) {
       const limit = allotted.limits.get(load.id);
       if (load.running === null || !load.planned || limit === undefined || limit === load.limit) continue;
-      const applied = await applyLimit(collector.docker, sessionNames(load.id, initial.machine_id ?? "").container, limit, signal);
+      const applied = await applyLimit(collector.docker, sessionNames(load.id, initial.machine_id ?? "").container, limit, read.get(load.id)?.command ?? "supervisor", signal);
       if (applied === "applied") appliedLimits.set(load.id, limit);
       else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
     }

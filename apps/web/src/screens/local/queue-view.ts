@@ -44,7 +44,7 @@ export type QueueView = {
   paused: boolean;
 };
 
-/** キューの `ndf queue --status` の語。組と、状態の文言 */
+/** キューの `ndf supervisor --status` の語。組と、状態の文言 */
 const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey }>> = {
   running: { group: "running", key: "local.queue.result.running" },
   queued: { group: "waiting", key: "local.queue.result.queued" },
@@ -62,6 +62,7 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
 /** 実行の `ndf run --status` の語。キューに無い実行（会話から流したものと、終わったもの）に使う */
 const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey }>> = {
   running: { group: "running", key: "local.queue.result.running" },
+  queued: { group: "waiting", key: "local.queue.result.queued" },
   waiting: { group: "approval", key: "local.queue.result.asking" },
   stopped: { group: "failed", key: "local.queue.result.stuck" },
   lost: { group: "failed", key: "local.queue.result.lost" },

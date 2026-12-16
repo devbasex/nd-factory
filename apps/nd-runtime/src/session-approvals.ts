@@ -4,7 +4,7 @@ import type { CommandRunner } from "./command.ts";
 import { githubRepoOf, readRunApprovals, readReleases } from "./ndf-runs.ts";
 import { readAsks } from "./session-asks.ts";
 
-// セッションのコンテナの中で流した `ndf run` と `ndf queue` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
+// セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
 // （docs/nd-factory/detail/decisions.md の「セッションの承認」「質問を会話の中で受ける」）
 
 /** 動いているセッションのコンテナ 1 つ。`run` は、コンテナの中でコマンドを打つ実行器を返す */
