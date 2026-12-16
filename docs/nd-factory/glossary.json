@@ -540,10 +540,22 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "裏の作業",
+      "context": "local",
+      "meaning": "Claude Code が応答を終えた後も動き続ける、背景のコマンドやサブエージェント。nd ランタイムは数と、初めて見つけた時刻だけを会話の状態に添える。画面の「裏で作業しています」は、これと、セッションのキューで実行中の実行の両方に出す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "手元の入力",
       "context": "local",
       "meaning": "画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ",
       "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "入力の履歴",
+      "context": "local",
+      "meaning": "会話の入力欄の上下キーでたどる、その会話で人が送った文の並び。読み込んだ会話と手元の入力から作り、別には保存しない",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "共有ディレクトリ",
@@ -847,10 +859,10 @@
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
-      "term": "裏の作業の知らせ",
+      "term": "裏の作業の行",
       "identifier": "task_notice",
       "context": "local",
-      "meaning": "Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中の知らせ。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの",
+      "meaning": "Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの",
       "source": "docs/nd-factory/detail/local-conversation.md"
     }
   ]

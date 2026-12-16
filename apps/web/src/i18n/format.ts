@@ -60,6 +60,15 @@ export function formatElapsed(iso: string, nowMs: number, o: FormatOpts): string
   return new Intl.NumberFormat(o.locale, { style: "unit", unit, unitDisplay: "long" }).format(Math.floor(elapsed / ms));
 }
 
+// 動いている間の経過時間（「1 分 20 秒」）。1 時間からは「2 時間 5 分」にする
+export function formatDuration(ms: number, o: Pick<FormatOpts, "locale">): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const unit = (value: number, name: "hour" | "minute" | "second") => new Intl.NumberFormat(o.locale, { style: "unit", unit: name, unitDisplay: "short" }).format(value);
+  const [hours, minutes] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60];
+  if (hours > 0) return `${unit(hours, "hour")} ${unit(minutes, "minute")}`;
+  return minutes > 0 ? `${unit(minutes, "minute")} ${unit(seconds % 60, "second")}` : unit(seconds, "second");
+}
+
 /** 数を出す画面は機能の画面（#28）が作る @internal */
 export function formatNumber(n: number, locale: Locale): string {
   return new Intl.NumberFormat(locale).format(n);

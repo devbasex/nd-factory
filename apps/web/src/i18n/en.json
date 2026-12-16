@@ -2099,7 +2099,7 @@
       "sent": "Message sent",
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
-      "keys": "Press Enter to send and Shift+Enter for a new line.",
+      "keys": "Press Enter to send and Shift+Enter or Alt+Enter for a new line.",
       "queued": "Your message is delivered when the current work ends.",
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
@@ -2287,6 +2287,26 @@
           "action": "Delete including changes"
         }
       }
+    },
+    "activity": {
+      "moving": "Working",
+      "thinking": "Thinking…",
+      "tool": "Running {{name}}…",
+      "background": "Working in the background: {{names}}",
+      "works_one": "{{count}} task",
+      "works_other": "{{count}} tasks",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
+      "time": " ({{time}})",
+      "timeTokens": " ({{time}} · ↓ {{tokens}} tokens)",
+      "asking": "Waiting for your answer",
+      "disconnected": "Disconnected. Last update received {{at}}",
+      "say": {
+        "working": "Claude is working",
+        "background": "Working in the background",
+        "disconnected": "Disconnected",
+        "done": "Finished working"
+      }
     }
   },
   "externalLink": {
@@ -2440,6 +2460,12 @@
       "removalValue": "When you stop using it, or it is lost or stolen",
       "removalLead": "After removal, you can no longer start sessions on this machine."
     },
+    "cancel": {
+      "title": "Discard unsent input?",
+      "body": "What you entered will not be saved.",
+      "confirm": "Discard input",
+      "keep": "Keep editing"
+    },
     "team": {
       "roles": {
         "owner": "Owner",
@@ -2465,7 +2491,6 @@
       "projects": "Projects",
       "editProject": "Settings",
       "viewProject": "View",
-      "backToProjects": "Back to projects",
       "usage": "Usage and limits",
       "audit": "Audit log",
       "auditOwner": "Records of approvals, invitations, and setting changes",

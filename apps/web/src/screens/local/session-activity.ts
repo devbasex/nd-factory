@@ -1,0 +1,96 @@
+import type { ListRow } from "../../app/operations.ts";
+import type { DisplayUnit } from "../../transcript/types.ts";
+import { STATE_FRESH_MS } from "./group-sessions.ts";
+import { queueView, type SessionQueue, stepNow } from "./queue-view.ts";
+
+// 会話の末尾の、動いていることを示す 1 行の決め方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）。
+// PC から届いた値だけで決め、動いているかを画面の側で推さない。時刻は引数で受け、1 秒ごとに数え直すのは描く側（session-activity-view.tsx）が行う
+
+type MachineRow = ListRow<"machines.list">;
+type SessionRow = ListRow<"local_sessions.list">;
+
+export type Activity =
+  // since は数え始める時刻（ミリ秒）。届いていなければ null で、時間を出さない。tokens は会話ログに数があるときだけ
+  | { kind: "thinking"; since: number | null; tokens: number | null }
+  | { kind: "tool"; name: string; since: number | null }
+  // names は裏で動いている実行と今の工程。実行が無ければ空で、count（背景のコマンドなどの数）だけを出す
+  | { kind: "background"; names: readonly string[]; count: number; since: number | null }
+  | { kind: "asking" }
+  // at は最後に届いた時刻
+  | { kind: "disconnected"; at: number };
+
+export type ActivitySource = {
+  // この画面がつながっているか
+  online: boolean;
+  machine: MachineRow | null;
+  session: SessionRow;
+  // コンテナが止まっているか、準備の途中
+  stopped: boolean;
+  // この会話に当たるキュー。画面から始めたセッションの今の会話でなければ null
+  queue: SessionQueue | null;
+  // 待っている承認か質問がある
+  approvalsWaiting: boolean;
+  // 会話の末尾の単位。末尾を持っていない間（古い所を読んでいる）は空
+  units: readonly DisplayUnit[];
+};
+
+const timeOf = (iso: string | null | undefined): number | null => (iso == null ? null : Date.parse(iso));
+const latest = (times: readonly (number | null)[]): number | null => {
+  const known = times.filter((time) => time !== null);
+  return known.length === 0 ? null : Math.max(...known);
+};
+
+type Work = Extract<Activity, { kind: "thinking" | "tool" }>;
+
+/** 作業中の会話が、今ツールを動かしているか、考えているか */
+function workOf(session: SessionRow, units: readonly DisplayUnit[]): Work {
+  const since = timeOf(session.state?.since);
+  // 今の作業の応答だけを見る。始めた時刻が届いていなければ、どこからが今の作業かが分からない
+  const turn = since === null ? [] : units.filter((unit) => unit.kind === "assistant").filter((unit) => (timeOf(unit.lastAt) ?? 0) >= since);
+  const last = turn.at(-1);
+  const running = last?.blocks.findLast((block) => block.type === "tool_use" && block.result === null);
+  if (last !== undefined && running?.type === "tool_use") return { kind: "tool", name: toolName(running), since: timeOf(last.lastAt) };
+  const counts = turn.flatMap((unit) => unit.outputTokens ?? []);
+  return { kind: "thinking", since, tokens: counts.length === 0 ? null : counts.reduce((sum, count) => sum + count, 0) };
+}
+
+/** ツールの呼び方。Claude が添えた説明（「テストを流す」など）があればそれ、無ければツールの名前 */
+function toolName({ name, input }: { name: string; input: unknown }): string {
+  const description = typeof input === "object" && input !== null && "description" in input ? input.description : null;
+  return typeof description === "string" && description.trim() !== "" ? description.trim() : name;
+}
+
+/** 裏で動いているもの。無ければ null */
+function backgroundOf(session: SessionRow, queue: SessionQueue | null): Extract<Activity, { kind: "background" }> | null {
+  const running = queue === null ? [] : queueView(queue).groups.running;
+  const background = session.state?.kind === "ended" ? undefined : session.state?.background;
+  if (running.length === 0) return background === undefined ? null : { kind: "background", names: [], count: background.count, since: timeOf(background.since) };
+  const starts = running.flatMap(({ run }) => timeOf(run?.started_at) ?? []);
+  return {
+    kind: "background",
+    names: running.map(({ name, run }) => [name, run === null ? null : stepNow(run)?.label].filter(Boolean).join(" ")),
+    count: running.length,
+    since: starts.length === 0 ? null : Math.min(...starts),
+  };
+}
+
+/** 会話の末尾に出すもの。次の指示を待っているだけなら null */
+export function activityOf({ online, machine, session, stopped, queue, approvalsWaiting, units }: ActivitySource, now: number): Activity | null {
+  const { state } = session;
+  // 状態を送らない版の会話は、動いているとも切れているとも言えない。一時停止は、マシンの知らせが出す
+  if (stopped || state === null || state === undefined || machine?.paused === true) return null;
+  const background = backgroundOf(session, queue);
+  const ended = state.kind === "ended";
+  if (ended && background === null) return null;
+  // 終わった会話の時刻は進まないので、裏の実行だけが残るときはハートビートの時刻を見る
+  const at = ended ? timeOf(machine?.last_heartbeat_at) : latest([timeOf(state.at), timeOf(session.last_chunk_at)]);
+  if (at === null) return null;
+  if (!online || (machine !== null && machine.state !== "online") || now - at > STATE_FRESH_MS) return { kind: "disconnected", at };
+  if (state.kind === "asking" || state.terminal_waiting === true) return { kind: "asking" };
+  if (state.kind === "working") return workOf(session, units);
+  // 待っている承認があっても、ほかの実行が動いていれば、動いていることを出す
+  return background ?? (approvalsWaiting ? { kind: "asking" } : null);
+}
+
+/** token の数の短い形（1.0k） */
+export const shortTokens = (count: number): string => (count < 1000 ? String(count) : `${(count / 1000).toFixed(1)}k`);

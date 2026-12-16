@@ -597,6 +597,30 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toContain("「acme」はまだ GitHub App に接続していません"));
   });
 
+  it("変換中の Esc と、ほかの部品が受けた Esc では閉じず、欄の中の Esc で一覧へ戻る（#776）", async () => {
+    const { host } = newScreen(handlerOf());
+    await rowsReady(host);
+    const path = () => host.querySelector("[data-path]")?.getAttribute("data-path");
+    const field = host.querySelector("input")!;
+    const escape = (init: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+    const start = path();
+    act(() => void field.dispatchEvent(escape({ isComposing: true })));
+    const taken = escape();
+    taken.preventDefault();
+    act(() => void field.dispatchEvent(taken));
+    expect(path()).toBe(start);
+    act(() => void field.dispatchEvent(escape()));
+    expect(path()).toBe("/?item=projects");
+  });
+
+  it("リポジトリを選んだだけでも、キャンセルで捨ててよいかを確かめる（#776）", async () => {
+    const { host } = newScreen(handlerOf());
+    await rowsReady(host);
+    click(sub(host, "acme/ui"));
+    click(buttonNamed(host, "キャンセル"));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("書きかけの入力を捨てますか");
+  });
+
   // 枠が読んだ、チームのプロジェクトとそのメイン
   const feedOf = (primaries: string[], team_id = TEAM_A): SessionFeed => ({
     ...NO_FEED,
@@ -635,6 +659,10 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     const { host } = newScreen(handlerOf({ "github_installations.list": () => list(installations) }), "owner", { teams }, feedOf(["acme/web", "acme/ui", "acme/docs", "acme/api"]));
     await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toContain(reason));
     expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([`/t/${TEAM_A}?item=github`, "/t/team_c?item=projects&new=1"]);
+    // 取り消すものが無いので「閉じる」だけを出し、一覧へ戻る（#776）
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["閉じる"]);
+    click(buttonNamed(host, "閉じる"));
+    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe("/?item=projects");
   });
 
   describe("GitHub App を結ぶ（#259。設定の「チーム」の GitHub との接続）", () => {
@@ -660,6 +688,16 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
       expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001] });
       await until(() => expect(onLinked).toHaveBeenCalled());
+    });
+
+    it("リポジトリを選ぶのをキャンセルすると、何も結ばずに始めるボタンへ戻る。変えていなければ確かめない（#776）", async () => {
+      returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
+      const { host, named } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
+      click(buttonNamed(github(host), "キャンセル"));
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(buttonNamed(github(host), "GitHub App インストール"));
+      expect(named("github_installations.link")).toHaveLength(0);
     });
 
     it("端末のデータを開いている途中は確かめを始めず、戻りの値を残す", async () => {

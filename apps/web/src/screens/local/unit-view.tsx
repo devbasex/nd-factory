@@ -78,7 +78,7 @@ function Block({ block, images, subagents, asks }: { block: AssistantBlock; imag
   }
 }
 
-// 裏の作業の知らせ。1 行に収めて省略し、全文はマウスを重ねると読める。報告か途中の知らせがあるときだけ開ける
+// 裏の作業の行。1 行に収めて省略し、全文はマウスを重ねると読める。報告か途中の知らせがあるときだけ開ける
 function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice" }> }) {
   const { t } = useI18n();
   const status = t(`local.render.taskNotice.${unit.status}`);
@@ -199,7 +199,7 @@ function copyTextOf(unit: DisplayUnit): string | null {
   return text.trim() === "" ? null : text;
 }
 
-// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の知らせ）。時刻と元の行は、開いたときだけ出す
+// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行）。時刻と元の行は、開いたときだけ出す
 function isQuiet(unit: DisplayUnit): boolean {
   if (unit.kind === "internal" || unit.kind === "task_notice") return true;
   if (unit.kind !== "assistant") return false;
