@@ -72,7 +72,7 @@ export function ownedBy(owner: IssueNumber) {
       shape?: S,
     ): OperationRow<N, S> => row(name, { features, access: "write", humanOnly: "always", mcpRead, ...extra }, shape as S),
     // ランナー・手元のマシン向けの HTTP のルート
-    self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access): PendingOperation<N> =>
-      pending(name, { endpoint, access }),
+    self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access, extra: Pick<ExtraMarks, "auditKeys"> = {}): PendingOperation<N> =>
+      pending(name, { endpoint, access, ...extra }),
   };
 }

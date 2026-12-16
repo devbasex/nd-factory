@@ -1,6 +1,7 @@
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
+import { givenSecretCodec, givenSecretKey } from "@nd-factory/contracts/rows/local";
 import { secretCodec, secretDeletedCodec, secretKey, secretNameCodec, secretNameKey, type SecretRef, type SecretRow, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVersion, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -8,16 +9,17 @@ import type { RowKey } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
-import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged } from "../projects/rows.ts";
+import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
+import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SecretEncryptor } from "./encrypt.ts";
 import { nameRefusal, valueRefusal } from "./rules.ts";
 
-// シークレットの一覧・作成・変更・削除（F44。docs/nd-factory/detail/secrets.md の「登録する操作」）。
+// シークレットの一覧・作成・変更・削除と、始める画面と席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始める画面」）。
 // 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
 
-export type SecretModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & { readonly encrypt: SecretEncryptor };
+export type SecretModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & { readonly encrypt: SecretEncryptor; readonly isPrivateRepository: PrivateRepositoryCheck };
 
 type SecretOp<N extends string> = ItemOf<Extract<(typeof OPERATIONS)[number], { name: N }>>;
 type ListItem = SecretOp<"secrets.list">;
@@ -206,11 +208,40 @@ const deleteHandler: Handler = async (raw, ctx) => {
   };
 };
 
+// 始めるセッションに渡せるシークレットの名前と置き場。委任には、利用者の置き場を含めない
+const sessionSecretsHandler =
+  (deps: SecretModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as SecretOp<"session_secrets.list">;
+    const place = await readablePlace(ctx, { holder: "project", project_id: item.project_id });
+    if (place?.teamId === undefined) return NOT_FOUND;
+    const repository = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.github_repo.toLowerCase() === item.repository.toLowerCase());
+    if (repository === undefined) return NOT_FOUND;
+    const owner = { userId: ctx.principal.kind === "human" ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId };
+    const secrets = winningSecrets(await readSessionSecrets(ctx.db, owner));
+    const delivery = await deliveryOf(secrets, () => deps.isPrivateRepository(repository.row));
+    const items = secrets.map((secret) => ({ secret_id: secret.row.secret_id, holder: secret.holder, name: secret.row.name, kind: secret.row.kind, delivery: delivery(secret), has_value: secret.row.has_value }));
+    return { result: { ok: true, items, next_cursor: null }, writes: [] };
+  };
+
+// その人のセッションへ渡したことのある、チームとプロジェクトのシークレットの名前。持ち主だけが読む
+const givenSecretsHandler: Handler = async (raw, ctx) => {
+  const item = raw as SecretOp<"given_secrets.list">;
+  const owned = await ownedTeam(ctx, item.team_id as Id<"team">);
+  if (!owned.ok) return owned.refused;
+  const { pk, sk } = givenSecretKey({ team_id: item.team_id, user_id: item.user_id, secret_id: "" });
+  const rows = (await loadAll(ctx.db, givenSecretCodec, pk, sk ?? "", "local")).map((r) => r.row).filter((row) => row.expire_at * 1000 > ctx.clock.epochMs());
+  const page = pageOf(rows, (row) => `${row.name}#${row.secret_id}`, item);
+  return { result: { ok: true, items: page.items.map(({ secret_id, name, given_at }) => ({ secret_id, name, given_at })), next_cursor: page.next_cursor }, writes: [] };
+};
+
 export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<string, Handler>> {
   return {
     "secrets.list": listHandler(deps),
     "secrets.create": createHandler(deps),
     "secrets.update": updateHandler(deps),
     "secrets.delete": deleteHandler,
+    "session_secrets.list": sessionSecretsHandler(deps),
+    "given_secrets.list": givenSecretsHandler,
   };
 }

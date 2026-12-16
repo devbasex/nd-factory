@@ -8,9 +8,11 @@ import { cdkRoleArn } from "./naming.ts";
 import { ServiceTable } from "./service-table.ts";
 
 // シークレットの保管: 値を暗号化する専用の KMS の鍵と、暗号文を置く表 secrets（docs/nd-factory/detail/secrets.md の「保管」）。
-// 復号の権限はどの関数にもまだ無い。値をコンテナへ渡す操作と同じ変更で足す
+// 暗号化は登録を受ける api-fn だけ、復号はセッションへ値を渡すマシンの API の関数だけに許し、両方を持つ関数を作らない
 
-export function addSecretStore(stack: Stack, s: Settings): { readonly key: Key; readonly table: ServiceTable } {
+export type SecretStore = { readonly key: Key; readonly table: ServiceTable };
+
+export function addSecretStore(stack: Stack, s: Settings): SecretStore {
   // 鍵を失うと、控えも含めてすべての値を読めなくなるので、スタックを消しても残す
   const key = new Key(stack, "SecretsKey", {
     description: "利用者が登録したシークレットの値の暗号化",
@@ -36,11 +38,20 @@ export function addSecretStore(stack: Stack, s: Settings): { readonly key: Key; 
 
 // 登録を受ける関数には、値の暗号化だけを許す。復号を許さないので、この関数を乗っ取られても登録済みの値は読めない
 export function grantSecretEncrypt(fn: IFunction, key: Key): void {
-  fn.addToRolePolicy(
+  grantSecretKey(fn, key, "kms:Encrypt");
+}
+
+// セッションへ値を渡す関数には、値の復号と、表 secrets の読み取りだけを許す
+export function grantSecretDelivery(fn: IFunction, { key, table }: SecretStore): void {
+  grantSecretKey(fn, key, "kms:Decrypt");
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [table.table.tableArn] }));
+}
+
+const grantSecretKey = (fn: IFunction, key: Key, action: "kms:Encrypt" | "kms:Decrypt"): void =>
+  void fn.addToRolePolicy(
     new PolicyStatement({
-      actions: ["kms:Encrypt"],
+      actions: [action],
       resources: [key.keyArn],
       conditions: { StringEquals: { "kms:EncryptionContext:purpose": SECRET_CONTEXT.purpose } },
     }),
   );
-}

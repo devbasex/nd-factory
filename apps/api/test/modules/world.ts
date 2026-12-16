@@ -60,7 +60,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; encrypt?: SecretEncryptor; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; encrypt?: SecretEncryptor; isPrivate?: () => boolean; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -98,6 +98,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
 
   const scope = createApiScope(db);
   const github = options.github ?? (options.issues === undefined && options.pullRequest === undefined ? null : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }) } as GithubApp));
+  const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
@@ -106,8 +107,8 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
       ...createDecisionHandlers(modules),
       ...createTeamHandlers({ clock, log }),
       ...createAllowedDomainHandlers(),
-      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
-      ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt })),
+      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }), isPrivateRepository }),
+      ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },
     scope,
@@ -135,7 +136,8 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(db, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
   const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(db, { machine_id: machineId, user_id }, request, clock, log);
-  return { waits, requestApproval, answers, answerFailed, table, db, log, now, clock, call, read, machine, project, seat, session };
+  const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
+  return { waits, requestApproval, answers, answerFailed, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });

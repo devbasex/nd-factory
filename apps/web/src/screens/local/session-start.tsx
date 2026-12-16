@@ -13,6 +13,7 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
+import { useResume } from "./session-secrets.tsx";
 import { currentConversation } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
 
@@ -25,7 +26,7 @@ type SessionRow = ListRow<"local_sessions.list">;
 
 const POLL_MS = 2000;
 // 始めるときと再開するときに順に進む段階
-const START_STEPS = ["image", "access", "container", "repository", "claude"] as const;
+const START_STEPS = ["image", "access", "container", "repository", "secrets", "claude"] as const;
 
 const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readonly T[] | null => {
   if (reply.kind !== "response" || !reply.result.ok) return null;
@@ -55,7 +56,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
     if (session !== null) void navigate(sessionPath(session), { replace: true });
   }, POLL_MS);
 
-  const resume = () => action.run("session_containers.resume", {}, { ids: { machine_id: machineId, session_id: sessionId } }, "local.start.started");
+  const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids: { machine_id: machineId, session_id: sessionId } }, "local.start.started"));
   const head = <TopBar title={t("local.start.title")} />;
   if (row === "loading") return head;
   if (row === null) {
@@ -103,12 +104,13 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
         ) : null}
         {failed || row.state === "stopped" ? (
           <p>
-            <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={resume}>
+            <Button variant="primary" needsConnection={!online} disabled={action.busy || resume.reading} onClick={() => resume.press(row)}>
               {t(failed ? "local.start.prep.retry" : "local.start.prep.resume")}
             </Button>
           </p>
         ) : null}
         <ActionNotes action={action} online={online} />
+        {resume.dialog}
         <AskDialog action={action} />
       </section>
     </div>

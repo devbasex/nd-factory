@@ -708,6 +708,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_secrets/list",
+    "operation": "session_secrets.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/given_secrets/list",
+    "operation": "given_secrets.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"
@@ -962,6 +976,13 @@
     "method": "POST",
     "path": "/v1/machine/runtime_updates/create",
     "operation": "machine.runtime_updates.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_secrets/list",
+    "operation": "machine.session_secrets.list",
     "endpoint": "machine"
   },
 

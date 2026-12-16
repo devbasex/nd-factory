@@ -11,6 +11,7 @@ import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER
 // セッションのコンテナの操作と、マシンとの受け渡し（machines.md の「セッションのコンテナ」）
 
 const NOT_FOUND = refusal(404, "not_found");
+const OWNED = { machineId: MCH, userId: OWNER };
 const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
 
 const setup = (options: Parameters<typeof world>[0] = {}) => {
@@ -26,7 +27,7 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
   const change = (kind: "stop" | "resume" | "delete", session_id: string, item: object = {}, principal = human(OWNER)) => w.call(principal, `session_containers.${kind}`, { machine_id: MCH, session_id, ...item }, false);
   const list = async (principal = human(OWNER)) => (await w.read(principal, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const handed = (withTeams = true, withConsultations = true) => sessionInstructions(w.db, machineRow(), withTeams, withConsultations);
+  const handed = (withTeams = true, withSecrets = true) => sessionInstructions(w.db, machineRow(), { withTeams, withSecrets, withConsultations: true, nowMs: w.now.ms });
   const instructions = async () => (await handed(false)).instructions;
   const use = (team_id: string, value: "on" | "off_keep" | "off_stop", principal = human(OWNER)) => w.call(principal, "machine_teams.update", { machine_id: MCH, team_id, use: value }, false);
   // 今の指示を受けた世代で知らせる
@@ -275,19 +276,30 @@ describe("ハートビート", () => {
   it("指示の終わったセッションを、マシンに実際にあるコンテナへ合わせる", async () => {
     const at = setup();
     const session = (await at.running()) as Id<"ses">;
-    expect(await containersHeartbeat(at.db, MCH, [{ session_id: session, state: "stopped" }], T0)).toBe(false);
+    expect(await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "stopped" }], T0)).toBe(false);
     expect(await at.list()).toMatchObject([{ state: "stopped" }]);
-    await containersHeartbeat(at.db, MCH, undefined, T0);
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
     expect(await at.list()).toMatchObject([{ state: "stopped" }]);
-    await containersHeartbeat(at.db, MCH, [], T0);
+    await containersHeartbeat(at.db, OWNED, [], T0);
     expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "container_missing" } }]);
   });
 
   it("指示の途中のセッションは変えず、指示があることを返す", async () => {
     const at = setup();
     await at.created();
-    expect(await containersHeartbeat(at.db, MCH, [], T0)).toBe(true);
+    expect(await containersHeartbeat(at.db, OWNED, [], T0)).toBe(true);
     expect(await at.list()).toMatchObject([{ state: "preparing" }]);
+  });
+
+  it("持ち主が席を失ったチームのセッションを止め、ほかのチームのセッションは止めない", async () => {
+    const at = setup();
+    const session = await at.running();
+    at.session({ session_id: `ses_${uuid(0x99)}` as Id<"ses">, team_id: OTHER_TEAM, project_id: OTHER_PRJ });
+    at.seat(OTHER_TEAM, OWNER, "member");
+    expect(await containersHeartbeat(at.db, OWNED, undefined, T0)).toBe(false);
+    await at.unseat(TEAM, OWNER);
+    expect(await containersHeartbeat(at.db, OWNED, undefined, T0)).toBe(true);
+    expect(await at.instructions()).toMatchObject([{ session_id: session, kind: "stop", generation: 2 }]);
   });
 
   it("HTTP の経路で、マシンの状態を書き、指示を受け、知らせを返す", async () => {

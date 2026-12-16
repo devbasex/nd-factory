@@ -60,15 +60,20 @@ describe.each([
     expect(table.Properties).toMatchObject({ TimeToLiveSpecification: { AttributeName: "expire_at", Enabled: true } });
   });
 
-  it("鍵とテーブルの権限は api-fn だけが持ち、鍵は用途の文脈つきの暗号化だけで、復号はどのロールにも許さない", () => {
+  it("鍵とテーブルの権限は api-fn とマシンの API の関数だけが持ち、api-fn は暗号化だけ、マシンの API の関数は復号と読み取りだけを許す", () => {
     const tableId = all.find(([, r]) => r.Properties?.["TableName"] === "acme-test-db-secrets")![0];
-    const fn = all.find(([, r]) => r.Properties?.["FunctionName"] === "acme-test-api-fn")![1];
-    const roleId = (fn.Properties!["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const roleOf = (name: string) => (all.find(([, r]) => r.Properties?.["FunctionName"] === name)![1].Properties!["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const [api, machine] = [roleOf("acme-test-api-fn"), roleOf("acme-test-machine-api")];
     const granted = (id: string) => all.filter(([, r]) => (r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::ManagedPolicy" || r.Type === "AWS::IAM::Role") && JSON.stringify(r.Properties).includes(id)).map(([, r]) => r);
-    for (const id of [keyId, tableId]) expect(granted(id).map((r) => r.Properties!["Roles"])).toEqual([[{ Ref: roleId }]]);
-    const statements = (granted(keyId)[0]!.Properties!["PolicyDocument"] as { Statement: Statement[] }).Statement;
-    expect(statements.filter((s) => JSON.stringify(s).includes(keyId))).toEqual([
-      { Effect: "Allow", Action: "kms:Encrypt", Resource: { "Fn::GetAtt": [keyId, "Arn"] }, Condition: { StringEquals: { "kms:EncryptionContext:purpose": "secret" } } },
-    ]);
+    const statements = (id: string, role: string) =>
+      granted(id)
+        .filter((r) => JSON.stringify(r.Properties!["Roles"]) === JSON.stringify([{ Ref: role }]))
+        .flatMap((r) => (r.Properties!["PolicyDocument"] as { Statement: Statement[] }).Statement)
+        .filter((s) => JSON.stringify(s).includes(id));
+    for (const id of [keyId, tableId]) expect(granted(id).map((r) => (r.Properties!["Roles"] as { Ref: string }[]).map((x) => x.Ref)).flat().sort()).toEqual([api, machine].sort());
+    const use = (action: string) => [{ Effect: "Allow", Action: action, Resource: { "Fn::GetAtt": [keyId, "Arn"] }, Condition: { StringEquals: { "kms:EncryptionContext:purpose": "secret" } } }];
+    expect(statements(keyId, api)).toEqual(use("kms:Encrypt"));
+    expect(statements(keyId, machine)).toEqual(use("kms:Decrypt"));
+    expect(statements(tableId, machine).map((s) => s.Action)).toEqual([["dynamodb:GetItem", "dynamodb:Query"]]);
   });
 });
