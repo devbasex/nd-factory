@@ -23724,6 +23724,13 @@
                       "withdrawn"
                     ]
                   },
+                  "failure": {
+                    "type": "string",
+                    "enum": [
+                      "not_delivered",
+                      "unconfirmed"
+                    ]
+                  },
                   "created_at": {
                     "type": "string",
                     "format": "date-time",
