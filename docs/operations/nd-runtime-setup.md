@@ -456,7 +456,7 @@ docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install
 
 `hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart`・`SessionEnd`・`UserPromptSubmit`・`Stop`・`Interrupt`・`PermissionRequest`・`PostToolUse` に、nd ランタイムを呼ぶ hook を足す。後の 2 つは、Claude Code の問い（AskUserQuestion）だけに付く。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
 
-`hook-install` は `statusLine` も入れる。端末の入力欄の下に、モデル・effort・コンテキストの使用率・料金・利用上限が 1 行で出て、同じ値が会話の画面にも出る。既に `statusLine` を設定していれば変えず、その会話の値は画面に出ない。前の版で hook だけを入れた人は、`hook-install` をもう一度打つと出る。`hook-uninstall` は、足した `statusLine` も除く。
+`hook-install` は `statusLine` も入れる。端末の入力欄の下に、モデル・effort・コンテキストの使用率・料金・利用上限が 1 行で出て、同じ値が会話の画面にも出る。自分で `statusLine` を設定していれば変えず、その会話の値は画面に出ない。NDF が自動で入れた表示なら、端末には NDF の表示を出したまま、値を画面にも出す（nd ランタイム 0.6.3 以降）。前の版で hook だけを入れた人は、`hook-install` をもう一度打つと出る。`hook-uninstall` は、足した `statusLine` も除き、NDF の表示があったなら元に戻す。
 
 hook は、会話の始まりに、会話の ID・会話ログのパス・作業フォルダの名前などを書いた小さなファイル（セッションファイル）を、ボリュームの `/nd-relay/<コンテナの ID>/sessions/` に置き、会話の終わりに消す。消えた会話は、残りを送り切って終わりになる。会話ログの中身は読まない。書けなかったときも Claude Code の会話は止めない。
 
