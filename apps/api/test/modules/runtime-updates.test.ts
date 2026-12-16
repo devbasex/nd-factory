@@ -96,10 +96,10 @@ describe("画面の「更新する」", () => {
   it("新しい版が無い・画面からの更新を受けられない版・ほかの人のマシン・委任を断る", async () => {
     await at.heartbeat({ version: "0.5.0" });
     expect(await at.press()).toMatchObject({ ok: false, status: 409, reason: "runtime_update_unavailable" });
-    await at.heartbeat({ version: "0.2.0" });
+    await at.heartbeat({ version: "0.3.0" });
     expect(await at.view()).toMatchObject({ available_version: "0.5.0", supported: false });
     expect(await at.press()).toMatchObject({ ok: false, status: 409, reason: "runtime_update_unavailable" });
-    expect((await at.heartbeat({ version: "0.2.0" })).body).not.toHaveProperty("has_runtime_update");
+    expect((await at.heartbeat({ version: "0.3.0" })).body).not.toHaveProperty("has_runtime_update");
     await at.heartbeat();
     const other: Principal = { ...human, userId: "usr_01890a5d-ac96-774b-bcce-0000000000ff", cognitoSub: "acme-sub-2" };
     at.e.table.seed("users", { pk: "COGNITO#acme-sub-2", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-2", user_id: other.userId, bound_auth_time: BOUND_AT });

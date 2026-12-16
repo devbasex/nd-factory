@@ -88,7 +88,7 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
 
   // 準備が終わり、Claude の会話ができたら、会話へ移る
   world.replies["session_containers.list"] = listOf([container({ state: "running", step: null })]);
-  world.session = sessionRow({ container_id: SES, place: { kind: "container", name: "web" }, place_state: "running", session_id: "claude-1" });
+  world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
   await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/claude-1`), { timeout: 10_000 });
 
   // 開始の画面が、未着手の Issue の開発を勧める。押すと入力欄に入るだけで、送らない

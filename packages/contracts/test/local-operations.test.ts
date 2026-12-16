@@ -82,7 +82,7 @@ const USR = "usr_01935b4e-7c2a-7d10-8f3e-00000000b001";
 
 function chunk(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    container_id: "host",
+    container_id: "dev-0",
     session_id: "wrapper-1",
     role: "organizer",
     file_id: FILE,
@@ -101,7 +101,7 @@ const gap = (over: Record<string, unknown> = {}): Record<string, unknown> => {
   return rest;
 };
 
-const status = (over: Record<string, unknown> = {}) => ({ container_id: "host", session_id: "wrapper-1", status: { schema: 1 }, read_at: AT, ...over });
+const status = (over: Record<string, unknown> = {}) => ({ container_id: "dev-0", session_id: "wrapper-1", status: { schema: 1 }, read_at: AT, ...over });
 const ok = (schema: z.ZodType, value: unknown): boolean => schema.safeParse(value).success;
 
 describe("手元のマシンの操作の表の行", () => {
@@ -140,7 +140,7 @@ describe("手元のマシンの操作の表の行", () => {
 
   it("local_messages.list は direction を省くと newer になり、limit は 50 まで", () => {
     const item = (operationByName("local_messages.list") as OperationDef).item as z.ZodType;
-    const input = { machine_id: MCH, container_id: "host", session_id: "wrapper-1" };
+    const input = { machine_id: MCH, container_id: "dev-0", session_id: "wrapper-1" };
     expect(item.parse(input)).toEqual({ ...input, direction: "newer" });
     expect(ok(item, { ...input, direction: "older" })).toBe(true);
     expect(ok(item, { ...input, direction: "sideways" })).toBe(false);
@@ -153,9 +153,9 @@ describe("手元のマシンの操作の表の行", () => {
     const item = (operationByName("local_sessions.list") as OperationDef).item as z.ZodType;
     expect(ok(item, {})).toBe(true);
     expect(ok(item, { machine_id: MCH })).toBe(true);
-    expect(ok(item, { container_id: "host", session_id: "wrapper-1" })).toBe(true);
+    expect(ok(item, { container_id: "dev-0", session_id: "wrapper-1" })).toBe(true);
     expect(ok(item, { session_id: "wrapper-1" })).toBe(false);
-    expect(ok(item, { container_id: "host" })).toBe(false);
+    expect(ok(item, { container_id: "dev-0" })).toBe(false);
   });
 
   it("local_sessions.list の行は、本体とサブエージェントの会話の見本が形に合う", () => {
@@ -163,11 +163,10 @@ describe("手元のマシンの操作の表の行", () => {
     const items = (op.examples?.normal?.[0] as { items: Record<string, unknown>[] }).items;
     expect(items.some((row) => row["agent_id"] === null)).toBe(true);
     expect(items.some((row) => row["agent_id"] !== null && row["parent_file_id"] !== null && row["status"] === null)).toBe(true);
-    expect(items.some((row) => (row["place"] as { kind: string }).kind === "container")).toBe(true);
   });
 
-  it("範囲が空の委任が呼べる操作は 5 つで、どれも表にある読む操作", () => {
-    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list"]);
+  it("範囲が空の委任が呼べる操作は 4 つで、どれも表にある読む操作", () => {
+    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"]);
     for (const name of LOCAL_READ_OPERATIONS) expect(OPERATIONS.find((o) => o.name === name)?.access).toBe("read");
   });
 });
@@ -230,10 +229,11 @@ describe("chunkRequest", () => {
     expect(ok(chunkItem, chunk({ parent_file_id: FILE }))).toBe(false);
   });
 
-  it("container_id が無いか形の外なら落ちる。host と開発コンテナの ID は通る", () => {
+  it("container_id が無いか形の外なら落ちる。host（PC のシェル）も落ち、開発コンテナの ID は通る", () => {
     const { container_id: _c, ...noContainer } = chunk();
     expect(ok(chunkItem, noContainer)).toBe(false);
     expect(ok(chunkItem, chunk({ container_id: "Bad#Id" }))).toBe(false);
+    expect(ok(chunkItem, chunk({ container_id: "host" }))).toBe(false);
     expect(ok(chunkItem, chunk({ container_id: "dev-1-a1b2c3" }))).toBe(true);
   });
 
@@ -276,10 +276,10 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatResponse, {})).toBe(false);
   });
 
-  const session = (container_id: string, session_id: string) => ({ container_id, ...(container_id === "host" ? {} : { container_name: "dev" }), session_id, name: "acme", role: "organizer", started_at: AT });
+  const session = (container_id: string, session_id: string) => ({ container_id, ...(container_id === "dev-0" ? {} : { container_name: "dev" }), session_id, name: "acme", role: "organizer", started_at: AT });
   const place = (container_id: string) => ({ container_id, container_name: "dev", state: "running", last_seen_at: AT });
   const heartbeat = (over: Record<string, unknown> = {}) => ({
-    sessions: [session("host", "h1"), session("c1", "a"), session("c2", "b")],
+    sessions: [session("dev-0", "h1"), session("c1", "a"), session("c2", "b")],
     places: [place("c1"), place("c2")],
     statuses: [],
     paused: false,
@@ -290,13 +290,13 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     ...over,
   });
 
-  it("ハートビートは、ホストと 2 つのコンテナの見本と、1 つの置き場に 3 つのセッションの見本が通る", () => {
+  it("ハートビートは、3 つのコンテナの見本と、1 つの置き場に 3 つのセッションの見本が通る", () => {
     expect(ok(heartbeatRequest, heartbeat())).toBe(true);
     expect(ok(heartbeatRequest, heartbeat({ sessions: [session("c1", "a"), session("c1", "b"), session("c1", "c")], places: [place("c1")] }))).toBe(true);
   });
 
   it("ハートビートと会話の行は、会話の 4 つの状態と、状態の無い会話（前の版の nd ランタイム）を通し、知らない状態と時刻の無い状態を落とす", () => {
-    const beat = (state?: unknown) => ok(heartbeatRequest, heartbeat({ sessions: [{ ...session("host", "h1"), ...(state === undefined ? {} : { state }) }] }));
+    const beat = (state?: unknown) => ok(heartbeatRequest, heartbeat({ sessions: [{ ...session("dev-0", "h1"), ...(state === undefined ? {} : { state }) }] }));
     const row = (state?: unknown) => localSessionRow.safeParse({ ...ROW_CASES["local_session"]?.sample, ...(state === undefined ? {} : { state }) }).success;
     for (const check of [beat, row]) {
       expect(["asking", "working", "waiting", "ended"].map((kind) => check({ kind, at: AT }))).toEqual([true, true, true, true]);
@@ -308,9 +308,8 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     const { places: _p, ...paused } = heartbeat({ paused: true, sessions: [] });
     expect(ok(heartbeatRequest, paused)).toBe(true);
     expect(ok(heartbeatRequest, { ...paused, places: [place("c1")] })).toBe(false);
-    expect(ok(heartbeatRequest, { ...paused, sessions: [session("host", "h1")] })).toBe(false);
+    expect(ok(heartbeatRequest, { ...paused, sessions: [session("dev-0", "h1")] })).toBe(false);
     expect(ok(heartbeatRequest, { ...paused, statuses: [status()] })).toBe(false);
-    expect(ok(heartbeatRequest, { ...paused, runs: [] })).toBe(false);
   });
 
   it("places は 32 個ちょうどで通り、33 個・host・形の外の container_id は落ちる。statuses の 17 個も落ちる", () => {
@@ -331,7 +330,7 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
 
   it("collectRequest と collectResponse の見本が通る", () => {
     expect(ok(collectRequest, { op: "sweep", docker_ids: ["abc"], now: 1_767_000_000_000 })).toBe(true);
-    expect(ok(collectRequest, { op: "collect", cursors: [{ container_id: "host", path: "/p", device: 1, inode: 2, offset: 0 }], max_bytes: BATCH_BODY_LIMIT })).toBe(true);
+    expect(ok(collectRequest, { op: "collect", cursors: [{ container_id: "dev-0", path: "/p", device: 1, inode: 2, offset: 0 }], max_bytes: BATCH_BODY_LIMIT })).toBe(true);
     expect(ok(collectResponse, { op: "collect", containers: [{ container_id: "c1", container_json: true, container_name: "dev", changed_at: 1 }], sessions: [], statuses: [{ container_id: "c1", session_id: "a", skipped: "too_large" }], reads: [] })).toBe(true);
     expect(ok(collectResponse, { op: "sweep", removed: ["c1"] })).toBe(true);
     expect(ok(collectRequest, { op: "collect", cursors: [], max_bytes: 1, changed_since: 0 })).toBe(true);
@@ -352,12 +351,12 @@ describe("形の部品の型と定数", () => {
     const problem: MachineProblem = machineProblem.parse({ type: "about:blank", status: 429, reason: "storage_limit" });
     const req: CollectRequest = collectRequest.parse({ op: "sweep", docker_ids: [], now: 0 });
     const col: CollectResponse = collectResponse.parse({ op: "sweep", removed: [] });
-    expect([request.chunks.length, stat.container_id, hb.paused, hbRes.request_interval_seconds, res.results.length, msg.type, problem.status, req.op, col.op]).toEqual([1, "host", true, 2, 0, "wake", 429, "sweep", "sweep"]);
+    expect([request.chunks.length, stat.container_id, hb.paused, hbRes.request_interval_seconds, res.results.length, msg.type, problem.status, req.op, col.op]).toEqual([1, "dev-0", true, 2, 0, "wake", 429, "sweep", "sweep"]);
     expect(ok(chunkEnvelope, { ...chunk(), body: undefined })).toBe(false);
     const { body: _body, ...envelope } = chunk();
     expect(ok(chunkEnvelope, envelope)).toBe(true);
     expect(ok(chunkResult, { result: "log_changed", expected_offset: 0 })).toBe(true);
-    expect(ok(heartbeatSession, { container_id: "host", session_id: "w", name: "n", role: "conductor", started_at: AT })).toBe(true);
+    expect(ok(heartbeatSession, { container_id: "dev-0", session_id: "w", name: "n", role: "conductor", started_at: AT })).toBe(true);
     expect(ok(heartbeatPlace, { container_id: "c1", container_name: null, state: "removed", last_seen_at: AT })).toBe(true);
     expect([requestIntervalSeconds.parse(2), requestIntervalSeconds.parse(60)]).toEqual([2, 60]);
     expect(TAIL_BYTES).toBe(4096);
@@ -404,11 +403,11 @@ describe("db-local のキーの関数", () => {
     const s = session();
     expect(machineKey(m)).toEqual({ pk: `USER#${m.user_id}`, sk: `MACHINE#${m.machine_id}` });
     expect(connectionKey(conn)).toEqual({ pk: `USER#${conn.user_id}`, sk: `CONNECTION#${conn.machine_id}` });
-    expect(localSessionKey(s)).toEqual({ pk: `MACHINE#${s.machine_id}`, sk: "SESSION#host#wrapper-1" });
-    expect(tailKey(tailRow.parse(sample("tail"))).sk).toBe(`TAIL#host#wrapper-1#${FILE}`);
+    expect(localSessionKey(s)).toEqual({ pk: `MACHINE#${s.machine_id}`, sk: "SESSION#dev-0#wrapper-1" });
+    expect(tailKey(tailRow.parse(sample("tail"))).sk).toBe(`TAIL#dev-0#wrapper-1#${FILE}`);
     expect(purgeMarkKey(purgeMarkRow.parse(sample("purge_mark"))).sk).toBe("PURGE");
     expect(readMarkKey(readMarkRow.parse(sample("read_mark"))).sk).toBe("LOCAL_READ");
-    expect(statusKey(statusRow.parse(sample("status"))).sk).toBe("STATUS#host#wrapper-1");
+    expect(statusKey(statusRow.parse(sample("status"))).sk).toBe("STATUS#dev-0#wrapper-1");
     expect(machineCountKey(machineCountRow.parse(sample("machine_count"))).sk).toBe("MACHINE_COUNT");
     expect(userPurgeMarkKey(userPurgeMarkRow.parse(sample("user_purge_mark"))).sk).toBe("PURGE_USER");
   });
@@ -428,13 +427,14 @@ describe("db-local のキーの関数", () => {
     const ordered = [a.session, a.chunk, aSub.session, aSub.chunk, next.session];
     expect(ordered).toEqual([...ordered].sort());
     expect(aSub.chunk).toContain("#SUB#x1#CHUNK#");
-    expect(a.chunk).toBe(`SESSION#host#a#CHUNK#${chunkSeqKey(1_767_000_000_000)}`);
+    expect(a.chunk).toBe(`SESSION#dev-0#a#CHUNK#${chunkSeqKey(1_767_000_000_000)}`);
   });
 
-  it("ID が 64 字・コンテナの ID が host・連番が 16 桁で通り、# を含む ID は形の検査で落ちる", () => {
+  it("ID が 64 字・連番が 16 桁で通り、# を含む ID は形の検査で落ちる", () => {
     const long = "a".repeat(64);
     const check = (over: Record<string, unknown>) => localSessionRow.safeParse(sample("local_session", over)).success;
     expect(check({ session_id: long, container_id: long })).toBe(true);
+    // 前の版が書いた PC の会話の行は、期限で消えるまで読める
     expect(check({ container_id: "host" })).toBe(true);
     expect(chunkSeqKey(1_767_000_000_000)).toHaveLength(16);
     for (const bad of ["a#b", "a".repeat(65), ""]) expect(check({ session_id: bad })).toBe(false);

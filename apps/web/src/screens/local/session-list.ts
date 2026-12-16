@@ -8,7 +8,6 @@ import { isStale } from "./session-status.ts";
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
-type RunRow = ListRow<"local_runs.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /** 一覧の状態。unknown は、状態の届いていない会話（前の版の nd ランタイム） */
@@ -164,7 +163,7 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
     const row: SessionRow = {
       machine_id,
       container_id: session_id,
-      place: { kind: "container", name: null },
+      place: { name: null },
       place_state: "running",
       session_id,
       agent_id: null,
@@ -225,12 +224,11 @@ export const teamChoices = (teams: readonly { team_id: string; name: string }[],
 export type BarFacts = {
   machines: readonly { id: string; name: string; active: number }[];
   accounts: readonly { label: string | null; fiveHour: number | null; sevenDay: number | null }[];
-  merged: { count: number; usd: number } | null;
 };
 
 /** 下端の帯に出す値。今の値だと分からないものは入れない（0 と取り違えさせない） */
-export function barFacts(source: { machines: readonly MachineRow[]; rows: readonly ListedSession[]; runs: readonly RunRow[]; now: number; timeZone: string }): BarFacts {
-  const { machines, rows, runs, now, timeZone } = source;
+export function barFacts(source: { machines: readonly MachineRow[]; rows: readonly ListedSession[]; now: number }): BarFacts {
+  const { machines, rows, now } = source;
   const accounts = new Map<string | null, NonNullable<SessionRow["status"]>>();
   for (const { row } of rows) {
     const status = row.status;
@@ -239,9 +237,6 @@ export function barFacts(source: { machines: readonly MachineRow[]; rows: readon
     const held = accounts.get(label);
     if (held === undefined || timeOf(status.updated_at ?? null) > timeOf(held.updated_at ?? null)) accounts.set(label, status);
   }
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
-  const today = day.format(now);
-  const merged = runs.filter((run) => run.state === "done" && run.pr !== null && day.format(Date.parse(run.updated_at)) === today);
   return {
     machines: byMachine(machines, rows)
       .filter(({ machine }) => machine.state === "online" && !machine.paused)
@@ -251,7 +246,5 @@ export function barFacts(source: { machines: readonly MachineRow[]; rows: readon
       fiveHour: status.rate_limits?.five_hour_used_percentage ?? null,
       sevenDay: status.rate_limits?.seven_day_used_percentage ?? null,
     })),
-    // ndf run の届いたものが 1 件も無ければ、マージが無いのか届いていないのかが分からない
-    merged: runs.length === 0 ? null : { count: merged.length, usd: merged.reduce((sum, run) => sum + run.usd, 0) },
   };
 }

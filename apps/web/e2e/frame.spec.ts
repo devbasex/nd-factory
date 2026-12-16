@@ -174,7 +174,7 @@ const FOCUS_PATHS = [
   "/me/machines",
   `/p/${PROJECT_A}/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002`,
   TEAM_PATH,
-  "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1",
+  "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1",
 ];
 
 for (const path of FOCUS_PATHS) {

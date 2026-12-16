@@ -169,11 +169,11 @@ const machineRow = (over: Row = {}): Row => ({
   ...over,
 });
 
-const hostSession = (): Row => ({
+const containerSession = (): Row => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
@@ -192,7 +192,7 @@ const machinesHandler =
   (name, item) => {
     const replies: Record<string, (item: Row) => unknown> = {
       "machines.list": () => list(machines),
-      "local_sessions.list": () => list([hostSession()]),
+      "local_sessions.list": () => list([containerSession()]),
       "machine_downloads.list": () => list([DOWNLOAD]),
       "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: TOKEN, register_command: "node nd-runtime.mjs register --api https://api.example.com" } }),
       "machines.delete": () => ({ ok: true, item: { machine_id: MACHINE } }),
@@ -229,9 +229,9 @@ describe("R19 の自分のマシン", () => {
     const row = machineItem(host)!;
     expect(row.textContent).toContain("acme-pc");
     expect(row.textContent).toContain("Secure Enclave");
-    const [hostPlace, container] = row.querySelectorAll("[data-place]");
-    expect(hostPlace!.textContent).toContain("ホスト");
-    expect(hostPlace!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
+    const [receiving, container] = row.querySelectorAll("[data-place]");
+    expect(receiving!.textContent).toContain("dev-0");
+    expect(receiving!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
     expect(container!.textContent).toContain("dev-1");
     expect(container!.textContent).toContain("dev-1-a1b2c3");
     expect(container!.textContent).toContain("停止中");
@@ -286,9 +286,9 @@ describe("R19 の自分のマシン", () => {
     await until(() => expect(machineItem(host)).not.toBeNull());
     await pressRemove(host, "no_longer_used");
     await until(() => expect(machineItem(host)).toBeNull());
-    await until(() => expect(written.filter((w) => w.targetId === `${MACHINE}/host/organizer-1`)).toEqual([
-      { kind: "local-sessions", targetId: `${MACHINE}/host/organizer-1`, value: { session: null } },
-      { kind: "local-messages", targetId: `${MACHINE}/host/organizer-1`, value: { items: [], older: false } },
+    await until(() => expect(written.filter((w) => w.targetId === `${MACHINE}/dev-0/organizer-1`)).toEqual([
+      { kind: "local-sessions", targetId: `${MACHINE}/dev-0/organizer-1`, value: { session: null } },
+      { kind: "local-messages", targetId: `${MACHINE}/dev-0/organizer-1`, value: { items: [], older: false } },
     ]));
   });
 
@@ -493,13 +493,14 @@ describe("R20 の前の手順の登録", () => {
     for (const part of [
       "node nd-runtime.mjs register --api https://api.example.com",
       "node nd-runtime.mjs install",
-      "node nd-runtime.mjs hook-install",
       "ND_RUNTIME_NO_RELAY=1 claude",
       "docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install",
       "nd-runtime status",
     ]) {
       expect(text).toContain(part);
     }
+    // PC で打つ hook の手順は出さない
+    expect(text).not.toContain("node nd-runtime.mjs hook-install");
     // 開発コンテナを使う人向け: 収集コンテナのコマンドと、定義に足す数行と、設置の手順の中身
     expect(text).toContain("docker run -d --name nd-relay-collector --restart unless-stopped");
     expect(text).toContain("source=nd-relay,target=/nd-relay,type=volume");
@@ -770,7 +771,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
 describe("R19 をつながらずに開く（#668）", () => {
   const offline = (over: { value?: unknown } = {}) => {
-    const value = over.value ?? { "machines.list": [machineRow({ enabled_team_ids: null })], "local_sessions.list": [hostSession()] };
+    const value = over.value ?? { "machines.list": [machineRow({ enabled_team_ids: null })], "local_sessions.list": [containerSession()] };
     const asked: string[] = [];
     const device = {
       ...deviceOf(),

@@ -512,15 +512,15 @@ describe("machineView", () => {
 
 describe("localLimitsOf", () => {
   it("環境変数が無ければ既定を返す", () => {
-    expect(localLimitsOf({})).toEqual({ ...LIMITS, minRuntimeVersion: "0.2.0" });
+    expect(localLimitsOf({})).toEqual({ ...LIMITS, minRuntimeVersion: "0.3.0" });
   });
 
   it("環境変数の値を読む", () => {
-    expect(localLimitsOf({ LOCAL_MAX_STORED_BYTES: "2048", LOCAL_MAX_REQUESTS_PER_MINUTE: "60", LOCAL_MAX_MACHINES_PER_USER: "3", ND_RUNTIME_MIN_VERSION: "0.2.0" })).toEqual({
+    expect(localLimitsOf({ LOCAL_MAX_STORED_BYTES: "2048", LOCAL_MAX_REQUESTS_PER_MINUTE: "60", LOCAL_MAX_MACHINES_PER_USER: "3", ND_RUNTIME_MIN_VERSION: "0.3.0" })).toEqual({
       maxStoredBytes: 2048,
       maxRequestsPerMinute: 60,
       maxMachinesPerUser: 3,
-      minRuntimeVersion: "0.2.0",
+      minRuntimeVersion: "0.3.0",
     });
   });
 
