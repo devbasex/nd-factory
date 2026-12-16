@@ -237,7 +237,16 @@ export const browserApproval = z.strictObject({
   expires_at: utcDateTime,
 });
 export type BrowserApproval = z.infer<typeof browserApproval>;
-export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime, terminal_waiting: z.literal(true).optional(), browser_approval: browserApproval.optional() };
+// since は、作業中の会話が今の作業を始めた時刻。background は、会話が最後に応答を終えたときに残っていた裏の作業（背景のコマンドなど）の数と、
+// そのうち最も早く見つけた時刻で、待機中の会話だけが持つ。どちらも、送らない版の nd ランタイムの会話には無い
+export const localSessionStateShape = {
+  kind: localSessionStateKind,
+  at: utcDateTime,
+  terminal_waiting: z.literal(true).optional(),
+  browser_approval: browserApproval.optional(),
+  since: utcDateTime.optional(),
+  background: z.strictObject({ count: z.int().min(1), since: utcDateTime }).optional(),
+};
 
 // 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
 const sessionFile = z.object({

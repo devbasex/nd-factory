@@ -200,9 +200,9 @@
     "offlineNotCachedNext": "セッションの一覧へ移る"
   },
   "update": {
-    "waiting": "新しいバージョンがあります",
+    "stale": "この画面は古いバージョンのため、一部の操作が動きません",
     "apply": "新しいバージョンに切り替える",
-    "writing": "入力中のメッセージがあるので切り替えていません。どのタブのメッセージも、送信するか消すか、その画面を離れてから、もう一度押してください"
+    "writing": "入力中の内容か、送信中の操作か、開いているダイアログがあるので切り替えていません。どのタブでも、終えるか、その画面を離れると、自動で切り替わります"
   },
   "offline": {
     "banner": "オフライン",
@@ -1834,6 +1834,13 @@
       "compactSummary": "要約",
       "systemError": "エラー",
       "systemWarning": "注意",
+      "taskNotice": {
+        "done": "バックグラウンドの作業が終わりました",
+        "failed": "バックグラウンドの作業が失敗しました",
+        "stopped": "バックグラウンドの作業が止まりました",
+        "progress": "バックグラウンドの作業の途中の知らせ",
+        "line": "{{status}}: {{name}}"
+      },
       "internal": "内部の行 {{count}} 件",
       "sidechain": "サブエージェントの会話（{{agentId}}）",
       "rawBlock": "未対応の形式のブロック",
@@ -2332,6 +2339,26 @@
           "action": "変更も含めて削除する"
         }
       }
+    },
+    "activity": {
+      "moving": "動いています",
+      "thinking": "考えています…",
+      "tool": "{{name}} を実行しています…",
+      "background": "裏で作業しています: {{names}}",
+      "works_one": "{{count}} 件",
+      "works_other": "{{count}} 件",
+      "more_one": "ほか {{count}} 件",
+      "more_other": "ほか {{count}} 件",
+      "time": "（{{time}}）",
+      "timeTokens": "（{{time}} · ↓ {{tokens}} tokens）",
+      "asking": "回答を待っています",
+      "disconnected": "接続が切れています。最後に届いたのは {{at}}",
+      "say": {
+        "working": "Claude が作業しています",
+        "background": "裏で作業しています",
+        "disconnected": "接続が切れています",
+        "done": "作業が終わりました"
+      }
     }
   },
   "externalLink": {
@@ -2485,6 +2512,12 @@
       "removalValue": "使わなくなったとき、紛失・盗難のとき",
       "removalLead": "解除すると、このPCではセッションを開始できなくなります。"
     },
+    "cancel": {
+      "title": "書きかけの入力を捨てますか",
+      "body": "入力した内容は保存されません。",
+      "confirm": "入力を捨てる",
+      "keep": "入力を続ける"
+    },
     "team": {
       "roles": {
         "owner": "オーナー",
@@ -2510,7 +2543,6 @@
       "projects": "プロジェクト",
       "editProject": "設定",
       "viewProject": "表示",
-      "backToProjects": "プロジェクトの一覧へ戻る",
       "usage": "利用量と上限",
       "audit": "監査ログ",
       "auditOwner": "承認・招待・設定の変更の記録",

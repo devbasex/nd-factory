@@ -114,10 +114,16 @@ test("裏のコマンドがブラウザーでの承認を待つ間、会話は�
   const approval = { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at: expires };
   const state = { kind: "waiting", at: new Date().toISOString() };
   const world = worldOf([], { first: first({ state }), second: second({ state: { ...state, browser_approval: approval } }) });
+  // この会話には、答えていない質問が無い
+  world.chunks = [];
+  pushLines(world, [humanLine(1)]);
   await open(page, world, SECOND);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
   await expect(page.locator('.nd-local-top [data-state="attention"], .nd-local-top').first()).toContainText("要対応");
   await expect(page.locator(".nd-approval-band")).toContainText("この会話は止まっています");
+  // 会話の末尾の知らせを押すと、一覧を開く帯へ移る
+  await page.locator(".nd-activity").getByRole("button", { name: "回答を待っています" }).click();
+  await expect(page.locator(".nd-approval-band > a").first()).toBeFocused();
   await entry(page).click();
   await row(page, "gh auth refresh").getByRole("link").click();
   await expect(detail(page).getByRole("link", { name: approval.url })).toBeVisible();

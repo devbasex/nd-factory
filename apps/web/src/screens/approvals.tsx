@@ -8,6 +8,7 @@ import type { PlacesSnapshot } from "../offline/sync.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
+import { useKeptState } from "../sw/kept-state.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { Button } from "../ui/button.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
@@ -192,8 +193,8 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
 export function ApprovalsScreen({ client, io, frame, self, projects }: ApprovalsScreenProps) {
   const { t, locale, timeZone } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
-  const [only, setOnly] = useState("");
-  const [onlyKind, setOnlyKind] = useState("");
+  const [only, setOnly] = useKeptState("approvals-filter", "");
+  const [onlyKind, setOnlyKind] = useKeptState("approvals-kind", "");
 
   const spec = useMemo(
     (): ReadSpec<"R16", ApprovalRow[]> => ({

@@ -139,11 +139,38 @@ describe("hook: 会話の状態", () => {
     }
   });
 
+  it("応答を終えたときに残っている裏の作業の数と、初めて見つけた時刻を残す。残っていなければ消し、コマンドの文は書かない（#762）", async () => {
+    const stop = async (tasks: unknown, startedMs: number, name = "Stop"): Promise<void> => {
+      const fake = fakeIo({ home, env, stdin: input({ hook_event_name: name, ...(tasks === undefined ? {} : { background_tasks: tasks }) }) });
+      fake.io.scriptPath = join(state, "nd-runtime.mjs");
+      expect(await hookCommand(fake.io, relayRoot, undefined, { wait: true, startedMs })).toBe(0);
+    };
+    await run("hook", { stdin: input(), env });
+    await stop([{ id: "b1", command: "npm run secret-job" }], 1_000);
+    expect(await read()).toMatchObject({ background: { count: 1, since: 1_000 } });
+    await stop([{ id: "b1" }, { id: "b2" }], 5_000);
+    expect(await read()).toMatchObject({ background: { count: 2, since: 1_000 } });
+    const written = await readFile(join(relayDir, "sessions", `${SESSION}.background`), "utf8");
+    expect(written).not.toContain("secret-job");
+    // 先に見つけた方が終わると、残りの時刻になる
+    await stop([{ id: "b2" }], 9_000);
+    expect(await read()).toMatchObject({ background: { count: 1, since: 5_000 } });
+    // 一覧を渡さない版の Claude Code では、前の値を変えない
+    await stop(undefined, 10_000, "Interrupt");
+    expect(await read()).toMatchObject({ background: { count: 1 } });
+    await stop([], 11_000);
+    expect(await read()).not.toHaveProperty("background");
+    await stop([{ id: "b3" }], 12_000);
+    await run("hook", { stdin: input({ source: "resume" }), env });
+    expect(await read()).not.toHaveProperty("background");
+  });
+
   it("作業の途中で落ちた会話を続けると、前の作業の印を残さない。会話が終わると、印も消える", async () => {
     await run("hook", { stdin: input(), env });
     await run("hook", { stdin: prompt(), env });
     await run("hook", { stdin: input({ source: "resume" }), env });
     expect(await read()).not.toHaveProperty("working");
+    await run("hook", { args: ["wait"], stdin: event("Stop"), env });
     await run("hook", { stdin: prompt(), env });
     await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }), env });
     expect(await readdir(join(relayDir, "sessions"))).toEqual([]);

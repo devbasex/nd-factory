@@ -483,8 +483,8 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
     <div data-part="machine-concurrency">
       <p>{t("screens.me.machines.concurrency.help")}</p>
       <ActionNotes action={action} online={online} />
-      <TextField label={t("fields.machine_concurrency_update.container.label")} value={container} onChange={setContainer} errorKey={errors["container"]} />
-      <TextField label={t("fields.machine_concurrency_update.machine.label")} value={whole} onChange={setWhole} errorKey={errors["machine"]} />
+      <TextField label={t("fields.machine_concurrency_update.container.label")} value={container} onChange={setContainer} errorKey={errors["container"]} saved={String(machine.container_concurrency ?? CONTAINER_CONCURRENCY_DEFAULT)} />
+      <TextField label={t("fields.machine_concurrency_update.machine.label")} value={whole} onChange={setWhole} errorKey={errors["machine"]} saved={String(machine.machine_concurrency ?? "")} />
       <p className="nd-note">{t("screens.me.machines.concurrency.machineHelp")}</p>
       <p className="nd-note">{t("screens.me.machines.concurrency.keepRunning")}</p>
       <p>

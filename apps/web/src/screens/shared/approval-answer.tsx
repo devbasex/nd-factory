@@ -3,6 +3,7 @@ import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts"
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { useUnsaved } from "../../ui/draft.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
@@ -168,6 +169,7 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   const [option, setOption] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const reasonId = useId();
+  useUnsaved(option !== null);
   // 開いた理由の欄へ移す。下の方に開くので、移さないと開いたことに気づけない
   useEffect(() => {
     if (rejecting) document.getElementById(reasonId)?.focus();

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
-import { LocalSession, LocalSessionScreen } from "../src/screens/local/local-session.tsx";
+import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
 import { connectCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
@@ -1008,4 +1008,13 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(world.calls.some((c) => c.name === "session_queues.list")).toBe(false);
     expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
   });
+});
+
+// 版を切り替えた後に、読んでいた位置を指紋で探す（#760）。応答の続きで変わる値が混ざると、位置を見失う
+it("応答に続きが足されて最後の時刻と token の数が変わっても、単位の指紋は変わらない", () => {
+  const text = "長い文です。".repeat(100);
+  const unit = { kind: "assistant", key: "1", at: "2026-01-02T00:00:00.000Z", lastAt: "2026-01-02T00:00:00.000Z", model: null, outputTokens: 10, blocks: [{ type: "text", text }], source: { lines: [1] } } as const;
+  const grown = { ...unit, key: "2", lastAt: "2026-01-02T00:00:09.000Z", outputTokens: 900, blocks: [...unit.blocks, { type: "text", text: "続き" }], source: { lines: [1, 2] } } as const;
+  expect(markOf(grown)).toBe(markOf(unit));
+  expect(markOf({ ...unit, blocks: [{ type: "text", text: `別の${text}` }] })).not.toBe(markOf(unit));
 });
