@@ -14,6 +14,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | セッションの状態 | — | 手元の会話の、今のモデル・effort・コンテキストの使用率・料金・利用上限など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 裏の作業 | — | Claude Code が応答を終えた後も動き続ける、背景のコマンドやサブエージェント。nd ランタイムは数と、初めて見つけた時刻だけを会話の状態に添える。画面の「裏で作業しています」は、これと、セッションのキューで実行中の実行の両方に出す | — | — | `docs/nd-factory/detail/machines.md` |
 | 手元の入力 | — | 画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ | — | — | `docs/nd-factory/detail/machines.md` |
+| 入力の履歴 | — | 会話の入力欄の上下キーでたどる、その会話で人が送った文の並び。読み込んだ会話と手元の入力から作り、別には保存しない | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 共有ディレクトリ | — | 名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く | — | — | `docs/nd-factory/detail/machines.md` |
 | セッションファイル | — | nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない | — | — | `docs/nd-factory/detail/machines.md` |
 | 会話ログ | — | Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは利用者の権限で読むだけで、書かない | — | — | `docs/nd-factory/detail/machines.md` |
@@ -32,4 +33,4 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。設定の 4 つ目の区分。nd-factory 自体の設定（自分・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 見る場所 | — | ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッションか、PC だけを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ | — | — | `docs/nd-factory/detail/web-screens.md` |
-| 裏の作業の通知 | — | Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者の通知先へ送る「通知」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 裏の作業の行 | — | Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |

@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { draftOf, moveRecall, sentTexts, startRecall } from "../src/screens/local/message-history.ts";
+import type { DisplayUnit } from "../src/transcript/types.ts";
+
+// 会話の入力欄の履歴（#771）。並べ方とたどり方
+
+const at = (second: number) => `2026-01-02T00:00:${String(second).padStart(2, "0")}.000Z`;
+const human = (text: string, second: number | null, fromScreen = false): DisplayUnit => ({
+  kind: "human",
+  key: `${text}-${second}`,
+  at: second === null ? null : at(second),
+  text,
+  images: [],
+  ...(fromScreen ? { fromScreen: true } : {}),
+  source: { lines: [0] },
+});
+const input = (text: string, second: number, state: "pending" | "delivered" | "failed" = "pending", question_id: string | null = null) => ({ question_id: question_id as never, answers: [text], state, created_at: at(second) });
+
+describe("sentTexts", () => {
+  it("会話の発言と画面から送った文を、時刻の順に並べる。時刻の無い発言は並びを保つ", () => {
+    expect(sentTexts([human("a", 1), human("b", null), human("d", 5)], [input("c", 3), input("e", 6, "failed")])).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("続けて同じ文は 1 つにまとめ、離れた同じ文は残す", () => {
+    expect(sentTexts([human("a", 1), human("a", 2), human("b", 3), human("a", 4)], [])).toEqual(["a", "b", "a"]);
+  });
+
+  it("渡した文を、会話の発言と二重に並べない。読み込んだ会話に無ければ並べる", () => {
+    expect(sentTexts([human("端末の文", 2), human("画面の文", 3, true)], [input("画面の文", 1, "delivered"), input("前の文", 0, "delivered")])).toEqual(["前の文", "端末の文", "画面の文"]);
+  });
+
+  it("問いへの答え・文の無い発言・応答を止めた印は入れない", () => {
+    expect(sentTexts([human("", 1), human("[Request interrupted by user for tool use]", 2)], [input("答え", 3, "pending", "qst_1")])).toEqual([]);
+  });
+});
+
+describe("moveRecall", () => {
+  it("前へたどって戻ると、書きかけの文に着く。両端の先へは移らない", () => {
+    const start = startRecall(["a", "b"], "書きかけ");
+    expect(moveRecall(start, "書きかけ", 1)).toBeNull();
+    const b = moveRecall(start, "書きかけ", -1)!;
+    const a = moveRecall(b, "b", -1)!;
+    expect([b.texts[b.at], a.texts[a.at]]).toEqual(["b", "a"]);
+    expect(moveRecall(a, "a", -1)).toBeNull();
+    const back = moveRecall(moveRecall(a, "a", 1)!, "b", 1)!;
+    expect(back.texts[back.at]).toBe("書きかけ");
+  });
+
+  it("履歴の文を直しても、元の並びと書きかけの文は変わらず、直した文はたどっている間だけ残る", () => {
+    const sent = ["a", "b"];
+    const b = moveRecall(startRecall(sent, "書きかけ"), "書きかけ", -1)!;
+    const a = moveRecall(b, "b を直した", -1)!;
+    const again = moveRecall(a, "a", 1)!;
+    expect(again.texts[again.at]).toBe("b を直した");
+    expect(sent).toEqual(["a", "b"]);
+    expect(draftOf(again)).toBe("書きかけ");
+  });
+});

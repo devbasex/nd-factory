@@ -2099,7 +2099,7 @@
       "sent": "メッセージを送信しました",
       "withdrawn": "メッセージを取り下げました",
       "placeholder": "Claude に返信",
-      "keys": "Enter で送信、Shift+Enter で改行します。",
+      "keys": "Enter で送信、Shift+Enter か Alt+Enter で改行します。",
       "queued": "送信したメッセージは、現在の処理が終わると渡されます。",
       "stopped": "停止中のセッションです。再開すると会話を続けられます",
       "terminalWaiting": "PC のターミナルが回答を待っています。見出しの「ターミナル」のコマンドで接続して回答してください。回答するまで会話は進みません",
@@ -2460,6 +2460,12 @@
       "removalValue": "使わなくなったとき、紛失・盗難のとき",
       "removalLead": "解除すると、このPCではセッションを開始できなくなります。"
     },
+    "cancel": {
+      "title": "書きかけの入力を捨てますか",
+      "body": "入力した内容は保存されません。",
+      "confirm": "入力を捨てる",
+      "keep": "入力を続ける"
+    },
     "team": {
       "roles": {
         "owner": "オーナー",
@@ -2485,7 +2491,6 @@
       "projects": "プロジェクト",
       "editProject": "設定",
       "viewProject": "表示",
-      "backToProjects": "プロジェクトの一覧へ戻る",
       "usage": "利用量と上限",
       "audit": "監査ログ",
       "auditOwner": "承認・招待・設定の変更の記録",

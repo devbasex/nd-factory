@@ -29,6 +29,7 @@ import { containerOfRow, currentConversation, isContainerStopped, isStarting, li
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
+import { sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
@@ -555,6 +556,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
       preset={preset}
       inputs={s.inputs}
+      history={() => sentTexts(transcript.units, s.inputs)}
       online={online}
       busy={action.busy}
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: sessionId } }, "local.message.sent", onSent)}
