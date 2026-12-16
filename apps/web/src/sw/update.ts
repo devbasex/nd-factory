@@ -13,14 +13,21 @@ export const IDLE_MS = 60_000;
 export const READING_MAX_MS = 30 * 60_000;
 /** 切り替えた後、次に切り替えるまでに空ける長さ。配信が 2 つの版を交互に返しても、読み直しを繰り返さない @internal */
 export const GAP_MS = 3 * 60_000;
+/** 切り替える前に、配信の最新の版を探して端末に入れ終えるのを待つ長さ。過ぎたら、待っている版へ切り替える @internal */
+export const LATEST_MS = 15_000;
+/** 切り替えを頼んでから、替わるのを待つ長さ。Service Worker が設定の値を待つ上限（CONFIG_MS）より長くする @internal */
+export const SWITCH_MS = 10_000;
 // 切り替えてよいかを確かめる間隔
 const CHECK_MS = 5_000;
 
 // 表示していて、操作が続いているタブが共有で持つロック。ほかのタブで読んでいる間も切り替えない
 const READING_LOCK = "nd-reading";
+// 空きの確かめを、どのタブの分も 1 つずつ行うためのロック。重なると、ほかの確かめを書きかけと取り違える
+const CHECK_LOCK = "nd-switch-check";
 const USES = ["pointerdown", "pointermove", "wheel", "touchmove", "keydown"] as const;
 
-type UpdateResult = "switching" | "writing";
+// 切り替わると読み直しで終わるので、返るのは切り替わらなかったときだけ。stuck は、頼んだのに替わらない
+type UpdateResult = "writing" | "stuck";
 
 export type AppUpdate = {
   // 新しい版への切り替えを始める。この版では API が動かず、新しい版が待っていると onStale を呼ぶ。返す関数で止める
@@ -31,7 +38,7 @@ export type AppUpdate = {
   apiUnreadable(): void;
 };
 
-type UpdateWindow = Pick<Window, "addEventListener" | "removeEventListener" | "setInterval" | "clearInterval"> & {
+type UpdateWindow = Pick<Window, "addEventListener" | "removeEventListener" | "setInterval" | "clearInterval" | "setTimeout"> & {
   navigator: { onLine: boolean; serviceWorker?: ServiceWorkerContainer; locks: Pick<LockManager, "request"> };
   document: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
   location: Pick<Location, "reload" | "pathname">;
@@ -50,10 +57,23 @@ export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock())
 
   // 失うものがどのタブにも無いときだけ run を呼ぶ。待ちの列に並ぶと後から始まる書きかけのロックを塞ぐので、空いていなければやめる
   const whenFree = (run: () => void | Promise<void>): Promise<boolean> =>
-    locks.request(DRAFT_LOCK, { ifAvailable: true }, async (lock) => {
-      if (lock !== null) await run();
-      return lock !== null;
-    });
+    locks.request(CHECK_LOCK, {}, () =>
+      locks.request(DRAFT_LOCK, { ifAvailable: true }, async (lock) => {
+        if (lock !== null) await run();
+        return lock !== null;
+      }),
+    );
+  const wait = (ms: number) => new Promise<void>((resolve) => void win.setTimeout(resolve, ms));
+  // 待っている版より新しい版が配信されていれば、それが待つまで待つ。古い方へ替えると、読み直した直後にまた切り替えが要る。
+  // 探せない・入れられない・時間が過ぎたときは、待っている版のままにする
+  const findLatest = () => {
+    const search = async () => {
+      await registration?.update();
+      const next = registration?.installing;
+      if (next) await new Promise((resolve) => next.addEventListener("statechange", resolve, { once: true }));
+    };
+    return Promise.race([search().catch(() => {}), wait(LATEST_MS)]);
+  };
   const activate = () => registration?.waiting?.postMessage({ type: "activate" });
   const tellStale = () => {
     if (unreadable && registration?.waiting) notify();
@@ -72,6 +92,7 @@ export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock())
       let waitingSince: number | null = null;
       let taken = container.controller !== first;
       let reloading = false;
+      let switching = false;
       let stopReading: (() => void) | null = null;
 
       const visible = () => win.document.visibilityState === "visible";
@@ -97,16 +118,32 @@ export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock())
         saveViews(win, clock.epochMs());
         win.location.reload();
       };
+      // つながらない間に読み直すと、端末に写しの無い中身を失う
+      const ready = () => !taken && Boolean(registration?.waiting) && win.navigator.onLine;
+      // 失うものが無く、読んでいる人もいないときだけ run を呼ぶ。待つ上限を過ぎたら、読んでいるかを見ない
+      const whenUnread = async (run: () => void): Promise<boolean> => {
+        let ran = false;
+        const go = () => ((ran = true), run());
+        const overdue = waitingSince !== null && clock.epochMs() - waitingSince >= READING_MAX_MS;
+        await whenFree(overdue ? go : () => locks.request(READING_LOCK, { ifAvailable: true }, (lock) => (lock === null ? undefined : go())));
+        return ran;
+      };
       const proceed = async () => {
         // 受け持ちはもう新しい版なので、このタブも読み直す。切り替えの途中で書き始めた文があれば、終わるまで待つ
         if (taken) return void (await whenFree(reload));
-        // つながらない間に読み直すと、端末に写しの無い中身を失う
-        if (!registration?.waiting || !win.navigator.onLine) return;
+        if (switching || !ready()) return;
         const now = clock.epochMs();
         waitingSince ??= now;
         if (switchedAt !== null && now - switchedAt < GAP_MS) return;
-        if (now - waitingSince >= READING_MAX_MS) return void (await whenFree(activate));
-        await whenFree(() => locks.request(READING_LOCK, { ifAvailable: true }, (lock) => (lock === null ? undefined : activate())));
+        switching = true;
+        try {
+          if (!(await whenUnread(() => {}))) return;
+          await findLatest();
+          // 探す間に書き始めた文や読み始めた人があれば、次の回に任せる。頼んだ後は、替わるのを待ってから頼み直す
+          if (ready() && (await whenUnread(activate))) await wait(SWITCH_MS);
+        } finally {
+          switching = false;
+        }
       };
       const check = () => {
         markReading();
@@ -152,7 +189,12 @@ export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock())
       return () => stop.abort();
     },
     async apply() {
-      return (await whenFree(activate)) ? "switching" : "writing";
+      if (!(await whenFree(() => {}))) return "writing";
+      await findLatest();
+      if (!(await whenFree(activate))) return "writing";
+      await wait(SWITCH_MS);
+      // 替わっていても、途中で書き始めた文があれば読み直しを待っている
+      return (await whenFree(() => {})) ? "stuck" : "writing";
     },
     apiUnreadable() {
       if (!unreadable) look();

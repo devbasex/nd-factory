@@ -1115,13 +1115,13 @@ describe("R19 の NDF の認証（#626）", () => {
   });
 });
 
-describe("R19 の開発コンテナ（#792）", () => {
-  const container = (name: string, state: string, source: Row | null = null): Row => ({ docker_container_id: name, name, source, state });
+describe("R19 の開発コンテナ（#792・#793）", () => {
+  const container = (name: string, state: string, source: Row | null = null, over: Row = {}): Row => ({ docker_container_id: name, name, source, state, requested: null, ...over });
   const listOfContainers = (items: Row[] | null) => () => list(items === null ? [] : [{ machine_id: MACHINE, items, reported_at: "2026-01-02T23:59:00.000Z" }]);
   const opened = (items: Row[] | null) => machinesScreen({ handler: machinesHandler([machineRow()], { "dev_containers.list": listOfContainers(items) }), at: "/me/machines?item=dev-containers" });
   const item = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="dev-containers"]');
 
-  it("未設置・Node.js 24 以降が無い・停止中を、理由と一緒に並べる。会話を表示するボタンは出さない", async () => {
+  it("未設置・Node.js 24 以降が無い・停止中を、理由と一緒に並べる。表示できないものは、ボタンを押せない", async () => {
     const { host } = opened([container("batch-dev-1", "not_installed", { kind: "compose", name: "batch" }), container("legacy-dev-1", "node_missing"), container("tools-dev-1", "stopped"), container("web-dev-1", "shown")]);
     await until(() => expect(item(host)!.querySelectorAll("[data-dev-container]")).toHaveLength(4));
     const text = (name: string) => item(host)!.querySelector(`[data-dev-container="${name}"]`)!.textContent;
@@ -1129,7 +1129,8 @@ describe("R19 の開発コンテナ（#792）", () => {
     expect(text("legacy-dev-1")).toContain("Node.js 24 以降");
     expect(text("tools-dev-1")).toContain("停止中 ・ 起動すると表示できます");
     expect(item(host)!.querySelector(".nd-settings-head")!.textContent).toContain("会話を表示中 1 ・ 未設置 1");
-    expect(item(host)!.querySelectorAll(".nd-settings-body button")).toHaveLength(0);
+    const disabled = (name: string) => buttonNamed(item(host)!.querySelector<HTMLElement>(`[data-dev-container="${name}"]`)!, "会話を表示する")?.disabled;
+    expect(["batch-dev-1", "legacy-dev-1", "tools-dev-1", "web-dev-1"].map(disabled)).toEqual([false, true, true, undefined]);
     expect(item(host)!.textContent).toContain("nd-runtime dev-containers");
   });
 
@@ -1139,5 +1140,45 @@ describe("R19 の開発コンテナ（#792）", () => {
     const none = opened([]);
     await until(() => expect(item(none.host)!.textContent).toContain("Claude Code の入った開発コンテナはありません"));
     expect(item(none.host)!.textContent).not.toContain("0.5.0");
+  });
+
+  it("「会話を表示する」は確認を経て送り、PC が済ませるまで準備中と出す。表示中は会話の数と「表示を終了する」を出す", async () => {
+    const ID = "a".repeat(64);
+    let current = container("batch-dev-1", "not_installed", null, { docker_container_id: ID });
+    const session = { ...containerSession(), container_id: "batch-dev-1-a1b2c3", place: { kind: "container", name: "batch-dev-1" } };
+    const { host, calls } = machinesScreen({
+      handler: machinesHandler([machineRow()], {
+        "dev_containers.list": () => listOfContainers([current])(),
+        "local_sessions.list": () => list([session]),
+        "dev_containers.update": (sent) => {
+          current = { ...current, requested: sent["show"] === true ? "show" : "hide" };
+          return { ok: true, item: sent };
+        },
+      }),
+      at: "/me/machines?item=dev-containers",
+    });
+    const row = () => item(host)!.querySelector<HTMLElement>("[data-dev-container]")!;
+    const sent = () => calls.filter((c) => c.name === "dev_containers.update").map((c) => c.item);
+    await until(() => expect(buttonNamed(row(), "会話を表示する")).toBeDefined());
+    click(buttonNamed(row(), "会話を表示する"));
+    expect(row().textContent).toContain("コンテナは再作成しません");
+    click(buttonNamed(row(), "キャンセル"));
+    expect(sent()).toEqual([]);
+    click(buttonNamed(row(), "会話を表示する"));
+    click(buttonNamed(row(), "表示する"));
+    await until(() => expect(row().textContent).toContain("準備しています"));
+    expect(sent()).toEqual([{ machine_id: MACHINE, docker_container_id: ID, show: true }]);
+    expect(row().querySelectorAll("button")).toHaveLength(0);
+    unmountAll();
+
+    current = { ...current, state: "shown", container_id: "batch-dev-1-a1b2c3", requested: null };
+    const after = machinesScreen({
+      handler: machinesHandler([machineRow()], { "dev_containers.list": () => listOfContainers([current])(), "local_sessions.list": () => list([session]) }),
+      at: "/me/machines?item=dev-containers",
+    });
+    const shown = () => item(after.host)!.querySelector<HTMLElement>("[data-dev-container]")!;
+    await until(() => expect(shown().textContent).toContain("会話 1 件を表示中 ・ 表示のみ"));
+    click(buttonNamed(shown(), "表示を終了する"));
+    await until(() => expect(after.calls.find((c) => c.name === "dev_containers.update")?.item).toEqual({ machine_id: MACHINE, docker_container_id: ID, show: false }));
   });
 });

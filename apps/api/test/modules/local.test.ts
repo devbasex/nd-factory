@@ -760,7 +760,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update"].map((name) => [name, { kind: "none" }]));
   });
 });
 
@@ -1417,6 +1417,37 @@ describe("手元の入力（local_inputs.*）", () => {
     expect(await create(opened({ role: "conductor" }), message)).toMatchObject({ ok: false, status: 403, reason: "local_readonly" });
   });
 
+  describe("応答の停止（#765）", () => {
+    const SES = id("ses", 1);
+    const item = { ...sessionItem({ container_id: SES }), idempotency_key: "0190a0b0-0000-7000-8000-00000000fffd" };
+    const stoppable = (over: Partial<LocalSessionRow> = {}) => opened({ container_id: SES, open_questions: [], ...over });
+
+    it("持ち主が作ると、渡す前の停止として一覧に出て、取り下げはできない", async () => {
+      const e = stoppable();
+      const { item: made } = (await call(e, "local_inputs.interrupt", item)) as { item: { input_id: string } };
+      expect(await call(e, "local_inputs.list", sessionItem({ container_id: SES }))).toMatchObject({ items: [{ input_id: made.input_id, question_id: null, answers: [], interrupt: true, state: "pending" }] });
+      expect(await call(e, "local_inputs.withdraw", { machine_id: MCH, input_id: made.input_id })).toMatchObject({ status: 409, reason: "input_closed" });
+    });
+
+    it("ほかの人は 404、本人の委任は 403 human_only、役割が conductor の会話は 403 local_readonly で断り、何も作らない", async () => {
+      const e = stoppable();
+      e.table.seed("users", { pk: "COGNITO#acme-sub-2", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-2", user_id: OTHER, bound_auth_time: "2026-12-11T03:00:00.000Z" });
+      expect(await call(e, "local_inputs.interrupt", item, { ...human(OTHER), cognitoSub: "acme-sub-2" } as Principal)).toMatchObject({ ok: false, status: 404 });
+      expect(await dispatch(callOf("local_inputs.interrupt", item, delegation(OWNER, { projectIds: [PRJ], localMachines: true })), e.deps)).toMatchObject({ kind: "problem", status: 403, reason: "human_only" });
+      expect(inputRows(e)).toEqual([]);
+      const run = stoppable({ role: "conductor" });
+      expect(await call(run, "local_inputs.interrupt", item)).toMatchObject({ ok: false, status: 403, reason: "local_readonly" });
+      expect(inputRows(run)).toEqual([]);
+    });
+
+    it("渡せないまま 90 秒を過ぎた停止は、止められなかったもの（withdrawn）として出す", async () => {
+      const e = stoppable();
+      const { item: made } = (await call(e, "local_inputs.interrupt", item)) as { item: { input_id: string } };
+      e.table.seed("local", { ...inputRow(e, made.input_id), created_at: new Date(NOW - 90_001).toISOString() } as never);
+      expect(await call(e, "local_inputs.list", sessionItem({ container_id: SES }))).toMatchObject({ items: [{ state: "withdrawn" }] });
+    });
+  });
+
   it("渡す前なら取り下げられ、渡し始めた後は 409 already_delivered、終わった後は 409 input_closed", async () => {
     const e = opened();
     const inputId = await created(e);
@@ -1600,6 +1631,21 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await report("delivered")).toEqual(["recorded"]);
     expect(await report("pending")).toEqual(["closed"]);
     expect(ids(await list({ messages: true }))).toEqual([1, 3, 4].map(inputId));
+  });
+
+  it("応答の停止は、受け取れる版の nd ランタイムにだけ、待っている文があっても返す。90 秒を過ぎたものは返さない。結果は渡す前から直に移る（#765）", async () => {
+    const s = await online();
+    const stop: Partial<LocalInputRow> = { question_id: null, answers: [], interrupt: true };
+    seedInput(s.e, 1, { question_id: null });
+    seedInput(s.e, 2, stop);
+    seedInput(s.e, 3, stop);
+    seedInput(s.e, 4, { ...stop, created_at: new Date(mh.NOW - 90_001).toISOString() });
+    const ids = async (body: Record<string, unknown>) => ((await s.step(INPUTS_PATH, body)).body["inputs"] as { input_id: string }[]).map((i) => i.input_id);
+    expect(await ids({ messages: true })).toEqual([inputId(1)]);
+    expect(await ids({ messages: true, interrupts: true })).toEqual([1, 2, 3].map(inputId));
+    const { body } = await s.step(RESULTS_PATH, { results: [{ input_id: inputId(2), state: "delivered" }, { input_id: inputId(3), state: "failed" }, { input_id: inputId(1), state: "delivered" }] });
+    expect(body["results"]).toEqual(["recorded", "recorded", "closed"]);
+    expect([2, 3].map((n) => stateOf(s.e, n))).toEqual(["delivered", "failed"]);
   });
 
   it("形の違う本文は 400 で、何も変えない", async () => {

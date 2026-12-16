@@ -11,7 +11,7 @@ import { fakeIo, MACHINE_ID } from "./support.ts";
 
 const ME = 1000;
 const OTHER = 2000;
-const READY = "claude\nv24.1.0\nend\n";
+const READY = "claude\nv24.1.0 /usr/bin/node\nend\n";
 const idOf = (n: number): string => n.toString(16).padStart(64, "0");
 
 type Box = { name: string; labels?: Record<string, string>; running?: boolean; paused?: boolean; startedAt?: string; readOnly?: boolean; probe?: string | number };
@@ -88,7 +88,7 @@ describe("一覧の状態", () => {
     const docker = fakeDocker([
       { name: "new", labels: MINE },
       { name: "collected", labels: MINE },
-      { name: "old-node", labels: MINE, probe: "claude\nv18.20.0\nv22.1.0\nend\n" },
+      { name: "old-node", labels: MINE, probe: "claude\nv18.20.0 /a/node\nv22.1.0 /b/node\nend\n" },
       { name: "no-node", labels: MINE, probe: "claude\nend\n" },
       { name: "read-only", labels: MINE, readOnly: true },
       { name: "stopped", labels: MINE, running: false },

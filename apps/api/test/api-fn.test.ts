@@ -199,8 +199,8 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 // #4 が処理を持つ 19 の操作（利用者とログインの 7 つと、チーム・席・招待の 12）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// #399・#400・#402・#617・#619・#620・#625・#626・#700・#792 が処理を持つ、人が呼ぶ 28 の操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 3 つと、セッションのコンテナの 5 つと、セッションのキューと、NDF の認証の 5 つと、開発コンテナの一覧）
-const LOCAL_USER_OPERATIONS = ["dev_containers.list", "local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
+// #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793 が処理を持つ、人が呼ぶ 30 の操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、セッションのコンテナの 5 つと、セッションのキューと、NDF の認証の 5 つと、開発コンテナの一覧と表示の 2 つ）
+const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43")).map((op) => op.name);
 // #6 が処理を持つ 2 の操作（実行の場所）
@@ -257,6 +257,17 @@ describe("defaultApiDeps", () => {
       return out;
     });
     expect(gaps).toEqual([]);
+  });
+
+  it("画面が呼ぶ操作に、API の処理がある。まだ無いものは、ここに挙げたものだけ（#829）", () => {
+    const deps = defaultApiDeps(env, new FakeStore().asClient());
+    const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
+    const rows = [...screens.matchAll(/^\| (R\d+) `[^`]+` \|.*$/gm)];
+    const missing = rows.flatMap(([row, route]) => [...row.matchAll(/`([a-z_]+\.[a-z_]+)`/g)].flatMap(([, name]) => (name! in deps.handlers ? [] : [`${route} ${name}`])));
+    // 画面は「画面一覧」の表にない操作を呼べない（routeClientOf）。処理を作ったら、ここから外す
+    const notYet = ["model_keys.list", "model_keys.create", "model_keys.delete", "usage.get", "usage_records.list", "spend_caps.update"].map((name) => `R9 ${name}`);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(missing).toEqual([...notYet, ...["delegations.list", "delegations.create", "delegations.revoke"].map((name) => `R14 ${name}`)]);
   });
 
   it("環境変数が足りなくても、ハンドラーの表の鍵は変わらない", () => {
