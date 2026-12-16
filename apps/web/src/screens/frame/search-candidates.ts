@@ -47,6 +47,7 @@ const ME_ITEMS: readonly { id: string; title: MessageKey }[] = [
   { id: "notifications", title: "settings.me.notifications" },
   { id: "delegations", title: "settings.me.delegations" },
   { id: "teams", title: "settings.me.teams" },
+  { id: "work", title: "settings.me.work" },
 ];
 
 /** 設定の「チーム」（R9）の項目。メンバーにも見られる項目だけを出すので、どのチームにも出す */

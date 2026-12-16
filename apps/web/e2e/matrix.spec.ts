@@ -37,6 +37,7 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R6: "target",
   R9: "target",
   R22: "target",
+  R24: "target",
   R14: "setting",
   // セットアップは枠の一覧から決める。何も済んでいなければ空、一覧を読めなければ読めなかったときの表示になる
   R18: "feed",
@@ -71,6 +72,7 @@ const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
   R16: ["places", "approvals-list", "organizers", "notices"],
   R17: ["local-sessions", "local-messages"],
+  R24: ["theme"],
 };
 
 // 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空

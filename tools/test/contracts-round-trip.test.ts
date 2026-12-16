@@ -198,8 +198,8 @@ const PROJECT_OPERATIONS: readonly string[] = [
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-/** Issue の候補・文書ビューア・実行の場所の 6 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
-const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "execution_settings.get", "execution_settings.update"];
+/** Issue の候補・文書ビューア・仕事のリポジトリ・実行の場所の 9 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
+const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "work_repositories.create", "themes.list", "themes.get", "execution_settings.get", "execution_settings.update"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {

@@ -94,6 +94,11 @@
       "ok": false,
       "status": 409,
       "reason": "repository_already_added"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_is_work"
     }
   ],
   "byRole": null,

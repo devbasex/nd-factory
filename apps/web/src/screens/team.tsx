@@ -5,7 +5,7 @@ import { generatePath, Link, useHref, useLocation, useNavigate, useSearchParams 
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
-import { routePath } from "../routes/route-table.ts";
+import { myWorkPath, routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { writingHere } from "../ui/draft.ts";
@@ -505,7 +505,7 @@ function useTeamSwitch(teamId: string) {
 }
 
 // GitHub との接続。結んだ GitHub App の導入の一覧と、持ち主にだけ導入を結ぶ欄を出す
-function GithubSection({ client, io, frame, teamId, installations, owner, onLinked }: Pick<TeamBodyProps, "client" | "io" | "frame" | "teamId"> & { installations: Installation[] | "loading" | "unread"; owner: boolean; onLinked: () => void }) {
+function GithubSection({ client, io, frame, teamId, solo, installations, owner, onLinked }: Pick<TeamBodyProps, "client" | "io" | "frame" | "teamId"> & { solo: boolean; installations: Installation[] | "loading" | "unread"; owner: boolean; onLinked: () => void }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
   return (
@@ -522,6 +522,11 @@ function GithubSection({ client, io, frame, teamId, installations, owner, onLink
           ))}
       </ListState>
       {owner ? <GithubConnect client={client} io={io} teamId={teamId} returnTo={`${pathname}?item=github`} ready={frame.deviceOpening !== true} onLinked={onLinked} /> : null}
+      {solo ? (
+        <p>
+          <Link to={myWorkPath}>{t("settings.team.backToWork")}</Link>
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -635,7 +640,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         body: (
           <>
             <SeatsSection team={team} seats={detail.seats} owner={owner} action={action} online={online} frame={frame} self={self} />
-            <InvitationsSection team={team} invitations={invitations} owner={owner} action={action} online={online} />
+            {team.solo === true ? <p className="nd-note">{t("settings.team.soloMembers")}</p> : <InvitationsSection team={team} invitations={invitations} owner={owner} action={action} online={online} />}
           </>
         ),
       },
@@ -644,7 +649,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         title: "settings.team.github",
         state: active === null ? null : active.length === 0 ? "unset" : "done",
         value: active === null ? null : active.length === 0 ? t("settings.team.githubNone") : active.map((i) => i.account).join(" ・ "),
-        body: <GithubSection client={client} io={io} frame={frame} teamId={teamId} installations={installations} owner={owner} onLinked={githubRead.reload} />,
+        body: <GithubSection client={client} io={io} frame={frame} teamId={teamId} solo={team.solo === true} installations={installations} owner={owner} onLinked={githubRead.reload} />,
       },
       {
         id: "projects",

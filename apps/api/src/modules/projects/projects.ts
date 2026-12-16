@@ -1,13 +1,13 @@
 import { assignmentCodec, projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import { activeSessions } from "../local/project-sessions.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type AllowedRepository, allowedRepositories } from "./installations.ts";
 import { primaryClaim } from "./primary-repository.ts";
-import { loadProject, ownedProject, ownedTeam } from "./rows.ts";
+import { loadProject, ownedProject, ownedTeam, workRepositoryNameOf } from "./rows.ts";
 import { transferViewOf } from "./transfers.ts";
 
 // projects.list・projects.get・projects.create・projects.update
@@ -35,13 +35,43 @@ export const projectsGetHandler =
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };
 
-export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps) => {
+export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps, docPaths?: readonly string[]) => {
   const repoId = newId("repo", deps.clock);
-  const item = rowToCreate(repositoryCodec, { repo_id: repoId, project_id: projectId, github_repo: found.name, installation_id: found.installationId, primary, added_at: deps.clock.iso(), version: 1 });
+  const item = rowToCreate(repositoryCodec, { repo_id: repoId, project_id: projectId, github_repo: found.name, installation_id: found.installationId, primary, added_at: deps.clock.iso(), ...(docPaths === undefined ? {} : { doc_paths: [...docPaths] }), version: 1 });
   return { repoId, write: putIfAbsent({ table: "projects", item, onConflict: "state_mismatch" }) };
 };
 
-// プロジェクト・主とサブのリポジトリ・最初の割り当てを 1 つのトランザクションで書く（I1・I3）
+type NewProject = { readonly teamId: Id<"team">; readonly person: Id<"usr">; readonly name: string; readonly repositories: readonly AllowedRepository[]; readonly docPaths?: readonly string[] };
+
+// プロジェクト・主（先頭）とサブのリポジトリ・最初の割り当ての書き込み。1 つのトランザクションで書く（I1・I3）。
+// チームの別のプロジェクトが主のリポジトリをもうメインにしていれば null
+export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerContext, { teamId, person, name, repositories, docPaths }: NewProject): Promise<{ readonly projectId: Id<"prj">; readonly writes: TransactItem[] } | null> {
+  const projectId = newId("prj", deps.clock);
+  const claim = await primaryClaim(ctx, { teamId, githubRepo: repositories[0]!.name, projectId });
+  if (claim === null) return null;
+  const assignId = newIdempotencyKey(deps.clock);
+  const now = deps.clock.iso();
+  const create = (row: Parameters<typeof putIfAbsent>[0]["item"]): TransactItem => putIfAbsent({ table: "projects", item: row, onConflict: "state_mismatch" });
+  const project = rowToCreate(projectCodec, {
+    project_id: projectId,
+    name,
+    current_team_id: teamId,
+    current_assign_id: assignId,
+    progress_db_state: "absent",
+    progress_db_rotation_seq: 0,
+    progress_db_rotation_pending: false,
+    progress_db_rotation_attempts: 0,
+    // 廃止したスプリントの数。読む処理は無く、前の版へ戻したときに行を読めるように書く（#632）
+    running_sprints: 0,
+    gh_token_generation: 0,
+    created_at: now,
+    version: 1,
+  });
+  const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: teamId, confirmed_by: person, confirmed_at: now });
+  const added = repositories.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps, docPaths).write);
+  return { projectId, writes: [create(project), create(assignment), claim, ...added] };
+}
+
 export const projectsCreateHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -55,30 +85,10 @@ export const projectsCreateHandler =
     const found = names.flatMap((name) => allowed.get(name) ?? []);
     if (found.length !== names.length) return refuse(409, "repository_not_allowed");
 
-    const projectId = newId("prj", deps.clock);
-    const claim = await primaryClaim(ctx, { teamId: item.team_id, githubRepo: found[0]!.name, projectId });
-    if (claim === null) return refuse(409, "primary_repository_taken");
-    const assignId = newIdempotencyKey(deps.clock);
-    const now = deps.clock.iso();
-    const create = (row: Parameters<typeof putIfAbsent>[0]["item"]): TransactItem => putIfAbsent({ table: "projects", item: row, onConflict: "state_mismatch" });
-    const project = rowToCreate(projectCodec, {
-      project_id: projectId,
-      name: item.name,
-      current_team_id: item.team_id,
-      current_assign_id: assignId,
-      progress_db_state: "absent",
-      progress_db_rotation_seq: 0,
-      progress_db_rotation_pending: false,
-      progress_db_rotation_attempts: 0,
-      // 廃止したスプリントの数。読む処理は無く、前の版へ戻したときに行を読めるように書く（#632）
-      running_sprints: 0,
-      gh_token_generation: 0,
-      created_at: now,
-      version: 1,
-    });
-    const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: item.team_id, confirmed_by: owned.person, confirmed_at: now });
-    const repositories = found.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps).write);
-    return { result: { ok: true, item: { project_id: projectId, team_id: item.team_id } }, writes: [create(project), create(assignment), claim, ...repositories, owned.seatCheck] };
+    if (names.includes((await workRepositoryNameOf(ctx.db, owned.person)) ?? "")) return refuse(409, "repository_is_work");
+    const created = await projectToCreate(deps, ctx, { teamId: item.team_id, person: owned.person, name: item.name, repositories: found });
+    if (created === null) return refuse(409, "primary_repository_taken");
+    return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, owned.seatCheck] };
   };
 
 export const projectsUpdateHandler =
