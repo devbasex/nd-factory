@@ -46,9 +46,9 @@ const setup = () => {
   return { w, connections, places, read, report, session };
 };
 
-// 本物の文書のクライアントで行を変換し、送る手前で止める Db
+// 本物の文書のクライアントで行を変換し、送る手前で止める Db。認証情報は変換の前に読まれるので、環境に頼らず偽の値を渡す
 const marshallingDb = () => {
-  const client = DynamoDBDocumentClient.from(new DynamoDBClient({ region: "us-west-2" }), { marshallOptions: { removeUndefinedValues: true } });
+  const client = DynamoDBDocumentClient.from(new DynamoDBClient({ region: "us-west-2", credentials: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" } }), { marshallOptions: { removeUndefinedValues: true } });
   client.middlewareStack.add(() => async () => ({ output: { $metadata: {} }, response: {} }), { step: "build" });
   return createDb(client, Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, purpose])) as TableNames);
 };
