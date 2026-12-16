@@ -162,7 +162,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
 type PanelRows = { waiting: readonly ApprovalRow[]; runs: readonly RunRow[] };
 
 /**
- * キューのパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にし、
+ * 進捗のパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にし、
  * 代わりに `ndf run` の実行を並べて実行の詳細への入口にする
  */
 export function QueuePanel({ waiting, runs, queue }: PanelRows & { queue: ReactNode | null }) {

@@ -2091,7 +2091,7 @@
       "stopped": "This session is stopped. Resume it to continue the conversation"
     },
     "panel": {
-      "queue": "Queue",
+      "queue": "Progress",
       "run": "Run details",
       "approval": "Approval material",
       "question": "Decision material"
@@ -2109,12 +2109,12 @@
     },
     "queue": {
       "band": {
-        "open": "Open the queue",
+        "open": "Open progress",
         "approval": "Awaiting approval {{count}}",
         "failed": "Failed {{count}}",
         "running": "Running {{count}}",
         "waiting": "Waiting {{count}}",
-        "none": "No queue"
+        "none": "No runs"
       },
       "group": {
         "approval": "Awaiting approval",
@@ -2130,7 +2130,7 @@
       "over": "Over the limit for now because resumed Issues are running",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf queue --resume in the terminal, to continue from where it paused",
-      "empty": "This session has no queue. Ask in the conversation to develop Issues, or run ndf queue --detach in the terminal, to start one. Running and waiting Issues appear here",
+      "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf queue --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
@@ -2160,7 +2160,7 @@
         "other_machine": "Running on another machine"
       },
       "run": {
-        "back": "Back to the queue",
+        "back": "Back to progress",
         "cost": "Cost",
         "started": "Started",
         "updated": "Last change",
@@ -2172,7 +2172,9 @@
         "retries": "Retried {{count}} times",
         "duration": "{{m}} min {{s}} s",
         "pr": "PR #{{pr}}",
-        "notFound": "This run is not in the session's queue"
+        "notFound": "This run is not in this session",
+        "place": "{{at}} / {{total}}",
+        "elapsed": "{{time}} elapsed"
       },
       "step": {
         "done": "Done",

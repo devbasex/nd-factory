@@ -954,8 +954,24 @@ describe("R17: セッションのキュー（#625）", () => {
 
   it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {
     const { host } = await openSession([], "/?panel=queue");
-    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("キューはありません");
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("実行はありません");
     expect(host.querySelector('[data-part="queue-empty"]')).not.toBeNull();
+  });
+
+  it("実行が動いていれば進捗のパネルを初めから開き、入力の場所を奪わない。閉じると、開き直しても閉じたままで、帯を押すとまた開く", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const first = await openSession(rows);
+    const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-panel="queue"]');
+    expect(panel(first.host)).not.toBeNull();
+    expect(document.activeElement).not.toBe(panel(first.host));
+    await act(async () => panel(first.host)!.querySelector("button")!.click());
+    expect(panel(first.host)).toBeNull();
+
+    const second = await openSession(rows);
+    expect(panel(second.host)).toBeNull();
+    await act(async () => second.host.querySelector<HTMLElement>('[data-part="queue-band"]')!.click());
+    expect(panel(second.host)).not.toBeNull();
+    expect(panel((await openSession(rows)).host)).not.toBeNull();
   });
 
   it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {

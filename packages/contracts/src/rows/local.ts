@@ -489,9 +489,11 @@ export const queueStep = z.strictObject({
 });
 export type QueueStep = z.infer<typeof queueStep>;
 // 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
+// title は、キューの行に題が無いとき（キューに無い実行と、題を返さない前の NDF）に nd ランタイムが GitHub から読んだ題。前の nd ランタイムは送らない
 export const queueRun = z.strictObject({
   repo: queueRepo,
   issue: z.int().min(1),
+  title: z.string().max(QUEUE_TITLE_MAX).nullable().optional(),
   result: queueWord,
   step: z.string().min(1).max(64).nullable(),
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),

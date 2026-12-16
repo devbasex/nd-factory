@@ -2091,7 +2091,7 @@
       "stopped": "停止中のセッションです。再開すると会話を続けられます"
     },
     "panel": {
-      "queue": "キュー",
+      "queue": "進捗",
       "run": "実行の詳細",
       "approval": "承認資料",
       "question": "判断資料"
@@ -2109,12 +2109,12 @@
     },
     "queue": {
       "band": {
-        "open": "キューを開く",
+        "open": "進捗を開く",
         "approval": "承認待ち {{count}}",
         "failed": "失敗 {{count}}",
         "running": "実行中 {{count}}",
         "waiting": "待機中 {{count}}",
-        "none": "キューはありません"
+        "none": "実行はありません"
       },
       "group": {
         "approval": "承認待ち",
@@ -2130,7 +2130,7 @@
       "over": "再開した Issue があるため、一時的に上限を超えています",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
       "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf queue --resume を実行すると、中断したところから続きます",
-      "empty": "このセッションにはキューがありません。会話で Issue の開発を依頼するか、ターミナルで ndf queue --detach を実行すると、キューが始まります。実行中と待機中の Issue がここに出ます",
+      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf queue --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
@@ -2160,7 +2160,7 @@
         "other_machine": "ほかの PC が実行中"
       },
       "run": {
-        "back": "キューへ戻る",
+        "back": "進捗へ戻る",
         "cost": "費用",
         "started": "開始日時",
         "updated": "最終更新",
@@ -2172,7 +2172,9 @@
         "retries": "やり直し {{count}} 回",
         "duration": "{{m}} 分 {{s}} 秒",
         "pr": "PR #{{pr}}",
-        "notFound": "この実行は、セッションのキューにありません"
+        "notFound": "この実行は、このセッションにありません",
+        "place": "{{at}} / {{total}}",
+        "elapsed": "経過 {{time}}"
       },
       "step": {
         "done": "完了",

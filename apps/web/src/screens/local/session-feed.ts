@@ -20,7 +20,7 @@ import { useStatusTick } from "./session-status-view.tsx";
 
 /** 読み出しの間隔。会話（R17）は 2 秒で、一覧は 5 秒以内に変わればよい（local-conversation.md の決定 205） */
 const POLL_MS = 5000;
-/** セッションのキューを読む間隔。会話（R17）のキューの帯と同じ */
+/** セッションのキューを読む間隔。会話（R17）の進捗の帯と同じ */
 const QUEUE_POLL_MS = 10_000;
 
 type MachineRow = ListRow<"machines.list">;
