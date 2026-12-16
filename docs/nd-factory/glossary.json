@@ -552,6 +552,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "入力の履歴",
+      "context": "local",
+      "meaning": "会話の入力欄の上下キーでたどる、その会話で人が送った文の並び。読み込んだ会話と手元の入力から作り、別には保存しない",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "共有ディレクトリ",
       "context": "local",
       "meaning": "名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く",
