@@ -30,7 +30,7 @@ import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 
-// R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・許可されたドメイン・シークレット・委任・所属チーム・自分の仕事を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・許可されたドメイン・シークレット・委任・所属チーム・自分の仕事を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -49,7 +49,7 @@ export type UnlinkCurrent = (
 type Idp = "google" | "github";
 type Locale = "ja" | "en";
 
-/** 保存した自分の設定のうち、画面全体の出し方を決める値 */
+/** 保存したアカウントの設定のうち、画面全体の出し方を決める値 */
 export type DisplaySettings = { locale: Locale; timeZone: string };
 
 /** つなぐ流れの段。confirm_ready はサーバーが照合したつなぐアカウントを持つ */

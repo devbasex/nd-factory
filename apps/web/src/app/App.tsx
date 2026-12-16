@@ -111,7 +111,7 @@ export type AppDeps = {
   linkLoginOf?: (api: ApiSource, returned?: string) => LinkLogin;
   // ほかのタブがサインアウトを始めたら呼ぶ。返す関数で止める。無ければ（ダミー）見ない
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
-  // 自分の設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
+  // アカウントの設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
   saveLocale?: (locale: Locale) => void;
   // 新しい版への切り替え。本番の配信でだけ渡す
   appUpdate?: AppUpdate;
@@ -330,7 +330,7 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
-// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
+// アカウントの設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
 // 本番は、今のログインの連携の解除とサインアウトを、起動が渡したサインアウトの部品で行う
 function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
@@ -870,7 +870,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   }
 }
 
-// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（web-foundation.md の「国際化」）。
+// 画面の言語と時刻帯は、アカウントの設定を先にし、無ければブラウザーの値にする（web-foundation.md の「国際化」）。
 // ブラウザーが知らない時刻帯の名前は使わない
 function withSettings(base: I18n, locale: DisplaySettings["locale"] | undefined, timeZone: string | undefined): I18n {
   const known = (zone: string) => {
@@ -890,7 +890,7 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
     if (deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok") return deps.i18n;
     return withSettings(deps.i18n, state.self.user.locale, state.self.user.time_zone);
   });
-  // 自分の設定の言語が決まったら端末に残す（起動で読んだ設定と、R14 で保存した設定）。ブラウザーの言語は残さない
+  // アカウントの設定の言語が決まったら端末に残す（起動で読んだ設定と、R14 で保存した設定）。ブラウザーの言語は残さない
   const ownLocale = deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? undefined : state.self.user.locale;
   const { saveLocale } = deps;
   useEffect(() => {

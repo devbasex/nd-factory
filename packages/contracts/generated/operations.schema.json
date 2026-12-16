@@ -25469,11 +25469,20 @@
                     "type": "object",
 
                     "properties": {
+                      "command": {
+                        "type": "string",
+                        "enum": [
+                          "supervisor",
+                          "queue"
+                        ]
+                      },
+
                       "status_version": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
                       },
+
                       "state": {
                         "anyOf": [
                           {
@@ -25486,6 +25495,7 @@
                           }
                         ]
                       },
+
                       "concurrency": {
                         "anyOf": [
                           {
@@ -25498,6 +25508,7 @@
                           }
                         ]
                       },
+
                       "running": {
                         "anyOf": [
                           {
@@ -25510,6 +25521,7 @@
                           }
                         ]
                       },
+
                       "items": {
                         "maxItems": 60,
                         "type": "array",
@@ -25635,6 +25647,7 @@
                           "additionalProperties": false
                         }
                       },
+
                       "runs": {
                         "maxItems": 30,
                         "type": "array",

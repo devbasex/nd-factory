@@ -118,7 +118,7 @@ describe("件の表示で出すもの", () => {
     expect(visibleFieldsOf(item(accept), { ...record, allowedTeamIds: [] }).content).toBeNull();
   });
 
-  it("自分の設定は常に出し、ほかのプロジェクトの無い件は出さない", () => {
+  it("アカウントの設定は常に出し、ほかのプロジェクトの無い件は出さない", () => {
     expect(visibleFieldsOf(item({ operation: "users.update", projectId: null }), null).content).not.toBeNull();
     expect(visibleFieldsOf(item({ operation: "project_transfers.create", projectId: null }), record).content).toBeNull();
   });

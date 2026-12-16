@@ -4,7 +4,7 @@ import { listOf, type LocalWorld, machineRow, newWorld, pushLines, serveLocal, u
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
-// 許可されたドメイン（#770）。会話・文書・NDF の認証の 3 か所のリンクと、設定の「自分」の一覧。
+// 許可されたドメイン（#770）。会話・文書・NDF の認証の 3 か所のリンクと、設定の「アカウント」の一覧。
 // ポップアップの止めと、開いたタブの opener・Referer は、本物のブラウザーでだけ確かめられる
 
 // Playwright は既定でポップアップの止めを切り、既定の headless shell は止めを持たない。普通の Chromium の headless で、止めを効かせて確かめる

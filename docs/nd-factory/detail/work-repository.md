@@ -18,7 +18,7 @@ covers:
 | 登録 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
-| 画面 | `apps/web/src/screens/work/` | 設定の「自分」の項目「自分の仕事」と、テーマの画面（R24）。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う |
+| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。最初の画面ができるまで、入口は設定の項目に置く。
 
@@ -123,7 +123,7 @@ sequenceDiagram
 | Web の検索と閲覧 | 相談ごとに選ぶ | 止めるときは、同じ設定で 2 つの道具を断つ。`curl` などのコマンドは断てないので、使わないよう案内するだけである |
 | キュー・Docker のサイドカー・`NDF_ASK_SCREEN` | 使わない | 起動しない・渡さない |
 
-起動のときに、`theme.md` を先に読む・1 回に 1 つだけ問う・区切りごとにコミットする・Issue の作成と `ndf queue` を使わない、と案内する。Web を使う相談では、人の名前・社内の名前・金額を検索の語と URL に入れないことも添える。
+起動のときに、`theme.md` を先に読む・1 回に 1 つだけ問う・区切りごとにコミットする・Issue の作成と `ndf supervisor` を使わない、と案内する。Web を使う相談では、人の名前・社内の名前・金額を検索の語と URL に入れないことも添える。
 
 `--strict-mcp-config` は選ばなかった。接続はしないが、アカウントの接続の一覧を取りに行くためである。`managed-mcp.json` も選ばなかった。置くと、NDF が `--strict-mcp-config` を付けて起動する Claude Code が止まる。
 

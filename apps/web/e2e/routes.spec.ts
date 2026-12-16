@@ -83,7 +83,7 @@ test("サインインしていない端末で /me/logins/return を開くと、�
   expect(rec.authorize).toHaveLength(0);
 });
 
-test("サインインした端末で、保存した流れの無い /me/logins/return を開くと、自分の設定で始め直す案内を出す", async ({ page, baseURL }) => {
+test("サインインした端末で、保存した流れの無い /me/logins/return を開くと、アカウントの設定で始め直す案内を出す", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true });
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);

@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
 import {
   QUEUE_ITEMS_MAX,
   QUEUE_OUTPUT_MAX,
@@ -22,7 +23,7 @@ import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import type { Mask } from "./session-secrets.ts";
 
-// セッションのコンテナの中のキュー（`ndf queue --status`）と実行（`ndf run --status`）を読み、送る形にする
+// セッションのコンテナの中のキュー（`ndf supervisor --status`）と実行（`ndf run --status`）を読み、送る形にする
 // （docs/nd-factory/detail/machines.md の「セッションのキュー」）。
 // 送るのは決めた項目だけで、パス（リポジトリはディレクトリの名前にする）・アカウント・判断の記録は載せない。人の読む文は伏せてから切る。
 // NDF の状態の語は訳さずに送る。項目を持たない前の NDF では、その項目を null にし、読めたものだけで出す
@@ -207,9 +208,15 @@ async function readJson(exec: Exec, args: readonly string[]): Promise<{ ok: true
   return { ok: true, json };
 }
 
-/** キューの部分。`ndf queue` を知らない版なら、計画の無いキュー。読めなければ null */
-async function readPlan(exec: Exec): Promise<Pick<SessionQueue, "status_version" | "state" | "concurrency" | "running" | "items"> | null> {
-  const read = await readJson(exec, ["--output-format=json", "queue", "--status"]);
+/** キューの部分。`ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー。読めなければ null */
+async function readPlan(exec: Exec): Promise<Pick<SessionQueue, "command" | "status_version" | "state" | "concurrency" | "running" | "items"> | null> {
+  const [name, before] = NDF_SUPERVISOR_NAMES;
+  let command: NdfSupervisorName = name;
+  let read = await readJson(exec, ["--output-format=json", command, "--status"]);
+  if (!read.ok && read.refused) {
+    command = before;
+    read = await readJson(exec, ["--output-format=json", command, "--status"]);
+  }
   if (!read.ok) return read.refused ? { status_version: "none", state: null, concurrency: null, running: null, items: [] } : null;
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return null;
@@ -217,6 +224,7 @@ async function readPlan(exec: Exec): Promise<Pick<SessionQueue, "status_version"
   const planned = items.flatMap((raw) => queueItemOf(raw) ?? []).slice(0, QUEUE_ITEMS_MAX);
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
+    command,
     status_version: cut(JSON.stringify(metrics.status_version ?? null), 64),
     state: empty || metrics.state == null ? null : word(metrics.state),
     concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,

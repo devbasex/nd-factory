@@ -7,7 +7,7 @@ import { createLogger } from "@nd-factory/core/log";
 // first_signin は、初めて見るログインで、まだ利用者を作っていない（「新しく始める」を選ぶと startNew で送り直す）
 export type SessionResult = { kind: "ok"; userId: string } | { kind: "first_signin" } | { kind: "unauthorized" } | { kind: "error"; reason: string };
 
-/** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale と time_zone は、画面の言語と時刻帯を決める自分の設定 */
+/** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale と time_zone は、画面の言語と時刻帯を決めるアカウントの設定 */
 export type SelfResult =
   | { kind: "ok"; user: { id: string; created_at: string; display_name?: string; locale?: "ja" | "en"; time_zone?: string } }
   | { kind: "unauthorized" }
