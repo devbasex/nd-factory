@@ -62,18 +62,16 @@ test("渡せなかった文を、欄へ戻して送り直せ、消せる。消�
 for (const locale of ["ja-JP", "en-US"]) {
   test.describe(locale, () => {
     test.use({ locale });
-    test("入力欄の下の案内は、ふだんも作業中も 1 行に収まる。許可を待つ間だけ、答えにならないことと行き先を出す", async ({ page }) => {
+    test("入力欄の下の案内は、ふだんは出さず、作業中は 1 行に収まる。許可を待つ間だけ、答えにならないことと行き先を出す", async ({ page }) => {
       const at = new Date().toISOString();
       const world = await open(page, { session: sessionRow({ state: { kind: "waiting", at } }) });
       const note = page.locator(".nd-composer > p[id$='-note']");
-      const lines = () => note.evaluate((el) => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight));
-      const text = await note.textContent();
-      expect(await lines()).toBeLessThan(1.5);
+      await expect(note).toHaveCount(0);
       const approval = page.locator('.nd-composer [data-part="not-approval"]');
       await expect(approval).toHaveCount(0);
       world.session = sessionRow({ state: { kind: "working", at } });
-      await expect(note).not.toHaveText(text!);
-      expect(await lines()).toBeLessThan(1.5);
+      await expect(note).toBeVisible();
+      expect(await note.evaluate((el) => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight))).toBeLessThan(1.5);
 
       world.session = sessionRow({ state: { kind: "waiting", at, terminal_waiting: true } });
       await expect(approval).toBeVisible({ timeout: 15_000 });

@@ -29,28 +29,32 @@ const of = (over: Partial<ActivitySource>, now = NOW) =>
 describe("状態ごとに出すもの", () => {
   it("考えている間は、今の作業を始めた時刻と、今の作業の応答だけの token の数", () => {
     const units = [assistant(ago(100), 9000), assistant(ago(10), 700), assistant(ago(5), 324)];
-    expect(of({ session: session({ kind: "working", since: ago(14) }), units })).toEqual({ kind: "thinking", since: NOW - 14_000, tokens: 1024 });
+    expect(of({ session: session({ kind: "working", since: ago(14) }), units })).toEqual({ kind: "thinking", since: NOW - 14_000, tokens: 1024, background: 0 });
   });
 
   it("token の数が会話ログに無いか、始めた時刻が届いていなければ、値を作らない", () => {
     expect(of({ session: session({ kind: "working", since: ago(14) }), units: [assistant(ago(5), null)] })).toMatchObject({ tokens: null });
-    expect(of({ session: session({ kind: "working" }), units: [assistant(ago(5), 700)] })).toEqual({ kind: "thinking", since: null, tokens: null });
+    expect(of({ session: session({ kind: "working" }), units: [assistant(ago(5), 700)] })).toEqual({ kind: "thinking", since: null, tokens: null, background: 0 });
   });
 
   it("結果の来ていないツールは、添えられた説明かツールの名前で出す。前の作業で途切れたツールは出さない", () => {
     const working = session({ kind: "working", since: ago(90) });
-    expect(of({ session: working, units: [assistant(ago(80), 10, { command: "npm test", description: "テスト" })] })).toEqual({ kind: "tool", name: "テスト", since: NOW - 80_000 });
+    expect(of({ session: working, units: [assistant(ago(80), 10, { command: "npm test", description: "テスト" })] })).toEqual({ kind: "tool", name: "テスト", since: NOW - 80_000, background: 0 });
     expect(of({ session: working, units: [assistant(ago(80), 10, { command: "npm test" })] })).toMatchObject({ name: "Bash" });
     expect(of({ session: working, units: [assistant(ago(200), 10, {})] })).toMatchObject({ kind: "thinking" });
   });
 
-  it("待機中でも、動いている実行があれば、番号と今の工程と、最も早く始まった時刻を出す", () => {
+  it("待機中でも、動いている実行があれば、その数と、最も早く始まった時刻を出す", () => {
     const runs = [run(569), run(976, { started_at: ago(60) }), run(4, { result: "done" })];
-    expect(of({ queue: queue(runs) })).toEqual({ kind: "background", names: ["#569 検査", "#976 検査"], count: 2, since: NOW - 603_000 });
+    expect(of({ queue: queue(runs) })).toEqual({ kind: "background", count: 2, since: NOW - 603_000 });
+  });
+
+  it("作業中に裏の実行も動いていれば、していることに、裏で動いている数を添える", () => {
+    expect(of({ session: session({ kind: "working", since: ago(14) }), queue: queue([run(1), run(2)]) })).toEqual({ kind: "thinking", since: NOW - 14_000, tokens: null, background: 2 });
   });
 
   it("実行が無く、背景のコマンドが残っていれば、数を出す", () => {
-    expect(of({ session: session({ background: { count: 2, since: ago(30) } }) })).toEqual({ kind: "background", names: [], count: 2, since: NOW - 30_000 });
+    expect(of({ session: session({ background: { count: 2, since: ago(30) } }) })).toEqual({ kind: "background", count: 2, since: NOW - 30_000 });
   });
 
   it("人の答えを待つのは、問い・端末の選択画面・待っている承認。承認を待っていても、ほかの実行が動いていれば動いている", () => {
