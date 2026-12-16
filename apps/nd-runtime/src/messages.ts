@@ -3,19 +3,28 @@ import { join } from "node:path";
 import { sessionMessage, type InputResult, type MachineInput, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { createClock } from "@nd-factory/core/clock";
 import { newTokenSecret } from "@nd-factory/core/ids";
+import { z } from "zod";
+import type { LogPosition } from "./message-landing.ts";
 import { exists, readJsonFile, waitPoll } from "./questions.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
 
 // 手元の会話へ、画面の文を渡す部分。作業の終わりに裏で待つ hook と nd ランタイムが、共有ディレクトリの `messages/` のファイルでやり取りする。
 // 名前は `<会話の ID>.<種類>` で、idle は文を待っている hook の印、busy は最後に作業を始めた時刻、message は渡す文、handed は渡した文。
-// hook は、渡す直前に message の名前を handed に変える。名前の変更は 1 回だけ通るので、message も handed も無い文は、渡っていないと言い切れる
+// hook は、渡す直前に message の名前を handed に変える。名前の変更は 1 回だけ通るので、message も handed も無い文は、渡っていないと言い切れる。
+// handed は hook が受け取った印で、Claude が受け取ったとは限らない。log に残した位置から後の会話ログに文が載ったら、渡したとする（message-landing.ts）。
+// standby は作業の途中で控えている hook の印、ended は最後に作業が終わった時刻と、Esc で止めたか
 
 const MESSAGES_DIR = "messages";
 const FILE_NAME = /^(.+)\.(idle|busy|message|handed)$/;
-type FileKind = "idle" | "busy" | "message" | "handed";
+type FileKind = "idle" | "busy" | "message" | "handed" | "log" | "standby" | "ended";
+
+const logFile = z.strictObject({ input_id: z.string(), path: z.string().min(1), offset: z.int().min(0) });
+const endedFile = z.strictObject({ at: z.number(), interrupted: z.boolean() });
 
 /** 文を待つ長さの上限（ミリ秒）。hook の時間切れ（24 時間）より先に、待っている印を自分で消す */
 const WAIT_LIMIT_MS = 86_340_000;
+/** 待つのをやめる時刻。hook の時間切れは、プロセスの始まりから数える */
+const waitUntilMs = (): number => performance.timeOrigin + WAIT_LIMIT_MS;
 
 const messagesDir = (relayDir: string): string => join(relayDir, MESSAGES_DIR);
 const fileOf = (relayDir: string, sessionId: string, kind: FileKind): string => join(messagesDir(relayDir), `${sessionId}.${kind}`);
@@ -37,17 +46,27 @@ export async function listMessages(relayDir: string): Promise<MessageState[]> {
   return await Promise.all([...sessions].sort().map((sessionId) => messageStateOf(relayDir, sessionId)));
 }
 
-/** 文を待っている会話に文を置き、置いた後の状態を返す。同じ文を何度置いても、渡るのは 1 回だけ。`message` が null なら、確定した文を片付ける */
-export async function putMessage(relayDir: string, sessionId: string, message: SessionMessage | null): Promise<MessageState> {
+/** 渡した印のある文と、それが載るはずの会話ログの位置。渡した文が無いか、位置を残していなければ null */
+export async function handedMessage(relayDir: string, sessionId: string): Promise<{ text: string; log: LogPosition } | null> {
+  const handed = await readJsonFile(fileOf(relayDir, sessionId, "handed"), sessionMessage);
+  const log = await readJsonFile(fileOf(relayDir, sessionId, "log"), logFile);
+  return handed === null || log?.input_id !== handed.input_id ? null : { text: handed.text, log };
+}
+
+/**
+ * 文を待っている会話に文を置き、置いた後の状態を返す。同じ文を何度置いても、渡るのは 1 回だけ。`message` が null なら、確定した文を片付ける。
+ * `log` は会話ログの今の終わり。文が載ったかを、ここから後で確かめる
+ */
+export async function putMessage(relayDir: string, sessionId: string, message: SessionMessage | null, log: LogPosition | null = null): Promise<MessageState> {
   const path = (kind: FileKind): string => fileOf(relayDir, sessionId, kind);
   const state = await messageStateOf(relayDir, sessionId);
   if (!(await isDirectory(messagesDir(relayDir)))) return state;
   if (message === null) {
-    await rm(path("message"), { force: true });
-    await rm(path("handed"), { force: true });
+    for (const kind of ["message", "handed", "log"] as const) await rm(path(kind), { force: true });
   } else if (state.phase === "idle" && state.message === null && state.handed !== message.input_id) {
     const waiting = await lstat(path("idle")).catch(() => null);
     if (waiting?.isFile() !== true) return await messageStateOf(relayDir, sessionId);
+    if (log !== null) await writeFileAtomic(path("log"), JSON.stringify({ input_id: message.input_id, path: log.path, offset: log.offset }), 0o600);
     await writeFileAtomic(path("message"), JSON.stringify(message), 0o600);
     // 収集コンテナは root で書くので、待っている hook の利用者が読めるようにする。その前に hook が受け取っていることがある
     await lchown(path("message"), waiting.uid, waiting.gid).catch(() => undefined);
@@ -66,10 +85,13 @@ export type ConversationView = {
   currentOf: (conversation: Conversation) => string;
   /** 中継が切り替えている途中で、続きの会話がまだ文を受けられないか */
   switching: (conversation: Conversation) => boolean;
+  /** hook が受け取ってから、会話ログに載らないまま待つ長さを過ぎた文か */
+  lost: (inputId: string) => boolean;
 };
 
 /**
  * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文（`session_id` は渡す先の会話）を決める。会話の状態を読めた回だけ呼ぶ。
+ * hook が受け取った文は、会話ログに載ったのを見てから渡したと返す。載らないまま時間が過ぎたら、渡せなかったと返す。
  * 作業中と切り替えの途中の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま作業が始まったら、渡す前に戻す
  */
 export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[], view: ConversationView): { results: InputResult[]; place: MachineInput[] } {
@@ -86,8 +108,11 @@ export function planMessages(inputs: readonly MachineInput[], states: readonly (
     const state = here.find((s) => s.session_id === target.session_id);
     const report = (next: InputResult["state"]): void => void results.push({ input_id: input.input_id, state: next });
     // 前の会話へ渡した直後に切り替わっても、続きの会話へ二度は渡さない
-    if (here.some((s) => s.handed === input.input_id)) report("delivered");
-    else if (state === undefined || state.phase === "closed") {
+    const handed = here.find((s) => s.handed === input.input_id);
+    if (handed !== undefined) {
+      if (handed.landed === true) report("delivered");
+      else if (view.lost(input.input_id)) report("failed");
+    } else if (state === undefined || state.phase === "closed") {
       if (!view.switching(target)) report("failed");
       else if (input.state !== "pending") report("pending");
     } else if (input.state === "pending") {
@@ -109,8 +134,32 @@ export async function startWork(relayDir: string, sessionId: string, startedMs: 
   await rm(fileOf(relayDir, sessionId, "message"), { force: true });
 }
 
+/** 作業が終わったことを残す。控えている hook は、Esc で止めたときだけ文を待ち始め、ほかは終わる */
+export async function endWork(relayDir: string, sessionId: string, endedMs: number, interrupted: boolean): Promise<void> {
+  await mkdir(messagesDir(relayDir), { recursive: true, mode: 0o700 });
+  await writeFileAtomic(fileOf(relayDir, sessionId, "ended"), JSON.stringify({ at: endedMs, interrupted }), 0o600);
+}
+
 /**
- * 会話が止まっている間、画面の文を待つ。来たら、渡した印を残してから文を返す。`startedMs` は、この hook が始まった時刻。
+ * 作業の始まりから控え、Esc で止められたら、その時刻を返す。`startedMs` は、この hook が始まった時刻。
+ * 作業がふつうに終わったか、次の hook が控え始めたか、止められたか、Claude Code が終わったときは null。控える hook も、会話ごとに最後の 1 つだけが残る
+ */
+export async function waitForInterrupt(relayDir: string, sessionId: string, startedMs: number, signal: AbortSignal | undefined, listening: () => Promise<boolean>): Promise<number | null> {
+  const standby = fileOf(relayDir, sessionId, "standby");
+  const token = newTokenSecret();
+  await mkdir(messagesDir(relayDir), { recursive: true, mode: 0o700 });
+  await writeFileAtomic(standby, token, 0o600);
+  while (signal?.aborted !== true && createClock().epochMs() < waitUntilMs() && (await listening())) {
+    if ((await readFile(standby, "utf8").catch(() => null)) !== token) return null;
+    const ended = await readJsonFile(fileOf(relayDir, sessionId, "ended"), endedFile);
+    if (ended !== null && ended.at > startedMs) return ended.interrupted ? ended.at : null;
+    await waitPoll(signal);
+  }
+  return null;
+}
+
+/**
+ * 会話が止まっている間、画面の文を待つ。来たら、渡した印を残してから文を返す。`startedMs` は、この hook が始まった時刻か、控えていた hook では Esc で止めた時刻。
  * 端末で作業が始まったか、次の hook が待ち始めたか、止められたか、渡す相手の Claude Code が終わった（`listening`）ときは null。
  * 待つ hook は、会話ごとに最後の 1 つだけが残る
  */
@@ -138,7 +187,7 @@ export async function waitForMessage(
     return null;
   }
   const clock = createClock();
-  const until = clock.epochMs() + WAIT_LIMIT_MS;
+  const until = waitUntilMs();
   while (signal?.aborted !== true && clock.epochMs() < until) {
     if (!(await waiting())) return null;
     if (!(await listening())) break;
@@ -170,5 +219,5 @@ async function take(from: string, to: string): Promise<boolean> {
 
 /** 終わった会話を、文を受け取れない状態にする。渡した印は、nd ランタイムが送るまで残す */
 export async function closeSessionMessages(relayDir: string, sessionId: string): Promise<void> {
-  for (const kind of ["idle", "busy", "message"] as const) await rm(fileOf(relayDir, sessionId, kind), { force: true });
+  for (const kind of ["idle", "busy", "message", "standby", "ended"] as const) await rm(fileOf(relayDir, sessionId, kind), { force: true });
 }

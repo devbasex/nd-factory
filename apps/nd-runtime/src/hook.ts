@@ -8,7 +8,7 @@ import { DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR, PROJECTS_LINKS, RELAY_ROOT } from
 import { anyRuntimeHook, currentSettingsPath, hookCalling, prepareHook, QUESTION_TOOL, removeHook, runtimeCall } from "./hook-settings.ts";
 import { RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
-import { closeSessionMessages, startWork, waitForMessage } from "./messages.ts";
+import { closeSessionMessages, endWork, startWork, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain } from "./relay-chain.ts";
@@ -85,18 +85,23 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     const startedMs = opts.startedMs ?? createClock().epochMs();
     // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
     const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+    if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") {
+      // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
+      if (!noRelay && input.background_tasks !== undefined) await noteBackground(relay, input.session_id, input.background_tasks, startedMs);
+      await endWorking(relay, input.session_id, startedMs);
+      if (interactive) await endWork(relay, input.session_id, startedMs, input.hook_event_name === "Interrupt");
+      // 前の版の設定は `hook wait` で呼ぶ。この hook が受け取った文は会話に届かないので、待たない（hook-settings.ts の WAIT）
+      if (input.hook_event_name === "Interrupt") return 0;
+    }
     if (opts.wait === true) {
-      if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") {
-        // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
-        if (!noRelay && input.background_tasks !== undefined) await noteBackground(relay, input.session_id, input.background_tasks, startedMs);
-        await endWorking(relay, input.session_id, startedMs);
-      }
       // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
       if (!interactive) return 0;
       const claude = await claudeProcess(io.env);
       // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
       const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
-      const text = await waitForMessage(relay, input.session_id, startedMs, signal, listening);
+      // 作業の始まりから控える hook は、Esc で止められたときだけ、止めた時刻から待つ。ふつうに終われば Stop の hook が待つ
+      const idleMs = input.hook_event_name === "UserPromptSubmit" ? await waitForInterrupt(relay, input.session_id, startedMs, signal, listening) : startedMs;
+      const text = idleMs === null ? null : await waitForMessage(relay, input.session_id, idleMs, signal, listening);
       if (text === null) return 0;
       io.err(text);
       return 2;

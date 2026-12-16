@@ -651,12 +651,13 @@ export const questionState = z.strictObject({
 export type QuestionState = z.infer<typeof questionState>;
 
 // 会話の文の受け渡しの状態。phase は、文を待っている（idle）・作業中（busy）・受け取れない（closed）。
-// message は置いてある文の、handed は Claude Code へ渡した文の、入力の ID
+// message は置いてある文の、handed は待っていた hook が受け取った文の、入力の ID。landed は、handed の文が会話ログに載ったか（確かめられなければ無い）
 export const messageState = z.strictObject({
   session_id: wrapperId,
   phase: z.enum(["idle", "busy", "closed"]),
   message: idOf("inp").nullable(),
   handed: idOf("inp").nullable(),
+  landed: z.boolean().optional(),
 });
 export type MessageState = z.infer<typeof messageState>;
 
