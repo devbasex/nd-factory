@@ -152,7 +152,7 @@ describe("DocumentBody（app-or-https-confirm）", () => {
 
 const base = { key: "k", at: null, source: SOURCE };
 const human = (text: string, images: readonly ImageRef[] = []): DisplayUnit => ({ ...base, kind: "human", text, images });
-const assistant = (...blocks: AssistantBlock[]): DisplayUnit => ({ ...base, kind: "assistant", model: null, blocks });
+const assistant = (...blocks: AssistantBlock[]): DisplayUnit => ({ ...base, kind: "assistant", lastAt: null, model: null, blocks });
 const textResult = (text: string, isError = false): ToolResult => ({ isError, parts: [{ type: "text", text }] });
 const toolUse = (name: string, input: unknown, result: ToolResult | null = null, resultAgentId: string | null = null): AssistantBlock => ({
   type: "tool_use",

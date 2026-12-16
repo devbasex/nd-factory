@@ -209,7 +209,9 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
     }
     const messageId = str(message["id"]);
     if (messageId === null) return unknown();
-    return { ...base, kind: "assistant_part", messageId, model: str(message["model"]), blocks };
+    const usage = message["usage"];
+    const tokens = isObject(usage) ? usage["output_tokens"] : undefined;
+    return { ...base, kind: "assistant_part", messageId, model: str(message["model"]), ...(typeof tokens === "number" ? { outputTokens: tokens } : {}), blocks };
   }
   if (type === "system") {
     if (obj["subtype"] === "compact_boundary") {

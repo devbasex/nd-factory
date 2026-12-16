@@ -33,13 +33,22 @@ export type SessionNotice = {
   process?: SessionProcess;
   /** 作業の途中（`UserPromptSubmit` から `Stop` まで） */
   working?: true;
+  /** 今の作業を始めた時刻（ミリ秒）。作業の途中でなければ無い */
+  workingSince?: number;
+  /** 最後に応答を終えたときに残っていた裏の作業の数と、最も早く見つけた時刻（ミリ秒）。残っていなければ無い */
+  background?: BackgroundWork;
   skipped?: SessionSkipReason;
 };
+
+type BackgroundWork = { count: number; since: number };
 
 type SessionSkipReason = "container_mismatch" | "read_error";
 
 /** 読めなかったセッションファイル（形の違い・読めない）。理由の種類とラッパーの ID だけを持つ */
 export type SkippedSession = { containerId: string; sessionId: string; skipped: SessionSkipReason };
+
+/** 時刻のミリ秒。日時に直せる範囲だけを受ける */
+const epochMs = z.int().min(0).max(8_640_000_000_000_000);
 
 const sessionFileSchema = z.looseObject({
   session_id: z.string().regex(WRAPPER_ID_PATTERN),
@@ -53,12 +62,43 @@ const sessionFileSchema = z.looseObject({
   relay: z.boolean().optional(),
   // 形が違っても、会話は送る（状態が分からないものとして扱う）
   process: z.object({ pid: z.int().min(1), started: z.string().min(1).max(64) }).optional().catch(undefined),
-  // ファイルには無い。収集コンテナが、印（`workingPath`）の有無を載せて返す
+  // 下の 3 つはファイルには無い。収集コンテナが、印（`workingPath`・`backgroundPath`）から載せて返す
   working: z.boolean().optional().catch(undefined),
+  working_since: epochMs.optional().catch(undefined),
+  background: z.object({ count: z.int().min(1), since: epochMs }).optional().catch(undefined),
 });
 
 /** 作業の途中の印（`UserPromptSubmit` の hook が置き、`Stop`・`Interrupt` の hook が消す）。中身は、作業を始めた時刻 */
 export const workingPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.working`);
+
+/** 裏の作業の印（`Stop`・`Interrupt` の hook が書き、残っていなければ消す）。中身は、裏の作業の ID から、初めて見つけた時刻への対応 */
+export const backgroundPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.background`);
+
+const backgroundSchema = z.record(z.string(), epochMs);
+
+/** 裏の作業の印の中身。無い・読めない・形が違えば空 */
+export async function readBackground(relayDir: string, sessionId: string): Promise<Readonly<Record<string, number>>> {
+  const raw = await readSmallFile(backgroundPath(relayDir, sessionId), SESSION_FILE_MAX_BYTES);
+  if (raw === null) return {};
+  try {
+    return backgroundSchema.parse(JSON.parse(raw.toString("utf8")));
+  } catch {
+    return {};
+  }
+}
+
+/** 手元の印から、会話が何をしているかを読む */
+async function readWork(relayDir: string, sessionId: string): Promise<Pick<SessionNotice, "working" | "workingSince" | "background">> {
+  const path = workingPath(relayDir, sessionId);
+  const working = await exists(path);
+  const since = working ? epochMs.safeParse(Number((await readSmallFile(path, SESSION_FILE_MAX_BYTES))?.toString("utf8") || Number.NaN)).data : undefined;
+  const found = Object.values(await readBackground(relayDir, sessionId));
+  return {
+    ...(working ? { working } : {}),
+    ...(since === undefined ? {} : { workingSince: since }),
+    ...(found.length === 0 ? {} : { background: { count: found.length, since: Math.min(...found) } }),
+  };
+}
 
 const NAME_MAX = 128;
 const VERSION_LABEL_MAX = 32;
@@ -83,8 +123,7 @@ export async function listSessions(relayDir: string, containerId: string): Promi
     const idFromName = name.slice(0, -".json".length);
     if (!WRAPPER_ID_PATTERN.test(idFromName)) continue;
     const notice = await readSessionFile(join(dir, name), idFromName, containerId);
-    const working = !isSkipped(notice) && (await exists(workingPath(relayDir, idFromName)));
-    result.push(working ? { ...notice, working } : notice);
+    result.push(isSkipped(notice) ? notice : { ...notice, ...(await readWork(relayDir, idFromName)) });
   }
   return result;
 }
@@ -130,6 +169,8 @@ export function parseSessionFile(json: unknown, idFromName: string, containerId:
     ...(file.relay === false ? { noRelay: true as const } : {}),
     ...(file.process === undefined ? {} : { process: file.process }),
     ...(file.working === true ? { working: true as const } : {}),
+    ...(file.working_since === undefined ? {} : { workingSince: file.working_since }),
+    ...(file.background === undefined ? {} : { background: file.background }),
   };
 }
 

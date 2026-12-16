@@ -540,6 +540,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "裏の作業",
+      "context": "local",
+      "meaning": "Claude Code が応答を終えた後も動き続ける、背景のコマンドやサブエージェント。nd ランタイムは数と、初めて見つけた時刻だけを会話の状態に添える。画面の「裏で作業しています」は、これと、セッションのキューで実行中の実行の両方に出す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "手元の入力",
       "context": "local",
       "meaning": "画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ",

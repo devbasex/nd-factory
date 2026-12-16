@@ -51,7 +51,8 @@ export type DisplayUnit =
   // fromScreen は、端末で打ったのでなく nd-factory の画面から送った文
   | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; source: SourceRef }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: SourceRef }
-  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: readonly AssistantBlock[]; source: SourceRef }
+  // lastAt は最後に足した行の時刻、outputTokens は会話ログに書かれた出力の token の数（書かれていなければ無い）
+  | { kind: "assistant"; key: string; at: string | null; lastAt: string | null; model: string | null; outputTokens?: number; blocks: readonly AssistantBlock[]; source: SourceRef }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: SourceRef }
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: SourceRef }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: SourceRef }
@@ -86,7 +87,7 @@ export type LineEntry = EntryBase &
     | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
     | { kind: "system"; level: "error" | "warning"; text: string }
     | { kind: "task_notice"; status: TaskNoticeStatus; name: string; summary: string; body: string | null }
-    | { kind: "assistant_part"; messageId: string; model: string | null; blocks: readonly AssistantBlock[] }
+    | { kind: "assistant_part"; messageId: string; model: string | null; outputTokens?: number; blocks: readonly AssistantBlock[] }
     | { kind: "compact_boundary"; preTokens: number | null }
     | { kind: "gap"; reason: GapReason }
   );
