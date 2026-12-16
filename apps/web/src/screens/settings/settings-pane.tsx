@@ -78,17 +78,20 @@ export function usePaneFocus(pane: string | null) {
 
 /**
  * 入力して最後に確定する欄の「キャンセル」。dirty なら、捨ててよいかを 1 回だけ確かめる。busy の間は効かない。
- * 返す box を欄を包む要素に付けると、欄の中の Esc も同じに扱う。dialog は欄と一緒に描く
+ * 返す box を欄を包む要素に付けると、欄の中の Esc も同じに扱う。dialog は欄と一緒に描く。
+ * leave は、キャンセルのほかに入力を捨てて移る操作（選び直しなど）を、同じ確かめに通す
  */
 export function useCancel({ dirty, busy, onCancel }: { dirty: boolean; busy: boolean; onCancel: () => void }) {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
-  const [asking, setAsking] = useState(false);
-  const request = () => {
+  // 確かめている操作。確かめていなければ null
+  const [asking, setAsking] = useState<{ go: () => void } | null>(null);
+  const leave = (go: () => void) => {
     if (busy) return;
-    if (dirty) setAsking(true);
-    else onCancel();
+    if (dirty) setAsking({ go });
+    else go();
   };
+  const request = () => leave(onCancel);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // 変換中の Esc と、ダイアログやメニューが受けた Esc では閉じない
@@ -106,17 +109,17 @@ export function useCancel({ dirty, busy, onCancel }: { dirty: boolean; busy: boo
   });
   const dialog = (
     <ConfirmDialog
-      open={asking}
+      open={asking !== null}
       title={t("settings.cancel.title")}
       body={t("settings.cancel.body")}
       confirmLabel={t("settings.cancel.confirm")}
       closeLabel={t("settings.cancel.keep")}
       onConfirm={() => {
-        setAsking(false);
-        onCancel();
+        setAsking(null);
+        asking?.go();
       }}
-      onClose={() => setAsking(false)}
+      onClose={() => setAsking(null)}
     />
   );
-  return { box, request, dialog };
+  return { box, request, leave, dialog };
 }

@@ -44,6 +44,11 @@ export function operationKey(operation: string): MessageKey {
   return `operations.${Object.hasOwn(ja.operations, name) ? name : "unknown"}` as MessageKey;
 }
 
+// シークレットの登録で選ぶツールの、名前と案内の文のキー。一覧にあるツールの文がそろっていることは、テストが照らす
+export function secretToolKey(id: string, part: "name" | "how" | "scope" | "reason"): MessageKey {
+  return `screens.secrets.tools.items.${id}.${part}` as MessageKey;
+}
+
 export function createTranslator(locale: Locale): Translator {
   const messages = MESSAGES[locale];
   const plurals = new Intl.PluralRules(locale);
