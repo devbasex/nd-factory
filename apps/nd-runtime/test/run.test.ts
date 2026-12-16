@@ -1907,6 +1907,39 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("応答の停止を受けると、セッションのコンテナの端末を 1 回だけ止めて結果を返す。待っている文には触れず、ほかの置き場の会話は止めない（#765）", async () => {
+    h = await createHarness();
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const other = await makeContainer(root, "c1", { dockerId: "d1" });
+    await addContainerSession(other, "w-dev", { content: jsonlLine(1), process: CLAUDE });
+    await mkdir(join(place.dir, "messages"), { recursive: true });
+    await writeFile(join(place.dir, "messages", "w-org.busy"), "1");
+    const fake = fakeDocker(root, { ps: ["d9 running", "d1 running"] });
+    const stops: string[] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      if (!args.some((arg) => arg.includes("send-keys"))) return { code: 1, stdout: "", stderr: "" };
+      stops.push(String(args[1]));
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => statesOf(h!).length > 0);
+    const inputOf = (n: number, container_id: string, session_id: string) => ({ input_id: `inp_0190a0b0-0000-7000-8000-00000000000${n}`, container_id, session_id, question_id: null, state: "pending" as const });
+    const message = { ...inputOf(1, id, "w-org"), answers: ["次はこれ"] };
+    h.server.inputs = [message, { ...inputOf(2, id, "w-org"), answers: [], interrupt: true }, { ...inputOf(3, "c1", "w-dev"), answers: [], interrupt: true }];
+    await h.runUntil(() => h!.server.inputResults.length > 0);
+    expect(h.server.inputResults).toEqual([{ input_id: "inp_0190a0b0-0000-7000-8000-000000000002", state: "delivered" }]);
+    h.server.inputs = h.server.inputs.slice(0, 1);
+    await h.runFor(130_000);
+    expect(stops).toEqual([`nd-${id}`]);
+    expect(h.server.inputs).toEqual([message]);
+    expect(h.server.invalid).toBe(0);
+  });
+
   it("セッションのコンテナのコマンドがブラウザーでの承認を待つ間だけ、URL・コード・期限を人が話す会話の状態に添える（#763）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";

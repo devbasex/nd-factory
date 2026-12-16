@@ -11690,7 +11690,6 @@
                       ]
                     },
                     "answers": {
-                      "minItems": 1,
                       "maxItems": 4,
                       "type": "array",
                       "items": {
@@ -11698,6 +11697,10 @@
                         "minLength": 1,
                         "maxLength": 4000
                       }
+                    },
+                    "interrupt": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "state": {
                       "type": "string",

@@ -547,6 +547,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/local_inputs/interrupt",
+    "operation": "local_inputs.interrupt",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/list",
     "operation": "session_containers.list",
     "endpoint": "user"

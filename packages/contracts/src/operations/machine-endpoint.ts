@@ -24,7 +24,7 @@ import {
   containerId,
   fileId,
   gapReason,
-  inputQuestionId,
+  inputAnswers, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -515,8 +515,8 @@ export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["re
 // 1 回に渡す入力と、1 回に受ける結果の数の上限
 export const INPUT_BATCH_MAX = 16;
 
-// messages は、会話の文を受け取れる nd ランタイムだけが付ける。付けない前の版には、問いへの答えだけを返す
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional() });
+// messages は会話の文を、interrupts は応答の停止を受け取れる nd ランタイムだけが付ける。付けない前の版には返さない
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
@@ -524,7 +524,9 @@ export const machineInput = z.strictObject({
   container_id: containerId,
   session_id: wrapperId,
   question_id: inputQuestionId,
-  answers: questionAnswers,
+  answers: inputAnswers,
+  // 応答の停止にだけ付く
+  interrupt: z.literal(true).optional(),
   state: z.enum(["pending", "claimed"]),
 });
 export type MachineInput = z.infer<typeof machineInput>;

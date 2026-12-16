@@ -86,6 +86,7 @@
 | `local_inputs.list` | `/v1/local_inputs/list` | F28 | ツール | — | 読む（read） |
 | `local_inputs.create` | `/v1/local_inputs/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `local_inputs.withdraw` | `/v1/local_inputs/withdraw` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
+| `local_inputs.interrupt` | `/v1/local_inputs/interrupt` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `session_containers.list` | `/v1/session_containers/list` | F30 | ツール | — | 読む（read） |
 | `session_queues.list` | `/v1/session_queues/list` | F31 | ツール | — | 読む（read） |
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |

@@ -70,6 +70,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "dev_containers.update": ONLINE,
   "local_inputs.create": ONLINE,
   "local_inputs.withdraw": ONLINE,
+  "local_inputs.interrupt": ONLINE,
   "session_containers.create": ONLINE,
   "session_containers.stop": ONLINE,
   "session_containers.resume": ONLINE,
