@@ -7,6 +7,7 @@
 | `ui-v12/index.html` | Claude セッションを中心にした画面。1 つのファイルで、押すと画面が変わる | 持ち主がレビューを終えた、新しい画面の手本（[作り直しの設計](../detail/web-routes.md#画面の作り直し)） |
 | `mission/index.html` | ミッションモード。自分の仕事の続きを主役にした画面 | 承認済み。画面の並べ方は [ミッションモード](../mission-mode.md)、登録・相談・材料・渡す画面は [自分の仕事を進める場](../mission-work.md) の設計 |
 | `documents/index.html` | 共有文書。AI が作った文書を URL で受け取り、読み、動かし、直す | 承認済み。[共有文書](../shared-documents.md) の設計 |
+| `account-auth/index.html` | 設定の「NDF の認証」。PC ごとに足りない認証を、続けて許可する画面 | 承認済み。[設計](../account-auth.md) |
 | `project/`・`viewer.html` | 作り直す前の画面 | 古い。枚の名前の先頭に「［古い］」を付けた。付いていないサインイン（R1）と共通の状態は、新しいモックに無いので今も手本にする。配色は新しいモックに合わせる。残りは、サインインと共通の状態の手本が新しいモックにできたら消す |
 
 ## 新しいモックを見る
@@ -77,6 +78,25 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 「動かす」は、設計と同じ二重の枠で本当に動かしている。会話と設定の画面は流れを見せるための略図で、見た目の手本は `ui-v12/` である。
 
 モックを直したら、`node docs/nd-factory/mock/documents/check.mjs http://127.0.0.1:8000/documents/index.html` を打つ。360・768・1280 px と明暗と状態の組ではみ出さないこと、押すまで動かないこと、公開のリポジトリを選べないことなどを確認する。最後の行が `NG 0 errors []` なら通っている。画面の写しは `documents/shots/` に書き、Git には入れない。
+
+## NDF の認証のモックを見る
+
+同じサーバーで http://127.0.0.1:8000/account-auth/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/account-auth/index.html npm run mock:up` で開く。ブラウザーの幅を 640 px 未満にすると、スマートフォンの並びになる。
+
+上端の帯で状態を選ぶ。URL の末尾でも指せる。「所有PC」の画面は `#pc` を付ける。
+
+| 状態 | URL の末尾 |
+| --- | --- |
+| 2 台目の PC を登録した（5 件を続けて許可する） | 無し |
+| 1 台目の PC を登録した（Claude アカウントの名前を入力する） | `?state=first` |
+| すべて設定済み | `?state=ready` |
+| 1 台だけ GitHub が失効した | `?state=relogin` |
+| PC がつながっていない | `?state=away` |
+| オフライン | `?state=offline` |
+
+点線の枠の「モックの操作」は、相手の画面での許可の代わりで、実際の画面には出さない。期限切れも、ここから起こせる。
+
+モックを直したら、`node docs/nd-factory/mock/account-auth/check.mjs http://127.0.0.1:8000/account-auth/index.html` を打つ。360・768・1280 px と明暗と状態の組ではみ出さないこと、続けて許可を最後まで押せること、「この PC では使わない」が件数に効くことを確認する。最後の行が `NG 0 errors []` なら通っている。末尾にディレクトリを足すと、画面の写しをそこへ書く。
 
 ## 古いモック
 
