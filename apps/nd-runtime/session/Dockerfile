@@ -27,6 +27,7 @@ USER node
 RUN claude plugin marketplace add /opt/ai-plugins && claude plugin install ndf@ai-plugins && ndf --version \
   && ln -s .claude/ndf/shared/claude.json "$HOME/.claude.json.link" && rm -rf "$HOME/.claude.json" "$HOME/.claude/backups" && mv "$HOME/.claude.json.link" "$HOME/.claude.json" \
   && git config --global credential.https://github.com.helper '!gh auth git-credential'
+COPY tmux.conf /etc/tmux.conf
 COPY session.sh nd-relay-container-setup.sh nd-runtime.mjs /opt/nd-session/
 WORKDIR /work
 ENTRYPOINT []

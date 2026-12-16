@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -207,7 +207,7 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.calls.indexOf(refreshes(docker)[0] as string[])).toBeGreaterThan(started);
   });
 
-  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の手順を今の版に入れ替えて NDF を新しくする（#810）", async () => {
+  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の tmux の設定と手順を今の版に入れ替えて NDF を新しくする（#810・#844）", async () => {
     const docker = fakeDocker();
     const inputs: string[] = [];
     const m = manager(docker, {
@@ -216,15 +216,24 @@ describe("始める・停止・再開・削除", () => {
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "replace", "update-ndf", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["replace", "update-ndf", "start"]);
-    const script = await readFile(new URL("../session/session.sh", import.meta.url), "utf8");
-    expect(inputs).toEqual([script, script]);
+    expect(order()).toEqual(["tmux.conf", "replace", "update-ndf", "start"]);
+    const [tmuxConf, script] = await Promise.all(["tmux.conf", "session.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
+    expect(inputs).toEqual([tmuxConf, script, tmuxConf, script]);
+  });
+
+  it("tmux の設定を入れ替えられなくても、NDF を新しくして会話を始め、記録に残す（#844）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes("/etc/tmux.conf") ? bad(1, "") : await docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["session_tmux_conf_not_refreshed"]);
+    expect(docker.calls.some((c) => c.includes("update-ndf"))).toBe(true);
   });
 
   it("NDF を新しくできなくても、今ある版で会話を始め、記録に残す（#810）", async () => {
@@ -402,7 +411,7 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     const runner: CommandRunner = async (args, opts) => {
       if (args[0] === "build") {
         const base = args.some((a) => a.endsWith("base.Dockerfile"));
-        opts?.onOutput?.(base ? "#5 [2/5] RUN apt-get update\n" : "#9 [3/6] RUN npm install -g\n");
+        opts?.onOutput?.(base ? "#5 [2/5] RUN apt-get update\n" : "#9 [3/7] RUN npm install -g\n");
         if (!base) {
           reached();
           await gate;
@@ -434,14 +443,14 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     release();
     expect(await started).toContain("github");
     expect(await joined).toContain("codex");
-    // 土台の 5 段と層の 6 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 5 段と層の 2 段が済んでいる
+    // 土台の 5 段と層の 7 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 5 段と層の 2 段が済んでいる
     expect(first).toEqual([
-      { step: 0, total: 11 },
-      { step: 1, total: 11 },
-      { step: 7, total: 11 },
+      { step: 0, total: 12 },
+      { step: 1, total: 12 },
+      { step: 7, total: 12 },
     ]);
     // 途中から待ったログインにも、今の段をすぐ渡す
-    expect(later).toEqual([{ step: 7, total: 11 }]);
+    expect(later).toEqual([{ step: 7, total: 12 }]);
     expect(docker.calls.filter((c) => c[0] === "build")).toHaveLength(2);
   });
 
@@ -984,6 +993,33 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
     await process(m, instruction({ session_id: SES2 }));
     await process(m, instruction({ session_id: SES2, kind: "delete", generation: 2 }));
     expect(oneOffs(docker).filter((s) => s.step === "forget")).toHaveLength(1);
+  });
+});
+
+/** 手元の tmux。無いマシンでは、設定を読ませるテストを飛ばす */
+const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
+describe("tmux.conf（#844）", () => {
+  it.skipIf(!hasTmux)("tmux がエラーなく読み、マウス操作が有効で、ドラッグの後も選択を残して Ctrl+C でコピーする", () => {
+    const conf = fileURLToPath(new URL("../session/tmux.conf", import.meta.url));
+    const tmux = (...args: string[]): string => {
+      const result = spawnSync("tmux", ["-S", join(root, "tmux"), ...args], { encoding: "utf8", env: { PATH: env["PATH"] ?? "", LANG: "C.UTF-8" } });
+      expect([result.status, result.stderr]).toEqual([0, ""]);
+      return result.stdout.trim();
+    };
+    tmux("-f", "/dev/null", "new-session", "-d", "sleep 60");
+    try {
+      tmux("source-file", conf);
+      expect(["mouse", "history-limit", "default-terminal"].map((name) => tmux("show-options", "-gv", name))).toEqual(["on", "100000", "tmux-256color"]);
+      expect(["set-clipboard", "focus-events"].map((name) => tmux("show-options", "-sv", name))).toEqual(["on", "on"]);
+      expect(tmux("show-options", "-s", "terminal-overrides")).toContain("xterm-256color:Tc");
+      for (const table of ["copy-mode", "copy-mode-vi"]) {
+        const keys = tmux("list-keys", "-T", table);
+        expect(keys).toMatch(/ C-c +send-keys -X copy-selection-and-cancel/);
+        expect(keys).not.toContain("MouseDragEnd1Pane");
+      }
+    } finally {
+      tmux("kill-server");
+    }
   });
 });
 

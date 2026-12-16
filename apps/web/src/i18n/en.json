@@ -2101,6 +2101,7 @@
       "pastFailed": "Could not load past conversations",
       "terminal": "Terminal",
       "terminalAttach": "Run this command in a terminal on the machine to attach to this session. To detach, press Ctrl+B and then D",
+      "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
       "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
       "stopped": "Stopped"
     },
