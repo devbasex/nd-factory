@@ -1,5 +1,5 @@
 import type { Logger } from "@nd-factory/core/log";
-import type { AssistantBlock, DisplayUnit, ImageRef, LineEntry, RawReason, ToolResult } from "./types.ts";
+import type { AssistantBlock, DisplayUnit, ImageRef, LineEntry, RawReason, TaskNoticeStatus, ToolResult } from "./types.ts";
 
 // 行の項目の並びを、まとめ方の表（design-detail-frontend.md の「単位へのまとめ方」）のとおりに表示単位の並びにする。
 // 行の形は読まず、classifyLine の行の項目だけを読む。同じ入力からは同じ並びを返す（毎回、持っている行の全体から作り直す）。
@@ -18,10 +18,11 @@ export function isAgentCall(block: AssistantBlock): boolean {
 type Building =
   | { kind: "human"; key: string; at: string | null; text: string; images: ImageRef[]; fromScreen?: true; source: { lines: number[] } }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: { lines: number[] } }
-  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: AssistantBlock[]; source: { lines: number[] } }
+  | { kind: "assistant"; key: string; at: string | null; lastAt: string | null; model: string | null; outputTokens?: number; blocks: AssistantBlock[]; source: { lines: number[] } }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: { lines: number[] } }
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: { lines: number[] } }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: { lines: number[] } }
+  | { kind: "task_notice"; key: string; at: string | null; status: TaskNoticeStatus; name: string; summary: string; body: string | null; source: { lines: number[] } }
   | { kind: "internal"; key: string; count: number; types: string[]; source: { lines: number[] } }
   | { kind: "sidechain"; key: string; agentId: string; entries: LineEntry[]; source: { lines: number[] } }
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
@@ -129,15 +130,21 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
       case "system":
         units.push({ kind: "system", key, at: entry.at, level: entry.level, text: entry.text, source: { lines: [entry.line] } });
         break;
+      case "task_notice":
+        units.push({ kind: "task_notice", key, at: entry.at, status: entry.status, name: entry.name, summary: entry.summary, body: entry.body, source: { lines: [entry.line] } });
+        break;
       case "assistant_part": {
         // 同じ message.id の行は、最初に出た位置の単位へ行の順にブロックを足す（間に別の行が挟まっても同じ単位）
         let unit = messages.get(entry.messageId);
         if (unit === undefined) {
-          unit = { kind: "assistant", key, at: entry.at, model: entry.model, blocks: [], source: { lines: [] } };
+          unit = { kind: "assistant", key, at: entry.at, lastAt: entry.at, model: entry.model, blocks: [], source: { lines: [] } };
           messages.set(entry.messageId, unit);
           units.push(unit);
         }
         addLine(unit.source, entry.line);
+        unit.lastAt = entry.at ?? unit.lastAt;
+        // どの行にも応答の全体の数が書かれるので、足さずに置き換える
+        if (entry.outputTokens !== undefined) unit.outputTokens = entry.outputTokens;
         for (const block of entry.blocks) {
           unit.blocks.push(block);
           if (block.type === "tool_use") calls.set(block.id, { unit, index: unit.blocks.length - 1 });

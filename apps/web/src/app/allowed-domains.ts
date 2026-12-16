@@ -2,6 +2,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { holdingSwitch } from "../ui/draft.ts";
 import type { AllowedDomains } from "../ui/external-link.ts";
 import type { RouteClient } from "./operations.ts";
 
@@ -43,7 +44,7 @@ export function useAllowedDomains(client: RouteClient<"R2">, skip: boolean, onli
     (domain: string) => {
       const refuse = (reason: string) => setFailed({ domain, reason: reasonKey(reason) });
       setFailed(null);
-      void client.call("allowed_domains.create", [{ domain, idempotency_key: newIdempotencyKey(clock) }]).then(
+      void holdingSwitch(() => client.call("allowed_domains.create", [{ domain, idempotency_key: newIdempotencyKey(clock) }])).then(
         (reply) => {
           if (reply.kind !== "response") return refuse("network_error");
           if (!reply.result.ok) return refuse("unavailable");

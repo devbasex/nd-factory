@@ -288,6 +288,120 @@ test("プロジェクトを作る欄で主のリポジトリを選ばずに作�
   await expect(project.locator('[data-section="name"] input')).toHaveValue("acme-new-1");
 });
 
+// 中身を入れ替えて開く欄の戻り方（#776）
+const projectsUrl = `${DUMMY}/t/${TEAM_A}?item=projects`;
+const opener = (page: Page, pane: string) => item(page, "projects").locator(`[data-opens="${pane}"]`);
+const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+test("作成の欄は「作成」と「キャンセル」を並べ、入力の途中でだけ捨ててよいかを確かめ、開く前に押したリンクへ戻る（#776）", async ({ page }, testInfo) => {
+  await page.goto(projectsUrl);
+  await opener(page, "new").click();
+  const project = item(page, "projects");
+  const actions = project.locator(".nd-pane-actions");
+  await expect(actions.getByRole("button")).toHaveText(["作成", "キャンセル"]);
+  const [create, cancel] = [await button(page, "作成").boundingBox(), await button(page, "キャンセル").boundingBox()];
+  expect(create!.y).toBe(cancel!.y);
+  await expect(project).not.toContainText("プロジェクトの一覧へ戻る");
+
+  // 何も入れていなければ、確かめずに戻る
+  await button(page, "キャンセル").click();
+  await expect(page).toHaveURL(projectsUrl);
+  await expect(opener(page, "new")).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await opener(page, "new").click();
+  await project.getByLabel("名前").fill("acme-new");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await project.screenshot({ path: testInfo.outputPath(`project-new-${colorScheme}.png`) });
+  }
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect(await noSideScroll(page)).toBe(true);
+  await button(page, "キャンセル").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("書きかけの入力を捨てますか");
+  await page.screenshot({ path: testInfo.outputPath("project-new-discard.png") });
+  await dialog.getByRole("button", { name: "入力を続ける", exact: true }).click();
+  await expect(project.getByLabel("名前")).toHaveValue("acme-new");
+  await button(page, "キャンセル").click();
+  await dialog.getByRole("button", { name: "入力を捨てる", exact: true }).click();
+  await expect(page).toHaveURL(projectsUrl);
+  await expect(dialog).toHaveCount(0);
+  await expect(opener(page, "new")).toBeFocused();
+});
+
+test("キーボードだけで、作成の欄と設定を開き、Esc と見出しから開く前の場所へ戻る。ダイアログの Esc では欄を閉じない（#776）", async ({ page }) => {
+  await page.goto(projectsUrl);
+  const project = item(page, "projects");
+  await opener(page, "new").focus();
+  await page.keyboard.press("Enter");
+  await expect(project.getByRole("heading", { name: "プロジェクトを作成", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(opener(page, "new")).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  // 欄の最初に止まるのは名前
+  await expect(project.getByLabel("名前")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("acme-new");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(project.getByLabel("名前")).toBeFocused();
+  await expect(project.getByLabel("名前")).toHaveValue("acme-new");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(opener(page, "new")).toBeFocused();
+
+  await opener(page, PROJECT_A).focus();
+  await page.keyboard.press("Enter");
+  await expect(project.getByRole("heading", { name: "acme-web", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(projectsUrl);
+  await expect(opener(page, PROJECT_A)).toBeFocused();
+});
+
+test("プロジェクトの設定は見出しの「‹ プロジェクト」とブラウザーの「戻る」で一覧へ戻り、「キャンセル」を出さない（#776）", async ({ page }, testInfo) => {
+  // URL から直に開いても、見出しから一覧へ戻れる
+  await page.goto(settingsUrl);
+  const project = item(page, "projects");
+  const heading = project.locator(".nd-pane-heading");
+  await expect(heading).toHaveText("‹ プロジェクト/acme-web");
+  await expect(button(page, "キャンセル")).toHaveCount(0);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await project.screenshot({ path: testInfo.outputPath(`project-settings-${colorScheme}.png`) });
+  }
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await noSideScroll(page)).toBe(true);
+  await heading.getByRole("link", { name: "プロジェクト", exact: true }).click();
+  await expect(page).toHaveURL(projectsUrl);
+  await expect(opener(page, PROJECT_A)).toBeFocused();
+
+  await opener(page, PROJECT_A).click();
+  await expect(heading).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(projectsUrl);
+  await expect(opener(page, PROJECT_A)).toBeFocused();
+});
+
+test("プロジェクトを作った後は、ブラウザーの「戻る」で作成の欄でなく一覧へ戻る（#776）", async ({ page }) => {
+  await page.goto(projectsUrl);
+  await opener(page, "new").click();
+  const project = item(page, "projects");
+  await project.getByLabel("名前").fill("acme-new");
+  await project.locator('[data-candidate="acme/ui"] input[type="radio"]').check();
+  await button(page, "作成").click();
+  await expect(project.locator("[data-created]")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(projectsUrl);
+  await expect(opener(page, "new")).toBeVisible();
+});
+
 test("チームの GitHub との接続から GitHub へ移って App を入れ、戻ってリポジトリを選ぶと、導入が結ばれる", async ({ page }) => {
   // GitHub の代わり。App を入れる URL を開いたら、入れ終えたときと同じ戻り先へ返す
   await page.route("https://github.com/apps/**", (route) => {
@@ -301,6 +415,10 @@ test("チームの GitHub との接続から GitHub へ移って App を入れ�
   await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}?item=github`);
   expect(await smallTargets(page)).toEqual([]);
   await github.getByLabel("acme/api").uncheck();
+  // 選びかけのキャンセルは、捨ててよいかを確かめる（#776）
+  await button(page, "キャンセル").click();
+  await page.getByRole("dialog").getByRole("button", { name: "入力を続ける", exact: true }).click();
+  await expect(github.getByLabel("acme/api")).not.toBeChecked();
   await button(page, "選んだリポジトリを接続").click();
   await expect(github.locator('[data-part="github-note"]')).toHaveText("GitHub App に接続しました");
 });
@@ -645,30 +763,37 @@ test("R14 は、長いメールアドレスが 2 つあっても「設定済み�
   expect(signout.x).toBe(list.x);
 });
 
-test("更新の知らせが出ても、折り返して高くなっても、送っても、左ペインの上端がヘッダーの下端にそろう（#757）", async ({ page }) => {
+test("古い版の知らせが出ても、折り返して高くなっても、送っても、知らせと左ペインの上端が、上端に固定したヘッダーの下端にそろう（#757・#760）", async ({ page }) => {
   test.skip(page.viewportSize()!.width < 640, "左ペインを横に並べる幅だけで見る");
   const edges = () =>
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-      return { notice: box(".nd-update")?.bottom ?? 0, headerTop: box(".nd-header")!.top, headerBottom: box(".nd-header")!.bottom, side: box(".nd-side")!.top, sideBottom: box(".nd-side")!.bottom, bar: box(".nd-bar")!.top };
+      const notice = box(".nd-update");
+      return { noticeTop: notice?.top ?? box(".nd-header")!.bottom, noticeHeight: notice?.height ?? 0, headerTop: box(".nd-header")!.top, headerBottom: box(".nd-header")!.bottom, side: box(".nd-side")!.top, sideBottom: box(".nd-side")!.bottom, bar: box(".nd-bar")!.top };
     });
   const expectJoined = async () => {
-    // 知らせの高さは描いた後に測るので、そろうまで待つ
-    await expect.poll(async () => ((e) => [e.headerTop - e.notice, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0]);
+    await expect.poll(async () => ((e) => [e.headerTop, e.noticeTop - e.headerBottom, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0, 0]);
   };
   await openMeWithLongEmails(page);
   await expectJoined();
   expect((await edges()).side).toBe(48);
 
   await stubUpdateWaiting(page);
+  // この版では読めない応答を返す
+  await page.route("https://api.example.com/v1/delegations/list", (route) =>
+    route.request().method() === "OPTIONS" ? route.fallback() : route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: [{ unexpected: true }] }),
+  );
   await page.reload();
   await expect(page.locator(".nd-update")).toBeVisible();
   await expectJoined();
-  const { notice } = await edges();
+  const { noticeHeight } = await edges();
   // 文が長いときと同じく、知らせを折り返させる
   await page.locator(".nd-update > span").first().evaluate((el) => (el.textContent = "長い知らせ".repeat(60)));
   await expectJoined();
-  expect((await edges()).notice).toBeGreaterThan(notice);
+  expect((await edges()).noticeHeight).toBeGreaterThan(noticeHeight);
+  // 本文の列で上に留めるものが使う高さも、折り返した後の高さに変わる
+  const passed = () => page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--nd-update-height")));
+  await expect.poll(async () => Math.abs((await passed()) - (await edges()).noticeHeight)).toBeLessThan(1);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expectJoined();
 });

@@ -8,6 +8,7 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { documentsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
@@ -19,6 +20,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
 import { availableRepositories } from "./project-new-github.tsx";
+import { PaneHeading } from "./settings/settings-pane.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -74,7 +76,7 @@ function NameSection({ project, owner, action, online }: { project: Project; own
       <h2>{t("screens.projectSettings.sections.name")}</h2>
       {owner ? (
         <>
-          <TextField label={t("fields.projects_update.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
+          <TextField label={t("fields.projects_update.name.label")} value={name} onChange={setName} errorKey={errors["name"]} saved={project.name} />
           <p>
             <Button needsConnection={!online} disabled={action.busy} onClick={submit}>
               {t("screens.projectSettings.actions.rename")}
@@ -158,8 +160,8 @@ function DocumentPlaces({ repository, action, online, onSaved }: { repository: R
   };
   return (
     <div data-part="document-places">
-      <TextField label={t("fields.repositories_update.doc_branch.label")} value={branch} onChange={setBranch} errorKey={errors["doc_branch"]} />
-      <TextField label={t("fields.repositories_update.doc_paths.label")} value={places} onChange={setPlaces} errorKey={errors["doc_paths"]} />
+      <TextField label={t("fields.repositories_update.doc_branch.label")} value={branch} onChange={setBranch} errorKey={errors["doc_branch"]} saved={repository.doc_branch ?? ""} />
+      <TextField label={t("fields.repositories_update.doc_paths.label")} value={places} onChange={setPlaces} errorKey={errors["doc_paths"]} saved={repository.doc_paths.join(", ")} />
       <p>
         <Button needsConnection={!online} disabled={action.busy} onClick={save}>
           {t("screens.projectSettings.actions.saveDocumentPlaces")}
@@ -192,6 +194,7 @@ function AddRepository({
   const installations = useScreenRead(spec, client, io);
   const [repo, setRepo] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
+  useUnsaved(repo !== "");
   const candidates =
     installations.kind === "rows" || installations.kind === "empty"
       ? unregisteredRepos(availableRepositories(installations.value), registered.map((r) => r.github_repo))
@@ -257,6 +260,7 @@ type AssignmentProps = {
 function AssignmentSection({ project, frame, owner, action, pending, withdrawalPending, onWithdrawPending }: AssignmentProps) {
   const { t } = useI18n();
   const [to, setTo] = useState("");
+  useUnsaved(to !== "");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [confirming, setConfirming] = useState<"transfer" | "withdraw" | null>(null);
   const [reason, setReason] = useState("");
@@ -502,7 +506,9 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
 
   return (
     <>
-      <h2 data-part="project-title">{project?.name ?? projectNameOf(frame, projectId)}</h2>
+      <PaneHeading item="projects" list={t("settings.team.projects")}>
+        {project?.name ?? projectNameOf(frame, projectId)}
+      </PaneHeading>
       {body}
       <AskDialog action={action} />
     </>

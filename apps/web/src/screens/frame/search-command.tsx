@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { useUnsaved } from "../../ui/draft.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
@@ -85,6 +86,7 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
   const input = useRef<HTMLInputElement>(null);
   const active = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
+  useUnsaved(true);
   // 選んでいる候補の ID。開いている間に一覧が読み直されても、選んだ行を動かさない
   const [picked, setPicked] = useState<string | null>(null);
 

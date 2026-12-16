@@ -75,6 +75,14 @@ describe("Service Worker", () => {
     expect([...sw.stores.get("nd-shell-v2")!.keys()].sort()).toEqual(["/assets/index-abc.js", "/config.json", "/index.html"]);
   });
 
+  it("install で、API の要求（POST）を Service Worker に通さない決まりを足す。足せなくても保存は終える", async () => {
+    const sw = await load(online("first"));
+    const addRoutes = vi.fn(async () => Promise.reject(new TypeError("unsupported")));
+    await sw.lifecycle("install", { addRoutes });
+    expect(addRoutes).toHaveBeenCalledWith({ condition: { requestMethod: "POST" }, source: "network" });
+    expect(await sw.config("nd-shell-v2")).toBe("first");
+  });
+
   it("オフラインでは画面の URL に保存した殻を返し、API は保存から返さない", async () => {
     let up = true;
     const sw = await load((path) => (up ? online("first")(path) : offline()));

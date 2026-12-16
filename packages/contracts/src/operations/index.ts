@@ -2,6 +2,7 @@ import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
+import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
 import { DOCUMENT_OPERATIONS } from "./documents.ts";
 import { EXECUTION_OPERATIONS } from "./execution.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
@@ -38,6 +39,7 @@ export const OPERATIONS = [
   ...LOCAL_OPERATIONS,
   ...SESSION_CONTAINER_OPERATIONS,
   ...NDF_AUTH_OPERATIONS,
+  ...DEV_CONTAINER_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...ORGANIZER_OPERATIONS,

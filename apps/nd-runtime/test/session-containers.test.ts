@@ -190,6 +190,8 @@ describe("始める・停止・再開・削除", () => {
     m.refreshHooks(running);
     await vi.waitFor(() => expect(inputs).toEqual(["// runtime", "// runtime"]));
     expect(refreshes(docker)).toHaveLength(2);
+    // 前の版で始めたコンテナにも、足りない statusLine の設定が入る
+    expect(refreshes(docker)[1]?.join(" ")).toContain("hook-install");
     expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
   });
 
@@ -359,33 +361,44 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     expect(buildStepIn("#4 [docker 1/1] FROM docker\n")).toBeNull();
   });
 
-  /** 組み立ての出力を流し、`release` を呼ぶまで終わらない偽の Docker */
+  /** 組み立ての出力を流し、`release` を呼ぶまで終わらない偽の Docker。`layer` は、層の組み立てが出力を流し終えたら解ける */
   const slowBuild = (docker: FakeDocker) => {
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    let reached = (): void => undefined;
+    const layer = new Promise<void>((resolve) => (reached = resolve));
     const runner: CommandRunner = async (args, opts) => {
       if (args[0] === "build") {
         const base = args.some((a) => a.endsWith("base.Dockerfile"));
         opts?.onOutput?.(base ? "#5 [2/5] RUN apt-get update\n" : "#9 [3/6] RUN npm install -g\n");
-        if (!base) await gate;
+        if (!base) {
+          reached();
+          await gate;
+        }
       }
       return await docker.runner(args, opts);
     };
-    return { runner, release };
+    return { runner, release, layer };
   };
 
   it("組み立ての途中で裏の用意と別のログインが加わっても、組み立ては 1 つのままで、段は戻らずに進み、後から待った方にも今の段を渡す", async () => {
     const docker = fakeDocker();
-    const { runner, release } = slowBuild(docker);
+    const { runner, release, layer } = slowBuild(docker);
     const m = manager(docker, { docker: runner });
     const first: ImageProgress[] = [];
     const started = m.authArgs(["login", "github"], true, "nd-auth-x", (p) => first.push(p));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await layer;
     m.prepareImage();
     // ダイアログを開き直したように、別のログインが途中から待つ
     const later: ImageProgress[] = [];
-    const joined = m.authArgs(["login", "codex"], true, "nd-auth-y", (p) => later.push(p));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    let joined: Promise<string[] | null> = Promise.resolve(null);
+    // 組み立てが終わる前に、今の段が渡るのを待つ
+    await new Promise<void>((resolve) => {
+      joined = m.authArgs(["login", "codex"], true, "nd-auth-y", (p) => {
+        later.push(p);
+        resolve();
+      });
+    });
     release();
     expect(await started).toContain("github");
     expect(await joined).toContain("codex");
@@ -411,8 +424,13 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     const docker = fakeDocker();
     docker.version = "";
     const problems: string[] = [];
-    manager(docker, { onProblem: (reason: string) => problems.push(reason) }).prepareImage();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise<void>((resolve) => {
+      const onProblem = (reason: string): void => {
+        problems.push(reason);
+        resolve();
+      };
+      manager(docker, { onProblem }).prepareImage();
+    });
     expect(docker.calls.filter((c) => c[0] === "build")).toEqual([]);
     expect(problems).toEqual(["image_prepare_failed"]);
   });
@@ -748,6 +766,36 @@ describe("session.sh", () => {
     ["非公開で、だれの Issue でも流す設定", "echo true", ALL, 0],
   ])("clone: %s", async (_name, gh, settings, code) => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
+  });
+
+  it("start: 起動する Claude に、! の入力を頼まず自分で起動する案内を渡す（#782）", async () => {
+    const bin = join(root, "bin");
+    const conversation = SES.replace("ses_", "");
+    await mkdir(join(root, "web"));
+    await mkdir(join(root, ".nd"));
+    await mkdir(bin);
+    await writeFile(join(root, ".claude.json"), JSON.stringify({ projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } }));
+    // 起動の代わりに引数を残し、hook の代わりにセッションファイルを書く
+    const ndf = `#!/bin/sh
+case "$1 $2" in
+"relay spawn") shift 2; printf '%s\\0' "$@" > "${root}/spawned"; mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json" ;;
+"relay account") echo '{"items":[{}]}' ;;
+"relay ls") echo '{"items":[]}' ;;
+*) echo '{"metrics":{}}' ;;
+esac
+`;
+    await writeFile(join(bin, "ndf"), ndf, { mode: 0o755 });
+    for (const name of ["sh", "node"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const code = await new Promise((resolve) =>
+      execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root } }, (error) => resolve(error === null ? 0 : error.code)),
+    );
+    expect(code).toBe(0);
+    const args = (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1);
+    const at = args.indexOf("--append-system-prompt");
+    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
+    // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
+    for (const part of [/画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
   it("hold: 渡した秒だけ待って終わる", async () => {

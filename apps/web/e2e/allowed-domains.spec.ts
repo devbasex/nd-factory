@@ -117,6 +117,13 @@ async function opensTab(page: Page, press: () => Promise<void>) {
   await tab.close();
 }
 
+// チェックを付けて開く。アプリは登録の結果を待たずにタブを開くので、登録を確かめる前に応答を待つ
+async function opensTabAndAllows(page: Page, press: () => Promise<void>) {
+  const created = page.waitForResponse((response) => response.url().endsWith("/v1/allowed_domains/create"));
+  await opensTab(page, press);
+  await (await created).finished();
+}
+
 for (const place of PLACES) {
   test(`${place.name}のリンクは、チェックを付けて開くと、次から確認を出さずに別タブで開く`, async ({ page }) => {
     const world = await serve(page);
@@ -130,7 +137,7 @@ for (const place of PLACES) {
     expect(serverDomains(world)).toEqual([]);
 
     await dialog(page).getByLabel(`今後、${DOMAIN} は確認せずに開く`).check();
-    await opensTab(page, () => dialog(page).getByRole("button", { name: "開く" }).click());
+    await opensTabAndAllows(page, () => dialog(page).getByRole("button", { name: "開く" }).click());
     expect(serverDomains(world)).toEqual([DOMAIN]);
     await opensTab(page, () => link(page, place.link).click());
     await expect(dialog(page)).toHaveCount(0);
@@ -219,7 +226,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(dialog(page).getByRole("checkbox")).toBeChecked();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
-    await opensTab(page, () => page.keyboard.press("Enter"));
+    await opensTabAndAllows(page, () => page.keyboard.press("Enter"));
     expect(serverDomains(world)).toContain(DOMAIN);
   });
 }

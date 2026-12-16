@@ -83,12 +83,12 @@ type Told = { state: "known" } | { state: "none"; detail: string } | { state: "u
  * 値を持たない項目が、どう無いのか。「無し」「取れなかった」「この NDF は知らせない」を言い分ける。
  * 無いことを「問題なし」と見せないためである。値を持つ項目は null
  */
-function useMissing(): (told: Told | undefined) => { kind: "unsupported" | "none" | "unavailable"; short: string; text: string } | null {
+function useMissing(): (told: Told | undefined) => { kind: "unsupported" | "none" | "unavailable"; text: string } | null {
   const { t } = useI18n();
   return (told) => {
-    if (told === undefined) return { kind: "unsupported", short: t("screens.approvalDetail.told.unsupported"), text: t("screens.approvalDetail.told.unsupported") };
-    if (told.state === "none") return { kind: "none", short: t("screens.approvalDetail.told.noneShort"), text: t("screens.approvalDetail.told.none", { detail: told.detail }) };
-    if (told.state === "unavailable") return { kind: "unavailable", short: t("screens.approvalDetail.told.unavailableShort"), text: t("screens.approvalDetail.told.unavailable", { reason: told.reason }) };
+    if (told === undefined) return { kind: "unsupported", text: t("screens.approvalDetail.told.unsupported") };
+    if (told.state === "none") return { kind: "none", text: t("screens.approvalDetail.told.none", { detail: told.detail }) };
+    if (told.state === "unavailable") return { kind: "unavailable", text: t("screens.approvalDetail.told.unavailable", { reason: told.reason }) };
     return null;
   };
 }
@@ -527,40 +527,5 @@ export function Material({ approval }: { approval: Approval }) {
       )}
       <p className="nd-note">{t("screens.approvalDetail.items.digest", { digest: approval.material_digest.slice(0, 8) })}</p>
     </section>
-  );
-}
-
-/** 承認カードの、変更の量・CI・未確認のことの件数。分からないものは、どう分からないかを書く */
-export function ApprovalFacts({ approval }: { approval: Approval }) {
-  const { t } = useI18n();
-  const missing = useMissing();
-  const { material, pull_request: pr, gate } = approval;
-  const size = material?.change_size;
-  const ci = material?.ci;
-  const unverified = material?.unverified;
-  const github = pr?.github ?? null;
-  const changed =
-    size?.state === "known"
-      ? t("screens.approvalDetail.items.changeSize", { files: String(size.files), additions: String(size.additions), deletions: String(size.deletions) })
-      : size === undefined && github !== null
-        ? t("screens.approvalDetail.items.diff", { files: github.changed_files, lines: github.changed_lines })
-        : missing(size)!.short;
-  const result = ci?.state === "known" ? t(TOLD_CI_KEYS[ci.result]) : ci === undefined && github !== null ? t(CI_KEYS[github.ci]) : missing(ci)!.short;
-  const included = material?.included_pulls;
-  return (
-    <DetailList
-      items={[
-        ...(gate === "release"
-          ? [{ name: t("screens.approvalDetail.tabs.pulls"), value: included?.state === "known" ? t("screens.approvalDetail.items.count", { count: included.items.length }) : missing(included)!.short }]
-          : [
-              { name: t("screens.approvalDetail.items.changes"), value: changed },
-              { name: t("screens.approvalDetail.items.ci"), value: result },
-            ]),
-        {
-          name: t("screens.approvalDetail.items.unverified"),
-          value: unverified?.state === "known" ? t("screens.approvalDetail.items.count", { count: unverified.items.length }) : missing(unverified)!.short,
-        },
-      ]}
-    />
   );
 }

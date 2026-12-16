@@ -1,0 +1,251 @@
+import { stat } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+import { createClock } from "@nd-factory/core/clock";
+import { type DevContainer, DEV_CONTAINER_NAME_MAX, DEV_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
+import { z } from "zod";
+import { createCollectorContext, createDockerRunner } from "./collect.ts";
+import type { CommandResult, CommandRunner } from "./command.ts";
+import type { Io } from "./io.ts";
+import { readState, readTextOrNull, writeFileAtomic } from "./state.ts";
+
+// 利用者の開発コンテナの一覧（docs/nd-factory/detail/machines.md の「開発コンテナの一覧」）。
+// Docker は、だれがコンテナを作ったかを記録しない。自分のものと確かめられないコンテナは、名前も数も送らず、中でコマンドも動かさない。
+// ここではコンテナの中に何も置かない。打つのは、Claude Code と Node.js の有無を見る `docker exec` だけである
+
+/** nd ランタイムが作ったコンテナのラベル（session-containers.ts が付ける） */
+const MANAGED_LABEL = "dev.nd-factory.machine";
+const COMPOSE_PROJECT = "com.docker.compose.project";
+const DEVCONTAINER_FOLDER = "devcontainer.local_folder";
+/** コンテナを起こしたフォルダのラベル */
+const FOLDER_LABELS = ["com.docker.compose.project.working_dir", DEVCONTAINER_FOLDER] as const;
+const NODE_MIN_MAJOR = 24;
+const TIMEOUT_MS = 10_000;
+export const DEV_CONTAINERS_POLL_MS = 60_000;
+/** 持ち主が `dev-containers` で書くファイル（`state.json` を書くのは `run` だけなので分ける） */
+const CHOICES_FILE = "dev-containers.json";
+
+/** `docker exec` が、コマンドを起動できなかったときの終了コード。`sh` の無いコンテナに当たる */
+const NOT_STARTED: readonly number[] = [126, 127];
+
+const INSPECT =
+  '{"id":{{json .Id}},"name":{{json .Name}},"running":{{json .State.Running}},"paused":{{json .State.Paused}},"started_at":{{json .State.StartedAt}},"read_only":{{json .HostConfig.ReadonlyRootfs}},"labels":{{json .Config.Labels}}}';
+
+/** PATH と、どの利用者のホームにもある置き場から、`claude` と `node` を探す。何も書かない。最後の `end` が、終わりまで動いた印 */
+const PROBE = `while IFS=: read -r _ _ _ _ _ h _; do
+  PATH="$PATH:$h/.local/bin:$h/.claude/local"
+  for b in "$h"/.nvm/versions/node/*/bin; do PATH="$PATH:$b"; done
+done < /etc/passwd
+command -v claude > /dev/null 2>&1 && echo claude
+set -f
+IFS=:
+for d in $PATH; do [ -x "$d/node" ] && "$d/node" --version 2> /dev/null; done
+echo end`;
+
+const inspected = z.object({
+  id: z.string().regex(/^[0-9a-f]{64}$/),
+  name: z.string().transform((name) => name.replace(/^\//, "")),
+  running: z.boolean(),
+  paused: z.boolean(),
+  started_at: z.string(),
+  read_only: z.boolean(),
+  labels: z.record(z.string(), z.string()).nullable().transform((labels) => labels ?? {}),
+});
+type Inspected = z.infer<typeof inspected>;
+
+type Probe = { readonly claude: boolean; readonly node: boolean };
+/** 中を見た結果。コンテナを起動し直すまで、1 回だけ見る */
+export type ProbeCache = Map<string, Probe>;
+
+/** 一覧から外した理由。`nd-runtime dev-containers` だけが出し、サービスへは送らない */
+type ExcludedReason = "managed" | "not_mine" | "not_seen_running" | "no_claude" | "unreadable";
+export type DevContainerScan = {
+  readonly listed: readonly DevContainer[];
+  readonly excluded: readonly { readonly id: string; readonly name: string; readonly reason: ExcludedReason }[];
+};
+
+export type DevContainerDeps = {
+  docker: CommandRunner;
+  /** nd ランタイムを動かす OS ユーザー */
+  uid: number;
+  collectorName: string;
+  /** ファイルかディレクトリの実体の持ち主。無ければ null（テストは差し替える） */
+  ownerOf?: ((path: string) => Promise<number | null>) | undefined;
+  signal?: AbortSignal | undefined;
+};
+
+export type DevContainerHints = {
+  /** 持ち主が `add` で選んだコンテナの ID */
+  readonly added: ReadonlySet<string>;
+  /** 一度でも一覧に出たコンテナの ID */
+  readonly known: ReadonlySet<string>;
+  /** 設置の手順を済ませ、会話を集めているコンテナの ID */
+  readonly collected: ReadonlySet<string>;
+};
+
+const statOwner = async (path: string): Promise<number | null> => {
+  try {
+    return (await stat(path)).uid;
+  } catch {
+    return null;
+  }
+};
+
+/** Docker のソケットの実体の持ち主が自分か。ソケットでない接続先（tcp・ssh）と、確かめられないときは偽 */
+async function ownsDocker(deps: DevContainerDeps, run: (args: readonly string[]) => Promise<CommandResult | null>): Promise<boolean> {
+  const result = await run(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]);
+  const path = result?.code === 0 ? /^unix:\/\/(\/.+)$/.exec(result.stdout.trim())?.[1] : undefined;
+  return path !== undefined && (await (deps.ownerOf ?? statOwner)(path)) === deps.uid;
+}
+
+/** 自分のコンテナか。`docker inspect` の値と PC のファイルだけで決め、コンテナの中では何も動かさない */
+async function isMine(container: Inspected, ownDocker: boolean, added: ReadonlySet<string>, deps: DevContainerDeps): Promise<boolean> {
+  if (ownDocker || added.has(container.id)) return true;
+  const folders = FOLDER_LABELS.flatMap((label) => container.labels[label] ?? []).filter((path) => isAbsolute(path));
+  const owners = (await Promise.all(folders.map(deps.ownerOf ?? statOwner))).filter((owner) => owner !== null);
+  // ラベルのフォルダの持ち主が食い違うときは、自分のものとしない
+  return owners.length > 0 && owners.every((owner) => owner === deps.uid);
+}
+
+/** 動いているコンテナの中に、Claude Code と Node.js 24 以降があるか。確かめられなければ null。自分のものと確かめた後にだけ呼ぶ */
+async function probe(id: string, run: (args: readonly string[]) => Promise<CommandResult | null>): Promise<Probe | null> {
+  const result = await run(["exec", "--user", "0", id, "sh", "-c", PROBE]);
+  if (result === null) return null;
+  if (NOT_STARTED.includes(result.code)) return { claude: false, node: false };
+  const lines = result.stdout.trimEnd().split("\n");
+  if (result.code !== 0 || lines.at(-1) !== "end") return null;
+  return { claude: lines.includes("claude"), node: lines.some((line) => Number(/^v(\d+)\./.exec(line)?.[1] ?? 0) >= NODE_MIN_MAJOR) };
+}
+
+function sourceOf(labels: Readonly<Record<string, string>>): DevContainer["source"] {
+  // フォルダのパスは送らず、最後の名前だけにする
+  const folder = labels[DEVCONTAINER_FOLDER]?.split(/[/\\]/).findLast((part) => part !== "");
+  if (folder !== undefined) return { kind: "devcontainer", name: folder.slice(0, DEV_CONTAINER_NAME_MAX) };
+  const project = labels[COMPOSE_PROJECT] ?? "";
+  return project === "" ? null : { kind: "compose", name: project.slice(0, DEV_CONTAINER_NAME_MAX) };
+}
+
+function stateOf(container: Inspected, found: Probe, collected: ReadonlySet<string>): DevContainer["state"] {
+  if (collected.has(container.id)) return "shown";
+  if (container.read_only) return "read_only";
+  return found.node ? "not_installed" : "node_missing";
+}
+
+/** PC のコンテナを、一覧に出すものと、外すもの（理由つき）に分ける。`docker` を使えなければ null。止める合図のほかでは投げない */
+export async function scanDevContainers(deps: DevContainerDeps, hints: DevContainerHints, cache: ProbeCache): Promise<DevContainerScan | null> {
+  const run = async (args: readonly string[]): Promise<CommandResult | null> => {
+    try {
+      return await deps.docker(args, { timeoutMs: TIMEOUT_MS, ...(deps.signal === undefined ? {} : { signal: deps.signal }) });
+    } catch {
+      deps.signal?.throwIfAborted();
+      return null;
+    }
+  };
+  const ps = await run(["ps", "--all", "--no-trunc", "--quiet"]);
+  if (ps === null || ps.code !== 0) return null;
+  const ids = ps.stdout.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
+  if (ids.length === 0) return { listed: [], excluded: [] };
+  // 間に消えたコンテナがあると終了コードは 1 になるが、残りの行は出る
+  const shown = await run(["container", "inspect", "--format", INSPECT, ...ids]);
+  const containers = (shown?.stdout ?? "").split("\n").flatMap((line) => (line.trim() === "" ? [] : [inspected.parse(JSON.parse(line))]));
+  if (containers.length === 0) return null;
+
+  const ownDocker = await ownsDocker(deps, run);
+  const judge = async (container: Inspected): Promise<DevContainer | ExcludedReason> => {
+    if (container.labels[MANAGED_LABEL] !== undefined || container.name === deps.collectorName) return "managed";
+    if (!(await isMine(container, ownDocker, hints.added, deps))) return "not_mine";
+    const item = { docker_container_id: container.id, name: container.name.slice(0, DEV_CONTAINER_NAME_MAX), source: sourceOf(container.labels) };
+    if (!container.running || container.paused) return hints.known.has(container.id) ? { ...item, state: "stopped" } : "not_seen_running";
+    const key = `${container.id} ${container.started_at}`;
+    const found = cache.get(key) ?? (await probe(container.id, run));
+    if (found === null) return "unreadable";
+    cache.set(key, found);
+    return found.claude ? { ...item, state: stateOf(container, found, hints.collected) } : "no_claude";
+  };
+  const judged = await Promise.all(containers.map(async (container) => ({ container, verdict: await judge(container) })));
+  judged.sort((a, b) => a.container.name.localeCompare(b.container.name));
+  return {
+    listed: judged.flatMap(({ verdict }) => (typeof verdict === "string" ? [] : [verdict])).slice(0, DEV_CONTAINERS_MAX),
+    excluded: judged.flatMap(({ container, verdict }) => (typeof verdict === "string" ? [{ id: container.id, name: container.name, reason: verdict }] : [])),
+  };
+}
+
+// ---- 持ち主が PC で選ぶこと（`nd-runtime dev-containers`） ----
+
+const choicesSchema = z.object({
+  /** `add` で選んだコンテナの ID。名前でなく ID で覚え、同じ名前で作られたほかの人のコンテナを含めない */
+  added: z.array(z.string()),
+  /** 最後に `dev-containers` を打った時刻（ミリ秒）。`run` は、これが進んだら中を見直す */
+  rechecked_at: z.number(),
+});
+export type DevContainerChoices = z.infer<typeof choicesSchema>;
+
+/** 選んだことを読む。無いか壊れていれば、何も選んでいないものとする（出さない側に倒す） */
+export async function readDevContainerChoices(dir: string): Promise<DevContainerChoices> {
+  const none = { added: [], rechecked_at: 0 };
+  try {
+    const text = await readTextOrNull(join(dir, CHOICES_FILE));
+    return text === null ? none : choicesSchema.parse(JSON.parse(text));
+  } catch {
+    return none;
+  }
+}
+
+const STATE_LABELS: Record<DevContainer["state"], string> = {
+  not_installed: "起動中・会話は表示していません",
+  shown: "起動中・会話を表示しています",
+  node_missing: "起動中・コンテナに Node.js 24 以降をインストールすると表示できます",
+  read_only: "起動中・読み取り専用のコンテナなので表示できません。書き込めるように再作成してください",
+  stopped: "停止中・起動すると表示できます",
+};
+const REASON_LABELS: Record<ExcludedReason, string> = {
+  managed: "nd ランタイムが作成したコンテナです",
+  not_mine: "自分のコンテナと確認できません。自分のコンテナなら、dev-containers add <名前> を実行してください",
+  not_seen_running: "停止中です。起動すると確認します",
+  no_claude: "Claude Code がありません",
+  unreadable: "コンテナの中を確認できませんでした。もう一度実行してください",
+};
+
+/** `dev-containers [add <名前>]`: 開発コンテナを見直し、一覧に出すものと、外したものを理由と一緒に出す。`add` は、名前か ID のコンテナを自分のものとして選ぶ */
+export async function devContainersCommand(dir: string, add: string | null, io: Io, over: Partial<Pick<DevContainerDeps, "docker" | "ownerOf">> & { nowMs?: () => number } = {}): Promise<number> {
+  const state = await readState(dir);
+  if (state === null) {
+    io.err("まだ登録していません。init と register を実行してください");
+    return 1;
+  }
+  const seen = state.dev_containers ?? [];
+  const docker = over.docker ?? createDockerRunner();
+  const deps: DevContainerDeps = { docker, uid: io.uid, collectorName: createCollectorContext(docker, io.env, "").name, ownerOf: over.ownerOf };
+  let { added } = await readDevContainerChoices(dir);
+  const cache: ProbeCache = new Map();
+  const scan = () =>
+    scanDevContainers(deps, { added: new Set(added), known: new Set(seen.map((c) => c.docker_container_id)), collected: new Set(seen.flatMap((c) => (c.shown ? [c.docker_container_id] : []))) }, cache);
+  let found = await scan();
+  if (found === null) {
+    io.err("docker を使えません。Docker が動いているかを確認してください");
+    return 1;
+  }
+  if (add !== null) {
+    const all = [...found.listed.map((c) => ({ id: c.docker_container_id, name: c.name, reason: null })), ...found.excluded];
+    const target = all.find((c) => c.name === add || c.id === add);
+    if (target === undefined) {
+      io.err(`コンテナがありません: ${add}`);
+      return 1;
+    }
+    if (target.reason === "managed") {
+      io.err(`nd ランタイムが作成したコンテナは追加できません: ${add}`);
+      return 1;
+    }
+    // もう無いコンテナの ID は残さない
+    added = [...new Set([...added.filter((id) => all.some((c) => c.id === id)), target.id])];
+    found = (await scan()) ?? found;
+    io.out(`自分のコンテナとして追加しました: ${target.name}`);
+  }
+  await writeFileAtomic(join(dir, CHOICES_FILE), `${JSON.stringify({ added, rechecked_at: (over.nowMs ?? createClock().epochMs)() })}\n`, 0o600);
+  io.out("画面に出す開発コンテナ:");
+  if (found.listed.length === 0) io.out("  （なし）");
+  for (const { name, state } of found.listed) io.out(`  ${name}: ${STATE_LABELS[state]}`);
+  io.out("画面に出さないコンテナ（この一覧は PC の中だけに出し、サービスへは送りません）:");
+  if (found.excluded.length === 0) io.out("  （なし）");
+  for (const { name, reason } of found.excluded) io.out(`  ${name}: ${REASON_LABELS[reason]}`);
+  return 0;
+}

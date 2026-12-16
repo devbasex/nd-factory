@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { withGivenName } from "../src/screens/local/group-sessions.ts";
-import { barFacts, byMachine, byState, containersWithoutSession, inTeam, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
+import { barFacts, byMachine, byState, containersWithoutSession, inTeam, isMoving, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
 
 // 枠の一覧・チームの切り替え・下端の帯の中身の決め方
 
@@ -31,6 +31,16 @@ describe("一覧の状態", () => {
       ["unknown", ["none"]],
       ["stopped", ["ended"]],
     ]);
+  });
+
+  it("応答を終えても裏の作業が残る会話は実行中にし、今の状態だと確かめられる間だけ、動いている印を出す", () => {
+    const behind = (over: Partial<SessionRow> = {}) => inState("waiting", { state: { kind: "waiting", at: AT, background: { count: 1, since: AT } }, ...over });
+    const moving = (row: SessionRow, over: Partial<ListSource> = {}) => listed([row], over).map((r) => [r.state, isMoving(r)]);
+    expect(moving(behind())).toEqual([["running", true]]);
+    expect(moving(inState("waiting"))).toEqual([["idle", false]]);
+    expect(moving(behind(), { machines: [machine("pc", { state: "offline" })] })).toEqual([["running", false]]);
+    expect(moving(behind(), { now: NOW + 181_000 })).toEqual([["running", false]]);
+    expect(moving(behind({ container_id: "dev-1", place_state: "stopped" }))).toEqual([["stopped", false]]);
   });
 
   it("止まったか消えたコンテナは、最後の状態によらず停止中にし、会話が終わっただけのものと分ける", () => {

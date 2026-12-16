@@ -44,11 +44,13 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "auth_login", "auth_states"];
+const LOCAL_ROWS = ["machine_count", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "auth_login", "auth_states", "dev_containers"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
 const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval"];
+// シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
+const SECRET_ROWS = ["secret", "secret_value", "secret_name"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -78,7 +80,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -406,7 +408,7 @@ describe("行の形（受け入れ条件 8）", () => {
 });
 
 describe("TABLES", () => {
-  it("11 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
+  it("12 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
     expect(Object.keys(TABLES)).toEqual([...TABLE_PURPOSES]);
     for (const spec of Object.values(TABLES)) {
       expect(spec.suffix).toBe(`db-${spec.purpose}`);
@@ -468,6 +470,36 @@ describe("TABLES", () => {
   it("並びの鍵の有無と行の種類の skPattern が合わないと投げる", () => {
     expect(() => defineTables(base.map((t) => (t.purpose === "idempotency" ? { ...t, rows: [{ ...idem, skPattern: /.*/ }] } : t)))).toThrow(TableSpecError);
     expect(() => defineTables(base.map((t) => (t.purpose === "usage" ? { ...t, rows: [{ ...cost, skPattern: null }] } : t)))).toThrow(TableSpecError);
+  });
+});
+
+describe("シークレットの行（#754）", () => {
+  it.each(["usr", "prj", "team"])("%s を置き場にでき、3 つの行が同じ区切りに入る", (kind) => {
+    const holder_id = id(kind, 1);
+    for (const name of SECRET_ROWS) {
+      const row = { ...ROW_CASES[name]!.sample, holder_id };
+      expect(ROW_CASES[name]!.schema.safeParse(row).success).toBe(true);
+      expect(keyOf(name, row).pk).toBe(`HOLDER#${holder_id}`);
+    }
+  });
+
+  it("手元のマシンは置き場にできない", () => {
+    for (const name of SECRET_ROWS) expect(ROW_CASES[name]!.schema.safeParse({ ...ROW_CASES[name]!.sample, holder_id: id("mch", 1) }).success).toBe(false);
+  });
+
+  it.each(["npm_token", "1TOKEN", "A-B", "A=B", ""])("環境変数の名前でない %j を断る", (name) => {
+    for (const row of ["secret", "secret_name"]) expect(ROW_CASES[row]!.schema.safeParse({ ...ROW_CASES[row]!.sample, name }).success).toBe(false);
+  });
+
+  it("一覧が読む行は、平文も暗号文も持たない", () => {
+    const parsed = ROW_CASES["secret"]!.schema.parse({ ...ROW_CASES["secret"]!.sample, value: "x", ciphertext: new Uint8Array([1]) });
+    expect(Object.keys(parsed as object)).not.toEqual(expect.arrayContaining(["value"]));
+    expect(Object.keys(parsed as object)).not.toEqual(expect.arrayContaining(["ciphertext"]));
+  });
+
+  it("暗号文は 1〜6,144 バイトだけを受ける", () => {
+    const accepts = (size: number) => ROW_CASES["secret_value"]!.schema.safeParse({ ...ROW_CASES["secret_value"]!.sample, ciphertext: new Uint8Array(size) }).success;
+    expect([0, 1, 6_144, 6_145].map(accepts)).toEqual([false, true, true, false]);
   });
 });
 

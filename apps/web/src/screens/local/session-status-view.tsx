@@ -67,33 +67,45 @@ function BarCell({ cell, now, stale }: { cell: StatusCell; now: number; stale: b
         </span>
       );
     }
+    case "effort":
+      return <span data-cell="effort">{t("local.status.effort", { effort: cell.text })}</span>;
+    case "version":
+      return <span data-cell="version">{t("local.status.version", { version: cell.text })}</span>;
+    case "account":
+      return <span data-cell="account">{t("local.status.account", { account: cell.text })}</span>;
     default:
-      return <span data-cell={cell.id}>{cell.id === "effort" ? t("local.status.effort", { effort: cell.text }) : cell.text}</span>;
+      return <span data-cell={cell.id}>{cell.text}</span>;
   }
 }
 
-/** R17 の見出しの status の行。出す項目が 1 つも無ければ描かない（リポジトリとブランチは置き場の行が出す） */
+/**
+ * 閉じている間に隠す幅。`narrow` は行が狭いとき（スマートフォンの幅か、左の列や右のパネルで狭まったとき）だけ隠し、`always` はどの幅でも隠す。無い項目はいつも出す。
+ * 更新の時刻は、古い値の印のときだけいつも出す
+ */
+const FOLDED: Partial<Record<StatusCell["id"], "narrow" | "always">> = { effort: "narrow", cost: "narrow", limit_7d: "narrow", updated: "always", version: "always", account: "always" };
+
+/** R17 の入力欄のすぐ下の、status の 1 行。出す項目が 1 つも無ければ描かない（リポジトリとブランチは見出しの置き場の行が出す） */
 export function SessionStatusBar({ status, now }: { status: LocalSessionStatus | null; now: number }) {
   const { t } = useI18n();
-  const { cells, stale } = statusCells(status, now);
-  const row = cells.filter((cell) => !["workspace", "version", "account"].includes(cell.id));
-  const details = cells.flatMap((cell) => {
-    if (cell.id === "version") return [t("local.status.version", { version: cell.text })];
-    return cell.id === "account" ? [t("local.status.account", { account: cell.text })] : [];
-  });
-  if (row.length === 0 && details.length === 0) return null;
+  const [open, setOpen] = useState(false);
+  const { cells: all, stale } = statusCells(status, now);
+  const cells = all.filter((cell) => cell.id !== "workspace").map((cell) => ({ cell, fold: stale && cell.id === "updated" ? undefined : FOLDED[cell.id] }));
+  // 隠すものが無い幅では、開くボタンも出さない
+  const folds = new Set(cells.map(({ fold }) => fold));
+  if (cells.length === 0) return null;
   return (
-    <div className="nd-status" role="group" aria-label={t("local.status.label")} data-stale={stale}>
-      {row.map((cell) => (
-        <BarCell key={cell.id} cell={cell} now={now} stale={stale} />
+    <div className="nd-status" role="group" aria-label={t("local.status.label")} data-stale={stale} data-open={open}>
+      {cells.map(({ cell, fold }) => (
+        <span key={cell.id} className="nd-status-item" data-fold={fold}>
+          <BarCell cell={cell} now={now} stale={stale} />
+        </span>
       ))}
-      {stale && !row.some((cell) => cell.id === "updated") ? <span className="nd-note">{t("local.status.stale")}</span> : null}
-      {details.length === 0 ? null : (
-        <details>
-          <summary>{t("local.status.details")}</summary>
-          <span>{details.join("・")}</span>
-        </details>
-      )}
+      {stale && !cells.some(({ cell }) => cell.id === "updated") ? <span className="nd-status-item nd-note">{t("local.status.stale")}</span> : null}
+      {folds.has("always") || folds.has("narrow") ? (
+        <button type="button" data-for={folds.has("always") ? undefined : "narrow"} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {t("local.status.details")}
+        </button>
+      ) : null}
     </div>
   );
 }
