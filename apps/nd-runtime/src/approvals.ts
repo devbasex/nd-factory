@@ -168,7 +168,7 @@ const RELEASE_STEP = "release";
 export type ReleaseApproval = Approval & { level: string };
 const releaseSchema = z.looseObject({ name: text.min(1), reason: text.min(1), pulls: z.array(z.unknown()).nullish() });
 
-/** バージョンを出すかを人に聞いている項目（`ndf queue --status`）の資料。読めない形なら null */
+/** バージョンを出すかを人に聞いている項目（`ndf supervisor --status`）の資料。読めない形なら null */
 export function releaseOf(item: unknown): ReleaseApproval | null {
   const read = releaseSchema.safeParse(item).data;
   if (read === undefined) return null;

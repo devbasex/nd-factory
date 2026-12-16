@@ -110,7 +110,7 @@ import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
 import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
-import { readSessionQueue } from "./session-queues.ts";
+import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -532,8 +532,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
   const sessionQueues = new Map<string, SessionQueue>();
   const sentQueues = new Map<string, string>();
-  /** キューに題の無い Issue の、GitHub から読めた題（セッションの ID ごと） */
-  const issueTitles = new Map<string, Map<number, string>>();
+  /** GitHub から読めた、Issue の題と、止まった実行が済んだか（セッションの ID ごと） */
+  const issueFacts = new Map<string, IssueFacts>();
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
   let concurrencySettings: ConcurrencySettings | null = null;
@@ -546,8 +546,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     let changed = false;
     const read = new Map<string, SessionQueue | null>();
     for (const { session_id } of running) {
-      const known = issueTitles.get(session_id) ?? new Map<number, string>();
-      issueTitles.set(session_id, known);
+      const known = issueFacts.get(session_id) ?? newIssueFacts();
+      issueFacts.set(session_id, known);
       const mask = await sessionContainers.maskOf(session_id);
       const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, signal);
       read.set(session_id, queue);
@@ -556,7 +556,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       changed = true;
     }
     for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
-    for (const session_id of issueTitles.keys()) if (!read.has(session_id)) issueTitles.delete(session_id);
+    for (const session_id of issueFacts.keys()) if (!read.has(session_id)) issueFacts.delete(session_id);
     for (const session_id of appliedLimits.keys()) if (!read.has(session_id)) appliedLimits.delete(session_id);
     await balanceQueues(read);
     return changed;
@@ -572,7 +572,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const load of loads) {
       const limit = allotted.limits.get(load.id);
       if (load.running === null || !load.planned || limit === undefined || limit === load.limit) continue;
-      const applied = await applyLimit(collector.docker, sessionNames(load.id, initial.machine_id ?? "").container, limit, signal);
+      const applied = await applyLimit(collector.docker, sessionNames(load.id, initial.machine_id ?? "").container, limit, read.get(load.id)?.command ?? "supervisor", signal);
       if (applied === "applied") appliedLimits.set(load.id, limit);
       else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
     }
@@ -1435,7 +1435,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestAtMs = now();
     lastRequestKind = "session_instructions";
     sessionInstructionsDue = false;
-    const result = await sendSigned("session_instructions/list", { teams: true, secrets: true, consultations: true }, ctx);
+    const result = await sendSigned("session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true }, ctx);
     const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;

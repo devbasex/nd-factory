@@ -1,4 +1,4 @@
-import { NDF_QUEUE_STATUS_ARGS, NDF_STATUS_ARGS, NDF_STATUS_VERSION, ndfQueueAskArgs, ndfQueueRelease, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
+import { NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAskArgs, ndfSupervisorRelease } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
@@ -30,9 +30,18 @@ const failureSchema = z.looseObject({ cause: z.looseObject({ kind: z.string(), d
 /** 答えのコマンドを打つ。終了コードと NDF の理由の文だけを返す。止める合図のほかでは投げない */
 export const runNdfCommand = (ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<NdfCommandResult> => runNdf(ndf, path, ndfRunArgs(command), signal);
 
+/** `ndf supervisor` を打つ。改名の前の版は、知らない名前を引数の誤りとして何もせずに断るので、前の名前で打ち直す */
+const supervisorOf =
+  (ndf: CommandRunner): CommandRunner =>
+  async (args, opts) => {
+    const [name, before] = NDF_SUPERVISOR_NAMES;
+    const result = await ndf(args, opts);
+    return result.code === USAGE_ERROR_CODE ? await ndf(args.map((arg) => (arg === name ? before : arg)), opts) : result;
+  };
+
 /** リリースの確認の答えを、人の要望として次の判断へ渡す。止める合図のほかでは投げない */
 export const answerRelease = (ndf: CommandRunner, path: string, level: string, answer: { word: "approved" | "request_changes"; reason: string | null }, signal?: AbortSignal): Promise<NdfCommandResult> =>
-  runNdf(ndf, path, ndfQueueAskArgs(answer.word === "approved" ? `${level.toUpperCase()} で出す` : `まだ出さない。理由: ${answer.reason ?? ""}`), signal);
+  runNdf(supervisorOf(ndf), path, ndfSupervisorAskArgs(answer.word === "approved" ? `${level.toUpperCase()} で出す` : `まだ出さない。理由: ${answer.reason ?? ""}`), signal);
 
 async function runNdf(ndf: CommandRunner, path: string, args: readonly string[], signal?: AbortSignal): Promise<NdfCommandResult> {
   let result: CommandResult;
@@ -63,17 +72,17 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
 }
 
 /**
- * 1 つのリポジトリで、`ndf queue` がバージョンを出すかを人に聞いているもの。無ければ空、読めなければ null。
- * `ndf queue` の無い版と、計画の無いリポジトリは空にする。止める合図のほかでは投げない
+ * 1 つのリポジトリで、`ndf supervisor` がバージョンを出すかを人に聞いているもの。無ければ空、読めなければ null。
+ * `ndf supervisor` の無い版と、計画の無いリポジトリは空にする。止める合図のほかでは投げない
  */
 export async function readReleases(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<ReleaseApproval[] | null> {
   try {
-    const result = await ndf(NDF_QUEUE_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
     const output = ndfStatusOutput.safeParse(JSON.parse(result.stdout));
     if (!output.success || output.data.metrics.status_version !== NDF_STATUS_VERSION) return [];
     return output.data.items.flatMap((item) => {
-      const release = ndfQueueRelease.safeParse(item).data;
+      const release = ndfSupervisorRelease.safeParse(item).data;
       // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
       return release === undefined || (release.repo != null && release.repo !== path) ? [] : (releaseOf(release) ?? []);
     });

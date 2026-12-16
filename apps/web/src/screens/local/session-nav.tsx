@@ -14,10 +14,10 @@ import { placementLabel } from "./group-sessions.ts";
 import { MovingMark } from "./session-activity-view.tsx";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
-import { NewSessionDialog, NewSessionWriterContext } from "./new-session-dialog.tsx";
+import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
-import { byMachine, byState, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
+import { byMachine, byState, currentConversation, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { withoutPanel } from "./side-panel.tsx";
 
 // 枠の左の列のセッションの一覧（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。行から会話（R17）を開く
@@ -305,6 +305,30 @@ function RowControl({ client, io, container, machine, feed, returnTo }: { client
       <ControlNotices control={control} />
     </>
   );
+}
+
+type Listed = Pick<SessionFeed, "rows" | "withoutSession">;
+
+// セッションのコンテナの行。1 つのコンテナに会話が複数あれば、今の会話のもの
+function rowOfContainer({ rows, withoutSession }: Listed, container: ContainerRow): ListedSession | undefined {
+  const listed = [...rows, ...withoutSession];
+  const current = currentConversation(listed.map(({ row }) => row), { machine_id: container.machine_id, container_id: container.session_id });
+  return listed.find(({ row }) => row === current);
+}
+
+/** 動いているセッションを開くパス。会話がまだ無ければ、準備の段階を出す場所 */
+export function containerPath(feed: Listed, container: ContainerRow): string {
+  const listed = rowOfContainer(feed, container);
+  return listed === undefined ? preparingPath(container.machine_id, container.session_id) : sessionPath(listed.row);
+}
+
+/** セッションのコンテナの、一覧と同じ名前 */
+export function useSessionName(feed: Listed): (container: ContainerRow) => string {
+  const { locale, timeZone } = useI18n();
+  return (container) => {
+    const listed = rowOfContainer(feed, container);
+    return listed === undefined ? (container.name ?? container.repository) : nameOf(listed, { locale, timeZone });
+  };
 }
 
 /** 会話（R17）のパス */

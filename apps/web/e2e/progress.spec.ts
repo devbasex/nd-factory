@@ -5,7 +5,7 @@ import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
-// 会話のどこを見ていても見える、ndf run と ndf queue の進み（#761）。広い幅は右のパネル、狭い幅は上に留めた帯で確かめる
+// 会話のどこを見ていても見える、ndf run と ndf supervisor の進み（#761）。広い幅は右のパネル、狭い幅は上に留めた帯で確かめる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";

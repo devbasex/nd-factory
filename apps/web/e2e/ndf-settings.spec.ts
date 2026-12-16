@@ -58,7 +58,7 @@ async function serve(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld>
         problem: null,
         unsaved: null,
         name: "画面の直し",
-        repository_facts: null,
+        repository_facts: null, continued_run: null, dismissed_runs: [],
         consultation: null,
         created_at: "2026-01-02T00:00:00.000Z",
         updated_at: "2026-01-02T00:00:00.000Z",

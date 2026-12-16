@@ -4,8 +4,10 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NewSessionDialog, NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { type SessionCleanup, SessionCleanupContext } from "../src/screens/local/session-cleanup.tsx";
 import { SessionStartPanel } from "../src/screens/local/session-start.tsx";
-import { click, render, typeInto, unmountAll } from "./support/render.tsx";
+import { useLocation } from "react-router";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // 新しいセッションのダイアログと開始の画面（#627）
 
@@ -39,6 +41,11 @@ const container = (sessionId: string, over: Record<string, unknown> = {}) => ({
   updated_at: "2026-01-02T23:59:00.000Z",
   ...over,
 });
+
+function Where() {
+  return <output data-where={useLocation().pathname} />;
+}
+const whereIn = (host: HTMLElement) => host.querySelector("[data-where]")?.getAttribute("data-where");
 
 const feedOf = (over: Partial<SessionFeed> = {}): SessionFeed => ({
   ...NO_FEED,
@@ -87,6 +94,7 @@ describe("新しいセッションのダイアログ", () => {
     const { host } = render(
       <NewSessionWriterContext value={{ client: { call }, io: IO } as never}>
         <NewSessionDialog open onClose={() => {}} feed={feed} teamId={TEAM} owned={[{ team_id: TEAM }]} />
+        <Where />
       </NewSessionWriterContext>,
     );
     await act(async () => {});
@@ -100,6 +108,48 @@ describe("新しいセッションのダイアログ", () => {
     };
     return { host, field, start };
   };
+  const pick = (select: Element, value: string) =>
+    act(async () => {
+      (select as HTMLSelectElement).value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const TALKING = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
+  const existingIn = (host: HTMLElement) => host.querySelector('[data-part="existing-session"]');
+
+  it("同じリポジトリの動いているセッションがあれば、名前と開くボタンを出し、押すと作らずにその会話へ移る。開始で 2 つ目も作れる", async () => {
+    const row = { machine_id: MACHINE, container_id: TALKING, session_id: "claude-1", agent_id: null, role: "organizer", started_at: "2026-01-02T23:00:00.000Z" };
+    const feed = feedOf({
+      machines: [machine("acme-pc", { machine_id: MACHINE })] as never,
+      containers: [container(SELF, { state: "stopped" }), container(TALKING, { name: "ログインの改善" })] as never,
+      rows: [{ row, name: "ログインの改善", nameIsStartedAt: false }] as never,
+    });
+    const { host, start } = await show(feed);
+    expect(existingIn(host)?.textContent).toContain("ログインの改善");
+    expect(await start()).toHaveLength(1);
+
+    const opened = await show(feed);
+    click(buttonNamed(existingIn(opened.host) as HTMLElement, "開く"));
+    expect(whereIn(opened.host)).toBe(`/m/${MACHINE}/c/${TALKING}/sessions/claude-1`);
+  });
+
+  it("停止中のセッションだけなら、最後に使ったものを出し、押すと再開できる準備の画面へ移る", async () => {
+    const containers = [container(SELF, { state: "stopped", name: "前の作業", updated_at: "2026-01-01T00:00:00.000Z" }), container(TALKING, { state: "stopped", name: "最後の作業" })];
+    const { host } = await show(feedOf({ containers: containers as never }));
+    expect(existingIn(host)?.textContent).toContain("最後の作業");
+    click(existingIn(host)?.querySelector("button"));
+    expect(whereIn(host)).toBe(`/m/${MACHINE}/c/${TALKING}/sessions/${TALKING}`);
+  });
+
+  it("リポジトリの選択を変えると知らせも変わり、自分のセッションが無いリポジトリでは出さない", async () => {
+    const repositories = ["acme/web", "acme/api", "acme/docs"].map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+    const containers = [container(SELF, { name: "画面" }), container(TALKING, { name: "サーバー", repository: "acme/api" })];
+    const { host, field } = await show(feedOf({ repositories: repositories as never, containers: containers as never }));
+    expect(existingIn(host)?.textContent).toContain("画面");
+    await pick(field("リポジトリ"), "acme/api");
+    expect(existingIn(host)?.textContent).toContain("サーバー");
+    await pick(field("リポジトリ"), "acme/docs");
+    expect(existingIn(host)).toBeNull();
+  });
 
   it("選べないマシンは理由を出し、空きの多いマシンを初めから選ぶ", async () => {
     const machines = [machine("acme-small", { free_memory_bytes: 2 * 1024 ** 3 }), machine("acme-big", { free_memory_bytes: 16 * 1024 ** 3 }), machine("acme-off", { enabled_team_ids: ["team_b"] }), machine("acme-old", { containers: "docker_too_old" })];
@@ -198,12 +248,14 @@ describe("新しいセッションのダイアログ", () => {
 
 describe("開始の画面", () => {
   const reply = (items: unknown[]) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items, next_cursor: null }] } });
-  const show = (feed: SessionFeed, issues: unknown[] | null) => {
+  const show = (feed: SessionFeed, issues: unknown[] | null, cleanup: Partial<SessionCleanup> = {}) => {
     const call = vi.fn(async () => (issues === null ? { kind: "network" } : reply(issues)));
     const onFill = vi.fn();
     const { host } = render(
       <SessionFeedContext value={feed}>
-        <SessionStartPanel client={{ call } as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
+        <SessionCleanupContext value={{ kept: [], discard: () => {}, cancel: () => {}, dismiss: () => {}, ...cleanup }}>
+          <SessionStartPanel client={{ call } as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
+        </SessionCleanupContext>
       </SessionFeedContext>,
     );
     return { host, call, onFill };
@@ -239,9 +291,14 @@ describe("開始の画面", () => {
 
   it("同じリポジトリを別のセッションが実行していれば、そのセッションを開くよう勧める", async () => {
     const other = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
-    const { host } = show(feedOf({ containers: [container(SELF), container(other)] as never }), [{}]);
+    const discard = vi.fn();
+    const { host } = show(feedOf({ containers: [container(SELF), container(other)] as never }), [{}], { discard });
     await settle();
     expect(host.querySelector("[data-part=start]")?.getAttribute("data-situation")).toBe("runningElsewhere");
+    // 押すと、今の空のセッションを片付けることを、押す前に書く
+    expect(host.querySelector("[data-suggestion]")?.textContent).toContain("空のセッションは自動で削除します");
+    click(host.querySelector("[data-suggestion]"));
+    expect(discard).toHaveBeenCalledWith(expect.objectContaining({ session_id: SELF }), expect.objectContaining({ session_id: other }));
   });
 
   it("判定できないときは、分からないと示し、勧める作業を出さない", async () => {

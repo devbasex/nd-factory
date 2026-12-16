@@ -80,7 +80,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([MERGE_ID, ASK_ID], { second: second({ container_id: STARTED, open_questions: [QUESTION], state: { kind: "asking", at, terminal_waiting: true, terminal_waiting_since: at } }) });
   world.replies["session_containers.list"] = listOf([
-    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
+    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, continued_run: null, dismissed_runs: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
   ]);
   const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
   world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at }]);
@@ -111,6 +111,105 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+// 止まった実行の対処（#865）。API の代わりに、操作の結果をコンテナの行に残す
+const STOPPED_AT = "2026-01-02T06:00:00.000Z";
+function haltedWorld(runs: Row[], over: Row = {}): { world: LocalWorld; container: Row; runs: Row[] } {
+  const at = "2026-01-02T05:00:00.000Z";
+  const world = worldOf([], { first: first({ state: { kind: "waiting", at } }), second: second({ container_id: STARTED, state: { kind: "waiting", at }, ...(over["state"] === "stopped" ? { place_state: "stopped" } : {}) }) });
+  world.chunks = [];
+  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], created_at: at, updated_at: at, ...over };
+  Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([container]) });
+  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs }, received_at: at }]) });
+  for (const name of ["session_runs.continue", "session_runs.dismiss", "session_containers.resume"])
+    Object.defineProperty(world.replies, name, {
+      enumerable: true,
+      get: () => {
+        const sent = world.calls.findLast((c) => c.name === name)!.item;
+        if (name === "session_runs.continue") container["continued_run"] = { issue: sent["issue"], run_updated_at: sent["updated_at"], state: "starting", problem: null, at: new Date().toISOString() };
+        if (name === "session_runs.dismiss") container["dismissed_runs"] = [...(container["dismissed_runs"] as Row[]), { issue: sent["issue"], until: sent["updated_at"] }];
+        if (name === "session_containers.resume") container["state"] = "resuming";
+        return { ok: true, item: container };
+      },
+    });
+  return { world, container, runs };
+}
+const halted = (issue: number, over: Row = {}): Row => ({ repo: "-", issue, title: `作業 ${issue}`, result: "lost", step: "merge", reason: null, pr: 9, usd: 0.4, started_at: STOPPED_AT, updated_at: STOPPED_AT, steps: null, ...over });
+const fits = async (page: Page) => {
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+};
+
+for (const [kind, result] of [
+  ["中断", "lost"],
+  ["失敗", "stopped"],
+] as const)
+  test(`${kind}した実行を詳細から続きから実行でき、始まるまでと始められなかった理由が同じ所に出る（#865）`, async ({ page }) => {
+    const { world, container, runs } = haltedWorld([halted(12, { result, reason: result === "stopped" ? "テストが落ちた" : null })]);
+    await open(page, world, "/approvals");
+    await expect(row(page, "#12")).toContainText(kind);
+    await row(page, "#12").getByRole("link").click();
+    const go = detail(page).getByRole("button", { name: "続きから実行" });
+    await expect(go).toBeVisible();
+    await fits(page);
+    await go.click();
+    await expect(detail(page)).toContainText("PC で続きを始めています");
+    await expect(go).toHaveCount(0);
+    expect(world.calls.filter((c) => c.name === "session_runs.continue").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED, issue: 12, updated_at: STOPPED_AT }]);
+
+    Object.assign(container["continued_run"] as Row, { state: "failed", problem: { code: "run_not_started", text: "tmux: command not found" } });
+    await expect(detail(page).getByRole("alert")).toContainText("tmux: command not found", { timeout: 15_000 });
+    await fits(page);
+    // やり直して動き始めれば、対処を待つものでなくなる
+    await go.click();
+    await expect(detail(page)).toContainText("PC で続きを始めています");
+    Object.assign(container["continued_run"] as Row, { state: "started" });
+    await expect(detail(page)).toContainText("続きの実行を始めました", { timeout: 15_000 });
+    Object.assign(runs[0]!, { result: "running", updated_at: new Date().toISOString() });
+    await expect(rows(page)).toHaveCount(0, { timeout: 15_000 });
+    await expect(entry(page).locator("[data-count]")).toHaveCount(0);
+  });
+
+test("一覧から削除すると、一覧・ベル・会話の要対応の全部から消え、ほかの端末でも消えたまま。もう一度動いて止まるとまた出る（#865）", async ({ page, browser }) => {
+  const { world, runs } = haltedWorld([halted(12)]);
+  await open(page, world, "/approvals");
+  const bell = page.locator('[data-nav="notices"] [data-count]');
+  await expect(bell).toHaveText("1");
+  await expect(entry(page).locator("[data-count]")).toHaveText("1");
+  await row(page, "#12").getByRole("link").click();
+  await detail(page).getByRole("button", { name: "一覧から削除" }).click();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(bell).toHaveCount(0, { timeout: 15_000 });
+  await expect(entry(page).locator("[data-count]")).toHaveCount(0);
+
+  const other = await browser.newContext({ viewport: page.viewportSize()!, locale: "ja-JP", serviceWorkers: "block" });
+  const second = await other.newPage();
+  await open(second, world, SECOND.replace("dev-2", STARTED));
+  await expect(second.locator(".nd-local-top")).not.toContainText("要対応");
+  await expect(second.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
+  await expect(second.locator('[data-nav="waiting"]:visible').locator("[data-count]")).toHaveCount(0);
+
+  Object.assign(runs[0]!, { updated_at: "2026-01-02T08:00:00.000Z" });
+  await expect(row(page, "#12")).toHaveCount(1, { timeout: 15_000 });
+  await expect(bell).toHaveText("1");
+  await expect(second.locator(".nd-local-top")).toContainText("要対応", { timeout: 15_000 });
+  await other.close();
+});
+
+test("セッションが停止中の実行には、続きから実行の代わりに再開を出す（#865）", async ({ page }) => {
+  // 停止の前に、最後に実行中と届いた実行
+  const { world } = haltedWorld([halted(12, { result: "running" })], { state: "stopped" });
+  await open(page, world, "/approvals");
+  await expect(row(page, "#12")).toContainText("中断");
+  await row(page, "#12").getByRole("link").click();
+  await expect(detail(page)).toContainText("セッションが停止しています");
+  await expect(detail(page).getByRole("button", { name: "続きから実行" })).toHaveCount(0);
+  await fits(page);
+  await detail(page).getByRole("button", { name: "再開" }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED }]);
 });
 
 test("質問の待ち時間はハートビートが届いても質問が出た時刻から数え、時刻の無い許可には時間を出さない。API に無い操作を呼ばず、読めませんでしたと出ない（#829）", async ({ page }) => {

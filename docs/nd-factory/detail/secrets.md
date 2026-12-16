@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/api/src/modules/secrets/**"
+  - "apps/web/src/screens/secret-tools.tsx"
   - "apps/web/src/screens/secrets.tsx"
   - "apps/web/src/screens/shared/secret-names.tsx"
   - "infra/**/secret-store*.ts"
@@ -26,6 +27,8 @@ API キー・npm などのレジストリの token・DB の接続情報を、利
 | 始める画面 | `apps/web/src/screens/local/session-secrets.tsx` | 渡る名前を出し、渡すものを選ばせる |
 | 消す前・外す前の名前 | `apps/web/src/screens/shared/secret-names.tsx` | 席を外す・移す・アーカイブする確認に、当たる名前を出す |
 | 画面 | `apps/web/src/screens/secrets.tsx` | 一覧・登録・変更・削除。置き場を受け取り、設定の 3 か所が同じ部品を使う |
+| 選べるツール | `packages/contracts/data/secret-tools.json`・`packages/contracts/src/secret-tools.ts` | [登録で選べるツール](#登録で選べるツール) の一覧と、その形 |
+| ツールを選ぶ画面 | `apps/web/src/screens/secret-tools.tsx` | 検索・発行の案内・登録しないものの行き先 |
 
 権限の境界は [反映のパイプライン](pipeline.md#専用の-bootstrap-の限り方) が受け持つ。
 
@@ -117,9 +120,58 @@ flowchart LR
 
 - **登録した値を表示できないことと、セッションの中の AI とコードが渡した値を読めることを、一覧の上に書く**。変えた値は次に始めるか再開したときから渡ることも書く。動いているセッションの値が変わったと思わせないためである
 - **変更の欄は、今の値を出さない**。空のまま保存すると、今の値を使い続ける。値は欄の状態にだけ持ち、確定するか欄を閉じると捨てる。[送信中の記録](web-data.md#操作の-3-つの扱い) にも値を置かない
+- **登録は、最初にツールを選ぶ**。発行の手順と勧める権限を出し、名前・型・渡し方に初期値を入れる。どの名前ならツールが読むかと、登録できないものが、送る前に分かるようにするためである。初期値は変えられ、「その他」は空の欄を開く
+- **登録済みの名前は、値を書かせる前に知らせる**。値の欄の代わりに、その行の変更へ移るボタンを出す
+- **複数の値が要るツールは、まとめて入れて 1 件ずつ送る**。途中で止まったら、済んだものの値を捨てて「登録しました」と出し、次の「登録」では残りだけを送る。要らない値は外せる
+- **ファイルの中身は、入れた時点で大きさをバイトで示す**。上限を超えたら送らず、要る項目だけに減らすよう案内する。AWS の設定ファイルは、アカウントが多いと超えやすい
 - **値も一覧も端末に残さない**。つながらない間は読めないと出し、登録・変更・削除も押せない
 - **先に別の人が変えていたら、読み直した内容で欄を開き直す**。書きかけの値は捨てる。そのまま送り直せると、相手の変更を黙って消す
 - **環境変数の値は伏せた 1 行の欄、ファイルの中身は複数行の欄で受ける**。伏せた欄は改行を落とすので、改行のある値はファイルを選ぶよう書く。秘密の値の欄の決まりは [共通の部品](web-foundation.md#共通の部品) にある
+
+### 登録で選べるツール
+
+一覧は `packages/contracts/data/secret-tools.json` だけが持つ。初期値は次のルールで決める。
+
+| 項目 | ルール |
+| --- | --- |
+| 名前 | ツールの公式の文書が、読むと定めた環境変数の名前。無ければ `<サービス名>_API_KEY` の形 |
+| 型 | ツールがファイルを読むものと、改行のある値はファイル。ほかは環境変数 |
+| 渡し方 | 読み取りや開発だけに使うものは `always`。外への公開・投稿・管理・サーバーへの接続ができるものは `ask` |
+
+分類（`group`）で、選んだ後に出すものが決まる。
+
+| 分類 | 選んだ後 |
+| --- | --- |
+| `cloud`・`ai`・`package`・`work`・`connection` | 案内と登録の欄。名前が複数なら、まとめて登録する欄 |
+| `login`（GitHub・Claude・Codex・Kiro） | [NDF の認証](web-routes.md#途中で離れて戻る画面) へのリンク。値の欄は出さない |
+| `refused`（AWS のアクセスキー・Google Cloud のサービスアカウントのキー） | 登録できない理由と、代わりの方法。値の欄は出さない |
+
+**ツールを 1 件足すときは、次の 2 つを直す。** 画面のコードは変えない。
+
+1. `secret-tools.json` に 1 行足す。`url` は発行の場所で、場所が利用者ごとに違うものは公式の手順にする。`aliases` には、検索で当てたい別の呼び方を書く
+2. `ja.json` と `en.json` の `screens.secrets.tools.items` に、同じ `id` で名前・発行の手順（`how`）・勧める権限（`scope`）を書く。`refused` は `scope` の代わりに理由（`reason`）を書き、`login` は名前だけを書く。値の例に、本物らしい値を書かない
+
+[断る名前](#登録する操作) に当たる名前を入れるか、文を足し忘れると、テストが落ちる。初期値のルールに合うかはテストで決められないので、`always` とファイルのツールの並びをテストに書き、変えるときに見直す。
+
+名前の出典は次のとおりである。2026-12-16 に確かめた。
+
+| 名前 | 出典 |
+| --- | --- |
+| `AWS_CONFIG_FILE` | [AWS CLI の環境変数](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-envvars.html) |
+| `GOOGLE_APPLICATION_CREDENTIALS` | [ADC の探し方](https://docs.cloud.google.com/docs/authentication/application-default-credentials) |
+| `GOOGLE_CLOUD_PROJECT`・`GOOGLE_CLOUD_LOCATION` | [Google Gen AI SDK](https://googleapis.github.io/python-genai/) |
+| `GOOGLE_GENAI_USE_VERTEXAI` | [Google Gen AI SDK の実装](https://github.com/googleapis/python-genai/blob/main/google/genai/_api_client.py)。今の文書は、新しい名前の `GOOGLE_GENAI_USE_ENTERPRISE` を案内する。SDK は両方を読むので、広く使われている前の名前を初期値にする |
+| `OPENAI_API_KEY` | [OpenAI のクイックスタート](https://developers.openai.com/api/docs/quickstart) |
+| `GEMINI_API_KEY` | [Gemini API のキー](https://ai.google.dev/gemini-api/docs/api-key) |
+| `CONTEXT7_API_KEY` | [Context7 の MCP サーバー](https://github.com/upstash/context7/blob/master/packages/mcp/README.md) |
+| `DEVIN_API_KEY`・`DEVIN_ORG_ID` | [Devin の API の認証](https://docs.devin.ai/api-reference/authentication) |
+| `NPM_TOKEN` | [npm の CI での使い方](https://docs.npmjs.com/using-private-packages-in-a-ci-cd-workflow) |
+| `NPM_CONFIG_USERCONFIG` | [npm の設定](https://docs.npmjs.com/cli/v11/using-npm/config)。`npm_config_<設定の名前>` を大文字と小文字を分けずに読む |
+| `UV_PUBLISH_TOKEN` | [uv の環境変数](https://docs.astral.sh/uv/reference/environment/) |
+| `KUBECONFIG` | [kubeconfig の説明](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/) |
+| `SLACK_BOT_TOKEN`・`SLACK_TEAM_ID` | [Slack の MCP サーバー](https://github.com/modelcontextprotocol/servers-archived/blob/main/src/slack/README.md) |
+| `DATABASE_URL` | 決まりは無い。[Prisma](https://www.prisma.io/docs/orm/reference/connection-urls) などが使う慣習の名前 |
+| `PACKAGIST_API_KEY`・`SLACK_CHANNEL_ID`・`REDASH_*`・`REDMINE_*`・`SSH_PRIVATE_KEY_FILE` | 公式に定めた名前は見つからなかった。コードか `ssh -i` から、この名前で読む |
 
 ## 渡し方の決まり
 
@@ -214,7 +266,7 @@ DynamoDB に KMS で暗号化して置く。比べた基準は、作る量・続
 - **値を返す操作を 1 つも作らない**。画面でも上書きしかできない。末尾・長さ・ハッシュも、値を当てる手掛かりになるので出さない
 - **暗号化と復号を別の関数に分ける**。画面の側の関数を乗っ取られても、登録済みの値は読めない
 - **会話に出た値は伏せない**。会話ログを加工しない決定（I34・決定 219）を変えない。伏せても、分けた値や変換した値は見つけられない
-- **長く使えるクラウドのキーは登録させない**。漏れたときに止まらない。代わりに [1 時間の証明](#aws-と-google-cloud) を使う
+- **長く使えるクラウドのキーは登録させない**。期限が無く、漏れても自動では止まらない。登録の画面は、AWS なら SSO の設定、Google Cloud なら利用者本人の ADC の登録へ案内する。[1 時間の証明](#aws-と-google-cloud) ができたら、それを使う
 - **GitHub・Claude・Codex・Kiro のログインは認証ボリュームのままにする**。使うたびに refresh token が替わるので、2 か所で更新すると片方が切れる。移すと、書き戻しと排他を新しく作ることになり、自前のコードも減らない
 
 ## 残る危険
@@ -262,8 +314,6 @@ OIDC の連携を使う。nd-factory が 1 時間の証明を出し、利用者�
 | 3. 使う処理を外に出す | 決まった処理に使う値のすべて | 処理ごとに作る。反映は GitHub Actions の環境の秘密と OIDC で、今もセッションの外でできる | 新しく作らない |
 | 今のまま | — | セッションの中から読める | 採用 |
 
-Issue を書いたときは 1 と 2 の組み合わせを推した。試作で 2 は要らないと分かったので、1 だけに変えた。
-
 #### 使える部品
 
 2026-12-16 に公開の資料で調べた。
@@ -283,18 +333,14 @@ Issue を書いたときは 1 と 2 の組み合わせを推した。試作で 2
 
 | 見たこと | 結果 |
 | --- | --- |
-| 偽の値での認証。curl（Bearer・独自のヘッダ・Basic）・Node.js の `fetch` と `https`・Python・`npm whoami` | すべて通った。Node.js には `NODE_USE_ENV_PROXY=1` が要る |
-| Claude Code・`npm install`・`uv pip install`・`git clone` | 中継を通って宛先に届いた。Claude Code は作り物のキーで、認証の失敗が返るところまで |
-| ほかの宛先に送る・`Host` か SNI だけを偽る・中継を通さない | 本物は出なかった。偽の値が届くか、中継が拒んだ |
-| セッションのコンテナの環境変数・`/run`・`docker inspect` | 本物は無かった |
+| 偽の値での認証（curl・Node.js・Python・`npm whoami`）と、Claude Code・`npm install`・`uv pip install`・`git clone` の通信 | 中継を通って届いた。Node.js には `NODE_USE_ENV_PROXY=1` が要る。Claude Code は、作り物のキーなので認証の失敗が返るところまで |
+| 本物の値を取り出す試み（ほかの宛先に送る・`Host` か SNI だけを偽る・中継を通さない・環境変数と `docker inspect` を見る） | 本物は出なかった |
 | 宛先が、受けた値を応答にそのまま書く | **本物が見えた**。中継で応答を伏せても、Basic の形に変わった値は残った |
-| 本文に入れた偽の値 | 差し替わらない。試作はヘッダだけを対象にした |
 | 通信先も絞る（1 と 2 の組み合わせ） | `docker build` の中の `apk add` が、許可していない配布元で止まった |
-| すべての宛先の中身を開く | 中継の証明書を持たない、サイドカーの中のコンテナと `docker build` が、公開の宛先にも接続できなかった |
-| 差し込む宛先だけ中身を開き、ほかは素通しにする | 上の 2 つとも解け、公開の宛先には追加の証明書なしで接続できた |
-| 差し込む宛先へ、サイドカーの中のコンテナから接続する | `docker` の `proxies` の設定で中継には届く。証明書は、コンテナごとにマウントしないと失敗する |
-| PostgreSQL（PgBouncer を間に置く） | 偽のパスワードで接続できた。管理者の値だったので、DB の中のパスワードの照合の値も読めた。権限を絞った利用者が前提になる |
-| 中継を止める | 差し込む宛先に接続できなくなった。ほかの宛先も同じ中継を通るので、中継の故障はセッションの通信を止めうる |
+| すべての宛先の中身を開く | 中継の証明書を持たない、サイドカーの中のコンテナと `docker build` が、公開の宛先にも接続できなかった。差し込む宛先だけを開き、ほかを素通しにすると、この 2 つとも解けた |
+| 差し込む宛先へ、サイドカーの中のコンテナから接続する | 中継には届く。証明書は、コンテナごとにマウントしないと失敗する |
+| PostgreSQL（PgBouncer を間に置く） | 偽のパスワードで接続できた。管理者の値なら DB の中のパスワードの照合の値も読めるので、権限を絞った利用者が前提になる |
+| 中継を止める | ほかの宛先も同じ中継を通るので、中継の故障はセッションの通信を止めうる |
 | 重さ | 中継 1 つで約 68 MB。1 回の接続の中央値は、直が 43 ミリ秒、中継ありが 64 ミリ秒 |
 
 #### 対象になる値

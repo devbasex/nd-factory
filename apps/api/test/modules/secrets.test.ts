@@ -4,6 +4,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { secretNameCodec } from "@nd-factory/contracts/rows/secrets";
 import { seatKey } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec } from "@nd-factory/contracts/rows/users";
+import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { createSecretEncryptor, type SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
@@ -114,6 +115,13 @@ describe("シークレットの登録", () => {
   it.each(["PATH", "LD_PRELOAD", "GIT_DIR", "NDF_HOME", "GH_TOKEN", "ANTHROPIC_API_KEY", "NODE_OPTIONS"])("予約の名前 %s は name_not_allowed", async (name) => {
     const w = secretWorld();
     expect(await w.call(ME, "secrets.create", { ...teamSecret, name })).toEqual(refusal(400, "name_not_allowed"));
+  });
+
+  it("登録で選べるツールの名前は、どれも断られない", async () => {
+    const w = secretWorld();
+    const names = SECRET_TOOLS.flatMap((tool) => ("names" in tool ? tool.names : []));
+    for (const name of names) expect(await w.call(ME, "secrets.create", { ...userSecret, name })).toMatchObject({ ok: true, item: { name } });
+    expect(names).toContain("AWS_CONFIG_FILE");
   });
 
   it("長く使えるクラウドのキーは、名前でも中身でも断る", async () => {

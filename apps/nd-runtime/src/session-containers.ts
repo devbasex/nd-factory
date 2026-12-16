@@ -425,12 +425,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (!done) deps.onProblem("session_tmux_conf_not_refreshed");
   };
 
+  /** コンテナの中の手順を今の版にする。手順と `ndf` の入口は root のもので、会話の利用者（node）には書けないままにする */
+  const replaceScript = async (container: string): Promise<CommandResult> => {
+    const text = (deps.files ?? (await readSessionFiles()))["session.sh"];
+    return await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
+  };
+
   /** コンテナの中の手順と NDF を新しい版にする。前のイメージから作ったコンテナも、再開で今の手順になる。できなければ、今ある版で続ける */
   const updateNdf = async (container: string): Promise<void> => {
-    const text = (deps.files ?? (await readSessionFiles()))["session.sh"];
     const steps = [
-      // 手順と `ndf` の入口は root のもの。会話の利用者（node）には書けないままにする
-      async () => await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }),
+      async () => await replaceScript(container),
       async () => await run(["exec", container, ...SCRIPT, "update-ndf"], NDF_UPDATE_MS),
     ];
     for (const step of steps) {
@@ -681,12 +685,25 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
     if (found?.running === true) {
+      // 動き続けているコンテナの手順は、始めたときの版のままである。入れ替えられなければ、その版で区切る
+      await replaceScript(names.container).catch(() => undefined);
       const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS)], START_MS);
       // 区切れなくても止める。続きは NDF と Claude Code の記録から始まる
       if (ended.code !== 0) deps.onProblem("session_stop_not_clean");
     }
     if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("stop_failed", ["stop", names.sidecar]);
     if (found?.running === true) await must("stop_failed", ["stop", names.container]);
+  };
+
+  /** 止まった実行の続きを流す。始まったことだけを知らせ、進みは次に読むキューで届く */
+  const continueRun = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+    step("run");
+    if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
+    const { container } = sessionNames(i.session_id, machineId);
+    if (i.issue === undefined || (await inspectContainer(container, i.session_id))?.running !== true) throw new SessionFailure("run_not_started", "");
+    await replaceScript(container);
+    await script(await run(["exec", container, ...SCRIPT, "run", i.repository, String(i.issue)], START_MS), "run_not_started");
+    return { session_id: i.session_id, generation: i.generation, kind: "run_started" };
   };
 
   const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
@@ -759,10 +776,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 手順が落ちたときの出力には、渡した値が出ることがある
     const mask = (text: string): string => masks.get(i.session_id)?.(text) ?? text;
     try {
-      report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? push(i, step) : remove(i, step)));
+      report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? push(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
     } catch (error) {
       if (error instanceof Superseded || signal?.aborted === true) return;
-      const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : i.kind === "push" ? "push_failed" : "delete_failed";
+      const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : i.kind === "push" ? "push_failed" : i.kind === "run" ? "run_not_started" : "delete_failed";
       if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
       report({ ...ident, kind: "failed", step: at, problem: error instanceof SessionFailure ? { code: error.code, text: mask(error.text) } : { code: otherwise, text: "" } });
     }
