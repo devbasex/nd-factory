@@ -190,6 +190,8 @@ describe("始める・停止・再開・削除", () => {
     m.refreshHooks(running);
     await vi.waitFor(() => expect(inputs).toEqual(["// runtime", "// runtime"]));
     expect(refreshes(docker)).toHaveLength(2);
+    // 前の版で始めたコンテナにも、足りない statusLine の設定が入る
+    expect(refreshes(docker)[1]?.join(" ")).toContain("hook-install");
     expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
   });
 

@@ -1,10 +1,11 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { type ChunkRequest, chunkRequest, type HeartbeatRequest, heartbeatRequest, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 
 // 本物の nd ランタイムを子プロセスで動かし、偽の開発コンテナの会話を、偽の docker を通して読ませ、偽のエンドポイント machine へ送らせる道具。
@@ -24,6 +25,8 @@ else if (command === "ps" && rest.includes("{{.ID}} {{.State}}")) console.log("d
 else if (command === "exec" && flag === "-i") process.exitCode = require("node:child_process").spawnSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(collect)}], { stdio: "inherit" }).status ?? 1;
 `;
 };
+/** 開発コンテナの中に置く配布物の代わり。`hook-install` が写し、設定の `statusLine` がその写しを呼ぶ */
+const containerRuntime = (relayRoot: string): string => `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode = await main(process.argv.slice(2), process.env, { relayRoot: ${JSON.stringify(relayRoot)} });\n`;
 /** 会話を置く開発コンテナ */
 const CONTAINER_ID = "acme-dev";
 /** PC のシェルで始めた会話（0.2 台までが読んでいた場所に置く） */
@@ -43,6 +46,11 @@ export type RuntimeRig = {
   addSession(id: string, transcript: string): Promise<void>;
   /** statusline が書く形の status のファイルを、上書きで置く */
   writeStatus(id: string, status: unknown): Promise<void>;
+  /**
+   * 開発コンテナの中で `hook-install` を打ち、その設定の `statusLine` のコマンドを、Claude Code と同じく標準入力に JSON を渡して動かす。
+   * 作業フォルダは、`acme/web` から取得した `main` のリポジトリにする。端末に出た文を返す
+   */
+  runStatusLine(id: string, input: Record<string, unknown>): Promise<string>;
   /** 端末キーを作り、登録し、常駐を始める */
   start(): Promise<void>;
   close(): Promise<void>;
@@ -120,6 +128,25 @@ export async function createRuntimeRig(): Promise<RuntimeRig> {
     if (code !== 0) throw new Error(`nd ランタイムの ${args[0]} が ${code} で終わった\n${log.join("")}`);
   };
 
+  // 開発コンテナの中のホームと、取得したリポジトリ。PC のホームとは分ける
+  const inside = { HOME: join(root, "container-home"), PATH: process.env["PATH"] };
+  const repo = join(root, "work", "web");
+  const git = (...args: string[]) => promisify(execFile)("git", ["-C", repo, ...args], { env: inside });
+  const installStatusLine = async (): Promise<string> => {
+    await mkdir(join(inside.HOME, ".config", "nd-relay"), { recursive: true });
+    await writeFile(join(inside.HOME, ".config", "nd-relay", "container-id"), `${CONTAINER_ID}\n`);
+    await mkdir(repo, { recursive: true });
+    await git("init", "-q", "-b", "main");
+    await git("remote", "add", "origin", "https://github.com/acme/web.git");
+    await git("-c", "user.name=acme", "-c", "user.email=ops@example.com", "commit", "-q", "--allow-empty", "-m", "first");
+    const runtime = join(root, "nd-runtime.mjs");
+    await writeFile(runtime, containerRuntime(relayRoot));
+    await promisify(execFile)(process.execPath, [runtime, "hook-install"], { env: inside });
+    const settings = JSON.parse(await readFile(join(inside.HOME, ".claude", "settings.json"), "utf8")) as { statusLine: { command: string } };
+    return settings.statusLine.command;
+  };
+  let statusLine: Promise<string> | null = null;
+
   let running: ChildProcess | null = null;
   return {
     statuses,
@@ -127,6 +154,16 @@ export async function createRuntimeRig(): Promise<RuntimeRig> {
     reported,
     addSession: (id, transcript) => putSession(id, transcript, { projects, sessions, containerId: CONTAINER_ID }),
     writeStatus: (id, status) => replaceFile(join(sessions, `${id}.status.json`), JSON.stringify(status)),
+    runStatusLine: async (id, input) => {
+      const command = await (statusLine ??= installStatusLine());
+      const child = spawn(command, { shell: true, env: { ...inside, CLAUDE_CONFIG_DIR: join(inside.HOME, ".claude", "ndf", "accounts", "acme-dev") }, stdio: "pipe" });
+      let shown = "";
+      child.stdout.on("data", (text: Buffer) => (shown += text.toString("utf8")));
+      child.stderr.on("data", (text: Buffer) => log.push(text.toString("utf8")));
+      child.stdin.end(JSON.stringify({ session_id: id, cwd: repo, workspace: { current_dir: repo, project_dir: repo }, ...input }));
+      await once(child, "close");
+      return shown.trim();
+    },
     start: async () => {
       await runToEnd(["init"]);
       await runToEnd(["register", "--api", origin, "--yes"], `${TOKEN}\n`);

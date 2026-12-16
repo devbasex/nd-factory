@@ -245,7 +245,7 @@ describe("LocalSession", () => {
     expect(firstRead?.item["cursor"]).toBeUndefined();
   });
 
-  it("見出しに名前・状態・ブランチ・context の使用率・モデルを出す。ブランチが届いていなければ会話ログから取る", async () => {
+  it("見出しに名前・状態・ブランチを出し、モデルと使用率は入力欄のすぐ下だけに出す。ブランチが届いていなければ会話ログから取る", async () => {
     const line = JSON.stringify({ ...JSON.parse(human(1)), gitBranch: "feature/log" });
     const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 } };
     const session = sessionRow({ status, state: { kind: "working", at: new Date().toISOString() } });
@@ -253,7 +253,11 @@ describe("LocalSession", () => {
     const { host } = await open(world);
     const head = host.querySelector<HTMLElement>(".nd-local-head")!;
     expect(head.querySelector("h1")?.textContent).toBe("acme-organizer");
-    for (const shown of ["実行中", "acme-pc › ホスト ・ feature/log", "コンテキスト 42%", "Opus 5.5"]) expect(text(head)).toContain(shown);
+    for (const shown of ["実行中", "acme-pc › ホスト ・ feature/log"]) expect(text(head)).toContain(shown);
+    const bars = host.querySelectorAll(".nd-status");
+    expect(bars).toHaveLength(1);
+    expect(bars[0]?.previousElementSibling?.className).toBe("nd-composer-box");
+    expect(text(bars[0] as HTMLElement)).toContain("コンテキスト 42%");
     world.session = { ...session, status: { ...status, workspace: { repository: "web", branch: "run/7" } } };
     await advance(2000);
     expect(text(head)).toContain("web・run/7");

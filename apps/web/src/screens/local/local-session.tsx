@@ -35,7 +35,7 @@ import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
 import { SessionActivity } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
-import { useStatusNow } from "./session-status-view.tsx";
+import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
@@ -545,6 +545,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     // 狭い幅ではパネルが会話を覆うので、閉じて入力欄を見せる
     if (narrow) closePanel();
   };
+  const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} />;
   const composer = (
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
@@ -559,6 +560,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: sessionId } }, "local.message.sent", onSent)}
       withdraw={(inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn")}
       covered={panel !== null && narrow}
+      statusLine={statusLine}
     />
   );
 
@@ -702,7 +704,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                       onOpenQueue={onOpenQueue}
                       onAnswer={goToAnswer}
                     />
-                    {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
+                    {session.role === "conductor" ? (
+                      <>
+                        <p className="nd-note">{t("local.session.readOnly")}</p>
+                        {statusLine}
+                      </>
+                    ) : (
+                      composer
+                    )}
                   </>
                 }
               >

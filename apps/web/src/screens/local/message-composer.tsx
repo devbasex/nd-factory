@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
@@ -40,9 +40,11 @@ export type MessageComposerProps = {
   withdraw(inputId: string): void;
   // 狭い幅の補助パネルが、欄を覆っている。覆っている間は欄へ移れないので、閉じた後に移る
   covered?: boolean;
+  // 欄のすぐ下に出す、セッションの状態の 1 行
+  statusLine?: ReactNode;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, covered = false }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, covered = false, statusLine = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -97,7 +99,10 @@ export function MessageComposer({ inputs, online, busy, working, stopped, now, d
         })}
       </div>
       {stopped ? (
-        <p className="nd-note">{t("local.message.stopped")}</p>
+        <>
+          <p className="nd-note">{t("local.message.stopped")}</p>
+          {statusLine}
+        </>
       ) : (
         <>
           {terminalWaiting ? <p className="nd-note" role="status">{t("local.message.terminalWaiting")}</p> : null}
@@ -125,6 +130,7 @@ export function MessageComposer({ inputs, online, busy, working, stopped, now, d
               <span className="nd-visually-hidden">{t("local.message.send")}</span>
             </Button>
           </div>
+          {statusLine}
           <p className={error === null ? "nd-note" : "nd-error"} id={`${id}-note`} {...(error === null ? {} : { role: "alert" })}>
             {error === null ? `${t(working ? "local.message.queued" : "local.message.keys")} ${t("local.message.note")}` : t(error)}
           </p>

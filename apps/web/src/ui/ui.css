@@ -1610,11 +1610,11 @@ main > [data-part="signout"] {
     --nd-bar-space: calc(var(--size-target-min) * 2 + var(--space-8));
   }
   :root:has(.nd-composer) {
-    --nd-bar-space: calc(var(--size-target-min) * 4 + var(--space-8));
+    --nd-bar-space: calc(var(--size-target-min) * 5 + var(--space-8));
   }
   /* 動いていることの 1 行は、狭い幅で 2 段に折り返す */
   :root:has(.nd-activity) {
-    --nd-bar-space: calc(var(--size-target-min) * 6 + var(--space-8));
+    --nd-bar-space: calc(var(--size-target-min) * 7 + var(--space-8));
   }
   .nd-answer-bar {
     position: sticky;
@@ -1963,7 +1963,7 @@ main > [data-part="signout"] {
     inset-inline-start: var(--nd-side);
   }
   :root:has(.nd-composer) {
-    scroll-padding-block-end: calc(var(--nd-bar-height) + 12rem);
+    scroll-padding-block-end: calc(var(--nd-bar-height) + 14rem);
   }
 }
 /* 見出しと進捗の帯。会話のどこを見ていても進みが見えるよう、狭いか低い画面では、実行のある帯だけを 1 行で上に留める */
@@ -2087,22 +2087,48 @@ main > [data-part="signout"] {
 .nd-approval-card .nd-answer-bar {
   position: static;
 }
-/* 手元の会話の status。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
+/* 手元の会話の status。入力欄の下に 1 行で出す。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
 .nd-status {
+  /* 左の列や右のパネルで狭くなるので、画面の幅でなく、この行の幅で畳む */
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  column-gap: var(--space-2);
   font-size: var(--font-size-note);
+}
+.nd-status-item {
+  overflow-wrap: anywhere;
+}
+.nd-status-item + .nd-status-item::before {
+  content: "·" / "";
+  margin-inline-end: var(--space-2);
+}
+/* 閉じている間は、開くと読める項目を隠す。狭い幅では、モデル・コンテキスト・5 時間だけを残す */
+.nd-status[data-open="false"] > [data-fold="always"] {
+  display: none;
+}
+@container (width < 36rem) {
+  .nd-status[data-open="false"] > [data-fold="narrow"] {
+    display: none;
+  }
+}
+@container (width >= 36rem) {
+  .nd-status > button[data-for="narrow"] {
+    display: none;
+  }
 }
 .nd-status[data-stale="true"] {
   color: var(--color-muted);
 }
-.nd-status summary {
-  display: flex;
-  align-items: center;
+.nd-status > button {
   min-block-size: var(--size-target-min);
   min-inline-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
   text-decoration: underline;
 }

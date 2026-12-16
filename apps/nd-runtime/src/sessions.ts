@@ -74,6 +74,9 @@ export const workingPath = (relayDir: string, sessionId: string): string => join
 /** 裏の作業の印（`Stop`・`Interrupt` の hook が書き、残っていなければ消す）。中身は、裏の作業の ID から、初めて見つけた時刻への対応 */
 export const backgroundPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.background`);
 
+/** セッションの状態（`LocalSessionStatus`）のファイル。Claude Code の statusLine のコマンド（statusline.ts）が書く */
+export const statusPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.status.json`);
+
 const backgroundSchema = z.record(z.string(), epochMs);
 
 /** 裏の作業の印の中身。無い・読めない・形が違えば空 */

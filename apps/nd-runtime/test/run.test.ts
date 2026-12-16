@@ -545,7 +545,7 @@ describe("runCommand: サブエージェントの会話", () => {
 });
 
 describe("runCommand: status", () => {
-  it("status のファイルを書き換えると、次の回の要求の statuses にその値がそのまま載り、変えなければ載らない", async () => {
+  it("status のファイルを書き換えると、次のハートビートにその値がそのまま載り、変えなければ載らない。status だけの要求は作らない", async () => {
     h = await createHarness();
     await addSession(h, "w-org", { content: jsonlLine(1) });
     const first = sampleStatus();
@@ -561,14 +561,17 @@ describe("runCommand: status", () => {
     expect(allStatuses()[0]).toMatchObject({ container_id: CONTAINER_ID, session_id: "w-org", status: first });
     await h.runFor(30_000);
     expect(allStatuses()).toHaveLength(1);
-    // 書き換える（会話ログのバイト列は変わらない）→ chunks が空で statuses だけの要求になる
+    // 会話ログを変えずに何度書き換えても、要求は増えず、最後の値だけがハートビートに載る
+    const before = h.server.chunkRequests.length;
+    for (const cost of [1.5, 2]) {
+      await writeStatusFile(h.fake.relay, "w-org", sampleStatus({ cost_usd: cost }));
+      await h.runFor(4_000);
+    }
     const second = sampleStatus({ updated_at: "2026-12-10T01:09:00Z", cost_usd: 2.5 });
     await writeStatusFile(h.fake.relay, "w-org", second);
     await h.runUntil(() => allStatuses().length >= 2);
     expect(allStatuses()[1]).toMatchObject({ status: second });
-    // 会話ログのバイト列が無く status だけが変わった回は、chunks が空の要求になる（60 秒のハートビートを待たない）
-    const statusOnly = h.server.chunkRequests.find((r) => (r.statuses ?? []).length > 0 && r.chunks.length === 0);
-    expect(statusOnly).toBeDefined();
+    expect(h.server.chunkRequests).toHaveLength(before);
   });
 
   it("形の違う status・大きすぎる status は送らず、会話ログは送る", async () => {

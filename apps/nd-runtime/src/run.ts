@@ -578,16 +578,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const stopWatching = watchFiles([join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)], () => waker.wake());
 
   /** 送っていないバイト列がありそうか（会話ログの大きさが送信済みのオフセットより大きい）。行の途中で止まっている間は数えない */
-  const approxPending = (): boolean => {
-    if (pendingStatuses().length > 0) return true;
-    return allConvs().some((conv) => {
+  const approxPending = (): boolean =>
+    allConvs().some((conv) => {
       const slot = slotOf(conv);
       if (deferredKeys.has(slot)) return true;
       const rec = conv.record;
       if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
       return conv.size > rec.sent_offset && stalledSize.get(slot) !== conv.size;
     });
-  };
 
   const openQuestions = (containerId: string, sessionId: string): string[] =>
     questions
@@ -1296,10 +1294,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     const openStatuses = pendingStatuses().filter((s) => !blockedPlace(s.containerId));
     const batch = pickBatch(items, openStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
-    // storage_limit の待ちの間はチャンクを送らない（変わった status はハートビートに載せる）
+    // storage_limit の待ちの間はチャンクを送らない
     const chunks = at < chunksBlockedUntilMs ? [] : batch.chunks;
-    const statuses = at < chunksBlockedUntilMs ? [] : batch.statuses;
-    if (chunks.length === 0 && statuses.length === 0) {
+    const { statuses } = batch;
+    // status は応答のたびに変わるので、それだけの要求は作らない。チャンクに相乗りするか、次のハートビートに載せる
+    if (chunks.length === 0) {
       roundRemaining = false;
       return {};
     }
@@ -1340,7 +1339,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     markStatusesSent(statuses);
     await persist();
     await afterOk();
-    roundRemaining = roundTargets.size > 0 || deferredKeys.size > 0 || pendingStatuses().length > 0;
+    roundRemaining = roundTargets.size > 0 || deferredKeys.size > 0;
     return {};
   };
 
