@@ -532,7 +532,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
   const sessionQueues = new Map<string, SessionQueue>();
   const sentQueues = new Map<string, string>();
-  /** GitHub から読めた、Issue の題と、止まった実行が済んだか（セッションの ID ごと） */
+  /** GitHub から読めた、Issue の題と、止まった実行が済んだか。前の回に読めなかった理由も持つ（セッションの ID ごと） */
   const issueFacts = new Map<string, IssueFacts>();
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
@@ -549,7 +549,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const known = issueFacts.get(session_id) ?? newIssueFacts();
       issueFacts.set(session_id, known);
       const mask = await sessionContainers.maskOf(session_id);
-      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, signal);
+      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, (reason) => log("session_queue_not_read", { session_id, reason }), signal);
       read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);

@@ -25493,6 +25493,11 @@
                         "maxLength": 64
                       },
 
+                      "unread": {
+                        "type": "boolean",
+                        "const": true
+                      },
+
                       "state": {
                         "anyOf": [
                           {

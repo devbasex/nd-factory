@@ -610,10 +610,12 @@ export const queueRun = z.strictObject({
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
-// どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、画面の案内に使う。前の nd ランタイムは送らない
+// どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、画面の案内に使う。前の nd ランタイムは送らない。
+// unread は、キューか実行のどちらかを読めなかったときにだけ付く。読めた分だけを持ち、無いとは言えない。項目を持たない前の NDF と見分ける
 export const sessionQueue = z.strictObject({
   command: z.enum(NDF_SUPERVISOR_NAMES).optional(),
   status_version: z.string().min(1).max(64),
+  unread: z.literal(true).optional(),
   state: queueWord.nullable(),
   concurrency: z.int().min(1).nullable(),
   running: z.int().min(0).nullable(),

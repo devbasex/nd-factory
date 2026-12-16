@@ -2478,6 +2478,11 @@
           "note": "A proposed order is made, and development starts after you confirm it",
           "prompt": "Sort out the issues not started yet and show me a proposed order. Start development after I confirm it."
         },
+        "stopped": {
+          "heading": "There is a stopped session",
+          "title": "Resume the stopped session",
+          "note": "Continue the previous conversation. Once it resumes, this empty session is deleted automatically"
+        },
         "interrupted": {
           "heading": "There is an interrupted queue",
           "title": "Resume the stopped session",
@@ -2517,7 +2522,7 @@
           "note": "This repository has a running session, “{{name}}”. If you open it, no new session is created",
           "action": "Open"
         },
-        "interrupted": {
+        "stopped": {
           "note": "This repository has a stopped session, “{{name}}”. If you resume it, no new session is created",
           "action": "Go to resume"
         }
@@ -2654,6 +2659,7 @@
       "slotsNoLimit": "Running at once {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
       "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Waiting",
+      "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",

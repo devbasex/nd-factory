@@ -170,10 +170,13 @@ test("同じリポジトリの停止中のセッションをダイアログで�
   expect(world.calls.some((c) => c.name === "session_containers.create")).toBe(false);
 });
 
-async function openEmpty(page: Page): Promise<LocalWorld> {
+const resumed = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item);
+
+// 停止中の元のセッションがあるときに、空のセッションの開始の画面を開く
+async function openStart(page: Page, queues: unknown[] = []): Promise<LocalWorld> {
   const world = projectWorld();
   world.replies["issue_candidates.list"] = listOf([]);
-  world.replies["session_queues.list"] = listOf([]);
+  world.replies["session_queues.list"] = listOf(queues);
   world.session = sessionRow({ container_id: EMPTY, place: { name: "web" }, place_state: "running", session_id: "claude-2" });
   world.others = [sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" })];
   world.replies["session_containers.list"] = listOf([container({ state: "stopped", step: null, name: "元のセッション" }), empty()]);
@@ -181,11 +184,17 @@ async function openEmpty(page: Page): Promise<LocalWorld> {
   world.replies["session_containers.delete"] = { ok: true, item: { session_id: EMPTY, state: "deleting" } };
   await serveLocal(page, world);
   await signIn(page, `/m/${MACHINE}/c/${EMPTY}/sessions/claude-2`);
-  const suggestion = page.locator('[data-suggestion="interrupted"]');
+  return world;
+}
+
+async function openEmpty(page: Page): Promise<LocalWorld> {
+  const world = await openStart(page);
+  const suggestion = page.locator('[data-suggestion="stopped"]');
   await expect(suggestion).toContainText("空のセッションは自動で削除します");
+  // 1 回押すだけで、再開が始まる（#897）
   await suggestion.click();
-  await page.getByRole("button", { name: "再開", exact: true }).click();
-  await expect.poll(() => world.calls.some((c) => c.name === "session_containers.resume")).toBe(true);
+  await expect.poll(() => resumed(world)).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  await expect(page).toHaveURL(new RegExp(`/c/${SES}/sessions/${SES}$`));
   expect(deleted(world)).toEqual([]);
   return world;
 }
@@ -216,4 +225,42 @@ test("空のセッションに未保存の変更があれば消えず、残し�
   await notice.getByRole("button", { name: "閉じる" }).click();
   await expect(notice).toHaveCount(0);
   expect(deleted(world)).toHaveLength(1);
+});
+
+test("渡すシークレットがあれば、再開の前に確かめる。やめれば何も始まらず、今のセッションに残る（#897）", async ({ page }) => {
+  const world = await openStart(page);
+  world.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
+  const suggestion = page.locator('[data-suggestion="stopped"]');
+  const dialog = page.getByRole("dialog", { name: "セッションを再開しますか" });
+  await suggestion.click();
+  await expect(dialog).toContainText("ACME_REGISTRY_TOKEN");
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/sessions\/claude-2$/);
+  expect(resumed(world)).toEqual([]);
+
+  await suggestion.click();
+  await dialog.getByRole("button", { name: "再開" }).click();
+  await expect.poll(() => resumed(world)).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] }]);
+  await expect(page).toHaveURL(new RegExp(`/c/${SES}/sessions/${SES}$`));
+});
+
+test("再開を断られたら、理由を出して今のセッションに残り、空のセッションを片付けない（#897）", async ({ page }) => {
+  const world = await openStart(page);
+  world.replies["session_containers.resume"] = { ok: false, status: 409, reason: "containers_unavailable", message: "" };
+  await page.locator('[data-suggestion="stopped"]').click();
+  await expect(page.locator('[data-part="start"] [role="alert"]')).toBeVisible();
+  await expect(page).toHaveURL(/\/sessions\/claude-2$/);
+  expect(deleted(world)).toEqual([]);
+});
+
+test("中断したキューがあるときだけ、そう書いて再開を勧める（#897）", async ({ page }) => {
+  const item = (result: string) => ({ kind: "issue", repo: "web", name: "#101", result, reason: null, title: null, position: null, waits: null });
+  const queue = (result: string) => ({ machine_id: MACHINE, session_id: SES, received_at: "2026-01-02T23:59:00.000Z", queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [item(result)], runs: [] } });
+  const world = await openStart(page, [queue("done")]);
+  const start = page.locator('[data-part="start"]');
+  await expect(start.getByRole("heading", { name: "停止中のセッションがあります" })).toBeVisible();
+  await expect(start).not.toContainText("中断");
+  world.replies["session_queues.list"] = listOf([queue("queued")]);
+  await expect(start.getByRole("heading", { name: "中断したキューがあります" })).toBeVisible({ timeout: 15_000 });
 });
