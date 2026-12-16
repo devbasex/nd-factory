@@ -1,5 +1,5 @@
 import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
-import { answerCodec, answerKey, approvalCodec, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { answerCodec, answerKey, type AnswerRow, approvalCodec, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -95,28 +95,44 @@ async function createApproval(db: Db, machine: Pick<MachineRow, "machine_id" | "
   throw new Error("セッションの承認の依頼を書けない");
 }
 
+type Answered =
+  | { readonly answer: Loaded<AnswerRow>; readonly word: "approved" | "request_changes"; readonly questionId: null }
+  | { readonly answer: Loaded<AnswerRow>; readonly word: "reply"; readonly questionId: string };
+
+/** 依頼に確定した答えと、回答なら判断資料から引いた質問の ID。マシンへ渡せる答えでなければ null */
+async function answeredOf(db: Db, row: ApprovalRow): Promise<Answered | null> {
+  const { project_id, approval_id, answer_id = "" } = row;
+  const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
+  if (answer === null) return null;
+  const { word } = answer.row;
+  if (word === "approved" || word === "request_changes") return { answer, word, questionId: null };
+  if (word !== "reply") return null;
+  const question = (await readMaterial(db, approval_id)).ask;
+  return question === undefined ? null : { answer, word, questionId: question.question_id };
+}
+
+/** 答えを、マシンへ渡す指示にする */
+async function instructionOf(db: Db, row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, { answer, word, questionId }: Answered): Promise<ApprovalAnswer> {
+  const { answer_id = "", issue, material_digest: digest } = row;
+  const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest };
+  if (word !== "reply") return { ...place, kind: "approval", word, reason: answer.row.reason ?? null };
+  const by = (await displayNameOf(db, answer.row.answered_by.user_id as Id<"usr">)) || answer.row.answered_by.user_id;
+  return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by: by.slice(0, 100) };
+}
+
 /** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す */
 async function approvalAnswers(db: Db, machineId: string, log: Logger): Promise<ApprovalAnswer[]> {
   const out: ApprovalAnswer[] = [];
   for (const { approval } of await openApprovals(db, machineId)) {
     const origin = approval?.row.origin;
     if (approval === null || origin === undefined || !undelivered(approval.row)) continue;
-    const { project_id, approval_id, answer_id = "", issue, material_digest: digest } = approval.row;
-    const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
-    const word = answer?.row.word;
-    if (answer === null || (word !== "approved" && word !== "request_changes" && word !== "reply")) continue;
-    // 回答には、質問の ID を判断資料から引く
-    const question = word === "reply" ? (await readMaterial(db, approval_id)).ask : undefined;
-    if (word === "reply" && question === undefined) continue;
+    const answered = await answeredOf(db, approval.row);
+    if (answered === null) continue;
     if (approval.row.delivery === "pending") {
       const next: ApprovalRow = { ...approval.row, delivery: "delivering" };
       if (!(await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" })], log)).ok) continue;
     }
-    const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest };
-    if (word === "reply") {
-      const by = (await displayNameOf(db, answer.row.answered_by.user_id as Id<"usr">)) || answer.row.answered_by.user_id;
-      out.push({ ...place, kind: "ask", question_id: question!.question_id, option: answer.row.option ?? null, note: answer.row.reason ?? null, by: by.slice(0, 100) });
-    } else out.push({ ...place, kind: "approval", word, reason: answer.row.reason ?? null });
+    out.push(await instructionOf(db, approval.row, origin, answered));
   }
   return out.slice(0, APPROVAL_ANSWERS_MAX);
 }

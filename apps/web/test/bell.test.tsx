@@ -158,6 +158,25 @@ describe("ベルに並べるもの", () => {
   });
 });
 
+// NOTE: 現状固定（#801 のリファクタリングの前に、ベルの行の鍵と結び付く一覧の行、重ねて読んだ承認、結び付かない失敗と再ログインを固定する）。根拠は仕様でなく今の出力
+describe("ベルの行の鍵と結び付け（現状固定）", () => {
+  it("重ねて読んだ承認は 1 つにし、会話の無い失敗とほかの人のマシンの再ログインは並べない。鍵と結び付く一覧の行を持つ", () => {
+    const items = bellItems(
+      sourceOf([session("work", "working"), session("ask", "asking")], {
+        approvals: [approval("apr_1"), approval("apr_1")],
+        runs: [run(7), run(8, { repo: "other" }), run(9, { machine_id: OTHER_PC })],
+        containers: [container("ses_1"), container("ses_2", { machine_id: OTHER_PC }), container("ses_3", { state: "running" })],
+      }),
+    )!;
+    expect(items.map((item) => [item.kind, item.key, item.sessionKey])).toEqual([
+      ["login", `login:${PC}/ses_1`, null],
+      ["approval", "approval:apr_1", `${PC}/host/ask`],
+      ["failure", `failure:${PC}/web#7`, `${PC}/host/ask`],
+      ["question", `question:${PC}/host/ask`, `${PC}/host/ask`],
+    ]);
+  });
+});
+
 describe("席を失ったチーム", () => {
   it("席の無いチームの承認・コンテナの再ログイン・コンテナの会話の質問は出さない", () => {
     const lostSession = session("lost", "asking", { container_id: "ses_lost", place: { kind: "container", name: "lost" } } as never);

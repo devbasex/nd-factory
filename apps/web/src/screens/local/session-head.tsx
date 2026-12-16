@@ -135,16 +135,44 @@ type HeadProps = {
   reload: () => void;
 };
 
+// ワークスペースの表示。ブランチの届いていない会話では、会話ログから取ったものを添える
+function workspaceOf(session: SessionRow, branch: string | null, now: number): string | undefined {
+  const workspace = statusCells(session.status, now).cells.find((cell) => cell.id === "workspace");
+  return session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
+}
+
+// 見出しの置き場の行。マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
+function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "machine" | "session" | "branch"> & { folder: string | null; now: number }) {
+  const { t } = useI18n();
+  const where = workspaceOf(session, branch, now);
+  const place = session.place.kind === "host" ? t("local.session.placeHost") : (session.place.name ?? session.container_id.slice(0, 12));
+  const asOf = machine === null ? null : stateAsOf(machine, session, now);
+  return (
+    <p className="nd-note">
+      {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
+      {folder === null || where?.includes(folder) ? null : ` ・ ${folder}`}
+      {where ? ` ・ ${where}` : null}
+      {session.last_chunk_at === null ? null : (
+        <>
+          {" ・ "}
+          {t("local.session.lastReceived")} <TimeText iso={session.last_chunk_at} mode="relative" />
+        </>
+      )}
+      {asOf === null ? null : (
+        <>
+          {" ・ "}
+          {t("local.session.stateAsOf")} <TimeText iso={asOf} mode="relative" />
+        </>
+      )}
+    </p>
+  );
+}
+
 export function LocalSessionHead({ client, io, machine, session, branch, state, container, teamId, reload }: HeadProps) {
   const { t } = useI18n();
   const now = useStatusNow(io.clock);
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
-  const workspace = statusCells(session.status, now).cells.find((cell) => cell.id === "workspace");
-  // ブランチの届いていない会話では、会話ログから取ったものを添える
-  const where = session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
-  const place = session.place.kind === "host" ? t("local.session.placeHost") : (session.place.name ?? session.container_id.slice(0, 12));
   const data = dataOfRow(session);
-  const asOf = machine === null ? null : stateAsOf(machine, session, now);
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
@@ -165,23 +193,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
         </div>
       </div>
       {control === null ? null : <ControlNotices control={control} />}
-      <p className="nd-note">
-        {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
-        {data.folder === null || where?.includes(data.folder) ? null : ` ・ ${data.folder}`}
-        {where ? ` ・ ${where}` : null}
-        {session.last_chunk_at === null ? null : (
-          <>
-            {" ・ "}
-            {t("local.session.lastReceived")} <TimeText iso={session.last_chunk_at} mode="relative" />
-          </>
-        )}
-        {asOf === null ? null : (
-          <>
-            {" ・ "}
-            {t("local.session.stateAsOf")} <TimeText iso={asOf} mode="relative" />
-          </>
-        )}
-      </p>
+      <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>
   );
 }
