@@ -2071,6 +2071,10 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 [data-part="auth-setup-wizard"] .nd-auth-progress {
   margin-inline-start: 0;
 }
+/* 追加の行は、ボタンを名前の列の左端に置き、幅は名前の列に縛らず行の右端までを使う（#926） */
+[data-part="ndf-auth-add"] .nd-auth-name {
+  grid-column: 2 / -1;
+}
 /* 認証の名前と、使う・使わないを替えるボタンの並び（#896） */
 .nd-auth-unused li {
   padding-block: var(--space-1);
