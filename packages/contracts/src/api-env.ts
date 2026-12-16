@@ -20,4 +20,6 @@ export const API_ENV_NAMES = Object.freeze({
   // VAPID の公開鍵と、秘密鍵の器の ARN（設定の web_push.public_key を書いた設置だけが持つ）。通知を送る関数も読む
   vapidPublicKey: "VAPID_PUBLIC_KEY",
   vapidPrivateKeyId: "VAPID_PRIVATE_KEY_ID",
+  // シークレットの値を暗号化する KMS の鍵の ID
+  secretsKeyId: "SECRETS_KEY_ID",
 } as const);

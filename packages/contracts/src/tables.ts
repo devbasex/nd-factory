@@ -6,7 +6,7 @@ import { costRecordCodec } from "./rows/usage.ts";
 import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
-import { secretCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
+import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, devContainersCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, sessionContainerCodec, sessionQueueCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
@@ -218,10 +218,13 @@ export const TABLES = defineTables([
     ],
   }),
   table("secrets", {
+    // 消した記録の行だけが TTL で消える
+    ttl: true,
     rows: [
       { name: "secret", skPattern: new RegExp(`^SECRET#${ID}$`), codec: secretCodec, writes: "overwrite" },
       { name: "secret_value", skPattern: new RegExp(`^VALUE#${ID}$`), codec: secretValueCodec, writes: "overwrite" },
-      { name: "secret_name", skPattern: new RegExp(`^NAME#${ID}$`), codec: secretNameCodec, writes: "append" },
+      { name: "secret_name", skPattern: new RegExp(`^NAME#${ID}(?:#${ID})?$`), codec: secretNameCodec, writes: "append" },
+      { name: "secret_deleted", skPattern: new RegExp(`^DELETED#${ID}$`), codec: secretDeletedCodec, writes: "append" },
     ],
   }),
 ]);

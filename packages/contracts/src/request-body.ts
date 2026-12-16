@@ -58,6 +58,14 @@ export async function itemFingerprintOf(item: unknown): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// 冪等の鍵の照合に使うアイテムの指紋。結果の照会の印（resultOnlyField）と秘密の値（secretFields）を、値の有無によらず除いてから作る。
+// 結果の照会は 1 回目と印だけが違うため、除かないと idempotency_key_reused になる。API とダミーの再送の照合は、itemFingerprintOf を直に呼ばずにこれを使う
+export async function replayFingerprintOf(op: Pick<OperationDef, "resultOnlyField" | "secretFields">, item: unknown): Promise<string> {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) return itemFingerprintOf(item);
+  const removed = new Set([op.resultOnlyField, ...op.secretFields]);
+  return itemFingerprintOf(Object.fromEntries(Object.entries(item).filter(([name]) => !removed.has(name))));
+}
+
 // 同じ対象かを比べる値。操作の定義の同じ対象の決まり（sameTarget）に従う（docs/nd-factory/detail/contracts.md の「同じ対象の重なり」）:
 // - アイテムがオブジェクトでないか操作が無い: アイテムそのもの
 // - "item": 冪等の鍵を持つ操作ではアイテムから idempotency_key を除いたもの、持たない操作ではアイテムそのもの

@@ -96,6 +96,10 @@
 | `ndf_auth_logins.code` | `/v1/ndf_auth_logins/code` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `dev_containers.list` | `/v1/dev_containers/list` | F40 | ツール | — | 読む（read） |
+| `secrets.list` | `/v1/secrets/list` | F41 | ツール | — | 読む（read） |
+| `secrets.create` | `/v1/secrets/create` | F41 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
+| `secrets.update` | `/v1/secrets/update` | F41 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
+| `secrets.delete` | `/v1/secrets/delete` | F41 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -162,6 +166,7 @@
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F40 の開発コンテナの一覧（`dev_containers.*`） | #792 |
+| F41 のシークレット（`secrets.*`） | #754 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

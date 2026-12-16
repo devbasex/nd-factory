@@ -48,7 +48,7 @@ const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
 const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval"];
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
-const SECRET_ROWS = ["secret", "secret_value", "secret_name"];
+const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -347,7 +347,7 @@ describe("行の形（受け入れ条件 8）", () => {
     }
   });
 
-  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code", "github_flow"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
+  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code", "github_flow", "secret_deleted"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
     const validate = ajv.compile(jsonSchemaOf(c.schema));
@@ -414,7 +414,7 @@ describe("TABLES", () => {
       expect(spec.sortKey).toBe(spec.purpose === "idempotency" ? null : "sk");
     }
     const ttl = Object.values(TABLES).filter((t) => t.ttlAttribute === "expire_at").map((t) => t.purpose);
-    expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "users"]);
+    expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "secrets", "users"]);
   });
 
   it("7 つの索引の鍵と写す列が詳細設計と一致する", () => {
@@ -447,7 +447,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "read_mark", "registration", "runs", "session_queue", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "read_mark", "registration", "runs", "secret_deleted", "session_queue", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);
@@ -472,7 +472,7 @@ describe("TABLES", () => {
 });
 
 describe("シークレットの行（#754）", () => {
-  it.each(["usr", "prj", "team"])("%s を置き場にでき、3 つの行が同じ区切りに入る", (kind) => {
+  it.each(["usr", "prj", "team"])("%s を置き場にでき、どの行も同じ区切りに入る", (kind) => {
     const holder_id = id(kind, 1);
     for (const name of SECRET_ROWS) {
       const row = { ...ROW_CASES[name]!.sample, holder_id };
@@ -486,7 +486,13 @@ describe("シークレットの行（#754）", () => {
   });
 
   it.each(["npm_token", "1TOKEN", "A-B", "A=B", ""])("環境変数の名前でない %j を断る", (name) => {
-    for (const row of ["secret", "secret_name"]) expect(ROW_CASES[row]!.schema.safeParse({ ...ROW_CASES[row]!.sample, name }).success).toBe(false);
+    for (const row of ["secret", "secret_name", "secret_deleted"]) expect(ROW_CASES[row]!.schema.safeParse({ ...ROW_CASES[row]!.sample, name }).success).toBe(false);
+  });
+
+  it("名前の行の鍵は、置き場がプロジェクトのときだけ登録したチームも入り、移した後のチームの名前とぶつからない", () => {
+    const row = { ...ROW_CASES["secret_name"]!.sample, holder_id: PRJ };
+    expect(keyOf("secret_name", row).sk).toBe("NAME#NPM_TOKEN");
+    expect(keyOf("secret_name", { ...row, team_id: id("team", 1) }).sk).toBe(`NAME#NPM_TOKEN#${id("team", 1)}`);
   });
 
   it("一覧が読む行は、平文も暗号文も持たない", () => {

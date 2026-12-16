@@ -69,7 +69,7 @@ import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
-import { addSecretStore } from "./secret-store.ts";
+import { addSecretStore, grantSecretEncrypt } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
@@ -178,7 +178,7 @@ export class AppStack extends Stack {
     const notices = new ServiceTable(this, "DbNotices", { purpose: "notices", names: s, stream: true });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
-    addSecretStore(this, s);
+    const secrets = addSecretStore(this, s);
 
     const { webBucket, distribution } = this.addWeb(names, s.domain);
     // 画面の出所。domain を書いた設置は独自のドメイン、無ければ CloudFront の既定の名前
@@ -192,7 +192,7 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency],
+      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, secrets.table],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
@@ -200,6 +200,8 @@ export class AppStack extends Stack {
       idps,
     });
 
+    fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
+    grantSecretEncrypt(fn, secrets.key);
     this.addGithubApp(names, s.github_app, fn);
     const notify = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users } });
     this.addNotificationTargets(names, fn, notify);
@@ -388,7 +390,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 29 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 29 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作・シークレットの 4 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));

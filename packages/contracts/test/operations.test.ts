@@ -105,6 +105,10 @@ const SHAPED: readonly string[] = [
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
   "dev_containers.list",
+  "secrets.list",
+  "secrets.create",
+  "secrets.update",
+  "secrets.delete",
   "spend_caps.update",
   "audit_records.list",
 ];
@@ -182,12 +186,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 101 と自分向けの 25 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(101);
+  it("利用者向けの 105 と自分向けの 25 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(105);
     expect(SELF_ROUTES).toHaveLength(25);
-    expect(userOps).toHaveLength(101);
+    expect(userOps).toHaveLength(105);
     expect(selfOps).toHaveLength(25);
-    expect(OPERATIONS).toHaveLength(126);
+    expect(OPERATIONS).toHaveLength(130);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -228,11 +232,11 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F40 は開発コンテナの一覧を読む操作（#792）
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F40 は開発コンテナの一覧を読む操作（#792）、F41 はシークレットの操作（#754）
   it("やめた F9・F10・F13 を除く F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15, 16, 17, 18, 19, 20, 24, 25]) expect(features.has(`F${n}`)).toBe(true);
-    expect([...features].every((f) => /^F([1-8]|1[124-9]|20|24|25|27|28|30|31|33|34|35|38|40)$/.test(f))).toBe(true);
+    expect([...features].every((f) => /^F([1-8]|1[124-9]|20|24|25|27|28|30|31|33|34|35|38|40|41)$/.test(f))).toBe(true);
   });
 
   it("読み出しのツールは表にある、`human_only` でない読む操作を指す", () => {
@@ -404,6 +408,9 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "github_installations.link": "item",
   "repositories.add": "item",
   "teams.create": "item",
+  "secrets.create": "item",
+  "secrets.update": ["secret_id"],
+  "secrets.delete": ["secret_id"],
 };
 
 // アイテムの形の枝（オブジェクトか、オブジェクトの和の選択肢）
@@ -423,9 +430,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 61 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 64 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(61);
+    expect(shapedWrites).toHaveLength(64);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

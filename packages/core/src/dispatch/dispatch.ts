@@ -11,7 +11,7 @@ import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, 
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
-import { bodyFaultOf, itemFingerprintOf, problem } from "./http.ts";
+import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
 export { decodeHttpBody, readHttpCall, writeHttpResponse } from "./http.ts";
@@ -200,8 +200,11 @@ type Entry = { readonly item: TransactItem; readonly owner: Owner };
 
 const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.table && a.key.pk === b.key.pk && a.key.sk === b.key.sk;
 
+// 要素の記録の対象の ID の元。作る操作の対象は要素に無いため、成功の結果の item も見る（行へは許した鍵の ID だけが写る）
+const elementTargets = (item: unknown, result: ItemResult): Record<string, unknown> => ({ ...(result.ok ? record(result["item"]) : {}), ...record(item) });
+
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
-  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: record(h.item), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element });
+  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element });
   return { element, writes, audit: auditItem(entry, op, req.deps.clock), settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 
@@ -467,10 +470,8 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
   if (!op.idempotencyKey) return { kind: "go", leased: null };
   const key = record(value)["idempotency_key"];
   if (typeof key !== "string" || key.length === 0) return done(failure(400, "item_invalid", [`/${index}/idempotency_key`]));
-  // 結果の照会の項目は値の有無によらず指紋から除く（1 回目と照会の指紋を同じにする。#158 の決定 5）。項目を持たない操作は何も除かない
-  const { [op.resultOnlyField ?? ""]: lookup, ...content } = record(value);
-  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId, retakeOnChange: !op.syncOutbound };
-  if (lookup === true) return done(await lookUpResult(c, index, claim));
+  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await replayFingerprintOf(op, value), requestId: req.call.requestId, retakeOnChange: !op.syncOutbound };
+  if (op.resultOnlyField !== null && record(value)[op.resultOnlyField] === true) return done(await lookUpResult(c, index, claim));
   const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
   switch (claimed.kind) {
     case "replay":

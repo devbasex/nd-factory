@@ -25,7 +25,7 @@ import {
 } from "./operation.ts";
 import { OPERATIONS } from "./operations/index.ts";
 import { itemFailureOf, requestProblem, requestProblemOf } from "./reasons.ts";
-import { bodyFaultOf, itemFingerprintOf } from "./request-body.ts";
+import { bodyFaultOf, replayFingerprintOf } from "./request-body.ts";
 import { readTolerant } from "./tolerant.ts";
 
 // 画面とテストが操作を呼ぶ口と、生成したダミーを返す送り手（設計の決定 16）。
@@ -73,7 +73,7 @@ export type DummyPick = {
   replay: (op: string, key: string) => DummyReplay | null;
 };
 
-// 操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録。アイテムそのものは持たず、照合に使う指紋（fingerprint。API と同じ itemFingerprintOf）と、
+// 操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録。アイテムそのものは持たず、照合に使う指紋（fingerprint。API と同じ replayFingerprintOf）と、
 // 1 回だけ返す値（onceOnly）の場所を null にした成功の結果（result）を持つ。指紋と結果は利用者がフォームに入力した値に由来するため、
 // 呼び手は操作によらずどの記録も端末の暗号化（apps/web の offline/crypto.ts の seal。AES-GCM）を通してだけ端末（sessionStorage）に残し、平文で書かない
 export type DummyReplay = { fingerprint: string; result: unknown };
@@ -81,16 +81,6 @@ export type DummyReplay = { fingerprint: string; result: unknown };
 // 確定した書き込みの、端末に残す再送の記録。どの操作も記録を返し、同じ冪等の鍵の送り直しに確定した結果を返せるようにする
 export async function dummyReplayOf(op: OperationDef, item: unknown, result: unknown): Promise<DummyReplay> {
   return { fingerprint: await replayFingerprintOf(op, item), result: withoutOnceOnly(result, op.onceOnly) };
-}
-
-// 再送の照合に使うアイテムの指紋。操作の定義の resultOnlyField の項目（結果の照会の印）を、値の有無によらず除いてから itemFingerprintOf で作る。
-// 結果の照会は同じ鍵・同じ中身の送り直しで、印の有無だけが違うため、除かないと idempotency_key_reused になる。
-// 再送の記録を作る側（dummyReplayOf）と照合する側は、itemFingerprintOf を直に呼ばずにこの関数を使う
-export async function replayFingerprintOf(op: OperationDef, item: unknown): Promise<string> {
-  const field = op.resultOnlyField;
-  if (field === null || item === null || typeof item !== "object" || Array.isArray(item)) return itemFingerprintOf(item);
-  const { [field]: _removed, ...rest } = item as Record<string, unknown>;
-  return itemFingerprintOf(rest);
 }
 
 export type RequestFailure = { ok: false; status: number; reason: string };
@@ -191,7 +181,7 @@ function replayCheckOf(pick: DummyPick, op: OperationDef, key: string | null, fi
   if (key === null) return null;
   const saved = pick.replay(op.name, key);
   if (saved === null) return resultOnly ? { kind: "unknown" } : null;
-  if (fingerprint === undefined) throw new TypeError("再送の記録を照らすには、アイテムの指紋（itemFingerprintOf）を渡す");
+  if (fingerprint === undefined) throw new TypeError("再送の記録を照らすには、アイテムの指紋（replayFingerprintOf）を渡す");
   return saved.fingerprint === fingerprint ? { kind: "replay", result: saved.result } : { kind: "reused" };
 }
 
@@ -448,7 +438,7 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
 
 // pickDummy の、要求の中の位置と前のアイテムの結果。index は要求の中の位置、created は同じ要求の前のアイテムが組ごとに新しく作った結果の ID、
 // ops は操作の表（既定は OPERATIONS）、docs は反映先の読み出しのダミー（既定は空で、反映先の見本を並びとみなす）、
-// fingerprint はアイテムの指紋（itemFingerprintOf。冪等の鍵の再送の記録があるときに照らす）
+// fingerprint はアイテムの指紋（replayFingerprintOf。冪等の鍵の再送の記録があるときに照らす）
 export type PickAt = { index?: number; created?: CreatedInRequest; ops?: readonly OperationDef[]; docs?: DummyTable; fingerprint?: string };
 
 type WriteAt = { index: number; created: CreatedInRequest; fingerprint: string | undefined };

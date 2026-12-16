@@ -1,0 +1,216 @@
+import type { ItemOf } from "@nd-factory/contracts/operation";
+import type { OPERATIONS } from "@nd-factory/contracts/operations";
+import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
+import { secretCodec, secretDeletedCodec, secretKey, secretNameCodec, secretNameKey, type SecretRef, type SecretRow, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVersion, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { RowKey } from "@nd-factory/core/db";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newId } from "@nd-factory/core/ids";
+import type { ProjectModuleDeps } from "../projects/index.ts";
+import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged } from "../projects/rows.ts";
+import { failed, pageOf } from "../teams/rules.ts";
+import { seatOf } from "../teams/seats-of.ts";
+import type { SecretEncryptor } from "./encrypt.ts";
+import { nameRefusal, valueRefusal } from "./rules.ts";
+
+// シークレットの一覧・作成・変更・削除（F41。docs/nd-factory/detail/secrets.md の「登録する操作」）。
+// 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
+
+export type SecretModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & { readonly encrypt: SecretEncryptor };
+
+type SecretOp<N extends string> = ItemOf<Extract<(typeof OPERATIONS)[number], { name: N }>>;
+type ListItem = SecretOp<"secrets.list">;
+type CreateItem = SecretOp<"secrets.create">;
+type UpdateItem = SecretOp<"secrets.update">;
+type DeleteItem = SecretOp<"secrets.delete">;
+type Holder = ListItem | CreateItem | UpdateItem | DeleteItem;
+
+// teamId は、置き場がプロジェクトのときだけ持つ、今の割り当てのチーム。guards は、確定のときも書ける人のままであることの照らし
+type Place = { readonly holderId: string; readonly teamId?: Id<"team">; readonly guards: readonly TransactItem[] };
+type Found = { readonly ok: true; readonly place: Place } | { readonly ok: false; readonly refused: HandlerOutput };
+
+const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+const NOT_FOUND = refuse(404, "not_found");
+
+// 読む置き場。認可の後に割り当てが移っても、移った先のチームの名前を見せないよう、席を今の割り当てで照らし直す
+async function readablePlace(ctx: HandlerContext, item: ListItem): Promise<Place | null> {
+  if (item.holder === "team") return { holderId: item.team_id, guards: [] };
+  // 利用者の置き場は、委任には見せない
+  if (item.holder === "user") return ctx.principal.kind === "human" ? { holderId: ctx.principal.userId, guards: [] } : null;
+  const teamId = (await loadProject(ctx.db, item.project_id))?.row.current_team_id as Id<"team"> | undefined;
+  if (teamId === undefined || (await seatOf(ctx.db, teamId, personOf(ctx))) === null) return null;
+  return { holderId: item.project_id, teamId, guards: [] };
+}
+
+// 書く置き場。チームとプロジェクトは持ち主だけ
+async function writablePlace(ctx: HandlerContext, item: Holder): Promise<Found> {
+  if (item.holder === "user") return { ok: true, place: { holderId: personOf(ctx), guards: [] } };
+  if (item.holder === "team") {
+    const owned = await ownedTeam(ctx, item.team_id as Id<"team">);
+    return owned.ok ? { ok: true, place: { holderId: item.team_id, guards: [owned.seatCheck] } } : owned;
+  }
+  const owned = await ownedProject(ctx, item.project_id);
+  return owned.ok ? { ok: true, place: { holderId: item.project_id, teamId: owned.teamId, guards: [owned.seatCheck, projectUnchanged(owned.project)] } } : owned;
+}
+
+// 渡す先に選べるプロジェクト。利用者の置き場は本人に見えるもの、チームの置き場はそのチームに今割り当てたもの
+async function selectableProjects(deps: SecretModuleDeps, ctx: HandlerContext, item: Holder): Promise<ReadonlySet<string>> {
+  if (item.holder === "user") return new Set(await deps.visibleProjects(ctx.principal));
+  if (item.holder === "team") return new Set((await createProjectsOfTeams(ctx.db)([item.team_id as Id<"team">])).map((p) => p.projectId));
+  return new Set();
+}
+
+// 前のチームが登録した行は、無いものとして扱う
+const belongsTo = (place: Place, row: SecretRow): boolean => row.team_id === place.teamId;
+
+async function loadSecret(ctx: HandlerContext, place: Place, secretId: string): Promise<Loaded<SecretRow> | null> {
+  const read = await load(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: secretId }), "secrets");
+  return read !== null && belongsTo(place, read.row) ? read : null;
+}
+
+const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
+  secret_id: row.secret_id,
+  holder_id: row.holder_id,
+  name: row.name,
+  kind: row.kind,
+  delivery: row.delivery,
+  description: row.description ?? null,
+  project_ids: row.project_ids?.filter((id) => selectable.has(id)) ?? null,
+  has_value: row.has_value,
+  updated_by: row.updated_by,
+  updated_at: row.updated_at,
+  version: row.version,
+});
+
+const listHandler =
+  (deps: SecretModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as ListItem;
+    const place = await readablePlace(ctx, item);
+    if (place === null) return NOT_FOUND;
+    const rows = (await loadAll(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row).filter((row) => belongsTo(place, row));
+    const page = pageOf(rows, (row) => row.name, item);
+    const selectable = await selectableProjects(deps, ctx, item);
+    return { result: { ok: true, items: page.items.map((row) => viewOf(row, selectable)), next_cursor: page.next_cursor }, writes: [] };
+  };
+
+// 作成と変更が送る、値と名前のほかの項目。選べないプロジェクトを指していれば null
+function settingsOf(ctx: HandlerContext, item: CreateItem | UpdateItem, selectable: ReadonlySet<string>) {
+  const projectIds = item.holder === "project" ? undefined : [...new Set(item.project_ids)];
+  if (projectIds?.some((id) => !selectable.has(id))) return null;
+  return {
+    kind: item.kind,
+    delivery: item.delivery,
+    ...(item.description === undefined ? {} : { description: item.description }),
+    ...(projectIds === undefined ? {} : { project_ids: projectIds }),
+    updated_by: personOf(ctx),
+    updated_at: ctx.clock.iso(),
+  };
+}
+
+const newValue = (ref: SecretRef, ciphertext: Uint8Array): TransactItem =>
+  putIfAbsent({ table: "secrets", item: rowToCreate(secretValueCodec, { ...ref, version: 1, ciphertext: new Uint8Array(ciphertext) }), onConflict: "version_mismatch" });
+
+const createHandler =
+  (deps: SecretModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as CreateItem;
+    const found = await writablePlace(ctx, item);
+    if (!found.ok) return found.refused;
+    const { place } = found;
+    const refusal = nameRefusal(item.name) ?? (item.value === undefined ? null : valueRefusal(item.value));
+    if (refusal !== null) return refuse(400, refusal);
+    const selectable = await selectableProjects(deps, ctx, item);
+    const settings = settingsOf(ctx, item, selectable);
+    if (settings === null) return NOT_FOUND;
+
+    const ref = { holder_id: place.holderId, secret_id: newId("sec", ctx.clock) };
+    const team = place.teamId === undefined ? {} : { team_id: place.teamId };
+    const name = { ...ref, name: item.name, ...team };
+    if ((await ctx.db.get("secrets", secretNameKey(name), true)) !== null) return refuse(409, "name_taken");
+    const row = { ...name, ...settings, version: 1, has_value: item.value !== undefined };
+    // 暗号化は書き込みの前に済ませる。失敗したら何も書かない
+    const value = item.value === undefined ? [] : [newValue(ref, await deps.encrypt(item.value, ref))];
+    return {
+      result: { ok: true, item: viewOf(row as SecretRow, selectable) },
+      writes: [
+        putIfAbsent({ table: "secrets", item: rowToCreate(secretCodec, row), onConflict: "state_mismatch" }),
+        // 同じ名前の登録と並んだら読み直し、name_taken にする
+        putIfAbsent({ table: "secrets", item: rowToCreate(secretNameCodec, name), onConflict: "rebuild" }),
+        ...value,
+        ...place.guards,
+      ],
+    };
+  };
+
+const updateHandler =
+  (deps: SecretModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as UpdateItem;
+    const found = await writablePlace(ctx, item);
+    if (!found.ok) return found.refused;
+    const { place } = found;
+    const read = await loadSecret(ctx, place, item.secret_id);
+    if (read === null) return NOT_FOUND;
+    if (read.row.version !== item.version) return refuse(409, "version_mismatch");
+    const refusal = item.value === undefined ? null : valueRefusal(item.value);
+    if (refusal !== null) return refuse(400, refusal);
+    const selectable = await selectableProjects(deps, ctx, item);
+    const settings = settingsOf(ctx, item, selectable);
+    if (settings === null) return NOT_FOUND;
+
+    const { description: _description, ...kept } = read.row;
+    const next: SecretRow = { ...kept, ...settings, has_value: read.row.has_value || item.value !== undefined };
+    const writes = [replaceRead({ table: "secrets", codec: secretCodec, read, next, onConflict: "version_mismatch" }), ...place.guards];
+    if (item.value !== undefined) {
+      const ref = { holder_id: place.holderId, secret_id: item.secret_id };
+      const ciphertext = await deps.encrypt(item.value, ref);
+      const stored = await load(ctx.db, secretValueCodec, secretValueKey(ref), "secrets");
+      writes.push(
+        stored === null
+          ? newValue(ref, ciphertext)
+          : replaceRead({ table: "secrets", codec: secretValueCodec, read: stored, next: { ...stored.row, ciphertext: new Uint8Array(ciphertext) }, onConflict: "version_mismatch" }),
+      );
+    }
+    return { result: { ok: true, item: viewOf({ ...next, version: read.row.version + 1 }, selectable) }, writes };
+  };
+
+// 暗号文も消し、名前・消した人・時刻だけを操作の記録と同じ期間残す
+const deleteHandler: Handler = async (raw, ctx) => {
+  const item = raw as DeleteItem;
+  const found = await writablePlace(ctx, item);
+  if (!found.ok) return found.refused;
+  const { place } = found;
+  const read = await loadSecret(ctx, place, item.secret_id);
+  if (read === null) return NOT_FOUND;
+  if (read.row.version !== item.version) return refuse(409, "version_mismatch");
+  const { holder_id, secret_id, name, team_id } = read.row;
+  const named = { holder_id, secret_id, name, ...(team_id === undefined ? {} : { team_id }) };
+  const value = await load(ctx.db, secretValueCodec, secretValueKey(named), "secrets");
+  const label = await load(ctx.db, secretNameCodec, secretNameKey(named), "secrets");
+  const remove = (key: RowKey, stored: StoredVersion | undefined): TransactItem[] => (stored === undefined ? [] : [deleteIfVersion({ table: "secrets", key, expect: stored, onConflict: "version_mismatch" })]);
+  return {
+    result: { ok: true, item: { secret_id } },
+    writes: [
+      ...remove(secretKey(named), read.stored),
+      ...remove(secretValueKey(named), value?.stored),
+      ...remove(secretNameKey(named), label?.stored),
+      putIfAbsent({
+        table: "secrets",
+        item: rowToCreate(secretDeletedCodec, { ...named, deleted_by: personOf(ctx), deleted_at: ctx.clock.iso(), expire_at: expireAtSeconds(ctx.clock.epochMs() + AUDIT_RETENTION_DAYS * 86_400_000) }),
+        onConflict: "state_mismatch",
+      }),
+      ...place.guards,
+    ],
+  };
+};
+
+export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<string, Handler>> {
+  return {
+    "secrets.list": listHandler(deps),
+    "secrets.create": createHandler(deps),
+    "secrets.update": updateHandler(deps),
+    "secrets.delete": deleteHandler,
+  };
+}
