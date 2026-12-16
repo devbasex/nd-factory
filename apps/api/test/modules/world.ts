@@ -14,6 +14,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
+import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
 import { approvalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
@@ -22,6 +23,7 @@ import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-a
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
+import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -102,6 +104,8 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     handlers: {
       ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", log }),
       ...createDecisionHandlers(modules),
+      ...createTeamHandlers({ clock, log }),
+      ...createAllowedDomainHandlers(),
       ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
       ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt })),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),

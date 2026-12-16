@@ -39,10 +39,10 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_registrations.confirm_code",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
+  "local_inputs.interrupt",
   "session_containers.list",
   "session_queues.list",
   "session_containers.create",
@@ -55,9 +55,10 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
   "dev_containers.list",
+  "dev_containers.update",
 ];
 
-// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）と、仕事のリポジトリの登録とテーマの読み出し（#813）
 export const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -80,6 +81,9 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "documents.list",
   "documents.get",
   "documents.search",
+  "work_repositories.create",
+  "themes.list",
+  "themes.get",
 ];
 // 同じく api-fn へ経路をつなぐ、実行の場所の操作（#6）
 export const EXECUTION_OPERATIONS: readonly string[] = ["execution_settings.get", "execution_settings.update"];
@@ -97,4 +101,6 @@ export const NOTICE_OPERATIONS: readonly string[] = [
 ];
 // 同じく api-fn へ経路をつなぐ、シークレットの操作（#754）
 export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete"];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...SECRET_OPERATIONS];
+// 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
+export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS];

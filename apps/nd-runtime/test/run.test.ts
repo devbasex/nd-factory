@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { Server } from "node:net";
 import { join } from "node:path";
+import { Readable, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
 import { tailDigest } from "../src/tail.ts";
@@ -11,7 +12,7 @@ import { CONTAINER_ID, createHarness, readRunState, type Harness } from "./fixtu
 import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
 import { addSubagent, jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
-import { createCollectorContext } from "../src/collect.ts";
+import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
@@ -31,7 +32,7 @@ const transcript = (harness: Harness, name: string): string => join(harness.fake
 const key = (container: string, session: string): string => `${container}/${session}/`;
 
 /** 会話ログを書き、そのセッションファイルを置く */
-async function addSession(harness: Harness, id: string, over: { process?: { pid: number; started: string }; role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
+async function addSession(harness: Harness, id: string, over: { process?: { pid: number; started: string }; continues?: string[]; role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
   const path = over.transcriptPath ?? transcript(harness, id);
   if (over.content !== undefined) await writeFile(path, over.content);
   await writeSessionFile(harness.fake.relay, {
@@ -40,6 +41,7 @@ async function addSession(harness: Harness, id: string, over: { process?: { pid:
     role: over.role ?? "organizer",
     transcriptPath: path,
     ...(over.process === undefined ? {} : { process: over.process }),
+    ...(over.continues === undefined ? {} : { continues: over.continues }),
     ...(over.configDir === undefined ? {} : { configDir: over.configDir }),
     ...(over.relay === undefined ? {} : { relay: over.relay }),
   });
@@ -1266,6 +1268,63 @@ describe("runCommand: 画面から会話へ送る文", () => {
     expect(states(h)).toEqual(["failed"]);
   });
 
+  describe("中継が会話を切り替えたとき", () => {
+    const at = (relay: string, id: string, kind: string): string => join(relay, "messages", `${id}.${kind}`);
+    const begin = async (): Promise<{ harness: Harness; relay: string }> => {
+      h = await createHarness();
+      await addSession(h, "w-org", { content: jsonlLine(1), continues: [] });
+      await become(h.fake.relay, "idle");
+      h.start();
+      await h.runUntil(() => h!.server.streams.has(key(CONTAINER_ID, "w-org")));
+      return { harness: h, relay: h.fake.relay };
+    };
+    /** 前の会話の SessionEnd の hook の代わり。渡した印は残る */
+    const end = async (relay: string): Promise<void> => {
+      await rm(join(relay, "sessions", "w-org.json"));
+      for (const kind of ["idle", "busy", "message"]) await rm(fileOf(relay, kind), { force: true });
+    };
+    const resumeAs = async (harness: Harness, id: string, continues: string[]): Promise<void> => {
+      await addSession(harness, id, { content: jsonlLine(2), continues });
+      await writeFile(at(harness.fake.relay, id, "busy"), "1");
+    };
+
+    it("前の会話へ置いてまだ渡っていない文は、失敗にせず待たせ、続きの会話へ 1 回だけ渡す", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1)];
+      await harness.runUntil(() => placed(relay));
+      await end(relay);
+      await harness.runFor(60_000);
+      expect(states(harness)).toEqual(["claimed", "pending"]);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await harness.runUntil(() => harness.server.heartbeats.at(-1)!.sessions.some((s) => s.session_id === "w-next" && s.continues === "w-org"));
+      await rm(at(relay, "w-next", "busy"));
+      await writeFile(at(relay, "w-next", "idle"), "1");
+      await harness.runUntil(() => existsSync(at(relay, "w-next", "message")));
+      await rename(at(relay, "w-next", "message"), at(relay, "w-next", "handed"));
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      await harness.runFor(10_000);
+      expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+      expect(existsSync(at(relay, "w-next", "handed"))).toBe(false);
+      expect(harness.server.invalid).toBe(0);
+    });
+
+    it("前の会話へ渡した直後に切り替わった文は、続きの会話へ二度渡さない", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1)];
+      await harness.runUntil(() => placed(relay));
+      await harness.stop();
+      await take(relay);
+      await end(relay);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await writeFile(at(relay, "w-next", "idle"), "1");
+      harness.start();
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(states(harness)).toEqual(["claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+    });
+  });
+
   it("開発コンテナの会話にも、収集コンテナを通して文を置き、結果を受け取る", async () => {
     h = await createHarness();
     const volume = join(h.root, "nd-relay");
@@ -1703,7 +1762,7 @@ describe("runCommand: 一時停止（pause・resume）", () => {
 });
 
 describe("runCommand: 前の版が残した PC の会話", () => {
-  it("PC の会話の記録と install の設定を状態から除き、コンテナの会話の続きは残す。ndf run の進み具合は、起動の後に 1 回だけ空で送って消す", async () => {
+  it("PC の会話の記録と install の設定を状態から除き、コンテナの会話の続きは残す", async () => {
     const record = (container_id: string, session_id: string) => ({
       container_id,
       session_id,
@@ -1729,8 +1788,6 @@ describe("runCommand: 前の版が残した PC の会話", () => {
     await addPcSession(h, "w-pc", jsonlLine(1));
     h.start();
     await h.runUntil(() => heartbeatCount(h!) >= 3);
-    expect(h.server.heartbeats[0]!.runs).toEqual([]);
-    expect(h.server.heartbeats.slice(1).every((b) => b.runs === undefined)).toBe(true);
     const state = JSON.parse(await readFile(join(h.dir, "state.json"), "utf8")) as Record<string, unknown>;
     for (const name of ["run_repos", "tools", "extra_config_dirs"]) expect(state).not.toHaveProperty(name);
     expect(JSON.stringify(state)).not.toContain("w-pc");
@@ -1833,9 +1890,19 @@ describe("runCommand: 会話の状態", () => {
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
       return args.includes("capture-pane") ? { code: 0, stdout: screen, stderr: "" } : { code: 1, stdout: "", stderr: "" };
     };
-    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
-    const last = () => statesOf(h!).at(-1) as { kind: string; terminal_waiting?: true } | undefined;
+    const collector = createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs"));
+    h.start({ collector, sessionDocker });
+    const last = () => statesOf(h!).at(-1) as { kind: string; at: string; terminal_waiting?: true; terminal_waiting_since?: string } | undefined;
     await h.runUntil(() => last()?.terminal_waiting === true);
+    // ハートビートが届いても起き直しても、初めて見つけた時刻は変わらない（#829）
+    const { at, terminal_waiting_since: since } = last()!;
+    expect(since).toBeDefined();
+    await h.runFor(150_000);
+    await h.stop();
+    h.start({ collector, sessionDocker });
+    await h.runFor(150_000);
+    expect(Date.parse(last()!.at)).toBeGreaterThan(Date.parse(at) + 200_000);
+    expect(last()?.terminal_waiting_since).toBe(since);
     expect(last()?.kind).toBe("waiting");
     // 画面の文字は送らない
     expect(JSON.stringify(h.server.heartbeats)).not.toContain("Try the new renderer");
@@ -1847,6 +1914,43 @@ describe("runCommand: 会話の状態", () => {
     screen = "❯ ";
     await h.runUntil(() => last()?.kind === "waiting");
     expect(last()).not.toHaveProperty("terminal_waiting");
+    // 次に出た選択画面は、見つけた時刻から数え直す
+    screen = "❯ 1. Yes\n  2. No";
+    await h.runUntil(() => last()?.terminal_waiting === true);
+    expect(Date.parse(last()!.terminal_waiting_since!)).toBeGreaterThan(Date.parse(since!) + 300_000);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("応答の停止を受けると、セッションのコンテナの端末を 1 回だけ止めて結果を返す。待っている文には触れず、ほかの置き場の会話は止めない（#765）", async () => {
+    h = await createHarness();
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const other = await makeContainer(root, "c1", { dockerId: "d1" });
+    await addContainerSession(other, "w-dev", { content: jsonlLine(1), process: CLAUDE });
+    await mkdir(join(place.dir, "messages"), { recursive: true });
+    await writeFile(join(place.dir, "messages", "w-org.busy"), "1");
+    const fake = fakeDocker(root, { ps: ["d9 running", "d1 running"] });
+    const stops: string[] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      if (!args.some((arg) => arg.includes("send-keys"))) return { code: 1, stdout: "", stderr: "" };
+      stops.push(String(args[1]));
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => statesOf(h!).length > 0);
+    const inputOf = (n: number, container_id: string, session_id: string) => ({ input_id: `inp_0190a0b0-0000-7000-8000-00000000000${n}`, container_id, session_id, question_id: null, state: "pending" as const });
+    const message = { ...inputOf(1, id, "w-org"), answers: ["次はこれ"] };
+    h.server.inputs = [message, { ...inputOf(2, id, "w-org"), answers: [], interrupt: true }, { ...inputOf(3, "c1", "w-dev"), answers: [], interrupt: true }];
+    await h.runUntil(() => h!.server.inputResults.length > 0);
+    expect(h.server.inputResults).toEqual([{ input_id: "inp_0190a0b0-0000-7000-8000-000000000002", state: "delivered" }]);
+    h.server.inputs = h.server.inputs.slice(0, 1);
+    await h.runFor(130_000);
+    expect(stops).toEqual([`nd-${id}`]);
+    expect(h.server.inputs).toEqual([message]);
     expect(h.server.invalid).toBe(0);
   });
 
@@ -2062,6 +2166,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     await writeFile(join(harness.dir, "dev-containers.json"), JSON.stringify({ added: [MINE], rechecked_at: 1 }));
     const execs: string[] = [];
     const world = { running: true };
+    const dev = { containerId: "" };
     const docker: CommandRunner = async (args, opts) => {
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
       if (args[0] === "ps" && args.includes("--quiet")) return ok(`${MINE}\n${THEIRS}\n`);
@@ -2072,7 +2177,18 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
       const target = args.find((arg) => arg === MINE || arg === THEIRS);
       if (args[0] !== "exec" || target === undefined) return await harness.docker.run(args, opts);
       execs.push(target);
-      return ok("claude\nv24.1.0\nend\n");
+      // 画面で選ばれて置くとき。中には、会話が 1 つある
+      if (args.includes("sh") && opts?.input !== undefined && opts.input !== "" && !args.includes("collect")) {
+        dev.containerId = args.at(-3)!;
+        await addContainerSession(await makeContainer(join(harness.root, "dev"), dev.containerId), "w-dev", { content: jsonlLine(1), continues: [] });
+        return ok("");
+      }
+      if (args.includes("collect")) {
+        const chunks: Buffer[] = [];
+        const code = await collectCommand(join(harness.root, "dev"), Readable.from([String(opts?.input)]), new Writable({ write: (chunk: Buffer, _e, done) => (chunks.push(chunk), done()) }));
+        return { ...ok(Buffer.concat(chunks).toString("utf8")), code };
+      }
+      return ok("claude\nv24.1.0 /usr/bin/node\nend\n");
     };
     const start = () => harness.start({ collector: createCollectorContext(docker, {}, join(harness.dir, "nd-runtime.mjs")) });
     const lists = () => harness.server.heartbeats.flatMap((b) => (b.dev_containers === undefined ? [] : [b.dev_containers.map((c) => [c.name, c.state])]));
@@ -2107,5 +2223,29 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     await muted.harness.runFor(180_000);
     expect(heartbeatCount(muted.harness)).toBeGreaterThan(0);
     expect([muted.lists(), muted.execs]).toEqual([[], []]);
+  });
+
+  it("画面で選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
+    const at = await prepare();
+    const want = (show: boolean) => (at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show, requested_at: "2026-12-10T01:00:00.000Z" }]);
+    want(true);
+    at.start();
+    await at.harness.runUntil(() => at.harness.server.streams.size === 1);
+    const shown = at.harness.server.heartbeats.flatMap((b) => b.dev_containers ?? []).find((c) => c.state === "shown")!;
+    const [chunk] = at.harness.server.chunkRequests.flatMap((r) => r.chunks);
+    expect(chunk).toMatchObject({ container_id: shown.container_id, session_id: "w-dev" });
+    expect((await readRunState(at.harness.dir)).dev_container_choices).toMatchObject([{ container_id: shown.container_id, shown: true }]);
+    // 置き場に、ほかの人のコンテナは現れない
+    expect(at.execs).not.toContain(THEIRS);
+    // 中継の子の会話でも、画面からの文は、続きの会話を待たずに渡せなかったと返す
+    const askedAt = at.harness.server.inputResults.length;
+    at.harness.server.inputs = [{ input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: shown.container_id!, session_id: "w-dev", question_id: null, answers: ["続けて"], state: "pending" }];
+    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    expect(at.harness.server.inputResults.slice(askedAt).map((r) => r.state)).toEqual(["failed"]);
+    want(false);
+    await at.harness.runUntil(() => at.lists().at(-1)?.[0]?.[1] === "not_installed");
+    const sent = at.harness.server.chunkRequests.length;
+    await at.harness.runFor(180_000);
+    expect(at.harness.server.chunkRequests).toHaveLength(sent);
   });
 });

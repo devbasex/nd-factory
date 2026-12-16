@@ -198,6 +198,32 @@ test("届いていない文に理由が出て、端末が回答を待ってい�
   await expect(page.locator('.nd-composer [role="status"]')).toContainText("見出しの「ターミナル」のコマンドで接続して回答してください");
 });
 
+test("渡した文は、会話に載るまで末尾に出て、載ると消える。同じ文をもう一度送ると、それが載るまで出る（#830）", async ({ page }) => {
+  const at = (second: number) => `2026-01-02T00:01:${String(second).padStart(2, "0")}.000Z`;
+  const deliveredAt = (n: number, second: number) => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000e83${n}`, question_id: null, answers: ["続けて"], state: "delivered", created_at: at(second) });
+  // 待つ hook が渡した文の、会話ログの行
+  const screenLine = (n: number, second: number) => {
+    const content = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n続けて\n</system-reminder>';
+    return JSON.stringify({ type: "user", uuid: `s-${n}`, timestamp: at(second), origin: { kind: "task-notification" }, message: { role: "user", content } });
+  };
+  const tail = page.locator(".nd-sent-messages [data-message]");
+  const inFlow = flow(page).getByText("続けて", { exact: true });
+  const world = await openChat(page, 1, [deliveredAt(1, 1)]);
+  await expect(tail).toContainText("PC の Claude Code へ渡しました");
+  await expect(inFlow).toHaveCount(0);
+  pushLines(world, [screenLine(1, 2)]);
+  await expect(inFlow).toHaveCount(1);
+  await expect(tail).toHaveCount(0);
+
+  world.replies["local_inputs.list"] = listOf([deliveredAt(1, 1), deliveredAt(2, 3)]);
+  await page.reload();
+  await expect(inFlow).toHaveCount(1);
+  await expect(tail).toContainText("PC の Claude Code へ渡しました");
+  pushLines(world, [screenLine(2, 4)]);
+  await expect(inFlow).toHaveCount(2);
+  await expect(tail).toHaveCount(0);
+});
+
 // 欄のカーソルの位置（先頭からの文字数）
 const caret = (page: Page) => field(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart);
 

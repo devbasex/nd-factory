@@ -21,7 +21,9 @@ const [MERGE_ID, ASK_ID] = [String(MERGE["approval_id"]), String(ASK["approval_i
 const { machine_id: MACHINE, container_id: CONTAINER } = MERGE["place"] as { machine_id: string; container_id: string };
 // 1 つ目は承認と `ndf ask` の質問を待つ会話、2 つ目は標準の質問などで止まっている会話
 const FIRST = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
-const SECOND = `/m/${MACHINE}/c/host/sessions/second-1`;
+// 画面から始めたセッションのコンテナ。キューを持つのはこれだけ
+const STARTED = "ses_01935b4e-7c2a-7d10-8f3e-00000000e763";
+const SECOND = `/m/${MACHINE}/c/dev-2/sessions/second-1`;
 
 const INPUT = { questions: [{ question: "請求書の一覧の並び順は", header: "並び順", multiSelect: false, options: [{ label: "新しい順" }, { label: "古い順" }] }] };
 const QUESTION = `${localQuestionDigest(localQuestionsOf(INPUT))}-1767000000000`;
@@ -32,9 +34,9 @@ const asked = JSON.stringify({
   message: { id: "msg-1", role: "assistant", model: "example-model", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: INPUT }] },
 });
 
-const first = (over: Row = {}): Row => sessionRow({ container_id: CONTAINER, place: { kind: "container", name: "dev" }, name: "acme-first", state: { kind: "asking", at: new Date().toISOString() }, ...over });
+const first = (over: Row = {}): Row => sessionRow({ container_id: CONTAINER, place: { name: "dev" }, name: "acme-first", state: { kind: "asking", at: new Date().toISOString() }, ...over });
 const second = (over: Row = {}): Row =>
-  sessionRow({ session_id: "second-1", name: "acme-second", status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "acme/web" } }, ...over });
+  sessionRow({ container_id: "dev-2", place: { name: "dev-2" }, session_id: "second-1", name: "acme-second", status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "acme/web" } }, ...over });
 
 // waiting は、答えるまで待っている依頼の ID。答えると外れる
 function worldOf(waiting: readonly string[], sessions: { first?: Row; second?: Row } = {}): LocalWorld {
@@ -45,10 +47,8 @@ function worldOf(waiting: readonly string[], sessions: { first?: Row; second?: R
   world.replies = {
     "teams.list": TEAMS,
     "projects.list": listOf(PROJECTS.filter((p) => p["project_id"] === MERGE["project_id"])),
-    "local_runs.list": listOf([]),
     "session_queues.list": listOf([]),
     "notices.list": listOf([]),
-    "organizers.list": listOf([]),
     "approvals.answer": { ok: true, item: { approval_id: MERGE_ID } },
     "local_inputs.create": { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e763" } },
   };
@@ -78,8 +78,12 @@ const detail = (page: Page) => page.locator('main [data-part="detail"]');
 
 test("2 つのセッションの承認・質問・許可・失敗が、1 つの一覧に待ち始めた古い順に並び、会話を止めるものが分かる。種類で絞れる", async ({ page }) => {
   const at = "2026-01-02T05:00:00.000Z";
-  const world = worldOf([MERGE_ID, ASK_ID], { second: second({ open_questions: [QUESTION], state: { kind: "asking", at, terminal_waiting: true } }) });
-  world.replies["local_runs.list"] = listOf([{ machine_id: MACHINE, repo: "web", issue: 12, step: "test", pr: null, state: "stopped", reason: "テストが落ちた", usd: 0.4, updated_at: "2026-01-02T06:00:00.000Z" }]);
+  const world = worldOf([MERGE_ID, ASK_ID], { second: second({ container_id: STARTED, open_questions: [QUESTION], state: { kind: "asking", at, terminal_waiting: true, terminal_waiting_since: at } }) });
+  world.replies["session_containers.list"] = listOf([
+    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
+  ]);
+  const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
+  world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at }]);
   await open(page, world, "/approvals");
   await expect(rows(page)).toHaveCount(5);
   await expect(row(page, "acme-first")).toHaveCount(2);
@@ -103,10 +107,33 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   await page.getByLabel("種類で絞る").selectOption("");
   await row(page, "web#12").getByRole("link").click();
   await expect(detail(page)).toContainText("テストが落ちた");
-  await expect(detail(page).getByRole("link", { name: "会話を開く" })).toHaveAttribute("href", SECOND);
+  await expect(detail(page).getByRole("link", { name: "会話を開く" })).toHaveAttribute("href", `/m/${MACHINE}/c/${STARTED}/sessions/second-1`);
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("質問の待ち時間はハートビートが届いても質問が出た時刻から数え、時刻の無い許可には時間を出さない。API に無い操作を呼ばず、読めませんでしたと出ない（#829）", async ({ page }) => {
+  const HOUR = 3_600_000;
+  const asking = `${QUESTION.slice(0, QUESTION.lastIndexOf("-"))}-${Date.now() - HOUR - 20 * 60_000}`;
+  const beat = () => new Date().toISOString();
+  const world = worldOf([], { first: first({ state: { kind: "waiting", at: beat(), terminal_waiting: true } }), second: second({ open_questions: [asking], state: { kind: "asking", at: beat() } }) });
+  const called: string[] = [];
+  page.on("request", (request) => called.push(new URL(request.url()).pathname));
+  await open(page, world, "/approvals");
+  const question = row(page, "請求書の一覧の並び順は");
+  await expect(question).toContainText("待機 1 時間");
+  const started = await question.locator("time").getAttribute("datetime");
+  world.others = [second({ open_questions: [asking], title: "次のハートビート", state: { kind: "asking", at: beat() } })];
+  await expect(question).toContainText("次のハートビート", { timeout: 15_000 });
+  await expect(question).toContainText("待機 1 時間");
+  await expect(question.locator("time")).toHaveAttribute("datetime", started!);
+  await expect(rows(page).last()).toContainText("ツールの許可");
+  await expect(row(page, "ツールの許可").locator("time")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("読めませんでした");
+  await expect(page.locator("main")).not.toContainText("オーガナイザー");
+  expect(called).toContain("/v1/approvals/list");
+  expect(called.filter((path) => path.startsWith("/v1/organizers/"))).toEqual([]);
 });
 
 test("裏のコマンドがブラウザーでの承認を待つ間、会話は要対応になり、一覧に URL・コード・期限が出る。承認されると消える", async ({ page }) => {
@@ -189,7 +216,7 @@ test("標準の質問にも一覧の中で答えられ、答えは質問の会�
   await detail(page).getByRole("radio", { name: /古い順/ }).check();
   await detail(page).getByRole("button", { name: "回答を送信" }).click();
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
-    expect.objectContaining({ machine_id: MACHINE, container_id: "host", session_id: "second-1", question_id: QUESTION, answers: ["古い順"] }),
+    expect.objectContaining({ machine_id: MACHINE, container_id: "dev-2", session_id: "second-1", question_id: QUESTION, answers: ["古い順"] }),
   ]);
   await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答を送信しました");
   world.others = [second({ state: { kind: "working", at } })];

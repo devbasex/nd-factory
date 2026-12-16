@@ -15,7 +15,7 @@ async function connect(e: Env, o: ConnectOptions = {}): Promise<{ statusCode: nu
   const requestNonce = `connect-nonce-${nextJti()}`;
   const proof = await createDpopProof({ jwk: key.jwk, htm: "GET", htu: SOCKET_URL, iat: Math.floor(e.clock.ms / 1000), jti: o.jti ?? nextJti(), accessToken: token, body: new Uint8Array(), requestNonce, nonce: o.nonce ?? undefined }, key.sign);
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, DPoP: proof, "ND-Request-Nonce": requestNonce };
-  if (o.version !== null) headers["ND-Runtime-Version"] = o.version ?? "0.2.0";
+  if (o.version !== null) headers["ND-Runtime-Version"] = o.version ?? "0.3.0";
   const event: WebSocketEvent = { headers, requestContext: { routeKey: o.routeKey ?? "$connect", connectionId: o.connectionId ?? "conn-1", requestId: "req-1" } };
   return createSocketHandler(e.deps)(event);
 }
@@ -87,7 +87,7 @@ describe("socketConnect（$connect）", () => {
     const first = await online(e);
     const reads = e.table.reads.length;
     const result = await connect(e, { token: first.token, nonce: first.nonce, version: "0.0.1" });
-    expect(result).toMatchObject({ statusCode: 426, headers: { "ND-Runtime-Min-Version": "0.2.0" } });
+    expect(result).toMatchObject({ statusCode: 426, headers: { "ND-Runtime-Min-Version": "0.3.0" } });
     expect(e.table.reads.length).toBe(reads);
     expect(connectionOf(e)).toBeUndefined();
   });

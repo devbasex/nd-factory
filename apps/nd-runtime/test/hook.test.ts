@@ -102,6 +102,43 @@ describe("hook", () => {
   });
 });
 
+describe("hook: 画面から表示を始めた開発コンテナ（#793）", () => {
+  const ID = "web-dev-1-a1b2c3";
+  let base: string;
+  const script = () => join(base, "nd-runtime.mjs");
+  const place = () => join(base, "relay", "1000", ID);
+  beforeEach(async () => {
+    base = join(home, "opt-nd-runtime");
+    await mkdir(base);
+    await writeFile(join(base, "container-id"), `${ID}\n`);
+  });
+
+  it("hook を置く前から続いている会話は、次の発言でセッションファイルを書き、会話ログの置き場を残す。ホームの設置の跡は見ない", async () => {
+    const started = await run("hook", { script: script(), stdin: input({ hook_event_name: "UserPromptSubmit", source: undefined }) });
+    expect([started.code, started.out, started.err]).toEqual([0, [], []]);
+    expect(await listSessions(place(), ID)).toMatchObject([{ containerId: ID, sessionId: SESSION, transcriptPath: transcript() }]);
+    expect(await listSessions(relayDir, "dev-1")).toEqual([]);
+    const links = join(place(), "projects-links");
+    expect(await Promise.all((await readdir(links)).map((name) => realpath(join(links, name))))).toEqual([join(home, ".claude", "projects")]);
+    await run("hook", { script: script(), stdin: input({ hook_event_name: "SessionEnd", reason: "other" }) });
+    expect(await listSessions(place(), ID)).toEqual([]);
+  });
+
+  it("送らない印を付けて起動した会話には、途中からでも印を残す", async () => {
+    await run("hook", { script: script(), stdin: input({ hook_event_name: "UserPromptSubmit", source: undefined }), env: { ND_RUNTIME_NO_RELAY: "1" } });
+    expect(await listSessions(place(), ID)).toMatchObject([{ sessionId: SESSION, noRelay: true }]);
+  });
+
+  it("画面からの答えと文は受けず、対話の会話でも待たない", async () => {
+    const env = { CLAUDE_CODE_ENTRYPOINT: "cli" };
+    await run("hook", { script: script(), stdin: input(), env });
+    expect((await run("hook", { script: script(), args: ["wait"], stdin: input({ hook_event_name: "Stop", source: undefined }), env })).code).toBe(0);
+    const question = { hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "どれにしますか", header: "選択", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] } };
+    expect(await run("hook", { script: script(), stdin: input(question), env })).toMatchObject({ code: 0, out: [] });
+    expect([await listQuestions(place()), await listMessages(place())]).toEqual([[], []]);
+  });
+});
+
 describe("hook: コンテナの外（PC に残った hook）", () => {
   it("どの出来事でも、何も書かず、待たずに 0 で終わる", async () => {
     await outsideContainer();
@@ -454,6 +491,20 @@ describe("hook-install・hook-uninstall", () => {
       expect((await run("hook-uninstall", { script })).code).toBe(0);
       expect(await read()).toBe(before);
       expect((await lstat(settings)).mode & 0o777).toBe(0o640);
+    }
+  });
+
+  it("セッションのコンテナでは、空いている間の自動要約を止める。利用者が書いた値は変えない（#810）", async () => {
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    await mkdir(join(relayRoot, id));
+    await writeFile(join(home, ".config", "nd-relay", "container-id"), `${id}\n`);
+    for (const [before, after] of [[{ model: "opus" }, false], [{ idleCompaction: true }, true], [{ idleCompaction: false }, false]] as const) {
+      await writeFile(settings, JSON.stringify(before));
+      expect((await run("hook-install", { script })).code).toBe(0);
+      const once = await read();
+      expect(JSON.parse(once)).toMatchObject({ ...before, idleCompaction: after });
+      expect((await run("hook-install", { script })).code).toBe(0);
+      expect(await read()).toBe(once);
     }
   });
 

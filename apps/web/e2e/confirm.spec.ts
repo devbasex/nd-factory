@@ -14,7 +14,7 @@ const OPEN = `apr_${uuid(0xd002)}`;
 const CLOSED = `apr_${uuid(0xd042)}`;
 const CHANGED = `apr_${uuid(0xd052)}`;
 // 見本の手元の会話（packages/contracts/src/operations/local-sessions.ts の見本と同じ）
-const SESSION = `/m/mch_${uuid(0xe201)}/c/host/sessions/organizer-1`;
+const SESSION = `/m/mch_${uuid(0xe201)}/c/dev-1-a1b2c3/sessions/organizer-1`;
 // 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN の未読の通知）
 const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
 
@@ -106,7 +106,11 @@ test("つながっていないとき、つながってから押す操作は押�
   // つながってから押す操作は、会話（R17）の文の欄の「送る」で確かめる
   await page.goto(`${DUMMY}${SESSION}`);
   const send = button(page, "送る");
+  // 欄が空の間は押せないので、文を入れて確かめてから戻す
+  const field = page.locator(".nd-composer textarea");
+  await field.fill("確かめ");
   await expect(send).toBeEnabled();
+  await field.fill("");
   // 画面は端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れた画面の応答は写しに残らず、
   // つながっていない間に戻った会話が「つながると読めます」になる。一覧と会話の写しが置かれてから移る
   await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages"]));

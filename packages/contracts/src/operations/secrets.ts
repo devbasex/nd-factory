@@ -9,7 +9,7 @@ import { pageItem } from "./paging.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
 import { TEAM_A } from "./team-scope.ts";
 
-// F41: シークレットの登録（docs/nd-factory/detail/secrets.md の「登録する操作」）。値は入力欄にだけあり、結果の形・見本・生成物には現れない
+// F44: シークレットの登録（docs/nd-factory/detail/secrets.md の「登録する操作」）。値は入力欄にだけあり、結果の形・見本・生成物には現れない
 const { read, human } = ownedBy("#754");
 
 // 置き場。認可は project_id か team_id のある要素を、そのプロジェクトかチームの席で照らす。利用者の置き場は本人だけで、ID を受けない
@@ -82,13 +82,13 @@ const VALUE_REASONS = [
 ] as const;
 
 export const SECRET_OPERATIONS = [
-  read("secrets.list", ["F41"], {
+  read("secrets.list", ["F44"], {
     item: itemWith(TARGET_FIELDS, pageItem),
     result: okList(secretItem),
     rowId: "secret_id",
     examples: { normal: [list(SECRETS)], edge: [list([secret(3, { holder_id: PROJECT_A, project_ids: null, has_value: false })])] },
   }),
-  human("secrets.create", ["F41"], "secrets.list", { ...IDEMPOTENT, ...AUDITED, secretInput: true }, {
+  human("secrets.create", ["F44"], "secrets.list", { ...IDEMPOTENT, ...AUDITED, secretInput: true }, {
     fields: CREATE_FIELDS,
     item: itemWith(CREATE_FIELDS, { idempotency_key: uuidValue }),
     sameTarget: "item",
@@ -97,7 +97,7 @@ export const SECRET_OPERATIONS = [
     reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, ...VALUE_REASONS],
     examples: { normal: [one(secret(4, { name: "ACME_API_KEY" }))], edge: [] },
   }),
-  human("secrets.update", ["F41"], "secrets.list", { ...AUDITED, secretInput: true }, {
+  human("secrets.update", ["F44"], "secrets.list", { ...AUDITED, secretInput: true }, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { secret_id: idOf("sec"), version }),
     sameTarget: ["secret_id"],
@@ -105,7 +105,7 @@ export const SECRET_OPERATIONS = [
     reasons: VALUE_REASONS,
     examples: { normal: [one({ ...SECRETS[0]!, delivery: "ask", version: 2 })], edge: [] },
   }),
-  human("secrets.delete", ["F41"], "secrets.list", AUDITED, {
+  human("secrets.delete", ["F44"], "secrets.list", AUDITED, {
     item: itemWith(TARGET_FIELDS, { secret_id: idOf("sec"), version }),
     sameTarget: ["secret_id"],
     result: okItem(z.strictObject({ secret_id: idOf("sec") })),

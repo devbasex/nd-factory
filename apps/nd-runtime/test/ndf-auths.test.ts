@@ -233,6 +233,22 @@ describe("デバイスの形のログイン", () => {
     expect(at.auths.reports().at(-1)).toEqual({ login_id: LOGIN, kind: "succeeded" });
   });
 
+  it("権限を足すと、足した後の状態を読んでから成功を知らせる（#781）", async () => {
+    let reportsAtStatus: readonly unknown[] = [];
+    const at = setup((command) => {
+      if (command[0] === "status") reportsAtStatus = at.auths.reports();
+      return { code: 0, stdout: JSON.stringify({ github: "ready", github_workflow_missing: false }), stderr: "" };
+    });
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    at.streams[0]?.emit("ABCD-1234 https://github.com/login/device\n");
+    at.streams[0]?.exit(0);
+    await at.auths.idle();
+    expect(reportsAtStatus).toMatchObject([{ kind: "waiting" }]);
+    expect(at.auths.reports().at(-1)).toEqual({ login_id: LOGIN, kind: "succeeded" });
+    expect(at.auths.statuses()?.find((s) => s.kind === "github")).toEqual({ kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null });
+  });
+
   it("CLI がイメージに無ければ cli_missing を知らせる", async () => {
     const at = setup();
     at.auths.accept([at.login({ kind: "codex", name: null })]);
@@ -492,5 +508,12 @@ describe("出力の読み取り", () => {
     ]);
     expect(JSON.stringify(statuses)).not.toContain("example.com");
     expect(statusesOf("not json")).toEqual([]);
+  });
+
+  it("workflow の権限が無いと分かったときだけ、GitHub の状態に印を付ける（#781）", () => {
+    const marked = (missing: unknown) => statusesOf(JSON.stringify({ github: "ready", codex: "ready", github_workflow_missing: missing })).filter((s) => s.workflow_missing === true).map((s) => s.kind);
+    expect(marked(true)).toEqual(["github"]);
+    expect(marked(false)).toEqual([]);
+    expect(marked(undefined)).toEqual([]);
   });
 });

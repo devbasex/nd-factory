@@ -8,7 +8,7 @@ import { FIXTURE_LINES, sourceLines } from "./fixture.ts";
 // サブエージェントの会話を本体の呼び出しへ結ぶ（決定 20）と、最後の人の発言（R2 の行の名前）
 
 const row = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
-  container_id: "host",
+  container_id: "dev-0",
   session_id: "wrap-0001",
   agent_id: "agent0001",
   parent_file_id: "aaaa-0",
@@ -16,7 +16,7 @@ const row = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   ...over,
 });
 
-const call = (id: string, resultAgentId: string | null) => ({ id, resultAgentId, containerId: "host", sessionId: "wrap-0001" });
+const call = (id: string, resultAgentId: string | null) => ({ id, resultAgentId, containerId: "dev-0", sessionId: "wrap-0001" });
 
 describe("findSubagent", () => {
   it("tool_use_id の合う行を返す", () => {

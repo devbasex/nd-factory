@@ -22,6 +22,8 @@ export const teamRow = overwriteRow(1, {
   monthly_cap: money.optional(),
   default_place: place,
   default_inference: inference,
+  // 1 人だけのチームの印（I37）。作るときにだけ付き、外す操作は無い
+  solo: z.literal(true).optional(),
   created_at: utcDateTime,
 });
 export type TeamRow = z.infer<typeof teamRow>;

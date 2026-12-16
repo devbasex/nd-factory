@@ -19,23 +19,21 @@ import {
   collectorState,
   DEV_CONTAINERS_MAX,
   devContainer,
+  devContainerRequest,
   containerHostState,
   containerId,
   fileId,
   gapReason,
-  inputQuestionId,
+  inputAnswers, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
   machineOs,
   OPEN_QUESTIONS_MAX,
   PLACES_MAX,
-  placeContainerId,
   placeState,
   questionAnswers,
   questionId,
-  runEntry,
-  RUNS_MAX,
   SESSION_CONTAINERS_MAX,
   repositoryFacts,
   runtimeUpdateProblem,
@@ -120,8 +118,8 @@ export const RUNTIME_VERSION_HEADER = "ND-Runtime-Version";
 export const RUNTIME_MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 
 // サーバーが受ける最小の版の既定。形の互換を外す変更のときだけ人が上げる（反映のたびの nd ランタイムの版にしない）。
-// 設置の設定の local.min_runtime_version で上げられる。0.2.0 は、廃止したスプリントのレーンを送る版（0.1.x）を受けない最初の版（#632）
-export const ND_RUNTIME_MIN_VERSION = "0.2.0";
+// 設置の設定の local.min_runtime_version で上げられる。0.3.0 は、PC のシェルの会話を送る版（0.2 台まで）を受けない最初の版（#744）
+export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
 // 画面の操作と自動の更新を受けられる最初の版（#700）。これより古い版は、ターミナルの手順で 1 回だけ更新する
 export const RUNTIME_UPDATE_MIN_VERSION = "0.4.0";
@@ -277,7 +275,7 @@ export type ChunkResponse = z.infer<typeof chunkResponse>;
 
 // ---- ハートビート ----
 
-// セッションファイルの 1 件（ホストは container_name を持たない）
+// セッションファイルの 1 件（名前が分からなければ container_name を省く）
 export const heartbeatSession = z.strictObject({
   container_id: containerId,
   container_name: z.string().min(1).max(64).optional(),
@@ -292,13 +290,15 @@ export const heartbeatSession = z.strictObject({
   title: sessionTitle.optional(),
   // 会話の状態。分からなければ省く（サーバーは前の値を消す）
   state: z.strictObject(localSessionStateShape).optional(),
+  // この会話が続きを受けた、前の会話の ID。続きでなければ省く（サーバーは前の値を残す）
+  continues: wrapperId.optional(),
 });
 
 export type HeartbeatSession = z.infer<typeof heartbeatSession>;
 
-// 置き場（開発コンテナ）の 1 件。ホストの置き場は常にあるので載せない
+// 置き場（コンテナ）の 1 件
 export const heartbeatPlace = z.strictObject({
-  container_id: placeContainerId,
+  container_id: containerId,
   container_name: z.string().min(1).max(64).nullable(),
   state: placeState,
   last_seen_at: utcDateTime,
@@ -391,15 +391,13 @@ export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
 export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 
-// 一時停止（paused）の間は sessions と statuses を空にし、places と runs を載せない（決定 26）。
-// ホストと全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
+// 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
+// 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
   .object({
     sessions: z.array(heartbeatSession).max(50),
     places: z.array(heartbeatPlace).max(PLACES_MAX).optional(),
     statuses: statusList.optional(),
-    // ndf run の進み具合の最新の一覧。前に送ったものから変わったときだけ載せる
-    runs: z.array(runEntry).max(RUNS_MAX).optional(),
     // セッションのコンテナの実行が待っている承認。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の依頼を保つ）
     approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
@@ -419,8 +417,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.dev_containers !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と approvals_waiting と containers と queues と dev_containers を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.dev_containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と dev_containers を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -447,6 +445,8 @@ export const heartbeatResponse = z.object({
   // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
   // nd ランタイムはそれまで上限を割り振らない
   concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }).optional(),
+  // 持ち主が選んだ、開発コンテナの会話の表示（#793）。選んだ順に並べ、選び直すまで毎回載せる。nd ランタイムは自分の一覧に無い ID を読み飛ばす
+  dev_containers_wanted: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
   has_runtime_update: z.literal(true).optional(),
 });
@@ -515,8 +515,8 @@ export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["re
 // 1 回に渡す入力と、1 回に受ける結果の数の上限
 export const INPUT_BATCH_MAX = 16;
 
-// messages は、会話の文を受け取れる nd ランタイムだけが付ける。付けない前の版には、問いへの答えだけを返す
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional() });
+// messages は会話の文を、interrupts は応答の停止を受け取れる nd ランタイムだけが付ける。付けない前の版には返さない
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
@@ -524,7 +524,9 @@ export const machineInput = z.strictObject({
   container_id: containerId,
   session_id: wrapperId,
   question_id: inputQuestionId,
-  answers: questionAnswers,
+  answers: inputAnswers,
+  // 応答の停止にだけ付く
+  interrupt: z.literal(true).optional(),
   state: z.enum(["pending", "claimed"]),
 });
 export type MachineInput = z.infer<typeof machineInput>;
@@ -595,19 +597,19 @@ export const collectRequest = z.discriminatedUnion("op", [
   // 開発コンテナの問いへ答えを置く。answer が null なら、確定した答えの後片付けをする
   z.strictObject({
     op: z.literal("answer"),
-    container_id: placeContainerId,
+    container_id: containerId,
     session_id: wrapperId,
     question_id: questionId,
     answer: z.strictObject({ input_id: idOf("inp"), answers: questionAnswers }).nullable(),
   }),
   // 開発コンテナの会話へ文を置く。message が null なら、確定した文の後片付けをする
-  z.strictObject({ op: z.literal("message"), container_id: placeContainerId, session_id: wrapperId, message: sessionMessage.nullable() }),
+  z.strictObject({ op: z.literal("message"), container_id: containerId, session_id: wrapperId, message: sessionMessage.nullable() }),
   // 会話ログの続きを読み、タイトルの元になる値を返させる。skip は読み飛ばす範囲（一時停止で送らない範囲）
   z.strictObject({
     op: z.literal("titles"),
     logs: z.array(
       z.strictObject({
-        container_id: placeContainerId,
+        container_id: containerId,
         path: z.string().min(1),
         scan: titleScan.nullable(),
         skip: z.array(z.strictObject({ start: z.int().min(0), end: z.int().min(0) })),

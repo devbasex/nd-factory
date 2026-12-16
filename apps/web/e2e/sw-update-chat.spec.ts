@@ -12,11 +12,13 @@ test.skip(({ viewport }) => viewport?.width !== 1280);
 
 let delivery: Delivery;
 let next: Release;
+let newest: Release;
 
 test.beforeEach(async () => {
-  const [first, second] = (await releases(2)) as [Release, Release];
+  const [first, second, third] = (await releases(3)) as [Release, Release, Release];
   delivery = await serve(first, { loginReady: true });
   next = second;
+  newest = third;
 });
 test.afterEach(() => delivery?.close());
 
@@ -48,8 +50,8 @@ async function openChat(context: BrowserContext, page: Page, search = ""): Promi
 
 const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { ndMark: true }));
 const marked = (page: Page) => page.evaluate(() => "ndMark" in window);
-async function deploy(page: Page): Promise<void> {
-  delivery.deploy(next);
+async function deploy(page: Page, release = next): Promise<void> {
+  delivery.deploy(release);
   await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()));
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting !== null)).toBe(true);
 }
@@ -64,6 +66,16 @@ const expectSwitched = async (page: Page) => {
   await expect.poll(() => marked(page).catch(() => true), { timeout: 15_000 }).toBe(false);
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
 };
+
+// この版では読めない応答を返し、古い版の知らせを出す
+async function showNotice(page: Page, world: LocalWorld) {
+  world.replies["local_runs.list"] = { unexpected: true };
+  await pass(page, 30);
+  const notice = page.locator(".nd-update");
+  await expect(notice).toBeVisible();
+  return { notice, press: () => notice.getByRole("button", { name: "新しいバージョンに切り替える" }).click() };
+}
+const shells = (page: Page) => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("nd-shell-")));
 
 const composer = (page: Page) => page.locator(".nd-composer textarea");
 let release = () => {};
@@ -176,7 +188,7 @@ for (const width of [360, 820, 1440]) {
 
     // この版では読めない応答を返し、新しい版を待たせる
     await deploy(page);
-    world.replies["local_runs.list"] = { unexpected: true };
+    world.replies["local_inputs.list"] = { unexpected: true };
     const notice = page.locator(".nd-update");
     await pass(page, 30);
     await expect(notice).toBeVisible();
@@ -199,3 +211,63 @@ for (const width of [360, 820, 1440]) {
     await page.screenshot({ path: test.info().outputPath(`offline-${width}.png`) });
   });
 }
+
+test("待っている版よりさらに新しい版が配信されていても、1 回押すと最新の版になり、知らせが続けて出ない", async ({ context, page }) => {
+  const world = await openChat(context, page);
+  await deploy(page);
+  const { notice, press } = await showNotice(page, world);
+  await mark(page);
+  delivery.deploy(newest);
+  await press();
+  await expectSwitched(page);
+  expect(await shells(page)).toEqual([`nd-shell-${newest.version}`]);
+
+  // API の応答は読めないままでも、待っている版が無いので出ない
+  await mark(page);
+  await pass(page, 600);
+  await expect(notice).toHaveCount(0);
+  expect(await marked(page)).toBe(true);
+});
+
+test("設定の値の応答が返らない間に押しても、新しい版に切り替わる", async ({ context, page }) => {
+  const world = await openChat(context, page);
+  await deploy(page);
+  const { press } = await showNotice(page, world);
+  await mark(page);
+  delivery.configHang();
+  await page.evaluate(() => void fetch("/config.json").catch(() => {}));
+  await press();
+  await expectSwitched(page);
+  expect(await shells(page)).toEqual([`nd-shell-${next.version}`]);
+});
+
+test("押すとすぐに途中であることを出し、切り替わらなければ理由と次にすることを出す", async ({ context, page }) => {
+  const world = await openChat(context, page);
+  // 頼まれても有効にならない版
+  await deploy(page, { ...next, sw: `self.skipWaiting = () => new Promise(() => {});${next.sw}` });
+  const { notice, press } = await showNotice(page, world);
+  await mark(page);
+  await press();
+  await expect(notice).toContainText("切り替えています", { timeout: 1_000 });
+  // 最新の版を探す上限と、替わるのを待つ上限を順に過ぎる
+  await expect(async () => {
+    await pass(page, 30);
+    await expect(notice).toContainText("切り替わりませんでした", { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  await expect(notice).toContainText("タブをすべて閉じて");
+  expect(await marked(page)).toBe(true);
+});
+
+test("書きかけの文がある間は、押しても切り替えず、理由を出す", async ({ context, page }) => {
+  const world = await openChat(context, page);
+  await deploy(page);
+  const { notice, press } = await showNotice(page, world);
+  await composer(page).fill("続けて");
+  await mark(page);
+  delivery.deploy(newest);
+  await press();
+  await expect(notice).toContainText("切り替えていません");
+  await pass(page, 60);
+  expect(await marked(page)).toBe(true);
+  await expect(composer(page)).toHaveValue("続けて");
+});

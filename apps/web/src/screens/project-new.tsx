@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { githubSettingsPath } from "../app/github-flow.ts";
-import type { ListRow, RouteScreenProps } from "../app/operations.ts";
+import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
@@ -13,10 +13,10 @@ import { Loading } from "../ui/loading.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { availableRepositories, INSTALLATION_STATES } from "./project-new-github.tsx";
+import { availableRepositories, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import { useBackToList, useCancel, useFromList } from "./settings/settings-pane.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { AskDialog } from "./shared/settings-parts.tsx";
 
@@ -26,7 +26,6 @@ import { AskDialog } from "./shared/settings-parts.tsx";
 // メンバーには画面への導線を出さず、直に開いたら持ち主に頼むよう案内する。
 // GitHub App を入れて結ぶ欄（project-new-github.tsx）は、登録できるリポジトリの有無によらず、GitHub との接続の項目に出す
 
-type Installation = ListRow<"github_installations.list">;
 
 const CREATE = "projects.create";
 
@@ -41,15 +40,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const teamId = params["teamId"] ?? "";
   const online = io.online();
 
-  const spec = useMemo(
-    (): ReadSpec<"R9", Installation[]> => ({
-      reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
-    }),
-    [teamId, returnTo],
-  );
+  const spec = useMemo(() => installationsSpec(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload: read.reload });
 

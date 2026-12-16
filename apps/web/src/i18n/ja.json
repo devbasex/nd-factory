@@ -67,18 +67,15 @@
       "offline": "オフライン",
       "machine_one": "{{machine}} 起動中 {{count}}",
       "machine_other": "{{machine}} 起動中 {{count}}",
-      "account": "Claude アカウント",
-      "merged_one": "本日のマージ {{count}} 件",
-      "merged_other": "本日のマージ {{count}} 件"
+      "account": "Claude アカウント"
     },
     "search": {
       "title": "検索・コマンド",
-      "label": "セッション・プロジェクト・Issue・設定・操作を探す",
+      "label": "セッション・プロジェクト・設定・操作を探す",
       "results": "候補",
       "kinds": {
         "session": "セッション",
         "project": "プロジェクト",
-        "issue": "キューの Issue",
         "setting": "設定",
         "action": "操作"
       },
@@ -189,6 +186,9 @@
     },
     "documents": {
       "title": "文書"
+    },
+    "theme": {
+      "title": "テーマ"
     }
   },
   "state": {
@@ -202,6 +202,8 @@
   "update": {
     "stale": "この画面は古いバージョンのため、一部の操作が動きません",
     "apply": "新しいバージョンに切り替える",
+    "switching": "切り替えています。終わると、画面が自動で開き直します",
+    "stuck": "切り替わりませんでした。前のバージョンの処理が終わっていないためと考えられます。nd-factory のタブをすべて閉じてから、開き直してください",
     "writing": "入力中の内容か、送信中の操作か、開いているダイアログがあるので切り替えていません。どのタブでも、終えるか、その画面を離れると、自動で切り替わります"
   },
   "offline": {
@@ -252,6 +254,8 @@
       "item_invalid": "入力の内容が正しくありません。直してからやり直してください",
       "idempotency_key_reused": "前に送った操作と内容が違います。画面を読み込み直してやり直してください",
       "in_progress": "同じ操作を処理している途中です。しばらく待ってから確認してください",
+      "domain_too_broad": "範囲が広すぎます。だれでも使えるドメインのサブドメインは、まとめて許可できません",
+      "allowed_domain_limit": "登録できるドメインの数の上限です。使わないドメインを削除してください",
       "last_owner": "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください",
       "last_login": "最後のサインイン方法は連携を解除できません。先に別のサインイン方法を連携してください",
       "login_delete_in_progress": "ほかのサインイン方法の連携を解除しています。終わってからやり直してください",
@@ -332,7 +336,13 @@
       "login_closed": "このログインは、もう終わっています。",
       "sessions_not_stopped": "動いているセッションがあるため、アーカイブできません。先に止めてください",
       "registration_not_confirming": "このPCは、確認コードを待っていません。画面の表示が変わるのを待ってください。",
-      "runtime_update_unavailable": "このPCに新しいバージョンが無いか、今のバージョンは画面から更新できません。画面を読み込み直してください"
+      "runtime_update_unavailable": "このPCに新しいバージョンが無いか、今のバージョンは画面から更新できません。画面を読み込み直してください",
+      "team_solo": "1 人だけのチームには、招待もプロジェクトの移管もできません",
+      "team_not_solo": "仕事のリポジトリは、1 人だけのチームにだけ登録できます",
+      "work_repository_exists": "仕事のリポジトリは既に登録されています。登録できるのは 1 人に 1 つです",
+      "repository_not_private": "このリポジトリは登録できません。GitHub で非公開（private）のリポジトリだけを登録できます",
+      "repository_in_project": "このリポジトリは、あなたのほかのプロジェクトに登録されています。チームの人にも見えるため、仕事のリポジトリにはできません",
+      "repository_is_work": "このリポジトリは、あなたの仕事のリポジトリです。ほかのプロジェクトに登録すると、チームの人に見えてしまいます"
     }
   },
   "held": {
@@ -400,7 +410,6 @@
         "filterKind": "種類で絞る"
       },
       "items": {
-        "stopped": "止まったオーガナイザー",
         "waiting": "あなたの回答や対処を待っているもの",
         "allProjects": "すべて",
         "unread": "未読",
@@ -413,7 +422,6 @@
         "waiting": "回答や対処を待っているものはありません"
       },
       "states": {
-        "stoppedUnread": "読めませんでした",
         "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
         "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
       },
@@ -735,6 +743,16 @@
         "subscribeFailed": "この端末を追加できませんでした。もう一度試してください",
         "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて追加してください"
       },
+      "domains": {
+        "help": "登録したドメインの https のリンクは、確認せずに新しいタブで開きます",
+        "empty": "許可されたドメインはまだありません",
+        "wildcard": "サブドメインもまとめて許可するには、*.example.com のように入力します",
+        "add": "追加",
+        "added": "許可されたドメインを追加しました",
+        "remove": "削除",
+        "removeOf": "{{domain}} を削除",
+        "removed": "許可されたドメインを削除しました。次から確認します"
+      },
       "machines": {
         "title": "所有PC",
         "register": "PC を登録",
@@ -809,7 +827,6 @@
         "tokenLost": "トークンを受け取れませんでした。一覧でこのPCの登録を解除して、もう一度登録してください",
         "register": "次を実行し、聞かれたら登録トークンを貼り付けます",
         "install": "続けて、常駐サービスとしてインストールします",
-        "hook": "Claude Code の hook をインストールします。この後に始めた Claude Code の会話が画面に出ます。アンインストールするには `hook-uninstall` を実行します",
         "noRelay": "送りたくない会話は、次のように起動すれば送りません",
         "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
         "containerTitle": "開発コンテナを使う人向け",
@@ -844,16 +861,16 @@
           "linux": "Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。",
           "wsl": "WSL の中に Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。"
         },
-        "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
+        "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービスのインストールまでが終わります",
         "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
         "waiting": "PC からの接続を待っています。接続されると、この表示は自動で変わります。",
         "reissue": "コードを再発行",
         "legacy": "以前の方法で登録する",
         "found": "{{name}}（{{os}}）が見つかりました。",
-        "typeCode": "ターミナルに、次の確認コードを入力してください。入力すると登録が終わり、常駐サービスと Claude Code の hook がインストールされます。",
-        "grants": "登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
+        "typeCode": "ターミナルに、次の確認コードを入力してください。入力すると登録が終わり、常駐サービスがインストールされます。",
+        "grants": "登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります。コンテナの中の Claude Code の会話を画面へ送ります。PC のシェルで起動した会話は送りません。",
         "notYours": "自分で実行したコマンドでなければ、確認コードを人に伝えず、この画面を閉じてください。",
-        "installing": "常駐サービスと hook をインストールしています。",
+        "installing": "常駐サービスをインストールしています。",
         "environment": "動作環境を確認しています。足りないものを直すと、この表示は自動で進みます。",
         "dockerMissing": "が動いていません。",
         "dockerTooOld": "のバージョンが古すぎます（26 以上が必要です）。",
@@ -1333,6 +1350,65 @@
         "unsearched_one": "{{count}} 件は、本文の全体を検索できていません",
         "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
       }
+    },
+    "work": {
+      "teamName": "自分の仕事",
+      "lead": "構想や業務の文書をためる自分のリポジトリを登録すると、テーマの一覧と文書をここで読めます。見られるのはあなただけです",
+      "storage": "文書は GitHub から読み、サーバーには保存しません。この端末には、テーマの一覧と開いたテーマだけを、暗号化して 14 日残します",
+      "start": "登録を始める",
+      "started": "あなた 1 人だけのチーム「自分の仕事」を作成しました",
+      "connect": "GitHub App を接続して、読むリポジトリを選ぶ",
+      "connectMore": "一覧に無いリポジトリを追加する",
+      "new": "非公開のリポジトリを GitHub で作成する",
+      "noRepositories": "登録できるリポジトリがまだありません。GitHub App を接続してください",
+      "choose": "仕事のリポジトリ",
+      "notPrivate": "非公開（private）でないため、登録できません",
+      "readers": {
+        "one": "GitHub でこのリポジトリを読めるのは、あなただけです",
+        "many": "GitHub では、{{people}} 人がこのリポジトリを読めます。この人たちは、登録した後も GitHub から文書を読めます",
+        "full": "GitHub では、{{people}} 人以上がこのリポジトリを読めます。この人たちは、登録した後も GitHub から文書を読めます",
+        "unknown": "GitHub で読める人数を確認できませんでした。続ける前に、GitHub の設定を確認してください",
+        "open": "GitHub で、読める人を確認する"
+      },
+      "register": "登録する",
+      "registered": "仕事のリポジトリを登録しました",
+      "failed": "処理できませんでした。時間をおいて、もう一度試してください",
+      "exposed": "{{repository}} は、今は GitHub で非公開（private）ではありません。文書をほかの人が読めます",
+      "exposedOpen": "GitHub の設定を開く",
+      "themes": "テーマ",
+      "noThemes": "テーマがまだありません。フォルダに theme.md を置くと、そのフォルダがテーマになります",
+      "themesOmitted": "テーマは 100 件までを表示しています。ほかに {{omitted}} 件あります",
+      "folders": "まだテーマにしていないフォルダ",
+      "folderRoot": "（リポジトリの一番上）",
+      "folderDocuments": "文書 {{documents}} 件",
+      "foldersOmitted": "ほかに {{omitted}} 件のフォルダがあります",
+      "truncated": "ファイルが多いため、GitHub から一部だけを受け取りました。表示していないテーマとフォルダがあります",
+      "status": {
+        "active": "進行中",
+        "paused": "休止",
+        "done": "完了"
+      },
+      "latest": "前回決めたこと: {{text}}",
+      "next": "次に考えること: {{text}}",
+      "updated": "最終更新",
+      "problem": {
+        "id_missing": "theme.md に正しい ID が無いため、テーマとして開けません",
+        "id_duplicated": "ID が重なっています。ほかのフォルダの theme.md と違う ID に変更してください"
+      },
+      "openFile": "theme.md を文書として読む",
+      "back": "テーマの一覧",
+      "sections": {
+        "aim": "ねらい",
+        "decisions": "決めたことと理由",
+        "undecided": "まだ決めていないこと",
+        "next": "次に考えること",
+        "handed": "渡したもの"
+      },
+      "nothing": "まだありません",
+      "noHeading": "メモ",
+      "documents": "文書",
+      "noDocuments": "このテーマの文書はまだありません",
+      "documentsOmitted": "ほかに {{omitted}} 件の文書があります"
     }
   },
   "fields": {
@@ -1658,6 +1734,13 @@
         "invalid": "自動で更新するかを選び直してください"
       }
     },
+    "dev_containers_update": {
+      "show": {
+        "label": "会話を表示する",
+        "required": "会話を表示するかを選んでください",
+        "invalid": "会話を表示するかを選び直してください"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "月間上限額",
@@ -1733,6 +1816,13 @@
         "tooMany": "回答の数が多すぎます",
         "tooFew": "どの質問にも回答してください",
         "invalid": "回答を入力し直してください"
+      }
+    },
+    "allowed_domains_create": {
+      "domain": {
+        "label": "追加するドメイン",
+        "required": "ドメインを入力してください",
+        "invalid": "example.com のように、ドメインだけを入力してください。IP アドレスとポート番号は登録できません"
       }
     },
     "notification_targets_create": {
@@ -1824,10 +1914,12 @@
       "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
       "subagentMissing": "サブエージェントの会話は PC に見つかりません",
       "fromScreen": "画面から送信したメッセージ",
-      "command": "コマンド /{{name}} {{args}}",
+      "command": "コマンド {{name}} {{args}}",
       "commandOutput": "出力",
       "compact": "ここまでの会話を要約しました",
       "compactSummary": "要約",
+      "relaySwitch": "文脈を整理して続けています",
+      "relayHandover": "引継ぎの内容",
       "systemError": "エラー",
       "systemWarning": "注意",
       "taskNotice": {
@@ -1874,7 +1966,6 @@
     "session": {
       "flow": "セッション",
       "roleConductor": "Issue の実行",
-      "placeHost": "ホスト",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "最終受信",
       "lastRead": "最終読み込み",
@@ -1883,6 +1974,7 @@
       "older": "以前のメッセージを読み込む",
       "olderFailed": "以前のメッセージを読み込めませんでした",
       "olderOffline": "これより前は、オンラインになると表示できます",
+      "olderExpired": "これより前の会話は、保存期間（30 日）を過ぎたため表示できません",
       "newer": "新しいメッセージを読み込む",
       "latest": "最新へ戻る",
       "unseen": "新しい発言 {{count}} 件",
@@ -1911,8 +2003,8 @@
       "paused": "一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます",
       "quota": "送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます",
       "outdated": "nd ランタイムを更新してください（{{version}} 以上が必要です）。更新するまで会話は届きません",
-      "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）。ホストの会話は届いています",
-      "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
+      "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）",
+      "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）",
       "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに捨てました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
       "updateSteps": "更新の手順"
     },
@@ -1964,8 +2056,6 @@
       "failed": "セッションの一覧を読み込めませんでした",
       "stopped_one": "停止中 {{count}} 件",
       "stopped_other": "停止中 {{count}} 件",
-      "runs_one": "ndf run の Issue {{count}} 件",
-      "runs_other": "ndf run の Issue {{count}} 件",
       "activeOf": "起動中 {{active}} / 全体 {{total}}",
       "containerStopped": "コンテナが停止中",
       "ended": "会話は終了",
@@ -2101,19 +2191,6 @@
       "containerNote": "コンテナの区別は表示のためのものです。このPCの会話を読めるのは、PC を登録した人だけです",
       "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
     },
-    "runs": {
-      "title": "ndf run で実行している Issue",
-      "running": "実行中",
-      "stopped": "停止",
-      "done": "完了",
-      "step": "工程: {{step}}",
-      "stoppedStep": "停止した工程: {{step}}",
-      "pr": "PR #{{pr}}",
-      "noPr": "PR はまだ無い",
-      "cost": "費用",
-      "updated": "最終更新",
-      "reason": "理由: {{reason}}"
-    },
     "status": {
       "label": "セッションの状態",
       "effort": "effort {{effort}}",
@@ -2132,7 +2209,13 @@
     "message": {
       "label": "PC の Claude Code へ送るメッセージ",
       "send": "送る",
-      "withdraw": "取り下げる",
+      "withdraw": "送信を取り下げる",
+      "withdrawing": "送信を取り下げています",
+      "stop": "応答を止める",
+      "stopping": "応答を止めています",
+      "responseStopped": "応答を止めました",
+      "responseEnded": "応答はもう終わっていました",
+      "notStopped": "応答を止められませんでした。PC の接続と nd ランタイムのバージョンを確認するか、PC のターミナルで Esc を押してください",
       "note": "ここに入力しても許可や承認にはなりません。「承認待ち・問い合わせ」か PC のターミナルで回答してください",
       "pending": "PC への送信待ち",
       "claimed": "PC へ渡しています",
@@ -2237,6 +2320,7 @@
         "started": "開始日時",
         "updated": "最終更新",
         "step": "今の工程: {{step}}",
+        "stoppedStep": "停止した工程: {{step}}",
         "steps": "工程",
         "noSteps": "このバージョンの NDF は工程ごとの経過を返しません。今の工程と状態だけを表示しています",
         "output": "失敗した工程の出力の末尾",
@@ -2361,7 +2445,9 @@
   "externalLink": {
     "title": "外のサイトを開きます",
     "body": "次の URL を新しいタブで開きます。",
-    "open": "開く"
+    "open": "開く",
+    "always": "今後、{{domain}} は確認せずに開く",
+    "notAllowed": "{{domain}} を許可されたドメインに登録できませんでした（{{reason}}）。次も確認します"
   },
   "plans": {
     "unlimited": "上限なし"
@@ -2399,6 +2485,10 @@
       "notificationsNone": "画面を開いていないときも、承認の依頼などを受け取れます",
       "notificationsCount_one": "通知先 {{count}} 件",
       "notificationsCount_other": "通知先 {{count}} 件",
+      "domains": "許可されたドメイン",
+      "domainsNone": "外部のリンクは、開く前に毎回行き先を確認します",
+      "domainsCount_one": "{{count}} 件のドメインを確認せずに開きます",
+      "domainsCount_other": "{{count}} 件のドメインを確認せずに開きます",
       "delegations": "委任",
       "delegationsCount_one": "有効な委任 {{count}} 件",
       "delegationsCount_other": "有効な委任 {{count}} 件",
@@ -2409,7 +2499,10 @@
       "leave": "抜ける",
       "leaveTitle": "チームから抜ける",
       "leaveBody": "{{name}} から抜けます。チームのプロジェクトとセッションは見えなくなります。戻るには、もう一度招待してもらってください。最後のオーナーは抜けられません。",
-      "left": "チームから抜けました"
+      "left": "チームから抜けました",
+      "work": "自分の仕事",
+      "workNone": "未登録",
+      "workRegistered": "登録済み"
     },
     "machines": {
       "choose": "設定する PC",
@@ -2450,6 +2543,9 @@
         "addAccount": "アカウントを追加",
         "twoAccounts": "2 つ以上登録すると、利用上限に達しても別のアカウントで続けます。使うアカウントは、起動のたびに NDF が選びます。",
         "separateLogin": "PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えます。PC のログインはそのまま使えます。",
+        "workflowLead": "CI の定義を変更する Issue を push するため、workflow の権限も求めます。",
+        "workflowMissing": "CI の定義を変更する権限がありません。追加すると、動いているセッションでもそのまま使えます。",
+        "addWorkflow": "権限を追加",
         "started": "ログインを始めました。PC の用意を待っています。",
         "enterCode": "相手の画面で次のコードを入力し、許可してください。",
         "openSite": "許可の画面を開く",
@@ -2508,16 +2604,37 @@
         "none": "Claude Code の入った開発コンテナはありません",
         "notReported": "PC からまだ届いていません",
         "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを 0.5.0 以降に更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
-        "lead": "このPCで、自分で作成した開発コンテナです。",
+        "lead": "このPCで、自分で作成した開発コンテナです。コンテナを再作成せずに、中の Claude Code の会話を表示できます。",
         "states": {
           "not_installed": "起動中 ・ 会話は表示していません",
           "shown": "起動中 ・ 会話を表示しています",
           "node_missing": "起動中 ・ コンテナに Node.js 24 以降をインストールすると表示できます。インストールの後に、PC で `nd-runtime dev-containers` を実行してください",
           "read_only": "起動中 ・ 読み取り専用のコンテナなので表示できません。書き込めるように再作成してください",
-          "stopped": "停止中 ・ 起動すると表示できます"
+          "stopped": "停止中 ・ 起動すると表示できます",
+          "install_failed": "起動中 ・ 会話を表示するための準備に失敗しました。1 分ごとにやり直します"
         },
         "missing": "一覧に無いコンテナがあるとき",
-        "missingHelp": "Claude Code の無いコンテナと、自分のものと確認できないコンテナは表示しません。PC で `nd-runtime dev-containers` を実行すると、理由を確認できます。"
+        "missingHelp": "Claude Code の無いコンテナと、自分のものと確認できないコンテナは表示しません。PC で `nd-runtime dev-containers` を実行すると、理由を確認できます。",
+        "shownCount": "起動中 ・ 会話 {{count}} 件を表示中 ・ 表示のみ",
+        "shownNone": "起動中 ・ 会話はまだありません。次の発言から表示します ・ 表示のみ",
+        "show": "会話を表示する",
+        "hide": "表示を終了する",
+        "showRequested": "PC に表示の開始を伝えました",
+        "hideRequested": "PC に表示の終了を伝えました",
+        "requested": {
+          "show": "準備しています…（終わらないときは、nd ランタイムを 0.6.0 以降に更新し、PC が一時停止中でないかを確認してください）",
+          "hide": "表示を終了しています…"
+        },
+        "confirm": {
+          "title": "{{name}} の会話を表示しますか？",
+          "keep": "コンテナは再作成しません。会話を送るための hook を追加します",
+          "history": "起動中の会話は次の発言から表示します。それまでの内容も含みます",
+          "stored": "会話はサーバーに 30 日間保存され、自分だけが読めます",
+          "recreated": "コンテナを再作成した後も、自動で表示を続けます",
+          "ok": "表示する",
+          "cancel": "キャンセル"
+        },
+        "readOnlyNote": "ここから表示を始めた会話は、表示のみです。画面からのメッセージの送信と質問への回答は、まだできません。"
       },
       "limits": "同時実行の上限",
       "teams": "使用するチーム",
@@ -2560,7 +2677,10 @@
       "usage": "利用量と上限",
       "audit": "監査ログ",
       "auditOwner": "承認・招待・設定の変更の記録",
-      "auditMember": "自分の操作だけを表示します"
+      "auditMember": "自分の操作だけを表示します",
+      "solo": "1 人だけのチーム",
+      "soloMembers": "このチームは 1 人だけのチームです。仕事のリポジトリがほかの人に見えないように、招待も、プロジェクトの移管もできません",
+      "backToWork": "「自分の仕事」に戻って、リポジトリを選ぶ"
     }
   },
   "copy": {

@@ -315,6 +315,83 @@
       }
     ],
 
+    "allowed_domains.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "allowed_domains.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "domain_too_broad",
+        "status": 400
+      },
+      {
+        "code": "allowed_domain_limit",
+        "status": 409
+      }
+    ],
+
+    "allowed_domains.delete": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "teams.list": [
       {
         "code": "item_invalid",
@@ -538,6 +615,10 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "team_solo",
+        "status": 409
       }
     ],
 
@@ -692,6 +773,10 @@
       },
       {
         "code": "repository_already_added",
+        "status": 409
+      },
+      {
+        "code": "repository_is_work",
         "status": 409
       }
     ],
@@ -922,6 +1007,10 @@
       {
         "code": "repository_already_added",
         "status": 409
+      },
+      {
+        "code": "repository_is_work",
+        "status": 409
       }
     ],
 
@@ -1026,6 +1115,10 @@
       {
         "code": "credential_rotation_in_progress",
         "status": 409
+      },
+      {
+        "code": "team_solo",
+        "status": 409
       }
     ],
 
@@ -1052,6 +1145,10 @@
       },
       {
         "code": "primary_repository_taken",
+        "status": 409
+      },
+      {
+        "code": "team_solo",
         "status": 409
       }
     ],
@@ -1243,6 +1340,115 @@
       {
         "code": "version_not_found",
         "status": 409
+      }
+    ],
+
+    "work_repositories.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "team_not_solo",
+        "status": 409
+      },
+      {
+        "code": "work_repository_exists",
+        "status": 409
+      },
+      {
+        "code": "repository_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "repository_in_project",
+        "status": 409
+      },
+      {
+        "code": "primary_repository_taken",
+        "status": 409
+      }
+    ],
+
+    "themes.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "documents_unreadable",
+        "status": 409
+      },
+      {
+        "code": "version_not_found",
+        "status": 409
+      },
+      {
+        "code": "github_rate_limited",
+        "status": 503
+      }
+    ],
+
+    "themes.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "documents_unreadable",
+        "status": 409
+      },
+      {
+        "code": "version_not_found",
+        "status": 409
+      },
+      {
+        "code": "github_rate_limited",
+        "status": 503
       }
     ],
 
@@ -1978,21 +2184,6 @@
       }
     ],
 
-    "local_runs.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      }
-    ],
-
     "local_inputs.list": [
       {
         "code": "item_invalid",
@@ -2075,6 +2266,41 @@
       {
         "code": "input_closed",
         "status": 409
+      }
+    ],
+
+    "local_inputs.interrupt": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "local_readonly",
+        "status": 403
       }
     ],
 
@@ -2403,6 +2629,29 @@
       {
         "code": "role_insufficient",
         "status": 403
+      }
+    ],
+
+    "dev_containers.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
       }
     ],
 

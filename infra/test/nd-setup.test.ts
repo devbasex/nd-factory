@@ -434,6 +434,17 @@ describe("runDeploy", () => {
     expect(writes(f)).toBe(0);
   });
 
+  // NOTE: 現状固定（#801 のリファクタリングの前に、profile の失敗の知らせを固定する）。根拠は仕様でなく今の出力
+  it("profile の失敗は diff と deploy のどちらも、理由を stderr に 1 行だけ出す（現状固定）", async () => {
+    const d = fake({ profileError: true });
+    await runDiff(diffOpts({ profile: "p" }), d.deps);
+    expect(d.err).toEqual(["profile p が見つからない"]);
+    const { out, confirm } = await diffThen(fake());
+    const f = fake({ profileError: true });
+    await runDeploy(deployOpts(out, confirm, { profile: "p" }), f.deps);
+    expect(f.err).toEqual(["profile p が見つからない"]);
+  });
+
   it("bootstrap の失敗は 5", async () => {
     const { out, confirm } = await diffThen(fake());
     const f = fake({ currentBootstrap: 1 });

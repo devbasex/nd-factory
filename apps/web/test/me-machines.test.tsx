@@ -169,11 +169,11 @@ const machineRow = (over: Row = {}): Row => ({
   ...over,
 });
 
-const hostSession = (): Row => ({
+const containerSession = (): Row => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
@@ -192,7 +192,7 @@ const machinesHandler =
   (name, item) => {
     const replies: Record<string, (item: Row) => unknown> = {
       "machines.list": () => list(machines),
-      "local_sessions.list": () => list([hostSession()]),
+      "local_sessions.list": () => list([containerSession()]),
       "machine_downloads.list": () => list([DOWNLOAD]),
       "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: TOKEN, register_command: "node nd-runtime.mjs register --api https://api.example.com" } }),
       "machines.delete": () => ({ ok: true, item: { machine_id: MACHINE } }),
@@ -229,9 +229,9 @@ describe("R19 の自分のマシン", () => {
     const row = machineItem(host)!;
     expect(row.textContent).toContain("acme-pc");
     expect(row.textContent).toContain("Secure Enclave");
-    const [hostPlace, container] = row.querySelectorAll("[data-place]");
-    expect(hostPlace!.textContent).toContain("ホスト");
-    expect(hostPlace!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
+    const [receiving, container] = row.querySelectorAll("[data-place]");
+    expect(receiving!.textContent).toContain("dev-0");
+    expect(receiving!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
     expect(container!.textContent).toContain("dev-1");
     expect(container!.textContent).toContain("dev-1-a1b2c3");
     expect(container!.textContent).toContain("停止中");
@@ -286,9 +286,9 @@ describe("R19 の自分のマシン", () => {
     await until(() => expect(machineItem(host)).not.toBeNull());
     await pressRemove(host, "no_longer_used");
     await until(() => expect(machineItem(host)).toBeNull());
-    await until(() => expect(written.filter((w) => w.targetId === `${MACHINE}/host/organizer-1`)).toEqual([
-      { kind: "local-sessions", targetId: `${MACHINE}/host/organizer-1`, value: { session: null } },
-      { kind: "local-messages", targetId: `${MACHINE}/host/organizer-1`, value: { items: [], older: false } },
+    await until(() => expect(written.filter((w) => w.targetId === `${MACHINE}/dev-0/organizer-1`)).toEqual([
+      { kind: "local-sessions", targetId: `${MACHINE}/dev-0/organizer-1`, value: { session: null } },
+      { kind: "local-messages", targetId: `${MACHINE}/dev-0/organizer-1`, value: { items: [], older: false } },
     ]));
   });
 
@@ -493,13 +493,14 @@ describe("R20 の前の手順の登録", () => {
     for (const part of [
       "node nd-runtime.mjs register --api https://api.example.com",
       "node nd-runtime.mjs install",
-      "node nd-runtime.mjs hook-install",
       "ND_RUNTIME_NO_RELAY=1 claude",
       "docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install",
       "nd-runtime status",
     ]) {
       expect(text).toContain(part);
     }
+    // PC で打つ hook の手順は出さない
+    expect(text).not.toContain("node nd-runtime.mjs hook-install");
     // 開発コンテナを使う人向け: 収集コンテナのコマンドと、定義に足す数行と、設置の手順の中身
     expect(text).toContain("docker run -d --name nd-relay-collector --restart unless-stopped");
     expect(text).toContain("source=nd-relay,target=/nd-relay,type=volume");
@@ -770,7 +771,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
 describe("R19 をつながらずに開く（#668）", () => {
   const offline = (over: { value?: unknown } = {}) => {
-    const value = over.value ?? { "machines.list": [machineRow({ enabled_team_ids: null })], "local_sessions.list": [hostSession()] };
+    const value = over.value ?? { "machines.list": [machineRow({ enabled_team_ids: null })], "local_sessions.list": [containerSession()] };
     const asked: string[] = [];
     const device = {
       ...deviceOf(),
@@ -1049,6 +1050,17 @@ describe("R19 の NDF の認証（#626）", () => {
     }
   });
 
+  it("GitHub に workflow の権限が無ければ、設定済みのまま案内と「権限を追加」を出す（#781）", async () => {
+    const statuses = [{ ...READY[0], workflow_missing: true }, READY[1]];
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }), "ndf_auth_logins.create": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-workflow-missing"]')).not.toBeNull());
+    // 必須の認証はそろっている扱いのまま
+    expect(host.textContent).toContain("GitHub ・ Claude アカウント 1 件");
+    expect(host.textContent).not.toContain("要対応");
+    click(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-github"]')!, "権限を追加"));
+    await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "github" }));
+  });
+
   it("どの行も、状態のラベルは 1 つで、同じ働きのボタンは同じ名前にする（#712）", async () => {
     const statuses = [...READY, { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }];
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });
@@ -1103,13 +1115,13 @@ describe("R19 の NDF の認証（#626）", () => {
   });
 });
 
-describe("R19 の開発コンテナ（#792）", () => {
-  const container = (name: string, state: string, source: Row | null = null): Row => ({ docker_container_id: name, name, source, state });
+describe("R19 の開発コンテナ（#792・#793）", () => {
+  const container = (name: string, state: string, source: Row | null = null, over: Row = {}): Row => ({ docker_container_id: name, name, source, state, requested: null, ...over });
   const listOfContainers = (items: Row[] | null) => () => list(items === null ? [] : [{ machine_id: MACHINE, items, reported_at: "2026-01-02T23:59:00.000Z" }]);
   const opened = (items: Row[] | null) => machinesScreen({ handler: machinesHandler([machineRow()], { "dev_containers.list": listOfContainers(items) }), at: "/me/machines?item=dev-containers" });
   const item = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="dev-containers"]');
 
-  it("未設置・Node.js 24 以降が無い・停止中を、理由と一緒に並べる。会話を表示するボタンは出さない", async () => {
+  it("未設置・Node.js 24 以降が無い・停止中を、理由と一緒に並べる。表示できないものは、ボタンを押せない", async () => {
     const { host } = opened([container("batch-dev-1", "not_installed", { kind: "compose", name: "batch" }), container("legacy-dev-1", "node_missing"), container("tools-dev-1", "stopped"), container("web-dev-1", "shown")]);
     await until(() => expect(item(host)!.querySelectorAll("[data-dev-container]")).toHaveLength(4));
     const text = (name: string) => item(host)!.querySelector(`[data-dev-container="${name}"]`)!.textContent;
@@ -1117,7 +1129,8 @@ describe("R19 の開発コンテナ（#792）", () => {
     expect(text("legacy-dev-1")).toContain("Node.js 24 以降");
     expect(text("tools-dev-1")).toContain("停止中 ・ 起動すると表示できます");
     expect(item(host)!.querySelector(".nd-settings-head")!.textContent).toContain("会話を表示中 1 ・ 未設置 1");
-    expect(item(host)!.querySelectorAll(".nd-settings-body button")).toHaveLength(0);
+    const disabled = (name: string) => buttonNamed(item(host)!.querySelector<HTMLElement>(`[data-dev-container="${name}"]`)!, "会話を表示する")?.disabled;
+    expect(["batch-dev-1", "legacy-dev-1", "tools-dev-1", "web-dev-1"].map(disabled)).toEqual([false, true, true, undefined]);
     expect(item(host)!.textContent).toContain("nd-runtime dev-containers");
   });
 
@@ -1127,5 +1140,45 @@ describe("R19 の開発コンテナ（#792）", () => {
     const none = opened([]);
     await until(() => expect(item(none.host)!.textContent).toContain("Claude Code の入った開発コンテナはありません"));
     expect(item(none.host)!.textContent).not.toContain("0.5.0");
+  });
+
+  it("「会話を表示する」は確認を経て送り、PC が済ませるまで準備中と出す。表示中は会話の数と「表示を終了する」を出す", async () => {
+    const ID = "a".repeat(64);
+    let current = container("batch-dev-1", "not_installed", null, { docker_container_id: ID });
+    const session = { ...containerSession(), container_id: "batch-dev-1-a1b2c3", place: { kind: "container", name: "batch-dev-1" } };
+    const { host, calls } = machinesScreen({
+      handler: machinesHandler([machineRow()], {
+        "dev_containers.list": () => listOfContainers([current])(),
+        "local_sessions.list": () => list([session]),
+        "dev_containers.update": (sent) => {
+          current = { ...current, requested: sent["show"] === true ? "show" : "hide" };
+          return { ok: true, item: sent };
+        },
+      }),
+      at: "/me/machines?item=dev-containers",
+    });
+    const row = () => item(host)!.querySelector<HTMLElement>("[data-dev-container]")!;
+    const sent = () => calls.filter((c) => c.name === "dev_containers.update").map((c) => c.item);
+    await until(() => expect(buttonNamed(row(), "会話を表示する")).toBeDefined());
+    click(buttonNamed(row(), "会話を表示する"));
+    expect(row().textContent).toContain("コンテナは再作成しません");
+    click(buttonNamed(row(), "キャンセル"));
+    expect(sent()).toEqual([]);
+    click(buttonNamed(row(), "会話を表示する"));
+    click(buttonNamed(row(), "表示する"));
+    await until(() => expect(row().textContent).toContain("準備しています"));
+    expect(sent()).toEqual([{ machine_id: MACHINE, docker_container_id: ID, show: true }]);
+    expect(row().querySelectorAll("button")).toHaveLength(0);
+    unmountAll();
+
+    current = { ...current, state: "shown", container_id: "batch-dev-1-a1b2c3", requested: null };
+    const after = machinesScreen({
+      handler: machinesHandler([machineRow()], { "dev_containers.list": () => listOfContainers([current])(), "local_sessions.list": () => list([session]) }),
+      at: "/me/machines?item=dev-containers",
+    });
+    const shown = () => item(after.host)!.querySelector<HTMLElement>("[data-dev-container]")!;
+    await until(() => expect(shown().textContent).toContain("会話 1 件を表示中 ・ 表示のみ"));
+    click(buttonNamed(shown(), "表示を終了する"));
+    await until(() => expect(after.calls.find((c) => c.name === "dev_containers.update")?.item).toEqual({ machine_id: MACHINE, docker_container_id: ID, show: false }));
   });
 });

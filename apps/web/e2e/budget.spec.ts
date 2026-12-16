@@ -17,13 +17,13 @@ const PROD = "http://localhost:4173";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 
-const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1";
+const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1";
 const CHAT = `${DUMMY}${SESSION}`;
 const WORDS = "作り物の指示を送る";
 const QUEUE = `${DUMMY}/approvals`;
 const APPROVAL_URL = `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`;
 // 「承認待ち・問い合わせ」（R16）をオフラインで出すのに要る写しの種類（matrix.spec.ts の SNAPSHOTS と同じ）
-const QUEUE_SNAPSHOTS = ["places", "approvals-list", "organizers", "notices"];
+const QUEUE_SNAPSHOTS = ["places", "approvals-list", "notices"];
 
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
@@ -182,13 +182,13 @@ for (const scene of BUDGET_SCENES) {
 
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
-  const end = main(page).locator('[data-section="stopped"]');
+  const end = main(page).locator('[data-section="others"]');
   const counter = countActions(page, end);
   await counter.tap(page.locator(".nd-logo"));
   await expect(page).not.toHaveURL(QUEUE);
   // URL が先に変わり、一覧の描画が少しの間残ることがある。残ったまま result を呼ぶとすぐに戻るので、一覧が消えるのを待つ
   await expect(end).toHaveCount(0);
-  // 会話には止まったオーガナイザーの節が無いので、一覧へ戻るまで result は戻らない
+  // 会話にはほかの人の答えを待つものの節が無いので、一覧へ戻るまで result は戻らない
   let settled = false;
   const result = counter.result().then((count) => {
     settled = true;

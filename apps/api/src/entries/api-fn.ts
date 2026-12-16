@@ -21,6 +21,7 @@ import { createConnectionApi } from "../modules/local/wake.ts";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
+import { createAllowedDomainHandlers } from "../modules/allowed-domains/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/index.ts";
 import { createSecretStore } from "../modules/notices/secrets.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
@@ -316,6 +317,7 @@ export function createApiHandlers(
     ...createDecisionHandlers(projects),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createSecretHandlers({ visibleProjects: projects.visibleProjects, encrypt }),
+    ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
       ...log,

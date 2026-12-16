@@ -72,8 +72,7 @@ function withoutHook(all: Json, isOwn: OwnCommand): Json {
   return rest;
 }
 
-function withHook(settings: Json, call: string): Json {
-  const command = `${call} hook`;
+function withHook(settings: Json, command: string): Json {
   const base = withoutHook(settings, anyRuntimeHook);
   const hooks: Json = { ...(base["hooks"] as Json | undefined) };
   for (const event of HOOK_EVENTS) {
@@ -83,8 +82,20 @@ function withHook(settings: Json, call: string): Json {
     }));
     hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), ...own];
   }
-  return { ...base, hooks, ...(hasOtherStatusLine(settings) ? {} : { statusLine: { type: "command", command: `${call} statusline` } }) };
+  return { ...base, hooks };
 }
+
+/** hook と、利用者の statusLine が無ければ statusLine も入れる */
+const withHookAndStatusLine = (settings: Json, call: string): Json => ({
+  ...withHook(settings, `${call} hook`),
+  ...(hasOtherStatusLine(settings) ? {} : { statusLine: { type: "command", command: `${call} statusline` } }),
+});
+
+/**
+ * 入れる hook だけを持つ設定のファイルの中身（開発コンテナの `managed-settings.d` に置く）。
+ * そこの設定は利用者の settings.json より優先されるので、利用者の statusLine を隠さないよう、statusLine は入れない
+ */
+export const hookSettingsText = (command: string): string => `${JSON.stringify(withHook({}, command), null, 2)}\n`;
 
 /** 利用者が決めた statusLine があるか */
 const hasOtherStatusLine = (settings: Json): boolean => withoutHook(settings, anyRuntimeHook)["statusLine"] !== undefined;
@@ -131,12 +142,22 @@ async function writeSettings(file: SettingsFile, value: Json): Promise<void> {
   await writeFileAtomic(file.path, next, mode);
 }
 
-/** hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽 */
-export async function prepareHook(written: string, io: Io): Promise<((call: string) => Promise<{ path: string; statusLine: boolean }>) | null> {
+/**
+ * 空いている間の自動要約を止める値。要約は利用者の指示と決定を落としうるので、引継ぎ文書に残す中継（ndf relay）の切り替えを先に起こす（#810）。
+ * 通常の自動要約は、中継が間に合わないときのために残す。既に値があれば変えない
+ */
+const withoutIdleCompaction = (settings: Json): Json => ({ idleCompaction: false, ...settings });
+
+/**
+ * hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽。
+ * `ownContainer` は nd ランタイムが作ったセッションのコンテナの設定か。利用者の開発コンテナでは、hook と statusLine のほかは足さない
+ */
+export async function prepareHook(written: string, ownContainer: boolean, io: Io): Promise<((call: string) => Promise<{ path: string; statusLine: boolean }>) | null> {
   const file = await readSettings(written, io);
   if (file === null) return null;
   return async (call) => {
-    await writeSettings(file, withHook(file.value, call));
+    const settings = withHookAndStatusLine(file.value, call);
+    await writeSettings(file, ownContainer ? withoutIdleCompaction(settings) : settings);
     return { path: file.path, statusLine: !hasOtherStatusLine(file.value) };
   };
 }
@@ -183,6 +204,6 @@ export async function settingsWithHook(io: Io, runtime: string, extraDirs: reado
   return found;
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }

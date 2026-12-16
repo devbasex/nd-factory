@@ -49,9 +49,9 @@ function chunks(lines: readonly string[], seqFrom: number, offset = 0, fileId = 
 
 const sessionRow = (over: Row = {}): Row => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
@@ -126,6 +126,11 @@ function clientOf(world: World) {
         case "local_inputs.withdraw":
           world.inputs = world.inputs.map((input) => (input["input_id"] === item["input_id"] ? { ...input, state: "withdrawn" } : input));
           return reply({ ok: true, item: { input_id: item["input_id"] } });
+        case "local_inputs.interrupt": {
+          const input_id = `inp_01935b4e-7c2a-7d10-8f3e-${String(world.inputs.length + 1).padStart(12, "0")}`;
+          world.inputs.push({ input_id, question_id: null, answers: [], interrupt: true, state: "pending", created_at: new Date().toISOString() });
+          return reply({ ok: true, item: { input_id } });
+        }
         default:
           throw new Error(`知らない操作: ${name}`);
       }
@@ -140,7 +145,7 @@ const advance = (ms: number) =>
   });
 
 async function open(world: World, online = true, device: ScreenDevice | null = null) {
-  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />);
   await advance(0);
   await advance(0);
   return view;
@@ -202,13 +207,19 @@ afterEach(() => {
 });
 
 describe("LocalSession", () => {
+  it("枠の一覧を読む前でも、続きの会話は区切りから出し、引継ぎの文を発言として出さない", async () => {
+    const { host } = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ continues: "organizer-0" }) }));
+    expect(host.querySelectorAll('[data-kind="relay_switch"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(0);
+  });
+
   it("この会話で待っている承認だけを 1 行で残し、一覧と資料へのリンクを置く。質問は入力欄に下書きを入れるだけで送らない", async () => {
     const samples = approvalsGetDoc as unknown as { normal: { item: Row }[] };
     const [, , merge] = samples.normal.map((r) => r.item) as [Row, Row, Row];
-    const at = (repository: string) => ({ machine_id: MACHINE, container_id: "host", repository });
+    const at = (container_id: string) => ({ machine_id: MACHINE, container_id, repository: "acme/api" });
     const { ci: _ci, unverified: _unverified, ...old } = merge["material"] as Row;
-    const own = { ...merge, title: "請求の一覧を絞り込む", place: at("acme/api"), pull_request: null, material: old };
-    const list = [own, { ...own, approval_id: "apr_other", title: "ほかのリポジトリ", place: at("acme/web") }];
+    const own = { ...merge, title: "請求の一覧を絞り込む", place: at("dev-0"), pull_request: null, material: old };
+    const list = [own, { ...own, approval_id: "apr_other", title: "ほかのコンテナ", place: at("dev-9") }];
     const world = worldOf({ main: chunks([human(1)], 1), session: sessionRow({ status: { workspace: { repository: "api" } } }) });
     const base = clientOf(world);
     const client = {
@@ -216,7 +227,7 @@ describe("LocalSession", () => {
         name === "approvals.list" ? reply({ ok: true, items: list, next_cursor: null }) : name === "approvals.get" ? reply({ ok: true, item: own }) : (base.call as unknown as (n: string, i: readonly Row[]) => unknown)(name, items),
     } as unknown as RouteClient<"R17">;
     const frame = { ...FRAME, projectTeams: new Map([["prj_1", "team_1"]]) };
-    const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />);
     for (let i = 0; i < 6; i++) await advance(0);
     const lines = [...host.querySelectorAll("[data-approval]")];
     expect(lines).toHaveLength(1);
@@ -239,11 +250,11 @@ describe("LocalSession", () => {
     const world = worldOf({ main: chunks(Array.from({ length: 120 }, (_, i) => human(i)), 1000) });
     const { host } = await open(world);
     expect(text(host)).toContain("acme-organizer");
-    expect(text(host)).toContain("acme-pc › ホスト");
+    expect(text(host)).toContain("acme-pc › dev-0");
     expect(text(host)).toContain("発言 119");
     expect(text(host)).not.toContain("発言 0");
     const firstRead = world.calls.find((c) => c.name === "local_messages.list");
-    expect(firstRead?.item).toMatchObject({ direction: "older", machine_id: MACHINE, container_id: "host", session_id: "organizer-1" });
+    expect(firstRead?.item).toMatchObject({ direction: "older", machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" });
     expect(firstRead?.item["cursor"]).toBeUndefined();
   });
 
@@ -255,7 +266,7 @@ describe("LocalSession", () => {
     const { host } = await open(world);
     const head = host.querySelector<HTMLElement>(".nd-local-head")!;
     expect(head.querySelector("h1")?.textContent).toBe("acme-organizer");
-    for (const shown of ["実行中", "acme-pc › ホスト ・ feature/log"]) expect(text(head)).toContain(shown);
+    for (const shown of ["実行中", "acme-pc › dev-0 ・ feature/log"]) expect(text(head)).toContain(shown);
     const bars = host.querySelectorAll(".nd-status");
     expect(bars).toHaveLength(1);
     expect(bars[0]?.previousElementSibling?.className).toBe("nd-composer-box");
@@ -264,6 +275,35 @@ describe("LocalSession", () => {
     await advance(2000);
     expect(text(head)).toContain("web・run/7");
     expect(text(head)).not.toContain("feature/log");
+  });
+
+  // NOTE: 現状固定（#801 のリファクタリングの前に、見出しの置き場の行を固定する）。根拠は仕様でなく今の出力。時刻の文は伏せて比べる
+  it("見出しの置き場の行に、マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻を出す（現状固定）", async () => {
+    const noteOf = (host: HTMLElement): string => {
+      const note = host.querySelector<HTMLElement>(".nd-local-head > p.nd-note")!.cloneNode(true) as HTMLElement;
+      for (const time of note.querySelectorAll("time")) time.textContent = "<time>";
+      return note.textContent ?? "";
+    };
+    const plain = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ title: "直す" }) }));
+    const plainNote = noteOf(plain.host);
+    unmountAll();
+    const stale = { kind: "waiting", at: "2026-01-01T00:00:00.000Z" };
+    const status = { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "web", branch: "run/7", folder: "apps/web" } };
+    const busy = await open(
+      worldOf({
+        main: chunks([human(1)], 1),
+        machine: machineRow({ state: "offline" }),
+        session: sessionRow({ title: "直す", name: "web", place: { name: "dev-box" }, last_chunk_at: null, state: stale, status }),
+      }),
+    );
+    const busyNote = noteOf(busy.host);
+    unmountAll();
+    const unnamed = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ place: { name: null }, container_id: "dev-container-a1b2c3" }) }));
+    expect([plainNote, busyNote, noteOf(unnamed.host)]).toEqual([
+      "acme-pc › dev-0 ・ acme-organizer ・ 最終受信 <time>",
+      "acme-pc › dev-box ・ web・run/7 ・ 状態を確認した時刻 <time>",
+      "acme-pc › dev-containe ・ 最終受信 <time>",
+    ]);
   });
 
   it("「過去の会話」は、同じ場所の終わった会話だけを、新しい順に出す", async () => {
@@ -282,7 +322,7 @@ describe("LocalSession", () => {
     await advance(0);
     const links = [...host.querySelectorAll(".nd-local-actions a")];
     expect(links.map((a) => a.querySelector("span")?.textContent)).toEqual(["新しい会話", "古い会話"]);
-    expect(links[0]?.getAttribute("href")).toBe(`/m/${MACHINE}/c/host/sessions/old-2`);
+    expect(links[0]?.getAttribute("href")).toBe(`/m/${MACHINE}/c/dev-0/sessions/old-2`);
   });
 
   it("「ターミナル」は、つなぐコマンドを出す。画面が作ったコンテナでは、中の端末につなぐ", async () => {
@@ -372,6 +412,20 @@ describe("LocalSession", () => {
     expect(world.calls.length).toBe(before);
   });
 
+  it("コンテナの ID の形でない URL（PC のシェルの会話の host）は、端末に残した会話も出さずに見つからない表示にし、端末の写しを消す", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    const { device, stored } = deviceOf();
+    const target = `${MACHINE}/host/organizer-1`;
+    stored.set(`local-sessions:${target}`, { machine: machineRow(), session: sessionRow(), agents: [] });
+    stored.set(`local-messages:${target}`, { items: chunks([human(1)], 1), older: false });
+    const { host } = render(<LocalSession client={clientOf(world)} io={io(true, device)} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    await advance(3000);
+    expect(host.querySelector('[data-state="notFound"]')).not.toBeNull();
+    expect(world.calls).toEqual([]);
+    expect(text(host)).not.toContain("発言 1");
+    expect(stored.get(`local-messages:${target}`)).toEqual({ items: [], older: false });
+  });
+
   it("セッションの行が一覧に無ければ見つからない表示", async () => {
     const { host } = await open(worldOf({ session: null }));
     expect(host.querySelector('[data-state="notFound"]')).not.toBeNull();
@@ -382,7 +436,7 @@ describe("LocalSession", () => {
     const flaky = clientOf(world);
     let down = false;
     const client = { call: async (...args: Parameters<typeof flaky.call>) => (down ? { kind: "network", owner: SESSION } : flaky.call(...args)) } as unknown as RouteClient<"R17">;
-    const { host } = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    const { host } = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />);
     await advance(0);
     await advance(0);
     expect(text(host)).toContain("発言 1");
@@ -530,7 +584,7 @@ describe("LocalSession", () => {
     await open(world, true, device);
     await advance(0);
     // 次に最初の画面（R2）を開いたときに出す会話
-    expect(remembered).toEqual([["last-conversation", { machine_id: MACHINE, container_id: "host", session_id: "organizer-1" }]]);
+    expect(remembered).toEqual([["last-conversation", { machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" }]]);
     unmountAll();
     await advance(0);
 
@@ -650,7 +704,7 @@ describe("手元の問いに画面から答える（#400）", () => {
     click(option(host, "文書"));
     click(option(host, "API"));
     await press(host, "回答を送信");
-    expect(sent(world)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: QUESTION, answers: ["案 A", "API, 文書"] }]);
+    expect(sent(world)).toMatchObject([{ machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1", question_id: QUESTION, answers: ["案 A", "API, 文書"] }]);
     expect(host.textContent).toContain("PC への送信待ち");
     expect(buttonNamed(host, "回答を送信")).toBeUndefined();
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
@@ -757,6 +811,7 @@ describe("会話の文", () => {
   };
   const textarea = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>(".nd-composer textarea");
   const inputOf = (n: number, state: string, answers = [`文 ${n}`]): Row => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, question_id: null, answers, state, created_at: "2026-01-02T00:00:00.000Z" });
+  const enter = (host: HTMLElement) => act(() => void textarea(host)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
   const shown = (host: HTMLElement) => [...host.querySelectorAll("[data-message]")].map((m) => [m.querySelector(".nd-plain")?.textContent, m.getAttribute("data-message")]);
 
   it("送ると欄が空になり、待っていることが出て、渡ると渡したことが出る", async () => {
@@ -764,7 +819,7 @@ describe("会話の文", () => {
     const { host } = await openWith(world);
     typeInto(textarea(host), "テストも足して");
     await press(host, "送る");
-    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: null, answers: ["テストも足して"] }]);
+    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1", question_id: null, answers: ["テストも足して"] }]);
     expect(textarea(host)?.value).toBe("");
     expect(shown(host)).toEqual([["テストも足して", "pending"]]);
     expect(host.textContent).toContain("PC への送信待ち");
@@ -782,7 +837,7 @@ describe("会話の文", () => {
       [other]: worldOf({ main: chunks([human(2)], 1), session: sessionRow({ machine_id: other }), machine: machineRow({ machine_id: other, name: "other-pc" }) }),
     };
     const show = (machineId: string, online = true) => (
-      <LocalSessionScreen client={online ? clientOf(worlds[machineId]!) : OFFLINE} io={io(online, withRecords)} params={{ machineId, containerId: "host", sessionId: "organizer-1" }} frame={FRAME} {...({} as Pick<RouteScreenProps<"R17">, "role" | "self">)} />
+      <LocalSessionScreen client={online ? clientOf(worlds[machineId]!) : OFFLINE} io={io(online, withRecords)} params={{ machineId, containerId: "dev-0", sessionId: "organizer-1" }} frame={FRAME} {...({} as Pick<RouteScreenProps<"R17">, "role" | "self">)} />
     );
     const view = render(show(MACHINE));
     await advance(0);
@@ -792,7 +847,7 @@ describe("会話の文", () => {
     view.rerender(show(other));
     await advance(0);
     await advance(0);
-    expect(text(view.host)).toContain("other-pc › ホスト");
+    expect(text(view.host)).toContain("other-pc › dev-0");
     expect(text(view.host)).toContain("発言 2");
     expect(text(view.host)).not.toContain("発言 1");
     expect(textarea(view.host)?.value).toBe("");
@@ -804,7 +859,7 @@ describe("会話の文", () => {
     expect(new Set(scoped.map((c) => c.item["machine_id"]))).toEqual(new Set([other]));
     unmountAll();
     await advance(0);
-    expect([...stored.keys()].filter((key) => key.startsWith("local-messages:")).sort()).toEqual([MACHINE, other].map((id) => `local-messages:${id}/host/organizer-1`));
+    expect([...stored.keys()].filter((key) => key.startsWith("local-messages:")).sort()).toEqual([MACHINE, other].map((id) => `local-messages:${id}/dev-0/organizer-1`));
     const offline = render(show(MACHINE, false));
     await advance(0);
     await advance(0);
@@ -812,18 +867,19 @@ describe("会話の文", () => {
     expect(text(offline.host)).not.toContain("発言 2");
   });
 
-  it("開き直しても前に送った文が出て、渡す前なら取り下げられる。渡し始めた文には取り下げるボタンが無い", async () => {
+  it("開き直しても前に送った文が出て、渡す前なら取り下げて欄へ戻せる。渡し始めた文は取り下げられない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "delivered"), inputOf(2, "failed"), inputOf(3, "pending")] });
     const { host } = await openWith(world);
     expect(shown(host)).toEqual([["文 2", "failed"], ["文 3", "pending"]]);
-    await press(host, "取り下げる");
+    await press(host, "送信を取り下げる");
+    expect(textarea(host)?.value).toBe("文 3");
     expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: inputOf(3, "")["input_id"] });
     expect(shown(host)).toEqual([["文 2", "failed"]]);
     world.inputs = [inputOf(4, "claimed")];
     unmountAll();
     const again = await openWith(world);
     expect(shown(again.host)).toEqual([["文 4", "claimed"]]);
-    expect(buttonNamed(again.host, "取り下げる")).toBeUndefined();
+    expect(buttonNamed(again.host, "送信を取り下げる")).toBeUndefined();
   });
 
   it("処理の途中では、送った文がいつ渡るかを欄の下に出し、停止中は欄を出さずに再開を案内する", async () => {
@@ -871,7 +927,7 @@ describe("会話の文", () => {
   it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
     const { host } = await openWith(worldOf({ main: chunks([human(1)], 1000) }));
     const alerts = () => [...host.querySelectorAll('.nd-composer [role="alert"]')].map((p) => p.textContent);
-    await press(host, "送る");
+    enter(host);
     expect(alerts()).toEqual(["メッセージを入力してください"]);
     // 欄の説明にも入れると、欄に移ったときにもう一度読まれる
     expect(textarea(host)?.hasAttribute("aria-describedby")).toBe(false);
@@ -880,7 +936,7 @@ describe("会話の文", () => {
     await advance(1_000);
     expect(alerts()).toEqual([]);
     expect(textarea(host)?.getAttribute("aria-invalid")).toBe("false");
-    await press(host, "送る");
+    enter(host);
     expect(alerts()).toHaveLength(1);
     typeInto(textarea(host), "あ");
     expect(alerts()).toEqual([]);
@@ -889,7 +945,8 @@ describe("会話の文", () => {
   it("空の文と長すぎる文は送らずに文言を出し、つながらない間とレーンの会話では送れない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
-    await press(host, "送る");
+    expect(buttonNamed(host, "送る")?.disabled).toBe(true);
+    enter(host);
     expect(host.textContent).toContain("メッセージを入力してください");
     typeInto(textarea(host), "あ".repeat(4_001));
     await press(host, "送る");
@@ -980,7 +1037,7 @@ describe("R17: セッションのキュー（#625）", () => {
   });
 
   async function openSession(rows: readonly Row[], at = "/") {
-    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { kind: "container", name: "acme-app" } }) });
+    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" } }) });
     const base = clientOf(world);
     const client = {
       call: async (name: string, items: readonly Row[]) => {

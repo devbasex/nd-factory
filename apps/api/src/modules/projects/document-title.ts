@@ -17,10 +17,17 @@ export function decodeEntities(text: string): string {
   });
 }
 
-const plain = (node: Nodes): string => ("value" in node ? (node.type === "html" ? "" : node.value) : "children" in node ? (node.children as Nodes[]).map(plain).join("") : "");
+/** Markdown の構文木の文字だけ */
+export const plain = (node: Nodes): string => ("value" in node ? (node.type === "html" ? "" : node.value) : "children" in node ? (node.children as Nodes[]).map(plain).join("") : "");
+
+/** 先頭の `---` で囲んだ値と、その後ろの本文。無ければ値は空 */
+export function frontMatterOf(text: string): { readonly values: string; readonly body: string } {
+  const found = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  return found === null ? { values: "", body: text } : { values: found[1]!, body: text.slice(found[0].length) };
+}
 
 function markdownHeading(text: string): string {
-  const body = text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, "");
+  const { body } = frontMatterOf(text);
   let fence: string | null = null;
   for (const line of body.split(/\r?\n/)) {
     const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];

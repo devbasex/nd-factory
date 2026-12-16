@@ -30,6 +30,7 @@ const ROWS: Row[] = [
   ["R19", "/me/machines", "me", "machines", true],
   ["R20", "/me/machines/new", "me", "machineNew", false],
   ["R22", "/p/:projectId/docs", "project", "documents", false],
+  ["R24", "/p/:projectId/themes/:themeId", "project", "theme", true],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -81,6 +82,12 @@ export function documentsPath(projectId: string, query: { readonly repo?: string
   const search = new URLSearchParams(query).toString();
   return `${routePath("R22").replace(":projectId", encodeURIComponent(projectId))}${search === "" ? "" : `?${search}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
 }
+
+/** 設定の「自分の仕事」を開く path */
+export const myWorkPath = `${routePath("R14")}?item=work`;
+
+/** 仕事のリポジトリのテーマを開く path */
+export const themePath = (projectId: string, themeId: string): string => routePath("R24").replace(":projectId", encodeURIComponent(projectId)).replace(":themeId", encodeURIComponent(themeId));
 
 export function isMapPath(pathname: string): boolean {
   return PATTERNS.some((pattern) => pattern.test(pathname)) || MOVED.some((m) => m.pattern.test(pathname)) || MOVED_PROJECT.test(pathname) || MOVED_TO_SESSIONS.test(pathname);

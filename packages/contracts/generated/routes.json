@@ -50,6 +50,27 @@
 
   {
     "method": "POST",
+    "path": "/v1/allowed_domains/list",
+    "operation": "allowed_domains.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/allowed_domains/create",
+    "operation": "allowed_domains.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/allowed_domains/delete",
+    "operation": "allowed_domains.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/teams/list",
     "operation": "teams.list",
     "endpoint": "user"
@@ -281,6 +302,27 @@
 
   {
     "method": "POST",
+    "path": "/v1/work_repositories/create",
+    "operation": "work_repositories.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/themes/list",
+    "operation": "themes.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/themes/get",
+    "operation": "themes.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/waiting_counts/get",
     "operation": "waiting_counts.get",
     "endpoint": "user"
@@ -505,13 +547,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/local_runs/list",
-    "operation": "local_runs.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/local_inputs/list",
     "operation": "local_inputs.list",
     "endpoint": "user"
@@ -528,6 +563,13 @@
     "method": "POST",
     "path": "/v1/local_inputs/withdraw",
     "operation": "local_inputs.withdraw",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_inputs/interrupt",
+    "operation": "local_inputs.interrupt",
     "endpoint": "user"
   },
 
@@ -612,6 +654,13 @@
     "method": "POST",
     "path": "/v1/dev_containers/list",
     "operation": "dev_containers.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/dev_containers/update",
+    "operation": "dev_containers.update",
     "endpoint": "user"
   },
 

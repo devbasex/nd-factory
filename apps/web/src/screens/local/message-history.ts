@@ -1,30 +1,57 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 
-// 入力の履歴（docs/nd-factory/detail/local-conversation.md の「入力の履歴」）。欄と時計に触れず、並べ方とたどり方だけを決める
+// 入力の履歴（docs/nd-factory/detail/local-conversation.md の「入力の履歴」）と、渡した文が会話に載ったかの照合。欄と時計に触れず、決まりだけを持つ
 
-type SentInput = Pick<ListRow<"local_inputs.list">, "question_id" | "answers" | "state" | "created_at">;
+type SentInput = Pick<ListRow<"local_inputs.list">, "question_id" | "answers" | "interrupt" | "state" | "created_at">;
 
 // 人が応答を止めたときに、Claude Code が人の発言の形で書く行。人が送った文ではない
 const INTERRUPTED = "[Request interrupted by user";
 
+/** 会話の行は PC の時計、送った時刻はサーバーの時計で付く。マシンの要求に許すずれ（5 分）まで、行が先に見えても照合する */
+const CLOCK_SKEW_MS = 300_000;
+
+const textOf = (input: SentInput): string => input.answers.join("\n");
+
+/** 画面から送った文か（問いへの答えと、応答の停止を除く） */
+export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
+
+/**
+ * 渡した文（送った順）を、読み込んだ会話の発言と 1 対 1 で照らす。同じ中身の文は、先に送ったものから順に当てる。
+ * shown は会話に見つかった文。landed は、それに、読み込んだ会話より前に載ったとみなす文を足したもの。hasOlder は、まだ読み込んでいない前の会話があるか
+ */
+export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[], inputs: readonly T[], hasOlder: boolean): { shown: ReadonlySet<T>; landed: ReadonlySet<T> } {
+  const lines = units.flatMap((unit) => (unit.kind === "human" && unit.fromScreen ? [{ text: unit.text.trim(), at: unit.at }] : []));
+  const first = hasOlder ? units.map((unit) => ("at" in unit ? unit.at : null)).find((at) => at !== null) : undefined;
+  const isBefore = (input: T): boolean => first !== undefined && Date.parse(input.created_at) < Date.parse(first);
+  const delivered = inputs.filter((input) => isMessage(input) && input.state === "delivered");
+  const before = delivered.filter(isBefore);
+  const shown = new Set<T>();
+  // 読み込んだ会話より前に送った文は後に回す。前に載った文が、後で送った同じ文の行を取らないようにする
+  for (const input of [...delivered.filter((input) => !isBefore(input)), ...before]) {
+    const at = lines.findIndex((line) => line.text === textOf(input).trim() && (line.at === null || Date.parse(line.at) >= Date.parse(input.created_at) - CLOCK_SKEW_MS));
+    if (at === -1) continue;
+    lines.splice(at, 1);
+    shown.add(input);
+  }
+  return { shown, landed: new Set([...shown, ...before]) };
+}
+
 /** この会話で人が送った文を、古い順に並べる。続けて同じ文は 1 つにまとめる */
-export function sentTexts(units: readonly DisplayUnit[], inputs: readonly SentInput[]): readonly string[] {
+export function sentTexts(units: readonly DisplayUnit[], inputs: readonly SentInput[], hasOlder: boolean): readonly string[] {
   const sent: { text: string; at: number }[] = [];
-  const delivered = new Set<string>();
+  const { shown } = matchDelivered(units, inputs, hasOlder);
   let at = 0;
   for (const unit of units) {
     if (unit.kind !== "human" || unit.text.trim() === "" || unit.text.startsWith(INTERRUPTED)) continue;
     // 時刻の無い行は、前の行と同じ時刻とみなして並びを保つ
     at = unit.at === null ? at : Date.parse(unit.at);
     sent.push({ text: unit.text, at });
-    if (unit.fromScreen) delivered.add(unit.text.trim());
   }
   for (const input of inputs) {
-    const text = input.answers.join("\n");
     // 渡した文は会話ログにも出るので、読み込んだ会話にあれば足さない
-    if (input.question_id !== null || (input.state === "delivered" && delivered.has(text.trim()))) continue;
-    sent.push({ text, at: Date.parse(input.created_at) });
+    if (!isMessage(input) || shown.has(input)) continue;
+    sent.push({ text: textOf(input), at: Date.parse(input.created_at) });
   }
   return sent
     .sort((a, b) => a.at - b.at)

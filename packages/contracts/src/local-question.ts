@@ -31,3 +31,9 @@ export function localQuestionDigest(questions: readonly LocalQuestion[]): string
 
 // その問いの ID が、この中身の問いのものか
 export const isQuestionOf = (questionId: string, digest: string): boolean => questionId.startsWith(`${digest}-`);
+
+// その問いが開いた時刻（UTC）。ID の後半から読み、日時に直せなければ null
+export function questionOpenedAt(questionId: string): string | null {
+  const opened = new Date(Number(questionId.slice(questionId.lastIndexOf("-") + 1)));
+  return Number.isNaN(opened.getTime()) ? null : opened.toISOString();
+}

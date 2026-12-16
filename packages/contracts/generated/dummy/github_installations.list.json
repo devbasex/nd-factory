@@ -14,7 +14,11 @@
             "acme/ui",
             "acme/docs",
             "acme/api"
-          ]
+          ],
+          "private_repositories": [
+            "acme/docs"
+          ],
+          "readers": null
         }
       ],
       "next_cursor": null
@@ -34,7 +38,9 @@
           "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
           "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "state": "suspended",
-          "repositories": []
+          "repositories": [],
+          "private_repositories": [],
+          "readers": 100
         }
       ],
       "next_cursor": null

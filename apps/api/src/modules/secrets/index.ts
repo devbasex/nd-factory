@@ -14,7 +14,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import type { SecretEncryptor } from "./encrypt.ts";
 import { nameRefusal, valueRefusal } from "./rules.ts";
 
-// シークレットの一覧・作成・変更・削除（F41。docs/nd-factory/detail/secrets.md の「登録する操作」）。
+// シークレットの一覧・作成・変更・削除（F44。docs/nd-factory/detail/secrets.md の「登録する操作」）。
 // 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
 
 export type SecretModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & { readonly encrypt: SecretEncryptor };

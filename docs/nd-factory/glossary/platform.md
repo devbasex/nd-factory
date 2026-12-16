@@ -37,8 +37,10 @@
 | 実行の詳細 | — | 補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用を出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 進捗 | — | 補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 進捗の帯 | — | Claude セッションの会話の見出しの下に留める、実行中・承認待ち・失敗・待機中の件数と今の工程。押すと進捗のパネルを開く。実行の無いセッションでは、無いことを出す | キューの帯 | — | `docs/nd-factory/detail/local-conversation.md` |
-| 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
+| 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | セットアップ | — | サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 処理中の印 | — | マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 独自のドメイン | — | 設定のファイルの `domain` に書いた、画面を開くドメイン名。書いた設置は画面をこの名前で配り、CloudFront の既定の名前で開いた画面をこの名前へ移す | — | — | `docs/nd-factory/detail/app-stack.md` |
 | 照合できない間 | — | 端末のデータを使えないタブか、ほかのタブが端末のデータを使わずに送った結果の分からない操作が残る間。冪等キーつきで版の照合を持たない操作を押すと、前に送った同じ操作が残っていないかを端末で照合できないので、画面が操作の扱い（聞かずに送る・一覧を読み直してから送る・聞く）に従って、送ってよいかを決める | — | — | `docs/nd-factory/detail/web-data.md` |
+| ミッションモード | — | 利用者の自分の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませる画面の並べ方。プロジェクト MVV の Mission とは別のもの | — | — | `docs/nd-factory/mission-mode.md` |
+| チャットモード | — | Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる | — | — | `docs/nd-factory/mission-mode.md` |

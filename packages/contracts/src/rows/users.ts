@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowedDomain } from "../allowed-domain.ts";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { languageTag, timeZone, utcDateTime } from "../values.ts";
@@ -21,6 +22,8 @@ export const userRow = overwriteRow(1, {
   display_name: z.string().max(32),
   language: languageTag.optional(),
   time_zone: timeZone.optional(),
+  // 仕事のリポジトリのプロジェクト。1 人に 1 つで、プロジェクトの行には印を付けない。アーカイブした後も残る
+  work_project_id: idOf("prj").optional(),
   created_at: utcDateTime,
 });
 export type UserRow = z.infer<typeof userRow>;
@@ -189,6 +192,11 @@ export const delegationUsedRow = overwriteRow(1, {
 export type DelegationUsedRow = z.infer<typeof delegationUsedRow>;
 export const delegationUsedKey = (row: DelegationUsedRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `DELEGATION_USED#${row.delegation_id}` });
 
+// 許可されたドメイン（USER#<利用者> / ALLOWED_DOMAIN#<ドメイン>。#770）。作ると消すだけで、消すときに読んだ version を照らす
+export const allowedDomainRow = overwriteRow(1, { user_id: idOf("usr"), domain: allowedDomain, created_at: utcDateTime });
+export type AllowedDomainRow = z.infer<typeof allowedDomainRow>;
+export const allowedDomainKey = (row: AllowedDomainRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `ALLOWED_DOMAIN#${row.domain}` });
+
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない。
 // U3b より前の書き手が保存した行（incarnation と、U3b で足した version の無い行）を、旧形式の補い（repairIdentity）で読む
 export const userCodec = rowCodec({ latest: { version: 1, schema: userRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: userKey });
@@ -202,3 +210,5 @@ export const githubCodeCodec = rowCodec({ latest: { version: 1, schema: githubCo
 export const loginLinkCodec = rowCodec({ latest: { version: 1, schema: loginLinkRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: loginLinkKey });
 export const delegationCodec = rowCodec({ latest: { version: 1, schema: delegationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: delegationKey });
 export const delegationUsedCodec = rowCodec({ latest: { version: 1, schema: delegationUsedRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: delegationUsedKey });
+// 許可されたドメインは #770 で足した行で、前の版の行が無いため旧形式の補いを持たない
+export const allowedDomainCodec = rowCodec({ latest: { version: 1, schema: allowedDomainRow }, writeVersion: 1, keyOf: allowedDomainKey });

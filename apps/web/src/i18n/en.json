@@ -67,18 +67,15 @@
       "offline": "Not connected",
       "machine_one": "{{machine}}: {{count}} active",
       "machine_other": "{{machine}}: {{count}} active",
-      "account": "Claude account",
-      "merged_one": "{{count}} merge today",
-      "merged_other": "{{count}} merges today"
+      "account": "Claude account"
     },
     "search": {
       "title": "Search and commands",
-      "label": "Find sessions, projects, issues, settings, and actions",
+      "label": "Find sessions, projects, settings, and actions",
       "results": "Results",
       "kinds": {
         "session": "Sessions",
         "project": "Projects",
-        "issue": "Queue issues",
         "setting": "Settings",
         "action": "Actions"
       },
@@ -189,6 +186,9 @@
     },
     "documents": {
       "title": "Documents"
+    },
+    "theme": {
+      "title": "Theme"
     }
   },
   "state": {
@@ -202,6 +202,8 @@
   "update": {
     "stale": "This screen is an old version, so some actions do not work",
     "apply": "Switch to the new version",
+    "switching": "Switching. The screen reopens automatically when it is done",
+    "stuck": "The switch did not complete, probably because the old version is still finishing its work. Close every nd-factory tab, then open it again",
     "writing": "Not switched because there is unsaved input, an action being sent, or an open dialog. Finish it or leave that screen in every tab, and it switches automatically"
   },
   "offline": {
@@ -252,6 +254,8 @@
       "item_invalid": "Some of the input is not valid. Correct it and try again",
       "idempotency_key_reused": "This differs from what was sent before. Reload the page and try again",
       "in_progress": "The same operation is still in progress. Check again in a moment",
+      "domain_too_broad": "That range is too broad. You cannot allow all subdomains of a domain that anyone can use",
+      "allowed_domain_limit": "You have reached the limit on allowed domains. Delete the ones you no longer need",
       "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
       "last_login": "This is your last sign-in method, so it cannot be removed. Link another one first",
       "login_delete_in_progress": "Another sign-in method is being unlinked. Try again after it finishes",
@@ -332,7 +336,13 @@
       "login_closed": "This sign-in has already ended.",
       "sessions_not_stopped": "The project cannot be archived while sessions are running. Stop them first",
       "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update.",
-      "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen"
+      "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen",
+      "team_solo": "This team is for one person only, so you cannot invite anyone or transfer projects",
+      "team_not_solo": "You can register a work repository only in a team for one person",
+      "work_repository_exists": "You have already registered a work repository. Each person can have one",
+      "repository_not_private": "This repository cannot be registered. Only repositories that are private on GitHub can be registered",
+      "repository_in_project": "This repository is already in another of your projects. Your team can see it there, so it cannot be your work repository",
+      "repository_is_work": "This is your work repository. Adding it to another project would show it to your team"
     }
   },
   "held": {
@@ -400,7 +410,6 @@
         "filterKind": "Filter by kind"
       },
       "items": {
-        "stopped": "Stopped organizers",
         "waiting": "Waiting for you",
         "allProjects": "All",
         "unread": "Unread",
@@ -413,7 +422,6 @@
         "waiting": "Nothing is waiting for you"
       },
       "states": {
-        "stoppedUnread": "Could not be read",
         "unreadProjects_one": "{{count}} project could not be read",
         "unreadProjects_other": "{{count}} projects could not be read"
       },
@@ -735,6 +743,16 @@
         "subscribeFailed": "This device could not be added. Try again",
         "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there"
       },
+      "domains": {
+        "help": "https links to these domains open in a new tab without asking",
+        "empty": "No allowed domains yet",
+        "wildcard": "To include subdomains, enter *.example.com",
+        "add": "Add",
+        "added": "Added the allowed domain",
+        "remove": "Delete",
+        "removeOf": "Delete {{domain}}",
+        "removed": "Deleted the allowed domain. You'll be asked again from now on"
+      },
       "machines": {
         "title": "Local machines",
         "register": "Register a machine",
@@ -809,7 +827,6 @@
         "tokenLost": "The token could not be received. Unregister this machine in the list and register it again",
         "register": "Run the following and paste the token when asked",
         "install": "Then install it as a background service",
-        "hook": "Install the Claude Code hook. Claude Code conversations you start after this appear on the screen. Run `hook-uninstall` to remove it",
         "noRelay": "To keep a conversation from being sent, start it with",
         "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
         "containerTitle": "For development container users",
@@ -844,16 +861,16 @@
           "linux": "Node.js 24 or later is required. If missing, install it following https://nodejs.org/.",
           "wsl": "Node.js 24 or later is required inside WSL. If missing, install it following https://nodejs.org/."
         },
-        "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service and the Claude Code hook",
+        "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
         "waiting": "Waiting for the machine to connect. This view updates by itself.",
         "reissue": "Create a new code",
         "legacy": "Register with the earlier method",
         "found": "Found {{name}} ({{os}}).",
-        "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service and the Claude Code hook are installed.",
-        "grants": "Once registered, this account's screen can start containers and run commands on this machine. The hook sends Claude Code conversations you start from now on to the screen.",
+        "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service is installed.",
+        "grants": "Once registered, this account's screen can start containers and run commands on this machine. Claude Code conversations inside containers are sent to the screen. Conversations you start in this machine's own shell are not.",
         "notYours": "If you did not run the command yourself, do not share the confirmation code with anyone and close this screen.",
-        "installing": "Installing the background service and the hook.",
+        "installing": "Installing the background service.",
         "environment": "Checking the environment. Once you fix what is missing, this view moves on by itself.",
         "dockerMissing": "is not running.",
         "dockerTooOld": "is too old (26 or later is required).",
@@ -1333,6 +1350,65 @@
         "unsearched_one": "The full text of {{count}} document was not searched",
         "unsearched_other": "The full text of {{count}} documents was not searched"
       }
+    },
+    "work": {
+      "teamName": "My work",
+      "lead": "Register the repository where you keep your own plans and work documents to read its themes and documents here. Only you can see them",
+      "storage": "Documents are read from GitHub and are not stored on the server. This device keeps only the list of themes and the themes you open, encrypted, for 14 days",
+      "start": "Start registration",
+      "started": "Created the team \"My work\" for you alone",
+      "connect": "Connect the GitHub App and choose repositories",
+      "connectMore": "Add a repository that is not listed",
+      "new": "Create a private repository on GitHub",
+      "noRepositories": "There are no repositories to register yet. Connect the GitHub App",
+      "choose": "Work repository",
+      "notPrivate": "Not private, so it cannot be registered",
+      "readers": {
+        "one": "You are the only person who can read this repository on GitHub",
+        "many": "{{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "full": "At least {{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "unknown": "We could not check how many people can read this repository on GitHub. Check its settings before you continue",
+        "open": "Check who can read it on GitHub"
+      },
+      "register": "Register",
+      "registered": "Registered your work repository",
+      "failed": "Something went wrong. Wait a moment and try again",
+      "exposed": "{{repository}} is no longer private on GitHub. Other people can read its documents",
+      "exposedOpen": "Open its GitHub settings",
+      "themes": "Themes",
+      "noThemes": "There are no themes yet. Put a theme.md in a folder to make that folder a theme",
+      "themesOmitted": "Showing up to 100 themes. There are {{omitted}} more",
+      "folders": "Folders that are not themes yet",
+      "folderRoot": "(top of the repository)",
+      "folderDocuments": "Documents: {{documents}}",
+      "foldersOmitted": "There are {{omitted}} more folders",
+      "truncated": "GitHub returned only part of the file list because there are many files. Some themes and folders are not shown",
+      "status": {
+        "active": "Active",
+        "paused": "Paused",
+        "done": "Done"
+      },
+      "latest": "Last decision: {{text}}",
+      "next": "Next to think about: {{text}}",
+      "updated": "Last updated",
+      "problem": {
+        "id_missing": "theme.md has no valid ID, so this cannot be opened as a theme",
+        "id_duplicated": "This ID is used twice. Give it a different ID from the theme.md in the other folder"
+      },
+      "openFile": "Read theme.md as a document",
+      "back": "All themes",
+      "sections": {
+        "aim": "Aim",
+        "decisions": "Decisions and reasons",
+        "undecided": "Not decided yet",
+        "next": "Next to think about",
+        "handed": "Handed over"
+      },
+      "nothing": "Nothing yet",
+      "noHeading": "Notes",
+      "documents": "Documents",
+      "noDocuments": "This theme has no documents yet",
+      "documentsOmitted": "There are {{omitted}} more documents"
     }
   },
   "fields": {
@@ -1658,6 +1734,13 @@
         "invalid": "Choose again whether to update automatically"
       }
     },
+    "dev_containers_update": {
+      "show": {
+        "label": "Show conversations",
+        "required": "Choose whether to show conversations",
+        "invalid": "Choose again whether to show conversations"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "Monthly cap",
@@ -1733,6 +1816,13 @@
         "tooMany": "There are too many answers",
         "tooFew": "Answer every question",
         "invalid": "Rewrite the answer"
+      }
+    },
+    "allowed_domains_create": {
+      "domain": {
+        "label": "Domain to add",
+        "required": "Enter a domain",
+        "invalid": "Enter only a domain, such as example.com. IP addresses and port numbers are not allowed"
       }
     },
     "notification_targets_create": {
@@ -1824,10 +1914,12 @@
       "subagentCount": "{{messages}} messages, {{tools}} tool calls",
       "subagentMissing": "The subagent conversation was not found on the machine",
       "fromScreen": "Sent from the app",
-      "command": "Command /{{name}} {{args}}",
+      "command": "Command {{name}} {{args}}",
       "commandOutput": "Output",
       "compact": "The conversation up to here was summarized",
       "compactSummary": "Summary",
+      "relaySwitch": "Continuing with a tidied-up context",
+      "relayHandover": "Handover notes",
       "systemError": "Error",
       "systemWarning": "Warning",
       "taskNotice": {
@@ -1874,7 +1966,6 @@
     "session": {
       "flow": "Local conversation",
       "roleConductor": "Issue run",
-      "placeHost": "Host",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "Last received",
       "lastRead": "Last read",
@@ -1883,6 +1974,7 @@
       "older": "Read older messages",
       "olderFailed": "Could not read older messages",
       "olderOffline": "Anything before this can be read once you are connected",
+      "olderExpired": "Earlier messages are past the 30-day retention period and can no longer be shown",
       "newer": "Read newer messages",
       "latest": "Back to the latest",
       "unseen": "{{count}} new messages",
@@ -1911,8 +2003,8 @@
       "paused": "Paused. Run `nd-runtime resume` on the machine to start sending again",
       "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
-      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running). Host conversations are arriving",
-      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
+      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
+      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable)",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
       "updateSteps": "How to update"
     },
@@ -1964,8 +2056,6 @@
       "failed": "Could not load the session list",
       "stopped_one": "{{count}} stopped",
       "stopped_other": "{{count}} stopped",
-      "runs_one": "{{count}} issue in ndf run",
-      "runs_other": "{{count}} issues in ndf run",
       "activeOf": "{{active}} active / {{total}} total",
       "containerStopped": "Container stopped",
       "ended": "Conversation ended",
@@ -2101,19 +2191,6 @@
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
       "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
     },
-    "runs": {
-      "title": "Issues in ndf run",
-      "running": "Running",
-      "stopped": "Stopped",
-      "done": "Done",
-      "step": "Step: {{step}}",
-      "stoppedStep": "Stopped at step: {{step}}",
-      "pr": "PR #{{pr}}",
-      "noPr": "No PR yet",
-      "cost": "Cost",
-      "updated": "Last change",
-      "reason": "Reason: {{reason}}"
-    },
     "status": {
       "label": "Session status",
       "effort": "effort {{effort}}",
@@ -2132,7 +2209,13 @@
     "message": {
       "label": "Message to your local Claude Code",
       "send": "Send",
-      "withdraw": "Withdraw",
+      "withdraw": "Withdraw the message",
+      "withdrawing": "Withdrawing the message",
+      "stop": "Stop the response",
+      "stopping": "Stopping the response",
+      "responseStopped": "The response was stopped",
+      "responseEnded": "The response had already ended",
+      "notStopped": "The response could not be stopped. Check the connection and the nd runtime version on your machine, or press Esc in its terminal",
       "note": "Text here does not grant a permission or an approval. Answer in \"Waiting for you\" or in the terminal on your machine",
       "pending": "Waiting to be sent to the machine",
       "claimed": "Delivering to your machine",
@@ -2237,6 +2320,7 @@
         "started": "Started",
         "updated": "Last change",
         "step": "Current step: {{step}}",
+        "stoppedStep": "Stopped at step: {{step}}",
         "steps": "Steps",
         "noSteps": "This NDF version does not report progress per step. Only the current step and state are shown",
         "output": "End of the failed step's output",
@@ -2361,7 +2445,9 @@
   "externalLink": {
     "title": "Open an external site",
     "body": "This opens the following URL in a new tab.",
-    "open": "Open"
+    "open": "Open",
+    "always": "Always open {{domain}} without asking",
+    "notAllowed": "Couldn't add {{domain}} to your allowed domains ({{reason}}). You'll be asked again next time"
   },
   "plans": {
     "unlimited": "Unlimited"
@@ -2399,6 +2485,10 @@
       "notificationsNone": "Get approval requests and more even when the app is closed",
       "notificationsCount_one": "{{count}} destination",
       "notificationsCount_other": "{{count}} destinations",
+      "domains": "Allowed domains",
+      "domainsNone": "You confirm the destination every time you open an external link",
+      "domainsCount_one": "{{count}} domain opens without asking",
+      "domainsCount_other": "{{count}} domains open without asking",
       "delegations": "Delegations",
       "delegationsCount_one": "{{count}} active delegation",
       "delegationsCount_other": "{{count}} active delegations",
@@ -2409,7 +2499,10 @@
       "leave": "Leave",
       "leaveTitle": "Leave the team",
       "leaveBody": "You will leave {{name}}. You will no longer see the team's projects and sessions. To come back, accept a new invitation. The last owner cannot leave.",
-      "left": "You left the team"
+      "left": "You left the team",
+      "work": "My work",
+      "workNone": "Not registered",
+      "workRegistered": "Registered"
     },
     "machines": {
       "choose": "Machine to set up",
@@ -2450,6 +2543,9 @@
         "addAccount": "Add account",
         "twoAccounts": "With two or more accounts, work continues on another account when one reaches its usage limit. NDF picks the account each time it starts.",
         "separateLogin": "To use a Claude account you already use on this computer, sign in once here. Your existing sign-in on the computer keeps working.",
+        "workflowLead": "Also asks for the workflow scope, to push issues that change CI definitions.",
+        "workflowMissing": "No permission to change CI definitions. Once added, running sessions can use it right away.",
+        "addWorkflow": "Add permission",
         "started": "Sign-in started. Waiting for the machine.",
         "enterCode": "Enter this code on the provider's page and approve.",
         "openSite": "Open the approval page",
@@ -2508,16 +2604,37 @@
         "none": "No dev containers with Claude Code",
         "notReported": "Not received from the machine yet",
         "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to 0.5.0 or later to see it. Machines that are paused, or set not to send conversations, do not send the list.",
-        "lead": "Dev containers you created on this machine.",
+        "lead": "Dev containers you created on this machine. You can show their Claude Code conversations without recreating the container.",
         "states": {
           "not_installed": "Running ・ conversations are not shown",
           "shown": "Running ・ conversations are shown",
           "node_missing": "Running ・ install Node.js 24 or later in the container to show conversations, then run `nd-runtime dev-containers` on the machine",
           "read_only": "Running ・ the container is read-only, so conversations cannot be shown. Recreate it as writable",
-          "stopped": "Stopped ・ start it to show conversations"
+          "stopped": "Stopped ・ start it to show conversations",
+          "install_failed": "Running ・ could not prepare to show conversations. Retrying every minute"
         },
         "missing": "If a container is not listed",
-        "missingHelp": "Containers without Claude Code, and containers that cannot be confirmed as yours, are not shown. Run `nd-runtime dev-containers` on the machine to see why."
+        "missingHelp": "Containers without Claude Code, and containers that cannot be confirmed as yours, are not shown. Run `nd-runtime dev-containers` on the machine to see why.",
+        "shownCount": "Running ・ showing {{count}} conversations ・ view only",
+        "shownNone": "Running ・ no conversations yet. They appear from the next message ・ view only",
+        "show": "Show conversations",
+        "hide": "Stop showing",
+        "showRequested": "Asked the machine to start showing conversations",
+        "hideRequested": "Asked the machine to stop showing conversations",
+        "requested": {
+          "show": "Preparing… (if this does not finish, update the nd runtime to 0.6.0 or later and check that the machine is not paused)",
+          "hide": "Stopping…"
+        },
+        "confirm": {
+          "title": "Show the conversations in {{name}}?",
+          "keep": "The container is not recreated. A hook that sends conversations is added",
+          "history": "Running conversations appear from the next message, including what came before",
+          "stored": "Conversations are stored on the server for 30 days, and only you can read them",
+          "recreated": "They keep being shown after you recreate the container",
+          "ok": "Show",
+          "cancel": "Cancel"
+        },
+        "readOnlyNote": "Conversations you start showing here are view only. You cannot send messages or answer questions from the screen yet."
       },
       "limits": "Concurrency limit",
       "teams": "Teams to use",
@@ -2560,7 +2677,10 @@
       "usage": "Usage and limits",
       "audit": "Audit log",
       "auditOwner": "Records of approvals, invitations, and setting changes",
-      "auditMember": "Records of your own operations"
+      "auditMember": "Records of your own operations",
+      "solo": "Just you",
+      "soloMembers": "This team is for one person only. To keep your work repository out of other people's sight, you cannot invite anyone or transfer projects",
+      "backToWork": "Go back to My work and choose a repository"
     }
   },
   "copy": {

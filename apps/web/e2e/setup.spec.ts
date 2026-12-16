@@ -76,7 +76,7 @@ test("最初の 1 人は、5 つのステップを今の状態から進め、終
   await expect(step(page, "machine").getByRole("link", { name: "PC を登録する" })).toHaveAttribute("href", "/me/machines/new");
 
   // 設定の画面で 2〜4 を済ませた後に戻ると、最初のセッションへ進める
-  world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"] }]);
+  world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"], private_repositories: [], readers: null }]);
   world.replies["machines.list"] = listOf([world.machine]);
   world.replies["ndf_auths.get"] = AUTHS(world.machine["machine_id"]);
   // 最初の画面へ戻ると、セットアップの途中なので R18 へ移り、読み直す（左の列は狭い幅では隠れるので、どの幅でも出るヘッダーから戻る）

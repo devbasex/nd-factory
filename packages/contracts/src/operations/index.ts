@@ -1,4 +1,5 @@
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
+import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
@@ -12,6 +13,7 @@ import { NDF_AUTH_OPERATIONS } from "./ndf-auths.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
 
+export { READERS_MAX } from "./projects.ts";
 export { SAMPLE_SELF_ID } from "./organizers.ts";
 export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -20,15 +22,18 @@ import { RUNNER_OPERATIONS } from "./runner.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
+import { THEME_OPERATIONS } from "./themes.ts";
 import { USAGE_OPERATIONS } from "./usage.ts";
 import { USER_OPERATIONS } from "./users.ts";
 
 // 操作の表。全体の設計の操作の一覧の表の順（F1〜F20・F24・F25 の表の上から、続けてランナー・手元のマシン）に並べる
 export const OPERATIONS = [
   ...USER_OPERATIONS,
+  ...ALLOWED_DOMAIN_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,
+  ...THEME_OPERATIONS,
   ...DECISION_OPERATIONS,
   ...NOTICE_OPERATIONS,
   ...DELEGATION_OPERATIONS,

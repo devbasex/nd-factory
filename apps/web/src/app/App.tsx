@@ -39,6 +39,7 @@ import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
 import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
+import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
@@ -52,6 +53,7 @@ import { UpdateNotice } from "../ui/update-notice.tsx";
 import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
 import type { AppUpdate } from "../sw/update.ts";
+import { type AllowedDomainsState, useAllowedDomains } from "./allowed-domains.ts";
 import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceProblem, DeviceProblemBanner, keepOpening } from "./device-problem.tsx";
@@ -78,6 +80,9 @@ const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.t
 
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
+
+// 仕事のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
 export type AppDeps = {
   i18n: I18n;
@@ -130,6 +135,21 @@ const SettingsContext = createContext<((settings: DisplaySettings) => void) | un
 // R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
 const LinkContext = createContext<LinkLogin | undefined>(undefined);
 
+// 確認のダイアログからの、許可されたドメインの登録の失敗。リンクは開いた後なので、帯で知らせる
+const AllowFailedContext = createContext<Pick<AllowedDomainsState, "failed" | "dismiss">>({ failed: null, dismiss: () => {} });
+
+function AllowFailedBanner() {
+  const { t } = useI18n();
+  const { failed, dismiss } = useContext(AllowFailedContext);
+  if (failed === null) return null;
+  return (
+    <div className="nd-banner" role="status" data-part="allow-failed">
+      <span>{t("externalLink.notAllowed", { domain: failed.domain, reason: t(failed.reason) })}</span>
+      <Button onClick={dismiss}>{t("common.close")}</Button>
+    </div>
+  );
+}
+
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
 
@@ -160,6 +180,7 @@ function Banner({ online }: { online: boolean }) {
         onDismiss={view?.dismiss}
       />
       <DeviceProblemBanner problem={problem} resignIn={signout} />
+      <AllowFailedBanner />
       {view === undefined ? null : (
         <HeldListDialog
           store={view.heldStore}
@@ -237,7 +258,7 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
   return {
     projectNames: new Map((projects ?? []).map((p) => [p.project_id, p.name])),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
-    teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role })),
+    teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role, ...(t.solo === true ? { solo: t.solo } : {}) })),
     ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
     role: (project) => roleFor(route, params, teams, project),
   };
@@ -351,6 +372,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R19: routed("R19", MachinesScreen),
   R20: routed("R20", MachineRegisterScreen),
   R22: routed("R22", DocumentsScreen),
+  R24: routed("R24", ThemeScreen),
 };
 
 // 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。
@@ -506,10 +528,6 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           feed={feed}
           teamId={teamId}
           owned={owned}
-          onMachineList={() => {
-            choice.setTeam(null);
-            choice.setMode("machine");
-          }}
           onTeamList={choice.setTeam}
           side={paned ? choice.side : null}
         />
@@ -579,6 +597,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     () => router.state.location.key,
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
+  const [clock] = useState(() => deps.clock ?? createClock());
+  const [linkClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const allowed = useAllowedDomains(linkClient, routeId === "R1", online, clock);
   const [device, setDevice] = useState<DeviceView>();
   const [feed, setFeed] = useState(NO_FEED);
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
@@ -633,7 +654,11 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>
-                  <RouterProvider router={router} />
+                  <AllowedDomainsContext value={allowed.value}>
+                    <AllowFailedContext value={allowed}>
+                      <RouterProvider router={router} />
+                    </AllowFailedContext>
+                  </AllowedDomainsContext>
                 </FrameChoiceContext>
               </SetupContext>
             </SessionFeedContext>
