@@ -88,6 +88,11 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "primary_repository_taken"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "repository_not_allowed"
     },
     {

@@ -9,6 +9,7 @@ import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operati
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { GITHUB_FLOW_KEY, keepGithubReturn, saveGithubFlow } from "../src/app/github-flow.ts";
 import { GithubConnect } from "../src/screens/project-new-github.tsx";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { BLIND_KEY } from "../src/screens/shared/write.ts";
 import { ProjectNewScreen } from "../src/screens/project-new.tsx";
 import { ProjectSettingsScreen } from "../src/screens/project-settings.tsx";
@@ -143,14 +144,14 @@ function settingsScreen(handler: Handler, options: { role?: Role; device?: Scree
   return { ...view, calls, named };
 }
 
-function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameState> = {}) {
+function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameState> = {}, feed: SessionFeed = NO_FEED) {
   const { client, calls } = clientOf(handler);
   // 端末のデータを使える口。送信中の記録を置けるので、照合できない間の印のダイアログを通さずに作れる
   const view = render(
-    <>
+    <SessionFeedContext value={feed}>
       <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} />
       <Where />
-    </>,
+    </SessionFeedContext>,
   );
   const named = (name: string) => calls.filter((c) => c.name === name);
   return { ...view, calls, named };
@@ -411,6 +412,14 @@ describe("プロジェクトの設定（R8）", () => {
     expect(named("repositories.remove")[0]!.item).toEqual({ repo_id: REPOSITORIES[1]!["repo_id"], project_id: PROJECT_ID });
   });
 
+  it("足せるリポジトリが無ければ、理由と GitHub App 連携へのリンクを出す（#775）", async () => {
+    const { host } = settingsScreen(handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories: ["ACME/web", "acme/ui"] }]) }));
+    await rowsReady(host);
+    const empty = () => section(host, "repositories").querySelector('[data-part="no-candidates"]');
+    await until(() => expect(empty()?.textContent).toContain("追加できるものがありません"));
+    expect(empty()?.querySelector("a")?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=github`);
+  });
+
   it("リポジトリの行から、そのリポジトリの文書を開ける。メンバーにも出す", async () => {
     const { host } = settingsScreen(handlerOf(), { role: "member" });
     await rowsReady(host);
@@ -585,7 +594,47 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
 
   it("チームに GitHub App が入っていなければ、その旨を出す", async () => {
     const { host } = newScreen(handlerOf({ "github_installations.list": () => list([]) }));
-    await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toBe("このチームはまだ GitHub App に接続していません"));
+    await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toContain("「acme」はまだ GitHub App に接続していません"));
+  });
+
+  // 枠が読んだ、チームのプロジェクトとそのメイン
+  const feedOf = (primaries: string[], team_id = TEAM_A): SessionFeed => ({
+    ...NO_FEED,
+    projects: primaries.map((repo) => ({ project_id: `prj_${repo}`, team_id, name: `${repo}-project` })) as unknown as SessionFeed["projects"],
+    repositories: primaries.flatMap((repo) => [
+      { project_id: `prj_${repo}`, github_repo: repo.toUpperCase(), primary: true },
+      { project_id: `prj_${repo}`, github_repo: "acme/docs", primary: false },
+    ]) as unknown as SessionFeed["repositories"],
+  });
+
+  it("ほかのプロジェクトのメインは、理由を添えてメインに選べなくし、サブには選べる。ほかのプロジェクトのサブはメインに選べる（#775）", async () => {
+    const { host, named } = newScreen(handlerOf(), "owner", {}, feedOf(["acme/web"]));
+    await rowsReady(host);
+    expect([...host.querySelectorAll<HTMLElement>("[data-candidate]")].map((c) => c.dataset["candidate"])).toEqual(["acme/web", "acme/ui", "acme/docs", "acme/api"]);
+    expect(radio(host, "acme/web").disabled).toBe(true);
+    expect(host.querySelector('[data-candidate="acme/web"]')?.textContent).toContain("acme/web-project のメイン");
+    typeName(host, "acme-new");
+    click(radio(host, "acme/docs"));
+    click(sub(host, "acme/web"));
+    click(buttonNamed(host, "作成"));
+    await until(() => expect(named("projects.create")).toHaveLength(1));
+    expect(named("projects.create")[0]!.item).toMatchObject({ primary_repository: "acme/docs", sub_repositories: ["acme/web"] });
+  });
+
+  it("ほかのチームのプロジェクトのメインは、メインに選べる（#775）", async () => {
+    const { host } = newScreen(handlerOf(), "owner", {}, feedOf(["acme/web"], TEAM_B));
+    await rowsReady(host);
+    expect(radio(host, "acme/web").disabled).toBe(false);
+  });
+
+  it.each([
+    ["どれもほかのプロジェクトのメイン", INSTALLATIONS, "「acme」で使えるリポジトリは、どれも既にほかのプロジェクトのメインです"],
+    ["使えるリポジトリが無い", [{ ...INSTALLATIONS[0]!, state: "suspended", repositories: [] }], "「acme」の GitHub App の対象に、使えるリポジトリがありません"],
+  ])("メインにできるものが無ければ（%s）、理由と、GitHub App 連携・持ち主のほかのチームへのリンクを出す（#775）", async (_name, installations, reason) => {
+    const teams = [...frameOf("owner").teams!, { team_id: "team_c", name: "acme-own", my_role: "owner" }];
+    const { host } = newScreen(handlerOf({ "github_installations.list": () => list(installations) }), "owner", { teams }, feedOf(["acme/web", "acme/ui", "acme/docs", "acme/api"]));
+    await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toContain(reason));
+    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([`/t/${TEAM_A}?item=github`, "/t/team_c?item=projects&new=1"]);
   });
 
   describe("GitHub App を結ぶ（#259。設定の「チーム」の GitHub との接続）", () => {

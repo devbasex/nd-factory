@@ -231,7 +231,7 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     const w = world();
     const projectId = await w.created(["acme/repo-1"]);
     const rows = w.table.transactions.at(-2)!.concat(w.table.transactions.at(-1)!).filter((i) => i.table === "projects" && i.op === "put").map((i) => i.key.sk?.split("#")[0]);
-    expect(rows.sort()).toEqual(["ASSIGN", "PROJECT", "REPO", "REPO"]);
+    expect(rows.sort()).toEqual(["ASSIGN", "PRIMARY", "PROJECT", "REPO", "REPO"]);
     expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 0 } });
     const repositories = (await w.one(human(MEMBER), "repositories.list", { project_id: projectId })).items;
     expect(repositories.map((r) => [r.github_repo, r.primary]).sort()).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
@@ -301,12 +301,76 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     await w.link(human(OWNER), "owner", Array.from({ length: 130 }, (_, k) => 2001 + k));
     const subs = Array.from({ length: 10 }, (_, k) => `acme/repo-${k + 1}`);
     const create = OPERATIONS.find((o) => o.name === "projects.create")!.allOrNothing!.maxItems;
-    const made = await w.call(human(OWNER), "projects.create", Array.from({ length: create }, (_, k) => ({ team_id: TEAM, name: `acme-${k}`, primary_repository: "acme/Web", sub_repositories: subs, idempotency_key: w.key() })));
+    const made = await w.call(human(OWNER), "projects.create", Array.from({ length: create }, (_, k) => ({ team_id: TEAM, name: `acme-${k}`, primary_repository: `acme/repo-${k + 50}`, sub_repositories: subs, idempotency_key: w.key() })));
     expect(made).toMatchObject({ kind: "items", items: Array.from({ length: create }, () => ({ ok: true })) });
     const projectId = (made as unknown as { items: Reply[] }).items[0]!.item.project_id;
     const adds = OPERATIONS.find((o) => o.name === "repositories.add")!.allOrNothing!.maxItems;
     const added = await w.call(human(OWNER), "repositories.add", Array.from({ length: adds }, (_, k) => ({ project_id: projectId, github_repo: `acme/repo-${k + 20}`, idempotency_key: w.key() })));
     expect(added).toMatchObject({ kind: "items", items: Array.from({ length: adds }, () => ({ ok: true })) });
+  });
+
+  describe("メインの重なり（#775）", () => {
+    const TAKEN = failure(409, "primary_repository_taken");
+
+    it("ほかのプロジェクトのサブをメインに、メインをサブにしたプロジェクトを作れ、メインをサブとして足せる", async () => {
+      const w = world();
+      const first = await w.created(["acme/repo-1"]);
+      const second = await w.create({ name: "acme-second", primary_repository: "acme/repo-1", sub_repositories: ["acme/Web"] });
+      expect(second).toMatchObject({ ok: true });
+      const third = await w.create({ name: "acme-third", primary_repository: "acme/repo-2" });
+      expect(await w.one(human(OWNER), "repositories.add", { project_id: third.item.project_id, github_repo: "acme/Web", idempotency_key: w.key() })).toMatchObject({ ok: true });
+      const of = async (project_id: string) => (await w.one(human(OWNER), "repositories.list", { project_id })).items.map((r) => [r["github_repo"], r["primary"]]).sort();
+      expect(await of(first)).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
+      expect(await of(second.item.project_id)).toEqual([["acme/Web", false], ["acme/repo-1", true]]);
+    });
+
+    it("同じチームの別のプロジェクトのメインは、索引が追いつく前でも、大文字と小文字が違っても断り、何も書かない", async () => {
+      const w = world();
+      await w.created();
+      const before = w.table.rows("projects");
+      expect(await w.create({ primary_repository: "ACME/web" })).toEqual(TAKEN);
+      w.table.setIndex("projects", "team-projects", []);
+      expect(await w.create({ primary_repository: "acme/Web" })).toEqual(TAKEN);
+      expect(w.table.rows("projects")).toEqual(before);
+    });
+
+    it("控えの行ができる前に作ったプロジェクトのメインも断る", async () => {
+      const w = world();
+      await w.created();
+      const claim = w.table.rows("projects").find((r) => String(r["sk"]).startsWith("PRIMARY#"))!;
+      await w.table.db.transactWrite([{ table: "projects", op: "delete", key: { pk: String(claim["pk"]), sk: String(claim["sk"]) }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
+      expect(await w.create({ primary_repository: "acme/Web" })).toEqual(TAKEN);
+    });
+
+    it("同時に 2 つ作っても 1 つだけ通る。1 つの要求に並べても通らない", async () => {
+      const w = world();
+      await w.link(human(OWNER), "owner", [2001, 2002]);
+      const { db } = w.table;
+      const write = db.transactWrite.bind(db);
+      const replies: Reply[] = [];
+      // 片方が読み終えて書く直前に、もう片方を確定させる
+      db.transactWrite = async (items) => {
+        if (items.some((i) => i.key.sk === "PROJECT")) {
+          db.transactWrite = write;
+          replies.push(await w.create({ name: "acme-second", primary_repository: "acme/Web" }));
+        }
+        return write(items);
+      };
+      replies.push(await w.create({ primary_repository: "acme/Web" }));
+      expect(replies).toEqual([expect.objectContaining({ ok: true }), TAKEN]);
+      expect(w.table.rows("projects").filter((r) => r["sk"] === "PROJECT")).toHaveLength(1);
+
+      const both = await w.call(human(OWNER), "projects.create", ["a", "b"].map((name) => ({ team_id: TEAM, name, primary_repository: "acme/repo-1", idempotency_key: w.key() })));
+      expect(both).toMatchObject({ items: [failure(409, "not_applied"), TAKEN] });
+    });
+
+    it("アーカイブしたプロジェクトのメインは、またメインにできる", async () => {
+      const w = world();
+      const projectId = await w.created();
+      expect(await w.one(human(OWNER), "projects.archive", { project_id: projectId, version: 1 })).toMatchObject({ ok: true });
+      expect(await w.create({ primary_repository: "acme/Web" })).toMatchObject({ ok: true });
+      expect(await w.create({ primary_repository: "acme/Web" })).toEqual(TAKEN);
+    });
   });
 
   it("projects.update: 読んだ版を条件に名前を変え、古い版は 409", async () => {

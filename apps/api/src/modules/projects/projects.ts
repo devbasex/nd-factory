@@ -6,6 +6,7 @@ import { activeSessions } from "../local/project-sessions.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type AllowedRepository, allowedRepositories } from "./installations.ts";
+import { primaryClaim } from "./primary-repository.ts";
 import { loadProject, ownedProject, ownedTeam } from "./rows.ts";
 import { transferViewOf } from "./transfers.ts";
 
@@ -55,6 +56,8 @@ export const projectsCreateHandler =
     if (found.length !== names.length) return refuse(409, "repository_not_allowed");
 
     const projectId = newId("prj", deps.clock);
+    const claim = await primaryClaim(ctx, { teamId: item.team_id, githubRepo: found[0]!.name, projectId });
+    if (claim === null) return refuse(409, "primary_repository_taken");
     const assignId = newIdempotencyKey(deps.clock);
     const now = deps.clock.iso();
     const create = (row: Parameters<typeof putIfAbsent>[0]["item"]): TransactItem => putIfAbsent({ table: "projects", item: row, onConflict: "state_mismatch" });
@@ -75,7 +78,7 @@ export const projectsCreateHandler =
     });
     const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: item.team_id, confirmed_by: owned.person, confirmed_at: now });
     const repositories = found.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps).write);
-    return { result: { ok: true, item: { project_id: projectId, team_id: item.team_id } }, writes: [create(project), create(assignment), ...repositories, owned.seatCheck] };
+    return { result: { ok: true, item: { project_id: projectId, team_id: item.team_id } }, writes: [create(project), create(assignment), claim, ...repositories, owned.seatCheck] };
   };
 
 export const projectsUpdateHandler =

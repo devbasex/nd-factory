@@ -21,6 +21,9 @@ export const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBa
   suspended: { tone: "stopped", key: "screens.projectNew.installationStates.suspended" },
 };
 
+/** 使える導入の対象のリポジトリ */
+export const availableRepositories = (installations: readonly Installation[]): string[] => [...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))];
+
 type Verified = Extract<ResultOf<OpNamed<"github_installations.verify">>, { ok: true }>["item"];
 type Candidate = Verified["installations"][number];
 

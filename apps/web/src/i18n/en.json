@@ -283,6 +283,7 @@
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "primary_repository_missing": "Choose one primary repository",
       "primary_repository_exists": "The project already has a primary repository",
+      "primary_repository_taken": "This team already has a project with the same primary repository",
       "primary_repository": "The primary repository cannot be removed",
       "repository_not_allowed": "This repository cannot be added. Connect the GitHub App again and choose this repository",
       "repository_already_added": "This repository is already added",
@@ -912,7 +913,8 @@
       "items": {
         "team": "Team to assign",
         "primary": "Primary",
-        "sub": "Sub"
+        "sub": "Sub",
+        "primaryOf": "Primary of {{project}}"
       },
       "installationStates": {
         "active": "Available",
@@ -920,11 +922,15 @@
       },
       "empty": {
         "installations": "The GitHub App is not installed for this team",
-        "repositories": "No repositories can be registered"
+        "unlinked": "“{{team}}” is not connected to the GitHub App yet",
+        "repositories": "The GitHub App has no repositories available to “{{team}}”",
+        "primary": "Every repository available to “{{team}}” is already the primary of another project. Within a team, a repository can be the primary of only one project"
       },
       "memberNote": "Ask a team owner to create the project",
       "actions": {
-        "create": "Create"
+        "create": "Create",
+        "addRepositories": "Add repositories through the GitHub App",
+        "createIn": "Create in “{{team}}”"
       },
       "states": {
         "failed": "Could not create"
