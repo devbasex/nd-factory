@@ -51,7 +51,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 30 | 仕事のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
 | 31 | ndf設定 | [detail/ndf-settings.md](detail/ndf-settings.md) |
 
-まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md)・[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) や [共有文書の置き場](detail/users-and-teams.md#共有文書の置き場) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md)・[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) や [共有文書の置き場](detail/users-and-teams.md#共有文書の置き場)・[続けて許可](detail/machines.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 
 画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`、共有文書が `documents/` である。
 
