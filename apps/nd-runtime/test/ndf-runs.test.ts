@@ -1,9 +1,10 @@
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "../src/command.ts";
 import { githubRepoOf, readReleases, readRunApprovals } from "../src/ndf-runs.ts";
 
@@ -199,15 +200,32 @@ describe("createCommandRunner", () => {
 
   it("出力が見張る長さ進まなければ、子の起こしたプロセスまで止めて EIDLE を投げる。出力が続く間は打ち切らない", async () => {
     const script = join(root, "cmd");
-    const pidFile = join(root, "grandchild.pid");
-    // idle は、孫の sleep の番号をファイルに書いてから黙る。busy は、見張る長さより短い間隔で出し続ける
-    await writeFile(script, '#!/bin/sh\nif [ "$1" = idle ]; then sleep 30 & echo $! > "$2"; wait; fi\nif [ "$1" = busy ]; then for i in 1 2 3 4 5 6; do echo tick; sleep 0.05; done; fi\n');
+    const next = join(root, "next");
+    // idle は、孫の sleep の番号を出してから黙る。busy は、1 回出し、次の合図のファイルができてからもう 1 回出す
+    await writeFile(script, '#!/bin/sh\nif [ "$1" = idle ]; then sleep 30 & echo $!; wait; fi\nif [ "$1" = busy ]; then echo tick; until [ -e "$2" ]; do sleep 0.01; done; echo tick; fi\n');
     await chmod(script, 0o755);
     const run = createCommandRunner(script);
-    expect((await run(["busy"], { idleMs: 200 })).stdout).toBe("tick\n".repeat(6));
-    await expect(run(["idle", pidFile], { idleMs: 200 })).rejects.toMatchObject({ code: "EIDLE" });
-    const grandchild = Number((await readFile(pidFile, "utf8")).trim());
-    expect(grandchild).toBeGreaterThan(0);
-    expect(await gone(grandchild)).toBe(true);
+    // 見張る時計だけを止め、子の出力を受けてから進める。子の起動の速さで合否を変えない
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // 進める長さの合計は見張る長さを超えるので、出力で測り直さなければ打ち切られる
+      const onOutput = (): void => {
+        vi.advanceTimersByTime(199);
+        writeFileSync(next, "");
+      };
+      expect((await run(["busy", next], { idleMs: 200, onOutput })).stdout).toBe("tick\n".repeat(2));
+
+      let onStarted: (pid: number) => void = () => {};
+      const started = new Promise<number>((resolve) => (onStarted = resolve));
+      const idle = expect(run(["idle"], { idleMs: 200, onOutput: (text) => onStarted(Number(text.trim())) })).rejects.toMatchObject({ code: "EIDLE" });
+      const grandchild = await started;
+      expect(grandchild).toBeGreaterThan(0);
+      vi.advanceTimersByTime(200);
+      await idle;
+      vi.useRealTimers();
+      expect(await gone(grandchild)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
