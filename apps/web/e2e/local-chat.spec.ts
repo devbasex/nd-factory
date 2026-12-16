@@ -197,3 +197,156 @@ test("届いていない文に理由が出て、端末が回答を待ってい�
   await expect(delay).toHaveCount(0);
   await expect(page.locator('.nd-composer [role="status"]')).toContainText("見出しの「ターミナル」のコマンドで接続して回答してください");
 });
+
+// 欄のカーソルの位置（先頭からの文字数）
+const caret = (page: Page) => field(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart);
+
+test("上下キーで送った文をたどり、書きかけの文へ戻る。読み直してもたどれる（#771）", async ({ page }) => {
+  const queued = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e304", question_id: null, answers: ["一行目\n二行目"], state: "pending", created_at: new Date().toISOString() };
+  const world = await openChat(page, 2, [queued]);
+  await expect(page.locator('.nd-composer [data-message="pending"]')).toBeVisible();
+  for (let round = 0; round < 2; round += 1) {
+    await field(page).fill("書きかけ");
+    for (const shown of ["一行目\n二行目", "発言 1", "発言 0", "発言 0"]) {
+      await page.keyboard.press("ArrowUp");
+      await expect(field(page)).toHaveValue(shown);
+    }
+    await page.keyboard.press("ArrowDown");
+    await expect(field(page)).toHaveValue("発言 1");
+    await page.keyboard.type(" を直す");
+    await page.keyboard.press("ArrowDown");
+    await expect(field(page)).toHaveValue("一行目\n二行目");
+    await page.keyboard.press("ArrowDown");
+    await expect(field(page)).toHaveValue("書きかけ");
+    await page.keyboard.press("ArrowDown");
+    await expect(field(page)).toHaveValue("書きかけ");
+    // 直した文は、元の文を変えていない
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await expect(field(page)).toHaveValue("発言 1");
+    if (round === 0) {
+      await page.reload();
+      await expect(page.locator('.nd-composer [data-message="pending"]')).toBeVisible();
+      await expect(flow(page)).toContainText("発言 1");
+    }
+  }
+  // 履歴の文を送ると、書きかけの文が戻る
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("書きかけ");
+  expect(sent(world)).toEqual([["発言 1"]]);
+});
+
+test("複数行の文と折り返した文の途中・変換中・修飾キーつき・送信中の上下キーは、履歴を動かさない（#771）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  // 改行の行。空の行も 1 行と数える
+  await field(page).fill("one\n\nthree");
+  await page.keyboard.press("ArrowDown");
+  for (const row of [4, 0]) {
+    await page.keyboard.press("ArrowUp");
+    await expect(field(page)).toHaveValue("one\n\nthree");
+    if (row === 4) expect(await caret(page)).toBe(4);
+    else expect(await caret(page)).toBeLessThan(4);
+  }
+  await page.keyboard.press("ArrowUp");
+  await expect(field(page)).toHaveValue("発言 0");
+  await page.keyboard.press("ArrowDown");
+  await expect(field(page)).toHaveValue("one\n\nthree");
+
+  // 折り返した行。改行は無いが、上の行へ動くだけ
+  const long = "折り返す長い文です。".repeat(14);
+  await field(page).fill(long);
+  await page.keyboard.press("ArrowUp");
+  await expect(field(page)).toHaveValue(long);
+  expect(await caret(page)).toBeLessThan(long.length);
+  for (let i = 0; i < 20 && (await field(page).inputValue()) === long; i += 1) await page.keyboard.press("ArrowUp");
+  await expect(field(page)).toHaveValue("発言 0");
+  await page.keyboard.press("ArrowDown");
+  await expect(field(page)).toHaveValue(long);
+
+  await field(page).fill("draft");
+  for (const key of ["Shift+ArrowUp", "Alt+ArrowUp", "Control+ArrowUp", "Meta+ArrowUp"]) {
+    await page.keyboard.press(key);
+    await expect(field(page)).toHaveValue("draft");
+  }
+  await field(page).fill("draft");
+  await field(page).evaluate((el) => {
+    const composing = { key: "ArrowUp", bubbles: true, cancelable: true };
+    el.dispatchEvent(new KeyboardEvent("keydown", { ...composing, isComposing: true }));
+    el.dispatchEvent(new KeyboardEvent("keydown", { ...composing, keyCode: 229 }));
+  });
+  await expect(field(page)).toHaveValue("draft");
+
+  // 送っている間
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("https://api.example.com/**", async (route) => {
+    if (route.request().method() === "POST" && (route.request().postData() ?? "").includes("draft")) await held;
+    await route.fallback();
+  });
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveAttribute("readonly", "");
+  await page.keyboard.press("ArrowUp");
+  await expect(field(page)).toHaveValue("draft");
+  release();
+  await expect(field(page)).toHaveValue("");
+  expect(sent(world)).toEqual([["draft"]]);
+});
+
+test("Alt+Enter でもカーソルの位置に改行が入り、元に戻せる（#771）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  await field(page).focus();
+  await page.keyboard.type("onetwo");
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Alt+Enter");
+  await expect(field(page)).toHaveValue("one\ntwo");
+  expect(await caret(page)).toBe(4);
+  await page.keyboard.press("Control+z");
+  await expect(field(page)).toHaveValue("onetwo");
+  await page.keyboard.press("Alt+Enter");
+  expect(sent(world)).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("");
+  expect(sent(world)).toEqual([["one\ntwo"]]);
+});
+
+test("空の案内を出しても欄と案内が崩れず、自動で消えて元の案内に戻る（#771）", async ({ page }) => {
+  await openChat(page, 1);
+  const alert = page.locator(".nd-composer").getByRole("alert");
+  const inView = async () => {
+    for (const part of [page.locator(".nd-composer-box"), page.locator(".nd-composer > p").last()]) {
+      const at = (await part.boundingBox())!;
+      expect(at.x).toBeGreaterThanOrEqual(0);
+      expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      expect(at.y + at.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    }
+    expect(await fits(page)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+  };
+  await inView();
+  await field(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(alert).toHaveText("メッセージを入力してください");
+  await inView();
+  await page.screenshot({ path: test.info().outputPath("required.png") });
+  await expect(alert).toHaveCount(0, { timeout: 8_000 });
+  await inView();
+});
+
+test("! で始まる文にだけ、コマンドとして実行されないと欄の下に出す。送ることは止めない（#782）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  const note = page.locator(".nd-composer [data-part='not-command']");
+  for (const text of ["直して! お願い", "1 行目\n! git status", "/clear"]) {
+    await field(page).fill(text);
+    await expect(note).toHaveCount(0);
+  }
+  await field(page).fill("! git status");
+  await expect(note).toHaveText("コマンドとしては実行されません。Claude に頼む文として送ります");
+  const [box, at] = [(await page.locator(".nd-composer-box").boundingBox())!, (await note.boundingBox())!];
+  expect(at.y).toBeGreaterThanOrEqual(box.y + box.height);
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("not-command.png") });
+  await field(page).press("Enter");
+  await expect(field(page)).toHaveValue("");
+  await expect(note).toHaveCount(0);
+  expect(sent(world)).toEqual([["! git status"]]);
+});

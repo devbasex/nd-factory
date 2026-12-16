@@ -4,9 +4,15 @@
 set -euo pipefail
 
 work=${ND_WORK:-/work}
+relay=${ND_RELAY:-/nd-relay}
 fail() { echo "$2" >&2; exit "$1"; }
 clone_dir() { echo "$work/${1##*/}"; }
 wrapper=session
+# セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る
+guide='利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。
+- 利用者に「! で始まるコマンドを入力欄に打って」と頼まない。
+- ログインや権限の追加（gh auth refresh など）は自分でコマンドを起動し、利用者が開く URL と入力するコードを会話に出す。
+- 対話の入力が要って自分では進められないときだけ、会話の見出しの「ターミナル」から接続して打つコマンドを示す。'
 # このディレクトリを信頼するかの問いで止めない（始めたのは、持ち主が選んだリポジトリ）。.claude.json はほかのセッションと共有するので、
 # Claude Code と同じ排他（<実パス>.lock のディレクトリ）を取ってから書く
 trust() {
@@ -47,8 +53,8 @@ init | auth-init)
   }
   [ "$1" = init ] || exit 0
   id=$2
-  chmod 1777 /nd-relay
-  install -d -m 700 -o node -g node "/nd-relay/$id"
+  chmod 1777 "$relay"
+  install -d -m 700 -o node -g node "$relay/$id"
   ;;
 
 # Claude アカウントのログインの待ち（NDF が 1 段目で裏に残す claude auth login）を、2 段目まで生かしておくコンテナの本体。
@@ -166,16 +172,16 @@ start)
     last=$(row '.session_id // empty')
     [ -n "$last" ] || last=$(cat "$work/.nd/conversation" 2> /dev/null || echo "${id#ses_}")
     if find -L "$HOME/.claude/projects" -maxdepth 2 -name "$last.jsonl" | grep -q .; then how=--resume; else how=--session-id; fi
-    rm -f "/nd-relay/$id/sessions/"*.json
+    rm -f "$relay/$id/sessions/"*.json
     trust "$dir"
-    ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
-      compgen -G "/nd-relay/$id/sessions/*.json" > /dev/null && break
+      compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
       [ "$(row .running)" = true ] || { sleep 2; [ "$(row .running)" = true ] || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"; }
       sleep 1
     done
-    compgen -G "/nd-relay/$id/sessions/*.json" > /dev/null || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"
+    compgen -G "$relay/$id/sessions/*.json" > /dev/null || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"
   fi
   # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
   if [ -e "$work/.nd/queue-paused" ] || ndf queue --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then

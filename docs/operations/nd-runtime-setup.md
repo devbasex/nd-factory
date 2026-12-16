@@ -14,7 +14,7 @@
 | 収集コンテナ | Docker | PC に 1 つ | 開発コンテナの会話ログの置き場（名前つきボリューム `nd-relay`）をマウントするだけの入れ物。資格情報もポートも持たない。nd ランタイムが `docker exec` で中を読む |
 | 名前つきボリューム `nd-relay` | Docker | PC に 1 つ | すべての開発コンテナと収集コンテナが `/nd-relay` にマウントする。コンテナごとに `/nd-relay/<コンテナの ID>/` を使う |
 | 開発コンテナの設置の手順 | 各開発コンテナの中 | コンテナごとに 1 回 | コンテナの ID を作り、会話ログの置き場をボリュームへ向ける |
-| Claude Code の hook | 各開発コンテナの中 | `settings.json` ごとに 1 回 | 会話の始まりと終わりに、どの会話を送るかを nd ランタイムへ知らせる |
+| Claude Code の hook と `statusLine` | 各開発コンテナの中 | `settings.json` ごとに 1 回 | 会話の始まりと終わりに、どの会話を送るかを nd ランタイムへ知らせる。モデル・使用率・料金を画面と端末に出す |
 
 bind マウント（ホストのフォルダをコンテナへ見せるマウント）は、どこにも使わない。
 
@@ -140,6 +140,15 @@ nd ランタイム 0.1.x が受けていた `--lane-repo` と `--concurrency` �
 ## 2. 開発コンテナの会話を集める
 
 Docker（Docker Desktop か Docker Engine）を使う人だけが行う。nd ランタイムを入れた OS ユーザーで、`docker` のコマンドが打てることが前提である。
+
+> **`~/.claude` をほかのコンテナと共有する開発コンテナでは、この 2. の手順を打たない。** `~/.claude` をボリュームか bind マウントで共有していると、`projects` が、打ったコンテナにしか無い場所へのリンクに変わり、ほかのコンテナから前の会話ログが見えなくなる。続けて `hook-install` を打つと、ほかのコンテナでは会話を始めるたびに hook が失敗する。共有しているかは、コンテナの定義のマウント（`docker inspect <コンテナ>` の `Mounts`）に `.claude` があるかで確かめる。
+
+PC にある自分の開発コンテナと、会話を集めているかは、画面の設定の「所有PC」の「開発コンテナ」に並ぶ。一覧に無いコンテナの理由は、PC で次を打つと出る。
+
+```bash
+node "<状態ディレクトリ>/nd-runtime.mjs" dev-containers               # 一覧に出すものと、外したものを理由と一緒に出す
+node "<状態ディレクトリ>/nd-runtime.mjs" dev-containers add <名前>    # 自分のものと確認できないコンテナを、自分のものとして追加する
+```
 
 ### 2.1 ボリュームと収集コンテナを用意する（PC で 1 回）
 
@@ -443,6 +452,8 @@ docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install
 ```
 
 `hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart`・`SessionEnd`・`UserPromptSubmit`・`Stop`・`Interrupt`・`PermissionRequest`・`PostToolUse` に、nd ランタイムを呼ぶ hook を足す。後の 2 つは、Claude Code の問い（AskUserQuestion）だけに付く。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
+
+`hook-install` は `statusLine` も入れる。端末の入力欄の下に、モデル・effort・コンテキストの使用率・料金・利用上限が 1 行で出て、同じ値が会話の画面にも出る。既に `statusLine` を設定していれば変えず、その会話の値は画面に出ない。前の版で hook だけを入れた人は、`hook-install` をもう一度打つと出る。`hook-uninstall` は、足した `statusLine` も除く。
 
 hook は、会話の始まりに、会話の ID・会話ログのパス・作業フォルダの名前などを書いた小さなファイル（セッションファイル）を、ボリュームの `/nd-relay/<コンテナの ID>/sessions/` に置き、会話の終わりに消す。消えた会話は、残りを送り切って終わりになる。会話ログの中身は読まない。書けなかったときも Claude Code の会話は止めない。
 

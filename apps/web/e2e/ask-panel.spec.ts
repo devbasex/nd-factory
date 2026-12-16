@@ -5,7 +5,7 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// `ndf ask` の質問のカードと、判断資料のパネル（#629）。カードだけで選べること・根拠のリンクが資料の該当する行を開くこと・回答
+// `ndf ask` の質問の行と、判断資料のパネル（#629）。根拠のリンクが資料の該当する行を開くこと・回答
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -37,13 +37,16 @@ async function open(page: Page, world: LocalWorld, path = SESSION): Promise<void
 const card = (page: Page) => page.locator(`[data-approval="${ID}"]`);
 const panel = (page: Page) => page.getByRole("complementary", { name: "判断資料" });
 
-test("カードだけで、何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨と理由が読める", async ({ page }) => {
+test("会話には質問の行を 1 行だけ残し、判断資料で、何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨と理由が読める", async ({ page }) => {
   await open(page, worldOf());
   await expect(card(page)).toContainText("有料の検証環境を足すか");
-  await expect(card(page)).toContainText("e2e の確かめの場所が決まらず");
-  await expect(card(page).locator('[data-option="足す"]')).toContainText("月の費用が増える");
-  await expect(card(page).locator('[data-option="足さない"]')).toContainText("推奨");
-  await expect(card(page).locator('[data-part="ask-recommendation"]')).toContainText("待ちは 1 日で済み");
+  await expect(card(page).getByRole("link", { name: "一覧で回答する" })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
+  await expect(card(page).locator("[data-option]")).toHaveCount(0);
+  await card(page).getByRole("link", { name: "判断資料を読む" }).click();
+  await expect(panel(page)).toContainText("e2e の確かめの場所が決まらず");
+  await expect(panel(page).locator('[data-option="足す"]')).toContainText("月の費用が増える");
+  await expect(panel(page).locator('[data-option="足さない"]')).toContainText("推奨");
+  await expect(panel(page).locator('[data-part="ask-recommendation"]')).toContainText("待ちは 1 日で済み");
   expect(await smallTargets(page)).toEqual([]);
   const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
   expect((await new AxeBuilder({ page }).include("[data-approval]").withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
@@ -51,7 +54,8 @@ test("カードだけで、何を決めるか・なぜ聞くか・選択肢ご�
 
 test("文中の根拠のリンクを押すと、横の判断資料の根拠の該当する行が開く", async ({ page }) => {
   await open(page, worldOf());
-  await card(page).locator("[data-evidence-link]").first().click();
+  await card(page).getByRole("link", { name: "判断資料を読む" }).click();
+  await panel(page).locator("[data-evidence-link]").first().click();
   await expect(page).toHaveURL(new RegExp(`panel=question&id=${ID}&tab=evidence&ev=0`));
   const opened = panel(page).locator('[data-evidence="0"]');
   await expect(opened).toHaveAttribute("aria-current", "true");

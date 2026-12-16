@@ -1,20 +1,22 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
-import { AnswerPart, ApprovalBody, type ApprovalClient, useApproval } from "../shared/approval-answer.tsx";
-import { ApprovalFacts, GATE_KEYS } from "../shared/approval-material.tsx";
-import { AskFacts } from "../shared/ask-material.tsx";
+import { ApprovalBody, type ApprovalClient, useApproval } from "../shared/approval-answer.tsx";
+import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
+import { approvalKey, BELL_KINDS, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
+import { KIND_KEYS } from "../frame/bell.tsx";
+import { SessionFeedContext } from "./session-feed.ts";
 import { isAtSession, sameRepository } from "./session-place.ts";
 import { panelOfGate, withPanel } from "./side-panel.tsx";
 
-// 会話の承認カード・質問のカードと、補助パネルの承認資料・判断資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
+// 会話に残す承認と質問の行・人を待つものの帯と、補助パネルの承認資料・判断資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
 
 type LocalClient = RouteClient<"R17">;
 type ApprovalRow = ListRow<"approvals.list">;
@@ -23,8 +25,10 @@ type SessionRow = ListRow<"local_sessions.list">;
 export type SessionApprovals = {
   // この会話で答えを待っている承認。待ち始めた古い順
   waiting: readonly ApprovalRow[];
-  // カードに出す承認。開いている間に答えたものも、答えと時刻を読めるように残す
+  // 会話に 1 行ずつ残す承認。開いている間に答えたものも、資料を読み返せるように残す
   shown: readonly ApprovalRow[];
+  // 読み直す。横の資料で答えが確定したときに呼ぶ
+  reload: () => void;
 };
 
 /** この会話で待っている承認を読む。承認の一覧はプロジェクトごとなので、見られるプロジェクトの分を読んでから絞る */
@@ -51,6 +55,16 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
     first.current = ids;
     reload();
   }, [ids, reload]);
+  // 枠の一覧で承認が増減したら、次の間隔を待たずに読み直す。ほかの所で答えたものが、会話にだけ残らない
+  const { bell } = useContext(SessionFeedContext);
+  const listed = bell === null ? null : bell.flatMap((item) => (item.about.type === "approval" ? [item.key] : [])).join();
+  const before = useRef(listed);
+  useEffect(() => {
+    if (before.current === listed) return;
+    const known = before.current !== null;
+    before.current = listed;
+    if (known) reload();
+  }, [listed, reload]);
 
   const rows = valueOf(read);
   const byId = new Map((rows ?? []).filter((row) => row.state === "waiting" && session !== null && isAtSession(row.place, session)).map((row) => [row.approval_id, row]));
@@ -65,72 +79,66 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
       return added.length === 0 ? prev : [...prev, ...added];
     });
   }, [key]);
-  return { waiting, shown: seen };
+  return { waiting, shown: seen, reload };
 }
 
-export function ApprovalCards({ client, io, approvals }: { client: LocalClient; io: ScreenIo; approvals: SessionApprovals }) {
-  return approvals.shown.map((row) => (
-    <ApprovalCard key={row.approval_id} client={client} io={io} row={row} waiting={approvals.waiting.some((held) => held.approval_id === row.approval_id)} />
-  ));
+/** 会話に流れた承認と質問。1 行ずつ残し、材料と答えの欄は「承認待ち・問い合わせ」と横の資料に置く */
+export function ApprovalLines({ approvals }: { approvals: SessionApprovals }) {
+  return approvals.shown.map((row) => <ApprovalLine key={row.approval_id} row={row} waiting={approvals.waiting.some((held) => held.approval_id === row.approval_id)} />);
 }
 
-// 承認カード。何を承認するか・変更の量・CI・未確認のことの件数と、資料を読む・却下・承認
-function ApprovalCard({ client, io, row, waiting }: { client: ApprovalClient; io: ScreenIo; row: ApprovalRow; waiting: boolean }) {
+function ApprovalLine({ row, waiting }: { row: ApprovalRow; waiting: boolean }) {
   const { t } = useI18n();
-  const { pathname, search } = useLocation();
-  const open = useApproval({ client, io, approvalId: row.approval_id, projectId: row.project_id, returnTo: pathname });
-  const { approval } = open;
-  const params = new URLSearchParams(search);
+  const { search } = useLocation();
   const panel = panelOfGate(row.gate);
-  const reading = params.get("panel") === panel && params.get("id") === row.approval_id;
-  const ask = approval?.material?.ask;
-  // 資料のパネルか別の画面で答えた後は、読み直して答えを出す
-  const { reload } = open.read;
-  const before = useRef(`${waiting} ${reading}`);
-  useEffect(() => {
-    const now = `${waiting} ${reading}`;
-    if (before.current !== now) reload();
-    before.current = now;
-  }, [waiting, reading, reload]);
-  // 会話に関わらなくなった依頼は、カードを残さない
-  if (approval?.state === "canceled") return null;
   return (
-    <section className="nd-approval-card" data-waiting={waiting} aria-label={t(panel === "question" ? "local.ask.card" : "local.approval.card", { title: row.title })} data-approval={row.approval_id}>
-      <p>
-        <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
-      </p>
-      <h3>{row.title}</h3>
-      {approval === null ? null : ask !== undefined ? (
-        // 文中の根拠のリンクは、横の判断資料の根拠の該当する行を開く
-        <AskFacts ask={ask} hrefOf={(index) => withPanel(search, { panel, id: row.approval_id, tab: "evidence", ev: String(index) })} />
-      ) : (
-        <ApprovalFacts approval={approval} />
-      )}
-      <p>
-        <Link className="nd-link-block" to={{ search: withPanel(search, { panel, id: row.approval_id }) }}>
-          {t(panel === "question" ? "local.ask.read" : "local.approval.read")}
+    <section className="nd-approval-line" aria-label={t(panel === "question" ? "local.ask.card" : "local.approval.card", { title: row.title })} data-approval={row.approval_id} data-waiting={waiting}>
+      <StatusBadge tone={waiting ? "waiting" : "pending"} labelKey={GATE_KEYS[row.gate]} />
+      <span>{row.title}</span>
+      {waiting ? null : <span className="nd-note">{t("local.approval.settled")}</span>}
+      <Link className="nd-link-block" to={{ search: withPanel(search, { panel, id: row.approval_id }) }}>
+        {t(panel === "question" ? "local.ask.read" : "local.approval.read")}
+      </Link>
+      {waiting ? (
+        <Link className="nd-link-block" to={waitingPath(approvalKey(row.approval_id))}>
+          {t("local.approval.openList")}
         </Link>
-      </p>
-      {/* 横の資料を開いている間は、答えの欄を資料の下端だけに出す */}
-      <div hidden={reading}>
-        <AnswerPart open={open} io={io} />
-      </div>
+      ) : null}
     </section>
   );
 }
 
-/** 承認資料と判断資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null */
-export function ApprovalPanel({ client, io, frame, onAsk }: { client: LocalClient; io: ScreenIo; frame: FrameState; onAsk: ((title: string) => void) | null }) {
+/** 入力欄の上の帯。この会話で人を待っているものの件数と種類を出し、「承認待ち・問い合わせ」を開く。会話が止まっているなら、そう添える。
+ * session は画面から始めたセッションか。ほかの会話には進捗の帯が無いので、承認を待つ間は進捗のパネルもここから開く */
+export function WaitingBand({ approvals, items, session }: { approvals: readonly ApprovalRow[]; items: readonly BellItem[]; session: boolean }) {
+  const { t } = useI18n();
+  const { search } = useLocation();
+  const count = approvals.length + items.length;
+  if (count === 0) return null;
+  const found = new Set([...approvals.map((row) => (row.gate === "ask" ? "question" : "approval")), ...items.map((item) => item.kind)]);
+  const kinds = BELL_KINDS.filter((kind) => found.has(kind)).map((kind) => t(KIND_KEYS[kind]));
+  const key = count > 1 ? undefined : (items[0]?.key ?? approvalKey(approvals[0]!.approval_id));
+  return (
+    <p className="nd-approval-band">
+      <Link to={waitingPath(key)}>{t("local.approval.band", { count, kinds: kinds.join("・") })}</Link>
+      {items.some(blocksConversation) ? <span className="nd-note">{t("local.approval.bandStopped")}</span> : null}
+      {session || approvals.length === 0 ? null : <Link to={{ search: withPanel(search, { panel: "queue" }) }}>{t("local.queue.band.open")}</Link>}
+    </p>
+  );
+}
+
+/** 承認資料と判断資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null。onSettled は、答えが確定したときに呼ぶ */
+export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
   const { search } = useLocation();
   const approvalId = new URLSearchParams(search).get("id") ?? "";
   useNoticeRead(client, io);
-  return <OneApproval key={approvalId} client={client} io={io} frame={frame} approvalId={approvalId} onAsk={onAsk} />;
+  return <OneApproval key={approvalId} client={client} io={io} frame={frame} approvalId={approvalId} onAsk={onAsk} onSettled={onSettled} />;
 }
 
-function OneApproval({ client, io, frame, approvalId, onAsk }: { client: ApprovalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((title: string) => void) | null }) {
+function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { client: ApprovalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
   const { t } = useI18n();
   const { pathname, search } = useLocation();
-  const open = useApproval({ client, io, approvalId, returnTo: `${pathname}${search}` });
+  const open = useApproval({ client, io, approvalId, returnTo: `${pathname}${search}`, onSettled });
   const title = open.approval?.title;
   return <ApprovalBody open={open} io={io} frame={frame} extra={onAsk === null || title === undefined ? null : <Button onClick={() => onAsk(title)}>{t("local.approval.ask")}</Button>} />;
 }

@@ -4,13 +4,13 @@ import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/loca
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
-import { anyRuntimeHook, currentSettingsPath, hookCalling, hookCommandLine, prepareHook, QUESTION_TOOL, removeHook } from "./hook-settings.ts";
+import { anyRuntimeHook, currentSettingsPath, hookCalling, prepareHook, QUESTION_TOOL, removeHook, runtimeCall } from "./hook-settings.ts";
 import { RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
 import { closeSessionMessages, startWork, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { backgroundPath, isSkipped, parseSessionFile, readBackground, workingPath } from "./sessions.ts";
+import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
@@ -19,7 +19,7 @@ import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 // 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
 
 /** この環境変数が空でなければ、その Claude Code の会話を送らない（セッションファイルに `relay: false` を書く） */
-const NO_RELAY_ENV = "ND_RUNTIME_NO_RELAY";
+export const NO_RELAY_ENV = "ND_RUNTIME_NO_RELAY";
 /** Claude Code が hook に渡す、起動のしかたの環境変数。端末で対話する会話だけがこの値になる */
 const ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT";
 const INTERACTIVE_ENTRYPOINT = "cli";
@@ -104,6 +104,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       await rm(path, { force: true });
       await rm(workingPath(relay, input.session_id), { force: true });
       await rm(backgroundPath(relay, input.session_id), { force: true });
+      await rm(statusPath(relay, input.session_id), { force: true });
       await closeSessionQuestions(relay, input.session_id);
       await closeSessionMessages(relay, input.session_id);
       return 0;
@@ -195,7 +196,7 @@ async function resolveExisting(path: string): Promise<string> {
   }
 }
 
-/** hook を利用者の settings.json に入れる。コンテナの中でだけ動き、PC では何も変えない */
+/** hook と statusLine を利用者の settings.json に入れる。コンテナの中でだけ動き、PC では何も変えない */
 export async function hookInstallCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
   if ((await containerPlace(io.home, relayRoot)) === null) {
     io.err("hook-install は、設置の手順を済ませた開発コンテナの中で実行します。PC のシェルで始めた Claude Code の会話は画面に出ません。何も変更していません");
@@ -209,13 +210,14 @@ export async function hookInstallCommand(io: Io, relayRoot: string = RELAY_ROOT)
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(runtime, await readFile(io.scriptPath), 0o600);
   }
-  const path = await install(hookCommandLine(await stableNodePath(io, "hook-install"), runtime));
+  const { path, statusLine } = await install(runtimeCall(await stableNodePath(io, "hook-install"), runtime));
   io.out(`Claude Code の hook をインストールしました: ${path}`);
+  if (!statusLine) io.out("statusLine は既に設定されているので、変更していません。モデル・使用率・料金は画面に出ません");
   io.out(`これから始める会話を画面へ送り、画面からメッセージを送信することと、Claude Code の質問に回答することができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。アンインストールするには hook-uninstall を実行します`);
   return 0;
 }
 
-/** 入れた hook だけを利用者の settings.json から外す。PC では、この PC の写しを呼ぶものだけを外す */
+/** 入れた hook と statusLine だけを利用者の settings.json から外す。PC では、この PC の写しを呼ぶものだけを外す */
 export async function hookUninstallCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
   const inContainer = (await containerPlace(io.home, relayRoot)) !== null;
   const isOwn = inContainer ? anyRuntimeHook : hookCalling(join(stateDir(io.platform, io.env, io.home), RUNTIME_FILE));

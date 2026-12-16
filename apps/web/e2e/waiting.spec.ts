@@ -1,0 +1,222 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
+import { expect, type Page, test } from "@playwright/test";
+import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+
+// 「承認待ち・問い合わせ」（#763）。2 つのセッションの、人の答えを待つものが 1 つの一覧に並び、会話を開かずに答えられる。
+// 標準の質問・許可・ブラウザーでの承認のほかは、待つ間も会話が続く
+
+type Row = Record<string, unknown>;
+const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
+const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => sample.item);
+const ROWS = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items;
+const PROJECTS = (sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!.items;
+const TEAMS = (sampleOf("teams.list") as { normal: unknown[] }).normal[0];
+const MERGE = DETAILS[2]!;
+const ASK = DETAILS.find((item) => item["gate"] === "ask")!;
+const [MERGE_ID, ASK_ID] = [String(MERGE["approval_id"]), String(ASK["approval_id"])];
+const { machine_id: MACHINE, container_id: CONTAINER } = MERGE["place"] as { machine_id: string; container_id: string };
+// 1 つ目は承認と `ndf ask` の質問を待つ会話、2 つ目は標準の質問などで止まっている会話
+const FIRST = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
+// 画面から始めたセッションのコンテナ。キューを持つのはこれだけ
+const STARTED = "ses_01935b4e-7c2a-7d10-8f3e-00000000e763";
+const SECOND = `/m/${MACHINE}/c/dev-2/sessions/second-1`;
+
+const INPUT = { questions: [{ question: "請求書の一覧の並び順は", header: "並び順", multiSelect: false, options: [{ label: "新しい順" }, { label: "古い順" }] }] };
+const QUESTION = `${localQuestionDigest(localQuestionsOf(INPUT))}-1767000000000`;
+const asked = JSON.stringify({
+  type: "assistant",
+  uuid: "a-1",
+  timestamp: "2026-01-02T00:00:01.000Z",
+  message: { id: "msg-1", role: "assistant", model: "example-model", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: INPUT }] },
+});
+
+const first = (over: Row = {}): Row => sessionRow({ container_id: CONTAINER, place: { name: "dev" }, name: "acme-first", state: { kind: "asking", at: new Date().toISOString() }, ...over });
+const second = (over: Row = {}): Row =>
+  sessionRow({ container_id: "dev-2", place: { name: "dev-2" }, session_id: "second-1", name: "acme-second", status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "acme/web" } }, ...over });
+
+// waiting は、答えるまで待っている依頼の ID。答えると外れる
+function worldOf(waiting: readonly string[], sessions: { first?: Row; second?: Row } = {}): LocalWorld {
+  const world = newWorld({ session: sessions.first ?? first(), others: [sessions.second ?? second()] });
+  pushLines(world, [humanLine(1), asked]);
+  const settled = () => world.calls.filter((c) => c.name === "approvals.answer").map((c) => String(c.item["approval_id"]));
+  const open = () => waiting.filter((id) => !settled().includes(id));
+  world.replies = {
+    "teams.list": TEAMS,
+    "projects.list": listOf(PROJECTS.filter((p) => p["project_id"] === MERGE["project_id"])),
+    "session_queues.list": listOf([]),
+    "notices.list": listOf([]),
+    "organizers.list": listOf([]),
+    "approvals.answer": { ok: true, item: { approval_id: MERGE_ID } },
+    "local_inputs.create": { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e763" } },
+  };
+  const latest = () => String(world.calls.findLast((c) => c.name === "approvals.get")?.item["approval_id"]);
+  Object.defineProperty(world.replies, "approvals.list", { enumerable: true, get: () => listOf(ROWS.filter((row) => open().includes(String(row["approval_id"])))) });
+  Object.defineProperty(world.replies, "approvals.get", {
+    enumerable: true,
+    get: () => {
+      const detail = latest() === ASK_ID ? ASK : MERGE;
+      const done = { state: "answered", delivery: "pending", answer: { word: "approved", reason: null, option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" } };
+      return { ok: true, item: settled().includes(latest()) ? { ...detail, ...done } : detail };
+    },
+  });
+  return world;
+}
+
+async function open(page: Page, world: LocalWorld, path: string): Promise<void> {
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, path);
+}
+
+const entry = (page: Page) => page.locator('[data-nav="waiting"]:visible');
+const rows = (page: Page) => page.locator('main [data-section="waiting"] [data-row]');
+const row = (page: Page, text: string) => rows(page).filter({ hasText: text });
+const detail = (page: Page) => page.locator('main [data-part="detail"]');
+
+test("2 つのセッションの承認・質問・許可・失敗が、1 つの一覧に待ち始めた古い順に並び、会話を止めるものが分かる。種類で絞れる", async ({ page }) => {
+  const at = "2026-01-02T05:00:00.000Z";
+  const world = worldOf([MERGE_ID, ASK_ID], { second: second({ container_id: STARTED, open_questions: [QUESTION], state: { kind: "asking", at, terminal_waiting: true } }) });
+  world.replies["session_containers.list"] = listOf([
+    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
+  ]);
+  const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
+  world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at }]);
+  await open(page, world, "/approvals");
+  await expect(rows(page)).toHaveCount(5);
+  await expect(row(page, "acme-first")).toHaveCount(2);
+  await expect(row(page, "acme-second")).toHaveCount(3);
+  await expect(row(page, "請求の API の本番へのマージ")).toContainText("マージされません");
+  await expect(row(page, "有料の検証環境を足すか")).toContainText("会話は続けられます");
+  await expect(row(page, "請求書の一覧の並び順は")).toContainText("会話が止まります");
+  await expect(row(page, "ツールの許可")).toContainText("会話が止まります");
+  await expect(row(page, "web#12")).toContainText("失敗");
+  const since = await rows(page).evaluateAll((all) => all.map((e) => Date.parse(e.querySelector("time")?.getAttribute("datetime") ?? "")));
+  expect(since).toEqual([...since].sort((a, b) => a - b));
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
+  expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
+
+  await page.getByLabel("種類で絞る").selectOption({ label: "質問" });
+  await expect(rows(page)).toHaveCount(2);
+
+  // 失敗の行は、理由と実行の詳細へのリンクを出す
+  await page.getByLabel("種類で絞る").selectOption("");
+  await row(page, "web#12").getByRole("link").click();
+  await expect(detail(page)).toContainText("テストが落ちた");
+  await expect(detail(page).getByRole("link", { name: "会話を開く" })).toHaveAttribute("href", `/m/${MACHINE}/c/${STARTED}/sessions/second-1`);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("裏のコマンドがブラウザーでの承認を待つ間、会話は要対応になり、一覧に URL・コード・期限が出る。承認されると消える", async ({ page }) => {
+  const expires = new Date(Date.now() + 600_000).toISOString();
+  const approval = { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at: expires };
+  const state = { kind: "waiting", at: new Date().toISOString() };
+  const world = worldOf([], { first: first({ state }), second: second({ state: { ...state, browser_approval: approval } }) });
+  // この会話には、答えていない質問が無い
+  world.chunks = [];
+  pushLines(world, [humanLine(1)]);
+  await open(page, world, SECOND);
+  await expect(entry(page).locator("[data-count]")).toHaveText("1");
+  await expect(page.locator('.nd-local-top [data-state="attention"], .nd-local-top').first()).toContainText("要対応");
+  await expect(page.locator(".nd-approval-band")).toContainText("この会話は止まっています");
+  // 会話の末尾の知らせを押すと、一覧を開く帯へ移る
+  await page.locator(".nd-activity").getByRole("button", { name: "回答を待っています" }).click();
+  await expect(page.locator(".nd-approval-band > a").first()).toBeFocused();
+  await entry(page).click();
+  await row(page, "gh auth refresh").getByRole("link").click();
+  await expect(detail(page).getByRole("link", { name: approval.url })).toBeVisible();
+  await expect(detail(page)).toContainText("ABCD-1234");
+  await expect(detail(page).locator("time")).toHaveAttribute("datetime", expires);
+
+  // 承認されると、PC から届く状態の印が消える
+  world.others = [second({ state })];
+  await expect(detail(page)).toContainText("待っていません", { timeout: 15_000 });
+  await expect(entry(page).locator("[data-count]")).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(0);
+});
+
+test("ブラウザーでの承認は、承認されないまま期限が切れても消える", async ({ page }) => {
+  const state = { kind: "waiting", at: new Date().toISOString(), browser_approval: { command: "gh auth login", url: "https://github.com/login/device", code: "WXYZ-9876", expires_at: new Date(Date.now() + 15_000).toISOString() } };
+  await open(page, worldOf([], { first: first({ state: { kind: "waiting", at: state.at } }), second: second({ state }) }), "/approvals");
+  await expect(row(page, "gh auth login")).toBeVisible();
+  await expect(row(page, "gh auth login")).toHaveCount(0, { timeout: 30_000 });
+  await expect(entry(page).locator("[data-count]")).toHaveCount(0);
+});
+
+test("どの画面からも 1 回で一覧を開け、件数が見える", async ({ page }) => {
+  await open(page, worldOf([MERGE_ID, ASK_ID]), FIRST);
+  // サインインの戻りが終わってから、ほかの画面を直に開く
+  await expect(entry(page).locator("[data-count]")).toHaveText("2");
+  for (const path of [FIRST, "/", "/me", "/me/machines", `/p/${String(MERGE["project_id"])}/approvals/${MERGE_ID}`]) {
+    await page.goto(path);
+    await expect(entry(page), path).toHaveCount(1);
+    await expect(entry(page).locator("[data-count]"), path).toHaveText("2");
+    await expect(entry(page), path).toBeInViewport();
+    await entry(page).click();
+    await expect(page, path).toHaveURL("/approvals");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("承認待ち・問い合わせ");
+    await expect(rows(page)).toHaveCount(2);
+  }
+});
+
+test("一覧で答えると、会話を開かずに答えが渡って次の行へ進み、会話とベルからも消える", async ({ page }) => {
+  const world = worldOf([MERGE_ID, ASK_ID]);
+  await open(page, world, "/approvals");
+  await row(page, "請求の API の本番へのマージ").getByRole("link").click();
+  await expect(detail(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
+  expect(await smallTargets(page)).toEqual([]);
+  await detail(page).getByRole("button", { name: "承認", exact: true }).click();
+  await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答済み");
+  // 次の行（`ndf ask` の質問）の材料と選択肢が開く
+  await expect(page).toHaveURL(new RegExp(`item=approval%3A${ASK_ID}`));
+  await expect(detail(page).getByRole("radio", { name: /足さない/ })).toBeVisible();
+  expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
+  await expect(page.locator('[data-nav="notices"] [data-count]')).toHaveText("1");
+
+  await page.goto(FIRST);
+  await expect(page.locator(`[data-approval="${ASK_ID}"]`)).toBeVisible();
+  await expect(page.locator(`[data-approval="${MERGE_ID}"]`)).toHaveCount(0);
+  await expect(page.locator(".nd-approval-band")).toContainText("1 件");
+});
+
+test("標準の質問にも一覧の中で答えられ、答えは質問の会話へ渡る", async ({ page }) => {
+  const at = new Date().toISOString();
+  const world = worldOf([], { first: first({ state: { kind: "waiting", at } }), second: second({ open_questions: [QUESTION], state: { kind: "asking", at } }) });
+  await open(page, world, "/approvals");
+  await row(page, "請求書の一覧の並び順は").getByRole("link").click();
+  await detail(page).getByRole("radio", { name: /古い順/ }).check();
+  await detail(page).getByRole("button", { name: "回答を送信" }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
+    expect.objectContaining({ machine_id: MACHINE, container_id: "dev-2", session_id: "second-1", question_id: QUESTION, answers: ["古い順"] }),
+  ]);
+  await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答を送信しました");
+  world.others = [second({ state: { kind: "working", at } })];
+  await expect(rows(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(entry(page).locator("[data-count]")).toHaveCount(0);
+});
+
+test("`ndf ask` の質問に答えていない間も、会話に送った文が渡り、返事が出る", async ({ page }) => {
+  const world = worldOf([ASK_ID]);
+  await open(page, world, FIRST);
+  const band = page.locator(".nd-approval-band");
+  await expect(band).toContainText("1 件");
+  await expect(band).not.toContainText("止まっています");
+  await page.locator(".nd-composer textarea").fill("先に README を直してください");
+  await page.getByRole("button", { name: "送る", exact: true }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
+    expect.objectContaining({ session_id: "organizer-1", question_id: null, answers: ["先に README を直してください"] }),
+  ]);
+  pushLines(world, [
+    JSON.stringify({ type: "assistant", uuid: "a-2", timestamp: new Date().toISOString(), message: { id: "msg-2", role: "assistant", model: "example-model", content: [{ type: "text", text: "README を直しました。" }] } }),
+  ]);
+  await expect(page.locator(".nd-chat-flow")).toContainText("README を直しました。", { timeout: 10_000 });
+  // 質問は答えるまで残る
+  await expect(band).toContainText("1 件");
+});

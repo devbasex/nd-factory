@@ -178,7 +178,7 @@ test("3 つの種類が待ち始めた古い順に並び、選ぶとその承認
   ).toEqual(["login"]);
 });
 
-test("?open=notices を付けて開くとベルの一覧が開き、一覧の下から承認待ちの一覧へ移れる", async ({
+test("?open=notices を付けて開くとベルの一覧が開き、一覧の下から「承認待ち・問い合わせ」へ移れる", async ({
   page,
 }) => {
   const world = worldOf();

@@ -6,6 +6,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -13,6 +14,8 @@ import {
   authLoginRow,
   authStatesKey,
   authStatesRow,
+  devContainersKey,
+  devContainersRow,
   chunkKey,
   chunkRow,
   connectionKey,
@@ -87,6 +90,7 @@ const SPR = id("spr", 4);
 const LANE = id("lane", 5);
 const SES = id("ses", 7);
 const APR = id("apr", 6);
+const SEC = id("sec", 14);
 
 export type RowCase = {
   readonly schema: z.ZodType;
@@ -426,6 +430,19 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       reported_at: AT,
     },
   },
+  dev_containers: {
+    schema: devContainersRow,
+    keyOf: devContainersKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      items: [{ docker_container_id: "a".repeat(64), name: "dev-1", source: { kind: "compose", name: "web" }, state: "not_installed" }],
+      reported_at: AT,
+    },
+  },
   usage_month: {
     schema: usageMonthRow,
     keyOf: usageMonthKey,
@@ -568,6 +585,14 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: id("ses", 9), digest: SHA, approval_id: APR, project_id: PRJ },
   },
+  secret: {
+    schema: secretRow,
+    keyOf: secretKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: USR, updated_at: AT },
+  },
+  secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
+  secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
   approval_material: {
     schema: materialPartRow,
     keyOf: materialPartKey,

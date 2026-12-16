@@ -6,6 +6,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionInstructions, sessionReportsCreate } from "./containers.ts";
+import { buildDevContainersWrite, devContainersListHandler } from "./dev-containers.ts";
 import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
 import { machineConcurrencyUpdateHandler } from "./machine-concurrency.ts";
 import { machineTeamsUpdateHandler } from "./machine-teams.ts";
@@ -30,6 +31,7 @@ export type LocalMachineRoutes = {
   readonly messagesCreate: typeof messagesCreate;
   readonly buildSessionWrites: typeof buildSessionWrites;
   readonly buildStatusWrites: typeof buildStatusWrites;
+  readonly buildDevContainersWrite: typeof buildDevContainersWrite;
   readonly hasInputs: typeof hasInputs;
   readonly inputsList: typeof inputsList;
   readonly inputResultsCreate: typeof inputResultsCreate;
@@ -47,7 +49,7 @@ export type LocalMachineRoutes = {
 };
 
 export function createLocalMachineRoutes(_deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, buildSessionWrites, buildStatusWrites, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, hasAuthLogins, authLoginsList, authReportsCreate, intervalFor: requestIntervalOf };
+  return { messagesCreate, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, hasAuthLogins, authLoginsList, authReportsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
@@ -61,10 +63,11 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     ...ndfAuthHandlers(deps),
     "machine_teams.update": machineTeamsUpdateHandler,
     "machine_concurrency.update": machineConcurrencyUpdateHandler,
+    "dev_containers.list": devContainersListHandler,
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

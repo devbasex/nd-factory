@@ -289,3 +289,20 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   await expect(shown).toHaveCount(1);
   await expect(page.locator(".nd-teams > button")).toHaveText("acme");
 });
+
+test("R19 の開発コンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792）", async ({ page }) => {
+  const world = newWorld();
+  const container = (name: string, state: string) => ({ docker_container_id: name.charAt(0).repeat(64), name, source: { kind: "devcontainer", name: "f".repeat(128) }, state });
+  const states = ["not_installed", "shown", "node_missing", "read_only", "stopped"];
+  world.replies["dev_containers.list"] = listOf([{ machine_id: world.machine["machine_id"], items: states.map((state, i) => container(`${i}${"x".repeat(127)}`, state)), reported_at: new Date().toISOString() }]);
+  await serveLocal(page, world);
+  await signIn(page, "/me/machines?item=dev-containers");
+  const panel = page.locator('[data-part="dev-containers"]');
+  await expect(panel.locator("[data-dev-container]:visible")).toHaveCount(5);
+  await panel.getByText("一覧に無いコンテナがあるとき").click();
+  await expect(panel.getByText("理由を確認できます")).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  // 枠の中でも、はみ出して隠れる行が無い
+  expect(await panel.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.tagName))).toEqual([]);
+  expect(await smallTargets(page)).toEqual([]);
+});

@@ -603,6 +603,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/dev_containers/list",
+    "operation": "dev_containers.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"

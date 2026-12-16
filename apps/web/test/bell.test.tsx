@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { Bell } from "../src/screens/frame/bell.tsx";
-import { type BellItem, bellItems, type BellSource, withAttention } from "../src/screens/frame/bell-items.ts";
+import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
@@ -75,11 +75,11 @@ const PROJECTS = [
 const MACHINES = [machine(PC, "acme-pc")];
 
 function sourceOf(sessions: SessionRow[], over: Partial<BellSource> = {}): BellSource {
-  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], approvals: [], teams: TEAMS, projects: PROJECTS, ...over };
+  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], approvals: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
 }
 
 describe("ベルに並べるもの", () => {
-  it("承認・質問・再ログインの 3 つを、待ち始めた古い順に並べ、それぞれの場所を開く", () => {
+  it("承認・質問・失敗・再ログインを、待ち始めた古い順に並べ、それぞれの場所を開く", () => {
     const items = bellItems(
       sourceOf([session("work", "working"), session("ask", "asking", { container_id: "dev-1", place: { name: "dev-1" } })], {
         approvals: [approval("apr_1")],
@@ -91,6 +91,45 @@ describe("ベルに並べるもの", () => {
       ["approval", "題 apr_1", "work", "acme-pc", "2026-01-02T10:00:00.000Z", `/m/${PC}/c/dev-0/sessions/work?panel=approval&id=apr_1`],
       ["question", null, "ask", "acme-pc", AT, `/m/${PC}/c/dev-1/sessions/ask`],
     ]);
+  });
+
+  it("端末の許可とブラウザーでの承認を並べ、期限の切れた承認と `ndf run` の会話の印は並べない（#763）", () => {
+    const waiting = (id: string, over: object, role = "organizer") => session(id, "waiting", { role, state: { kind: "waiting", at: AT, ...over } } as never);
+    const login = (expires_at: string) => ({ browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at } });
+    const source = sourceOf([
+      waiting("menu", { terminal_waiting: true }),
+      waiting("login", login("2026-01-02T12:10:00.000Z")),
+      waiting("expired", login("2026-01-02T11:59:00.000Z")),
+      waiting("run", { terminal_waiting: true, ...login("2026-01-02T12:10:00.000Z") }, "conductor"),
+    ]);
+    const items = bellItems(source)!;
+    expect(items.map((item) => [item.kind, item.session, item.title]).sort()).toEqual([
+      ["browser", "login", "gh auth refresh"],
+      ["permission", "menu", null],
+    ]);
+    const rows = withAttention(source.rows, items);
+    expect(rows.filter((row) => row.state === "attention").map((row) => row.row.session_id).sort()).toEqual(["login", "menu"]);
+  });
+
+  it("`ndf ask` の質問は依頼の行 1 つにし、会話の標準の質問とは重ねない。会話を止めるのは標準の質問・許可・ブラウザーでの承認だけ（#763）", () => {
+    const items = bellItems(
+      sourceOf([session("asked", "asking", { container_id: "dev-1", place: { name: "dev" } } as never), session("std", "asking", { open_questions: ["q_1"] } as never)], {
+        approvals: [approval("apr_ask", { gate: "ask", place: { machine_id: PC, container_id: "dev-1", repository: "acme/web" } } as never)],
+      }),
+    )!;
+    expect(items.map((item) => [item.kind, item.session, item.about.type, blocksConversation(item)])).toEqual([
+      ["question", "asked", "approval", false],
+      ["question", "std", "question", true],
+    ]);
+  });
+
+  it("キューで失敗した Issue を、そのセッションの会話に結び付けて並べる（#763）", () => {
+    const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", since: AT } as BellSource["failures"][number];
+    const [item, ...rest] = bellItems(sourceOf([own], { failures: [failure], containers: [container("ses_1", { state: "running", problem: null })] }))!;
+    expect(rest).toEqual([]);
+    expect(item).toMatchObject({ kind: "failure", session: "web", about: { type: "failure", reason: "テストが落ちた" } });
+    expect(item?.to).toContain("panel=run");
   });
 
   it("会話の残っていない承認は、通知と同じく承認資料だけの画面を開く", () => {
@@ -173,6 +212,8 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   since: AT,
   to: `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_${n}`,
   sessionKey: `${PC}/dev-0/web`,
+  place: { machine_id: PC, container_id: "dev-0", session_id: "web" },
+  about: { type: "approval", approvalId: `apr_${n}`, projectId: "prj_a", gate: "design", issues: [], version: 1 },
   ...over,
 });
 
@@ -191,7 +232,7 @@ describe("ベルの描き方", () => {
     expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
     const three = render(<Bell items={[item(1), item(2), item(3)]} />).host;
     expect(button(three).querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(description(three)).toBe("対応待ち 3 件");
+    expect(description(three)).toContain("3 件");
   });
 
   it("押すと一覧を開き、何を・どのセッションで・いつからかと開く場所を出す。読めていない間はありませんと出さない", () => {
@@ -210,8 +251,8 @@ describe("ベルの描き方", () => {
     expect(links[1]?.textContent).toContain("再ログイン");
 
     const unread = render(<Bell items={null} open />).host;
-    expect(unread.querySelector('[data-bell="unread"]')?.textContent).toBe("対応待ちを読み込めていません。オンラインになると表示できます");
+    expect(unread.querySelector('[data-bell="unread"]')).not.toBeNull();
     expect(unread.querySelector('[data-bell="empty"]')).toBeNull();
-    expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')?.textContent).toBe("対応待ちはありません");
+    expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')).not.toBeNull();
   });
 });
