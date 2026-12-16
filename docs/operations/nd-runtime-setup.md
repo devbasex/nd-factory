@@ -14,7 +14,7 @@
 | 収集コンテナ | Docker | PC に 1 つ | 開発コンテナの会話ログの置き場（名前つきボリューム `nd-relay`）をマウントするだけの入れ物。資格情報もポートも持たない。nd ランタイムが `docker exec` で中を読む |
 | 名前つきボリューム `nd-relay` | Docker | PC に 1 つ | すべての開発コンテナと収集コンテナが `/nd-relay` にマウントする。コンテナごとに `/nd-relay/<コンテナの ID>/` を使う |
 | 開発コンテナの設置の手順 | 各開発コンテナの中 | コンテナごとに 1 回 | コンテナの ID を作り、会話ログの置き場をボリュームへ向ける |
-| Claude Code の hook | 各開発コンテナの中 | `settings.json` ごとに 1 回 | 会話の始まりと終わりに、どの会話を送るかを nd ランタイムへ知らせる |
+| Claude Code の hook と `statusLine` | 各開発コンテナの中 | `settings.json` ごとに 1 回 | 会話の始まりと終わりに、どの会話を送るかを nd ランタイムへ知らせる。モデル・使用率・料金を画面と端末に出す |
 
 bind マウント（ホストのフォルダをコンテナへ見せるマウント）は、どこにも使わない。
 
@@ -452,6 +452,8 @@ docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install
 ```
 
 `hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart`・`SessionEnd`・`UserPromptSubmit`・`Stop`・`Interrupt`・`PermissionRequest`・`PostToolUse` に、nd ランタイムを呼ぶ hook を足す。後の 2 つは、Claude Code の問い（AskUserQuestion）だけに付く。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
+
+`hook-install` は `statusLine` も入れる。端末の入力欄の下に、モデル・effort・コンテキストの使用率・料金・利用上限が 1 行で出て、同じ値が会話の画面にも出る。既に `statusLine` を設定していれば変えず、その会話の値は画面に出ない。前の版で hook だけを入れた人は、`hook-install` をもう一度打つと出る。`hook-uninstall` は、足した `statusLine` も除く。
 
 hook は、会話の始まりに、会話の ID・会話ログのパス・作業フォルダの名前などを書いた小さなファイル（セッションファイル）を、ボリュームの `/nd-relay/<コンテナの ID>/sessions/` に置き、会話の終わりに消す。消えた会話は、残りを送り切って終わりになる。会話ログの中身は読まない。書けなかったときも Claude Code の会話は止めない。
 
