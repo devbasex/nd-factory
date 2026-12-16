@@ -301,6 +301,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
 | `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
+| ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/web-screens.md](detail/web-screens.md#ndf設定) |
 | PC の会話を、サービスと画面から除く | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理（承認を待つ設計） | [secrets.md](secrets.md) |
@@ -349,6 +350,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
 | F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | 版を選んで Markdown と HTML を読み、検索できる（[文書ビューア](detail/documents.md)） |
+| F39 | NDF の設定を、ユーザー・所有PC・コンテナ・リポジトリのスコープごとに読み、追加・編集・削除する | 本人。読むだけなら、範囲を選んだ委任も | S17 | これから（[ndf設定](detail/web-screens.md#ndf設定)） |
 
 F9・F10・F13 は欠番で、使い回さない。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

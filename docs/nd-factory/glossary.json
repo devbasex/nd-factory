@@ -487,13 +487,13 @@
     {
       "term": "配布のマニフェスト",
       "context": "platform",
-      "meaning": "nd ランタイムの版と配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に確かめる。ランナーのイメージはこれから載せる",
+      "meaning": "nd ランタイムの版と配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる",
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
       "term": "nd ランタイムの更新",
       "context": "platform",
-      "meaning": "nd ランタイムが、配布のマニフェストで確かめた新しい版へ自分を入れ替えて起き直すこと。持ち主が画面で求めるか、自動の更新（既定でオン）で始まり、起きられなければ前の版へ戻す",
+      "meaning": "nd ランタイムが、配布のマニフェストで検証した新しい版へ自分を入れ替えて起き直すこと。持ち主が画面で求めるか、自動の更新（既定でオン）で始まり、起きられなければ前の版へ戻す",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -811,6 +811,24 @@
       "context": "project",
       "meaning": "文書ビューアで読むコミット。ブランチ・タグ・Pull Request・コミットのどれかで指し、読み始めたときのコミットに決まる",
       "source": "docs/nd-factory/detail/documents.md"
+    },
+    {
+      "term": "ndf設定",
+      "context": "local",
+      "meaning": "NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。設定の 4 つ目の区分。nd-factory 自体の設定（自分・所有PC・チーム）とは別のもの",
+      "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "設定のスコープ",
+      "context": "local",
+      "meaning": "NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める",
+      "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "見る場所",
+      "context": "local",
+      "meaning": "ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッションか、PC だけを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ",
+      "source": "docs/nd-factory/detail/web-screens.md"
     }
   ]
 }
