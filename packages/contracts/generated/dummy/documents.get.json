@@ -11,6 +11,19 @@
         "format": "markdown",
         "text": "# acme-web の設計\n\nnd-factory の画面で読む見本の文書である。\n\n## 流れ\n\n```mermaid\nflowchart LR\n  A[要求] --> B[設計] --> C[実装]\n```\n\n## 決めたこと\n\n| 問い | 決めたこと |\n| --- | --- |\n| どこから読むか | リポジトリ[^1] |\n\n詳しくは [API](detail/api.md) にある。\n\n[^1]: 既定のブランチの `docs` から読む。\n"
       }
+    },
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "repository": "acme/shared",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "path": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011/doc_01935b4e-7c2a-7d10-8f3e-00000000c001/index.html",
+        "format": "html",
+        "text": "<title>検索の画面の 2 案</title><h1>検索の画面の 2 案</h1>",
+        "title": "検索の画面の 2 案",
+        "updated_at": "2026-01-02T00:00:00.000Z"
+      }
     }
   ],
   "empty": {
@@ -61,6 +74,21 @@
       "ok": false,
       "status": 503,
       "reason": "github_rate_limited"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "shared_document_place_unset"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_not_found"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "shared_document_deleted"
     },
     {
       "ok": false,

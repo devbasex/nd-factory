@@ -85,7 +85,8 @@
       "found_other": "{{count}} results",
       "none": "No results",
       "truncated": "Showing up to {{count}} per type. Type more to narrow down",
-      "documents": "Documents of {{project}}"
+      "documents": "Documents of {{project}}",
+      "sharedDocuments": "Shared documents of {{project}}"
     }
   },
   "boot": {
@@ -366,7 +367,9 @@
       "ndf_setting_not_read": "The list of settings has not arrived from your machine. Check that the machine is online and that \"Machine only\" shows values",
       "ndf_setting_change_started": "The machine has started to apply this change, so it cannot be withdrawn",
       "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
-      "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use"
+      "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use",
+      "shared_document_place_unset": "No shared document repository has been set for this project yet",
+      "shared_document_deleted": "This document was deleted"
     }
   },
   "held": {
@@ -1379,6 +1382,35 @@
         "truncated": "There are too many results, so only some are shown. Add words to narrow the search",
         "unsearched_one": "The full text of {{count}} document was not searched",
         "unsearched_other": "The full text of {{count}} documents was not searched"
+      },
+      "sources": {
+        "label": "Type of documents to read",
+        "shared": "Shared documents",
+        "repository": "Repository documents"
+      },
+      "shared": {
+        "choose": "Select a document from the list",
+        "empty": "There are no shared documents yet. Shared documents are stored in the repository set for this project",
+        "search": "Search shared documents",
+        "old_one": "{{count}} old document (not updated for 90 days or more)",
+        "old_other": "{{count}} old documents (not updated for 90 days or more)",
+        "truncated": "There are many documents, so only the newest ones are listed",
+        "untitled_one": "{{count}} document is shown by its ID instead of its title",
+        "untitled_other": "{{count}} documents are shown by their IDs instead of their titles",
+        "readers": "Readable by members of this project's team and anyone who can read the shared document repository on GitHub. To request changes, paste this URL into a conversation",
+        "version": "Version",
+        "latest": "{{time}} (latest)",
+        "pick": "Select a version",
+        "past": "You are reading an earlier version",
+        "openLatest": "Open the latest version",
+        "download": "Download",
+        "deletedHelp": "You can read earlier versions by selecting one below or from the history on GitHub. If the document contained secrets such as passwords, deleting it is not enough. Revoke those secrets and remove them from the history by following the GitHub procedure",
+        "history": "Open the history on GitHub",
+        "unsetHelp": "Your team will be able to read reports and comparisons created by AI. A team owner needs to set a dedicated private repository",
+        "settings": "Open the project settings",
+        "exposedTitle": "The shared document repository could not be confirmed as private",
+        "exposed": "{{repository}} may be readable by people outside the team. Check the repository visibility on GitHub and make it private again",
+        "exposedOpen": "Open the GitHub settings"
       }
     },
     "work": {
@@ -1513,12 +1545,12 @@
         "items": {
           "aws_sso": {
             "name": "AWS (SSO configuration)",
-            "how": "Run aws configure sso on your PC and paste the contents of the resulting file (usually ~/.aws/config) as the value. The AWS CLI is included in sessions that receive this configuration (nd runtime 0.13.0 or later). Before use, ask Claude in the conversation to sign in to AWS, then sign in with the URL and code it shows. To do it yourself, run aws sso login --use-device-code --profile <profile name> inside the session.",
+            "how": "Run aws configure sso on your PC and paste the contents of the resulting file (usually ~/.aws/config) as the value. The AWS CLI is included in sessions that receive this configuration (requires an up-to-date nd runtime). Before use, ask Claude in the conversation to sign in to AWS, then sign in with the URL and code it shows. To do it yourself, run aws sso login --use-device-code --profile <profile name> inside the session.",
             "scope": "Use a profile with a read-only permission set. Keep only the profiles you need, and do not include access keys."
           },
           "gcp_adc": {
             "name": "Google Cloud (user ADC)",
-            "how": "Run gcloud auth application-default login on your PC and paste the contents of the resulting application_default_credentials.json as the value. gcloud is included in sessions that receive this file (nd runtime 0.13.0 or later). No sign-in is needed inside the session, and both gcloud and the SDKs can use it.",
+            "how": "Run gcloud auth application-default login on your PC and paste the contents of the resulting application_default_credentials.json as the value. gcloud is included in sessions that receive this file (requires an up-to-date nd runtime). No sign-in is needed inside the session, and both gcloud and the SDKs can use it.",
             "scope": "Sign in with an account that has only read roles, such as Viewer, on the projects you need. When you are done, revoke it with gcloud auth application-default revoke."
           },
           "gcp_project": {
@@ -2582,7 +2614,7 @@
       "notStopped": "The response could not be stopped. Check the connection and the nd runtime version on your machine, or press Esc in its terminal",
       "note": "Text here does not grant a permission or an approval.",
       "pending": "Waiting to be sent to the machine",
-      "claimed": "Delivering to your machine",
+      "claimed": "Waiting for Claude to receive it",
       "delivered": "Delivered to your local Claude Code",
       "failed": "The conversation could not receive the message, so it did not reach Claude",
       "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
@@ -2602,12 +2634,12 @@
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "movedOn": "This conversation has ended. Another conversation is running in the same session.",
       "openRunning": "Open the running conversation",
-      "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
+      "terminalWaiting": "Claude Code is stopped at a confirmation screen. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",
         "paused": "Your machine is paused. The message is delivered when you resume it",
         "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer and the response ends",
-        "terminal": "The terminal on your machine is waiting for an answer. Answer it there so the message can be delivered",
+        "terminal": "Claude Code is stopped at a confirmation screen, so the message has not reached it yet. Answer in the terminal and the message is delivered",
         "working": "Claude is still responding. The message is delivered when it finishes",
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
@@ -2648,6 +2680,7 @@
       },
       "group": {
         "approval": "Awaiting approval",
+        "human_work": "Awaiting human work",
         "failed": "Failed",
         "running": "Running",
         "paused": "Paused",
@@ -2674,6 +2707,8 @@
         "locked": "Running on another machine",
         "answered": "Answer waiting to be sent",
         "asking": "Awaiting approval",
+        "human_work": "Awaiting human work",
+        "waiting_on": "Waiting for start conditions",
         "release": "Awaiting a release decision",
         "stuck": "Failed",
         "repeated": "Stopped after the same failure repeated",
@@ -2833,6 +2868,7 @@
   },
   "settings": {
     "title": "Settings",
+    "serviceVersion": "Version {{version}} (commit {{commit}})",
     "attentionCount_one": "{{count}} needs attention",
     "attentionCount_other": "{{count}} need attention",
     "attention": {
@@ -2983,7 +3019,7 @@
         "summary": "{{shown}} showing conversations ・ {{notInstalled}} not set up",
         "none": "No dev containers with Claude Code",
         "notReported": "Not received from the machine yet",
-        "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to 0.5.0 or later to see it. Machines that are paused, or set not to send conversations, do not send the list.",
+        "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to the latest version to see it. Machines that are paused, or set not to send conversations, do not send the list.",
         "lead": "Dev containers you created on this machine. You can show their Claude Code conversations without recreating the container.",
         "states": {
           "not_installed": "Running ・ conversations are not shown",
@@ -3004,7 +3040,7 @@
         "showRequested": "Asked the machine to start showing conversations",
         "hideRequested": "Asked the machine to stop showing conversations",
         "requested": {
-          "show": "Preparing… (if this does not finish, update the nd runtime to 0.6.0 or later and check that the machine is not paused)",
+          "show": "Preparing… (if this does not finish, update the nd runtime to the latest version and check that the machine is not paused)",
           "hide": "Stopping…"
         },
         "confirm": {
@@ -3019,7 +3055,7 @@
         "input": {
           "title": "Sending and answering from the screen",
           "on": "Allowed. Run `nd-runtime dev-containers input off` on the machine to go back to view only.",
-          "off": "View only for now. To also send messages and answer questions, run this command once in a terminal on the machine (nd runtime 0.7.0 or later)."
+          "off": "View only for now. To also send messages and answer questions, run this command once in a terminal on the machine (if the nd runtime is old, update it to the latest version first)."
         }
       },
       "limits": "Concurrency limit",
@@ -3142,7 +3178,7 @@
       "missing": {
         "waiting": "Reading from your machine. This can take about a minute.",
         "none": "No values have arrived for this place yet.",
-        "help": "Check that the machine is online and its nd runtime is 0.10.0 or later. \"Machine only\" appears once the session image is ready."
+        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready."
       },
       "problems": {
         "unsupported": "This version of NDF cannot show its settings. Stop and resume the session, or start a new one, to get a newer NDF.",
@@ -3189,7 +3225,7 @@
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
-          "runtime": "To change settings, update the nd runtime on the machine to 0.14.0 or later.",
+          "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
           "class": "This setting affects commands or safeguards, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository.",
           "form": "This setting does not fit in a single field, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository."
         }
@@ -3242,7 +3278,8 @@
     "message": "Copy message",
     "code": "Copy code",
     "command": "Copy command",
-    "deviceCode": "Copy code"
+    "deviceCode": "Copy code",
+    "url": "Copy URL"
   },
   "device": {
     "owner": {

@@ -1,10 +1,11 @@
-import { type RuntimeUpdateResponse, RUNTIME_UPDATE_MIN_VERSION, type RuntimeUpdateRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type RuntimeUpdateResponse, type RuntimeUpdateRequest } from "@nd-factory/contracts/machine-endpoint";
 import { machineKey, type MachineRow, type RuntimeUpdate } from "@nd-factory/contracts/rows/local";
 import { cond, type UpdateAction } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { ownMachine } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
+import { type RuntimeFacts, supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
 import { compareVersions } from "./version.ts";
 
@@ -47,7 +48,7 @@ export function runtimeUpdateView(row: MachineRow, release: string | null, nowMs
   const stalled = update !== undefined && underway(update) && quiet(update, nowMs);
   return {
     available_version: release !== null && current !== undefined && older(current, release) ? release : null,
-    supported: current !== undefined && !older(current, RUNTIME_UPDATE_MIN_VERSION),
+    supported: supportsFeature(row, "runtime_update"),
     auto: row.runtime_auto_update ?? true,
     state:
       update === undefined
@@ -57,8 +58,8 @@ export function runtimeUpdateView(row: MachineRow, release: string | null, nowMs
 }
 
 // 今、入れるか。持ち主が求めたものはいつでも、自動は、オフでなく、同じ版で失敗していないとき（取得できなかったときだけ、時間を置いてやり直す）
-export function runtimeUpdateWanted(row: MachineRow, runtimeVersion: string, release: ReleasedRuntime | null, nowMs: number): RuntimeUpdateResponse["wanted"] {
-  if (release === null || release.manifest === null || !older(runtimeVersion, release.version) || older(runtimeVersion, RUNTIME_UPDATE_MIN_VERSION)) return null;
+export function runtimeUpdateWanted(row: MachineRow, runtime: RuntimeFacts, release: ReleasedRuntime | null, nowMs: number): RuntimeUpdateResponse["wanted"] {
+  if (release === null || release.manifest === null || !older(runtime.runtime_version, release.version) || !supportsFeature(runtime, "runtime_update")) return null;
   const last = row.runtime_update;
   if (last?.phase === "requested") return "requested";
   if (row.runtime_auto_update === false) return null;

@@ -26,6 +26,8 @@
 
 ### 準備
 
+準備が受け取るソースには Git の履歴が無いので、`npm run build:web` の中で、`package.json` の `repository` の公開のリポジトリから履歴を取り、バージョンを決める。権限は要らない。ほかのリポジトリから反映する設置では、`repository` をそのリポジトリ（公開のもの）に直す。
+
 1. SSM のパラメーター `/<prefix>/<environment>/settings` の版を読み、その版を指定して値を読む。版と値の SHA-256 を出力の変数（`SETTINGS_VERSION`・`SETTINGS_SHA256`）にする
 2. `npm ci` の直後に NDF の契約を照合する（`npm run ndf-contract -- --summary infra/approval/ndf-contract.md`）
 3. 画面をビルドしてアプリのスタックだけを合成する。保存した合成の結果と今のスタックの差分（`cdk diff --method=template`。変更のセットは作らない）を記録と `approval/diff.txt` に残す
@@ -72,7 +74,7 @@
 2. 次の反映の記録に「版 … のマニフェストに署名した」と出ることを確かめる。「警告: nd ランタイムの配布物に署名しない」と出たら、かっこの中の理由を直す。マシンは今の版のまま動いている
 3. 0.4.0 より古い nd ランタイムのマシンは、画面の手順で 1 回だけ手で更新する
 
-新しい版を配るには、`apps/nd-runtime/package.json` の `version` を上げてマージする。上げずに中身だけを変えても、マシンは入れ替わらない。配るのを止めるには、`RuntimeRelease` を渡さない前の版のパイプラインのスタックを反映し、次の反映で値を空にする。入れ替わったマシンの版は下がらないので、直した中身を新しい版で配る。
+新しい版は、nd ランタイムの中身が変わるマージで自動で配られる。バージョンはコミットの時刻から決まり、人は決めない（[バージョン](../nd-factory/detail/repository.md#バージョン)）。中身の変わらないマージでは、マシンは入れ替わらない。配るのを止めるには、`RuntimeRelease` を渡さない前の版のパイプラインのスタックを反映し、次の反映で値を空にする。入れ替わったマシンの版は下がらないので、直した中身を新しい版で配る。
 
 ## 応答の署名を始める手順と戻し方
 
@@ -495,6 +497,22 @@ ndf ci merge --pr <番号> --approved-head <承認した HEAD> --approved-base m
 - `--approved-config` を省くので、承認した時点の `main` の NDF の設定のバージョンは、このコマンドでは固定されない。打つ前に、`main` の先端が承認資料の作成の後に進んでいないことを確かめる
 - 昇格の Pull Request の head は `develop` なので、Pull Request を作ってからマージが終わるまで `develop` へのマージを止める。入ったときは順 2 からやり直す
 - `ndf ci merge` は `main` を `develop` へ戻さない。マージの後に、`main` から `develop` への Pull Request を作り、必須の CI の後に `ndf ci merge --pr <番号> --method merge` でマージする
+
+#### リリースの呼び名とタグ
+
+`main` へのリリースは、マージのコミットのバージョン（`2026.12.16-2230` の形。[決め方](../nd-factory/detail/repository.md#バージョン)）で呼ぶ。マージするまで決まらないので、承認資料と Pull Request の題には書かない。マージの直後に AI がタグを付け、`main` を `develop` へ取り込む前に済ませる。
+
+```bash
+git fetch origin main
+merge=$(git rev-parse origin/main)
+version=$(npm run -s service-version -- "$merge" | cut -d+ -f1)
+git tag -a "$version" "$merge" -m "リリース $version"
+git push origin "refs/tags/$version"
+```
+
+- 呼び名からコミットを引くには `git rev-parse '<呼び名>^{commit}'` を打つ
+- `service-version` は、`main` の最初の親だけを辿る。履歴を浅く切ったクローンでは打たない
+- 前のリリース（v0.0.1・v0.0.2）には、後からタグを付けない
 
 ### マージの経路
 

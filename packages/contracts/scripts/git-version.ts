@@ -1,0 +1,54 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { dateVersion, displayVersion } from "../src/version.ts";
+
+// バージョンを Git の履歴から決める（docs/nd-factory/detail/repository.md の「バージョン」）。組み立てのときだけ使う。
+// 直に打つと、コミット（省くと HEAD）のサービスのバージョンを出す: npm run -s service-version -- origin/main
+
+const COMMIT_DIGITS = 12;
+
+const git = (root: string, args: readonly string[]): string =>
+  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
+
+// 反映のパイプラインの準備の段が受け取るソースには .git が無い。package.json の repository（公開のリポジトリ）から、そのコミットまでの履歴を取る。
+// 手元のファイルには触れない
+function ensureHistory(root: string): void {
+  if (existsSync(join(root, ".git"))) return;
+  const commit = process.env["CODEBUILD_RESOLVED_SOURCE_VERSION"];
+  if (!commit) throw new Error("Git の履歴が無いので、バージョンを決められない（git clone した場所で打つ）");
+  const { repository } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { repository: string };
+  git(root, ["init", "-q"]);
+  git(root, ["fetch", "-q", "--no-tags", `https://github.com/${repository.replace(/^github:/, "")}.git`, commit]);
+  git(root, ["reset", "-q", commit]);
+}
+
+export type CommitVersion = { readonly commit: string; readonly version: string };
+
+/**
+ * ref から最初の親だけを辿った、paths を変えたコミット（新しい順）と、その比べる値のバージョン。
+ * 時刻はコミットの時刻の分で、前のものと同じ分か戻っていれば、前の次の分にする。どのコミットも、前のものより必ず新しくなる
+ */
+export function commitVersions(root: string, paths: readonly string[] = [], ref = "HEAD"): CommitVersion[] {
+  ensureHistory(root);
+  let last = 0;
+  return git(root, ["log", "--first-parent", "--reverse", "--format=%H %ct", ref, "--", ...paths])
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [commit = "", seconds] = line.split(" ");
+      last = Math.max(Math.floor(Number(seconds) / 60), last + 1);
+      return { commit, version: dateVersion(last) };
+    })
+    .reverse();
+}
+
+/** サービス（画面と API）のバージョンとコミットの番号。`2026.12.16-2230+0123456789ab` の形 */
+export function serviceVersion(root: string, ref = "HEAD"): string {
+  const [newest] = commitVersions(root, [], ref);
+  if (newest === undefined) throw new Error(`コミットが無いので、バージョンを決められない（${ref}）`);
+  return `${displayVersion(newest.version)}+${newest.commit.slice(0, COMMIT_DIGITS)}`;
+}
+
+if (import.meta.main) console.log(serviceVersion(fileURLToPath(new URL("../../../", import.meta.url)), process.argv[2]));

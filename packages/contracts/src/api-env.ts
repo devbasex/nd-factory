@@ -22,4 +22,6 @@ export const API_ENV_NAMES = Object.freeze({
   vapidPrivateKeyId: "VAPID_PRIVATE_KEY_ID",
   // シークレットの値を暗号化する KMS の鍵の ID
   secretsKeyId: "SECRETS_KEY_ID",
+  // サービスのバージョンとコミットの番号。応答のヘッダで返す
+  serviceVersion: "SERVICE_VERSION",
 } as const);
