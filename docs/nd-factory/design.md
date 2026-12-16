@@ -121,7 +121,7 @@ sequenceDiagram
 | --- | --- | --- |
 | DynamoDB のサービスのテーブル | 利用者・チーム・プロジェクト・承認の依頼・冪等・操作の記録。持ち主のモジュールごとに分ける | 使った分だけの課金で、VPC の外から届く |
 | DynamoDB の `local` | 手元の会話の本文と、セッションのキューを 30 日（[仕事のリポジトリの相談](detail/work-repository.md#会話を残す長さ) は 7 日） | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
-| DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。登録の操作と画面まであり、セッションへの受け渡しはこれから | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
+| DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。登録を受ける関数は暗号化だけ、セッションへ渡す関数は復号だけができる | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
 | Aurora PostgreSQL（進行テーブルの DB） | ホステッドの実行で NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使う側はこれから | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
 | 端末の IndexedDB | 暗号化したログイン情報と、画面が受け取った写し | つながらなくても読めるようにする（Value 3）。平文で残さない |
@@ -306,6 +306,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | --- | --- |
 | ミッションモード（承認済みの設計。画面はまだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
+| 共有文書（承認待ちの設計。まだ作っていない） | [shared-documents.md](shared-documents.md) と [mock/](mock/README.md#共有文書のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
@@ -366,7 +367,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | これから（[ミッションモード](mission-mode.md#最初の画面)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
 | F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[仕事のリポジトリとテーマ](detail/work-repository.md)）。相談のコンテナと push は API と nd ランタイムまでできた。相談の画面・開発へ渡すはこれから（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[自分の仕事を進める場](mission-work.md)） |
-| F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 登録・変更・削除は画面と API からできる。セッションへの受け渡しはこれから（[シークレットの管理](detail/secrets.md)） |
+| F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始める画面で渡るものを確かめ、選べる。クラウドの連携はこれから（[シークレットの管理](detail/secrets.md)） |
 
 F9・F10・F13 は欠番で、使い回さない。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

@@ -4,6 +4,7 @@ import { localSessionStatus } from "../local-session-status.ts";
 import { rowCodec } from "../row-codec.ts";
 import { commitSha, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -406,7 +407,7 @@ export const localInputRow = overwriteRow(1, {
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
   state: localInputState,
-  // 渡せなかった会話の文にだけ付く。0.8.1 までの nd ランタイムが返した結果には無い
+  // 渡せなかった会話の文にだけ付く。0.9.0 までの nd ランタイムが返した結果には無い
   failure: inputFailure.optional(),
   created_at: utcDateTime,
   expire_at: expireAt,
@@ -421,7 +422,7 @@ export const SESSION_CONTAINERS_MAX = 64;
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "claude", "stop", "delete", "push"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "secrets", "claude", "stop", "delete", "push"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -436,6 +437,9 @@ export const sessionProblemCode = z.enum([
   "container_missing",
   "clone_failed",
   "issue_authors_open",
+  "secrets_unavailable",
+  // 渡すシークレットがあるのに、nd ランタイムがシークレットを受け取れない版
+  "runtime_outdated",
   "claude_login_required",
   "claude_failed",
   "stop_failed",
@@ -477,6 +481,9 @@ export const REPOSITORY_BRANCHES_MAX = 30;
 export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX) });
 export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 
+// 1 つのセッションに渡せるシークレットの数
+export const SESSION_SECRETS_MAX = 64;
+
 export const sessionContainerRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   session_id: idOf("ses"),
@@ -487,6 +494,8 @@ export const sessionContainerRow = overwriteRow(1, {
   branch: branchName.nullable(),
   // 決めていなければ無い
   name: sessionName.optional(),
+  // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
+  secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // マシンがまだ知らせていなければ無い
   repository_facts: repositoryFacts.optional(),
   // 相談のセッションだけ
@@ -509,6 +518,19 @@ export const sessionContainerRow = overwriteRow(1, {
 });
 export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
 export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
+
+// 渡したことのあるシークレット（TEAM#<チーム> / GIVEN#<利用者>#<シークレット>）。プロジェクトとチームの置き場の分だけを、その人のセッションへ渡すたびに上書きする。
+// 席を外すときに、元のサービスで替える値の名前を持ち主に出す。操作の記録は ID だけを持ち、人とチームで引けないので分けて持つ
+export const givenSecretRow = overwriteRow(1, {
+  team_id: idOf("team"),
+  user_id: idOf("usr"),
+  secret_id: idOf("sec"),
+  name: secretName,
+  given_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type GivenSecretRow = z.infer<typeof givenSecretRow>;
+export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" | "secret_id">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `GIVEN#${row.user_id}#${row.secret_id}` });
 
 // セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf queue --status` と
 // `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
@@ -621,6 +643,10 @@ export const SEALED_PLAIN_MAX = 4_096;
 // ブラウザーで暗号化した認証コード。epk は使い捨ての公開鍵、iv は 12 バイト、data は AES-256-GCM の暗号文とタグ
 export const sealedCode = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: base64url(22, Math.ceil(((SEALED_PLAIN_MAX + 16) * 4) / 3)) });
 export type SealedCode = z.infer<typeof sealedCode>;
+// 同じ形で包んだ、1 つのセッションに渡すシークレットの一覧。1 件 4,096 バイトまでの 64 件が、JSON の書き方で伸びても入る長さ
+const SEALED_SECRETS_DATA_MAX = 3_000_000;
+export const sealedSecrets = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: z.string().min(22).max(SEALED_SECRETS_DATA_MAX).regex(/^[A-Za-z0-9_-]+$/) });
+export type SealedSecrets = z.infer<typeof sealedSecrets>;
 
 // ログイン 1 回の進み。requested 画面が始めた → waiting マシンが URL を出した → sent 暗号文を置いた → received マシンが受け取った（暗号文を消した）→ succeeded・failed
 export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
@@ -730,6 +756,7 @@ export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow },
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
 export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
+export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });

@@ -10,6 +10,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | これから作るもの | [実装計画](plan.md) |
 | 自分の仕事から始まる画面（承認済みの設計。画面はまだ作っていない） | [ミッションモード](mission-mode.md) |
 | テーマ・仕事のリポジトリ・開発への渡し方 | [自分の仕事を進める場](mission-work.md) |
+| AI が作った文書を URL で渡す（承認待ちの設計。まだ作っていない） | [共有文書](shared-documents.md) |
 
 ## 機能の一覧
 
@@ -48,9 +49,9 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 29 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | 30 | 仕事のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
 
-まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md) と [自分の仕事を進める場](mission-work.md) は、まだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) のような詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md)・[共有文書](shared-documents.md) は、まだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) のような詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 
-画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`である。
+画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`、共有文書が `documents/` である。
 
 ## この一式に無いもの
 

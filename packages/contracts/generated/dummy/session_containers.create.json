@@ -98,6 +98,11 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "too_many_secrets"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "session_containers_full"
     }
   ],

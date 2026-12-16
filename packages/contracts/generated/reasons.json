@@ -2388,6 +2388,10 @@
         "status": 409
       },
       {
+        "code": "too_many_secrets",
+        "status": 409
+      },
+      {
         "code": "session_containers_full",
         "status": 409
       }
@@ -2451,6 +2455,10 @@
       },
       {
         "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "too_many_secrets",
         "status": 409
       },
       {
@@ -2532,6 +2540,10 @@
         "status": 409
       },
       {
+        "code": "too_many_secrets",
+        "status": 409
+      },
+      {
         "code": "session_containers_full",
         "status": 409
       },
@@ -2584,6 +2596,10 @@
       },
       {
         "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "too_many_secrets",
         "status": 409
       },
       {
@@ -2894,6 +2910,36 @@
       {
         "code": "state_mismatch",
         "status": 409
+      }
+    ],
+
+    "session_secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "given_secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
       }
     ],
 
@@ -3770,6 +3816,29 @@
     ],
 
     "machine.runtime_updates.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_secrets.list": [
       {
         "code": "item_invalid",
         "status": 400

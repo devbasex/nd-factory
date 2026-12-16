@@ -27,7 +27,7 @@ test("渡せなかった文を、欄へ戻して送り直せ、消せる。消�
   const rows = [inputOf(1, { failure: "not_delivered" }), inputOf(2, { failure: "unconfirmed" })];
   const world = await open(page, {}, rows);
   await expect(messages(page).nth(0)).toContainText("Claude に届いていません");
-  await expect(messages(page).nth(1)).toContainText("届いたか確かめられない");
+  await expect(messages(page).nth(1)).toContainText("届いたか確認できない");
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include(".nd-composer").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("failed.png") });

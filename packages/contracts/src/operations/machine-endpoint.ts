@@ -12,6 +12,7 @@ import {
   ndfAuthKind,
   ndfAuthStatus,
   sealedCode,
+  sealedSecrets,
   BATCH_BODY_LIMIT,
   BATCH_MAX_CHUNKS,
   branchName,
@@ -35,6 +36,7 @@ import {
   questionAnswers,
   questionId,
   SESSION_CONTAINERS_MAX,
+  SESSION_SECRETS_MAX,
   repositoryFacts,
   runtimeUpdateProblem,
   consultation,
@@ -48,6 +50,7 @@ import {
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
+import { secretKind, secretName } from "../rows/secrets.ts";
 import { idOf } from "../ids.ts";
 import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -64,6 +67,7 @@ const { self: selfContainer } = ownedBy("#617");
 const { self: selfRegistration } = ownedBy("#619");
 const { self: selfAuth } = ownedBy("#626");
 const { self: selfUpdate } = ownedBy("#700");
+const { self: selfSecret } = ownedBy("#754");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -80,6 +84,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfAuth("machine", "machine.auth_logins.list", "write"),
   selfAuth("machine", "machine.auth_reports.create", "write"),
   selfUpdate("machine", "machine.runtime_updates.create", "write"),
+  // どのセッションへどのシークレットを渡したかを、操作の記録に残す
+  selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -361,10 +367,12 @@ export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z
 const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // teams は、使用するチームを判定できる nd ランタイムだけが付ける。付けない前の版には、使用するチームの外の start を返さず、team_id と enabled_team_ids も載せない
 // consultations は、相談のセッションを扱える nd ランタイムだけが付ける。付けない前の版は GitHub のログインを渡して始めるので、相談の start と push を返さず、consultation と commit も載せない
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional() });
+// secrets は、シークレットを受け取れる nd ランタイムだけが付ける。付けない前の版には、渡すシークレットのある start を返さず、失敗にして更新を案内する
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
-// confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional() });
+// confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
+// secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -382,6 +390,14 @@ export type SessionReport = z.infer<typeof sessionReport>;
 export const sessionReportsRequest = z.strictObject({ reports: z.array(sessionReport).min(1).max(SESSION_CONTAINERS_MAX) });
 // closed は、前の世代の指示か、もう無いセッションの知らせ。何も変えない
 export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// 始める途中のセッション 1 つに渡すシークレットの受け取り。public_key は、受け取り 1 回だけのキーペアの公開鍵（docs/nd-factory/detail/secrets.md の「コンテナへの展開」）
+export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_key: authPublicKey });
+// 包む前の平文（JSON）。値はこの中にだけある
+export const sessionSecrets = z.array(z.strictObject({ name: secretName, kind: secretKind, value: z.string().min(1) })).max(SESSION_SECRETS_MAX);
+export type SessionSecrets = z.infer<typeof sessionSecrets>;
+// 渡せなければ null。理由も名前も返さない
+export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nullable(), request_interval_seconds: requestIntervalSeconds });
 
 // ハートビートに載せる、このマシンにある自分の作ったコンテナ。sessions は Docker に聞けた回だけ載せる
 export const heartbeatContainers = z.strictObject({
