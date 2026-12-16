@@ -48,14 +48,14 @@ afterEach(async () => {
 });
 
 type Git = { head?: string; remote?: string };
-async function run(stdin: string, over: { env?: NodeJS.ProcessEnv; git?: Git } = {}): Promise<FakeIo & { code: number }> {
+async function run(stdin: string, over: { env?: NodeJS.ProcessEnv; git?: Git; display?: readonly string[] } = {}): Promise<FakeIo & { code: number }> {
   const fake = fakeIo({ home, env: over.env ?? {}, stdin });
   const git = over.git ?? { head: `${COMMIT}\nmain\n`, remote: "https://github.com/acme/web.git\n" };
   fake.io.exec = async (_command, args): Promise<ExecResult> => {
     const output = args.includes("remote") ? git.remote : git.head;
     return output === undefined ? { code: 128, output: "fatal: /work/app" } : { code: 0, output };
   };
-  return { ...fake, code: await main(["statusline"], fake.io.env, { io: fake.io, uid: 0, relayRoot }) };
+  return { ...fake, code: await main(["statusline", ...(over.display ?? [])], fake.io.env, { io: fake.io, uid: 0, relayRoot }) };
 }
 const written = async (): Promise<unknown> => JSON.parse(await readFile(join(sessions, `${SESSION}.status.json`), "utf8"));
 
@@ -116,6 +116,36 @@ describe("statusline", () => {
     await mkdir(join(sessions, `${SESSION}.status.json`, "x"), { recursive: true });
     const failed = await run(JSON.stringify(sample()));
     expect([failed.code, failed.out.length, failed.err.length]).toEqual([0, 1, 1]);
+  });
+
+  describe("NDF の表示を包んだとき（#831）", () => {
+    /** 入れた設定のコマンドの `statusline` の後を、シェルと同じく `~` を開いて返す。表示の本体は `body` */
+    async function installed(body: string): Promise<string[]> {
+      const settings = join(home, ".claude", "settings.json");
+      const bundle = join(home, "nd-runtime.mjs");
+      await mkdir(join(home, ".claude"), { recursive: true });
+      await writeFile(settings, JSON.stringify({ statusLine: { type: "command", command: "bash ~/.claude/ndf-statusline.sh", refreshInterval: 5 } }));
+      await writeFile(join(home, ".claude", "ndf-statusline.sh"), body);
+      await writeFile(bundle, "// bundle\n");
+      const { io } = fakeIo({ home });
+      expect(await main(["hook-install"], {}, { io: { ...io, scriptPath: bundle }, uid: 1000, relayRoot })).toBe(0);
+      const { statusLine } = JSON.parse(await readFile(settings, "utf8")) as { statusLine: { command: string } };
+      return (statusLine.command.split(" statusline ")[1] ?? "").split(" ").map((word) => word.replace(/^~/, home));
+    }
+
+    it("入れた設定のコマンドが状態のファイルを書き、端末には同じ入力を受けた NDF の表示をそのまま出す", async () => {
+      // 入力の最後の項目を、色の制御文字と改行を含む 2 行で返す
+      const display = await installed("printf '\\033[0;36mNDF\\033[0m\\n%s' \"$(tail -c 8)\"\n");
+      const result = await run(JSON.stringify(sample({ last: "もも" })), { display });
+      expect([result.code, result.out, result.err]).toEqual([0, ['\u001b[0;36mNDF\u001b[0m\nもも"}'], []]);
+      expect(await written()).toMatchObject({ model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 }, cost_usd: 1.2801 });
+    });
+
+    it("入力の形が読めなくても NDF の表示を出し、NDF の表示が動かなければ nd ランタイムの 1 行を出す", async () => {
+      expect((await run("{", { display: await installed("echo NDF\n") })).out).toEqual(["NDF"]);
+      expect((await run(JSON.stringify(sample()), { display: await installed("echo 途中; exit 3\n") })).out.join()).toContain("Opus 5.5 · ");
+      expect(await written()).toMatchObject({ cost_usd: 1.2801 });
+    });
   });
 
   it("会話が終わると、状態のファイルも消える", async () => {

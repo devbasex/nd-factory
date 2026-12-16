@@ -4,6 +4,7 @@ import { type LocalSessionStatus, parseLocalSessionStatus, usageLevel } from "@n
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
+import { createCommandRunner } from "./command.ts";
 import { containerPlace, NO_RELAY_ENV } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { exists } from "./questions.ts";
@@ -85,25 +86,51 @@ function accountLabel(configDir: string | undefined): string | null {
   return match?.[1] ?? null;
 }
 
-/** statusLine の本体。会話を止めないよう、何が起きても 0 を返す。書けなくても、端末の 1 行は出す */
-export async function statuslineCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
+/**
+ * statusLine の本体。会話を止めないよう、何が起きても 0 を返す。書けなくても、端末の 1 行は出す。
+ * `display` は、包んだ表示（NDF の表示）のコマンドと引数。あれば同じ入力を渡して、その出力をそのまま端末に出す。動かせなければ自分の 1 行を出す
+ */
+export async function statuslineCommand(io: Io, relayRoot: string = RELAY_ROOT, display: readonly string[] = []): Promise<number> {
+  // 読めなければ空になり、壊れた入力と同じ扱いになる
+  const text = await readAll(io.stdin).catch(() => "");
+  // Claude Code は次の更新で前の実行を打ち切るので、表示の終わりを待たずに書く
+  const [shown, own] = await Promise.all([runDisplay(display, text), recordStatus(io, relayRoot, text)]);
+  const line = shown ?? own;
+  if (line) io.out(line);
+  return 0;
+}
+
+async function readAll(stdin: Io["stdin"]): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stdin) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** 包んだ表示の出力。表示が無いか、動かせなければ null */
+async function runDisplay([command, ...args]: readonly string[], input: string): Promise<string | null> {
+  if (command === undefined) return null;
+  const result = await createCommandRunner(command)(args, { input }).catch(() => null);
+  return result?.code === 0 ? result.stdout.replace(/\n$/, "") : null;
+}
+
+/** 入力から状態のファイルを書き、端末の 1 行を返す。形が読めなければ null */
+async function recordStatus(io: Io, relayRoot: string, text: string): Promise<string | null> {
+  let line: string | null = null;
   try {
-    const chunks: Buffer[] = [];
-    for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
-    const input: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const input: unknown = JSON.parse(text);
     const status = statusOf(input, {
       updatedAt: createClock().iso(),
       workspace: await readWorkspace(io, at(input, "workspace", "current_dir") ?? at(input, "cwd")),
       accountLabel: accountLabel(io.env.CLAUDE_CONFIG_DIR),
     });
-    if (status === null) return 0;
-    io.out(statusLineText(status));
+    if (status === null) return null;
+    line = statusLineText(status);
     await writeStatus(io, relayRoot, at(input, "session_id"), status);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
     io.err("nd ランタイム: セッションの状態を書けませんでした");
   }
-  return 0;
+  return line;
 }
 
 /** 送る会話（セッションファイルのあるもの）の状態だけを書く */

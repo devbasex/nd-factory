@@ -75,7 +75,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     const startedMs = Math.floor(performance.timeOrigin);
     return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal, { wait: rest[0] === "wait", startedMs }));
   }
-  if (command === "statusline") return await statuslineCommand(io, deps.relayRoot);
+  if (command === "statusline") return await statuslineCommand(io, deps.relayRoot, rest);
   const uid = deps.uid ?? process.getuid?.();
   const isHookSetup = command === "hook-install" || command === "hook-uninstall";
   // 開発コンテナの中では、root で Claude Code を動かすことがある
