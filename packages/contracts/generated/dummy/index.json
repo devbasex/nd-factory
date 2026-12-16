@@ -87,6 +87,8 @@
   "session_containers.stop": "session_containers.stop.json",
   "session_containers.resume": "session_containers.resume.json",
   "session_containers.delete": "session_containers.delete.json",
+  "consultations.create": "consultations.create.json",
+  "consultations.push": "consultations.push.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",
   "ndf_auth_logins.create": "ndf_auth_logins.create.json",

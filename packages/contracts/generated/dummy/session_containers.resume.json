@@ -61,6 +61,16 @@
       "ok": false,
       "status": 409,
       "reason": "too_many_secrets"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "runtime_outdated"
     }
   ],
   "byRole": null,

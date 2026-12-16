@@ -105,6 +105,8 @@ const SHAPED: readonly string[] = [
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.delete",
+  "consultations.create",
+  "consultations.push",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auth_logins.create",
@@ -195,12 +197,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 114 と自分向けの 26 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(114);
+  it("利用者向けの 116 と自分向けの 26 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(116);
     expect(SELF_ROUTES).toHaveLength(26);
-    expect(userOps).toHaveLength(114);
+    expect(userOps).toHaveLength(116);
     expect(selfOps).toHaveLength(26);
-    expect(OPERATIONS).toHaveLength(140);
+    expect(OPERATIONS).toHaveLength(142);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -375,6 +377,8 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "session_containers.stop": ["session_id"],
   "session_containers.resume": ["session_id"],
   "session_containers.delete": ["session_id"],
+  "consultations.create": "item",
+  "consultations.push": ["session_id"],
   "ndf_auths.delete": "item",
   "ndf_auth_logins.create": "item",
   "ndf_auth_logins.code": ["login_id"],
@@ -445,9 +449,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 69 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 71 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(69);
+    expect(shapedWrites).toHaveLength(71);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

@@ -399,7 +399,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
   const isPrivateRepository = createPrivateRepositoryCheck(github, log);
   const secretsKeyId = env[API_ENV.secretsKeyId];
-  const localDeps = { ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
+  const localDeps = { github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
   const notices = {
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),

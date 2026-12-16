@@ -105,11 +105,11 @@ function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
 type Resume = {
   /** 渡るシークレットを読んでいる */
   readonly reading: boolean;
-  readonly press: (place: Place) => void;
+  readonly press: (container: Place & { readonly consultation: object | null }) => void;
   readonly dialog: ReactNode;
 };
 
-/** 再開の口。当たるシークレットが無ければそのまま再開し、あれば渡るものを出して確かめる */
+/** 再開の口。当たるシークレットが無いか、シークレットを渡さない相談なら、そのまま再開する。あれば渡るものを出して確かめる */
 export function useResume(client: SecretsClient, send: (values: { secret_ids?: string[] }) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
@@ -122,7 +122,8 @@ export function useResume(client: SecretsClient, send: (values: { secret_ids?: s
       alive.current = false;
     };
   }, []);
-  const press = (place: Place) => {
+  const press = ({ consultation, ...place }: Place & { readonly consultation: object | null }) => {
+    if (consultation !== null) return send({});
     setReading(true);
     void readSecrets(client, place).then((secrets) => {
       if (!alive.current) return;
