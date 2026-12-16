@@ -152,6 +152,49 @@ describe("statusline", () => {
     expect([failed.code, failed.out.length, failed.err.length]).toEqual([0, 1, 1]);
   });
 
+  describe("NDF の会話の量のしきい値（#881）", () => {
+    /** 偽の `ndf`。打たれた引数・作業場所・環境変数を `calls` に残し、`body` を動かす */
+    async function fakeNdf(body: string): Promise<{ PATH: string; NDF_CONTEXT_LIMIT: string }> {
+      const bin = join(home, "bin");
+      await mkdir(bin, { recursive: true });
+      await writeFile(join(bin, "ndf"), `#!/bin/sh\necho "$* $PWD $NDF_CONTEXT_LIMIT" >> '${home}/calls'\n${body}\n`, { mode: 0o755 });
+      return { PATH: `${bin}:/usr/bin:/bin`, NDF_CONTEXT_LIMIT: "260000" };
+    }
+    const answer = (decide: number, limit: number): string => `echo '${JSON.stringify({ tool: "relay", metrics: { decide_from: decide, limit } })}'`;
+    const calls = async (): Promise<string[]> => (await readFile(join(home, "calls"), "utf8")).trim().split("\n");
+    const input = (): string => JSON.stringify(sample({ workspace: { current_dir: home } }));
+    const thresholds = (): string => join(sessions, `${SESSION}.thresholds`);
+
+    it("会話の作業場所と環境変数で `ndf relay context resolve` に聞いて状態に書き、次の更新では聞き直さず、端末の 1 行にも出す", async () => {
+      const env = await fakeNdf(answer(200_000, 250_000));
+      await run(input(), { env });
+      expect(await written()).toMatchObject({ context: { used_tokens: 252345, decide_from: 200_000, limit: 250_000 } });
+      const next = await run(input(), { env });
+      expect(next.out.join()).toContain("コンテキスト 252k / 250k（上限）");
+      expect(await written()).toMatchObject({ context: { limit: 250_000 } });
+      expect(await calls()).toEqual([`relay context resolve ${home} 260000`]);
+    });
+
+    it("控えが古くなると聞き直し、読めなければ前の値を残す", async () => {
+      const env = await fakeNdf(answer(300_000, 400_000));
+      const old = JSON.stringify({ tried_at: 0, value: { decide_from: 200_000, limit: 250_000 } });
+      await writeFile(thresholds(), old);
+      await run(input(), { env });
+      expect(await written()).toMatchObject({ context: { decide_from: 300_000, limit: 400_000 } });
+      await writeFile(thresholds(), old);
+      await run(input(), { env: await fakeNdf("exit 2") });
+      expect(await written()).toMatchObject({ context: { decide_from: 200_000, limit: 250_000 } });
+      expect(await calls()).toHaveLength(2);
+    });
+
+    it("控えが壊れていても、ndf が無くても、しきい値の無い状態を書く", async () => {
+      await writeFile(thresholds(), "{");
+      const result = await run(input());
+      expect([result.code, result.out.length, result.err]).toEqual([0, 1, []]);
+      expect(((await written()) as { context: object }).context).toEqual({ used_tokens: 252345, used_percentage: 64, window_size: 400000 });
+    });
+  });
+
   describe("NDF の表示を包んだとき（#831）", () => {
     /** 入れた設定のコマンドの `statusline` の後を、シェルと同じく `~` を開いて返す。表示の本体は `body` */
     async function installed(body: string): Promise<string[]> {

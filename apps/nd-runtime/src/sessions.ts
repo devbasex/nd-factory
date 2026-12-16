@@ -80,6 +80,9 @@ export const backgroundPath = (relayDir: string, sessionId: string): string => j
 /** セッションの状態（`LocalSessionStatus`）のファイル。Claude Code の statusLine のコマンド（statusline.ts）が書く */
 export const statusPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.status.json`);
 
+/** `ndf relay context resolve` で読んだ値の控え。statusline.ts が書く。中身は、読もうとした時刻と、読めた値 */
+export const thresholdsPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.thresholds`);
+
 const backgroundSchema = z.record(z.string(), epochMs);
 
 /** 裏の作業の印の中身。無い・読めない・形が違えば空 */

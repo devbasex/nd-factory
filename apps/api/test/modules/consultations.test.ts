@@ -42,7 +42,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
   const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, web: true, ...over });
   const list = async () => (await w.read(ME, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const instructions = async (withConsultations = true) => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations, withRuns: true, nowMs: w.now.ms })).instructions;
+  const instructions = async (withConsultations = true) => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations, withRuns: true, withClis: false, nowMs: w.now.ms })).instructions;
   const report = async (over: object) => {
     const { session_id, generation } = (await instructions())[0]!;
     return sessionReportsCreate(w.db, MCH, [{ session_id, generation, ...over } as SessionReport], w.now.ms);

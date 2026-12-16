@@ -72,7 +72,7 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await serveLocal(page, worldFrom(rig));
   await signIn(page, urlOf());
-  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k / 350k"]);
   await expect(bar(page)).toHaveCount(1);
   await expect(page.locator(".nd-local-head")).toContainText("acme/web・main");
   // 入力欄のすぐ下で、1 行に収まる
@@ -87,19 +87,19 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   }
   expect(await smallTargets(page)).toEqual([]);
   await details(page).click();
-  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k","5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k / 350k", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   expect(await fits(page)).toBe(true);
 
   // 会話が進むと、再読み込みなしで置き換わる
   await rig.runStatusLine(SESSION, claudeInput(340_000, 2.5, 96));
   await rig.addSession(SESSION, `${humanLine(1)}\n${humanLine(2)}\n`);
-  await expect(bar(page)).toContainText("コンテキスト 340k（注意）", { timeout: 15_000 });
+  await expect(bar(page)).toContainText("コンテキスト 340k / 350k（注意）", { timeout: 15_000 });
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
   // 月額固定では、API 換算のドルをどこにも出さない（#884）
   await expect(page.locator("body")).not.toContainText("$");
   // 警告の利用上限は、閉じても見える
   await details(page).click();
-  await expect(shown(page)).toHaveText(["Opus 5.5", /コンテキスト 340k（注意）/, /5 時間 96%（警告）/]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", /コンテキスト 340k \/ 350k（注意）/, /5 時間 96%（警告）/]);
 
   await page.locator(page.viewportSize()!.width < 640 ? '[data-nav="list"]' : '[data-nav="home"]').click();
   await expect(page.locator(`[data-local-session="${SESSION}"]`)).toContainText("main");

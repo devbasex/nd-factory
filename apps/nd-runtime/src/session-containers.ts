@@ -1,13 +1,13 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
-import { type HeartbeatContainers, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type SessionCli, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
-import { COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
+import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
@@ -244,8 +244,9 @@ function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
 const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 && u.stashes === 0 && !u.unknown;
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
-// secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない
-type Inspected = { readonly running: boolean; readonly image: string; readonly secrets: boolean };
+// secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない。clis は、イメージに入れたクラウドの CLI
+type Inspected = { readonly running: boolean; readonly image: string; readonly secrets: boolean; readonly clis: readonly string[] };
+const CLIS_LABEL = `${LABEL}.clis`;
 
 export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const { docker, machineId, signal } = deps;
@@ -256,6 +257,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const tails = new Map<string, Promise<void>>();
   let pending: SessionReport[] = [];
   let image: Promise<string> | null = null;
+  /** 組み立てている、クラウドの CLI を重ねたイメージ */
+  const cliImages = new Map<string, Promise<string>>();
   /** 組み立てを待っている人と、最後の進み具合（後から待ち始めた人にもすぐ渡す） */
   const imageWatchers = new Set<(progress: ImageProgress) => void>();
   let imageProgress: ImageProgress | null = null;
@@ -322,7 +325,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
-    return found === null ? null : { running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]) };
+    const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
+    return found === null ? null : { clis: (labels?.[CLIS_LABEL] ?? "").split(","), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]) };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -336,14 +340,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
   /**
    * 1 つの Dockerfile を組み立てる。出力が止まれば、子のプロセスまで止めて 1 回だけ始め直し、それでも止まれば理由を添えて失敗にする。
-   * 出力の段の番号に `offset`（前に組み立てた Dockerfile の段の数）を足して、進み具合を知らせる。戻る向きには知らせない
+   * `steps` があれば、出力の段の番号に `offset`（前に組み立てた Dockerfile の段の数）を足して、進み具合を知らせる。戻る向きには知らせない
    */
-  const build = async (args: readonly string[], offset: number, total: number): Promise<void> => {
+  const build = async (args: readonly string[], steps?: { readonly offset: number; readonly total: number }): Promise<void> => {
     let tail = "";
     const onOutput = (text: string): void => {
       tail = `${tail}${text}`.slice(-4_000);
       const step = buildStepIn(tail);
-      if (step === null) return;
+      if (step === null || steps === undefined) return;
+      const { offset, total } = steps;
       const at = Math.min(total, offset + Math.max(0, step - 1));
       if (at > (imageProgress?.step ?? 0)) progress({ step: at, total });
     };
@@ -358,11 +363,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       }
     }
   };
+  const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;
+  const buildArgs = (values: Readonly<Record<string, string>>): string[] => Object.entries(values).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
   const buildImage = async (): Promise<string> => {
     const files = deps.files ?? (await readSessionFiles());
     const runtime = await readFile(deps.bundlePath);
     const tags = sessionImageTags(files, runtime);
-    const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;
     if (await present(tags.session)) return tags.session;
     const context = join(deps.dir, IMAGE_DIR);
     await rm(context, { recursive: true, force: true });
@@ -374,9 +380,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const offset = base ? buildSteps(files["base.Dockerfile"]) : 0;
       const total = offset + buildSteps(files.Dockerfile);
       progress({ step: 0, total });
-      if (base) await build(["--tag", tags.base, "--file", join(context, "base.Dockerfile"), context], 0, total);
-      const buildArgs = Object.entries({ BASE: tags.base, ...SESSION_VERSIONS }).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
-      await build(["--tag", tags.session, ...buildArgs, "--file", join(context, "Dockerfile"), context], offset, total);
+      if (base) await build(["--tag", tags.base, "--file", join(context, "base.Dockerfile"), context], { offset: 0, total });
+      await build(["--tag", tags.session, ...buildArgs({ BASE: tags.base, ...SESSION_VERSIONS }), "--file", join(context, "Dockerfile"), context], { offset, total });
     } finally {
       await rm(context, { recursive: true, force: true });
     }
@@ -397,6 +402,35 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } finally {
       imageWatchers.delete(onImage);
     }
+  };
+
+  /** セッションのイメージ `session` に、要るクラウドの CLI を重ねる。どちらの Dockerfile も文脈のファイルを使わないので、組み合わせごとに別の置き場で組み立てる */
+  const buildCliImage = async (session: string, clis: readonly SessionCli[]): Promise<string> => {
+    const files = deps.files ?? (await readSessionFiles());
+    const { base } = sessionImageTags(files, await readFile(deps.bundlePath));
+    const { tag, target } = cliImage(files, session, clis);
+    if (await present(tag)) return tag;
+    const context = join(deps.dir, `${IMAGE_DIR}-${target}`);
+    const dockerfile = async (name: "base.Dockerfile" | "cli.Dockerfile"): Promise<string[]> => {
+      await writeFile(join(context, name), files[name], { mode: 0o644 });
+      return ["--file", join(context, name), context];
+    };
+    await rm(context, { recursive: true, force: true });
+    await mkdir(context, { recursive: true, mode: 0o700 });
+    try {
+      // 層を重ねた後に、土台のタグだけが片付けられていることがある
+      if (!(await present(base))) await build(["--tag", base, ...(await dockerfile("base.Dockerfile"))]);
+      await build(["--tag", tag, "--target", target, ...buildArgs({ TOOLS: base, BASE: session, ...CLI_VERSIONS }), ...(await dockerfile("cli.Dockerfile"))]);
+    } finally {
+      await rm(context, { recursive: true, force: true });
+    }
+    return tag;
+  };
+  const ensureCliImage = async (session: string, clis: readonly SessionCli[]): Promise<string> => {
+    const key = clis.join("-");
+    const building = cliImages.get(key) ?? buildCliImage(session, clis).finally(() => cliImages.delete(key));
+    cliImages.set(key, building);
+    return await building;
   };
 
   // ---- 動いているコンテナの hook ----
@@ -590,6 +624,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const usable = await version();
     if (usable !== "ready") throw new SessionFailure(usable, "");
     const tag = await ensureImage();
+    const clis = i.clis ?? [];
+    const sessionImage = clis.length === 0 ? tag : await ensureCliImage(tag, clis);
 
     step("access");
     if ((await inspect("volume", names.auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), names.auth]);
@@ -602,8 +638,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("container");
     let found = await inspectContainer(names.container, i.session_id);
-    if (i.secrets === true && found?.secrets === false) {
-      // 置き場は作るときにしか付けられない。作業も会話もボリュームにあるので、コンテナだけを作り直す
+    if (found !== null && ((i.secrets === true && !found.secrets) || clis.some((cli) => !found?.clis.includes(cli)))) {
+      // 置き場とイメージは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
       await halt(i);
       if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
       await must("container_failed", ["rm", "--force", names.container]);
@@ -618,6 +654,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         "--hostname",
         names.host,
         ...labels(i.session_id, "session"),
+        ...(clis.length === 0 ? [] : ["--label", `${CLIS_LABEL}=${clis.join(",")}`]),
         "--init",
         "--cap-drop",
         "ALL",
@@ -633,7 +670,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         ...volume(names.work, WORK),
         ...authMounts(names.auth, i.consultation === undefined ? undefined : CONSULTATION_AUTH),
         ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
-        tag,
+        sessionImage,
       ]);
       if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
     }

@@ -1,4 +1,4 @@
-import { contextUsage, LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus, type UsageLevel, usageLevel } from "@nd-factory/contracts/local-session-status";
+import { type ContextLevel, contextUsage, LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
 
 // 手元の会話の status（会話ログの外の、モデル・使用率・費用など）の並べ方・古さ（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
 // text は値だけで、単位と言葉は描く側（session-status-view.tsx）が言語に合わせて付ける
@@ -8,7 +8,7 @@ const STALE_MS = LOCAL_STATUS_STALE_SECONDS * 1000;
 export type StatusCell = {
   id: "model" | "effort" | "context" | "cost" | "limit_5h" | "limit_7d" | "updated" | "workspace" | "version" | "account";
   text: string;
-  tone: UsageLevel;
+  tone: ContextLevel;
 };
 
 /** 更新から 5 分を過ぎたか、更新の時刻が無い */
@@ -18,7 +18,8 @@ export function isStale(status: LocalSessionStatus, now: number): boolean {
 
 function contextCell(context: LocalSessionStatus["context"], stale: boolean): StatusCell | null {
   const used = contextUsage(context);
-  return used === null ? null : { id: "context", text: used.text, tone: stale ? "plain" : used.level };
+  // 上限に達した会話は動かないので値が古くなるが、止まったことは変わらない
+  return used === null ? null : { id: "context", text: used.text, tone: stale && used.level !== "reached" ? "plain" : used.level };
 }
 
 function limitCell(id: "limit_5h" | "limit_7d", value: number | undefined, stale: boolean): StatusCell | null {
@@ -31,7 +32,7 @@ const textCell = (id: StatusCell["id"], text: string | undefined): StatusCell | 
 
 const present = (cells: readonly (StatusCell | null)[]): StatusCell[] => cells.filter((cell) => cell !== null);
 
-/** ある項目だけを statusline と同じ順に並べる。古い値（更新から 5 分を過ぎたか、更新の時刻が無い）には注意の調子を付けない */
+/** ある項目だけを statusline と同じ順に並べる。古い値（更新から 5 分を過ぎたか、更新の時刻が無い）には、運用上限に達したことのほかは注意の調子を付けない */
 export function statusCells(status: LocalSessionStatus | null, now: number): { cells: readonly StatusCell[]; stale: boolean } {
   if (status === null) return { cells: [], stale: false };
   const stale = isStale(status, now);

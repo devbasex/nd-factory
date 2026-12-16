@@ -83,6 +83,12 @@ describe("statusCells", () => {
     expect(brief(statusCells({ schema: 1, updated_at: ago(0), context: { used_percentage: 85, window_size: 400000 } }, NOW).cells)).toEqual(["context:340k:note", `updated:${ago(0)}:plain`]);
   });
 
+  it("運用上限に達したことは、値が古くなっても分かる。判断開始の値を過ぎた注意は、古ければ付けない", () => {
+    const at = (used_tokens: number, updated_at: string) => statusCells({ schema: 1, updated_at, context: { used_tokens, used_percentage: 30, decide_from: 120_000, limit: 150_000 } }, NOW).cells[0];
+    expect([at(130_000, ago(0)), at(130_000, ago(STALE_MS + 1))].map((cell) => cell?.tone)).toEqual(["note", "plain"]);
+    expect([at(160_000, ago(0)), at(160_000, ago(STALE_MS + 1))].map((cell) => cell?.tone)).toEqual(["reached", "reached"]);
+  });
+
   it("status が無ければ空", () => {
     expect(statusCells(null, NOW)).toEqual({ cells: [], stale: false });
   });

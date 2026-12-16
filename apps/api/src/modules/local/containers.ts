@@ -31,7 +31,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers, supportsConsultation } from "./consultations.ts";
 import { ownMachine } from "./inputs.ts";
-import { chooseSecrets } from "./session-secrets.ts";
+import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -387,14 +387,22 @@ const startsWithSecrets = (row: SessionContainerRow): boolean => row.instruction
 // まだ終えていない指示を、作った順（セッションの ID の順）に返す。withTeams なら、使用するチームを添えて nd ランタイムに判定させ、
 // 判定できない前の版には、使用するチームの外（席を失ったか、オフにした）の start を渡さない。
 // シークレットを受け取れない前の版には、渡すシークレットのある start を渡さず、失敗にする（値の無いまま始めさせない）。
-// withConsultations でない前の版には、相談の start と push を渡さない。withRuns でない前の版には、run を渡さない
-type Supports = { readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withTeams, withSecrets, withConsultations, withRuns, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+// withConsultations でない前の版には、相談の start と push を渡さない。withRuns でない前の版には、run を渡さない。
+// withClis なら、渡すシークレットが要るクラウドの CLI を start に添える
+type Supports = { readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withTeams, withSecrets, withConsultations, withRuns, withClis, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter(startsWithSecrets);
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
   const handed = all.filter((row) => !unable.includes(row) && (withRuns || row.instruction !== "run") && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: row.consultation, ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit } : {}) } : {}) }]));
+  const clis = new Map(
+    await Promise.all(
+      handed
+        .filter((row) => withClis && startsWithSecrets(row))
+        .map(async (row) => [row.session_id, await clisFor(db, { userId: machine.user_id, projectId: row.project_id, teamId: row.team_id }, row.secret_ids ?? [])] as const),
+    ),
+  );
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: row.consultation, ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);

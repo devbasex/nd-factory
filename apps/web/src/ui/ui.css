@@ -1817,7 +1817,7 @@ main > [data-part="signout"] {
     padding-block-end: 0;
   }
   /* 入力欄に触れている間（キーボードが出ている間）は、欄とボタンと、当たるときだけの知らせを残す */
-  :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-approval-band, .nd-composer .nd-status) {
+  :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-approval-band, .nd-context-limit, .nd-composer .nd-status) {
     display: none;
   }
   /* 欄の枠の線を、画面の下端で切らない */
@@ -2222,8 +2222,8 @@ main > [data-part="signout"] {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。待機中の件数は、ほかの件数があればパネルで読む（帯の 2 つ目になるのは、ほかの件数が無いとき） */
-  .nd-queue-band[data-empty="false"] > :is(strong, [data-group="waiting"]:not(:nth-child(2))) {
+  /* 今の工程の幅を残す。待機中と前工程待ちの件数は、実行中・承認待ち・失敗の件数があればパネルで読む */
+  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="approval"], [data-group="failed"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }
 }
@@ -2290,6 +2290,18 @@ main > [data-part="signout"] {
   align-items: center;
   gap: 0 var(--space-3);
   margin-block: var(--space-1);
+}
+.nd-context-limit {
+  margin-block: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-base);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+  font-size: var(--font-size-note);
+  overflow-wrap: anywhere;
+}
+.nd-context-limit > p {
+  margin: 0;
 }
 .nd-approval-band > a {
   display: inline-flex;
@@ -2380,7 +2392,7 @@ main > [data-part="signout"] {
   background: var(--color-tone-stopped-bg);
   color: var(--color-tone-stopped-text);
 }
-.nd-usage[data-level="warn"] {
+.nd-usage:is([data-level="warn"], [data-level="reached"]) {
   padding-inline: var(--space-1);
   background: var(--color-tone-failed-bg);
   color: var(--color-tone-failed-text);

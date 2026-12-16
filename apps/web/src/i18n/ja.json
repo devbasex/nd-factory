@@ -1508,12 +1508,12 @@
         "items": {
           "aws_sso": {
             "name": "AWS（SSO の設定）",
-            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。使う前に、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。AWS CLI が必要です。",
+            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。AWS CLI は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。使う前に、会話で Claude に AWS へのログインを頼み、表示された URL とコードでログインします。自分で実行するなら、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。",
             "scope": "読み取りだけの許可セットの profile を使ってください。必要な profile だけを残し、アクセスキーは含めないでください。"
           },
           "gcp_adc": {
             "name": "Google Cloud（ユーザーの ADC）",
-            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。",
+            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。gcloud は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。セッションの中でのログインは不要で、gcloud と SDK の両方から使えます。",
             "scope": "必要なプロジェクトの閲覧者など、読み取りだけのロールを持つアカウントでログインしてください。使い終えたら gcloud auth application-default revoke で無効にします。"
           },
           "gcp_project": {
@@ -2538,12 +2538,21 @@
       "limit7d": "7 日 {{used}}%",
       "note": "（注意）",
       "warn": "（警告）",
+      "reached": "（上限）",
       "updatedAt": "{{at}}に更新",
       "staleAt": "{{at}}の値",
       "stale": "（古い値）",
       "details": "詳しく",
       "version": "Claude Code {{version}}",
       "account": "アカウント {{account}}"
+    },
+    "contextLimit": {
+      "title": "会話の量が上限に達しました（{{used}}）。故障ではありません。",
+      "relayed": "新しい会話へ切り替わるのを待っています。引継ぎが終わると自動で切り替わり、この画面のまま続けられます。それまで、Claude はほかの操作をできないことがあります。",
+      "other": "新しい会話へ切り替えると続けられます。「ndf relay」で動かしていれば、引継ぎが終わると自動で切り替わります。動かしていなければ、Claude が最後に出す引継ぎのブロックを、新しい会話へ貼ってください。",
+      "waiting_one": "裏の作業 {{count}} 件が残っていて、終わるのを待っています。",
+      "waiting_other": "裏の作業 {{count}} 件が残っていて、終わるのを待っています。",
+      "runs": "実行中の ndf run: {{runs}}"
     },
     "message": {
       "label": "PC の Claude Code へ送るメッセージ",
@@ -2617,6 +2626,7 @@
         "running": "実行中 {{count}}",
         "waiting": "待機中 {{count}}",
         "waitingUnknown": "待機中 不明",
+        "blocked": "前工程待ち {{count}}",
         "none": "実行はありません"
       },
       "group": {
@@ -2625,6 +2635,7 @@
         "running": "実行中",
         "paused": "中断",
         "waiting": "待機中",
+        "blocked": "前工程待ち",
         "other": "そのほかの状態",
         "done": "完了"
       },
@@ -2641,7 +2652,7 @@
       "result": {
         "running": "実行中",
         "queued": "待機中",
-        "blocked": "完了待ち",
+        "blocked": "前工程待ち",
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
         "asking": "承認待ち",
@@ -2656,8 +2667,8 @@
         "skipped_closed": "クローズ済みのためスキップ"
       },
       "wait": {
-        "slot": "実行枠の空き待ち",
-        "blocked_by": "{{issues}} の完了待ち",
+        "slot": "スロットが空けば開始",
+        "blocked_by": "前工程: {{issues}}",
         "account_limit": "アカウントの上限待ち",
         "auth": "再認証待ち",
         "paused": "中断中",
