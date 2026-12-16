@@ -251,7 +251,7 @@ AI がコマンドを知るように、[セッションの Claude への案内](
 
 ### 実装の Issue の案
 
-まだ起票していない。上から順に、待つものが済んだら始める。
+起票した Issue は、順に [#860](https://github.com/devbasex/nd-factory/issues/860)・[#861](https://github.com/devbasex/nd-factory/issues/861)・[#862](https://github.com/devbasex/nd-factory/issues/862)・[#863](https://github.com/devbasex/nd-factory/issues/863)・[#864](https://github.com/devbasex/nd-factory/issues/864) である。上から順に、待つものが済んだら始める。
 
 | 順 | 題 | 受け入れ条件の要点 | 待つもの |
 | --- | --- | --- | --- |
@@ -265,7 +265,7 @@ AI がコマンドを知るように、[セッションの Claude への案内](
 
 ### NDF への要望
 
-`devbasex/ai-plugins` に起票する。まだ起票していない。NDF は artifact に関与しないと決めているので、artifact の扱いは頼まない。
+`devbasex/ai-plugins` に、順に [#6332](https://github.com/devbasex/ai-plugins/issues/6332)・[#6333](https://github.com/devbasex/ai-plugins/issues/6333) として起票した。NDF は artifact に関与しないと決めているので、artifact の扱いは頼まない。
 
 | 頼むこと | 無い間の扱い |
 | --- | --- |
