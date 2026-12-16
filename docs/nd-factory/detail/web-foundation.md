@@ -3,6 +3,7 @@ covers:
   - "apps/web/index.html"
   - "apps/web/package.json"
   - "apps/web/playwright.config.ts"
+  - "apps/web/playwright.speed.config.ts"
   - "apps/web/tsconfig.json"
   - "apps/web/vite.config.ts"
   - "apps/web/public/**"

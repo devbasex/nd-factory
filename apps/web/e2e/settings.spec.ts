@@ -630,11 +630,14 @@ function measureOpenItem(id: string) {
   return { gap: Math.abs(left - name.left), outside };
 }
 
-test("設定の 3 つの区分で、開いた項目の中身の左端が項目名にそろい、中身もボタンと見出しの文言もはみ出さず、横のスクロールが出ない（#685・#690）", async ({ page }) => {
-  const wide = page.viewportSize()!;
-  for (const width of [wide.width, 390]) {
-    await page.setViewportSize({ width, height: wide.height });
-    for (const url of SETTINGS_TABS) {
+// 1 件で項目を順に開くので、区分と幅ごとに分けて短く保つ（#879）
+for (const url of SETTINGS_TABS) {
+  for (const narrow of [false, true]) {
+    const at = `${new URL(url).pathname}・${narrow ? "390 px" : "この project の幅"}`;
+    test(`設定の区分で、開いた項目の中身の左端が項目名にそろい、中身もボタンと見出しの文言もはみ出さず、横のスクロールが出ない（${at}。#685・#690）`, async ({ page }) => {
+      const size = page.viewportSize()!;
+      const width = narrow ? 390 : size.width;
+      await page.setViewportSize({ width, height: size.height });
       await page.goto(url);
       await expect(main(page).locator("[data-item]").first()).toBeVisible();
       const ids = await main(page).locator("[data-item]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-item")!));
@@ -649,9 +652,9 @@ test("設定の 3 つの区分で、開いた項目の中身の左端が項目�
         expect({ width, url, id, labels: await overflowingLabels(page) }).toEqual({ width, url, id, labels: [] });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} ${url} ${id}`).toBe(true);
       }
-    }
+    });
   }
-});
+}
 
 // 開いた項目の見出しの帯と中身のカード（#709）。描いた色から、帯の背景・閉じた見出しの背景・カードの枠と背景・開閉の印の向き・
 // 帯とカードの上の文字の対比を測る

@@ -7,6 +7,7 @@
     "build": "vite build && node scripts/build-sw.ts && node scripts/check-dummy-free.ts",
     "preview": "vite preview",
     "e2e": "playwright test",
+    "e2e:speed": "playwright test --config playwright.speed.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
