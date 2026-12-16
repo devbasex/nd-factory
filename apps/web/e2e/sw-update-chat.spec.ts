@@ -61,10 +61,10 @@ async function pass(page: Page, seconds: number): Promise<void> {
     await page.waitForTimeout(100);
   }
 }
-const expectSwitched = async (page: Page) => {
+const expectSwitched = async (page: Page, shown = 5_000) => {
   // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ
   await expect.poll(() => marked(page).catch(() => true), { timeout: 15_000 }).toBe(false);
-  await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
+  await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible({ timeout: shown });
 };
 
 // この版では読めない応答を返し、古い版の知らせを出す
@@ -237,7 +237,8 @@ test("設定の値の応答が返らない間に押しても、新しい版に�
   delivery.configHang();
   await page.evaluate(() => void fetch("/config.json").catch(() => {}));
   await press();
-  await expectSwitched(page);
+  // 読み直した画面は、Service Worker が設定の値を待つ上限（CONFIG_MS の 5 秒）を過ぎ、保存した値に替えてから出る
+  await expectSwitched(page, 15_000);
   expect(await shells(page)).toEqual([`nd-shell-${next.version}`]);
 });
 
