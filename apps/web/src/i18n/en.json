@@ -1780,6 +1780,13 @@
       "compactSummary": "Summary",
       "systemError": "Error",
       "systemWarning": "Warning",
+      "taskNotice": {
+        "done": "Background task finished",
+        "failed": "Background task failed",
+        "stopped": "Background task stopped",
+        "progress": "Background task update",
+        "line": "{{status}}: {{name}}"
+      },
       "internal": "{{count}} internal lines",
       "sidechain": "Subagent conversation ({{agentId}})",
       "rawBlock": "Block in an unknown shape",

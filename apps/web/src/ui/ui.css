@@ -570,14 +570,23 @@ textarea {
   font-size: var(--font-size-body);
   line-height: 1.5;
 }
-.nd-tool-card > .nd-disclosure > .nd-disclosure-head {
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head {
   flex-wrap: nowrap;
 }
-.nd-tool-card > .nd-disclosure > .nd-disclosure-head > button {
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head > button {
   margin-inline-start: calc(var(--space-2) * -1);
+}
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head > button,
+.nd-task-notice > p {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.nd-task-notice > p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
 }
 .nd-tool-card .nd-badge {
   flex: none;
