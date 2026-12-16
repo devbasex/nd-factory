@@ -925,6 +925,12 @@
       "source": "docs/nd-factory/mission-mode.md"
     },
     {
+      "term": "1 人だけのチーム",
+      "context": "identity",
+      "meaning": "仕事のリポジトリを置く専用のチーム。席は本人の 1 つだけで、招待もプロジェクトの割り当ての移しもできない。印はチームの作成でだけ付く。席が 1 つの普通のチームとは違う",
+      "source": "docs/nd-factory/detail/work-repository.md"
+    },
+    {
       "term": "仕事のリポジトリ",
       "context": "project",
       "meaning": "利用者が、雑多な構想や業務をためる自分のリポジトリ。専用の 1 人のチームのプロジェクトとして登録し、nd-factory では本人だけが見られる。1 人に 1 つ",

@@ -81,6 +81,9 @@ const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.t
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
 
+// 仕事のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
+
 export type AppDeps = {
   i18n: I18n;
   connectivity: Connectivity;
@@ -255,7 +258,7 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
   return {
     projectNames: new Map((projects ?? []).map((p) => [p.project_id, p.name])),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
-    teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role })),
+    teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role, ...(t.solo === true ? { solo: t.solo } : {}) })),
     ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
     role: (project) => roleFor(route, params, teams, project),
   };
@@ -369,6 +372,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R19: routed("R19", MachinesScreen),
   R20: routed("R20", MachineRegisterScreen),
   R22: routed("R22", DocumentsScreen),
+  R24: routed("R24", ThemeScreen),
 };
 
 // 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。

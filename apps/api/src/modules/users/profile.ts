@@ -5,6 +5,7 @@ import { replaceIfVersion } from "@nd-factory/core/conditional-write";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 
 // users.get・users.update（詳細設計「利用者のモジュール」）。
@@ -55,6 +56,8 @@ export const usersGetHandler =
       else if (typeof sk === "string" && sk.startsWith("LOGIN#")) logins.push(mustRead(loginCodec, raw));
     }
     if (user === null || logins.length === 0) throw new Error("利用者の行かログインの組が無い");
+    // 委任には、選んだ範囲の外にあるかもしれない仕事のリポジトリを知らせない（I36）
+    const work = ctx.principal.kind === "human" && user.work_project_id !== undefined ? await workProjectOf(ctx.db, userId) : null;
     const currentSub = ctx.principal.kind === "human" ? ctx.principal.cognitoSub : null;
     logins.sort((a, b) => (a.linked_at < b.linked_at ? -1 : a.linked_at > b.linked_at ? 1 : a.subject < b.subject ? -1 : 1));
     return {
@@ -75,6 +78,7 @@ export const usersGetHandler =
             bound_auth_time: l.bound_auth_time,
             delete_pending: reservation !== null && reservation.idp === l.idp && reservation.subject === l.subject,
           })),
+          ...(work === null ? {} : { work_project_id: work.row.project_id }),
           version: user.version,
         },
       },

@@ -8,7 +8,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { activeSessions, stopTransferSessions } from "../local/project-sessions.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
-import { readTeam } from "../teams/teams.ts";
+import { isSolo, readTeam } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { primaryClaim } from "./primary-repository.ts";
 import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
@@ -117,6 +117,7 @@ export const transfersCreateHandler =
     if (item.to_team_id === owned.teamId) return refuse(400, "item_invalid");
     // 席の無いチームは、無いチームと同じ応答にする
     if ((await seatOf(ctx.db, item.to_team_id, owned.person)) === null) return refuse(404, "not_found");
+    if ((await isSolo(ctx.db, owned.teamId)) || (await isSolo(ctx.db, item.to_team_id))) return refuse(409, "team_solo");
     const transferId = newId("trf", deps.clock);
     const now = deps.clock.iso();
     const next: ProjectRow = { ...row, transfer_in_progress: transferId, transfer_pending: TRANSFER_PENDING, transfer_to_team_id: item.to_team_id, transfer: { confirmed_by: owned.person, created_at: now } };
@@ -134,6 +135,7 @@ export const transfersAcceptHandler =
     const item = raw as { readonly transfer_id: string; readonly team_id: Id<"team">; readonly version: number };
     const owned = await ownedTeam(ctx, item.team_id);
     if (!owned.ok) return owned.refused;
+    if (await isSolo(ctx.db, item.team_id)) return refuse(409, "team_solo");
     const project = (await transferring(ctx.db, item.team_id)).find((p) => p.row.transfer_in_progress === item.transfer_id);
     const transfer = project === undefined ? null : transferOf(project.row);
     if (project === undefined || transfer === null || transfer.withdrawn) return refuse(404, "not_found");

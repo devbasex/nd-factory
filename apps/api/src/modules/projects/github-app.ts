@@ -20,8 +20,10 @@ const JWT_TTL_S = 540;
 const JWT_SKEW_S = 60;
 
 type GithubRepository = { readonly repository_id: number; readonly name: string };
+// private は、GitHub で private と確かめられたか。公開・組織の内部への公開・分からないものは偽
+type InstalledRepository = GithubRepository & { readonly private: boolean };
 type UserInstallation = { readonly installation_id: number; readonly account: string; readonly repositories: readonly GithubRepository[] };
-export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly GithubRepository[] };
+export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly InstalledRepository[] };
 
 export type GithubIssue = { readonly number: number; readonly title: string; readonly url: string; readonly author: string | null; readonly milestone: string | null; readonly updated_at: string };
 // 先頭のコミットの検査をまとめた値。検査が 1 つも無ければ none
@@ -313,7 +315,8 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       if (suspendedAt != null) return { account: login, state: "suspended", repositories: [] };
       const { token } = okBody(await call("post", `/app/installations/${installationId}/access_tokens`, jwt));
       if (typeof token !== "string") throw new Error("GitHub の導入の token の形が違う");
-      return { account: login, state: "active", repositories: repositoriesOf((await listAll("/installation/repositories", "repositories", token)) as readonly unknown[]) };
+      const entries = (await listAll("/installation/repositories", "repositories", token)) as readonly unknown[];
+      return { account: login, state: "active", repositories: repositoriesOf(entries).map((r, k) => ({ ...r, private: fieldsOf(entries[k])["visibility"] === "private" })) };
     },
 
     async openIssues(installationId, repository, after) {

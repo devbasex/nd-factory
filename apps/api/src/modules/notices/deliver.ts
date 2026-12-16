@@ -4,7 +4,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
-import { load, loadAll, type Loaded, loadProject } from "../projects/rows.ts";
+import { load, loadAll, type Loaded, loadProject, workProjectOf } from "../projects/rows.ts";
 import { canSee } from "./create.ts";
 import { NOTICE_TTL_MS, noticeUrl, type Sender, type SendResult } from "./send.ts";
 
@@ -45,8 +45,11 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   const expired = clock.epochMs() - Date.parse(notice.occurred_at) > NOTICE_TTL_MS;
   const language = await languageOf(db, notice.user_id);
   // 名前を読むのは、詳しい内容を出す通知先があるときだけ
-  const project = destinations.some((d) => d.row.show_details === true) ? (await loadProject(db, notice.project_id))?.row.name : undefined;
-  const message = { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.notice_id, issues: notice.issue_numbers, details: { project, title: notice.issue_title } };
+  const detailed = destinations.some((d) => d.row.show_details === true);
+  // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を載せない（I36）
+  const hidden = detailed && (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
+  const project = detailed && !hidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
+  const message = { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.notice_id, issues: hidden ? [] : notice.issue_numbers, details: { project, title: hidden ? undefined : notice.issue_title } };
   const sent = await Promise.all(
     destinations.map(async (read): Promise<[string, NoticeRow["deliveries"][string]]> => {
       if (expired) return [read.row.destination_id, { state: "skipped", attempts: 0 }];

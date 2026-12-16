@@ -22,6 +22,8 @@ export const userRow = overwriteRow(1, {
   display_name: z.string().max(32),
   language: languageTag.optional(),
   time_zone: timeZone.optional(),
+  // 仕事のリポジトリのプロジェクト。1 人に 1 つで、プロジェクトの行には印を付けない。アーカイブした後も残る
+  work_project_id: idOf("prj").optional(),
   created_at: utcDateTime,
 });
 export type UserRow = z.infer<typeof userRow>;

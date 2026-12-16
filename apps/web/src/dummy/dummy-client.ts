@@ -31,6 +31,9 @@ import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations
 import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import documentsGet from "@nd-factory/contracts/generated/dummy/documents.get.json";
 import documentsList from "@nd-factory/contracts/generated/dummy/documents.list.json";
+import themesGet from "@nd-factory/contracts/generated/dummy/themes.get.json";
+import themesList from "@nd-factory/contracts/generated/dummy/themes.list.json";
+import workRepositoriesCreate from "@nd-factory/contracts/generated/dummy/work_repositories.create.json";
 import documentsSearch from "@nd-factory/contracts/generated/dummy/documents.search.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
@@ -191,6 +194,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "documents.list": documentsList as DummyDoc,
   "documents.get": documentsGet as DummyDoc,
   "documents.search": documentsSearch as DummyDoc,
+  "work_repositories.create": workRepositoriesCreate as DummyDoc,
+  "themes.list": themesList as DummyDoc,
+  "themes.get": themesGet as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "allowed_domains.list": allowedDomainsList as DummyDoc,
