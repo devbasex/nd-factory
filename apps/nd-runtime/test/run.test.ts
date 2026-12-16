@@ -2452,3 +2452,59 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect(existsSync(fileOf("message"))).toBe(false);
   });
 });
+
+describe("runCommand: 1 つの種類の送信だけが通らない（#917）", () => {
+  const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+  it.each<[string, string, string, (server: Harness["server"]) => void]>([
+    // 「PC だけ」の場所の読み取り
+    ["ndf設定", "ndf_setting_reports/create", "settings", () => undefined],
+    ["セッションの知らせ", "session_reports/create", "session_reports", (server) => void server.sessionInstructions.push({ session_id: id, generation: 1, kind: "stop", repository: "acme/web", branch: null, confirmed: null })],
+    ["承認", "approval_answer_results/create", "answer_results", (server) => void server.answers.push({ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: id, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null })],
+  ])("%sが 503 を返し続けても、会話のチャンクとハートビートが届く", async (_name, route, kind, arrange) => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server, times, docker } = h;
+    const settings: CommandRunner = async (args, opts) => {
+      if (!args.includes("settings")) return await docker.run(args, opts);
+      const items = args.at(-1) === "list" ? [{ kind: "setting", key: "sample.limit", value: 5, scope: "pc", unused: [] }] : [];
+      return { code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.3.20" } }), stderr: "" };
+    };
+    const sessionDocker: CommandRunner = async (args) => ({ code: ["version", "ps", "image"].includes(args[0] ?? "") ? 0 : 1, stdout: args[0] === "version" ? "29.0.0" : "", stderr: "" });
+    arrange(server);
+    server.unavailable.add(route);
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start({ collector: createCollectorContext(settings, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const timesOf = (suffix: string): number[] => times.filter((_at, i) => server.paths[i]!.endsWith(suffix));
+    const gaps = (at: number[]): number[] => at.slice(1).map((value, i) => value - at[i]!);
+    await h.runUntil(() => timesOf(route).length >= 3);
+    await appendFile(path, jsonlLine(2));
+    await h.runFor(200_000);
+    expect(server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
+    expect(Math.max(...gaps(timesOf("heartbeats/create")))).toBeLessThanOrEqual(72_000);
+    // 通らない種類だけを、倍ずつ 60 秒まで空ける
+    const failed = gaps(timesOf(route));
+    for (const [i, gap] of failed.entries()) expect(gap).toBeGreaterThanOrEqual(Math.min(4_000 * 2 ** i, 60_000));
+    expect(failed.length).toBeGreaterThanOrEqual(5);
+    const logged = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "send_failed");
+    expect(logged.length).toBeGreaterThan(0);
+    for (const line of logged) expect(line).toMatchObject({ kind, reason: "503" });
+    // 直れば届く
+    server.unavailable.clear();
+    await h.runUntil(() => server.settingReports.length + server.sessionReports.length + server.answerResults.length > 0, 200);
+    expect(server.invalid).toBe(0);
+  });
+
+  it.each([["heartbeats/create", "local_messages/create"], ["local_messages/create", "heartbeats/create"]])("%s だけが 503 でも、%s は届く", async (broken, other) => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    server.unavailable.add(broken);
+    await appendFile(path, jsonlLine(2));
+    const before = server.paths.length;
+    await h.runFor(200_000);
+    const sent = server.paths.slice(before);
+    expect(sent.some((p) => p.endsWith(other))).toBe(true);
+    expect(sent.filter((p) => p.endsWith(broken)).length).toBeLessThanOrEqual(8);
+  });
+});

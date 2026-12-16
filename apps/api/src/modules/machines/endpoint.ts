@@ -1,6 +1,7 @@
 import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
+import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { ApprovalMachineRoutes } from "../decisions/session.ts";
 import { heartbeatsCreate, ownerNameOf } from "./heartbeats.ts";
@@ -94,8 +95,10 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
     const requestId = event.requestContext.requestId;
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
     const response = await handle(event, deps, local, approvals, log).catch((error: unknown) => {
-      log.error("エンドポイント machine の処理が投げた", { error: error instanceof Error ? error.name : "unknown" });
-      return problem(503, "unavailable");
+      const cause = error instanceof Error && error.cause instanceof Error ? { cause: error.cause.name } : {};
+      log.error("エンドポイント machine の処理が投げた", { operation: operationByRoute(event.rawPath)?.name ?? null, error: error instanceof Error ? error.name : "unknown", ...cause });
+      // nd ランタイムは 5xx を同じ中身で送り直し、4xx を送り直さない
+      return isContentRejected(error) ? problem(422, "content_rejected") : problem(503, "unavailable");
     });
     return await signed(event, response, deps, log);
   };

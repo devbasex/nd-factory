@@ -945,7 +945,8 @@ describe("runCommand: セッションのコンテナの指示", () => {
     server.signer = null;
     server.sessionInstructions = [instruction({ generation: 2, kind: "stop" })];
     const before = server.paths.length;
-    await h.runFor(1_800_000);
+    // 間隔が上限の 60 秒に達した後も、何度も送り直すだけの長さ
+    await h.runFor(600_000);
     expect(server.paths.length).toBeGreaterThan(before);
     expect(server.paths.slice(before)).not.toContain("/v1/machine/session_instructions/list");
     expect(docker.containers.get(NAMES.container)?.running).toBe(true);

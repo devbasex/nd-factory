@@ -10,14 +10,19 @@ export const DISCONNECTED_INTERVAL_MS = 15_000;
 
 type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "session_secrets" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
 
+/** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
+export type SendBackoff = { untilMs: number; delayMs: number };
+
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
   lastRequestAtMs: number | null;
   lastRequestKind: Exclude<SendKind, "wait"> | null;
   /** 直前のハートビートを送った時刻。まだ送っていなければ null */
   lastHeartbeatAtMs: number | null;
-  /** 429 `request_limit` の待ちの終わり。すべての要求を止める */
+  /** 429 `request_limit` と、つながらないときの待ちの終わり。すべての要求を止める */
   blockedUntilMs: number;
+  /** 送れなかった種類の待ち。その種類だけを止め、ほかは先に送る */
+  backoffs: ReadonlyMap<SendView["lastRequestKind"], SendBackoff>;
   /** 429 `storage_limit` の待ちの終わり。チャンクの要求だけを止める */
   chunksBlockedUntilMs: number;
   paused: boolean;
@@ -73,51 +78,56 @@ export type SendDecision = { kind: SendKind; atMs: number };
 
 /** 次に送るものと、送ってよい時刻。`wait` 以外は `atMs` が今の時刻（すぐに送る） */
 export function nextSend(s: SendView, nowMs: number): SendDecision {
-  const wait = (atMs: number): SendDecision => ({ kind: "wait", atMs });
+  const openAt = (kind: Exclude<SendKind, "wait">): number => s.backoffs.get(kind)?.untilMs ?? 0;
+  const open = (kind: Exclude<SendKind, "wait">): boolean => nowMs >= openAt(kind);
+  // 止めている種類を送ってよくなったら、選び直す
+  const wait = (atMs: number): SendDecision => ({ kind: "wait", atMs: Math.min(atMs, ...[...s.backoffs.values()].map((b) => b.untilMs).filter((until) => until > nowMs)) });
   const go = (kind: Exclude<SendKind, "wait">): SendDecision => ({ kind, atMs: nowMs });
 
-  if (s.lastRequestAtMs !== null && nowMs < s.lastRequestAtMs + REQUEST_SPACING_MS) return wait(s.lastRequestAtMs + REQUEST_SPACING_MS);
-  if (nowMs < s.blockedUntilMs) return wait(s.blockedUntilMs);
+  if (s.lastRequestAtMs !== null && nowMs < s.lastRequestAtMs + REQUEST_SPACING_MS) return { kind: "wait", atMs: s.lastRequestAtMs + REQUEST_SPACING_MS };
+  if (nowMs < s.blockedUntilMs) return { kind: "wait", atMs: s.blockedUntilMs };
 
-  const sinceHeartbeat = s.lastHeartbeatAtMs === null ? Number.POSITIVE_INFINITY : nowMs - s.lastHeartbeatAtMs;
-  const nextHeartbeatAt = s.lastHeartbeatAtMs === null ? nowMs : s.lastHeartbeatAtMs + HEARTBEAT_INTERVAL_MS;
+  const heartbeatAfter = (ms: number): number => Math.max(s.lastHeartbeatAtMs === null ? nowMs : s.lastHeartbeatAtMs + ms, openAt("heartbeat"));
+  const nextHeartbeatAt = heartbeatAfter(HEARTBEAT_INTERVAL_MS);
+  const latestHeartbeatAt = heartbeatAfter(HEARTBEAT_MAX_DELAY_MS);
 
-  if (sinceHeartbeat < HEARTBEAT_MAX_DELAY_MS) {
-    if (s.answerResultsDue) return go("answer_results");
-    if (s.answersDue) return go("answers");
-    if (s.sessionReportsDue) return go("session_reports");
-    if (s.sessionSecretsDue) return go("session_secrets");
-    if (s.sessionInstructionsDue) return go("session_instructions");
+  if (nowMs < latestHeartbeatAt) {
+    if (s.answerResultsDue && open("answer_results")) return go("answer_results");
+    if (s.answersDue && open("answers")) return go("answers");
+    if (s.sessionReportsDue && open("session_reports")) return go("session_reports");
+    if (s.sessionSecretsDue && open("session_secrets")) return go("session_secrets");
+    if (s.sessionInstructionsDue && open("session_instructions")) return go("session_instructions");
     // 画面の人が待っているので、承認資料より先に送る
-    if (s.authReportsDue) return go("auth_reports");
-    if (s.authLoginsDue) return go("auth_logins");
-    if (s.approvalDue) return go("approval");
-    if (s.runtimeUpdateDue) return go("runtime_update");
+    if (s.authReportsDue && open("auth_reports")) return go("auth_reports");
+    if (s.authLoginsDue && open("auth_logins")) return go("auth_logins");
+    if (s.approvalDue && open("approval")) return go("approval");
+    if (s.runtimeUpdateDue && open("runtime_update")) return go("runtime_update");
     // 画面の人が待っている
-    if (s.settingResultsDue) return go("setting_results");
-    if (s.settingChangesDue) return go("setting_changes");
-    if (s.settingsAsked) return go("heartbeat");
-    if (s.settingsDue) return go("settings");
+    if (s.settingResultsDue && open("setting_results")) return go("setting_results");
+    if (s.settingChangesDue && open("setting_changes")) return go("setting_changes");
+    if (s.settingsAsked && open("heartbeat")) return go("heartbeat");
+    if (s.settingsDue && open("settings")) return go("settings");
   }
-  if (s.paused) return sinceHeartbeat >= HEARTBEAT_INTERVAL_MS ? go("heartbeat") : wait(nextHeartbeatAt);
+  if (s.paused) return nowMs >= nextHeartbeatAt ? go("heartbeat") : wait(nextHeartbeatAt);
 
   if (!s.wsConnected && s.wsRetryAtMs !== null && nowMs >= s.wsRetryAtMs) return go("connect");
-  if (sinceHeartbeat >= HEARTBEAT_MAX_DELAY_MS) return go("heartbeat");
+  if (nowMs >= latestHeartbeatAt) return go("heartbeat");
   // 画面の人が待っているので、会話のチャンクより先に送る
-  if (s.resultsDue) return go("results");
-  if (s.inputsDue) return go("inputs");
+  if (s.resultsDue && open("results")) return go("results");
+  if (s.inputsDue && open("inputs")) return go("inputs");
   const storageBlocked = nowMs < s.chunksBlockedUntilMs;
-  if (sinceHeartbeat >= HEARTBEAT_INTERVAL_MS && (!s.hasPending || storageBlocked)) return go("heartbeat");
+  // 送ってよいバイト列があるか。チャンクを止めている間は、無いものとしてハートビートを先に送る
+  const sendable = s.hasPending && !storageBlocked && open("chunk");
+  if (nowMs >= nextHeartbeatAt && !sendable) return go("heartbeat");
   if (storageBlocked) return wait(Math.min(s.chunksBlockedUntilMs, nextHeartbeatAt));
-  if (s.lastRequestKind === "chunk" && s.roundRemaining) return go("chunk");
-  if (s.wakePending) return s.hasPending ? go("chunk") : go("heartbeat");
-  if (s.unreported) return go("heartbeat");
-  const nextRoundAt = s.lastRoundAtMs === null ? nowMs : s.lastRoundAtMs + s.intervalMs;
+  if (s.lastRequestKind === "chunk" && s.roundRemaining && open("chunk")) return go("chunk");
+  if (s.wakePending && sendable) return go("chunk");
+  if ((s.wakePending || s.unreported) && open("heartbeat")) return go("heartbeat");
+  const nextRoundAt = Math.max(s.lastRoundAtMs === null ? nowMs : s.lastRoundAtMs + s.intervalMs, openAt("chunk"));
   if (nowMs >= nextRoundAt) return go("chunk");
   const reconnectAt = !s.wsConnected && s.wsRetryAtMs !== null ? s.wsRetryAtMs : Number.POSITIVE_INFINITY;
   // 送っていないバイト列がある間は、ハートビートを 70 秒まで後に回す（60 秒の時点では、次の回のほうが先に来る）
-  const heartbeatAt = s.hasPending && s.lastHeartbeatAtMs !== null ? s.lastHeartbeatAtMs + HEARTBEAT_MAX_DELAY_MS : nextHeartbeatAt;
-  return wait(Math.min(nextRoundAt, heartbeatAt, reconnectAt));
+  return wait(Math.min(nextRoundAt, sendable ? latestHeartbeatAt : nextHeartbeatAt, reconnectAt));
 }
 
 export type BatchChunk = {

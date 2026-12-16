@@ -1,6 +1,8 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, readMarkCodec, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
+import { WriteConversionError } from "@nd-factory/core/conditional-write";
+import { createLogger } from "@nd-factory/core/log";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import { generateKeyPairSync, sign as signDer } from "node:crypto";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -472,6 +474,29 @@ describe("版・要求の数・経路", () => {
     expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
     const retry = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
     expect(retry.statusCode).toBe(200);
+  });
+});
+
+describe("処理が投げたときの応答とログ（#917）", () => {
+  const failing = async (thrown: Error) => {
+    const e = await newEnv();
+    const lines: string[] = [];
+    const db = { ...e.deps.db, transactWrite: async () => Promise.reject(thrown) };
+    const deps = { ...e.deps, db, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
+    const response = await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), approvalMachineRoutes) }, { body: heartbeatBody({}, e.key) });
+    return { response, logged: lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "エンドポイント machine の処理が投げた") };
+  };
+
+  it("変換の例外は 503 にせず 422 を返し、操作の名前と例外の名前をログに出す", async () => {
+    const { response, logged } = await failing(new WriteConversionError("書く値を変換できない", { cause: new RangeError("値") }));
+    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([422, "content_rejected"]);
+    expect(logged).toMatchObject({ operation: "machine.heartbeats.create", error: "WriteConversionError", cause: "RangeError" });
+  });
+
+  it("届かない失敗は 503 のままで、包む前の例外の名前もログに出す", async () => {
+    const { response, logged } = await failing(Object.assign(new Error("slow"), { name: "ThrottlingException" }));
+    expect(response.statusCode).toBe(503);
+    expect(logged).toMatchObject({ operation: "machine.heartbeats.create", error: "WriteUnavailableError", cause: "ThrottlingException" });
   });
 });
 
