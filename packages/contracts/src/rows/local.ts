@@ -570,6 +570,8 @@ export const ndfAuthStatus = z.strictObject({
   // 使用率（%）と戻る時刻。分からなければ null
   usage_percent: z.int().min(0).max(100).nullable(),
   resets_at: utcDateTime.nullable(),
+  // GitHub のログインに、CI の定義を変える権限（workflow）が無い。有るときと、権限の一覧を読めないときは付けない（#781）
+  workflow_missing: z.literal(true).optional(),
 });
 export type NdfAuthStatus = z.infer<typeof ndfAuthStatus>;
 export const NDF_AUTHS_MAX = 32;
