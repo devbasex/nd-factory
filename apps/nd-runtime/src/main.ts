@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
-import { devContainersCommand } from "./dev-containers.ts";
+import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
@@ -43,7 +43,8 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 画面に出す開発コンテナと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
-  hook-install                               開発コンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
+  dev-containers input <on|off>              開発コンテナの会話への、画面からの送信と回答を許可する・止める（既定は off）
+  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
@@ -78,7 +79,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
   if (command === "statusline") return await statuslineCommand(io, deps.relayRoot);
   const uid = deps.uid ?? process.getuid?.();
   const isHookSetup = command === "hook-install" || command === "hook-uninstall";
-  // 開発コンテナの中では、root で Claude Code を動かすことがある
+  // コンテナの中では、root で Claude Code を動かすことがある
   const rootAllowed = command === "collect" || (isHookSetup && (await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT)) !== null);
   if (!rootAllowed && uid === 0) {
     io.err("root（sudo）では動かしません。自分の OS ユーザーで、sudo を付けずに実行してください");
@@ -178,9 +179,12 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return command === "pause" ? await pauseCommand(dir, io) : await resumeCommand(dir, io);
       }
       case "dev-containers": {
+        if (rest[0] === "input" && rest.length === 2 && (rest[1] === "on" || rest[1] === "off")) {
+          return await devContainersInputCommand(stateDir(io.platform, io.env, io.home), rest[1] === "on", io);
+        }
         const add = rest[0] === "add" ? rest[1] : null;
         if (add === undefined || rest.length !== (add === null ? 0 : 2)) {
-          io.err("dev-containers か dev-containers add <名前> の形で実行してください");
+          io.err("dev-containers か dev-containers add <名前> か dev-containers input <on|off> の形で実行してください");
           return EXIT_USAGE;
         }
         return await devContainersCommand(stateDir(io.platform, io.env, io.home), add, io);

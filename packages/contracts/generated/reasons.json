@@ -2104,6 +2104,10 @@
         "status": 403
       },
       {
+        "code": "local_machine_read_only",
+        "status": 409
+      },
+      {
         "code": "question_closed",
         "status": 409
       }

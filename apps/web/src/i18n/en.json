@@ -282,6 +282,7 @@
       "inference_not_allowed": "This inference option is not available",
       "currency_mismatch": "The spend and the cap are in different currencies",
       "local_readonly": "Issue run conversations are read-only",
+      "local_machine_read_only": "Conversations in this dev container are view only. Run `nd-runtime dev-containers input on` on the machine to send and answer",
       "question_closed": "This question was already answered in the terminal or has closed",
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "primary_repository_missing": "Choose one primary repository",
@@ -819,21 +820,7 @@
         "register": "Run the following and paste the token when asked",
         "install": "Then install it as a background service",
         "noRelay": "To keep a conversation from being sent, start it with",
-        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
-        "containerTitle": "For development container users",
-        "collector": "Start the collector container (once per computer)",
-        "collectorCompose": "To start it with compose, write",
-        "devcontainer": "Lines to add to the development container definition (devcontainer.json)",
-        "devCompose": "Lines to add to the development container definition (compose)",
-        "script": "Setup script (save it as nd-relay-container-setup.sh next to the container definition)",
-        "logsScript": "Script that backs up and restores conversation logs (save it as nd-relay-logs.sh in the same directory as the setup script)",
-        "stopFirst": "Adding these lines recreates the development container, and conversation logs kept only inside the container are deleted. Before you recreate it, stop every Claude Code running in that container and back up the logs to your computer as follows",
-        "devcontainerSetup": "With devcontainer.json, back up, rebuild, then restore. Run the commands on your computer, in the directory that has the two scripts. Replace dev with the name of your development container shown by `docker ps`, and vscode with the user that runs Claude Code",
-        "devcontainerSave": "1. Before rebuilding, back up the conversation logs. A new development container does not need the backup or the restore",
-        "devcontainerRestore": "2. After the backup finishes, rebuild the development container. The setup script runs automatically. Then restore the logs before you start Claude Code. If the container name has changed, replace dev with the new name",
-        "devComposeSetup": "With compose, run the following on your computer, in the directory that has the compose file and the two scripts. It backs up the logs, recreates the container, restores the logs and runs the setup, and stops if any step fails. Replace dev with the service name of your development container. At the end, a new shell opens inside the container",
-        "backupHelp": "The backup stays in your home directory as nd-relay-logs-dev.tar. Delete it after you confirm that you can read your earlier conversations on the screen",
-        "containerHook": "In either case, after the setup, run the following on your computer to install the hook for Claude Code in the development container. Run it again whenever you recreate the container. Replace dev with the name of your development container shown by `docker ps`, and vscode with the user that runs Claude Code"
+        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude"
       },
       "setup": {
         "osLabel": "Operating system of the machine",
@@ -1902,6 +1889,7 @@
       "lastReceived": "Last received",
       "lastRead": "Last read",
       "readOnly": "An issue run conversation is read-only",
+      "devContainerReadOnly": "Conversations in this dev container are view only. To also send messages and answer questions from the screen, run this command once in a terminal on the machine ({{machine}})",
       "empty": "No messages yet",
       "older": "Read older messages",
       "olderFailed": "Could not read older messages",
@@ -2544,8 +2532,10 @@
         },
         "missing": "If a container is not listed",
         "missingHelp": "Containers without Claude Code, and containers that cannot be confirmed as yours, are not shown. Run `nd-runtime dev-containers` on the machine to see why.",
-        "shownCount": "Running ・ showing {{count}} conversations ・ view only",
-        "shownNone": "Running ・ no conversations yet. They appear from the next message ・ view only",
+        "shownCount": "Running ・ showing {{count}} conversations",
+        "shownNone": "Running ・ no conversations yet. They appear from the next message",
+        "canSend": "can send",
+        "viewOnly": "view only",
         "show": "Show conversations",
         "hide": "Stop showing",
         "showRequested": "Asked the machine to start showing conversations",
@@ -2563,7 +2553,11 @@
           "ok": "Show",
           "cancel": "Cancel"
         },
-        "readOnlyNote": "Conversations you start showing here are view only. You cannot send messages or answer questions from the screen yet."
+        "input": {
+          "title": "Sending and answering from the screen",
+          "on": "Allowed. Run `nd-runtime dev-containers input off` on the machine to go back to view only.",
+          "off": "View only for now. To also send messages and answer questions, run this command once in a terminal on the machine (nd runtime 0.7.0 or later)."
+        }
       },
       "limits": "Concurrency limit",
       "teams": "Teams to use",

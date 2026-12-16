@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 // セッションのコンテナのイメージの中身（docs/nd-factory/detail/machines.md の「イメージ」）。
 // 土台（版の決まった道具）と、その上に重ねる層（Claude Code・Codex・Kiro・NDF・コンテナの中の手順）の 2 段で、どちらもタグに中身の要約値を入れる
 
-/** イメージの組み立てに使うファイル（`session/` と、開発コンテナの設置の手順）。束ねるときに文字列として埋める */
+/** イメージの組み立てに使うファイル（`session/` と、会話ログの置き場を用意する手順）。束ねるときに文字列として埋める */
 const SESSION_FILES = {
   "base.Dockerfile": "session/base.Dockerfile",
   Dockerfile: "session/Dockerfile",

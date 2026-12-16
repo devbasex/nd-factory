@@ -291,6 +291,8 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
 
 test("R19 の開発コンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792）", async ({ page }) => {
   const world = newWorld();
+  // PC で打つコマンド（#794）も出す
+  world.machine["dev_container_input"] = false;
   const container = (name: string, state: string) => ({ docker_container_id: name.charAt(0).repeat(64), name, source: { kind: "devcontainer", name: "f".repeat(128) }, state, requested: null });
   const states = ["not_installed", "shown", "install_failed", "node_missing", "read_only", "stopped"];
   world.replies["dev_containers.list"] = listOf([{ machine_id: world.machine["machine_id"], items: states.map((state, i) => container(`${i}${"x".repeat(127)}`, state)), reported_at: new Date().toISOString() }]);
@@ -302,8 +304,9 @@ test("R19 の開発コンテナは、どの状態も、切れ目の無い長い�
   await expect(panel.getByText("コンテナは再作成しません")).toBeVisible();
   await panel.getByText("一覧に無いコンテナがあるとき").click();
   await expect(panel.getByText("理由を確認できます")).toBeVisible();
+  await expect(panel.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
   expect(await fits(page)).toBe(true);
-  // 枠の中でも、はみ出して隠れる行が無い
-  expect(await panel.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.tagName))).toEqual([]);
+  // 枠の中でも、はみ出して隠れる行が無い（コマンドは、枠の中を横に送って読む）
+  expect(await panel.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((e) => e.closest(".nd-scroll") === null && e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.tagName))).toEqual([]);
   expect(await smallTargets(page)).toEqual([]);
 });

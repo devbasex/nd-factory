@@ -7,6 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
+import { DevContainerInputCommands } from "./shared/dev-container-input.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -14,6 +15,7 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R19 の「開発コンテナ」の項目（#792。machines.md の「開発コンテナの一覧」）。PC が自分のものと確かめたコンテナだけが届く。
 // 外したコンテナがあることは分からないので、件数を出さず、PC で打つコマンドを案内する。
+// 画面からの送信と回答（#794）は、PC で許す。ここからは許せない。
 // 会話の表示を始める・やめる（#793）は、押した後に PC が済ませるまで「準備しています」と出し、短い間隔で読み直す
 
 type DevContainerList = ListRow<"dev_containers.list">;
@@ -73,13 +75,14 @@ export function DevContainersSummary({ value }: Pick<DevContainersRead, "value">
 }
 
 type PanelProps = DevContainersRead & {
+  readonly machine: ListRow<"machines.list">;
   readonly client: RouteClient<"R19">;
   readonly io: ScreenIo;
   // このマシンの会話の数を、会話のコンテナの ID で数える
   readonly conversations: (containerId: string) => number;
 };
 
-export function DevContainersPanel({ value, kind, reload, client, io, conversations }: PanelProps) {
+export function DevContainersPanel({ machine, value, kind, reload, client, io, conversations }: PanelProps) {
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const online = io.online();
@@ -106,7 +109,8 @@ export function DevContainersPanel({ value, kind, reload, client, io, conversati
     if (container.requested) return t(`settings.machines.devContainers.requested.${container.requested}`);
     if (container.container_id === undefined) return t(STATE_KEYS[container.state]);
     const count = conversations(container.container_id);
-    return count === 0 ? t("settings.machines.devContainers.shownNone") : t("settings.machines.devContainers.shownCount", { count });
+    const shown = count === 0 ? t("settings.machines.devContainers.shownNone") : t("settings.machines.devContainers.shownCount", { count });
+    return `${shown} ・ ${t(machine.dev_container_input ? "settings.machines.devContainers.canSend" : "settings.machines.devContainers.viewOnly")}`;
   };
   return (
     <div className="nd-machine-item" data-part="dev-containers">
@@ -162,7 +166,17 @@ export function DevContainersPanel({ value, kind, reload, client, io, conversati
           })}
         </ul>
       )}
-      <p className="nd-note">{t("settings.machines.devContainers.readOnlyNote")}</p>
+      <section data-part="dev-container-input">
+        <h3>{t("settings.machines.devContainers.input.title")}</h3>
+        {machine.dev_container_input ? (
+          <p>{t("settings.machines.devContainers.input.on")}</p>
+        ) : (
+          <>
+            <p>{t("settings.machines.devContainers.input.off")}</p>
+            <DevContainerInputCommands machine={machine} />
+          </>
+        )}
+      </section>
       <details>
         <summary>{t("settings.machines.devContainers.missing")}</summary>
         <p className="nd-note">{t("settings.machines.devContainers.missingHelp")}</p>

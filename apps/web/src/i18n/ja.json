@@ -282,6 +282,7 @@
       "inference_not_allowed": "このモデルの利用方法は使えません",
       "currency_mismatch": "利用額と上限額の通貨が違います",
       "local_readonly": "Issue の実行の会話は閲覧のみできます",
+      "local_machine_read_only": "この開発コンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
       "question_closed": "この質問は、PC のターミナルで先に回答したか、閉じられています",
       "input_closed": "この回答は、渡せなかったか、すでに取り下げられています",
       "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
@@ -819,21 +820,7 @@
         "register": "次を実行し、聞かれたら登録トークンを貼り付けます",
         "install": "続けて、常駐サービスとしてインストールします",
         "noRelay": "送りたくない会話は、次のように起動すれば送りません",
-        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude",
-        "containerTitle": "開発コンテナを使う人向け",
-        "collector": "収集コンテナを起動します（PC で 1 回）",
-        "collectorCompose": "compose で起動するときは、次のように書きます",
-        "devcontainer": "開発コンテナの定義に追加する行（devcontainer.json の場合）",
-        "devCompose": "開発コンテナの定義に追加する行（compose の場合）",
-        "script": "設置スクリプト（nd-relay-container-setup.sh という名前で、開発コンテナの定義の隣に保存します）",
-        "logsScript": "会話ログの退避・復元スクリプト（nd-relay-logs.sh という名前で、設置スクリプトと同じディレクトリに保存します）",
-        "stopFirst": "定義に行を追加すると、開発コンテナが再作成され、コンテナの中だけにある会話ログは消えます。再作成する前に、その開発コンテナで動いている Claude Code をすべて止め、次の手順で会話ログを PC に退避します",
-        "devcontainerSetup": "devcontainer.json の場合は、退避、再作成、復元の順に進めます。コマンドは、2 つのスクリプトを保存したディレクトリで、PC から実行します。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます",
-        "devcontainerSave": "1. 再作成する前に、会話ログを退避します。初めて作成する開発コンテナでは、退避と復元は不要です",
-        "devcontainerRestore": "2. 退避が終わったら、開発コンテナを再作成します。設置スクリプトは自動で実行されます。再作成した後、Claude Code を起動する前に、会話ログを戻します。コンテナの名前が変わっていれば、dev を新しい名前にします",
-        "devComposeSetup": "compose の場合は、compose のファイルと 2 つのスクリプトを保存したディレクトリで、PC から次を実行します。会話ログの退避、再作成、復元、設置を続けて行い、途中で失敗すればそこで止まります。dev は開発コンテナのサービスの名前に置き換えます。最後に、開発コンテナの中に新しいシェルが開きます",
-        "backupHelp": "退避した会話ログは、PC のホームの nd-relay-logs-dev.tar に残ります。以前の会話を画面で読めることを確認してから消してください",
-        "containerHook": "どちらの場合も、設置の後に PC から次を実行し、開発コンテナの Claude Code に hook をインストールします。コンテナを再作成したときも実行します。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます"
+        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude"
       },
       "setup": {
         "osLabel": "登録する PC の OS",
@@ -1902,6 +1889,7 @@
       "lastReceived": "最終受信",
       "lastRead": "最終読み込み",
       "readOnly": "Issue の実行の会話は閲覧のみできます",
+      "devContainerReadOnly": "この開発コンテナの会話は表示のみです。画面から送信と回答もするには、PC（{{machine}}）のターミナルで次のコマンドを 1 回実行してください",
       "empty": "まだ発言がありません",
       "older": "以前のメッセージを読み込む",
       "olderFailed": "以前のメッセージを読み込めませんでした",
@@ -2544,8 +2532,10 @@
         },
         "missing": "一覧に無いコンテナがあるとき",
         "missingHelp": "Claude Code の無いコンテナと、自分のものと確認できないコンテナは表示しません。PC で `nd-runtime dev-containers` を実行すると、理由を確認できます。",
-        "shownCount": "起動中 ・ 会話 {{count}} 件を表示中 ・ 表示のみ",
-        "shownNone": "起動中 ・ 会話はまだありません。次の発言から表示します ・ 表示のみ",
+        "shownCount": "起動中 ・ 会話 {{count}} 件を表示中",
+        "shownNone": "起動中 ・ 会話はまだありません。次の発言から表示します",
+        "canSend": "送信できます",
+        "viewOnly": "表示のみ",
         "show": "会話を表示する",
         "hide": "表示を終了する",
         "showRequested": "PC に表示の開始を伝えました",
@@ -2563,7 +2553,11 @@
           "ok": "表示する",
           "cancel": "キャンセル"
         },
-        "readOnlyNote": "ここから表示を始めた会話は、表示のみです。画面からのメッセージの送信と質問への回答は、まだできません。"
+        "input": {
+          "title": "画面からの送信と回答",
+          "on": "許可しています。PC で `nd-runtime dev-containers input off` を実行すると、表示のみに戻ります。",
+          "off": "今は表示のみです。送信と回答もするには、PC のターミナルで次のコマンドを 1 回実行してください（nd ランタイム 0.7.0 以降）。"
+        }
       },
       "limits": "同時実行の上限",
       "teams": "使用するチーム",

@@ -65,7 +65,7 @@ const sessionRow = (over: Row = {}): Row => ({
   open_questions: [],
   ...over,
 });
-const machineRow = (over: Row = {}): Row => ({ machine_id: MACHINE, name: "acme-pc", state: "online", last_heartbeat_at: "2026-01-02T00:00:00.000Z", ...over });
+const machineRow = (over: Row = {}): Row => ({ machine_id: MACHINE, name: "acme-pc", state: "online", last_heartbeat_at: "2026-01-02T00:00:00.000Z", dev_container_input: true, ...over });
 
 type World = {
   main: Chunk[];
@@ -696,6 +696,22 @@ describe("手元の問いに画面から答える（#400）", () => {
   const records = { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} };
   const openWith = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice);
   const sent = (world: World) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
+
+  it("PC で許していない開発コンテナの会話では、答える欄も入力欄も出さず、質問の文と PC で打つコマンドを出す。許すと欄が出る（#794）", async () => {
+    const world = asking();
+    world.machine = machineRow({ dev_container_input: false });
+    const { host } = await openWith(world);
+    expect(host.textContent).toContain("どちらにしますか");
+    expect(host.querySelector('[data-part="dev-container-input"]')!.textContent).toContain("dev-containers input on");
+    expect(host.querySelector(".nd-composer")).toBeNull();
+    expect(option(host, "案 A")).toBeFalsy();
+    expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+    world.machine = machineRow();
+    await advance(2000);
+    expect(host.querySelector('[data-part="dev-container-input"]')).toBeNull();
+    expect(host.querySelector(".nd-composer")).not.toBeNull();
+    expect(option(host, "案 A")).toBeTruthy();
+  });
 
   it("開いている問いのカードに選択肢と答える欄が出て、選んで送ると、問いの順の答えが手元へ渡す前として出る", async () => {
     const world = asking();

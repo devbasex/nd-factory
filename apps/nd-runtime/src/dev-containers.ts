@@ -14,6 +14,8 @@ import { readState, readTextOrNull, writeFileAtomic } from "./state.ts";
 
 /** nd ランタイムが作ったコンテナのラベル（session-containers.ts が付ける） */
 const MANAGED_LABEL = "dev.nd-factory.machine";
+/** 持ち主がコンテナの定義に付ける、ボタンを待たずに会話を表示する印 */
+const SHOW_LABEL = "dev.nd-factory.dev-container";
 const COMPOSE_PROJECT = "com.docker.compose.project";
 const DEVCONTAINER_FOLDER = "devcontainer.local_folder";
 /** コンテナを起こしたフォルダのラベル */
@@ -66,8 +68,8 @@ export type DevContainerScan = {
   readonly excluded: readonly { readonly id: string; readonly name: string; readonly reason: ExcludedReason }[];
 };
 
-/** `unit` は、作り直しても同じコンテナとみなす単位（`unitOf`）。`started_at` は起動の時刻で、止まっていれば null */
-type DevContainerFacts = { readonly unit: string; readonly started_at: string | null; readonly nodes: readonly string[] };
+/** `unit` は、作り直しても同じコンテナとみなす単位（`unitOf`）。`auto` は、ボタンを待たずに会話を表示する印があるか。`started_at` は起動の時刻で、止まっていれば null */
+type DevContainerFacts = { readonly unit: string; readonly auto: boolean; readonly started_at: string | null; readonly nodes: readonly string[] };
 
 export type DevContainerDeps = {
   docker: CommandRunner;
@@ -199,10 +201,11 @@ export async function scanDevContainers(deps: DevContainerDeps, hints: DevContai
   const facts = new Map<string, DevContainerFacts>();
   const judge = async ({ container, verdict }: Owned): Promise<DevContainer | ExcludedReason> => {
     if (verdict !== "mine") return verdict;
+    const base = { unit: unitOf(container), auto: container.labels[SHOW_LABEL] === "show" };
     const item = { docker_container_id: container.id, name: container.name.slice(0, DEV_CONTAINER_NAME_MAX), source: sourceOf(container.labels) };
     if (!container.running || container.paused) {
       if (!hints.known.has(container.id)) return "not_seen_running";
-      facts.set(container.id, { unit: unitOf(container), started_at: null, nodes: [] });
+      facts.set(container.id, { ...base, started_at: null, nodes: [] });
       return { ...item, state: "stopped" };
     }
     const key = `${container.id} ${container.started_at}`;
@@ -210,7 +213,7 @@ export async function scanDevContainers(deps: DevContainerDeps, hints: DevContai
     if (found === null) return "unreadable";
     cache.set(key, found);
     if (!found.claude) return "no_claude";
-    facts.set(container.id, { unit: unitOf(container), started_at: container.started_at, nodes: found.nodes });
+    facts.set(container.id, { ...base, started_at: container.started_at, nodes: found.nodes });
     return { ...item, state: stateOf(container, found, hints.collected) };
   };
   const judged = await Promise.all(owned.map(async (one) => ({ container: one.container, verdict: await judge(one) })));
@@ -229,18 +232,39 @@ const choicesSchema = z.object({
   added: z.array(z.string()),
   /** 最後に `dev-containers` を打った時刻（ミリ秒）。`run` は、これが進んだら中を見直す */
   rechecked_at: z.number(),
+  /** 開発コンテナの会話への、画面からの送信と回答を許しているか。`input on` を打つまでは許さない */
+  input: z.boolean().default(false),
 });
 export type DevContainerChoices = z.infer<typeof choicesSchema>;
 
-/** 選んだことを読む。無いか壊れていれば、何も選んでいないものとする（出さない側に倒す） */
+/** 選んだことを読む。無いか壊れていれば、何も選んでいないものとする（出さず、送信も受けない側に倒す） */
 export async function readDevContainerChoices(dir: string): Promise<DevContainerChoices> {
-  const none = { added: [], rechecked_at: 0 };
+  const none = { added: [], rechecked_at: 0, input: false };
   try {
     const text = await readTextOrNull(join(dir, CHOICES_FILE));
     return text === null ? none : choicesSchema.parse(JSON.parse(text));
   } catch {
     return none;
   }
+}
+
+const writeDevContainerChoices = (dir: string, choices: DevContainerChoices): Promise<void> => writeFileAtomic(join(dir, CHOICES_FILE), `${JSON.stringify(choices)}\n`, 0o600);
+
+const NOT_REGISTERED = "まだ登録していません。init と register を実行してください";
+
+/** `dev-containers input <on|off>`: 開発コンテナの会話への、画面からの送信と回答を許す・止める。`run` が次の回に読み、サービスへ知らせる */
+export async function devContainersInputCommand(dir: string, input: boolean, io: Io): Promise<number> {
+  if ((await readState(dir)) === null) {
+    io.err(NOT_REGISTERED);
+    return 1;
+  }
+  await writeDevContainerChoices(dir, { ...(await readDevContainerChoices(dir)), input });
+  io.out(
+    input
+      ? "開発コンテナの会話への、画面からの送信と回答を許可しました。止めるには dev-containers input off を実行してください"
+      : "開発コンテナの会話への、画面からの送信と回答を止めました。会話の表示は続けます",
+  );
+  return 0;
 }
 
 const STATE_LABELS: Record<DevContainer["state"], string> = {
@@ -263,7 +287,7 @@ const REASON_LABELS: Record<ExcludedReason, string> = {
 export async function devContainersCommand(dir: string, add: string | null, io: Io, over: Partial<Pick<DevContainerDeps, "docker" | "ownerOf">> & { nowMs?: () => number } = {}): Promise<number> {
   const state = await readState(dir);
   if (state === null) {
-    io.err("まだ登録していません。init と register を実行してください");
+    io.err(NOT_REGISTERED);
     return 1;
   }
   const seen = state.dev_containers ?? [];
@@ -294,12 +318,15 @@ export async function devContainersCommand(dir: string, add: string | null, io: 
     found = (await scan()) ?? found;
     io.out(`自分のコンテナとして追加しました: ${target.name}`);
   }
-  await writeFileAtomic(join(dir, CHOICES_FILE), `${JSON.stringify({ added, rechecked_at: (over.nowMs ?? createClock().epochMs)() })}\n`, 0o600);
+  // 調べている間に input を打たれていることがあるので、書く直前に読む
+  const { input } = await readDevContainerChoices(dir);
+  await writeDevContainerChoices(dir, { added, rechecked_at: (over.nowMs ?? createClock().epochMs)(), input });
   io.out("画面に出す開発コンテナ:");
   if (found.listed.length === 0) io.out("  （なし）");
   for (const { name, state } of found.listed) io.out(`  ${name}: ${STATE_LABELS[state]}`);
   io.out("画面に出さないコンテナ（この一覧は PC の中だけに出し、サービスへは送りません）:");
   if (found.excluded.length === 0) io.out("  （なし）");
   for (const { name, reason } of found.excluded) io.out(`  ${name}: ${REASON_LABELS[reason]}`);
+  io.out(`画面からの送信と回答: ${input ? "許可しています（止めるには dev-containers input off）" : "許可していません（許可するには dev-containers input on）"}`);
   return 0;
 }

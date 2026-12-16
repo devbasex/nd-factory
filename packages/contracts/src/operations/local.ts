@@ -197,6 +197,8 @@ export const LOCAL_OPERATIONS = [
     result: okItem(z.strictObject({ input_id: idOf("inp") })),
     reasons: [
       { code: "local_readonly", status: 403, when: "always", keepsAccess: true },
+      // 開発コンテナの会話で、持ち主が PC で送信と回答を許していない
+      { code: "local_machine_read_only", status: 409, when: "always" },
       { code: "question_closed", status: 409, when: "always" },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x10 + k, {}).input_id })), edge: [] },
