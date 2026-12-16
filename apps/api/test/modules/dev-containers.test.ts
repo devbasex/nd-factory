@@ -6,6 +6,7 @@ import { delegation, human, INC, MCH as WORLD_MCH, MEMBER, OTHER_PRJ, OTHER_TEAM
 import { buildDevContainersWrite, devContainerDocumentPlaces } from "../../src/modules/local/dev-containers.ts";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
 
 // 開発コンテナの一覧（#792）と、会話の表示の選び（#793）。machines.md の「開発コンテナの一覧」
@@ -89,7 +90,8 @@ describe("開発コンテナに渡す共有文書の置き場（#863）", () => 
     const w = world();
     w.project(OTHER_PRJ, OTHER_TEAM, { shared_documents: { github_repo: "acme/secret", installation_id: 1001 } });
     await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, items, w.now.ms)]);
-    const places = (enabled_team_ids?: string[]) => devContainerDocumentPlaces(w.db, { machine_id: WORLD_MCH, user_id: OWNER, ...(enabled_team_ids === undefined ? {} : { enabled_team_ids }) } as never, WEB);
+    // マシンの API の関数に許した表だけに触れる
+    const places = (enabled_team_ids?: string[]) => devContainerDocumentPlaces(grantedDb(w.db), { machine_id: WORLD_MCH, user_id: OWNER, ...(enabled_team_ids === undefined ? {} : { enabled_team_ids }) } as never, WEB);
     const ids = async (enabled?: string[]) => (await places(enabled))?.map((p) => p.project_id);
     return { w, places, ids };
   };
