@@ -1824,7 +1824,7 @@
       "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
       "subagentMissing": "サブエージェントの会話は PC に見つかりません",
       "fromScreen": "画面から送信したメッセージ",
-      "command": "コマンド /{{name}} {{args}}",
+      "command": "コマンド {{name}} {{args}}",
       "commandOutput": "出力",
       "compact": "ここまでの会話を要約しました",
       "compactSummary": "要約",
