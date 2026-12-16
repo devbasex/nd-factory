@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { OpNamed, RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
+import { useUnsaved } from "../../ui/draft.ts";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
@@ -67,6 +68,7 @@ export function DocumentSearch(props: SearchProps) {
   const id = useId();
   const [text, setText] = useState("");
   const [query, setQuery] = useState<string | null>(null);
+  useUnsaved(text !== "");
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const next = text.trim();

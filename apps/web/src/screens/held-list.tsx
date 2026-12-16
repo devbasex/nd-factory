@@ -4,6 +4,7 @@ import { operationKey } from "../i18n/translate.ts";
 import type { HeldStore, HeldView } from "../offline/held-store.ts";
 import type { unreadableQuarantine } from "../offline/quarantine.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 
@@ -65,6 +66,7 @@ function OpenList({ store, quarantined, read, authzMark, onClose, onChanged, onS
   const [loaded, setLoaded] = useState<Loaded>({ mark: authzMark, views: [] });
   const [target, setTarget] = useState<Target | null>(null);
   const [failed, setFailed] = useState(false);
+  useUnsaved(true);
   // 後に始めた読み出しの結果だけを出す
   const latest = useRef(0);
 

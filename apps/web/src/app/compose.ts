@@ -6,6 +6,7 @@ import { createAuth } from "../auth.ts";
 import { createI18n } from "../i18n/context.ts";
 import { type Locale, pickLocale, saveLocale, savedLocale } from "../i18n/locales.ts";
 import {
+  type ApiReply,
   type ApiSender,
   type ApiSession,
   createApiSender,
@@ -22,6 +23,7 @@ import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-fla
 import { registerServiceWorker } from "../sw/register.ts";
 import { createAppUpdate } from "../sw/update.ts";
 import { CATALOG } from "../ui/catalog.ts";
+import { holdingSwitch } from "../ui/draft.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
@@ -32,6 +34,10 @@ import { routeClientOf } from "./operations.ts";
 import type { SignoutPort } from "./signout.ts";
 
 // 本物かダミーを選び、各要素を 1 度だけ組む
+
+/** 応答がこの版の形に合わないか。一時の失敗（5xx と 429）は、中継の返した本文のことがあるので数えない @internal */
+export const outdatedReply = (reply: ApiReply): boolean =>
+  reply.kind === "response" && !reply.result.ok && reply.result.reason === "response_invalid" && reply.status < 500 && reply.status !== 429;
 
 export type BrowserEnv = { window: Window & typeof globalThis };
 
@@ -385,13 +391,20 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
   const authOf = (config: WebConfig) =>
     (manager ??= createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }));
   const devices = openDevices(win, apiFetch, log);
+  const appUpdate = import.meta.env.PROD ? createAppUpdate(win) : undefined;
   // 送る前に端末のデータを開き終えるのを上限まで待ち、使えるかで照合を選ぶ
-  const sender = (api: ApiSource): ApiSender =>
-    senderWithin(
+  const sender = (api: ApiSource): ApiSender => {
+    const send = senderWithin(
       () => devices.get(api),
       senderFor("no-device", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened, flagged: flagPresent }),
       win,
     );
+    return async (call) => {
+      const reply = await send(call);
+      if (outdatedReply(reply)) appUpdate?.apiUnreadable();
+      return reply;
+    };
+  };
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -401,7 +414,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
             log.warn("Service Worker を登録できない", { error: error instanceof Error ? error.name : "unknown" }),
         }
       : undefined,
-    appUpdate: import.meta.env.PROD ? createAppUpdate(win) : undefined,
+    appUpdate,
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
     fetch: apiFetch,
     // 認可の途中の state は、頁の移動をまたいで要るのでタブの sessionStorage に置く
@@ -435,7 +448,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
       const client = routeClientOf("R14", sender(api));
       return createLinkLogin(
         {
-          call: (name, items, options) => client.call(name, items, options),
+          call: (name, items, options) => holdingSwitch(() => client.call(name, items, options)),
           session: () => api.session().catch(() => null),
           flagged: flagPresent,
           storage: win.sessionStorage,

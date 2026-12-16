@@ -6,6 +6,7 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
@@ -381,6 +382,7 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
     setLocale(row.locale);
     setTimeZone(row.time_zone);
   }, [row.version, row.display_name, row.locale, row.time_zone]);
+  useUnsaved(locale !== row.locale || timeZone !== row.time_zone);
   const zones = useMemo(() => timeZonesWith(row.time_zone), [row.time_zone]);
 
   const save = () => {
@@ -396,7 +398,7 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
   return (
     <section data-part="profile">
       <ActionNotes action={action} online={online} />
-      <TextField label={t("fields.users_update.display_name.label")} value={name} onChange={setName} errorKey={errors["display_name"]} />
+      <TextField label={t("fields.users_update.display_name.label")} value={name} onChange={setName} errorKey={errors["display_name"]} saved={row.display_name} />
       <SelectField
         label={t("fields.users_update.locale.label")}
         value={locale}
@@ -918,6 +920,7 @@ export function IssuedDialog({ issued, onClose }: { issued: Issued; onClose: () 
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [copied, setCopied] = useState(false);
+  useUnsaved(true);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;

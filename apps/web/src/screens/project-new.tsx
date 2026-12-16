@@ -4,6 +4,7 @@ import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -63,6 +64,8 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   // 登録の候補は、使える導入の対象のリポジトリのうち、まだプロジェクトに無いもの
   const candidates = installations === null ? [] : unregisteredRepos([...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))], registered);
   const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
+
+  useUnsaved(primary !== "" || subs.length > 0);
 
   const choosePrimary = (repo: string) => {
     setPrimary(repo);

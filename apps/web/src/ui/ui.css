@@ -315,11 +315,11 @@ textarea {
   stroke-width: 2;
   stroke-linecap: round;
 }
-/* 会話の末尾まで送っていても見えるように、上端に留める。フォーカスした要素は帯の下に隠さない */
+/* 会話の末尾まで送っていても見えるように、本文の列の中でヘッダーのすぐ下に留める。フォーカスした要素は帯の下に隠さない */
 .nd-update {
   position: sticky;
-  inset-block-start: 0;
-  z-index: 3;
+  inset-block-start: var(--nd-top-space);
+  z-index: 1;
   align-items: center;
 }
 .nd-spinner {
@@ -633,7 +633,7 @@ textarea {
   scroll-padding-block-start: calc(var(--nd-top-space) + var(--space-2));
 }
 :root:has(.nd-update) {
-  --nd-top-space: calc(var(--size-header) + var(--size-target-min) * 2 + var(--space-8));
+  scroll-padding-block-start: calc(var(--nd-top-space) + var(--size-target-min) * 2 + var(--space-8));
 }
 .nd-frame {
   display: flex;
@@ -670,10 +670,6 @@ textarea {
   padding-inline: var(--space-1);
   background: var(--color-header-bg);
   color: var(--color-header-text);
-}
-/* 新しい版の知らせが上端に留まる間は、重ねずに本文と一緒に送る */
-:root:has(.nd-update) .nd-header {
-  position: static;
 }
 .nd-header > :focus-visible,
 .nd-header .nd-menu-button:focus-visible {
@@ -1878,6 +1874,10 @@ textarea {
     inset-block-start: var(--nd-top-space);
     z-index: 1;
   }
+  /* 新しい版の知らせが同じ所に留まる間は、重ねずに会話と一緒に送る */
+  :root:has(.nd-update) .nd-local-head {
+    position: static;
+  }
   :root:has(.nd-local-head) {
     scroll-padding-block-start: calc(var(--nd-top-space) + 7rem);
   }
@@ -1891,6 +1891,10 @@ textarea {
     inset-inline-start: auto;
     inline-size: var(--size-panel);
     border-inline-start: 1px solid var(--color-border);
+  }
+  /* 新しい版の知らせのボタンを、右のペインの下に隠さない */
+  .nd-body:has(.nd-panel) > .nd-update {
+    margin-inline-end: var(--size-panel);
   }
   /* 資料は読むものなので、会話 2・資料 3 の幅にする */
   .nd-frame:has(.nd-panel[data-panel="approval"]) {
