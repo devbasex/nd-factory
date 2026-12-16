@@ -631,8 +631,8 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     current = registration({ step: "ready", name: "acme-linux", os: "linux", containers: "ready" });
     await until(() => expect(step()).toBe("done"));
     expect(reg().textContent).toContain("acme-linux を登録しました");
-    // 続けて、同じマシンの NDF の認証の項目を開ける
-    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=auth`);
+    // 続けて、同じマシンの、足りない認証の続けて許可を開ける（#895）
+    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me?item=auth&machine=${MACHINE}`);
     const reads = count(calls, "machine_registrations.get");
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(count(calls, "machine_registrations.get")).toBe(reads);

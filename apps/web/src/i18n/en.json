@@ -3118,6 +3118,29 @@
         "ndf_missing": "The ndf command was not found in this container.",
         "unreadable": "NDF cannot read a settings file. Fix the file to see the settings."
       }
+    },
+    "authSetup": {
+      "missing_one": "{{count}} left",
+      "missing_other": "{{count}} left",
+      "missingNames": "Missing: {{names}}",
+      "reloginName": "{{name}} (sign in again)",
+      "skippedName": "{{name}} (skipped)",
+      "none": "No sign-ins are missing",
+      "noMachines": "Register a machine to set up its sign-ins here.",
+      "start_one": "Approve {{count}} sign-in",
+      "start_other": "Approve {{count}} sign-ins in a row",
+      "resume": "Continue approving",
+      "openMachine": "View this machine",
+      "heading": "Sign-ins for {{name}}",
+      "startLead": "You approve them one at a time. If you close this, you can continue with the rest later.",
+      "nextLead": "After you approve, the next one starts automatically. If you close this, finished ones are kept.",
+      "notConnected": "This machine is not connected. Sign-ins run on the machine, so start it to continue.",
+      "startLogin": "Start sign-in",
+      "skip": "Skip",
+      "later": "Continue later",
+      "complete": "All sign-ins for {{name}} are set up",
+      "left_one": "{{count}} skipped sign-in is left. You can continue later.",
+      "left_other": "{{count}} skipped sign-ins are left. You can continue later."
     }
   },
   "copy": {

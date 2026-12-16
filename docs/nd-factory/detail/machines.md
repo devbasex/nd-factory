@@ -13,6 +13,8 @@ covers:
   - "apps/web/src/screens/me-dev-containers.tsx"
   - "apps/web/src/screens/me-machine-legacy.tsx"
   - "apps/web/src/screens/me-machine-setup.tsx"
+  - "apps/web/src/screens/me-ndf-auth-setup.tsx"
+  - "apps/web/src/screens/me-ndf-auth-steps.ts"
   - "apps/web/src/screens/me-ndf-auths.tsx"
   - "apps/web/src/screens/shared/runtime-update.tsx"
   - "apps/web/src/screens/shared/dev-container-input.tsx"
@@ -47,7 +49,7 @@ covers:
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・画面の 3 つの側。前の手順の画面は `me-machine-legacy.tsx` |
 | 会話を塞ぐ待ち | `src/terminal.ts`・`src/browser-approval.ts` | 端末の選択画面と、コマンドが待つブラウザーでの承認を見つける（[会話の状態](#会話の状態)） |
-| NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
+| NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`me-ndf-auth-setup.tsx`・`me-ndf-auth-steps.ts`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
 | nd ランタイムの更新 | `src/runtime-update.ts`・`modules/machines/runtime-updates.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [画面からの更新](#画面からの更新) の端末・API・画面の 3 つの側 |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
 | 会話と進み具合の保存と読み出し | `modules/local/` | 続きの照合・量の上限・だれに見えるか |
@@ -1301,6 +1303,17 @@ CLI は、認証ボリュームだけをマウントした一時のコンテナ�
 - 取り消しが届く前に相手の画面で許可すると、デバイスの形の CLI は認証情報を書き終えている。nd ランタイムは取り消しを受けた時点でその認証を外すので、ログインは済まない。前から使えていた認証をやり直している途中だったときも、未設定になる
 - Claude アカウントを取り消すと、nd ランタイムは秘密鍵を捨て、動いている 2 段目を止める。2 段目が先に済んでいたら外さない。登録し直しの途中なら、前からあるアカウントまで消えるためである
 
+### 続けて許可
+
+設定の「アカウント」の「NDF の認証」（R14 の `?item=auth`）は、すべての PC の足りない認証を並べ、PC ごとに 1 件ずつ続けて許可する。`?machine=` を付けると、その PC の続けて許可を開く。PC の登録の後とセットアップからも、ここを開く。登録済みの PC で登録のコマンドを打った後（更新）は、登録の ID が今ある PC の ID と違うので、PC を指さずに一覧を開く。足りない認証の決まりと、この形にした理由は [設計](../account-auth.md#決定-3-続けて許可する画面) にある。
+
+- 足りない認証と次の段は、`me-ndf-auth-steps.ts` が、PC が最後に知らせた状態とログインから毎回求める。一覧も途中の位置も保存しない。画面を開いている間だけ、飛ばした認証と、始めたか進んでいるのを見た認証を持つ
+- 進んでいるログインがあれば、それを続ける。済むと次を始める。進んでいるログインが無ければ、開いただけでは始めず、「続けて許可」を押すのを待つ。設定を開いただけで、許可の画面のコードを作らないためである
+- 失敗・期限切れ・取り消しでは止まり、「やり直す」と「飛ばす」を出す。同じ認証を自動では 2 度始めない
+- 足りない認証があっても、項目は「未設定」にし、要対応に数えない。セッションを始められる条件も変えない
+- PC の一覧は枠が読んだ値を使い、状態は PC ごとに `ndf_auths.get` で読む。間隔ごとに読み直すのは、ログインか削除の途中の PC だけである。ほかの PC は、画面が見えている間の [共通の間隔](web-data.md#つながったときのそろえ方) で読み直す
+- ログインの途中の部品は R19 の「NDF の認証」と同じものを使う
+
 ### 認証を外す
 
 画面が `ndf_auths.delete` で指示を残す。行と受け渡しはログインと同じで、`removal` を付けて見分ける。`requested` から `succeeded` か `failed` へ進む。同じ相手のログインと外す指示は、どちらかしか進めない。外す指示は取り消せない。
@@ -1480,7 +1493,7 @@ sequenceDiagram
 - 開発コンテナの定義に [表示のラベル](#ラベルでの自動の表示) を足すこと。devbase の側の変更で、付けるかを設定で選べるようにする
 - コマンド 1 つの登録の残り。動作環境のうちコンテナイメージの確かめ（今は登録の後に裏で作るが、登録の画面の段階には出さない）、端末で Ctrl+C を押してやめたときの後片付け、Linux の実機と Windows の WSL2 での全体の確かめ
 - [セッションのコンテナ](#セッションのコンテナ) の残り。土台のイメージを GHCR に公開して SHA-256 で取ること、使われなくなったイメージの片付け、登録を解除したマシンに残るコンテナと認証ボリュームの片付け
-- [画面からの認証](#画面からの認証) の残り。従量課金の接続（`ndf relay account add-api-key`・`add-bedrock`）、画面の下端の帯の使用率と、通知のベルの「要対応」。足りない認証を 1 つの画面で[続けて許可する設計](../account-auth.md) は承認済みで、まだ作っていない。開発してよいリポジトリの許可は [手元のマシンの守り](machine-security.md#開発してよいリポジトリの許可) にある
+- [画面からの認証](#画面からの認証) の残り。従量課金の接続（`ndf relay account add-api-key`・`add-bedrock`）、画面の下端の帯の使用率と、通知のベルの「要対応」。足りない認証に数えない「この PC では使わない」は、[設計](../account-auth.md#この-pc-では使わない) が承認済みで、まだ作っていない。開発してよいリポジトリの許可は [手元のマシンの守り](machine-security.md#開発してよいリポジトリの許可) にある
 - 画面で変えた NDF の設定を、PC とコンテナへ渡すこと。経路と書き方は [ndf設定](ndf-settings.md#これから作るもの) にある
 
 ### 会話を扱う範囲をコンテナの中だけにする

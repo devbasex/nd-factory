@@ -96,10 +96,10 @@ test("登録の途中で読み直しても、同じ登録の続きから完了�
   expect(calls(w, "machine_registrations.create")).toBe(1);
   for (const code of [REG_CODE, CONFIRM, RENEWED]) expect(page.url()).not.toContain(code);
 
-  // 次の NDF の認証は、設定の同じ項目を開く
+  // 次の NDF の認証は、登録した PC の続けて許可を開く（#895）
   await screen(page).getByRole("link", { name: "次へ: NDF の認証を設定" }).click();
-  await expect(page).toHaveURL(new RegExp(`/me/machines\\?machine=${MACHINE}&item=auth$`));
-  await expect(page.locator('main [data-part="ndf-auths"]')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/me\\?item=auth&machine=${MACHINE}$`));
+  await expect(page.locator('main [data-part="auth-setup-wizard"]')).toBeVisible();
 });
 
 test("NDF の認証の途中で読み直しても、同じログインのコードから続き、設定済みになる", async ({ page }) => {
@@ -257,4 +257,52 @@ test.describe("つながらないとき", () => {
     expect(await fits(page)).toBe(true);
     expect(w.calls).toHaveLength(before);
   });
+});
+
+// 足りない認証の続けて許可（#895）。1 台目の PC で、必須の 2 件を最後まで進める
+test("アカウントの「NDF の認証」は、足りない認証を続けて許可でき、どの段でも横にはみ出さない", async ({ page }, testInfo) => {
+  const w = world();
+  const ready = (kind: string, name: string | null = null) => ({ kind, name, state: "ready", usage_percent: null, resets_at: null });
+  w.machine = { ...w.machine, name: "acme-very-long-machine-name-for-the-office-laptop" };
+  await serveLocal(page, w);
+  await signIn(page, "/me?item=auth");
+  const setup = page.locator('main [data-part="auth-setup"]');
+  const check = async (name: string) => {
+    expect(await fits(page), name).toBe(true);
+    expect(await smallTargets(page), name).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`auth-setup-${name}.png`), fullPage: true });
+  };
+  // 1 台目の PC なので、必須の 2 件だけが足りない
+  await expect(setup).toContainText("あと 2 件");
+  await check("list");
+
+  w.replies["ndf_auth_logins.create"] = { ok: true, item: { login_id: LOGIN, state: "requested" } };
+  await setup.getByRole("button", { name: "2 件を続けて許可" }).click();
+  w.replies["ndf_auths.get"] = auths({ logins: [githubLogin({})] });
+  await expect(setup.locator('[data-part="ndf-auth-user-code"]')).toHaveText("ABCD-1234", { timeout: 10_000 });
+  await check("login");
+  const { violations } = await new AxeBuilder({ page }).include('main [data-part="auth-setup"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+
+  // 許可の画面から戻ったときに読み直されても、同じログインから続く
+  await page.reload();
+  await expect(setup.locator('[data-part="ndf-auth-user-code"]')).toHaveText("ABCD-1234");
+  expect(calls(w, "ndf_auth_logins.create")).toBe(1);
+
+  w.replies["ndf_auths.get"] = auths({ logins: [githubLogin({ state: "failed", problem: "expired", url: null, user_code: null })] });
+  await expect(setup.getByRole("button", { name: "やり直す" })).toBeVisible({ timeout: 10_000 });
+  await expect(setup.getByRole("button", { name: "飛ばす" })).toBeVisible();
+  await check("stopped");
+  await setup.getByRole("button", { name: "やり直す" }).click();
+
+  w.replies["ndf_auths.get"] = auths({ statuses: [ready("github")], logins: [githubLogin({ state: "succeeded", url: null, user_code: null })] });
+  await expect(setup.getByRole("textbox")).toHaveValue("main", { timeout: 10_000 });
+  await check("name");
+  const claude = LOGIN.replace(/1$/, "2");
+  w.replies["ndf_auth_logins.create"] = { ok: true, item: { login_id: claude, state: "requested" } };
+  await setup.getByRole("button", { name: "ログインを始める" }).click();
+  await expect.poll(() => w.calls.filter((c) => c.name === "ndf_auth_logins.create").at(-1)?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" });
+  w.replies["ndf_auths.get"] = auths({ statuses: [ready("github"), ready("claude", "main")], logins: [githubLogin({ login_id: claude, kind: "claude", name: "main", state: "succeeded", url: null, user_code: null })] });
+  await expect(setup).toContainText("の認証がそろいました", { timeout: 10_000 });
+  await check("finished");
 });
