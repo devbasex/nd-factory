@@ -577,7 +577,7 @@
     {
       "term": "手元の入力",
       "context": "local",
-      "meaning": "画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ",
+      "meaning": "画面から手元の会話へ渡す答えか会話か、応答の停止。渡す先は役割がオーガナイザーの手元の会話だけ",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -585,6 +585,12 @@
       "context": "local",
       "meaning": "会話の入力欄の上下キーでたどる、その会話で人が送った文の並び。読み込んだ会話と手元の入力から作り、別には保存しない",
       "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "応答の停止",
+      "context": "local",
+      "meaning": "画面から、手元の会話の今の応答だけを止める操作。端末の Esc と同じで、会話と裏の作業は続く。Claude セッションのコンテナを止める「停止」とは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "共有ディレクトリ",

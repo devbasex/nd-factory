@@ -98,6 +98,7 @@ const GENERATED = [
   `${DUMMY_DIR}/local_inputs.list.json`,
   `${DUMMY_DIR}/local_inputs.create.json`,
   `${DUMMY_DIR}/local_inputs.withdraw.json`,
+  `${DUMMY_DIR}/local_inputs.interrupt.json`,
   `${DUMMY_DIR}/session_containers.list.json`,
   `${DUMMY_DIR}/session_queues.list.json`,
   `${DUMMY_DIR}/session_containers.create.json`,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, sessionTitle, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, inputAnswers, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, sessionTitle, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
@@ -152,8 +152,9 @@ const SESSIONS_FILTER = {
 // 会話を指す 3 つの項目
 const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, session_id: wrapperId };
 
-// 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた
-const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: questionAnswers, state: localInputState, created_at: at });
+// 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた。
+// interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
+const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: inputAnswers, interrupt: z.literal(true).optional(), state: localInputState, created_at: at });
 type LocalInput = z.infer<typeof localInput>;
 
 const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
@@ -244,5 +245,14 @@ export const LOCAL_OPERATIONS = [
       { code: "input_closed", status: 409, when: "always" },
     ],
     examples: { normal: [one({ input_id: input(2, {}).input_id })], edge: [] },
+  }),
+  // 今の応答を止める（端末の Esc と同じ）。裏の作業は止めない。止められるのは、画面から始めたセッションのコンテナの会話だけ
+  human("local_inputs.interrupt", ["F28"], "local_inputs.list", IDEMPOTENT, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { ...SESSION_IDS, container_id: idOf("ses"), idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result: okItem(z.strictObject({ input_id: idOf("inp") })),
+    reasons: [{ code: "local_readonly", status: 403, when: "always", keepsAccess: true }],
+    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x20 + k, {}).input_id })), edge: [] },
   }),
 ] as const;

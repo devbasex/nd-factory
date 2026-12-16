@@ -69,7 +69,7 @@ export function planMessages(inputs: readonly MachineInput[], states: readonly (
   const seen = new Set<string>();
   for (const input of inputs) {
     const key = `${input.container_id} ${input.session_id}`;
-    if (input.question_id !== null || !knows(input.container_id) || seen.has(key)) continue;
+    if (input.question_id !== null || input.interrupt === true || !knows(input.container_id) || seen.has(key)) continue;
     seen.add(key);
     const state = states.find((s) => s.container_id === input.container_id && s.session_id === input.session_id);
     const report = (next: InputResult["state"]): void => void results.push({ input_id: input.input_id, state: next });

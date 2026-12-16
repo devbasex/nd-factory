@@ -51,14 +51,19 @@ export type MessageComposerProps = {
   preset?: ComposerPreset | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
-  withdraw(inputId: string): void;
+  /** 渡す前の文を取り下げる。確定したら onWithdrawn を呼ぶ */
+  withdraw(inputId: string, onWithdrawn: () => void): void;
+  /** 今の応答を止める。止められる応答が無ければ null */
+  stop: (() => void) | null;
+  // 応答を止めている途中か、止めた結果。どちらも無ければ null
+  stopState: "stopping" | MessageKey | null;
   // 狭い幅の補助パネルが、欄を覆っている。覆っている間は欄へ移れないので、閉じた後に移る
   covered?: boolean;
   // 欄のすぐ下に出す、セッションの状態の 1 行
   statusLine?: ReactNode;
 };
 
-export function MessageComposer({ inputs, history, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, covered = false, statusLine = null }: MessageComposerProps) {
+export function MessageComposer({ inputs, history, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -86,6 +91,8 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
   useEffect(() => {
     setError((last) => (last === "local.message.tooLong" && problemOf(text) === last ? last : null));
   }, [text]);
+  // 取り下げを送っている途中。ほかの操作が終わっても残るので、busy と合わせて見る
+  const [withdrawing, setWithdrawing] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める
@@ -93,6 +100,7 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
     const invalid = problemOf(text);
     setError(invalid);
     if (invalid !== null) return;
+    setWithdrawing(false);
     send(text, () => {
       // 履歴の文を送ったときは、たどる前の書きかけの文を欄に戻す
       setText(draftOf(recall));
@@ -129,7 +137,26 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
     if (event.altKey) document.execCommand("insertText", false, "\n");
     else if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
-  const messages = inputs.filter((input) => input.question_id === null);
+  const messages = inputs.filter((input) => input.question_id === null && input.interrupt !== true);
+  const waiting = messages.findLast((input) => input.state === "pending");
+  const stopping = stopState === "stopping";
+  const pullBack = (input: LocalInput) => {
+    setWithdrawing(true);
+    withdraw(input.input_id, () => {
+      setText(input.answers.join("\n"));
+      box.current?.focus({ preventScroll: true });
+    });
+  };
+  // 欄が空のときだけ、送るボタンの代わりに出す。渡す前の文があれば、応答の停止より先に取り下げる
+  const halt =
+    text.trim() !== ""
+      ? null
+      : waiting !== undefined
+        ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: busy, press: () => pullBack(waiting) } as const)
+        : stop !== null || stopping
+          ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
+          : null;
+  const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
   return (
     <form className="nd-composer" onSubmit={submit} noValidate>
       <div className="nd-sent-messages">
@@ -140,11 +167,6 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
               <p className="nd-plain">{input.answers.join("\n")}</p>
               <p>
                 <StatusBadge {...STATES[input.state]} />
-                {input.state === "pending" ? (
-                  <Button needsConnection={!online} disabled={busy} onClick={() => withdraw(input.input_id)}>
-                    {t("local.message.withdraw")}
-                  </Button>
-                ) : null}
               </p>
               {!stopped && isDelayed(input, now) ? <p className="nd-note" data-part="delay">{t(delayReason)}</p> : null}
             </div>
@@ -159,6 +181,7 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
       ) : (
         <>
           {terminalWaiting ? <p className="nd-note" role="status">{t("local.message.terminalWaiting")}</p> : null}
+          {progress === null ? null : <p className="nd-note" role="status" data-part="stop">{t(progress)}</p>}
           <div className="nd-composer-box">
             <label className="nd-visually-hidden" htmlFor={id}>
               {t("local.message.label")}
@@ -177,12 +200,33 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
               // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
               aria-describedby={error === "local.message.required" ? undefined : `${id}-note`}
             />
-            <Button type="submit" variant="primary" needsConnection={!online} disabled={busy}>
-              <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 19V5M6 11l6-6 6 6" />
-              </svg>
-              <span className="nd-visually-hidden">{t("local.message.send")}</span>
-            </Button>
+            {halt === null ? (
+              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} title={t("local.message.send")}>
+                <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 19V5M6 11l6-6 6 6" />
+                </svg>
+                <span className="nd-visually-hidden">{t("local.message.send")}</span>
+              </Button>
+            ) : (
+              // 送るボタンと key を分ける。同じ要素のまま type が submit に替わると、その押下で送ってしまう
+              <Button
+                key={halt.key}
+                variant="primary"
+                needsConnection={!online}
+                disabled={halt.disabled}
+                title={t(halt.labelKey)}
+                onClick={(event) => {
+                  halt.press();
+                  // キーボードで押したときは、押せなくなるボタンから欄へフォーカスを移す
+                  if (event.detail === 0) box.current?.focus({ preventScroll: true });
+                }}
+              >
+                <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" />
+                </svg>
+                <span className="nd-visually-hidden">{t(halt.labelKey)}</span>
+              </Button>
+            )}
           </div>
           {statusLine}
           {error === null ? (
