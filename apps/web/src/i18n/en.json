@@ -2280,6 +2280,26 @@
           "action": "Delete including changes"
         }
       }
+    },
+    "activity": {
+      "moving": "Working",
+      "thinking": "Thinking…",
+      "tool": "Running {{name}}…",
+      "background": "Working in the background: {{names}}",
+      "works_one": "{{count}} task",
+      "works_other": "{{count}} tasks",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
+      "time": " ({{time}})",
+      "timeTokens": " ({{time}} · ↓ {{tokens}} tokens)",
+      "asking": "Waiting for your answer",
+      "disconnected": "Disconnected. Last update received {{at}}",
+      "say": {
+        "working": "Claude is working",
+        "background": "Working in the background",
+        "disconnected": "Disconnected",
+        "done": "Finished working"
+      }
     }
   },
   "externalLink": {

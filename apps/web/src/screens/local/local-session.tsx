@@ -25,7 +25,7 @@ import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
-import { containerOfRow, currentConversation, isContainerStopped, listStateOf } from "./session-list.ts";
+import { containerOfRow, currentConversation, isContainerStopped, isStarting, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
@@ -33,6 +33,7 @@ import { delayReasonOf } from "./message-delay.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
+import { SessionActivity } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
 import { useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
@@ -434,6 +435,19 @@ function useSessionQueue(client: LocalClient, machineId: string, containerId: st
   return row;
 }
 
+// 人の答えを待っている所。問いのカード・承認と質問のカードの順に探し、どちらも無ければ端末が待っているので「ターミナル」にする
+const ANSWER_PLACES = [".nd-chat-flow .nd-question-card[data-answered=false]", ".nd-approval-card[data-waiting=true]"];
+
+/** 答える所を画面の中へ送り、フォーカスを移す */
+function goToAnswer(): void {
+  const card = ANSWER_PLACES.map((selector) => [...document.querySelectorAll<HTMLElement>(selector)].at(-1)).find((found) => found !== undefined);
+  // カードは押せる要素でないので、フォーカスを受けられるようにする
+  if (card !== undefined) card.tabIndex = -1;
+  const target = card ?? document.querySelector<HTMLElement>(".nd-terminal-menu > button");
+  target?.scrollIntoView?.({ block: "center" });
+  target?.focus({ preventScroll: true });
+}
+
 /** パネルの URL の値の、実行の詳細を指す値 */
 function runTarget(search: string): { repo: string | null; issue: number | null } {
   const params = new URLSearchParams(search);
@@ -561,12 +575,18 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 
   // 枠の一覧と同じ決め方で、見出しの状態を出す。同じコンテナの前の会話には、コンテナとキューの動きを当てない
   const current = currentConversation(feed.rows.map(({ row }) => row), session);
+  const isCurrent = current === null || current.session_id === sessionId;
+  const containerStopped = isContainerStopped({ places: machine?.places ?? [] }, session, container);
   const state = listStateOf(session, {
-    containerStopped: isContainerStopped({ places: machine?.places ?? [] }, session, container),
-    container: current === null || current.session_id === sessionId ? container : null,
+    containerStopped,
+    container: isCurrent ? container : null,
     queueRunning: (queueCounts(queueRow?.queue ?? null)?.running ?? 0) > 0,
   });
   const units = transcript.units;
+  const behind = transcript.trimmedAfter !== null;
+  const onOpenQueue = () => {
+    if (!narrow) pane.setClosed(false);
+  };
   // ホストの会話には、収集コンテナの文言を出さない
   const notices = machine === null ? [] : machineNotices(machine).filter((n) => n.kind !== "collector" || containerId !== "host");
   const items = units.map((unit) => ({
@@ -584,7 +604,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       </li>
     ),
   }));
-  const behind = transcript.trimmedAfter !== null;
   // 人がまだ何も頼んでいない会話には、開始の画面を出す
   const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command");
 
@@ -607,9 +626,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             queue={queueRow?.queue ?? null}
             search={location.search}
             session={isSession}
-            onOpen={() => {
-              if (!narrow) pane.setClosed(false);
-            }}
+            onOpen={onOpenQueue}
           />
         </div>
         {machine === null ? null : (
@@ -658,6 +675,21 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                         <Link to={{ search: withPanel(location.search, { panel: "queue" }) }}>{t("local.approval.band", { count: approvals.waiting.length })}</Link>
                       </p>
                     )}
+                    <SessionActivity
+                      source={{
+                        online,
+                        machine,
+                        session,
+                        stopped: containerStopped || isStarting(container),
+                        queue: isCurrent ? (queueRow?.queue ?? null) : null,
+                        approvalsWaiting: approvals.waiting.length > 0,
+                        units: behind ? [] : units,
+                      }}
+                      clock={io.clock}
+                      queueSearch={withPanel(location.search, { panel: "queue" })}
+                      onOpenQueue={onOpenQueue}
+                      onAnswer={goToAnswer}
+                    />
                     {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
                   </>
                 }

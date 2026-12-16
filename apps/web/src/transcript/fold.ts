@@ -18,7 +18,7 @@ export function isAgentCall(block: AssistantBlock): boolean {
 type Building =
   | { kind: "human"; key: string; at: string | null; text: string; images: ImageRef[]; fromScreen?: true; source: { lines: number[] } }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: { lines: number[] } }
-  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: AssistantBlock[]; source: { lines: number[] } }
+  | { kind: "assistant"; key: string; at: string | null; lastAt: string | null; model: string | null; outputTokens?: number; blocks: AssistantBlock[]; source: { lines: number[] } }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: { lines: number[] } }
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: { lines: number[] } }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: { lines: number[] } }
@@ -133,11 +133,14 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         // 同じ message.id の行は、最初に出た位置の単位へ行の順にブロックを足す（間に別の行が挟まっても同じ単位）
         let unit = messages.get(entry.messageId);
         if (unit === undefined) {
-          unit = { kind: "assistant", key, at: entry.at, model: entry.model, blocks: [], source: { lines: [] } };
+          unit = { kind: "assistant", key, at: entry.at, lastAt: entry.at, model: entry.model, blocks: [], source: { lines: [] } };
           messages.set(entry.messageId, unit);
           units.push(unit);
         }
         addLine(unit.source, entry.line);
+        unit.lastAt = entry.at ?? unit.lastAt;
+        // どの行にも応答の全体の数が書かれるので、足さずに置き換える
+        if (entry.outputTokens !== undefined) unit.outputTokens = entry.outputTokens;
         for (const block of entry.blocks) {
           unit.blocks.push(block);
           if (block.type === "tool_use") calls.set(block.id, { unit, index: unit.blocks.length - 1 });
