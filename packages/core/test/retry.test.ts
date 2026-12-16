@@ -1,6 +1,6 @@
 import ky, { HTTPError, NetworkError, TimeoutError } from "ky";
 import { describe, expect, it } from "vitest";
-import { classifyFailure, isRetryableCancellation } from "../src/retry.ts";
+import { classifyFailure, isContentRejected, isRetryableCancellation } from "../src/retry.ts";
 
 function awsError(name: string, extra: Record<string, unknown> = {}, httpStatusCode = 400): Error {
   return Object.assign(new Error(name), { name, $metadata: { httpStatusCode }, ...extra });
@@ -18,6 +18,22 @@ async function kyFailure(fetch: (input: Request) => Promise<Response>): Promise<
 
 // 304 は本文を持てない（Response の構築子が投げる）
 const answer = (status: number) => () => Promise.resolve(new Response(status === 304 ? null : "{}", { status, headers: { "content-type": "application/json" } }));
+
+describe("isContentRejected", () => {
+  it.each([
+    [awsError("WriteConversionError"), true],
+    [awsError("ValidationException"), true],
+    [awsError("TransactionCanceledException", { CancellationReasons: [{ Code: "None" }, { Code: "ValidationError" }] }), true],
+    // 権限の無さは、設置を直せば同じ中身で通る
+    [awsError("AccessDeniedException"), false],
+    [awsError("ThrottlingException"), false],
+    [awsError("TransactionCanceledException", { CancellationReasons: [{ Code: "TransactionConflict" }] }), false],
+    [new Error("odd"), false],
+    [null, false],
+  ])("%s は %s", (error, expected) => {
+    expect(isContentRejected(error)).toBe(expected);
+  });
+});
 
 describe("classifyFailure", () => {
   it.each([
