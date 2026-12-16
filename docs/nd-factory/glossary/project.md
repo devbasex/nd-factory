@@ -11,6 +11,8 @@
 | 永久にアーカイブ | — | プロジェクトの今の割り当てを外し、どのチームからも見えなくする操作。プロジェクトとセッションの記録は消さずに残すが、元に戻す操作は無い。動いているセッションがある間はできない | プロジェクトを閉じる | — | `docs/nd-factory/detail/users-and-teams.md` |
 | GitHub App の導入 | — | GitHub の組織か個人のアカウントに nd-factory の GitHub App をインストールしたもの。チームのオーナーが接続すると、その人が読めることを確認して許可したリポジトリを、チームのプロジェクトへ登録できる。同じ導入を複数のチームが接続できる。画面では「GitHub App のインストール先」と出す | — | — | `docs/nd-factory/detail/users-and-teams.md` |
 | GitHub App 連携 | — | チームの設定の項目と、プロジェクトの作成の画面の見出しで、GitHub App をインストールし（「GitHub App インストール」）、インストール済みの App に接続して（「GitHub App に接続」）、チームで使うリポジトリを選ぶ機能。設計の文書の「GitHub App を結ぶ」「GitHub との接続」に当たる | — | — | `docs/nd-factory/detail/users-and-teams.md` |
+| シークレット | — | 利用者が画面から登録し、選んだプロジェクトのセッションのコンテナへ環境変数かファイルで渡す値。API キー・レジストリの token・DB の接続情報など。サービス自身が使う秘密の値と、認証ボリュームのログインは含まない | — | — | `docs/nd-factory/secrets.md` |
+| シークレットの置き場 | — | シークレットを登録する単位。利用者・プロジェクト・チームの 3 つで、書ける人と渡る先が決まる。同じ名前が重なれば、この順に優先する | — | — | `docs/nd-factory/secrets.md` |
 | 文書ビューア | — | プロジェクトのリポジトリにある仕様書・設計書（Markdown と HTML）を、GitHub App の導入で読み、nd-factory の画面に出す機能 | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の置き場 | — | 文書ビューアが文書を探す、リポジトリの中のディレクトリ。リポジトリごとに持ち主が決め、既定は docs | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の版 | — | 文書ビューアで読むコミット。ブランチ・タグ・Pull Request・コミットのどれかで指し、読み始めたときのコミットに決まる | — | — | `docs/nd-factory/detail/documents.md` |
