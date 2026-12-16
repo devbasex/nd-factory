@@ -315,6 +315,20 @@ describe("hook: 画面から会話へ送る文", () => {
     }
   });
 
+  it("! や / で始まる文も、シェルでも命令としても実行せず、送った文のまま会話へ渡す（#782）", async () => {
+    const made = join(home, "made-by-shell");
+    for (const [i, line] of [`! touch ${made}`, `!touch ${made}`, `$(touch ${made})`, "/clear"].entries()) {
+      const message = { input_id: `inp_0190a0b0-0000-7000-8000-0000000000c${i}`, text: `（nd-factory の画面から ops が送った）\n${line}` };
+      const waiting = waitHook();
+      await idle();
+      await put(message);
+      const result = await waiting;
+      expect([result.code, result.out, result.err]).toEqual([2, [], [message.text]]);
+      await put(null);
+    }
+    expect(await readdir(home)).not.toContain("made-by-shell");
+  });
+
   it("裏の作業が残る終わりでも待ち、送った文をすぐ渡す（#764）", async () => {
     const waiting = waitHook(background());
     await idle();

@@ -331,3 +331,22 @@ test("空の案内を出しても欄と案内が崩れず、自動で消えて�
   await expect(alert).toHaveCount(0, { timeout: 8_000 });
   await inView();
 });
+
+test("! で始まる文にだけ、コマンドとして実行されないと欄の下に出す。送ることは止めない（#782）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  const note = page.locator(".nd-composer [data-part='not-command']");
+  for (const text of ["直して! お願い", "1 行目\n! git status", "/clear"]) {
+    await field(page).fill(text);
+    await expect(note).toHaveCount(0);
+  }
+  await field(page).fill("! git status");
+  await expect(note).toHaveText("コマンドとしては実行されません。Claude に頼む文として送ります");
+  const [box, at] = [(await page.locator(".nd-composer-box").boundingBox())!, (await note.boundingBox())!];
+  expect(at.y).toBeGreaterThanOrEqual(box.y + box.height);
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("not-command.png") });
+  await field(page).press("Enter");
+  await expect(field(page)).toHaveValue("");
+  await expect(note).toHaveCount(0);
+  expect(sent(world)).toEqual([["! git status"]]);
+});

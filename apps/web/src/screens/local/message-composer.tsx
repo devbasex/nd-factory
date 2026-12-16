@@ -179,6 +179,8 @@ export function MessageComposer({ inputs, history, online, busy, working, stoppe
               <span className="nd-visually-hidden">{t("local.message.send")}</span>
             </Button>
           </div>
+          {/* 端末で打つときの ! と違うので知らせる。送ることは止めない */}
+          {text.startsWith("!") ? <p className="nd-note" role="status" data-part="not-command">{t("local.message.notCommand")}</p> : null}
           {error === null ? (
             <p key="note" className="nd-note" id={`${id}-note`}>
               {`${t(working ? "local.message.queued" : "local.message.keys")} ${t("local.message.note")}`}
