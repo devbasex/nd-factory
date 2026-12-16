@@ -278,6 +278,15 @@ describe("失敗と中断（#865）", () => {
     expect(found(queueOf({ items: [item("#1", "running")], runs: [run(1, "running"), run(2, "running")] }), true)).toEqual([["#2", "stop"]]);
   });
 
+  it("停止の印が付いた実行は、停止中も一覧に並べ、止まった工程を名前で出す。名前を読めなければ NDF の値のまま出す（#886）", () => {
+    const steps = [{ id: "build", label: "AI がコードを書く", state: "failed", seconds: null, retries: 0, output: null }];
+    const queue = queueOf({ runs: [run(1, "stopped_by_user", { interrupted: true, steps }), run(2, "stopped_by_user", { interrupted: true }), run(3, "stopped_by_user", { steps })] });
+    expect(failuresOf(rowOf(queue), true).map((f) => [f.name, f.interrupted, f.step])).toEqual([["#1", "stop", "AI がコードを書く"], ["#2", "stop", "build"]]);
+    const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} stopped={true} search="" now={NOW} />);
+    expect(textOf(host, "acme-app/#1")).toContain("今の工程: AI がコードを書く");
+    expect(textOf(host, "acme-app/#2")).toContain("今の工程: build");
+  });
+
   it("Issue が閉じたか PR がマージされた実行を除く", () => {
     expect(found(queueOf({ runs: [run(1, "lost", { settled: true }), run(2, "stopped", { settled: true }), run(3, "lost")] }))).toEqual([["#3", "lost"]]);
   });

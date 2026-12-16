@@ -16,6 +16,15 @@ supervisor_name() {
   ndf supervisor --status > /dev/null 2>&1 || code=$?
   if [ "$code" = 2 ]; then echo queue; else echo supervisor; fi
 }
+# 停止で止めた実行を、最終更新と一緒に runs-interrupted へ残す。画面が、人が止めたものと見分けて「中断」と出す（session-queues.ts）。
+# runs-stopping は、止める前に書く番号。書き終えるまで残すので、途中で読んでも打ち切られても見分けられる。まだ動いている実行があれば、次の起動で残す
+settle_stopping() {
+  local file="$work/.nd/runs-stopping" status names
+  [ -s "$file" ] || return 0
+  names=$(jq -cs 'map(.name)' "$file") && status=$(ndf run --status) || return 0
+  jq -c --argjson names "$names" '.items[] | select(.result == "stopped_by_user" and (.name | IN($names[]))) | {name, updated_at}' <<< "$status" >> "$work/.nd/runs-interrupted" || return 0
+  jq -e --argjson names "$names" 'any(.items[]; .result == "running" and (.name | IN($names[])))' <<< "$status" > /dev/null || rm -f "$file"
+}
 # 中継（ndf relay）の運用上限の、上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替えるよう、これより大きければ下げる
 context_limit_max=350000
 # セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る
@@ -359,6 +368,7 @@ start)
   [ -z "$theme" ] || guide="$guide
 $(consult_guide "$theme" "$5")"
   cd "$dir"
+  settle_stopping
   # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
   printf '%s\n' "$id" > "$HOME/.config/nd-relay/container-id"
@@ -421,10 +431,10 @@ stop)
   queued=$(ndf "$supervisor" --status | jq -c --arg dir "$dir" '[.items[]? | select(.kind == "issue" and .repo == $dir) | .name]' || true)
   mapfile -t issues < <(ndf run --status | jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")')
   if [ "${#issues[@]}" != 0 ]; then
+    printf '{"name":"#%s"}\n' "${issues[@]}" >> "$work/.nd/runs-stopping"
     timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
-    # この停止で止めた実行を、最終更新と一緒に残す。画面が、人が止めたものと見分けて「中断」と出す（session-queues.ts）
-    ndf run --status | jq -c '.items[] | select(.result == "stopped_by_user" and (.name | ltrimstr("#") | IN($ARGS.positional[]))) | {name, updated_at}' --args "${issues[@]}" >> "$work/.nd/runs-interrupted" || true
   fi
+  settle_stopping
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
   [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
   ndf relay stop "$wrapper" > /dev/null || true

@@ -1264,7 +1264,7 @@ case "$*" in
 "run --status") if [ -e "${root}/halted" ]; then echo '${runs("stopped_by_user")}'; else echo '${runs("running")}'; fi ;;
 "${known} --status") echo '${queue}' ;;
 "${unknown} "*) exit 2 ;;
-"run --stop "*) [ "$3" = 567 ] && touch "${root}/halted" ;;
+"run --stop "*) cp "${root}/.nd/runs-stopping" "${root}/seen"; [ "$3" = 567 ] && touch "${root}/halted" ;;
 *) echo '{"items":[]}' ;;
 esac
 `,
@@ -1276,6 +1276,25 @@ esac
     expect(log.filter((line) => line.startsWith("run") && line !== "run --status")).toEqual(["run --stop 567", "run 567 --detach"]);
     // 先に人が止めていた #9 は残さない
     expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
+    // 止める前に番号を書いてあり、印を残した後に消す（#886）
+    expect(await readFile(join(root, "seen"), "utf8")).toBe('{"name":"#567"}\n');
+    await expect(readFile(join(root, ".nd", "runs-stopping"), "utf8")).rejects.toThrow();
+  });
+
+  it("stop: 止まりを確かめられなければ止める途中の番号を残し、次の手順で印を残す（#886）", async () => {
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    await mkdir(join(root, "web"));
+    await mkdir(join(root, ".nd"));
+    const runs = (result: string) => JSON.stringify({ items: [{ kind: "issue", name: "#567", result, updated_at: "2026-12-16T12:28:00+00:00" }] });
+    const ndf = (result: string) => writeFile(join(bin, "ndf"), `#!/bin/bash\ncase "$*" in "run --status") echo '${runs(result)}' ;; *) echo '{"items":[]}' ;; esac\n`, { mode: 0o755 });
+    await ndf("running");
+    expect(await run(["stop", "acme/web", "0"], "")).toBe(0);
+    expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe('{"name":"#567"}\n');
+    await ndf("stopped_by_user");
+    expect(await run(["stop", "acme/web", "0"], "")).toBe(0);
+    expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
+    await expect(readFile(join(root, ".nd", "runs-stopping"), "utf8")).rejects.toThrow();
   });
 
   it("hold: 渡した秒だけ待って終わる", async () => {
