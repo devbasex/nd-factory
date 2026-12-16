@@ -39,7 +39,6 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_registrations.confirm_code",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
@@ -98,4 +97,6 @@ export const NOTICE_OPERATIONS: readonly string[] = [
   "notification_targets.test",
   "notification_targets.delete",
 ];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];
+// 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
+export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS];

@@ -53,6 +53,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "notification_targets.update": ONLINE,
   "notification_targets.test": ONLINE,
   "notification_targets.delete": ONLINE,
+  "allowed_domains.create": ONLINE,
+  "allowed_domains.delete": ONLINE,
   "delegations.create": ONLINE,
   "delegations.revoke": ONLINE,
   "execution_settings.update": ONLINE,

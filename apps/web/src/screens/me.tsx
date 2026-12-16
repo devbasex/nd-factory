@@ -16,6 +16,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
@@ -28,7 +29,7 @@ import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 
-// R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・委任・所属チーム・自分の仕事を項目に並べる
+// R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・許可されたドメイン・委任・所属チーム・自分の仕事を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -188,6 +189,7 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
   const user = useScreenRead(userSpec, client, io);
   const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
   const [notices, setNotices] = useState<number | null>(null);
+  const [domains, setDomains] = useState<number | null>(null);
   const [delegations, setDelegations] = useState<number | null>(null);
 
   // 読めないときの表示。起動が読んだ利用者（本番）は、識別の表示を出したまま読み直しを出す
@@ -250,6 +252,13 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             state: notices === null ? null : notices === 0 ? "unset" : "done",
             value: notices === null ? null : notices === 0 ? t("settings.me.notificationsNone") : t("settings.me.notificationsCount", { count: notices }),
             body: <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} onCount={setNotices} />,
+          },
+          {
+            id: "domains",
+            title: "settings.me.domains",
+            state: domains === null ? null : domains === 0 ? "unset" : "done",
+            value: domains === null ? null : domains === 0 ? t("settings.me.domainsNone") : t("settings.me.domainsCount", { count: domains }),
+            body: <AllowedDomainList {...{ client, io }} onCount={setDomains} />,
           },
           {
             id: "delegations",

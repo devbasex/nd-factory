@@ -6,7 +6,7 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
-import { ExternalLinkDialog } from "../../ui/external-link-dialog.tsx";
+import { useExternalLink } from "../../ui/external-link.ts";
 import { createDiagramRenderer, type DiagramRenderer } from "./diagram-frame.ts";
 import { Diagram } from "./diagram.tsx";
 import { type DocumentLink, type OpenDocument, resolveDocumentLink } from "./links.ts";
@@ -58,7 +58,7 @@ export type MarkdownViewProps = {
 
 export function MarkdownView({ tree, open, documentTo, origin = window.location.origin, renderer }: MarkdownViewProps) {
   const { t } = useI18n();
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const { follow, dialog } = useExternalLink();
   const [own] = useState(createDiagramRenderer);
   const diagrams = renderer ?? own;
   useEffect(() => () => own.dispose(), [own]);
@@ -76,7 +76,7 @@ export function MarkdownView({ tree, open, documentTo, origin = window.location.
         case "external":
           return <a className="nd-inline" href={target.href} target="_blank" rel="noopener noreferrer">{children}</a>;
         case "confirm":
-          return <button type="button" className="nd-inline nd-link-button" onClick={() => setConfirming(target.href)}>{children}</button>;
+          return <button type="button" className="nd-inline nd-link-button" onClick={() => follow(target.href)}>{children}</button>;
         default:
           return <>{children}</>;
       }
@@ -111,12 +111,12 @@ export function MarkdownView({ tree, open, documentTo, origin = window.location.
         ),
       },
     });
-  }, [tree, open, documentTo, origin, diagrams, t]);
+  }, [tree, open, documentTo, origin, diagrams, t, follow]);
 
   return (
     <>
       {content}
-      {confirming === null ? null : <ExternalLinkDialog href={confirming} onClose={() => setConfirming(null)} />}
+      {dialog}
     </>
   );
 }

@@ -13,12 +13,13 @@ import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "
 export const WRAPPER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 export const wrapperId = z.string().regex(WRAPPER_ID_PATTERN);
 
-// コンテナの ID。host か、開発コンテナの ID（host は開発コンテナの ID には使わない）
+// コンテナの ID。セッションのコンテナか開発コンテナを指す。host は、PC のシェルの会話を扱っていた版（0.2 台までの nd ランタイム）が使った値なので受けない
 export const HOST_CONTAINER_ID = "host";
-const CONTAINER_ID_PATTERN = /^(?:host|[a-z0-9][a-z0-9_.-]{0,63})$/;
+export const CONTAINER_ID_PATTERN = /^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const containerId = z.string().regex(CONTAINER_ID_PATTERN);
-// 置き場の一覧の要素のコンテナの ID（ホストの置き場は常にあるので載せない）
-export const placeContainerId = z.string().regex(/^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/);
+// 保存した行のコンテナの ID。PC のシェルの会話の行（host）が期限で消えるまでは読めるようにする。形に合わない行にすると、行の移行が止まる。
+// 最小の版を 0.3.0 に上げた反映から 30 日たったら containerId に戻し、apps/api の isPcConversation と一緒に HOST_CONTAINER_ID の除外を消す
+const storedContainerId = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/);
 
 // サブエージェントの会話のエージェントの ID（ソートキーの区切りの # と重ならない。Claude Code の今の ID は 17 字の英数字）
 export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -56,9 +57,9 @@ export const machineState = z.enum(["pending", "online", "suspended", "deleted"]
 export const placeState = z.enum(["running", "stopped", "removed"]);
 export const gapReason = z.enum(["missing", "paused"]);
 
-// 置き場（開発コンテナ）の 1 件。ホストは持たない
+// 置き場（コンテナ）の 1 件
 export const placeEntry = z.object({
-  container_id: placeContainerId,
+  container_id: containerId,
   container_name: z.string().min(1).max(64).nullable(),
   state: placeState,
   last_seen_at: utcDateTime,
@@ -261,7 +262,7 @@ export const sessionTitle = z.string().min(1).max(SESSION_TITLE_MAX);
 
 export const localSessionRow = overwriteRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   container_name: z.string().min(1).max(64).optional(),
   session_id: wrapperId,
   agent_id: agentId.optional(),
@@ -282,6 +283,8 @@ export const localSessionRow = overwriteRow(1, {
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
   // 最後のハートビートで知らせた会話の状態。状態を送らない版の nd ランタイムの会話と、プロセスの分からない会話には無い
   state: z.object(localSessionStateShape).optional(),
+  // 中継が、同じセッションの中で新しい会話へ切り替えたときの、前の会話の ID（local-conversation.md の「続きの会話」）。つなぎはここにだけ持つ
+  continues: wrapperId.optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
@@ -299,7 +302,7 @@ export function chunkSeqKey(seq: number): string {
 // 本文（body）は Binary で、欠落範囲のマーカー（gap）では持たない
 export const chunkRow = versionlessRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   agent_id: agentId.optional(),
   seq: z.int().min(0),
@@ -321,7 +324,7 @@ export const chunkKey = (row: ChunkRow): RowKey => ({ pk: `MACHINE#${row.machine
 // 末尾（MACHINE#<マシン> / TAIL#<コンテナの ID>#<ラッパーの ID>#<会話ログの ID>）。手元の会話の行と TTL を分けるため別の行にする。上書き
 export const tailRow = overwriteRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   file_id: fileId,
   // 次のオフセットの直前の最大 4,096 バイト
@@ -335,7 +338,7 @@ export const tailKey = (row: TailRow): RowKey => ({ pk: `MACHINE#${row.machine_i
 // セッションの状態（MACHINE#<マシン> / STATUS#<コンテナの ID>#<ラッパーの ID>）。上書き
 export const statusRow = overwriteRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   status: localSessionStatus,
   received_at: utcDateTime,
@@ -344,33 +347,9 @@ export const statusRow = overwriteRow(1, {
 export type StatusRow = z.infer<typeof statusRow>;
 export const statusKey = (row: StatusRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STATUS#${row.container_id}#${row.session_id}` });
 
-// ndf run の進み具合（MACHINE#<マシン> / RUNS）。マシンごとに 1 行で、nd ランタイムが送った最新の一覧で丸ごと上書きする。
-// 一覧の長さと止まった理由の長さ（字）の上限
-export const RUNS_MAX = 30;
-export const RUN_REASON_MAX = 2_000;
-export const runState = z.enum(["running", "stopped", "done"]);
-
-const runEntryShape = {
-  // リポジトリのディレクトリの名前
-  repo: z.string().min(1).max(128),
-  issue: z.int().min(1),
-  // NDF の工程の ID。決まる前は null
-  step: z.string().min(1).max(64).nullable(),
-  pr: z.int().min(1).nullable(),
-  state: runState,
-  // 止まった理由。止まっていなければ null
-  reason: z.string().max(RUN_REASON_MAX).nullable(),
-  usd: z.number().min(0),
-  updated_at: utcDateTime,
-};
-export const runEntry = z.strictObject(runEntryShape);
-export type RunEntry = z.infer<typeof runEntry>;
-
-export const runsRow = overwriteRow(1, {
-  machine_id: idOf("mch"),
-  runs: z.array(z.object(runEntryShape)).max(RUNS_MAX),
-  expire_at: expireAt,
-});
+// 0.4.3 までの nd ランタイムが書かせた、PC で直に動かした ndf run の一覧（MACHINE#<マシン> / RUNS）。もう読み書きしない。
+// 行の移行が知らない行として止まらないよう、最小の版を 0.3.0 に上げた反映から 30 日たち、行が期限で消えるまで残す
+export const runsRow = overwriteRow(1, { machine_id: idOf("mch"), runs: z.array(z.unknown()), expire_at: expireAt });
 export type RunsRow = z.infer<typeof runsRow>;
 export const runsKey = (row: Pick<RunsRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "RUNS" });
 
@@ -383,7 +362,7 @@ export const inputQuestionId = questionId.nullable();
 export const localInputRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   input_id: idOf("inp"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   question_id: inputQuestionId,
   answers: questionAnswers,

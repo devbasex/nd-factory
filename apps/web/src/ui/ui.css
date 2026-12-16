@@ -535,6 +535,7 @@ textarea {
 }
 .nd-unit[data-kind="gap"],
 .nd-unit[data-kind="file_switch"],
+.nd-unit[data-kind="relay_switch"],
 .nd-unit[data-kind="system"],
 .nd-unit[data-kind="compact"] {
   align-items: center;
@@ -1473,9 +1474,6 @@ main > [data-part="signout"] {
     font-size: var(--font-size-note);
     white-space: nowrap;
   }
-  .nd-bar > [data-fact="merged"] {
-    margin-inline-start: auto;
-  }
   .nd-list-head,
   .nd-list li a {
     display: grid;
@@ -2068,6 +2066,10 @@ main > [data-part="signout"] {
   }
   :root:has(.nd-composer) {
     scroll-padding-block-end: calc(var(--nd-bar-height) + 14rem);
+  }
+  /* 人を待つものの帯が出ると、下端の固定の領域がその 1 行だけ高くなる */
+  :root:has(.nd-composer):has(.nd-approval-band) {
+    scroll-padding-block-end: calc(var(--nd-bar-height) + 14rem + var(--size-target-min) + var(--space-4));
   }
 }
 /* 見出しと進捗の帯。会話のどこを見ていても進みが見えるよう、狭いか低い画面では、実行のある帯だけを 1 行で上に留める */

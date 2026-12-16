@@ -38,6 +38,7 @@
     "./db-prep": "./src/db-prep.ts",
     "./api-timing": "./src/api-timing.ts",
     "./api-env": "./src/api-env.ts",
+    "./allowed-domain": "./src/allowed-domain.ts",
     "./wording": "./src/wording.ts",
     "./document-outline": "./src/document-outline.ts"
   },

@@ -18,7 +18,7 @@ const SNAPSHOT_KINDS = {
   notices: { operations: ["notices.list"], limit: 100 },
   // 手元の会話（R17）。チャンクは古い順で、新しい方の 200 チャンクかつ本文の合計 4 MB を残す
   "local-messages": { operations: ["local_messages.list"], limit: 200, maxBytes: 4 * 1024 * 1024 },
-  "local-sessions": { operations: ["machines.list", "local_sessions.list", "local_runs.list"] },
+  "local-sessions": { operations: ["machines.list", "local_sessions.list"] },
   // 設定の「自分のマシン」（R19）。マシンと、集めている置き場を出すための会話の一覧
   "own-machines": { operations: [] },
   // 仕事のリポジトリのテーマの一覧（R14）と、開いたテーマ（R24）。ほかの文書は端末に置かない

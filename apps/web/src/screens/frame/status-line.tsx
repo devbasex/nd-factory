@@ -1,5 +1,4 @@
 import { useI18n } from "../../i18n/context.ts";
-import { MoneyText } from "../../ui/money-text.tsx";
 import type { BarFacts } from "../local/session-list.ts";
 
 // 下端の帯。つながりのほかは、今の値が分かるものだけを出す（facts が null なら、つながりだけ）
@@ -24,11 +23,6 @@ export function StatusLine({ online, facts }: { online: boolean; facts: BarFacts
               {sevenDay === null ? null : <> {t("local.status.limit7d", { used: String(Math.floor(sevenDay)) })}</>}
             </span>
           ))}
-          {facts.merged === null ? null : (
-            <span data-fact="merged">
-              {t("frame.bar.merged", { count: facts.merged.count })} <MoneyText amount={facts.merged.usd} currency="USD" />
-            </span>
-          )}
         </>
       )}
     </>

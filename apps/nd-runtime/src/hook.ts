@@ -1,6 +1,6 @@
 import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { placeContainerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
@@ -10,6 +10,7 @@ import type { Io } from "./io.ts";
 import { closeSessionMessages, startWork, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
+import { continueChain } from "./relay-chain.ts";
 import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 
@@ -86,7 +87,10 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       }
       // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
       if (!receives) return 0;
-      const text = await waitForMessage(relay, input.session_id, startedMs, signal);
+      const claude = await claudeProcess(io.env);
+      // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
+      const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
+      const text = await waitForMessage(relay, input.session_id, startedMs, signal, listening);
       if (text === null) return 0;
       io.err(text);
       return 2;
@@ -101,16 +105,13 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     const sessions = join(relay, "sessions");
     const path = join(sessions, `${input.session_id}.json`);
     if (input.hook_event_name === "SessionEnd") {
-      await rm(path, { force: true });
-      await rm(workingPath(relay, input.session_id), { force: true });
-      await rm(backgroundPath(relay, input.session_id), { force: true });
-      await rm(statusPath(relay, input.session_id), { force: true });
-      await closeSessionQuestions(relay, input.session_id);
-      await closeSessionMessages(relay, input.session_id);
+      await closeSession(relay, input.session_id);
       return 0;
     }
     const configDir = io.env.CLAUDE_CONFIG_DIR;
     const claude = await claudeProcess(io.env);
+    // つなぎが分からなくても、会話は送る
+    const continues = receives && claude !== null ? await continueChain(relay, { id: input.session_id, source: input.source }, claude, io.env).catch(() => null) : null;
     const file = {
       session_id: input.session_id,
       name: basename(input.cwd ?? ""),
@@ -122,18 +123,29 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       ...(configDir === undefined || configDir === "" ? {} : { config_dir: configDir }),
       ...(noRelay ? { relay: false } : {}),
       ...(claude === null ? {} : { process: claude }),
+      ...(continues === null ? {} : { continues }),
     };
     if (isSkipped(parseSessionFile(file, input.session_id, container.id))) throw new Error("セッションファイルの形が合わない");
     await mkdir(sessions, { recursive: true, mode: 0o700 });
     // 落ちた会話を続けたときに、前の作業と裏の作業の印を残さない
     await rm(workingPath(relay, input.session_id), { force: true });
     await rm(backgroundPath(relay, input.session_id), { force: true });
+    // 中継が切り替えのときに止めた前の会話には、SessionEnd が来ないことがある
+    const previous = continues?.at(-1);
+    if (previous !== undefined) await closeSession(relay, previous);
     await writeFileAtomic(path, JSON.stringify(file), 0o600);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
     io.err("nd ランタイム: この会話を画面と連携するファイルを読み書きできませんでした");
   }
   return 0;
+}
+
+/** 終わった会話のセッションファイルと印を消し、問いと文の受け渡しを閉じる */
+async function closeSession(relay: string, id: string): Promise<void> {
+  for (const path of [join(relay, "sessions", `${id}.json`), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id)]) await rm(path, { force: true });
+  await closeSessionQuestions(relay, id);
+  await closeSessionMessages(relay, id);
 }
 
 /** この hook を呼んだ Claude Code のプロセス。分からなければ null（会話の状態を「分からない」として出す） */
@@ -180,7 +192,7 @@ async function noteBackground(relay: string, id: string, tasks: readonly unknown
 /** 設置の手順を済ませた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */
 export async function containerPlace(home: string, relayRoot: string): Promise<{ id: string; dir: string } | null> {
   const id = (await readTextOrNull(join(home, ".config", "nd-relay", "container-id")))?.trim();
-  if (!placeContainerId.safeParse(id).success || id === undefined) return null;
+  if (!containerId.safeParse(id).success || id === undefined) return null;
   const dir = join(relayRoot, id);
   const info = await stat(dir).catch(() => null);
   return info?.isDirectory() === true ? { id, dir } : null;

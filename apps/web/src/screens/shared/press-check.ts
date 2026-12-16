@@ -105,6 +105,7 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "machines.delete": REPEATABLE,
   "machine_registrations.confirm_code": REPEATABLE,
   "ndf_auths.delete": REPEATABLE,
+  "allowed_domains.create": REPEATABLE,
   "organizers.close": REPEATABLE,
   "organizers.resume": REPEATABLE,
 

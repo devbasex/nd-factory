@@ -1,11 +1,12 @@
 import { isQuestionOf, type LocalQuestion, localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import type { ListRow } from "../../app/operations.ts";
 import { createTranscriptEngine, MAIN_STREAM } from "../../transcript/engine.ts";
+import { commandText } from "../../transcript/subagent.ts";
 import type { ChunkIn, DisplayUnit } from "../../transcript/types.ts";
 
 // local_messages.list の行を、会話ログのパーサーが受けるチャンクへ写す。R17 の流れと、R2 の行の「最後の人の発言」とブランチが使う
 
-type MessageRow = ListRow<"local_messages.list">;
+type MessageRow = ListRow<"local_messages.list"> & { continued?: true };
 
 function decodeBase64(text: string): Uint8Array {
   const binary = atob(text);
@@ -28,6 +29,7 @@ export function toChunk(row: MessageRow): ChunkIn {
     length: row.length,
     body: row.body === null ? null : decodeBase64(row.body),
     gapReason: row.gap ? (row.gap_reason ?? "missing") : null,
+    ...(row.continued ? { continued: row.continued } : {}),
   };
 }
 
@@ -64,8 +66,17 @@ export function askedQuestionsOf(rows: readonly MessageRow[], openIds: readonly 
   });
 }
 
-/** 持っているチャンクの中の、最後の人の発言。無ければ null */
+/**
+ * 持っているチャンクの中の、最後の人の発言。引数を添えたコマンドも、打った形で発言に数える。
+ * 引数の無いコマンド（/exit など）は話題を持たないので、ほかに発言が無いときだけ使う。どれも無ければ null
+ */
 export function lastHumanOf(rows: readonly MessageRow[]): string | null {
-  const human = unitsOf(rows).findLast((unit) => unit.kind === "human" && unit.text.trim() !== "");
-  return human?.kind === "human" ? human.text : null;
+  let bareCommand: string | null = null;
+  for (const unit of [...unitsOf(rows)].reverse()) {
+    if (unit.kind === "human" && unit.text.trim() !== "") return unit.text;
+    if (unit.kind !== "command" || unit.name === "") continue;
+    if (unit.args.trim() !== "") return commandText(unit);
+    bareCommand ??= commandText(unit);
+  }
+  return bareCommand;
 }

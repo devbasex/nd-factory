@@ -100,15 +100,15 @@ const USER = {
   version: 1,
 };
 
-// ホストと 2 つのコンテナ。同じ名前のラッパーが別の置き場にあり、ホストには 2 つのオーガナイザーがある
+// 3 つのコンテナ。同じ名前のラッパーが別の置き場にあり、1 つ目には 2 つのオーガナイザーがある
 function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
   return newWorld({
     machine: machineRow({ paused: true, quota_state: "storage_full", runtime_outdated: true, min_runtime_version: "0.2.0", ...machine }),
     others: [
       sessionRow({ session_id: "organizer-2", name: `acme-second-${"x".repeat(80)}` }),
-      sessionRow({ session_id: "organizer-3", container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running" }),
-      sessionRow({ session_id: "run-7", container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", name: "acme-run-7", role: "conductor" }),
-      sessionRow({ session_id: "organizer-4", container_id: "dev-2-d4e5f6", place: { kind: "container", name: "dev-2" }, place_state: "stopped", name: "acme-old" }),
+      sessionRow({ session_id: "organizer-3", container_id: "dev-1-a1b2c3", place: { name: "dev-1" }, place_state: "running" }),
+      sessionRow({ session_id: "run-7", container_id: "dev-1-a1b2c3", place: { name: "dev-1" }, place_state: "running", name: "acme-run-7", role: "conductor" }),
+      sessionRow({ session_id: "organizer-4", container_id: "dev-2-d4e5f6", place: { name: "dev-2" }, place_state: "stopped", name: "acme-old" }),
     ],
     replies: {
       "organizers.list": listOf([]),
@@ -128,23 +128,7 @@ const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).c
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("R2 のマシンに ndf run で流している Issue を出し、切れ目の無い長い理由でも横にはみ出さない", async ({ page }) => {
-  const world = threePlaces();
-  const run = { machine_id: world.machine["machine_id"], repo: "acme-app", pr: null, usd: 0.5, updated_at: "2026-01-02T23:58:00.000Z" };
-  world.replies["local_runs.list"] = listOf([
-    { ...run, issue: 101, step: "build", state: "running", reason: null },
-    { ...run, issue: 102, step: "check", state: "stopped", reason: "x".repeat(2000) },
-  ]);
-  await serveLocal(page, world);
-  await signIn(page, "/");
-  await byMachine(page);
-  await page.getByText("ndf run の Issue 2 件").click();
-  await expect(page.locator('[data-run="101"]')).toContainText("工程: build");
-  await expect(page.locator('[data-run="102"]')).toContainText("停止した工程: check");
-  expect(await fits(page)).toBe(true);
-});
-
-test("マシン別の一覧は、ホストと 2 つのコンテナの行とマシンの知らせを出し、止まったコンテナを畳み、横にはみ出さない", async ({ page }) => {
+test("マシン別の一覧は、3 つのコンテナの行とマシンの知らせを出し、止まったコンテナを畳み、横にはみ出さない", async ({ page }) => {
   await serveLocal(page, threePlaces());
   await signIn(page, "/");
   await byMachine(page);
@@ -152,7 +136,7 @@ test("マシン別の一覧は、ホストと 2 つのコンテナの行とマ�
   await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 5");
   await expect(machine.locator("[data-local-session]:visible")).toHaveCount(4);
   // 同じ名前のセッションは、置き場で見分けられる
-  await expect(listed(page, "organizer-1")).not.toContainText("dev-1");
+  await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
   await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
   await machine.getByText("停止中 1 件").click();
   await expect(listed(page, "organizer-4")).toContainText("コンテナが停止中");
@@ -163,11 +147,11 @@ test("マシン別の一覧は、ホストと 2 つのコンテナの行とマ�
   await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/run-7$/);
 });
 
-test("収集コンテナが動いていなければ、マシン別の一覧にホストの会話は届いていると出す", async ({ page }) => {
+test("収集コンテナが動いていなければ、マシン別の一覧に、コンテナの会話を集められないと出す", async ({ page }) => {
   await serveLocal(page, threePlaces({ collector_state: "not_running" }));
   await signIn(page, "/");
   await byMachine(page);
-  await expect(page.getByText("収集コンテナが動いていません）。ホストの会話は届いています")).toBeVisible();
+  await expect(page.getByText("収集コンテナが動いていません")).toBeVisible();
 });
 
 test("R19 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
@@ -261,7 +245,7 @@ test("停止中のセッションは件数だけを出し、開くと今まで�
   await expect(ended).toBeVisible();
   expect(await fits(page)).toBe(true);
   await ended.getByRole("link").click();
-  await expect(page).toHaveURL(/\/c\/host\/sessions\/organizer-1$/);
+  await expect(page).toHaveURL(/\/c\/dev-0\/sessions\/organizer-1$/);
   await expect(flow(page)).toContainText("発言 1");
 });
 

@@ -50,6 +50,27 @@
 
   {
     "method": "POST",
+    "path": "/v1/allowed_domains/list",
+    "operation": "allowed_domains.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/allowed_domains/create",
+    "operation": "allowed_domains.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/allowed_domains/delete",
+    "operation": "allowed_domains.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/teams/list",
     "operation": "teams.list",
     "endpoint": "user"
@@ -521,13 +542,6 @@
     "method": "POST",
     "path": "/v1/local_messages/list",
     "operation": "local_messages.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/local_runs/list",
-    "operation": "local_runs.list",
     "endpoint": "user"
   },
 
