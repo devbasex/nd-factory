@@ -1,7 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { STATE_FRESH_MS } from "./group-sessions.ts";
-import { queueView, type SessionQueue, stepNow } from "./queue-view.ts";
+import { queueView, type SessionQueue } from "./queue-view.ts";
 
 // 会話の末尾の、動いていることを示す 1 行の決め方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）。
 // PC から届いた値だけで決め、動いているかを画面の側で推さない。時刻は引数で受け、1 秒ごとに数え直すのは描く側（session-activity-view.tsx）が行う
@@ -10,11 +10,12 @@ type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 
 export type Activity =
-  // since は数え始める時刻（ミリ秒）。届いていなければ null で、時間を出さない。tokens は会話ログに数があるときだけ
-  | { kind: "thinking"; since: number | null; tokens: number | null }
-  | { kind: "tool"; name: string; since: number | null }
-  // names は裏で動いている実行と今の工程。実行が無ければ空で、count（背景のコマンドなどの数）だけを出す
-  | { kind: "background"; names: readonly string[]; count: number; since: number | null }
+  // since は数え始める時刻（ミリ秒）。届いていなければ null で、時間を出さない。tokens は会話ログに数があるときだけ。
+  // background は、同時に裏で動いているものの数。無ければ 0
+  | { kind: "thinking"; since: number | null; tokens: number | null; background: number }
+  | { kind: "tool"; name: string; since: number | null; background: number }
+  // count は裏で動いている実行の数。実行が無ければ、背景のコマンドなどの数
+  | { kind: "background"; count: number; since: number | null }
   | { kind: "asking" }
   // at は最後に届いた時刻
   | { kind: "disconnected"; at: number };
@@ -40,7 +41,8 @@ const latest = (times: readonly (number | null)[]): number | null => {
   return known.length === 0 ? null : Math.max(...known);
 };
 
-type Work = Extract<Activity, { kind: "thinking" | "tool" }>;
+/** 裏の作業の数を足す前の、作業中の会話がしていること */
+type Work = Omit<Extract<Activity, { kind: "thinking" }>, "background"> | Omit<Extract<Activity, { kind: "tool" }>, "background">;
 
 /** 作業中の会話が、今ツールを動かしているか、考えているか */
 function workOf(session: SessionRow, units: readonly DisplayUnit[]): Work {
@@ -64,11 +66,10 @@ function toolName({ name, input }: { name: string; input: unknown }): string {
 function backgroundOf(session: SessionRow, queue: SessionQueue | null): Extract<Activity, { kind: "background" }> | null {
   const running = queue === null ? [] : queueView(queue).groups.running;
   const background = session.state?.kind === "ended" ? undefined : session.state?.background;
-  if (running.length === 0) return background === undefined ? null : { kind: "background", names: [], count: background.count, since: timeOf(background.since) };
+  if (running.length === 0) return background === undefined ? null : { kind: "background", count: background.count, since: timeOf(background.since) };
   const starts = running.flatMap(({ run }) => timeOf(run?.started_at) ?? []);
   return {
     kind: "background",
-    names: running.map(({ name, run }) => [name, run === null ? null : stepNow(run)?.label].filter(Boolean).join(" ")),
     count: running.length,
     since: starts.length === 0 ? null : Math.min(...starts),
   };
@@ -89,7 +90,7 @@ export function activityOf({ online, machine, session, stopped, queue, approvals
   // ブラウザーでの承認を待つコマンドは、裏の作業にも数えられる。人を待っていることを先に出す。期限が切れたら数えない
   const browser = state.browser_approval !== undefined && Date.parse(state.browser_approval.expires_at) > now;
   if (state.kind === "asking" || state.terminal_waiting === true || browser) return { kind: "asking" };
-  if (state.kind === "working") return workOf(session, units);
+  if (state.kind === "working") return { ...workOf(session, units), background: background?.count ?? 0 };
   // 待っている承認があっても、ほかの実行が動いていれば、動いていることを出す
   return background ?? (approvalsWaiting ? { kind: "asking" } : null);
 }

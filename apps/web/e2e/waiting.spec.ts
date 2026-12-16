@@ -148,6 +148,8 @@ for (const [kind, result] of [
   ["失敗", "stopped"],
 ] as const)
   test(`${kind}した実行を詳細から続きから実行でき、始まるまでと始められなかった理由が同じ所に出る（#865）`, async ({ page }) => {
+    // 10 秒ごとの受信を 3 回待つ
+    test.setTimeout(90_000);
     const { world, container, runs } = haltedWorld([halted(12, { result, reason: result === "stopped" ? "テストが落ちた" : null })]);
     await open(page, world, "/approvals");
     await expect(row(page, "#12")).toContainText(kind);
@@ -264,6 +266,8 @@ test("裏のコマンドがブラウザーでの承認を待つ間、会話は�
 });
 
 test("ブラウザーでの承認は、承認されないまま期限が切れても消える", async ({ page }) => {
+  // 15 秒後の期限切れと、その後の受信を待つ
+  test.setTimeout(60_000);
   const state = { kind: "waiting", at: new Date().toISOString(), browser_approval: { command: "gh auth login", url: "https://github.com/login/device", code: "WXYZ-9876", expires_at: new Date(Date.now() + 15_000).toISOString() } };
   await open(page, worldOf([], { first: first({ state: { kind: "waiting", at: state.at } }), second: second({ state }) }), "/approvals");
   await expect(row(page, "gh auth login")).toBeVisible();

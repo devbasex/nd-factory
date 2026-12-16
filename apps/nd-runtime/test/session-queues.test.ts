@@ -144,6 +144,23 @@ describe("readSessionQueue", () => {
     expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
   });
 
+  it("まだ始めていない実行を、並び順と題を添えて送る（#869）", async () => {
+    // NDF 12.4.0 の `ndf run --status` の形。並び順は始めていない実行だけが持つ
+    const waiting = (issue: number, position: number) => ({ kind: "issue", name: `#${issue}`, result: "queued", step: null, reason: `${position} 番目`, mode: null, pr: null, usd: 0, started_at: null, position, updated_at: "2026-12-14T09:00:00+00:00" });
+    const { docker } = fakeDocker((_c, command) => {
+      if (isQueue(command)) return ok({ ...OLD_QUEUE, items: [], metrics: { status_version: 1, state: "running", repos: [] } });
+      const issue = titleOf(command);
+      if (issue !== null) return ok({ title: `題 ${issue}` });
+      return ok({ items: [RUNS.items[0], waiting(529, 2), waiting(539, 1)] });
+    });
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS);
+    expect(queue?.runs.map((r) => [r.issue, r.result, r.position, r.title])).toEqual([
+      [11, "running", undefined, "題 11"],
+      [529, "queued", 2, "題 529"],
+      [539, "queued", 1, "題 539"],
+    ]);
+  });
+
   it("ndf supervisor を知らない版では計画の無いキューにし、実行だけを返す", async () => {
     const refused: CommandResult = { code: 2, stdout: "", stderr: "usage: ndf ..." };
     const { docker } = fakeDocker((_c, command) => (isQueue(command) || command.includes("queue") ? refused : ok(RUNS)));
@@ -198,6 +215,48 @@ describe("readSessionQueue", () => {
     expect(asked).toEqual([]);
     await read(NOW + 5 * 60_000);
     expect(asked).toHaveLength(5);
+  });
+
+  describe("セッションの停止の途中で読む（#886）", () => {
+    const FIRST = "2026-12-14T09:30:00+00:00";
+    const LAST = "2026-12-14T09:30:02+00:00";
+    const stopped = (name: string, updated_at = FIRST) => ({ kind: "issue", name, result: "stopped_by_user", step: "build", reason: null, pr: null, usd: 1, started_at: null, updated_at });
+    const step_progress = [{ id: "build", label: "AI がコードを書く", state: "failed", seconds: 1, retries: 0 }];
+    const refused: CommandResult = { code: 2, stdout: "", stderr: "" };
+    /** marks は印の記録を読んだ結果 */
+    const read = (marks: CommandResult) => {
+      const { docker } = fakeDocker((_c, command) => {
+        if (command.some((part) => part.includes("runs-interrupted"))) return marks;
+        if (isQueue(command) || command.includes("queue")) return refused;
+        const issue = detailOf(command);
+        return ok({ items: issue === null ? [stopped("#1"), stopped("#2")] : [{ ...stopped(`#${issue}`), step_progress }] });
+      });
+      return readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS);
+    };
+
+    it.each([
+      ["止めた直後で、最終更新の付いた印がまだ無い", { name: "#1" }],
+      ["状態を読んだ後に最終更新が進み、その値で印が付いた", { name: "#1", updated_at: LAST }],
+    ])("%s: 停止で止めた実行だけを中断とし、止まった工程の名前を添える", async (_name, mark) => {
+      const queue = await read({ code: 0, stdout: `${JSON.stringify(mark)}\n`, stderr: "" });
+      expect(queue?.runs.map((r) => [r.issue, r.interrupted === true, r.steps?.[0]?.label])).toEqual([
+        [1, true, "AI がコードを書く"],
+        [2, false, "AI がコードを書く"],
+      ]);
+    });
+
+    it("印を読む前にコンテナが止まれば送らず、前の値（実行中）を保つ", async () => {
+      expect(await read({ code: 1, stdout: "", stderr: "container is not running" })).toBeNull();
+    });
+  });
+
+  it("止めた実行が新しくて多くても、動いている実行の経過を先に読む（#886）", async () => {
+    const items = [...[1, 2, 3, 4, 5].map((n) => ({ ...RUNS.items[0], name: `#${n}`, result: "stopped_by_user", updated_at: "2026-12-14T09:50:00+00:00" })), RUNS.items[0]];
+    const { docker, calls } = fakeDocker((_c, command) => (isQueue(command) ? ok(OLD_QUEUE) : ok({ items })));
+    await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS);
+    const read = calls.map((c) => detailOf(c)).filter((n) => n !== null);
+    expect(read).toHaveLength(5);
+    expect(read).toContain(11);
   });
 
   it("どちらも読めなければ null（送らず、前の値を保つ）", async () => {

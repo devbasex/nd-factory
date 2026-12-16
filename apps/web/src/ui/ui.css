@@ -673,6 +673,8 @@ textarea {
   /* 本文の列の中で上に留めるものの位置。左右のペインは、知らせに関わらず --nd-top-space にそろえる */
   --nd-column-top: calc(var(--nd-top-space) + var(--nd-update-height));
   --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  /* キーボードが覆う分を除いた高さ。会話の入力欄がある間だけ、visible-height.ts が測った値を入れる */
+  --nd-visible-height: 100dvh;
   scroll-padding-block-start: calc(var(--nd-column-top) + var(--space-2));
 }
 .nd-frame {
@@ -1695,11 +1697,16 @@ main > [data-part="signout"] {
   text-align: start;
   text-decoration: none;
 }
-.nd-activity > * > span:last-child {
+/* 1 行に収め、足りない分は、していることの文を省く */
+.nd-activity [data-part="activity-doing"] {
   min-inline-size: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nd-activity [data-part="activity-time"] {
+  flex: none;
+  margin-inline-start: calc(-1 * var(--space-1));
   font-variant-numeric: tabular-nums;
 }
 .nd-activity > :is(a, button) {
@@ -1716,10 +1723,11 @@ main > [data-part="signout"] {
   margin-block: var(--space-1) 0;
 }
 .nd-composer-box {
+  --nd-box-space: var(--space-2);
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  padding: var(--space-2);
+  padding: var(--nd-box-space);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--space-4);
@@ -1728,11 +1736,11 @@ main > [data-part="signout"] {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
-/* 書いた分だけ伸びる。field-sizing を知らないブラウザーでは、2 行のまま中で送る */
+/* 枠を含めて、見えている高さの 3 分の 1 まで、書いた分だけ伸びる。超えた分は中で送る。field-sizing を知らないブラウザーでは、2 行のまま中で送る */
 .nd-composer textarea {
   flex: 1;
   min-inline-size: 0;
-  max-block-size: 30vh;
+  max-block-size: calc(var(--nd-visible-height) / 3 - 2 * var(--nd-box-space) - 2px);
   padding: var(--space-2);
   border: 0;
   outline: none;
@@ -1779,7 +1787,7 @@ main > [data-part="signout"] {
   :root:has(.nd-composer) {
     --nd-bar-space: calc(var(--size-target-min) * 5 + var(--space-8));
   }
-  /* 動いていることの 1 行は、狭い幅で 2 段に折り返す */
+  /* 動いていることの 1 行が出る間は、人を待つものの帯も並ぶことがある */
   :root:has(.nd-activity) {
     --nd-bar-space: calc(var(--size-target-min) * 7 + var(--space-8));
   }
@@ -1787,6 +1795,58 @@ main > [data-part="signout"] {
     position: sticky;
     inset-block-end: var(--nd-bar-height);
     background: var(--color-ground);
+  }
+}
+/* 会話の下の行は、押せる大きさを保ち、押せる範囲を隣の余白へ重ねて見た目の高さを詰める */
+@media (max-width: 639px) {
+  .nd-composer-box {
+    --nd-box-space: var(--space-1);
+  }
+  /* 上は会話の末尾の余白（下へ戻るボタンの下の余白も同じだけ空ける）へ、下は欄の枠の余白と線へはみ出す */
+  .nd-activity {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nd-activity > * {
+    margin-block-end: calc(-1 * var(--space-1) - 1px);
+  }
+  .nd-chat-jump + .nd-activity > * {
+    margin-block-start: calc(-1 * var(--space-3));
+  }
+  .nd-chat-jump:has(+ .nd-activity) {
+    padding-block-end: var(--space-3);
+  }
+  .nd-composer-box + .nd-status > button {
+    margin-block-start: calc(-1 * var(--space-1) - 1px);
+    /* はみ出した分だけ文字を下げ、隣の値と高さをそろえる */
+    padding-block-start: calc(var(--space-1) + 1px);
+  }
+  .nd-chat-dock:has(.nd-status) {
+    padding-block-end: 0;
+  }
+  /* 入力欄に触れている間（キーボードが出ている間）は、欄とボタンと、当たるときだけの知らせを残す */
+  :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-approval-band, .nd-composer .nd-status) {
+    display: none;
+  }
+  /* 欄の枠の線を、画面の下端で切らない */
+  :root:has(.nd-composer textarea:focus) .nd-chat-dock {
+    padding-block-end: var(--space-1);
+  }
+  /* 枠の下に案内があれば、線は下端に付かない。余白を重ねず、本文を広く残す */
+  :root:has(.nd-composer textarea:focus) .nd-chat-dock:has(.nd-composer > p) {
+    padding-block-end: 0;
+  }
+  /* 会話の流れの中にあるので、消すと会話が動く。場所を残して見えなくする */
+  :root:has(.nd-composer textarea:focus) .nd-queue-band {
+    visibility: hidden;
+  }
+}
+@media (max-width: 639px) and (min-height: 500px) {
+  :root:has(.nd-composer textarea:focus) {
+    --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  }
+  :root:has(.nd-composer textarea:focus) .nd-to-list {
+    display: none;
   }
 }
 /* 横にしたスマートフォン。下端の固定の帯を本文の流れに戻して、本文の高さを残す */
@@ -2170,8 +2230,8 @@ main > [data-part="signout"] {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。待機中の件数は、ほかの件数があればパネルで読む（帯の 2 つ目になるのは、ほかの件数が無いとき） */
-  .nd-queue-band[data-empty="false"] > :is(strong, [data-group="waiting"]:not(:nth-child(2))) {
+  /* 今の工程の幅を残す。待機中と前工程待ちの件数は、実行中・承認待ち・失敗の件数があればパネルで読む */
+  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="approval"], [data-group="failed"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }
 }
@@ -2287,8 +2347,6 @@ main > [data-part="signout"] {
 }
 /* 手元の会話の status。入力欄の下に 1 行で出す。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
 .nd-status {
-  /* 左の列や右のパネルで狭くなるので、画面の幅でなく、この行の幅で畳む */
-  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2302,19 +2360,9 @@ main > [data-part="signout"] {
   content: "·" / "";
   margin-inline-end: var(--space-2);
 }
-/* 閉じている間は、開くと読める項目を隠す。狭い幅では、モデル・コンテキスト・5 時間だけを残す */
-.nd-status[data-open="false"] > [data-fold="always"] {
+/* 閉じている間は、開くと読める項目を隠す */
+.nd-status[data-open="false"] > [data-folded="true"] {
   display: none;
-}
-@container (width < 36rem) {
-  .nd-status[data-open="false"] > [data-fold="narrow"] {
-    display: none;
-  }
-}
-@container (width >= 36rem) {
-  .nd-status > button[data-for="narrow"] {
-    display: none;
-  }
 }
 .nd-status[data-stale="true"] {
   color: var(--color-muted);
