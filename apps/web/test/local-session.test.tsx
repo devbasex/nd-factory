@@ -202,7 +202,7 @@ afterEach(() => {
 });
 
 describe("LocalSession", () => {
-  it("この会話で待っている承認だけをカードにし、分からない項目の分からなさを書く。質問は入力欄に下書きを入れるだけで送らない", async () => {
+  it("この会話で待っている承認だけを 1 行で残し、一覧と資料へのリンクを置く。質問は入力欄に下書きを入れるだけで送らない", async () => {
     const samples = approvalsGetDoc as unknown as { normal: { item: Row }[] };
     const [, , merge] = samples.normal.map((r) => r.item) as [Row, Row, Row];
     const at = (repository: string) => ({ machine_id: MACHINE, container_id: "host", repository });
@@ -218,13 +218,15 @@ describe("LocalSession", () => {
     const frame = { ...FRAME, projectTeams: new Map([["prj_1", "team_1"]]) };
     const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
     for (let i = 0; i < 6; i++) await advance(0);
-    const cards = [...host.querySelectorAll("[data-approval]")];
-    expect(cards.map((card) => card.querySelector("h3")?.textContent)).toEqual(["請求の一覧を絞り込む"]);
-    const fact = (name: string) => [...cards[0]!.querySelectorAll("dt")].find((d) => d.textContent === name)?.nextElementSibling?.textContent;
-    expect(fact("変更量")).toBe("ファイル 6 個、+180 −60 行");
-    expect(fact("CI")).toBe("このバージョンの NDF は対応していません");
-    expect(fact("未確認のこと")).toBe("このバージョンの NDF は対応していません");
-    click([...cards[0]!.querySelectorAll("a")].find((a) => a.textContent === "承認資料を読む"));
+    const lines = [...host.querySelectorAll("[data-approval]")];
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.textContent).toContain("請求の一覧を絞り込む");
+    // 材料と答えの欄は会話に流さず、一覧のその行へのリンクを置く（#763）
+    expect(lines[0]!.querySelector("dl, textarea")).toBeNull();
+    const toList = `/approvals?item=${encodeURIComponent(`approval:${(own as Row)["approval_id"] as string}`)}`;
+    expect([...lines[0]!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain(toList);
+    expect(host.querySelector(".nd-approval-band a")?.getAttribute("href")).toBe(toList);
+    click([...lines[0]!.querySelectorAll("a")].find((a) => a.textContent === "承認資料を読む"));
     for (let i = 0; i < 4; i++) await advance(0);
     expect(host.querySelector('[data-panel="approval"] [data-material]')?.textContent).toContain("判断すること");
     click(buttonNamed(host, "質問する"));
@@ -245,7 +247,7 @@ describe("LocalSession", () => {
     expect(firstRead?.item["cursor"]).toBeUndefined();
   });
 
-  it("見出しに名前・状態・ブランチ・context の使用率・モデルを出す。ブランチが届いていなければ会話ログから取る", async () => {
+  it("見出しに名前・状態・ブランチを出し、モデルと使用率は入力欄のすぐ下だけに出す。ブランチが届いていなければ会話ログから取る", async () => {
     const line = JSON.stringify({ ...JSON.parse(human(1)), gitBranch: "feature/log" });
     const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 } };
     const session = sessionRow({ status, state: { kind: "working", at: new Date().toISOString() } });
@@ -253,7 +255,11 @@ describe("LocalSession", () => {
     const { host } = await open(world);
     const head = host.querySelector<HTMLElement>(".nd-local-head")!;
     expect(head.querySelector("h1")?.textContent).toBe("acme-organizer");
-    for (const shown of ["実行中", "acme-pc › ホスト ・ feature/log", "コンテキスト 42%", "Opus 5.5"]) expect(text(head)).toContain(shown);
+    for (const shown of ["実行中", "acme-pc › ホスト ・ feature/log"]) expect(text(head)).toContain(shown);
+    const bars = host.querySelectorAll(".nd-status");
+    expect(bars).toHaveLength(1);
+    expect(bars[0]?.previousElementSibling?.className).toBe("nd-composer-box");
+    expect(text(bars[0] as HTMLElement)).toContain("コンテキスト 42%");
     world.session = { ...session, status: { ...status, workspace: { repository: "web", branch: "run/7" } } };
     await advance(2000);
     expect(text(head)).toContain("web・run/7");
@@ -841,16 +847,18 @@ describe("会話の文", () => {
     const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "pending"), { ...inputOf(2, "pending"), created_at: "2999-01-01T00:00:00.000Z" }] });
     const { host } = await openWith(world);
     const reasons = () => [...host.querySelectorAll('[data-part="delay"]')].map((p) => p.textContent);
-    const cases: [Row, Row, string][] = [
+    const cases: [Row, Row, string, string[]?][] = [
       [{ kind: "working", at }, {}, "Claude が応答中です"],
       [{ kind: "waiting", at }, {}, "PC が受け取るのを待っています"],
-      [{ kind: "asking", at }, {}, "質問への回答を待っています"],
+      [{ kind: "asking", at }, {}, "質問への回答を待っています", ["q_1"]],
+      // `ndf ask` の質問を待つ間は会話が止まらない（#763）
+      [{ kind: "asking", at }, {}, "回答を待たずに渡します"],
       [{ kind: "waiting", at, terminal_waiting: true }, {}, "PC のターミナルが回答を待っています"],
       [{ kind: "working", at }, { state: "offline" }, "PC がオフラインです"],
       [{ kind: "working", at }, { paused: true }, "一時停止しています"],
     ];
-    for (const [state, machine, expected] of cases) {
-      world.session = sessionRow({ state });
+    for (const [state, machine, expected, open_questions = []] of cases) {
+      world.session = sessionRow({ state, open_questions });
       world.machine = machineRow(machine);
       await advance(2000);
       expect(reasons()).toEqual([expect.stringContaining(expected)]);

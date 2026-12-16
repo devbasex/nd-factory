@@ -265,7 +265,7 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local の 11 で、db-teams などは残る", () => {
+  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets の 12 で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
       "acme-test-accounts",
@@ -276,6 +276,7 @@ describe("AppStack（client_id なし）", () => {
       "acme-test-db-local",
       "acme-test-db-notices",
       "acme-test-db-projects",
+      "acme-test-db-secrets",
       "acme-test-db-sprints",
       "acme-test-db-teams",
       "acme-test-db-users",

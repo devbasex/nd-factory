@@ -40,10 +40,10 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /利用者の ID/u, use: "ユーザー ID" },
   { pattern: /クライアントの名前/u, use: "クライアント名" },
   // 承認・質問
-  { pattern: /対応を待つもの|人を待つもの/u, use: "対応待ち" },
+  { pattern: /対応を待つもの|人を待つもの|対応待ち/u, use: "承認待ち・問い合わせ" },
   { pattern: /(?<!問)題/u, use: "タイトル" },
   { pattern: /答え/u, use: "回答" },
-  { pattern: /問い/u, use: "質問" },
+  { pattern: /問い(?!合わせ)/u, use: "質問" },
   { pattern: /要約値/u, use: "ハッシュ値" },
   { pattern: /出した元|待ち始め/u, use: "依頼元・待機開始" },
   { pattern: /未検証の危険/u, use: "未検証のリスク" },
@@ -81,7 +81,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   // 全文を読んで見つけた言い方（#736）
   { pattern: /(?:ログイン|サインイン)が終わり|ログインを終え/u, use: "有効期限が切れ・中止し" },
   { pattern: /(?:最後の|ほかの|別の|同じ|この|その)ログイン(?:の連携|を|が進)|ログインの?を?連携/u, use: "サインイン方法" },
-  { pattern: /承認待ちの一覧/u, use: "対応待ちの一覧" },
+  { pattern: /承認待ちの一覧/u, use: "承認待ち・問い合わせ" },
   { pattern: /起こ[しす]/u, use: "起動・再起動" },
   { pattern: /道具/u, use: "ツール" },
   { pattern: /リポジトリの根/u, use: "リポジトリのルート" },

@@ -15,6 +15,7 @@ import { runCommand } from "./run.ts";
 import { EXIT_RESTART, WATCH_COMMAND, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
 import { sleep, stateDir } from "./state.ts";
+import { statuslineCommand } from "./statusline.ts";
 import { pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
@@ -42,9 +43,10 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 画面に出す開発コンテナと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
-  hook-install                               開発コンテナの中で、Claude Code の hook をインストールする（これから始める会話を画面と連携する）
-  hook-uninstall                             Claude Code の hook をアンインストールする
+  hook-install                               開発コンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
+  hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
+  statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -59,7 +61,7 @@ export type MainDeps = {
   stdout?: Writable;
 };
 
-/** コマンドを振り分け、終了コードを返す。`collect` と hook のほかは、root で動いていれば止める */
+/** コマンドを振り分け、終了コードを返す。`collect`・hook・statusline のほかは、root で動いていれば止める */
 export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps: MainDeps = {}): Promise<number> {
   const io = deps.io ?? createIo(env);
   const [command, ...rest] = argv;
@@ -73,6 +75,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     const startedMs = Math.floor(performance.timeOrigin);
     return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal, { wait: rest[0] === "wait", startedMs }));
   }
+  if (command === "statusline") return await statuslineCommand(io, deps.relayRoot);
   const uid = deps.uid ?? process.getuid?.();
   const isHookSetup = command === "hook-install" || command === "hook-uninstall";
   // 開発コンテナの中では、root で Claude Code を動かすことがある

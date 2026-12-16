@@ -1,28 +1,33 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { generatePath, Link } from "react-router";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
-import { reasonKey } from "../i18n/translate.ts";
+import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import type { PlacesSnapshot } from "../offline/sync.ts";
-import { routePath } from "../routes/route-table.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { useKeptState } from "../sw/kept-state.ts";
 import { SelectField } from "../ui/select-field.tsx";
-import { StatusBadge } from "../ui/status-badge.tsx";
+import { Button } from "../ui/button.tsx";
+import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { approvalKey, BELL_KINDS, type BellItem, type BellKind } from "./frame/bell-items.ts";
+import { KIND_KEYS, KIND_TONES } from "./frame/bell.tsx";
+import { SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
+import { ApprovalWaiting, ConversationLink, ItemWaiting, useAskedQuestions } from "./waiting-detail.tsx";
 
-// R16 承認待ちの一覧。止まったオーガナイザー・人を待つものの順に節を出す
-// （web-screens.md の「承認の流れ」）。節の読み出しはプロジェクトごとで、読めなかったプロジェクトは数だけを出す
+// R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
+// （docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。承認と `ndf ask` の質問はこの画面がプロジェクトごとに読み
+// （読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだベルの一覧と同じ値を使う
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
@@ -44,9 +49,68 @@ function rowsOf<N extends "approvals.list" | "organizers.list" | "notices.list">
 
 const sinceOf = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
 
-// 待っている承認の依頼を、待ち始めた古い順に並べる
-const waitingOf = (approvals: readonly ApprovalRow[]): ApprovalRow[] =>
-  approvals.filter((r) => r.state === "waiting").sort((a, b) => sinceOf(a.waiting_since) - sinceOf(b.waiting_since));
+/** 一覧の 1 行。承認の依頼は、この画面の読み出しとベルの一覧のどちらか先に読めた方から作る */
+type Entry = {
+  key: string;
+  kind: BellKind;
+  badge: StatusBadgeProps;
+  // 問いの 1 文。無ければ、読めた質問の文か、種類ごとの文を出す
+  title: string | null;
+  blocks: MessageKey;
+  issues: readonly string[];
+  projectId: string | null;
+  since: string | null;
+  // 同じ鍵の中身が替わったかを見る値。答えた後に、読み直す前の古い行だけを外す
+  mark: string;
+  approval: { id: string; projectId: string } | null;
+  organizer: string | null;
+  // 自分の PC で待っているもの。ほかの人の PC のものと、会話に結び付かない承認は null
+  item: BellItem | null;
+};
+
+const BLOCK_KEYS = {
+  design: "screens.approvals.blocks.design",
+  merge: "screens.approvals.blocks.merge",
+  release: "screens.approvals.blocks.release",
+  other: "screens.approvals.blocks.other",
+  issue_request: "screens.approvals.blocks.issueRequest",
+  ask: "screens.approvals.blocks.ask",
+} as const satisfies Record<ApprovalRow["gate"], MessageKey>;
+
+const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
+  key: approvalKey(row.approval_id),
+  kind: row.gate === "ask" ? "question" : "approval",
+  badge: { tone: "waiting", labelKey: GATE_KEYS[row.gate] },
+  title: row.title,
+  blocks: BLOCK_KEYS[row.gate],
+  issues: row.issues,
+  projectId: row.project_id,
+  since: row.waiting_since,
+  mark: String(row.version),
+  approval: { id: row.approval_id, projectId: row.project_id },
+  organizer: row.organizer_title,
+  item,
+});
+
+function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
+  const { about } = item;
+  const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
+  if (about.type === "approval") {
+    const { gate, issues, projectId, approvalId, version } = about;
+    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, mark: String(version), approval: { id: approvalId, projectId } };
+  }
+  return {
+    ...base,
+    badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
+    blocks: `screens.approvals.blocks.${about.type}`,
+    issues: [],
+    projectId: containerProject(item.place?.container_id),
+    mark: about.type === "question" ? about.openQuestions.join() : "",
+    approval: null,
+  };
+}
+
+const bySince = (a: Entry, b: Entry): number => sinceOf(a.since) - sinceOf(b.since);
 
 type Names = ReadonlyMap<string, string>;
 
@@ -58,11 +122,11 @@ function ProjectName({ names, id }: { names: Names; id: string }) {
   return name === undefined ? null : <span className="nd-note">{name}</span>;
 }
 
-// 行の全体をリンクにする。行のどこを押しても詳細の画面へ移る
-function Row({ id, to, onOpen, children }: { id: string; to: string; onOpen: (id: string) => void; children: ReactNode }) {
+// 行の全体をリンクにする。行のどこを押しても、右に材料と答えの欄を開く
+function Row({ id, to, current, onOpen, children }: { id: string; to: string; current: boolean; onOpen: () => void; children: ReactNode }) {
   return (
     <li data-row={id}>
-      <Link className="nd-queue-row" to={to} onClick={() => onOpen(id)}>
+      <Link className="nd-queue-row" to={{ search: to }} onClick={onOpen} aria-current={current ? "true" : undefined}>
         {children}
       </Link>
     </li>
@@ -126,10 +190,11 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
   return targets;
 }
 
-export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenProps) {
+export function ApprovalsScreen({ client, io, frame, self, projects }: ApprovalsScreenProps) {
   const { t, locale, timeZone } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
   const [only, setOnly] = useKeptState("approvals-filter", "");
+  const [onlyKind, setOnlyKind] = useKeptState("approvals-kind", "");
 
   const spec = useMemo(
     (): ReadSpec<"R16", ApprovalRow[]> => ({
@@ -191,9 +256,27 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
     }
   };
 
+  const feed = useContext(SessionFeedContext);
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
   const value = valueOf(read);
-  const waiting = value === null ? [] : waitingOf(value);
-  const pending = usePendingTargets(io.device, waiting.map((w) => w.approval_id).join());
+  const items = feed.bell ?? [];
+  const itemOf = new Map(items.map((item) => [item.key, item]));
+  const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
+  // 答えた行。読み直すまでの間、承認は外し、標準の質問は送ったことを添える
+  const [answered, setAnswered] = useState<ReadonlyMap<string, string>>(new Map());
+  const isAnswered = (entry: Entry) => answered.get(entry.key) === entry.mark;
+  const rows = (value ?? []).filter((r) => r.state === "waiting").map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
+  const listed = new Set(rows.map((entry) => entry.key));
+  const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
+    .filter((entry) => entry.approval === null || !isAnswered(entry))
+    .sort(bySince);
+  // 置き場は、PC を登録した本人にだけ返る。ほかの人の PC で待つ承認は、読めるが答えられないので、件数に数えず別の節に出す
+  const owned = new Set((value ?? []).filter((r) => r.place !== null).map((r) => approvalKey(r.approval_id)));
+  const waiting = all.filter((entry) => entry.item !== null || owned.has(entry.key));
+  const others = all.filter((entry) => entry.item === null && !owned.has(entry.key));
+  const questions = useAskedQuestions(client, io, items);
+  const pending = usePendingTargets(io.device, all.map((entry) => entry.key).join());
   // 止まったオーガナイザーは、自分が立てたものだけを出す（ダミーは行を絞らない）
   const stopped = (valueOf(stoppedRead) ?? []).filter((o) => o.state === "stopped" && o.created_by === self);
   // 自分の利用者の ID が無いと自分のものを選べないので、読めなかったことにする
@@ -201,27 +284,116 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
     self === null || stoppedRead.kind === "error" || (stoppedRead.kind === "rows" && (stoppedRead.unreadProjects ?? 0) > 0);
   const unreadProjects = read.kind === "rows" ? (read.unreadProjects ?? 0) : 0;
 
-  const storedNames = useStoredNames(io.device, [...stopped, ...waiting].map((r) => r.project_id).join());
+  const storedNames = useStoredNames(io.device, [...stopped.map((r) => r.project_id), ...all.map((r) => r.projectId)].join());
   const names = listedNames ?? storedNames;
 
-  // 絞り込みの選択肢は、行のあるプロジェクトだけにする。読めなかったプロジェクトの名前を出さない
-  const shownIds = [...new Set([...stopped, ...waiting].map((r) => r.project_id))].filter((id) => names.has(id));
+  // 絞り込みの選択肢は、行のあるプロジェクトと種類だけにする。読めなかったプロジェクトの名前を出さない
+  const shownIds = [...new Set([...stopped.map((r) => r.project_id), ...all.flatMap((r) => r.projectId ?? [])])].filter((id) => names.has(id));
   const filter = shownIds.includes(only) ? only : "";
-  const within = <T extends { project_id: string }>(rows: readonly T[]) => (filter === "" ? rows : rows.filter((r) => r.project_id === filter));
+  const kinds = BELL_KINDS.filter((kind) => all.some((entry) => entry.kind === kind));
+  const kind = kinds.find((name) => name === onlyKind) ?? "";
+  const within = (entries: readonly Entry[]) => entries.filter((entry) => (filter === "" || entry.projectId === filter) && (kind === "" || entry.kind === kind));
+  const shownStopped = kind !== "" ? [] : filter === "" ? stopped : stopped.filter((r) => r.project_id === filter);
+  const shownWaiting = within(waiting);
+  const shownOthers = within(others);
+
+  // 選んだ行。読み直しで一覧から外れても、書いている途中の答えを消さないよう、承認は開いたままにする
+  const selectedKey = new URLSearchParams(search).get("item");
+  const found = all.find((entry) => entry.key === selectedKey) ?? null;
+  const last = useRef<Entry | null>(null);
+  if (found !== null) last.current = found;
+  const selected = found ?? (last.current?.key === selectedKey && last.current?.approval !== null ? last.current : null);
+  const hrefOf = (key: string | null): string => {
+    const params = new URLSearchParams(search);
+    for (const name of ["item", "tab", "ev"]) params.delete(name);
+    if (key !== null) params.set("item", key);
+    return params.size === 0 ? "" : `?${params}`;
+  };
+  const textOf = (entry: Entry): string =>
+    entry.title ?? questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);
+  const [notice, setNotice] = useState<string | null>(null);
+  // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る
+  const advance = (entry: Entry, message: MessageKey) => {
+    const marks = new Map(answered).set(entry.key, entry.mark);
+    const index = shownWaiting.findIndex((row) => row.key === entry.key);
+    const left = (row: Entry | undefined) => row !== undefined && row.key !== entry.key && marks.get(row.key) !== row.mark;
+    const next = index < 0 ? undefined : (shownWaiting.slice(index + 1).find(left) ?? shownWaiting.slice(0, index).findLast(left));
+    setAnswered(marks);
+    setNotice(t(message, { title: textOf(entry) }));
+    read.reload();
+    feed.reload();
+    void navigate({ pathname, search: hrefOf(next?.key ?? null) }, { replace: true });
+  };
+  const detail = useRef<HTMLElement>(null);
+  const opened = selected?.key ?? null;
+  // 選んだ行の材料へフォーカスを移す。狭い幅では一覧と入れ替わるので、頭から見せる
+  useEffect(() => {
+    if (opened === null) return;
+    detail.current?.focus({ preventScroll: true });
+    detail.current?.scrollIntoView?.({ block: "start" });
+  }, [opened]);
+
+  const rowOf = (entry: Entry) => (
+    <Row
+      key={entry.key}
+      id={entry.approval?.id ?? entry.key}
+      to={hrefOf(entry.key)}
+      current={entry.key === selectedKey}
+      onOpen={() => {
+        setNotice(null);
+        if (entry.approval !== null) open(entry.approval.id);
+      }}
+    >
+      {entry.approval !== null && unread.has(entry.approval.id) ? (
+        <span className="nd-unread" data-unread="">
+          <span aria-hidden="true">●</span>
+          {t("screens.approvals.items.unread")}
+        </span>
+      ) : null}
+      <StatusBadge {...entry.badge} />
+      <span data-part="question">{textOf(entry)}</span>
+      {entry.item === null ? null : (
+        <span className="nd-note">{entry.item.session === null ? entry.item.machine : t("frame.bell.where", { session: entry.item.session, machine: entry.item.machine })}</span>
+      )}
+      {entry.projectId === null ? null : <ProjectName names={names} id={entry.projectId} />}
+      {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
+      {entry.since === null ? null : (
+        <span className="nd-note">
+          <time dateTime={entry.since}>
+            {t("screens.approvals.items.waitingFor", { time: formatElapsed(entry.since, io.clock.epochMs(), { locale, timeZone }) })}
+          </time>
+        </span>
+      )}
+      {entry.approval !== null && pending.has(entry.approval.id) ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
+      {isAnswered(entry) ? <StatusBadge tone="pending" labelKey="screens.approvals.items.sent" /> : null}
+      {entry.organizer === null ? null : <span className="nd-note">{t("screens.approvals.items.organizer", { title: entry.organizer })}</span>}
+      <span className="nd-note nd-waiting-blocks" data-part="blocks">
+        {t(entry.blocks)}
+      </span>
+    </Row>
+  );
 
   let body;
   if (denied) body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  else if (all.length === 0 && read.kind === "loading") body = <Loading />;
+  else if (all.length === 0 && read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (waiting.length === 0 && stopped.length === 0 && unreadProjects === 0 && !stoppedFailed) {
+  else if (all.length === 0 && value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
+  else if (all.length === 0 && stopped.length === 0 && unreadProjects === 0 && !stoppedFailed && feed.bell !== null && selectedKey === null) {
     body = stoppedRead.kind === "loading" ? <Loading /> : <EmptyState kind="empty" nextTo="/" />;
   } else {
-    const shownStopped = within(stopped);
-    const shownWaiting = within(waiting);
     body = (
-      <div data-state="rows">
+      <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
+        <div className="nd-waiting-list">
+        {read.kind === "error" ? <ErrorNotice code="unavailable" onRetry={read.reload} /> : null}
+        {kinds.length > 1 ? (
+          <SelectField
+            label={t("screens.approvals.actions.filterKind")}
+            value={kind}
+            options={[{ value: "", label: t("screens.approvals.items.allProjects") }, ...kinds.map((name) => ({ value: name, label: t(KIND_KEYS[name]) }))]}
+            onChange={setOnlyKind}
+          />
+        ) : null}
         {shownIds.length > 1 ? (
           <SelectField
             label={t("screens.approvals.actions.filter")}
@@ -233,6 +405,18 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
             onChange={setOnly}
           />
         ) : null}
+        <section aria-label={t("screens.approvals.items.waiting")} data-section="waiting">
+          <h2>{t("screens.approvals.items.waiting")}</h2>
+          {/* 枠の一覧を読めていない間は、0 件と言わない */}
+          {feed.bell === null ? <p className="nd-note">{t(feed.kind === "loading" ? "common.loading" : "frame.bell.unreadList")}</p> : shownWaiting.length === 0 ? <p>{t("screens.approvals.empty.waiting")}</p> : null}
+          {shownWaiting.length === 0 ? null : <ul className="nd-queue">{shownWaiting.map(rowOf)}</ul>}
+        </section>
+        {shownOthers.length === 0 ? null : (
+          <section aria-label={t("screens.approvals.items.others")} data-section="others">
+            <h2>{t("screens.approvals.items.others")}</h2>
+            <ul className="nd-queue">{shownOthers.map(rowOf)}</ul>
+          </section>
+        )}
         {shownStopped.length === 0 && !stoppedFailed ? null : (
           <section aria-label={t("screens.approvals.items.stopped")} data-section="stopped">
             <h2>{t("screens.approvals.items.stopped")}</h2>
@@ -254,47 +438,39 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
             </ul>
           </section>
         )}
-        <section aria-label={t("screens.approvals.items.waiting")} data-section="waiting">
-          <h2>{t("screens.approvals.items.waiting")}</h2>
-          {shownWaiting.length === 0 ? (
-            <p>{t("screens.approvals.empty.waiting")}</p>
-          ) : (
-            <ul className="nd-queue">
-              {shownWaiting.map((w) => (
-                <Row
-                  key={w.approval_id}
-                  id={w.approval_id}
-                  to={generatePath(routePath("R6"), { projectId: w.project_id, approvalId: w.approval_id })}
-                  onOpen={open}
-                >
-                  {unread.has(w.approval_id) ? (
-                    <span className="nd-unread" data-unread="">
-                      <span aria-hidden="true">●</span>
-                      {t("screens.approvals.items.unread")}
-                    </span>
-                  ) : null}
-                  <StatusBadge tone="waiting" labelKey={GATE_KEYS[w.gate]} />
-                  <span>{w.title}</span>
-                  <ProjectName names={names} id={w.project_id} />
-                  {w.issues.length === 0 ? null : <span className="nd-note">{w.issues.join(" ")}</span>}
-                  {w.waiting_since === null ? null : (
-                    <span className="nd-note">
-                      <time dateTime={w.waiting_since}>
-                        {t("screens.approvals.items.waitingFor", {
-                          time: formatElapsed(w.waiting_since, io.clock.epochMs(), { locale, timeZone }),
-                        })}
-                      </time>
-                    </span>
-                  )}
-                  {pending.has(w.approval_id) ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
-                  {w.organizer_title === null ? null : (
-                    <span className="nd-note">{t("screens.approvals.items.organizer", { title: w.organizer_title })}</span>
-                  )}
-                </Row>
-              ))}
-            </ul>
-          )}
-        </section>
+        </div>
+        {selectedKey === null ? null : (
+          <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
+            <p className="nd-waiting-back">
+              <Link className="nd-link-block" to={{ search: hrefOf(null) }}>
+                {t("screens.approvals.detail.back")}
+              </Link>
+            </p>
+            {selected === null ? (
+              // 読めていない間は、もう待っていないと言わない
+              <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
+            ) : (
+              <div key={selected.key}>
+                {/* 承認の依頼は、資料が自分の題を見出しに出す */}
+                {selected.approval === null ? <h2>{textOf(selected)}</h2> : null}
+                <p className="nd-note">{t(selected.blocks)}</p>
+                {selected.approval !== null ? (
+                  <ApprovalWaiting
+                    client={client}
+                    io={io}
+                    frame={frame}
+                    approvalId={selected.approval.id}
+                    projectId={selected.approval.projectId}
+                    onSettled={() => advance(selected, "screens.approvals.notes.answered")}
+                  />
+                ) : selected.item !== null ? (
+                  <ItemWaiting client={client} io={io} item={selected.item} asked={questions.get(selected.key) ?? []} onSent={() => advance(selected, "screens.approvals.notes.sent")} />
+                ) : null}
+                <ConversationLink place={selected.item?.place ?? null} />
+              </div>
+            )}
+          </section>
+        )}
       </div>
     );
   }
@@ -308,6 +484,12 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
           {t("screens.approvals.states.unreadProjects", { count: unreadProjects })}
         </p>
       ) : null}
+      {notice === null ? null : (
+        <p className="nd-note" role="status" data-part="answered-notice">
+          {notice}
+          <Button onClick={() => setNotice(null)}>{t("common.close")}</Button>
+        </p>
+      )}
       {body}
     </>
   );

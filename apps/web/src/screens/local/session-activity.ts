@@ -86,7 +86,9 @@ export function activityOf({ online, machine, session, stopped, queue, approvals
   const at = ended ? timeOf(machine?.last_heartbeat_at) : latest([timeOf(state.at), timeOf(session.last_chunk_at)]);
   if (at === null) return null;
   if (!online || (machine !== null && machine.state !== "online") || now - at > STATE_FRESH_MS) return { kind: "disconnected", at };
-  if (state.kind === "asking" || state.terminal_waiting === true) return { kind: "asking" };
+  // ブラウザーでの承認を待つコマンドは、裏の作業にも数えられる。人を待っていることを先に出す。期限が切れたら数えない
+  const browser = state.browser_approval !== undefined && Date.parse(state.browser_approval.expires_at) > now;
+  if (state.kind === "asking" || state.terminal_waiting === true || browser) return { kind: "asking" };
   if (state.kind === "working") return workOf(session, units);
   // 待っている承認があっても、ほかの実行が動いていれば、動いていることを出す
   return background ?? (approvalsWaiting ? { kind: "asking" } : null);

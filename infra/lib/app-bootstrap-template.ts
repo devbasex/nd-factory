@@ -1,3 +1,4 @@
+import { SECRET_CONTEXT } from "@nd-factory/contracts/rows/secrets";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { parse } from "yaml";
 import {
@@ -78,6 +79,8 @@ function arnShapes(input: BootstrapInput) {
     userPool: [arn("cognito-idp", "userpool/*")],
     // 表 local を暗号化する KMS の鍵。名前で限れないので、許可の条件でこの設置のタグと使い方を限る（署名の鍵と条件が違うので別の形にする）
     localKey: [arn("kms", "key/*")],
+    // シークレットの値を暗号化する KMS の鍵。権限の境界がタグと暗号化の文脈で限る
+    secretsKey: [arn("kms", "key/*")],
     // 定期ジョブのスケジュール（スケジュールのグループによらず、この設置の名前のもの）
     schedule: [arn("scheduler", `schedule/*/${prefix}-*`)],
     // WebSocket API の接続の管理。API の ID は CloudFormation が付けるので名前で限れず、この設置の名前のステージと経路の形で限る
@@ -495,6 +498,8 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant("userPool", "cognito-idp", "AdminGetUser AdminUserGlobalSignOut AdminDeleteUser"),
   // 手元のオーガナイザーの関数: 表 local の読み書き（DynamoDB が鍵を使う）
   grant("localKey", "kms", "Decrypt DescribeKey Encrypt GenerateDataKey* ReEncrypt*"),
+  // シークレットの値の暗号化と復号。関数が鍵を直に呼ぶ
+  grant("secretsKey", "kms", "Decrypt Encrypt"),
   // 手元のオーガナイザーの関数: WebSocket の接続へ送る・切る
   grant("socketConnections", "execute-api", "ManageConnections"),
   // 定期ジョブを呼ぶスケジューラーのロール
@@ -511,12 +516,15 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
     Version: "2012-10-17",
     Statement: [
       // ディストリビューション・鍵・利用者プールは名前で限れないので、この設置のタグが付いたものだけを許す。表 local の鍵は、
-      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る
+      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る。直に呼べるのは、暗号化の文脈の用途がシークレットのときだけにする
       ...allowStatements(APP_BOUNDARY, shapes, {
         distribution: tagged,
         key: tagged,
         userPool: tagged,
         localKey: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
+        secretsKey: {
+          StringEquals: { ...tagged.StringEquals as object, "kms:EncryptionContext:purpose": SECRET_CONTEXT.purpose },
+        },
       }),
       ...domainBoundaryStatements(input),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { smallTargets } from "./support/measure.ts";
 
-// R16 承認待ちの一覧を、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 7）。
+// R16 承認待ち・問い合わせを、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 7）。
 // 見本の ID は packages/contracts/src/operations/decisions.ts の見本と同じ
 
 const DUMMY = "http://localhost:4174";
@@ -16,13 +16,14 @@ test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("止まったオーガナイザー・人を待つものの順に節を出し、人を待つものは待ち始めた古い順に並ぶ", async ({ page }) => {
+test("自分の答えを待つもの・ほかの人の答えを待つもの・止まったオーガナイザーの順に節を出し、待ち始めた古い順に並ぶ", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
   await expect(section(page, "stopped")).toBeVisible();
   await expect(section(page, "waiting").locator("[data-row]").first()).toBeVisible();
   expect(await page.locator("main [data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
-    "stopped",
     "waiting",
+    "others",
+    "stopped",
   ]);
   const since = await section(page, "waiting")
     .locator("[data-row]")
@@ -32,21 +33,21 @@ test("止まったオーガナイザー・人を待つものの順に節を出�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("人を待つ行を押すと承認の詳細へ移り、押した行の通知の既読が送る列に置かれる", async ({ page }) => {
+test("人を待つ行を押すと同じ画面で材料が開き、押した行の通知の既読が送る列に置かれる", async ({ page }) => {
   // connection=pending の端末は送れないままなので、置いた件が送る列に残る（確定待ちの 1 件が初めから入っている）
   await page.goto(`${DUMMY}/approvals?connection=pending`);
   await expect.poll(() => outboxCount(page)).toBe(1);
-  const row = section(page, "waiting").locator(`[data-row="${APPROVAL}"]`);
+  const row = page.locator("main").locator(`[data-row="${APPROVAL}"]`);
   await expect(row.locator("[data-unread]")).toBeVisible();
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(`${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`);
+  await expect(page).toHaveURL(/\/approvals\?.*item=approval%3A/);
   await expect.poll(() => outboxCount(page)).toBe(2);
 });
 
-test("一覧を開いた直後に、写しが置かれるのを待たずに人を待つ行を押しても、承認の詳細が出る", async ({ page }) => {
+test("一覧を開いた直後に、写しが置かれるのを待たずに人を待つ行を押しても、材料と答えのボタンが出る", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
-  await section(page, "waiting").locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
-  await expect(page).toHaveURL(approvalUrl());
+  await page.locator("main").locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
+  await expect(page).toHaveURL(/\/approvals\?item=approval%3A/);
   await expect(button(page, "承認")).toBeVisible();
 });
 
