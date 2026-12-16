@@ -61,7 +61,8 @@ export type Delivery = {
   close(): Promise<void>;
 };
 
-export async function serve(first: Release): Promise<Delivery> {
+// loginReady は、画面の設定の値の login_ready（サインインして使う試験で真にする）
+export async function serve(first: Release, { loginReady = false } = {}): Promise<Delivery> {
   let release = first;
   let apiUrl: string | null = "https://api.example.com";
   let down = false;
@@ -80,7 +81,7 @@ export async function serve(first: Release): Promise<Delivery> {
         api_url: apiUrl,
         authority: "https://acme-test.auth.example.com",
         client_id: "example-app-client",
-        login_ready: false,
+        login_ready: loginReady,
         idps: ["google"],
       };
       if (once) apiUrl = null;

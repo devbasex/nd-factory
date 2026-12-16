@@ -1,11 +1,14 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { checkFields } from "../shared/form.ts";
+import { caretLine } from "./caret-line.ts";
 import { isDelayed } from "./message-delay.ts";
+import { draftOf, moveRecall, type Recall, startRecall } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
 // 手元の会話へ文を送る欄（#401）。送った文は、終わっていないものと渡せなかったものと、最後の 1 つを、状態を添えて並べる
@@ -21,8 +24,19 @@ const STATES = {
 // append は質問のカード（#624）と承認資料の「質問する」（#623）で、書きかけの後ろへ足す。replace は開始の画面（#627）で、欄の文と入れ替える
 export type ComposerPreset = { text: string; count: number; mode: "append" | "replace" };
 
+/** 空の案内を出しておく時間（ミリ秒） */
+const REQUIRED_SHOWN_MS = 4_000;
+
+// 空でない 1 つの文が外れるのは、長さの上限だけ
+function problemOf(text: string): "local.message.required" | "local.message.tooLong" | null {
+  if (text.trim() === "") return "local.message.required";
+  return checkFields("local_inputs.create", { question_id: null, answers: [text] }).ok ? null : "local.message.tooLong";
+}
+
 export type MessageComposerProps = {
   inputs: readonly LocalInput[];
+  /** この会話で人が送った文（古い順）。たどり始めたときに読む */
+  history(): readonly string[];
   online: boolean;
   busy: boolean;
   // 会話が処理の途中。今送った文は、その処理が終わるまで渡らない
@@ -40,15 +54,19 @@ export type MessageComposerProps = {
   withdraw(inputId: string): void;
   // 狭い幅の補助パネルが、欄を覆っている。覆っている間は欄へ移れないので、閉じた後に移る
   covered?: boolean;
+  // 欄のすぐ下に出す、セッションの状態の 1 行
+  statusLine?: ReactNode;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, covered = false }: MessageComposerProps) {
+export function MessageComposer({ inputs, history, online, busy, working, stopped, now, delayReason, terminalWaiting, preset = null, send, withdraw, covered = false, statusLine = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const [error, setError] = useState<MessageKey | null>(null);
-  useDraft(text);
+  const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
+  // 履歴をたどっている間だけ持つ
+  const [recall, setRecall] = useState<Recall | null>(null);
+  useDraft(text === "" ? draftOf(recall) : text);
   const focused = useRef<{ text: string; count: number } | null>(null);
   // append では書きかけの文を消さずに、その後ろへ足す
   useEffect(() => {
@@ -59,20 +77,57 @@ export function MessageComposer({ inputs, online, busy, working, stopped, now, d
     focused.current = preset;
     box.current?.focus({ preventScroll: true });
   }, [preset, covered]);
+  useEffect(() => {
+    if (error !== "local.message.required") return;
+    const timer = setTimeout(() => setError(null), REQUIRED_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [error]);
+  // 文が変わったら案内を消す。「長すぎる」は、上限に収まるまで残す
+  useEffect(() => {
+    setError((last) => (last === "local.message.tooLong" && problemOf(text) === last ? last : null));
+  }, [text]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める
     if (!online || busy) return;
-    // 空でない 1 つの文が外れるのは、長さの上限だけ
-    const invalid = text.trim() === "" ? "local.message.required" : checkFields("local_inputs.create", { question_id: null, answers: [text] }).ok ? null : "local.message.tooLong";
+    const invalid = problemOf(text);
     setError(invalid);
-    if (invalid === null) send(text, () => setText(""));
+    if (invalid !== null) return;
+    send(text, () => {
+      // 履歴の文を送ったときは、たどる前の書きかけの文を欄に戻す
+      setText(draftOf(recall));
+      setRecall(null);
+    });
   };
-  // Enter で送り、Shift+Enter は改行のままにする。変換を確定する Enter では送らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
+  // 履歴を動かしたら true。カーソルは、続けて押すとさらに進む所に置く
+  const recallBy = (field: HTMLTextAreaElement, by: -1 | 1): boolean => {
+    if (busy || field.selectionStart !== field.selectionEnd || (by === 1 && recall === null)) return false;
+    const line = caretLine(field);
+    if (!(by === -1 ? line.first : line.last)) return false;
+    const next = moveRecall(recall ?? startRecall(history(), text), text, by);
+    if (next === null) return false;
+    flushSync(() => {
+      setText(next.texts[next.at] ?? "");
+      // 書きかけの文へ戻ったら、たどるのを終える
+      setRecall(next.at === next.texts.length - 1 ? null : next);
+    });
+    field.setSelectionRange(field.value.length, field.value.length);
+    if (by === -1 && !caretLine(field).first) field.setSelectionRange(0, 0);
+    return true;
+  };
+  // Enter で送り、Shift+Enter と Alt+Enter は改行にする。変換を確定する Enter では送らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (recallBy(event.currentTarget, event.key === "ArrowUp" ? -1 : 1)) event.preventDefault();
+      return;
+    }
+    if (event.key !== "Enter" || (event.shiftKey && !event.altKey)) return;
     event.preventDefault();
-    if (!event.repeat) event.currentTarget.form?.requestSubmit();
+    // Alt+Enter で改行を入れないブラウザーがある。値を書き換えると元に戻す操作が効かなくなるので、打ったのと同じ形で入れる
+    if (event.altKey) document.execCommand("insertText", false, "\n");
+    else if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
   const messages = inputs.filter((input) => input.question_id === null);
   return (
@@ -97,7 +152,10 @@ export function MessageComposer({ inputs, online, busy, working, stopped, now, d
         })}
       </div>
       {stopped ? (
-        <p className="nd-note">{t("local.message.stopped")}</p>
+        <>
+          <p className="nd-note">{t("local.message.stopped")}</p>
+          {statusLine}
+        </>
       ) : (
         <>
           {terminalWaiting ? <p className="nd-note" role="status">{t("local.message.terminalWaiting")}</p> : null}
@@ -116,7 +174,8 @@ export function MessageComposer({ inputs, online, busy, working, stopped, now, d
               onChange={(event) => setText(event.target.value)}
               onKeyDown={onKeyDown}
               aria-invalid={error !== null}
-              aria-describedby={`${id}-note`}
+              // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
+              aria-describedby={error === "local.message.required" ? undefined : `${id}-note`}
             />
             <Button type="submit" variant="primary" needsConnection={!online} disabled={busy}>
               <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -125,9 +184,18 @@ export function MessageComposer({ inputs, online, busy, working, stopped, now, d
               <span className="nd-visually-hidden">{t("local.message.send")}</span>
             </Button>
           </div>
-          <p className={error === null ? "nd-note" : "nd-error"} id={`${id}-note`} {...(error === null ? {} : { role: "alert" })}>
-            {error === null ? `${t(working ? "local.message.queued" : "local.message.keys")} ${t("local.message.note")}` : t(error)}
-          </p>
+          {/* 端末で打つときの ! と違うので知らせる。送ることは止めない */}
+          {text.startsWith("!") ? <p className="nd-note" role="status" data-part="not-command">{t("local.message.notCommand")}</p> : null}
+          {statusLine}
+          {error === null ? (
+            <p key="note" className="nd-note" id={`${id}-note`}>
+              {`${t(working ? "local.message.queued" : "local.message.keys")} ${t("local.message.note")}`}
+            </p>
+          ) : (
+            <p key={error} className="nd-error" id={`${id}-note`} role="alert">
+              {t(error)}
+            </p>
+          )}
         </>
       )}
     </form>

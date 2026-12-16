@@ -35,7 +35,7 @@ export type SessionStateKind = NonNullable<SessionRow["state"]>["kind"] | "unkno
 export const stateKindOf = (row: SessionRow): SessionStateKind => row.state?.kind ?? "unknown";
 
 // マシンは 70 秒までに状態を確かめ直すので、これより古ければ今の状態とは言えない
-const STATE_FRESH_MS = 180_000;
+export const STATE_FRESH_MS = 180_000;
 
 /** 状態がいつのものかを添える時刻。マシンから今の状態が届いていれば null（終わった会話は、つながっていれば添えない） */
 export function stateAsOf(machine: Pick<MachineRow, "state" | "paused">, row: SessionRow, now: number): string | null {

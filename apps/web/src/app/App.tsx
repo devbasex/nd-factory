@@ -27,6 +27,7 @@ import { useMedia } from "../screens/documents/media.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
+import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
@@ -48,6 +49,8 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
 import { UpdateNotice } from "../ui/update-notice.tsx";
+import { useKeptScroll } from "../sw/kept-scroll.ts";
+import { useKeptState } from "../sw/kept-state.ts";
 import type { AppUpdate } from "../sw/update.ts";
 import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
@@ -103,7 +106,7 @@ export type AppDeps = {
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
   // 自分の設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
   saveLocale?: (locale: Locale) => void;
-  // 新しい版の知らせと切り替え。本番の配信でだけ渡す
+  // 新しい版への切り替え。本番の配信でだけ渡す
   appUpdate?: AppUpdate;
 };
 
@@ -172,6 +175,9 @@ function Banner({ online }: { online: boolean }) {
     </>
   );
 }
+
+// この版では API が動かないときの、新しい版への切り替え。知らせを出さない間は null
+const StaleContext = createContext<AppUpdate | null>(null);
 
 type TeamRows = ListRow<"teams.list">[];
 type ProjectRows = ListRow<"projects.list">[];
@@ -450,6 +456,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const choice = useContext(FrameChoiceContext);
   const paned = useMedia(PANED);
   const signout = useContext(SignoutContext);
+  const stale = useContext(StaleContext);
   const deviceOpening = useContext(DeviceOpeningContext);
   const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
@@ -479,7 +486,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={route.id === "R2" || (route.id === "R22" && !new URLSearchParams(search).has("path")) ? "list" : "main"}
       sidePane={choice.side}
-      sideControls={<SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />}
+      sideControls={
+        <>
+          {paned ? <WaitingLink items={feed.bell} place="side" /> : null}
+          <SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />
+        </>
+      }
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
@@ -503,7 +515,13 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
-      bell={<Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />}
+      bell={
+        <>
+          {/* 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く */}
+          {paned ? null : <WaitingLink items={feed.bell} place="header" />}
+          <Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />
+        </>
+      }
       side={
         route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
@@ -524,7 +542,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       bar={<StatusLine online={online} facts={online ? feed.facts : null} />}
-      banner={<Banner online={online} />}
+      banner={
+        <>
+          {stale === null ? null : <UpdateNotice update={stale} />}
+          <Banner online={online} />
+        </>
+      }
     >
       <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
         {(used) => (
@@ -558,7 +581,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
   const [device, setDevice] = useState<DeviceView>();
   const [feed, setFeed] = useState(NO_FEED);
-  const [mode, setMode] = useState<ListMode>("state");
+  const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
@@ -841,14 +864,19 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
     },
     [saveLocale],
   );
+  const { appUpdate } = deps;
+  const [stale, setStale] = useState(false);
+  useEffect(() => appUpdate?.watch(() => setStale(true)), [appUpdate]);
+  useKeptScroll();
   useEffect(() => {
     document.documentElement.lang = i18n.locale;
   }, [i18n.locale]);
   return (
     <I18nContext value={i18n}>
       <SettingsContext value={apply}>
-        {deps.appUpdate === undefined ? null : <UpdateNotice update={deps.appUpdate} />}
-        <Content deps={deps} state={state} />
+        <StaleContext value={stale ? (appUpdate ?? null) : null}>
+          <Content deps={deps} state={state} />
+        </StaleContext>
       </SettingsContext>
     </I18nContext>
   );

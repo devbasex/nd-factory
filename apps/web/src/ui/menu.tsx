@@ -1,4 +1,5 @@
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { useUnsaved } from "./draft.ts";
 
 export type MenuProps = {
   // ボタンの中身
@@ -19,6 +20,7 @@ export type MenuProps = {
 // 押すと開く小さな面。Escape か、フォーカスが外へ出たときに閉じる
 export function Menu({ label, name, description, className, nav, defaultOpen = false, children }: MenuProps) {
   const [open, setOpen] = useState(defaultOpen);
+  useUnsaved(open);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
   const described = useId();

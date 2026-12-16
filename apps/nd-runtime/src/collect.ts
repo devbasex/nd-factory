@@ -9,7 +9,7 @@ import { listMessages, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
-import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, type SessionNotice } from "./sessions.ts";
+import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, statusPath, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 import { scanTitle } from "./title-source.ts";
@@ -338,6 +338,8 @@ function sessionFileOf(notice: SessionNotice): Record<string, unknown> {
     ...(notice.noRelay === true ? { relay: false } : {}),
     ...(notice.process === undefined ? {} : { process: notice.process }),
     ...(notice.working === true ? { working: true } : {}),
+    ...(notice.workingSince === undefined ? {} : { working_since: notice.workingSince }),
+    ...(notice.background === undefined ? {} : { background: notice.background }),
   };
 }
 
@@ -377,7 +379,7 @@ async function collectContainer(root: string, id: string, out: CollectBody): Pro
     });
     // relay: false のセッションの status のファイルは開かない
     if (item.noRelay === true) continue;
-    const status = await readStatusFile(join(dir, "sessions", `${item.sessionId}.status.json`));
+    const status = await readStatusFile(statusPath(dir, item.sessionId));
     if (status.ok) out.statuses.push({ container_id: id, session_id: item.sessionId, status: status.value as Record<string, unknown> });
     else if (status.reason !== "missing") out.statuses.push({ container_id: id, session_id: item.sessionId, skipped: STATUS_SKIP[status.reason] });
   }

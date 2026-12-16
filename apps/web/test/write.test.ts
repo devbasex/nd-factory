@@ -942,6 +942,17 @@ describe("createUnconfirmedStore", () => {
     expect(store.blinded()).toBe(true);
   });
 
+  it("記録をメモリにだけ持つ間は新しい版への切り替えを止め、確定すると放す", async () => {
+    let holding = 0;
+    const hold = () => ((holding += 1), () => void (holding -= 1));
+    const store = createUnconfirmedStore({ records: null, blind: storageOf().storage, locks: locksOf().locks, wallNow: () => 0, hold });
+    const got = await store.claim(write());
+    expect(holding).toBe(1);
+    if (got.kind !== "claimed") throw new Error("登録できない");
+    await store.settle(got.claim);
+    expect(holding).toBe(0);
+  });
+
   it("端末のデータが無いタブを再読み込みした後、ほかのタブの blinded が真になり、保持期間を過ぎた印は消す", async () => {
     const blind = storageOf();
     let now = 1_700_000_000_000;

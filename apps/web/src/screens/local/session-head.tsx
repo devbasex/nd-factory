@@ -12,10 +12,10 @@ import { ControlButtons, ControlNotices, useSessionControl } from "./session-con
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { statusCells } from "./session-status.ts";
-import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
+import { useStatusNow } from "./session-status-view.tsx";
 import { withoutPanel } from "./side-panel.tsx";
 
-// 会話（R17）の見出し。名前・状態・置き場・ブランチ・使用率と、「過去の会話」「ターミナル」を置く
+// 会話（R17）の見出し。名前・状態・置き場・ブランチと、「過去の会話」「ターミナル」を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -155,7 +155,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
           <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} container={container} onPick={close} />}</Menu>
-          <Menu label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
+          <Menu className="nd-terminal-menu" label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
           {control === null || control.kinds.length === 0 ? null : (
             <>
               <Menu label={t("local.control.menu")}>{() => <ControlButtons control={control} only={["stop", "delete"]} />}</Menu>
@@ -182,7 +182,6 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
           </>
         )}
       </p>
-      <SessionStatusBar status={session.status} now={now} />
     </header>
   );
 }

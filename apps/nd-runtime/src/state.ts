@@ -63,6 +63,8 @@ const runtimeStateSchema = z.looseObject({
   /** 別の版が書いた形なら捨てる（登録の値まで読めなくしない） */
   reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
   titles: z.array(titleRecordSchema).optional().catch(undefined),
+  /** 一度でも一覧に出た開発コンテナの Docker の ID と、最後に会話を集めていたか（`run` が書く。dev-containers.ts） */
+  dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
   /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
   session_titles: z.boolean().optional(),
   /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */
