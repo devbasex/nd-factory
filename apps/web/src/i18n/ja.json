@@ -2617,6 +2617,7 @@
         "running": "実行中 {{count}}",
         "waiting": "待機中 {{count}}",
         "waitingUnknown": "待機中 不明",
+        "blocked": "前工程待ち {{count}}",
         "none": "実行はありません"
       },
       "group": {
@@ -2625,6 +2626,7 @@
         "running": "実行中",
         "paused": "中断",
         "waiting": "待機中",
+        "blocked": "前工程待ち",
         "other": "そのほかの状態",
         "done": "完了"
       },
@@ -2641,7 +2643,7 @@
       "result": {
         "running": "実行中",
         "queued": "待機中",
-        "blocked": "完了待ち",
+        "blocked": "前工程待ち",
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
         "asking": "承認待ち",
@@ -2656,8 +2658,8 @@
         "skipped_closed": "クローズ済みのためスキップ"
       },
       "wait": {
-        "slot": "実行枠の空き待ち",
-        "blocked_by": "{{issues}} の完了待ち",
+        "slot": "スロットが空けば開始",
+        "blocked_by": "前工程: {{issues}}",
         "account_limit": "アカウントの上限待ち",
         "auth": "再認証待ち",
         "paused": "中断中",

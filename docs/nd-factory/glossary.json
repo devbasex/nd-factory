@@ -589,7 +589,7 @@
     {
       "term": "会話の状態",
       "context": "local",
-      "meaning": "手元の会話が今どうなっているか。`asking`（質問への回答を待っている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す。作業中と待機中には、端末が選択画面の答えを待っている印を添えることがある。人が話す会話には、コマンドが待つブラウザーでの承認を添えることがある",
+      "meaning": "手元の会話が今どうなっているか。`asking`（質問への回答を待っている）・作業中・`waiting`（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す。作業中と `waiting` には、端末が選択画面の答えを待っている印を添えることがある。人が話す会話には、コマンドが待つブラウザーでの承認を添えることがある",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -703,7 +703,7 @@
     {
       "term": "アイドル",
       "context": "local",
-      "meaning": "Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける",
+      "meaning": "Claude セッションが、次の指示を待っている状態。キューの中の Issue がスロットの空きを待つ「待機中」とは分ける",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -713,11 +713,34 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
-      "term": "キュー",
+      "term": "スーパーバイザー",
+      "identifier": "supervisor",
       "context": "execution",
-      "meaning": "1 つのコンテナの `ndf supervisor` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの",
+      "meaning": "1 つのコンテナの中で Issue を監視し、スロットが空くたびにキューの先頭から `ndf run` で流す役。動かすコマンドは `ndf supervisor`",
       "deprecated": [
-        "スプリント"
+        "キューを回すプロセス",
+        "計画を回すプロセス"
+      ],
+      "source": "docs/nd-factory/detail/runner.md"
+    },
+    {
+      "term": "キュー",
+      "identifier": "queue",
+      "context": "execution",
+      "meaning": "1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・実行中・承認待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの",
+      "deprecated": [
+        "スプリント",
+        "待ち行列"
+      ],
+      "source": "docs/nd-factory/detail/runner.md"
+    },
+    {
+      "term": "スロット",
+      "identifier": "slot",
+      "context": "execution",
+      "meaning": "Issue を同時に流せる場所。数は「同時実行の上限」で決まり、実行中の Issue だけが使う",
+      "deprecated": [
+        "実行枠"
       ],
       "source": "docs/nd-factory/detail/runner.md"
     },
@@ -730,16 +753,31 @@
     {
       "term": "Issue の実行",
       "context": "execution",
-      "meaning": "キューか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す",
+      "meaning": "スーパーバイザーか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す",
       "deprecated": [
         "レーン"
       ],
       "source": "docs/nd-factory/detail/runner.md"
     },
     {
-      "term": "待機中",
+      "term": "待機",
+      "identifier": "waiting",
       "context": "execution",
-      "meaning": "キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、空きかほかの Issue の完了を待っている状態",
+      "meaning": "キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。画面の状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける",
+      "deprecated": [
+        "順番待ち",
+        "空き待ち"
+      ],
+      "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
+      "term": "前工程待ち",
+      "identifier": "blocked",
+      "context": "execution",
+      "meaning": "キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない",
+      "deprecated": [
+        "完了待ち"
+      ],
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
@@ -797,7 +835,7 @@
     {
       "term": "リリースの確認",
       "context": "judgment",
-      "meaning": "`ndf supervisor` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
+      "meaning": "スーパーバイザーがリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -851,7 +889,7 @@
     {
       "term": "進捗の帯",
       "context": "platform",
-      "meaning": "Claude セッションの会話の見出しの下に留める、実行中・承認待ち・失敗・待機中の件数と今の工程。押すと進捗のパネルを開く。実行の無いセッションでは、無いことを出す",
+      "meaning": "Claude セッションの会話の見出しの下に留める、実行中・承認待ち・失敗・前工程待ち・待機中の件数と今の工程。押すと進捗のパネルを開く。実行の無いセッションでは、無いことを出す",
       "deprecated": [
         "キューの帯"
       ],

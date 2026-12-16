@@ -2617,6 +2617,7 @@
         "running": "Running {{count}}",
         "waiting": "Waiting {{count}}",
         "waitingUnknown": "Waiting unknown",
+        "blocked": "Blocked {{count}}",
         "none": "No runs"
       },
       "group": {
@@ -2625,6 +2626,7 @@
         "running": "Running",
         "paused": "Paused",
         "waiting": "Waiting",
+        "blocked": "Blocked",
         "other": "Other states",
         "done": "Done"
       },
@@ -2641,7 +2643,7 @@
       "result": {
         "running": "Running",
         "queued": "Waiting",
-        "blocked": "Waiting for other Issues",
+        "blocked": "Blocked",
         "locked": "Running on another machine",
         "answered": "Answer waiting to be sent",
         "asking": "Awaiting approval",
@@ -2657,7 +2659,7 @@
       },
       "wait": {
         "slot": "Waiting for a free slot",
-        "blocked_by": "Waiting for {{issues}} to finish",
+        "blocked_by": "Blocked by {{issues}}",
         "account_limit": "Waiting for account limits",
         "auth": "Waiting for sign-in to be fixed",
         "paused": "Paused",

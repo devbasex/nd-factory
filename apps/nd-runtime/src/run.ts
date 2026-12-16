@@ -531,7 +531,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
   let concurrencySettings: ConcurrencySettings | null = null;
-  /** 各コンテナのキューに伝えた上限と、最後に枠を渡したコンテナ（メモリ。読めなかったコンテナの数え方にだけ使う） */
+  /** 各コンテナのスーパーバイザーに伝えた上限と、最後にスロットを渡したコンテナ（メモリ。読めなかったコンテナの数え方にだけ使う） */
   const appliedLimits = new Map<string, number>();
   let lastAllotted: string | null = null;
   /** 動いているセッションのコンテナのキューを、1 つずつ読む。読めなかったコンテナは前の値のまま */
