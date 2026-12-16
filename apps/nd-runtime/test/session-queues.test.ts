@@ -65,7 +65,10 @@ function fakeDocker(answer: (container: string, command: readonly string[]) => C
   return { docker, calls };
 }
 const isQueue = (command: readonly string[]): boolean => command.includes("queue");
+/** 題を読む `gh` が指した Issue。ほかのコマンドなら null */
+const titleOf = (command: readonly string[]): number | null => (command.some((part) => part.includes("gh issue view")) ? Number(command.at(-1)) : null);
 const detailOf = (command: readonly string[]): number | null => {
+  if (titleOf(command) !== null) return null;
   const last = command.at(-1) ?? "";
   return /^\d+$/.test(last) ? Number(last) : null;
 };
@@ -73,7 +76,7 @@ const detailOf = (command: readonly string[]): number | null => {
 describe("readSessionQueue", () => {
   it("決めた項目だけを送り、パス・アカウント・判断の記録を送らない", async () => {
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : detailOf(command) === null ? ok(RUNS) : ok(progressOf(detailOf(command) ?? 0))));
-    const queue = await readSessionQueue(docker, "nd-ses_a", NOW);
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, new Map());
     expect(queue).toMatchObject({ status_version: "1", state: "running", concurrency: 2, running: 1 });
     expect(queue?.items.map((i) => [i.name, i.repo, i.result, i.position])).toEqual([
       ["#11", "acme-app", "running", null],
@@ -87,7 +90,7 @@ describe("readSessionQueue", () => {
 
   it("出力の中の秘密らしい値を伏せる（題・理由・失敗した工程の出力の末尾）", async () => {
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : detailOf(command) === null ? ok(RUNS) : ok(progressOf(detailOf(command) ?? 0))));
-    const queue = await readSessionQueue(docker, "nd-ses_a", NOW);
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, new Map());
     expect(JSON.stringify(queue)).not.toContain(SECRET);
     expect(queue?.items[1]?.title).toBe("[redacted]");
     const stopped = queue?.runs.find((r) => r.issue === 9);
@@ -98,20 +101,20 @@ describe("readSessionQueue", () => {
 
   it("実行は、動いているものから新しい順に並べ、古い完了は外し、詳しく読むのは動いているものと止まったものだけ", async () => {
     const { docker, calls } = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : detailOf(command) === null ? ok(RUNS) : ok(progressOf(detailOf(command) ?? 0))));
-    const queue = await readSessionQueue(docker, "nd-ses_a", NOW);
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, new Map());
     expect(queue?.runs.map((r) => [r.issue, r.result, r.repo, r.steps === null])).toEqual([
       [11, "running", "acme-app", false],
       [9, "stopped", "acme-app", false],
       [5, "done", "acme-app", true],
     ]);
     expect(calls.map((c) => detailOf(c)).filter((n) => n !== null)).toEqual([11, 9]);
-    // 打つのは指したコンテナの中の ndf だけ
+    // 打つのは指したコンテナの中だけ
     expect(calls.every((c) => c[0] === "exec" && c[1] === "nd-ses_a")).toBe(true);
   });
 
   it("項目の無い前の NDF でも、読めた範囲（状態・工程・費用）で返す", async () => {
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok(OLD_QUEUE) : ok(RUNS)));
-    const queue = await readSessionQueue(docker, "nd-ses_a", NOW);
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, new Map());
     expect(queue).toMatchObject({ concurrency: null, running: null });
     expect(queue?.items[0]).toEqual({ kind: "issue", repo: "acme-app", name: "#11", result: "running", reason: null, title: null, position: null, waits: null });
     expect(queue?.items[2]).toMatchObject({ kind: "release", name: "minor", result: "asking", reason: "minor で出すか" });
@@ -121,16 +124,34 @@ describe("readSessionQueue", () => {
   it("ndf queue を知らない版では計画の無いキューにし、実行だけを返す", async () => {
     const refused: CommandResult = { code: 2, stdout: "", stderr: "usage: ndf ..." };
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? refused : ok(RUNS)));
-    const queue = await readSessionQueue(docker, "nd-ses_a", NOW);
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, new Map());
     expect(queue).toMatchObject({ status_version: "none", state: null, items: [] });
     expect(queue?.runs.map((r) => r.issue)).toEqual([11, 9, 5]);
+  });
+
+  it("キューに題の無い実行は、GitHub から読んだ題を添える。秘密らしい値は伏せ、読めた題は次から読まない", async () => {
+    const { docker, calls } = fakeDocker((_c, command) => {
+      if (isQueue(command)) return ok(NEW_QUEUE);
+      const issue = titleOf(command);
+      if (issue === 5) return { code: 1, stdout: "", stderr: "not found" };
+      if (issue !== null) return ok({ title: `題 ${issue} ${SECRET}` });
+      return detailOf(command) === null ? ok({ ...RUNS, items: [...RUNS.items, { ...RUNS.items[0], name: "#8" }] }) : ok(progressOf(11));
+    });
+    const titles = new Map<number, string>([[8, "一覧を直す"]]);
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, titles);
+    expect(Object.fromEntries((queue?.runs ?? []).map((r) => [r.issue, r.title]))).toEqual({ 11: null, 8: "一覧を直す", 9: "[redacted]", 5: null });
+    // キューに題がある #11 と、覚えている #8 は読まない。読めなかった #5 だけを次も読む
+    const asked = () => calls.splice(0).map(titleOf).filter((n) => n !== null);
+    expect(asked()).toEqual([9, 5]);
+    await readSessionQueue(docker, "nd-ses_a", NOW, titles);
+    expect(asked()).toEqual([5]);
   });
 
   it("どちらも読めなければ null（送らず、前の値を保つ）", async () => {
     const docker: CommandRunner = async () => {
       throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
     };
-    expect(await readSessionQueue(docker, "nd-ses_a", NOW)).toBeNull();
+    expect(await readSessionQueue(docker, "nd-ses_a", NOW, new Map())).toBeNull();
   });
 
   it("コンテナごとに別々に読み、ほかのコンテナの値を混ぜない", async () => {
@@ -139,8 +160,8 @@ describe("readSessionQueue", () => {
       const name = container === "nd-ses_a" ? "#11" : "#21";
       return ok({ ...OLD_QUEUE, items: [{ kind: "issue", name, repo: "/work/acme-app", result: "running", reason: null }] });
     });
-    const a = await readSessionQueue(docker, "nd-ses_a", NOW);
-    const b = await readSessionQueue(docker, "nd-ses_b", NOW);
+    const a = await readSessionQueue(docker, "nd-ses_a", NOW, new Map());
+    const b = await readSessionQueue(docker, "nd-ses_b", NOW, new Map());
     expect(a?.items.map((i) => i.name)).toEqual(["#11"]);
     expect(b?.items.map((i) => i.name)).toEqual(["#21"]);
   });

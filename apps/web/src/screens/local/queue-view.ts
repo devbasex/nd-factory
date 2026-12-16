@@ -1,7 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
-// セッションのキューを、パネルの組と帯の件数に分ける（docs/nd-factory/detail/web-screens.md の「キューと実行の詳細」）。
+// セッションのキューと実行を、進捗のパネルの組と帯の件数に分ける（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // NDF の状態の語は nd ランタイムが訳さずに送るので、ここで知っている語だけを言い換え、知らない語は NDF の文をそのまま出す。
 // 題・並び順・待つ理由・上限を持たない前の NDF の値でも、読めた範囲で組む
 
@@ -101,7 +101,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     repo: item.repo,
     issue: item.kind === "issue" ? issueOf(item.name) : null,
     name: item.name,
-    title: item.title,
+    title: item.title ?? run?.title ?? null,
     // 中断している計画の実行中は、中断として出す（同時実行に数えない）
     group: known === undefined ? "other" : running && paused ? "paused" : known.group,
     state: running && paused ? { key: "local.queue.result.paused" } : state,
@@ -119,7 +119,7 @@ function runEntry(run: QueueRun): QueueEntry {
     repo: run.repo,
     issue: run.issue,
     name: `#${run.issue}`,
-    title: null,
+    title: run.title ?? null,
     group: known?.group ?? "other",
     state: known === undefined ? { text: run.result } : { key: known.key },
     reason: run.reason,
@@ -159,6 +159,25 @@ export function queueCounts(queue: SessionQueue | null): { approval: number; fai
 export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
   return queue !== null && (queue.state !== null || queue.items.length > 0 || queue.runs.length > 0);
 }
+
+/** 進みが見えるよう、パネルを初めから開いておくか。動いている・人を待つ実行か、動いているキューの待ちがあるとき */
+export function isQueueActive(queue: SessionQueue | null): boolean {
+  if (queue === null) return false;
+  const { groups, paused } = queueView(queue);
+  return groups.running.length > 0 || groups.approval.length > 0 || (queue.state !== null && !paused && groups.waiting.length > 0);
+}
+
+/** 今の工程と、工程の並びの中の位置。工程ごとの経過を返さない前の NDF では、工程の名前だけ（place は null） */
+export function stepNow(run: QueueRun): { label: string; place: { at: number; total: number } | null } | null {
+  if (run.step === null) return null;
+  const index = run.steps?.findIndex((step) => step.id === run.step) ?? -1;
+  const step = run.steps?.[index];
+  if (run.steps === null || step === undefined) return { label: run.step, place: null };
+  return { label: step.label, place: { at: index + 1, total: run.steps.length } };
+}
+
+/** リポジトリの名前。キューに無い実行では分からない（nd ランタイムが `-` を送る）ので null */
+export const repoLabel = (entry: QueueEntry): string | null => (entry.repo === "-" ? null : entry.repo);
 
 /** 実行の詳細に出す 1 件。キューにも実行にも無ければ null */
 export function findEntry(queue: SessionQueue | null, repo: string | null, issue: number | null): QueueEntry | null {

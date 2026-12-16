@@ -82,6 +82,22 @@ const QUEUE: SessionQueue = {
   runs: [
     {
       repo: "web",
+      issue: 103,
+      result: "running",
+      step: "check",
+      reason: null,
+      pr: null,
+      usd: 0.8,
+      started_at: "2026-01-02T23:30:00.000Z",
+      updated_at: "2026-01-02T23:50:00.000Z",
+      steps: [
+        { id: "build", label: "コードを書く", state: "done", seconds: 1200, retries: 0, output: null },
+        { id: "check", label: "検査する", state: "running", seconds: 540, retries: 0, output: null },
+        { id: "pr", label: "PR を作る", state: "pending", seconds: null, retries: 0, output: null },
+      ],
+    },
+    {
+      repo: "web",
       issue: 102,
       result: "stopped",
       step: "check",
@@ -96,7 +112,7 @@ const QUEUE: SessionQueue = {
         { id: "pr", label: "PR を作る", state: "pending", seconds: null, retries: 0, output: null },
       ],
     },
-    { repo: "web", issue: 106, result: "done", step: "close", reason: null, pr: 120, usd: 2.5, started_at: null, updated_at: "2026-01-02T22:00:00.000Z", steps: null },
+    { repo: "web", issue: 106, title: "ヘルプのリンクを直す", result: "done", step: "close", reason: null, pr: 120, usd: 2.5, started_at: null, updated_at: "2026-01-02T22:00:00.000Z", steps: null },
   ],
 };
 

@@ -22586,6 +22586,17 @@
                               "minimum": 1,
                               "maximum": 9007199254740991
                             },
+                            "title": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 256
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "result": {
                               "type": "string",
                               "minLength": 1,

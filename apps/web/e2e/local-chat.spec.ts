@@ -90,7 +90,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
     history.pushState({}, "", `${location.pathname}?panel=queue`);
     dispatchEvent(new PopStateEvent("popstate", { state: {} }));
   });
-  const panel = page.getByRole("complementary", { name: "キュー" });
+  const panel = page.getByRole("complementary", { name: "進捗" });
   await expect(panel).toBeVisible();
   await expect(panel).toBeFocused();
   await page.waitForTimeout(400);

@@ -442,6 +442,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
   const sessionQueues = new Map<string, SessionQueue>();
   const sentQueues = new Map<string, string>();
+  /** キューに題の無い Issue の、GitHub から読めた題（セッションの ID ごと） */
+  const issueTitles = new Map<string, Map<number, string>>();
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
   let concurrencySettings: ConcurrencySettings | null = null;
@@ -454,13 +456,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     let changed = false;
     const read = new Map<string, SessionQueue | null>();
     for (const { session_id } of running) {
-      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, signal);
+      const known = issueTitles.get(session_id) ?? new Map<number, string>();
+      issueTitles.set(session_id, known);
+      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, signal);
       read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
       changed = true;
     }
     for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
+    for (const session_id of issueTitles.keys()) if (!read.has(session_id)) issueTitles.delete(session_id);
     for (const session_id of appliedLimits.keys()) if (!read.has(session_id)) appliedLimits.delete(session_id);
     await balanceQueues(read);
     return changed;

@@ -78,7 +78,7 @@ test("会話のカード・キューの承認待ちの行・実行の詳細・�
 
   // キューの承認待ちの行
   await page.getByRole("link", { name: "承認待ち 1 件" }).click();
-  const queue = page.getByRole("complementary", { name: "キュー" });
+  const queue = page.getByRole("complementary", { name: "進捗" });
   await queue.locator('[data-section="waiting"]').getByRole("link").click();
   await same();
   await close(page);

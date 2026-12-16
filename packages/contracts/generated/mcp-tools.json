@@ -12080,6 +12080,7 @@
                           "minLength": 1,
                           "maxLength": 64
                         },
+
                         "state": {
                           "anyOf": [
                             {
@@ -12092,6 +12093,7 @@
                             }
                           ]
                         },
+
                         "concurrency": {
                           "anyOf": [
                             {
@@ -12104,6 +12106,7 @@
                             }
                           ]
                         },
+
                         "running": {
                           "anyOf": [
                             {
@@ -12116,6 +12119,7 @@
                             }
                           ]
                         },
+
                         "items": {
                           "maxItems": 60,
                           "type": "array",
@@ -12241,6 +12245,7 @@
                             "additionalProperties": false
                           }
                         },
+
                         "runs": {
                           "maxItems": 30,
                           "type": "array",
@@ -12257,6 +12262,17 @@
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 256
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "result": {
                                 "type": "string",
