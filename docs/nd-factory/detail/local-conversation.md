@@ -2,9 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/e2e/new-session.spec.ts"
-  - "apps/web/test/new-session-screens.test.tsx"
-  - "apps/web/test/session-cleanup.test.tsx"
 ---
 # 手元の会話の画面
 
