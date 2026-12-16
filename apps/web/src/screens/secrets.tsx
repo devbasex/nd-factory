@@ -16,7 +16,7 @@ import { type ReadSpec, rowsOf as itemsOf, useScreenRead } from "./shared/read.t
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, errorsOf, ListState, rowsOf, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 
-// シークレットの一覧・登録・変更・削除（docs/nd-factory/detail/secrets.md の「画面」）。設定の「自分」「チーム」とプロジェクトの設定が、
+// シークレットの一覧・登録・変更・削除（docs/nd-factory/detail/secrets.md の「画面」）。設定の「アカウント」「チーム」とプロジェクトの設定が、
 // それぞれの置き場を渡して使う。値は書くだけで、読む操作が無い。書いた値は欄の状態にだけ持ち、端末に残さない
 
 type Secret = ListRow<"secrets.list">;

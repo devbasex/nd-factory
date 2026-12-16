@@ -20,6 +20,9 @@ covers:
   - "apps/web/src/offline/signout-flag.ts"
   - "apps/web/src/offline/unlink-outcome.ts"
   - "apps/web/src/screens/signin.tsx"
+  - "apps/web/e2e/login-move.spec.ts"
+  - "apps/web/test/signout.test.ts"
+  - "apps/web/test/signout-screens.test.tsx"
 ---
 # サインインとログイン
 
@@ -192,7 +195,7 @@ Cognito の access token は、サインアウトの後も期限まで形の上�
 
 交換の後に人の確定をもう 1 回はさむ。ブラウザーに残った別のアカウントで認証が済んでしまっても、つなぐ前に気づける。
 
-連携の戻り先（`/me/logins/return`）からは、サインイン方法の項目を開いた自分の設定（`/me?item=logins`）へ置き換える。確定のダイアログはこの項目の中に出るので、閉じた項目のままだと、見えないダイアログが画面を操作できなくする。
+連携の戻り先（`/me/logins/return`）からは、サインイン方法の項目を開いた設定の「アカウント」（`/me?item=logins`）へ置き換える。確定のダイアログはこの項目の中に出るので、閉じた項目のままだと、見えないダイアログが画面を操作できなくする。
 
 ## ログインを移す
 

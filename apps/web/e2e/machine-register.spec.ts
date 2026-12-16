@@ -206,7 +206,7 @@ test("NDF の認証は、どの行も左端・状態のラベル・操作のボ�
 
   // アカウントの追加はキーボードだけで、その場に開いた名前の欄から始められる
   const add = panel.locator('[data-part="ndf-auth-add"]');
-  await add.getByRole("button", { name: "アカウントを追加" }).focus();
+  await add.getByRole("button", { name: "Claude アカウントを追加" }).focus();
   await page.keyboard.press("Enter");
   await expect(add.getByRole("textbox")).toBeFocused();
   await page.keyboard.type("third");

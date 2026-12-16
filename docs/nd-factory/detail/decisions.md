@@ -29,7 +29,7 @@ covers:
 | 通知を送る | `entries/notify-fn.ts`・`modules/notices/deliver.ts`・`send.ts`・`text.ts` | 行ができたら、文を組んで受け取る人の通知先へ送り、結果を書く |
 | 通知と通知先を扱う | `modules/notices/index.ts`・`secrets.ts` | 一覧と既読、通知先の登録・設定・試し・外し。宛先の値は秘密の器に置く |
 | 判断資料 | `screens/shared/ask-material.tsx`（[業務の画面](web-screens.md)） | 概要・選択肢の比較・根拠の 3 つのタブ。文中の根拠の場所から、根拠の該当する行を開く |
-| 通知先の画面 | `screens/me-notifications.tsx`・`screens/shared/notice-read.ts` | 設定の「自分」の「通知」の項目で通知先を足す・試す・外し、詳しい内容を出すかを選ぶ。通知から開いた画面を既読にする |
+| 通知先の画面 | `screens/me-notifications.tsx`・`screens/shared/notice-read.ts` | 設定の「アカウント」の「通知」の項目で通知先を足す・試す・外し、詳しい内容を出すかを選ぶ。通知から開いた画面を既読にする |
 | 承認の操作 | `operations/decisions.ts` | 承認の依頼の読み出しと、答えの形 |
 | 通知の操作 | `operations/notices.ts` | 通知の読み出しと既読、通知先の登録 |
 | 行の形 | `rows/decisions.ts`・`rows/notices.ts` | 依頼・承認資料・判断資料・答えと、通知・通知先の行 |

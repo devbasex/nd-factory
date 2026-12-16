@@ -18,7 +18,7 @@ covers:
 | 登録 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
-| 画面 | `apps/web/src/screens/work/` | 設定の「自分」の項目「自分の仕事」と、テーマの画面（R24） |
+| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。最初の画面ができるまで、入口は設定の項目に置く。
 

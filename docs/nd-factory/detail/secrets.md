@@ -6,6 +6,7 @@ covers:
   - "infra/**/secret-store*.ts"
   - "packages/contracts/src/operations/secrets.ts"
   - "packages/contracts/src/rows/secrets.ts"
+  - "apps/web/e2e/secrets.spec.ts"
 ---
 # シークレットの管理
 
@@ -109,7 +110,7 @@ flowchart LR
 
 | 置き場 | 出す所 | 登録・変更・削除 |
 | --- | --- | --- |
-| 利用者 | 設定の「自分」の「シークレット」 | 本人 |
+| 利用者 | 設定の「アカウント」の「シークレット」 | 本人 |
 | チーム | 設定の「チーム」の「シークレット」 | 持ち主。メンバーには一覧だけを出す |
 | プロジェクト | [プロジェクトの設定](web-screens.md#設定) の節 | 持ち主。メンバーには一覧だけを出す |
 

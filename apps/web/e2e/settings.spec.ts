@@ -5,7 +5,7 @@ import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
-// 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「自分」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
+// 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「アカウント」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
 // 「チーム」（R9）。項目は ?item= で開いて操作する（#621）。
 // empty の見本は、呼び名が未設定でサインインの手段が 1 つだけの利用者（packages/contracts/src/operations/users.ts）
 
