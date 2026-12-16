@@ -8,7 +8,7 @@ import { allowedRepositories } from "./installations.ts";
 import { repositoryToCreate } from "./projects.ts";
 import { claims, isDocumentPlaceIn, load, ownedProject, projectPk, projectUnchanged, repositoriesOf, workRepositoryNameOf } from "./rows.ts";
 
-// repositories.list・repositories.add・repositories.update・repositories.remove
+// repositories.list・repositories.get・repositories.add・repositories.update・repositories.remove
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
@@ -27,6 +27,15 @@ export const repositoriesListHandler =
       doc_paths: row.doc_paths ?? DEFAULT_DOC_PATHS,
     }));
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
+  };
+
+export const repositoriesGetHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { project_id, repository: name } = raw as { readonly project_id: string; readonly repository: string };
+    const repository = (await repositoriesOf(ctx.db, project_id)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase());
+    if (repository === undefined) return refuse(404, "not_found");
+    return { result: { ok: true, item: { project_id, repository: name, private: await deps.isPrivateRepository(repository.row) } }, writes: [] };
   };
 
 export const repositoriesAddHandler =

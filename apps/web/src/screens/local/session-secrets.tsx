@@ -92,12 +92,12 @@ function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
           ))}
         </fieldset>
       )}
+      {given.length + choices.length === 0 ? null : <p className="nd-note" data-part="secrets-risk">{t("local.start.secrets.risk")}</p>}
       {missing.length === 0 ? null : (
         <p className="nd-note" data-part="secrets-missing">
           {t("local.start.secrets.missing", { names: missing.map((s) => s.name).join("、") })}
         </p>
       )}
-      {given.length + choices.length === 0 ? null : <p className="nd-note">{t("local.start.secrets.risk")}</p>}
     </section>
   );
 }

@@ -17,6 +17,7 @@ import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import { GITHUB_FLOW_TTL_MS } from "../../src/modules/projects/installations.ts";
+import { createPrivateRepositoryCheck } from "../../src/modules/secrets/delivery.ts";
 
 // 振り分け（認可・全部か無か・確定）と本物のハンドラーを、偽の表と偽の GitHub の上で動かす。AWS と GitHub には触れない
 
@@ -95,7 +96,7 @@ function world(options: { github?: boolean } = {}) {
   const scope = createApiScope(table.db);
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", visibleProjects: (p) => visibleProjectIds(p, scope), log }),
+    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", isPrivateRepository: createPrivateRepositoryCheck(options.github === false ? null : github, log), visibleProjects: (p) => visibleProjectIds(p, scope), log }),
     scope,
     auth: {} as AuthSetup,
     db: table.db,
@@ -236,6 +237,16 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     const repositories = (await w.one(human(MEMBER), "repositories.list", { project_id: projectId })).items;
     expect(repositories.map((r) => [r.github_repo, r.primary]).sort()).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
     expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web" }], next_cursor: null });
+  });
+
+  it("リポジトリが非公開かは、確かめられたときだけ真で返す。見えない人と、登録していないリポジトリには 404 を返す", async () => {
+    const w = world();
+    const projectId = await w.created(["acme/repo-1"]);
+    const get = (who: Principal, repository: string) => w.one(who, "repositories.get", { project_id: projectId, repository });
+    expect(await get(human(MEMBER), "acme/web")).toEqual({ ok: true, item: { project_id: projectId, repository: "acme/web", private: true } });
+    expect(await get(human(MEMBER), "acme/repo-1")).toMatchObject({ item: { private: false } });
+    expect(await get(human(OUTSIDER), "acme/web")).toEqual(failure(404, "not_found"));
+    expect(await get(human(MEMBER), "acme/repo-2")).toEqual(failure(404, "not_found"));
   });
 
   it("I1: 主の無い登録と、2 つ目の主の登録を 409 で拒み、何も書かない", async () => {

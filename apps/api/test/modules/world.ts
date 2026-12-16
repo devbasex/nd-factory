@@ -103,7 +103,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: {
-      ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", log }),
+      ...createProjectHandlers({ ...modules, isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
       ...createDecisionHandlers(modules),
       ...createTeamHandlers({ clock, log }),
       ...createAllowedDomainHandlers(),
