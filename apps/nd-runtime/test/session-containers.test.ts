@@ -814,7 +814,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
       if (command[0] === "git") return ok("https://github.com/acme/web.git\n");
       if (command[0] !== "ndf") return docker.runner(args, opts);
       if (command.includes("--version")) return ok("ndf 12.2.10\n");
-      if (command.includes("--status")) return ok(JSON.stringify({ items: command.includes("queue") ? [] : [waiting], metrics: { status_version: 1 } }));
+      if (command.includes("--status")) return ok(JSON.stringify({ items: command.includes("supervisor") ? [] : [waiting], metrics: { status_version: 1 } }));
       if (command.includes("ask") && command.includes("list")) return ok(JSON.stringify({ items: [], metrics: { ask_version: 1 } }));
       ran.push([args[2] ?? "", ...command]);
       return ok("{}");
@@ -1172,6 +1172,36 @@ esac
     expect(guide).not.toMatch(/検索の語/);
   });
 
+  /** 改名の前の版は queue、後の版は supervisor と queue の両方を受ける。打った引数を残し、中断を求められたら中断済みにする */
+  const supervisor = async (names: string, args: string[]): Promise<string[]> => {
+    const bin = join(root, "bin");
+    for (const dir of [bin, join(root, "web"), join(root, ".nd")]) await mkdir(dir, { recursive: true });
+    const ndf = `#!/bin/bash
+case "$1" in
+relay) [ "$2" != ls ] || echo '{"items":[{"name":"session","running":true}]}'; exit ;;
+run) echo '{"items":[]}'; exit ;;
+esac
+[[ " ${names} " = *" $1 "* ]] || { echo '{"tool":"cli","status":"stopped","metrics":{}}'; exit 2; }
+[ "$2" = --status ] || echo "$*" >> "${root}/ran"
+[ "$2" != --pause ] || touch "${root}/paused"
+state=running; [ ! -e "${root}/paused" ] || state=paused
+echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
+`;
+    await writeFile(join(bin, "ndf"), ndf, { mode: 0o755 });
+    for (const name of ["sh", "node"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    expect(await run(args, "", undefined, { HOME: root, ND_RELAY: root, ND_SECRETS: join(root, "none") })).toBe(0);
+    return (await readFile(join(root, "ran"), "utf8")).trim().split("\n");
+  };
+
+  it.each([
+    ["改名の前", "queue", "queue"],
+    ["改名の後", "supervisor queue", "supervisor"],
+    ["前の名前の無い", "supervisor", "supervisor"],
+  ])("start・stop: %s NDF でも、落ちたキューを再開し、停止で中断する（#854）", async (_name, names, used) => {
+    expect(await supervisor(names, ["start", SES, "acme/web"])).toEqual([`${used} --resume --detach`]);
+    expect(await supervisor(names, ["stop", "acme/web", "1"])).toEqual([`${used} --resume --detach`, `${used} --pause --within 1`]);
+  });
+
   it.each([
     ["yes", []],
     ["no", ["WebSearch", "WebFetch"]],
@@ -1215,7 +1245,10 @@ esac
     expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({ model: "opus", extraKnownMarketplaces: { "ai-plugins": { source: want } } });
   });
 
-  it("stop・run: キューの外で流している実行だけを番号で区切り、この停止で止めたものを残す。続きは同じ番号で流す（#865）", async () => {
+  it.each([
+    ["改名の前", "queue", "supervisor"],
+    ["改名の後", "supervisor", "queue"],
+  ])("stop・run: %s NDF でも、キューの外で流している実行だけを番号で区切り、この停止で止めたものを残す。続きは同じ番号で流す（#865・#854）", async (_name, known, unknown) => {
     const bin = join(root, "bin");
     await mkdir(bin);
     await mkdir(join(root, "web"));
@@ -1229,7 +1262,8 @@ esac
 echo "$*" >> "${root}/ndf.log"
 case "$*" in
 "run --status") if [ -e "${root}/halted" ]; then echo '${runs("stopped_by_user")}'; else echo '${runs("running")}'; fi ;;
-"queue --status") echo '${queue}' ;;
+"${known} --status") echo '${queue}' ;;
+"${unknown} "*) exit 2 ;;
 "run --stop "*) [ "$3" = 567 ] && touch "${root}/halted" ;;
 *) echo '{"items":[]}' ;;
 esac

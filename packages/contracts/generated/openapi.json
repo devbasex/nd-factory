@@ -32795,6 +32795,14 @@
                       "type": "object",
 
                       "properties": {
+                        "command": {
+                          "type": "string",
+                          "enum": [
+                            "supervisor",
+                            "queue"
+                          ]
+                        },
+
                         "status_version": {
                           "type": "string",
                           "minLength": 1,

@@ -450,7 +450,7 @@
     {
       "term": "セッションのコンテナ",
       "context": "execution",
-      "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf queue・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの",
+      "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -709,7 +709,7 @@
     {
       "term": "キュー",
       "context": "execution",
-      "meaning": "1 つのコンテナの `ndf queue` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの",
+      "meaning": "1 つのコンテナの `ndf supervisor` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの",
       "deprecated": [
         "スプリント"
       ],
@@ -785,7 +785,7 @@
     {
       "term": "リリースの確認",
       "context": "judgment",
-      "meaning": "`ndf queue` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
+      "meaning": "`ndf supervisor` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {

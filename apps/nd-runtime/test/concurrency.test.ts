@@ -125,13 +125,13 @@ describe("コマンド", () => {
   it("キューを回すプロセスが居るときだけ、上限を引数で渡す", async () => {
     const calls: (readonly string[])[] = [];
     const docker = (code: number): CommandRunner => async (args) => (calls.push(args), { code, stdout: "", stderr: "" });
-    expect(await applyLimit(docker(0), "nd-abc", 3)).toBe("applied");
+    expect(await applyLimit(docker(0), "nd-abc", 3, "supervisor")).toBe("applied");
     const args = calls[0]!;
     expect(args.slice(0, 4)).toEqual(["exec", "nd-abc", "sh", "-c"]);
-    expect(args[4]).toContain('queue --concurrency "$1" --detach');
+    expect(args[4]).toContain('"$2" --concurrency "$1" --detach');
     expect(args[4]).toContain(".metrics.runner != null");
-    expect(args.slice(5)).toEqual(["sh", "3"]);
-    expect(await applyLimit(docker(3), "nd-abc", 3)).toBe("no_runner");
-    expect(await applyLimit(docker(1), "nd-abc", 3)).toBe("failed");
+    expect(args.slice(5)).toEqual(["sh", "3", "supervisor"]);
+    expect(await applyLimit(docker(3), "nd-abc", 3, "supervisor")).toBe("no_runner");
+    expect(await applyLimit(docker(1), "nd-abc", 3, "supervisor")).toBe("failed");
   });
 });
