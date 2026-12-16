@@ -893,6 +893,36 @@
       "context": "local",
       "meaning": "Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの",
       "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "ミッションモード",
+      "context": "platform",
+      "meaning": "利用者の自分の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませる画面の並べ方。プロジェクト MVV の Mission とは別のもの",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "チャットモード",
+      "context": "platform",
+      "meaning": "Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "仕事のリポジトリ",
+      "context": "project",
+      "meaning": "利用者が、雑多な構想や業務をためる自分のリポジトリ。仮の名前。1 人のチームのプロジェクトとして扱い、本人だけが見られる",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "テーマ",
+      "context": "project",
+      "meaning": "仕事のリポジトリの中の、1 つの考えごと。ねらい・決めたことと理由・まだ決めていないことを文書に持つ。仮の名前",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "急ぎの判断",
+      "context": "judgment",
+      "meaning": "人の答えを待つもののうち、期限があるか、そのキューにほかに進められる Issue が 1 つも無いもの。ほかは、まとめて答えればよいものとして扱う",
+      "source": "docs/nd-factory/mission-mode.md"
     }
   ]
 }
