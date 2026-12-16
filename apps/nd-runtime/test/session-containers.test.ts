@@ -768,6 +768,36 @@ describe("session.sh", () => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
   });
 
+  it("start: 起動する Claude に、! の入力を頼まず自分で起動する案内を渡す（#782）", async () => {
+    const bin = join(root, "bin");
+    const conversation = SES.replace("ses_", "");
+    await mkdir(join(root, "web"));
+    await mkdir(join(root, ".nd"));
+    await mkdir(bin);
+    await writeFile(join(root, ".claude.json"), JSON.stringify({ projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } }));
+    // 起動の代わりに引数を残し、hook の代わりにセッションファイルを書く
+    const ndf = `#!/bin/sh
+case "$1 $2" in
+"relay spawn") shift 2; printf '%s\\0' "$@" > "${root}/spawned"; mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json" ;;
+"relay account") echo '{"items":[{}]}' ;;
+"relay ls") echo '{"items":[]}' ;;
+*) echo '{"metrics":{}}' ;;
+esac
+`;
+    await writeFile(join(bin, "ndf"), ndf, { mode: 0o755 });
+    for (const name of ["sh", "node"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const code = await new Promise((resolve) =>
+      execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root } }, (error) => resolve(error === null ? 0 : error.code)),
+    );
+    expect(code).toBe(0);
+    const args = (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1);
+    const at = args.indexOf("--append-system-prompt");
+    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
+    // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
+    for (const part of [/画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+  });
+
   it("hold: 渡した秒だけ待って終わる", async () => {
     expect(await run(["hold", "0"], "exit 0")).toBe(0);
   });
