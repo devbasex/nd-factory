@@ -22,11 +22,12 @@ import { AuditScreen } from "./audit.tsx";
 import { headerAfterSettings, settingsAfterHeader } from "./frame/selected-team.ts";
 import { TeamSwitch } from "./frame/team-switch.tsx";
 import { teamChoices } from "./local/session-list.ts";
-import { GithubConnect, INSTALLATION_STATES } from "./project-new-github.tsx";
+import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import { ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { FROM_LIST, usePaneFocus } from "./settings/settings-pane.tsx";
 import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -358,14 +359,14 @@ function ProjectsSection({ teamId, projects, owner }: { teamId: string; projects
           projects.map((p) => (
             <li key={p.project_id} className="nd-queue-row" data-project={p.project_id}>
               <span>{p.name}</span>
-              <Link className="nd-link-block" to={itemPath(teamId, { item: "projects", project: p.project_id })} data-open-project={p.project_id}>
+              <Link className="nd-link-block" to={itemPath(teamId, { item: "projects", project: p.project_id })} state={FROM_LIST} data-opens={p.project_id}>
                 {t(owner ? "settings.team.editProject" : "settings.team.viewProject")}
               </Link>
             </li>
           ))}
       </ListState>
       {owner ? (
-        <Link className="nd-link-block" to={itemPath(teamId, { item: "projects", new: "1" })}>
+        <Link className="nd-link-block" to={itemPath(teamId, { item: "projects", new: "1" })} state={FROM_LIST} data-opens="new">
           {t("screens.team.actions.createProject")}
         </Link>
       ) : null}
@@ -575,15 +576,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
     }),
     [teamId, returnTo],
   );
-  const githubSpec = useMemo(
-    (): ReadSpec<"R9", Installation[]> => ({
-      reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
-    }),
-    [teamId, returnTo],
-  );
+  const githubSpec = useMemo(() => installationsSpec(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const invitationsRead = useScreenRead(invitationsSpec, client, io);
   const projectsRead = useScreenRead(projectsSpec, client, io);
@@ -613,6 +606,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const openProject = search.get("project");
   const creating = search.get("new") === "1";
+  const projectsPane = usePaneFocus(openProject ?? (creating ? "new" : null));
   const routed = { client, io, role, frame, self };
 
   // 読めていない間も、見出しと区分のタブは出す
@@ -658,21 +652,11 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         state: Array.isArray(projects) ? (projects.length === 0 ? "unset" : "done") : null,
         value: Array.isArray(projects) ? (projects.length === 0 ? t("screens.team.empty.projects") : projects.map((p) => p.name).join(" ・ ")) : null,
         body: (
-          <>
+          <div ref={projectsPane}>
             {openProject !== null ? (
-              <>
-                <Link className="nd-link-block" to={itemPath(teamId, { item: "projects" })}>
-                  {t("settings.team.backToProjects")}
-                </Link>
-                <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} />
-              </>
+              <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} />
             ) : creating ? (
-              <>
-                <Link className="nd-link-block" to={itemPath(teamId, { item: "projects" })}>
-                  {t("settings.team.backToProjects")}
-                </Link>
-                <ProjectNewScreen {...routed} params={{ teamId }} />
-              </>
+              <ProjectNewScreen {...routed} params={{ teamId }} />
             ) : (
               <>
                 <ProjectsSection teamId={teamId} projects={projects} owner={owner} />
@@ -685,7 +669,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
                 </section>
               </>
             )}
-          </>
+          </div>
         ),
       },
       {

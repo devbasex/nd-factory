@@ -40,8 +40,8 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
-/** 写しを標準入力の中身に入れ替える。まだ写しが無いか、途中で切れたら変えない */
-const REPLACE_HOOK = 'test -f "$1" || exit 0; new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod 600 "$new" && mv "$new" "$1" || { rm -f "$new"; exit 1; }';
+/** 写しを標準入力の中身に入れ替え、その写しで設定（hook と statusLine）を入れ直す。まだ写しが無いか、途中で切れたら変えない */
+const REPLACE_HOOK = 'test -f "$1" || exit 0; new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod 600 "$new" && mv "$new" "$1" || { rm -f "$new"; exit 1; }; node "$1" hook-install > /dev/null';
 
 /** session.sh の終了コードが示す失敗の種類 */
 const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed", 15: "issue_authors_open" };
@@ -123,6 +123,7 @@ export type SessionManager = {
   prepareImage(): void;
   /**
    * 動いているセッションのコンテナの hook を、今の版に入れ替える。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
+   * 設定に足りない statusLine も入れる（Claude Code は設定の変更を見て読み直す）。
    * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   refreshHooks(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
@@ -383,7 +384,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // ---- 始める・再開する ----
 
   type Step = (step: SessionStep) => void;
-  const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
+  const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
   /** 認証の一時のコンテナの前に、イメージと認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null */
   const prepareAuth = async (build: boolean, onImage?: (progress: ImageProgress) => void): Promise<{ tag: string; auth: string } | null> => {

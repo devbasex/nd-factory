@@ -17,18 +17,19 @@ const PROD = "http://localhost:4173";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 
-const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1";
+const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1";
 const CHAT = `${DUMMY}${SESSION}`;
 const WORDS = "作り物の指示を送る";
 const QUEUE = `${DUMMY}/approvals`;
 const APPROVAL_URL = `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`;
-// 承認待ちの一覧（R16）をオフラインで出すのに要る写しの種類（matrix.spec.ts の SNAPSHOTS と同じ）
+// 「承認待ち・問い合わせ」（R16）をオフラインで出すのに要る写しの種類（matrix.spec.ts の SNAPSHOTS と同じ）
 const QUEUE_SNAPSHOTS = ["places", "approvals-list", "organizers", "notices"];
 
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
-const queueRow = (page: Page, id: string) => main(page).locator(`[data-section="waiting"] [data-row="${id}"]`).getByRole("link");
-const answered = (page: Page) => main(page).locator("[data-answered]");
+const queueRow = (page: Page, id: string) => main(page).locator(`[data-row="${id}"]`).getByRole("link");
+// 一覧で答えると、次の行へ進んで回答済みの知らせが出る。承認の詳細（R6）では、その場に答えが出る
+const answered = (page: Page) => main(page).locator('[data-answered], [data-part="answered-notice"]').first();
 
 type Run = ReturnType<typeof countActions> & { setting: NetworkSetting; startedAt: number; after?: () => Promise<void> };
 
@@ -39,7 +40,7 @@ async function begin(page: Page, end: Locator, after?: () => Promise<void>): Pro
   return { ...counter, setting, startedAt: performance.now(), ...(after === undefined ? {} : { after }) };
 }
 
-// 承認待ちの一覧（R16）から行を押して承認の詳細（R6）を開き、「承認」の 1 手で確定する
+// 「承認待ち・問い合わせ」（R16）の行を押して、同じ画面の右（狭い幅では入れ替わり）に資料を開き、「承認」の 1 手で確定する
 async function approveFromQueue(page: Page, run: Run): Promise<Run> {
   await run.tap(queueRow(page, APPROVAL));
   await run.tap(button(page, "承認"));
@@ -125,13 +126,13 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await run.tap(button(page, "承認"));
     return run;
   },
-  // Slack はプロジェクトを指す URL を運ばないので、承認待ちの一覧を開いてから行を押す
+  // Slack はプロジェクトを指す URL を運ばないので、「承認待ち・問い合わせ」を開いてから行を押す
   "S5 Slack から承認": async (page) => {
     const run = await begin(page, answered(page));
     await run.open(QUEUE, { external: true });
     return approveFromQueue(page, run);
   },
-  // つながっているうちに受け取った写しから、オフラインで承認待ちの一覧と承認資料を読む
+  // つながっているうちに受け取った写しから、オフラインで「承認待ち・問い合わせ」と承認資料を読む
   "S6 移動中に読む": async (page) => {
     await openQueue(page);
     await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(QUEUE_SNAPSHOTS));
@@ -140,7 +141,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await expect.poll(() => snapshotKinds(page)).toContain("approval");
     const run = await begin(page, main(page).locator("[data-material]"));
     await run.open(`${QUEUE}?connection=offline`);
-    await expect(main(page).locator('[data-section="waiting"] [data-row]').first()).toBeVisible();
+    await expect(main(page).locator('[data-row]').first()).toBeVisible();
     await run.tap(queueRow(page, APPROVAL));
     return run;
   },
@@ -181,21 +182,21 @@ for (const scene of BUDGET_SCENES) {
 
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
-  const end = main(page).locator('[data-section="waiting"]');
+  const end = main(page).locator('[data-section="stopped"]');
   const counter = countActions(page, end);
-  await counter.tap(queueRow(page, APPROVAL));
-  await expect(page).toHaveURL(APPROVAL_URL);
+  await counter.tap(page.locator(".nd-logo"));
+  await expect(page).not.toHaveURL(QUEUE);
   // URL が先に変わり、一覧の描画が少しの間残ることがある。残ったまま result を呼ぶとすぐに戻るので、一覧が消えるのを待つ
   await expect(end).toHaveCount(0);
-  // 承認の詳細には承認待ちの節が無いので、一覧へ戻るまで result は戻らない
+  // 会話には止まったオーガナイザーの節が無いので、一覧へ戻るまで result は戻らない
   let settled = false;
   const result = counter.result().then((count) => {
     settled = true;
     return count;
   });
-  await expect(main(page).locator("[data-material]")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   expect(settled).toBe(false);
-  // 承認待ちの一覧へは、ベルの一覧の下のリンクから移る
+  // 「承認待ち・問い合わせ」へは、ベルの一覧の下のリンクから移る
   await counter.tap(page.locator('[data-nav="notices"]'));
   await counter.tap(page.locator('.nd-bell [data-nav="approvals"]'));
   expect(await result).toEqual({ actions: 3, pages: 2 });

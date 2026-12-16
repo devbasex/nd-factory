@@ -11,13 +11,13 @@ import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { placementLabel } from "./group-sessions.ts";
+import { MovingMark } from "./session-activity-view.tsx";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext } from "./new-session-dialog.tsx";
-import { RunList } from "./run-list.tsx";
 import type { SessionFeed } from "./session-feed.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
-import { byMachine, byState, inTeam, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
+import { byMachine, byState, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { withoutPanel } from "./side-panel.tsx";
 
 // 枠の左の列のセッションの一覧（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。行から会話（R17）を開く
@@ -79,7 +79,7 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
         {feed.kind === "ready" && rows.length === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
         {mode === "state"
           ? byState(rows).map(({ state, sessions }) => <StateGroup key={state} state={state} sessions={sessions} feed={feed} />)
-          : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} filtered={teamId !== null} />)}
+          : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} />)}
         {otherAttention === 0 && unassigned === 0 ? null : (
           <div className="nd-sessions-others">
             {otherAttention === 0 ? null : <p data-part="other-attention">{t("local.list.otherAttention", { count: otherAttention })}</p>}
@@ -151,10 +151,9 @@ function StoppedSessions({ sessions, feed }: Pick<GroupProps, "sessions" | "feed
   );
 }
 
-function MachineGroup({ group, feed, filtered }: { group: MachineSessions; feed: SessionFeed; filtered: boolean }) {
+function MachineGroup({ group, feed }: { group: MachineSessions; feed: SessionFeed }) {
   const { t } = useI18n();
   const { machine, active, live, stopped } = group;
-  const runs = feed.runs.filter((run) => run.machine_id === machine.machine_id);
   const writer = useContext(NewSessionWriterContext);
   const steps = (
     <Link className="nd-link-block" to={machineSettingsPath(machine.machine_id)}>
@@ -170,13 +169,6 @@ function MachineGroup({ group, feed, filtered }: { group: MachineSessions; feed:
         <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.kind === "outdated" ? steps : null)} />
       ) : (
         <MachineAlerts {...writer} machine={machine} returnTo="/" reload={feed.reload} steps={steps} band />
-      )}
-      {/* ndf run の進み具合はチームを持たないので、絞っている間は出さない */}
-      {runs.length === 0 || filtered ? null : (
-        <details className="nd-sessions-stopped">
-          <summary>{t("local.list.runs", { count: runs.length })}</summary>
-          <RunList runs={runs} />
-        </details>
       )}
       <Rows sessions={live} feed={feed} badge />
       <StoppedSessions sessions={stopped} feed={feed} />
@@ -233,20 +225,25 @@ type SessionLinkProps = {
   asOfAgo: string | null;
 };
 
-// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前だけを比べる
-const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, session, props]);
+// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前と、動いている印だけを比べる
+const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), session, props]);
 
 // 行の中身。一覧は受信のたびに新しい値になるので、描く値が変わった行だけを描き直す
 const SessionLink = memo(function SessionLink({ session, team, badge, lastAgo, asOfAgo }: SessionLinkProps) {
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
-  const { row, state, machine, asOf, lastHuman, container } = session;
+  const { row, earlier, state, machine, asOf, lastHuman, container } = session;
   const note = container === null ? undefined : CONTAINER_NOTES[container.state];
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
-  const place = row.place?.kind === "container" ? placementLabel({ kind: "container", id: row.container_id, name: row.place.name }).text : null;
+  const place = placementLabel(row.container_id, row.place?.name ?? null);
   return (
-    <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
+    <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={[row, ...earlier].some((one) => pathname === sessionPath(one)) ? "page" : undefined}>
+      {isMoving(session) ? (
+        <span data-part="moving" role="img" aria-label={t("local.activity.moving")}>
+          <MovingMark />
+        </span>
+      ) : null}
       {/* 1 行に収まらない名前は、ポインターを載せるか、開いた会話の見出しで全文を読める */}
       <span className="nd-session-name" title={name}>
         {name}

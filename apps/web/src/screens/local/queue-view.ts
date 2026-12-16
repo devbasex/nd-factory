@@ -155,6 +155,22 @@ export function queueCounts(queue: SessionQueue | null): { approval: number; fai
   return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, waiting: groups.waiting.length };
 }
 
+/** 失敗して人の対処を待つ Issue 1 つと、そのセッションのコンテナ */
+export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & { machine_id: string; session_id: string; repo: string | null; since: string | null };
+
+/** そのキューの、失敗して人の対処を待つ Issue */
+export const failuresOf = ({ machine_id, session_id, queue }: QueueRow): QueueFailure[] =>
+  queueView(queue).groups.failed.map((entry) => ({
+    machine_id,
+    session_id,
+    repo: repoLabel(entry),
+    name: entry.name,
+    title: entry.title,
+    issue: entry.issue,
+    reason: entry.reason,
+    since: entry.run?.updated_at ?? null,
+  }));
+
 /** キューか実行があるか。無ければ、何をすれば始まるかを案内する */
 export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
   return queue !== null && (queue.state !== null || queue.items.length > 0 || queue.runs.length > 0);

@@ -109,7 +109,7 @@ describe("ExternalLinkDialog", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const onClose = vi.fn();
     const href = "https://example.com/a?b=1#c";
-    const { host } = render(<ExternalLinkDialog href={href} onClose={onClose} />);
+    const { host } = render(<ExternalLinkDialog href={href} onAllow={null} onClose={onClose} />);
     expect(host.textContent).toContain(href);
     expect(open).not.toHaveBeenCalled();
     click(buttonNamed(host, "開く"));
@@ -120,7 +120,7 @@ describe("ExternalLinkDialog", () => {
   it("「やめる」では開かない", () => {
     const open = vi.spyOn(window, "open").mockReturnValue({} as Window);
     const onClose = vi.fn();
-    const { host } = render(<ExternalLinkDialog href="https://example.com/" onClose={onClose} />);
+    const { host } = render(<ExternalLinkDialog href="https://example.com/" onAllow={null} onClose={onClose} />);
     click(buttonNamed(host, "キャンセル"));
     expect(open).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe("DocumentBody（app-or-https-confirm）", () => {
 
 const base = { key: "k", at: null, source: SOURCE };
 const human = (text: string, images: readonly ImageRef[] = []): DisplayUnit => ({ ...base, kind: "human", text, images });
-const assistant = (...blocks: AssistantBlock[]): DisplayUnit => ({ ...base, kind: "assistant", model: null, blocks });
+const assistant = (...blocks: AssistantBlock[]): DisplayUnit => ({ ...base, kind: "assistant", lastAt: null, model: null, blocks });
 const textResult = (text: string, isError = false): ToolResult => ({ isError, parts: [{ type: "text", text }] });
 const toolUse = (name: string, input: unknown, result: ToolResult | null = null, resultAgentId: string | null = null): AssistantBlock => ({
   type: "tool_use",
@@ -197,14 +197,14 @@ describe("UnitView の種類ごとの描き方", () => {
     ["failed", "✕ バックグラウンドの作業が失敗しました: 見本の作業"],
     ["stopped", "■ バックグラウンドの作業が止まりました: 見本の作業"],
     ["progress", "○ バックグラウンドの作業の途中の知らせ: 見本の作業"],
-  ] as const)("裏の作業の知らせ（%s）は、印と文の 1 行で、中身が無ければ開く操作を出さない", (status, expected) => {
+  ] as const)("裏の作業の行（%s）は、印と文の 1 行で、中身が無ければ開く操作を出さない", (status, expected) => {
     const host = taskNotice({ status });
     expect(host.querySelector(".nd-unit-body")?.textContent).toBe(expected);
     expect(host.querySelector("button")).toBeNull();
     expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
   });
 
-  it("裏の作業の知らせの報告は畳み、押すと Markdown で出す。名前が無ければ文だけを出す", () => {
+  it("裏の作業の行の報告は畳み、押すと Markdown で出す。名前が無ければ文だけを出す", () => {
     const host = taskNotice({ name: "", body: "# 見本の報告\n\n**強い**" });
     expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ ✓ バックグラウンドの作業が終わりました");
     click(buttonNamed(host, "バックグラウンドの作業"));
@@ -313,8 +313,8 @@ describe("UnitView の種類ごとの描き方", () => {
   });
 
   it("コマンドは 1 行で、出力は畳む", () => {
-    const { host } = view({ ...base, kind: "command", name: "clear", args: "all", output: "出力の文" });
-    expect(host.textContent).toContain("コマンド /clear all");
+    const { host } = view({ ...base, kind: "command", name: "/clear", args: "all", output: "出力の文" });
+    expect(host.textContent).toMatch(/^コマンド \/clear all/);
     expect(host.textContent).not.toContain("出力の文");
     click(buttonNamed(host, "出力"));
     expect(host.querySelector(".nd-code pre")?.textContent).toBe("出力の文");

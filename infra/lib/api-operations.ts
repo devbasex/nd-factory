@@ -24,7 +24,7 @@ export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）と、開発コンテナの一覧（#792）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
@@ -39,7 +39,6 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_registrations.confirm_code",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
@@ -54,6 +53,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_auth_logins.create",
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
+  "dev_containers.list",
 ];
 
 // 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）
@@ -94,4 +94,6 @@ export const NOTICE_OPERATIONS: readonly string[] = [
   "notification_targets.test",
   "notification_targets.delete",
 ];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];
+// 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
+export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS];

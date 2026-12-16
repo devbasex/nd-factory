@@ -30,7 +30,7 @@ import {
   type SocketMessage,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -88,8 +88,11 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
+import { DEV_CONTAINERS_POLL_MS, type ProbeCache, readDevContainerChoices, scanDevContainers } from "./dev-containers.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
+import { readBrowserApproval } from "./browser-approval.ts";
 import { planMessages } from "./messages.ts";
+import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
@@ -298,7 +301,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let recordsChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()] }));
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -330,10 +333,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const goneProcesses = new Set<string>();
   /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナ */
   let waitingTerminals: ReadonlySet<string> = new Set();
+  /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
+  let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
   /** 最後に収集コンテナで読めた、問いの状態 */
   let questions: (QuestionState & { container_id: string })[] = [];
   /** 会話ごとの文の受け渡しの状態。置いたときは、置いた後の状態に替える */
   let messageStates: (MessageState & { container_id: string })[] = [];
+  const relayed = createRelayedSessions();
   /** 受け取った画面からの入力と、手元に答えを置いた入力の ID と、文の頭に添える持ち主の呼び名 */
   let inputs: MachineInput[] = [];
   let ownerName: string | null = null;
@@ -367,8 +373,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const pendingStatuses = (): ChangedStatus[] =>
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
   const reportedAll = (): ContainerScan["reported"] => containerScan?.reported ?? [];
-  /** 前の版が送った、PC の `ndf run` の進み具合を、起動の後に 1 回だけ空で送って消したか（メモリ） */
-  let runsCleared = false;
   /** セッションのコンテナの実行が待っている承認（読み終えるまでは null）と、最後の応答が資料を求めたもの、最後に 2xx を受けた要約値の一覧（メモリ） */
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
@@ -411,6 +415,43 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProblem: (reason) => log("approval_answer_not_done", { reason }),
   });
   let answersDue = false;
+  /** 最後に調べた開発コンテナの一覧（調べ終えるまでは null）と、最後に 2xx を受けた一覧（メモリ。起動の後に 1 回は送る） */
+  let devContainers: readonly DevContainer[] | null = null;
+  let sentDevContainers: string | null = null;
+  /** 一度でも一覧に出たコンテナ。止まっていても一覧に残すために、`state.json` に残す */
+  let seenDevContainers = [...(initial.dev_containers ?? [])];
+  const devProbes: ProbeCache = new Map();
+  let devRecheckedAt = 0;
+  let devPollAtMs = 0;
+  let devPolling = false;
+  const devContainersDue = (): boolean => !muted && !paused && devContainers !== null && JSON.stringify(devContainers) !== sentDevContainers;
+  /** 間隔が来ていれば、開発コンテナを調べ始める。終わりは待たず、会話の送信を止めない。一時停止の間と、会話を送らない設定では調べない */
+  const pollDevContainers = (at: number): void => {
+    if (muted || paused || devPolling || at < devPollAtMs) return;
+    devPollAtMs = at + DEV_CONTAINERS_POLL_MS;
+    devPolling = true;
+    void (async () => {
+      const { added, rechecked_at } = await readDevContainerChoices(dir);
+      if (rechecked_at !== devRecheckedAt) devProbes.clear();
+      devRecheckedAt = rechecked_at;
+      // 起動の後、収集コンテナをまだ読めていない間は、前に集めていたものを使う
+      const collected = containerScan?.containers.flatMap((c) => c.docker_container_id ?? []) ?? seenDevContainers.flatMap((c) => (c.shown ? [c.docker_container_id] : []));
+      const hints = { added: new Set(added), known: new Set(seenDevContainers.map((c) => c.docker_container_id)), collected: new Set(collected) };
+      const scan = await scanDevContainers({ docker: collector.docker, uid: io.uid, collectorName: collector.name, signal }, hints, devProbes);
+      if (scan === null) return;
+      devContainers = scan.listed;
+      // 中を一時的に見られなかったコンテナは、忘れずに残す
+      const unread = seenDevContainers.filter((c) => scan.excluded.some((e) => e.id === c.docker_container_id && e.reason === "unreadable"));
+      seenDevContainers = [...scan.listed.map((c) => ({ docker_container_id: c.docker_container_id, shown: hints.collected.has(c.docker_container_id) })), ...unread];
+      if (devContainersDue()) waker.wake();
+    })()
+      .catch(() => {
+        if (signal?.aborted !== true) log("dev_containers_not_read", { reason: "error" });
+      })
+      .finally(() => {
+        devPolling = false;
+      });
+  };
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -522,7 +563,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
   /** 会話のタイトル。起き直した後、読み終えるまでは、最後に知らせたものを使う */
   const titleOf = (notice: SessionNotice): string | null => {
-    const title = titles.titleOf(notice.containerId, notice.sessionId);
+    const title = titles.titleOf(notice.containerId, notice.sessionId, notice.continues);
     return title === undefined ? (reported.get(noticeKey(notice))?.session.title ?? null) : title;
   };
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -578,25 +619,25 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const stopWatching = watchFiles([join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)], () => waker.wake());
 
   /** 送っていないバイト列がありそうか（会話ログの大きさが送信済みのオフセットより大きい）。行の途中で止まっている間は数えない */
-  const approxPending = (): boolean => {
-    if (pendingStatuses().length > 0) return true;
-    return allConvs().some((conv) => {
+  const approxPending = (): boolean =>
+    allConvs().some((conv) => {
       const slot = slotOf(conv);
       if (deferredKeys.has(slot)) return true;
       const rec = conv.record;
       if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
       return conv.size > rec.sent_offset && stalledSize.get(slot) !== conv.size;
     });
-  };
 
   const openQuestions = (containerId: string, sessionId: string): string[] =>
     questions
       .filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId)
       .map((q) => q.question_id)
       .slice(-OPEN_QUESTIONS_MAX);
-  /** その会話が `ndf ask` で出し、回答を待っている質問があるか。要対応に数える */
-  const asksWaiting = (containerId: string, sessionId: string): boolean =>
-    placeApprovals?.some((place) => place.container_id === containerId && place.approvals.some((approval) => approval.asker === sessionId)) === true;
+  /** その会話か、続きを受けた前の会話が `ndf ask` で出し、回答を待っている質問があるか。要対応に数える */
+  const asksWaiting = ({ containerId, sessionId, continues = [] }: SessionNotice): boolean => {
+    const sessionIds = [...continues, sessionId];
+    return placeApprovals?.some((place) => place.container_id === containerId && place.approvals.some((approval) => approval.asker != null && sessionIds.includes(approval.asker))) === true;
+  };
   const noticeKey = (notice: SessionNotice): string => keyOf(notice.containerId, notice.sessionId);
   const processKeyOf = (notice: SessionNotice): string => JSON.stringify([noticeKey(notice), notice.process]);
   const endedSignature = (notice: SessionNotice): string => JSON.stringify(["ended", notice.process]);
@@ -605,7 +646,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     notice.process !== undefined && (goneProcesses.has(processKeyOf(notice)) || reported.get(noticeKey(notice))?.signature === endedSignature(notice));
   /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
   const signatureOf = (notice: SessionNotice): string =>
-    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice.containerId, notice.sessionId), titleOf(notice)]);
+    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice), titleOf(notice)]);
   const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
 
   /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れない */
@@ -631,12 +672,20 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       }),
     );
   };
-  /** 動いているセッションのコンテナの端末が、選択画面の答えを待っているかを見る */
-  const checkTerminals = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
-    const found = await Promise.all(
-      sessions.map(async ({ session_id, state }) => (state === "running" && (await terminalAwaitsChoice(sessionContainers.runnerOf(session_id, "tmux"))) ? [session_id] : [])),
-    );
-    waitingTerminals = new Set(found.flat());
+  /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答えと、コマンドのブラウザーでの承認 */
+  const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
+    const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
+    const [terminals, approvals] = await Promise.all([
+      Promise.all(running.map(async (id) => ((await terminalAwaitsChoice(sessionContainers.runnerOf(id, "tmux"))) ? [id] : []))),
+      Promise.all(
+        running.map(async (id) => {
+          const found = await readBrowserApproval(sessionContainers.runnerOf(id, "sh"), now());
+          return found === null ? [] : [[id, found] as const];
+        }),
+      ),
+    ]);
+    waitingTerminals = new Set(terminals.flat());
+    browserApprovals = new Map(approvals.flat());
   };
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
   const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
@@ -646,8 +695,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const last = reported.get(noticeKey(notice))?.session.state;
       return last?.kind === "ended" ? undefined : last;
     }
-    if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice.containerId, notice.sessionId)) return { kind: "asking", at };
-    return { kind: notice.working === true ? "working" : "waiting", at, ...(waitingTerminals.has(notice.containerId) ? { terminal_waiting: true as const } : {}) };
+    // 人が話す会話にだけ載せる。同じコンテナの ndf run の会話に載せると、1 つの承認が 2 つ並ぶ
+    const approval = notice.role === "organizer" ? browserApprovals.get(notice.containerId) : undefined;
+    const browser = approval === undefined ? {} : { browser_approval: approval };
+    if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice)) return { kind: "asking", at, ...browser };
+    const terminal = waitingTerminals.has(notice.containerId) ? { terminal_waiting: true as const } : {};
+    const { working, workingSince, background } = notice;
+    if (working === true) return { kind: "working", at, ...terminal, ...browser, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
+    return { kind: "waiting", at, ...terminal, ...browser, ...(background === undefined ? {} : { background: { count: background.count, since: new Date(background.since).toISOString() } }) };
   };
   /** 知らせた後にセッションファイルが消えた会話。その置き場の今のセッションファイルを読めていないものは除く */
   const vanished = (): ReportedSession[] => {
@@ -663,10 +718,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 終わったことを、もう 1 度だけ知らせる会話 */
   const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended");
   const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
-    // 前の版が送った PC の会話は、まだ画面に残る。そこからの答えと文は、いつも渡せなかったと返す
-    const knows = (containerId: string): boolean => containerId === HOST_CONTAINER_ID || collectedOk;
-    const answers = planAnswers(inputs, questions, knows);
-    const messages = planMessages(inputs, messageStates, knows);
+    // 収集コンテナで読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ
+    if (!collectedOk) return { results: [], answers: [], messages: [] };
+    const answers = planAnswers(inputs, questions);
+    const messages = planMessages(inputs, messageStates, relayed.view(now()));
     return { results: [...answers.results, ...messages.results], answers: answers.place, messages: messages.place };
   };
   const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> => answerOnce(collector, input, answer);
@@ -698,6 +753,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const connected = socket.handle?.connected() === true;
     const unreported =
       (!paused && changedQueues().length > 0) ||
+      devContainersDue() ||
       waitingNow() !== sentWaiting ||
       endedSessions().length > 0 ||
       reportedAll().some(isUnreported);
@@ -818,6 +874,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const containerName = names.get(noticeKey(notice));
       const state = sessionStateOf(notice, readAt);
       const title = titleOf(notice);
+      const previous = notice.continues?.at(-1);
       return {
         container_id: notice.containerId,
         ...(containerName === undefined ? {} : { container_name: containerName }),
@@ -829,6 +886,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
         ...(questions.length === 0 ? {} : { open_questions: questions }),
         ...(state === undefined ? {} : { state }),
+        ...(previous === undefined ? {} : { continues: previous }),
       };
     });
     const sessions = quiet ? [] : [...ended, ...present].slice(0, SESSIONS_MAX);
@@ -838,7 +896,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessions,
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
-      ...(quiet || runsCleared ? {} : { runs: [] }),
       // 会話を送らない設定（muted）でも、セッションの承認は知らせる。変わらなくても毎回載せるので、サーバーが 1 回の書き込みに失敗しても次の回が同じ所から続く
       ...(paused || placeApprovals === null ? {} : { approvals_waiting: waitingPlaces(placeApprovals) }),
       paused,
@@ -889,6 +946,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           recordsChanged = true;
         },
       });
+      relayed.update(containerScan.reported, messageStates, now());
       // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）
       containerDraining = carryOverContainers(previousConvs, containerScan.convs, records, reads, containerScan.noRelayPaths);
       if (recordsChanged) await persist();
@@ -1028,9 +1086,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionContainers.prepareImage();
     }
     sessionContainers.refreshHooks(containers?.sessions ?? []);
-    if (!muted) await checkTerminals(containers?.sessions ?? []);
+    if (!muted) await checkWaits(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
-    const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }) };
+    const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -1061,8 +1119,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
     }
     markStatusesSent(pendingStatuses().slice(0, body.statuses?.length ?? 0));
-    if (body.runs !== undefined) runsCleared = true;
     for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
+    if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
     await persist();
     await afterOk();
     return {};
@@ -1110,7 +1168,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       placedInputs.delete(input.input_id);
       const { question_id } = input;
       if (question_id === null) {
-        await putMessageAt(input, null);
+        // 中継が切り替えた会話への文は、続きの会話へ渡している
+        const holder = messageStates.find((s) => s.container_id === input.container_id && (s.handed === input.input_id || s.message === input.input_id));
+        await putMessageAt({ ...input, session_id: holder?.session_id ?? input.session_id }, null);
         // サーバーは会話の文を 1 つずつ返すので、待っている次の文を受け取りに行く
         inputsDue = true;
         continue;
@@ -1293,10 +1353,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     const openStatuses = pendingStatuses().filter((s) => !blockedPlace(s.containerId));
     const batch = pickBatch(items, openStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
-    // storage_limit の待ちの間はチャンクを送らない（変わった status はハートビートに載せる）
+    // storage_limit の待ちの間はチャンクを送らない
     const chunks = at < chunksBlockedUntilMs ? [] : batch.chunks;
-    const statuses = at < chunksBlockedUntilMs ? [] : batch.statuses;
-    if (chunks.length === 0 && statuses.length === 0) {
+    const { statuses } = batch;
+    // status は応答のたびに変わるので、それだけの要求は作らない。チャンクに相乗りするか、次のハートビートに載せる
+    if (chunks.length === 0) {
       roundRemaining = false;
       return {};
     }
@@ -1337,7 +1398,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     markStatusesSent(statuses);
     await persist();
     await afterOk();
-    roundRemaining = roundTargets.size > 0 || deferredKeys.size > 0 || pendingStatuses().length > 0;
+    roundRemaining = roundTargets.size > 0 || deferredKeys.size > 0;
     return {};
   };
 
@@ -1442,6 +1503,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       try {
         await checkPause();
         pollNdf(now());
+        pollDevContainers(now());
         if (!muted && !paused) await pollTitles();
         await saveSnapshot();
         if (!muted && !paused) await placeInputs();

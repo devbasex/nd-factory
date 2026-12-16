@@ -5,8 +5,10 @@ import type { MessageKey } from "../i18n/translate.ts";
 import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
+import { useCancel } from "./settings/settings-pane.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import type { ReadSpec } from "./shared/read.ts";
 import { AskDialog } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
@@ -23,6 +25,14 @@ export const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBa
 };
 
 /** 使える導入の対象のリポジトリ */
+/** チームの GitHub の連携の一覧を読む（プロジェクトの作成・チーム・プロジェクトの設定の画面） */
+export const installationsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Installation[]> => ({
+  reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
+  offline: "unreadable",
+  returnTo,
+  select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
+});
+
 export const availableRepositories = (installations: readonly Installation[]): string[] => [...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))];
 
 type Verified = Extract<ResultOf<OpNamed<"github_installations.verify">>, { ok: true }>["item"];
@@ -93,6 +103,25 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   };
   const toggle = (id: number, on: boolean) => setExcluded((before) => new Set(on ? [...before].filter((other) => other !== id) : [...before, id]));
 
+  // 選ぶのをやめて、始めるボタンへ戻る。GitHub の側のインストールは残る
+  const entries = useRef<HTMLParagraphElement>(null);
+  const cancelled = useRef(false);
+  const cancel = useCancel({
+    dirty: excluded.size > 0,
+    busy: action.busy,
+    onCancel: () => {
+      cancelled.current = true;
+      setVerified(null);
+      setExcluded(new Set());
+      action.setNote(null);
+    },
+  });
+  useEffect(() => {
+    if (verified !== null || !cancelled.current) return;
+    cancelled.current = false;
+    entries.current?.querySelector("button")?.focus();
+  }, [verified]);
+
   return (
     <section aria-label={t("screens.projectNew.github.title")} data-section="github">
       <h2>{t("screens.projectNew.github.title")}</h2>
@@ -111,7 +140,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
       {verified === null ? (
         <>
           <p>{t("screens.projectNew.github.lead")}</p>
-          <p>
+          <p ref={entries}>
             {ENTRIES.map(({ url, label }) => (
               <Button key={url} needsConnection={!online} disabled={action.busy} onClick={() => start(url)}>
                 {t(label)}
@@ -120,26 +149,34 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
           </p>
         </>
       ) : (
-        verified.installations.map((candidate) => (
-          <fieldset key={candidate.installation_id} className="nd-choices" data-link-installation={candidate.account}>
-            <legend>{t("screens.projectNew.github.allow", { account: candidate.account })}</legend>
-            {candidate.repositories.map((repo) => (
-              <label key={repo.repository_id} className="nd-choice">
-                <input type="checkbox" name="allowed_repositories" value={repo.name} checked={!excluded.has(repo.repository_id)} onChange={(event) => toggle(repo.repository_id, event.target.checked)} />
-                <span>{repo.name}</span>
-              </label>
-            ))}
-            <Button
-              variant="primary"
-              needsConnection={!online}
-              disabled={action.busy || candidate.repositories.every((r) => excluded.has(r.repository_id))}
-              onClick={() => link(candidate)}
-            >
-              {t("screens.projectNew.github.link")}
+        <div ref={cancel.box}>
+          {verified.installations.map((candidate) => (
+            <fieldset key={candidate.installation_id} className="nd-choices" data-link-installation={candidate.account}>
+              <legend>{t("screens.projectNew.github.allow", { account: candidate.account })}</legend>
+              {candidate.repositories.map((repo) => (
+                <label key={repo.repository_id} className="nd-choice">
+                  <input type="checkbox" name="allowed_repositories" value={repo.name} checked={!excluded.has(repo.repository_id)} onChange={(event) => toggle(repo.repository_id, event.target.checked)} />
+                  <span>{repo.name}</span>
+                </label>
+              ))}
+              <Button
+                variant="primary"
+                needsConnection={!online}
+                disabled={action.busy || candidate.repositories.every((r) => excluded.has(r.repository_id))}
+                onClick={() => link(candidate)}
+              >
+                {t("screens.projectNew.github.link")}
+              </Button>
+            </fieldset>
+          ))}
+          <div className="nd-pane-actions">
+            <Button disabled={action.busy} onClick={cancel.request}>
+              {t("common.cancel")}
             </Button>
-          </fieldset>
-        ))
+          </div>
+        </div>
       )}
+      {cancel.dialog}
       <AskDialog action={action} />
     </section>
   );

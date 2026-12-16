@@ -18,7 +18,7 @@ export function isAgentCall(block: AssistantBlock): boolean {
 type Building =
   | { kind: "human"; key: string; at: string | null; text: string; images: ImageRef[]; fromScreen?: true; source: { lines: number[] } }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: { lines: number[] } }
-  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: AssistantBlock[]; source: { lines: number[] } }
+  | { kind: "assistant"; key: string; at: string | null; lastAt: string | null; model: string | null; outputTokens?: number; blocks: AssistantBlock[]; source: { lines: number[] } }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: { lines: number[] } }
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: { lines: number[] } }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: { lines: number[] } }
@@ -27,6 +27,7 @@ type Building =
   | { kind: "sidechain"; key: string; agentId: string; entries: LineEntry[]; source: { lines: number[] } }
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
   | { kind: "file_switch"; key: string; rewritten: boolean }
+  | { kind: "relay_switch"; key: string; at: string | null; handover: string | null; source: { lines: number[] } }
   | { kind: "gap"; key: string; reason: "missing" | "paused" };
 
 type AssistantBuilding = Extract<Building, { kind: "assistant" }>;
@@ -54,7 +55,18 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
   const calls = new Map<string, { unit: AssistantBuilding; index: number }>();
   let previous: { fileId: string; generation: number } | null = null;
 
+  // 引継ぎの文をまだ見つけていない、会話の切り替わり
+  let opening: Extract<Building, { kind: "relay_switch" }> | null = null;
+
   const last = (): Building | undefined => units.at(-1);
+  /** 続きの会話への最初の指示を、引継ぎの文として区切りへ入れる。入れたら true */
+  const takeHandover = (entry: LineEntry, text: string): boolean => {
+    if (opening === null) return false;
+    opening.handover = text;
+    addLine(opening.source, entry.line);
+    opening = null;
+    return true;
+  };
 
   for (const entry of entries) {
     if (entry.uuid !== null) {
@@ -62,7 +74,10 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
       if (seen.has(entry.uuid)) continue;
       seen.add(entry.uuid);
     }
-    if (previous !== null && previous.fileId !== entry.fileId) {
+    if (entry.opens) {
+      opening = { kind: "relay_switch", key: `R${entry.line}`, at: entry.at, handover: null, source: { lines: [] } };
+      units.push(opening);
+    } else if (previous !== null && previous.fileId !== entry.fileId) {
       const rewritten = previous.generation !== entry.generation && fileBase(previous.fileId, previous.generation) === fileBase(entry.fileId, entry.generation);
       units.push({ kind: "file_switch", key: `S${entry.line}`, rewritten });
     }
@@ -98,9 +113,11 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         break;
       }
       case "human":
+        if (!entry.fromScreen && takeHandover(entry, entry.text)) break;
         units.push({ kind: "human", key, at: entry.at, text: entry.text, images: [], ...(entry.fromScreen ? { fromScreen: true } : {}), source: { lines: [entry.line] } });
         break;
       case "command":
+        if (takeHandover(entry, `/${entry.name} ${entry.args}`.trim())) break;
         units.push({ kind: "command", key, at: entry.at, name: entry.name, args: entry.args, output: null, source: { lines: [entry.line] } });
         break;
       case "command_output": {
@@ -134,14 +151,18 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         units.push({ kind: "task_notice", key, at: entry.at, status: entry.status, name: entry.name, summary: entry.summary, body: entry.body, source: { lines: [entry.line] } });
         break;
       case "assistant_part": {
+        opening = null;
         // 同じ message.id の行は、最初に出た位置の単位へ行の順にブロックを足す（間に別の行が挟まっても同じ単位）
         let unit = messages.get(entry.messageId);
         if (unit === undefined) {
-          unit = { kind: "assistant", key, at: entry.at, model: entry.model, blocks: [], source: { lines: [] } };
+          unit = { kind: "assistant", key, at: entry.at, lastAt: entry.at, model: entry.model, blocks: [], source: { lines: [] } };
           messages.set(entry.messageId, unit);
           units.push(unit);
         }
         addLine(unit.source, entry.line);
+        unit.lastAt = entry.at ?? unit.lastAt;
+        // どの行にも応答の全体の数が書かれるので、足さずに置き換える
+        if (entry.outputTokens !== undefined) unit.outputTokens = entry.outputTokens;
         for (const block of entry.blocks) {
           unit.blocks.push(block);
           if (block.type === "tool_use") calls.set(block.id, { unit, index: unit.blocks.length - 1 });

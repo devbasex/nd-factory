@@ -1,5 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder, dataOf, isPlaceStopped, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
+import { type Conversation, conversationsOf, withEarlier } from "./session-chain.ts";
 import { isStale } from "./session-status.ts";
 
 // 枠のセッションの一覧と、チームの切り替え・下端の帯の中身の決め方（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。
@@ -7,7 +8,6 @@ import { isStale } from "./session-status.ts";
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
-type RunRow = ListRow<"local_runs.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /** 一覧の状態。unknown は、状態の届いていない会話（前の版の nd ランタイム） */
@@ -49,12 +49,17 @@ export type StateFacts = {
 /** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする */
 export function listStateOf(row: SessionRow, { containerStopped, container, queueRunning }: StateFacts): ListState {
   if (containerStopped) return "stopped";
-  const state = STATE_OF[stateKindOf(row)];
+  const known = STATE_OF[stateKindOf(row)];
+  // 次の指示を待っていても、裏の作業が残っていれば動いている
+  const state = known === "idle" && row.state?.background !== undefined ? "running" : known;
   if (container === null || state === "attention") return state;
   if (queueRunning || isStarting(container)) return "running";
   // コンテナは動いているので、会話が終わっていても停止中にしない
   return state === "stopped" ? "idle" : state;
 }
+
+/** 動いている印を出すか。今の状態だと確かめられている（asOf が null の）間だけ出す */
+export const isMoving = ({ state, asOf, machine }: Pick<ListedSession, "state" | "asOf" | "machine">): boolean => state === "running" && asOf === null && machine.state === "online" && !machine.paused;
 
 export type ListedSession = SessionData & {
   machine: MachineRow;
@@ -69,7 +74,7 @@ export type ListedSession = SessionData & {
   asOf: string | null;
   // 席のあるチームの ID。どのチームのものか分からなければ null
   teamId: string | null;
-};
+} & Pick<Conversation, "earlier" | "expired">;
 
 type TeamRow = { readonly team_id: string };
 type ProjectRow = { readonly project_id: string; readonly team_id: string };
@@ -114,13 +119,14 @@ export type ListSource = {
 /** セッションのコンテナ 1 つを指す鍵 */
 export const containerKey = (c: { readonly machine_id: string; readonly session_id: string }): string => `${c.machine_id}/${c.session_id}`;
 
-/** 一覧の行。状態の順に、同じ状態の中は最後に受けた時刻の新しい順に並べる */
+/** 一覧の行。中継が切り替えた会話は 1 行にまとめる。状態の順に、同じ状態の中は最後に受けた時刻の新しい順に並べる */
 export function listSessions({ machines, sessions, names = new Map(), branches = new Map(), teamOf = () => null, containers = [], queueRunning = new Set(), now }: ListSource): readonly ListedSession[] {
   const byId = new Map(machines.map((machine) => [machine.machine_id, machine]));
-  const rows = sessions.flatMap((row): ListedSession[] => {
+  // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
+  const rows = conversationsOf(sessions).flatMap(({ row: current, earlier, expired }): ListedSession[] => {
+    const row = withEarlier(current, earlier);
     const machine = byId.get(row.machine_id);
-    // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
-    if (machine === undefined || (row.agent_id ?? null) !== null) return [];
+    if (machine === undefined) return [];
     const data = dataOf(row, names, branches);
     const container = containerOfRow(data.row, containers);
     const containerStopped = isContainerStopped(machine, data.row, container);
@@ -136,6 +142,8 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
         state: listStateOf(row, { containerStopped, container: isCurrent ? container : null, queueRunning: queueIsRunning }),
         asOf: containerStopped ? null : stateAsOf(machine, row, now),
         teamId: teamOf(row.status?.workspace?.repository),
+        earlier,
+        expired,
       },
     ];
   });
@@ -155,7 +163,7 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
     const row: SessionRow = {
       machine_id,
       container_id: session_id,
-      place: { kind: "container", name: null },
+      place: { name: null },
       place_state: "running",
       session_id,
       agent_id: null,
@@ -172,9 +180,10 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       status_received_at: null,
       open_questions: [],
       state: { kind: "waiting", at: updated_at },
+      continues: null,
     };
     const facts = { containerStopped: STOPPED_STATES.includes(container.state), container, queueRunning: queueRunning.has(containerKey(container)) };
-    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, ...facts, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository) }];
+    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, ...facts, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];
   });
 }
 
@@ -215,12 +224,11 @@ export const teamChoices = (teams: readonly { team_id: string; name: string }[],
 export type BarFacts = {
   machines: readonly { id: string; name: string; active: number }[];
   accounts: readonly { label: string | null; fiveHour: number | null; sevenDay: number | null }[];
-  merged: { count: number; usd: number } | null;
 };
 
 /** 下端の帯に出す値。今の値だと分からないものは入れない（0 と取り違えさせない） */
-export function barFacts(source: { machines: readonly MachineRow[]; rows: readonly ListedSession[]; runs: readonly RunRow[]; now: number; timeZone: string }): BarFacts {
-  const { machines, rows, runs, now, timeZone } = source;
+export function barFacts(source: { machines: readonly MachineRow[]; rows: readonly ListedSession[]; now: number }): BarFacts {
+  const { machines, rows, now } = source;
   const accounts = new Map<string | null, NonNullable<SessionRow["status"]>>();
   for (const { row } of rows) {
     const status = row.status;
@@ -229,9 +237,6 @@ export function barFacts(source: { machines: readonly MachineRow[]; rows: readon
     const held = accounts.get(label);
     if (held === undefined || timeOf(status.updated_at ?? null) > timeOf(held.updated_at ?? null)) accounts.set(label, status);
   }
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
-  const today = day.format(now);
-  const merged = runs.filter((run) => run.state === "done" && run.pr !== null && day.format(Date.parse(run.updated_at)) === today);
   return {
     machines: byMachine(machines, rows)
       .filter(({ machine }) => machine.state === "online" && !machine.paused)
@@ -241,7 +246,5 @@ export function barFacts(source: { machines: readonly MachineRow[]; rows: readon
       fiveHour: status.rate_limits?.five_hour_used_percentage ?? null,
       sevenDay: status.rate_limits?.seven_day_used_percentage ?? null,
     })),
-    // ndf run の届いたものが 1 件も無ければ、マージが無いのか届いていないのかが分からない
-    merged: runs.length === 0 ? null : { count: merged.length, usd: merged.reduce((sum, run) => sum + run.usd, 0) },
   };
 }

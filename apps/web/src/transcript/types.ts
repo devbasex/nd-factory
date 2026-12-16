@@ -13,13 +13,15 @@ export type ChunkIn = {
   length: number;
   body: Uint8Array | null;
   gapReason: GapReason | null;
+  // 中継が切り替えた、続きの会話のもの
+  continued?: true;
 };
 
 // LineStore が持つ 1 行。line は LineStore が振る行の番号（新しい方へ 0・1・2…、古い方へ -1・-2…）で、
 // 表示単位の元の行の参照（SourceRef）と画像の参照（ImageRef）はこの番号を指す
-export type SourceLine =
-  | { line: number; seq: number; fileId: string; generation: number; text: string }
-  | { line: number; seq: number; fileId: string; generation: number; gap: true; reason: GapReason };
+// opens は、続きの会話の最初の行の印
+type LinePosition = { line: number; seq: number; fileId: string; generation: number; opens?: true };
+export type SourceLine = LinePosition & ({ text: string } | { gap: true; reason: GapReason });
 
 // appendChunk が会話ログの ID ごとに持ち越す、改行がまだ来ていないバイト列
 export type LineBuffer = { readonly pending: ReadonlyMap<string, Uint8Array> };
@@ -51,16 +53,19 @@ export type DisplayUnit =
   // fromScreen は、端末で打ったのでなく nd-factory の画面から送った文
   | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; source: SourceRef }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: SourceRef }
-  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: readonly AssistantBlock[]; source: SourceRef }
+  // lastAt は最後に足した行の時刻、outputTokens は会話ログに書かれた出力の token の数（書かれていなければ無い）
+  | { kind: "assistant"; key: string; at: string | null; lastAt: string | null; model: string | null; outputTokens?: number; blocks: readonly AssistantBlock[]; source: SourceRef }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: SourceRef }
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: SourceRef }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: SourceRef }
-  // 裏の作業の知らせ。name は 1 行に出す作業の名前、summary は Claude Code が書いた要約の全文、body は開いて読む報告か途中の知らせ
+  // 裏の作業の行。name は 1 行に出す作業の名前、summary は Claude Code が書いた要約の全文、body は開いて読む報告か途中の知らせ
   | { kind: "task_notice"; key: string; at: string | null; status: TaskNoticeStatus; name: string; summary: string; body: string | null; source: SourceRef }
   | { kind: "internal"; key: string; count: number; types: readonly string[]; source: SourceRef }
   | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: SourceRef }
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
   | { kind: "file_switch"; key: string; rewritten: boolean }
+  // 中継が続きの会話へ切り替えた所。handover は、続きの会話へ最初に渡した引継ぎの文
+  | { kind: "relay_switch"; key: string; at: string | null; handover: string | null; source: SourceRef }
   | { kind: "gap"; key: string; reason: GapReason };
 
 // user の行の内容のブロックを分けたもの
@@ -71,7 +76,7 @@ export type UserPart =
   | { type: "raw_block"; json: string };
 
 // 行の項目に共通の値。line・seq・fileId・generation は元の行の位置、uuid は重なったチャンクの 2 回目を捨てるのに使う
-type EntryBase = { line: number; seq: number; fileId: string; generation: number; uuid: string | null; at: string | null };
+type EntryBase = LinePosition & { uuid: string | null; at: string | null };
 
 // classifyLine の結果（1 行を写しの表で分けた「行の項目」）。foldEntries はこの形だけを読み、行の形を読まない
 export type LineEntry = EntryBase &
@@ -86,7 +91,7 @@ export type LineEntry = EntryBase &
     | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
     | { kind: "system"; level: "error" | "warning"; text: string }
     | { kind: "task_notice"; status: TaskNoticeStatus; name: string; summary: string; body: string | null }
-    | { kind: "assistant_part"; messageId: string; model: string | null; blocks: readonly AssistantBlock[] }
+    | { kind: "assistant_part"; messageId: string; model: string | null; outputTokens?: number; blocks: readonly AssistantBlock[] }
     | { kind: "compact_boundary"; preTokens: number | null }
     | { kind: "gap"; reason: GapReason }
   );

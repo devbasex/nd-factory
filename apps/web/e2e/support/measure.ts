@@ -62,7 +62,9 @@ export function countActions(page: Page, end: Locator) {
     async tap(locator: Locator): Promise<void> {
       actions += 1;
       const href = await locator.evaluate((e) => e.closest("a[href]")?.getAttribute("href") ?? null);
-      if (href !== null) expected.push(new URL(href, page.url()).pathname);
+      // 同じ画面の中の行き来（後ろの値だけが変わるもの）は、ページに数えない
+      const path = href === null ? null : new URL(href, page.url()).pathname;
+      if (path !== null && path !== new URL(page.url()).pathname) expected.push(path);
       await locator.click();
     },
     async result(): Promise<Count> {

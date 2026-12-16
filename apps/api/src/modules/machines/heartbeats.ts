@@ -108,7 +108,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       set["status_keys"] = Object.fromEntries(built.statusKeys);
     }
   }
-  if (request.runs !== undefined) also.push(local.buildRunsWrite(auth.machineId, request.runs, nowMs));
+  if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
   also.push(context.audit);
 
   const outcome = await commitMachineRequest(

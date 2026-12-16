@@ -3,15 +3,13 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState } from
 import type { ScreenDevice } from "../../app/device-view.ts";
 import { STATE_TARGET } from "../../app/device-view.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
-import { useI18n } from "../../i18n/context.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
-import { queueCounts } from "./queue-view.ts";
-import type { RunRow } from "./run-list.tsx";
+import { failuresOf, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, containerKey, containersWithoutSession, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
 import { useStatusTick } from "./session-status-view.tsx";
@@ -32,7 +30,7 @@ type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { n
 type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo"> & { primary?: boolean };
 type ContainerRow = ListRow<"session_containers.list">;
 type ApprovalRow = ListRow<"approvals.list">;
-type Listed = { machines: MachineRow[]; sessions: SessionRow[]; runs: RunRow[]; containers: ContainerRow[] };
+type Listed = { machines: MachineRow[]; sessions: SessionRow[]; containers: ContainerRow[] };
 
 export type SessionFeed = {
   // loading は 1 度も読めていない間、error は読めなかったとき、uncached はつながらず写しも無いとき
@@ -41,8 +39,6 @@ export type SessionFeed = {
   rows: readonly ListedSession[];
   // 会話のまだ無いセッション（準備の途中と、準備の失敗）。枠の一覧だけが並べる
   withoutSession: readonly ListedSession[];
-  // teamId は、リポジトリの名前から引いたチーム。分からなければ null
-  runs: readonly (RunRow & { teamId: string | null })[];
   // 席のあるチーム。読めていなければ null
   teams: readonly TeamRow[] | null;
   // 見えるプロジェクトと、そのリポジトリ
@@ -59,7 +55,7 @@ export type SessionFeed = {
   reload: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], runs: [], teams: null, projects: [], repositories: [], containers: [], failedAt: null, facts: null, bell: null, reload: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], failedAt: null, facts: null, bell: null, reload: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -175,7 +171,6 @@ const SPEC: ReadSpec<"R2", Parts> = {
   reads: [
     { op: "machines.list", item: {}, pages: "all" },
     { op: "local_sessions.list", item: {}, pages: "all" },
-    { op: "local_runs.list", item: {}, pages: "all" },
     { op: "session_containers.list", item: {}, pages: "all" },
   ],
   snapshot: { kind: "local-sessions", targetId: "list" },
@@ -186,7 +181,7 @@ const SPEC: ReadSpec<"R2", Parts> = {
 
 // 待っている承認。承認の一覧はプロジェクトごとなので、見えるプロジェクトの分を読む。読めていなければ null。
 // ほかの端末で答えたものも消えるよう、画面が見えている間は読み直す
-function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: readonly ProjectRow[] | null): readonly ApprovalRow[] | null {
+function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: readonly ProjectRow[] | null): { approvals: readonly ApprovalRow[] | null; reload: () => void } {
   const ids = projects === null ? null : projects.map((p) => p.project_id).sort().join(" ");
   const read = useCallback(async () => (ids === null ? { kind: "failed" as const } : { kind: "ok" as const, projectIds: ids === "" ? [] : ids.split(" ") }), [ids]);
   const spec = useMemo(
@@ -213,12 +208,15 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
   const key = rows === null ? null : JSON.stringify(rows);
   const [held, setHeld] = useState<{ key: string | null; rows: readonly ApprovalRow[] | null }>({ key: null, rows: null });
   if (held.key !== key) setHeld({ key, rows });
-  return held.key === key ? held.rows : rows;
+  return { approvals: held.key === key ? held.rows : rows, reload };
 }
 
-// キューに実行中の Issue があるセッションの鍵。動いているコンテナのキューだけを読む。読めなければ、前に読めた値のままにする
-function useRunningQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[], online: boolean): ReadonlySet<string> {
-  const [running, setRunning] = useState("");
+type Queues = { running: ReadonlySet<string>; failures: readonly QueueFailure[] };
+
+// キューに実行中の Issue があるセッションの鍵と、失敗した Issue。動いているコンテナのキューだけを読む。読めなければ、前に読めた値のままにする
+function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[], online: boolean): Queues {
+  // 読み直すたびに枠を描き直さないよう、中身の文字で比べる
+  const [held, setHeld] = useState("");
   const live = containers.filter((c) => c.state === "running" || c.state === "stopping").map(({ machine_id, session_id }) => ({ machine_id, session_id }));
   // 一覧は読み直すたびに新しい配列になるので、対象が変わったときだけ読み始め直す
   const targets = JSON.stringify(live);
@@ -227,16 +225,16 @@ function useRunningQueues(client: RouteClient<"R2">, containers: readonly Contai
     if (items.length === 0 || !online) return;
     let alive = true;
     const read = async () => {
-      const found: string[] = [];
+      const found: QueueRow[] = [];
       for (let from = 0; from < items.length; from += MAX_ITEMS) {
         const [first, ...rest] = items.slice(from, from + MAX_ITEMS);
         if (first === undefined) break;
         const reply = await client.call("session_queues.list", [first, ...rest]);
         if (reply.kind !== "response" || !reply.result.ok) throw new Error("read");
-        const rows = reply.result.results.flatMap((result) => (result.ok ? result.items : []));
-        found.push(...rows.filter((row) => (queueCounts(row.queue)?.running ?? 0) > 0).map(containerKey));
+        found.push(...reply.result.results.flatMap((result) => (result.ok ? result.items : [])));
       }
-      if (alive) setRunning([...new Set(found)].sort().join(" "));
+      const running = [...new Set(found.filter((row) => (queueCounts(row.queue)?.running ?? 0) > 0).map(containerKey))].sort();
+      if (alive) setHeld(JSON.stringify({ running, failures: found.flatMap(failuresOf) }));
     };
     const stop = startForegroundPolling(read, QUEUE_POLL_MS);
     return () => {
@@ -244,21 +242,22 @@ function useRunningQueues(client: RouteClient<"R2">, containers: readonly Contai
       stop();
     };
   }, [client, targets, online]);
-  return useMemo(() => new Set(running === "" ? [] : running.split(" ")), [running]);
+  return useMemo(() => {
+    const { running, failures } = (held === "" ? { running: [], failures: [] } : JSON.parse(held)) as { running: string[]; failures: QueueFailure[] };
+    return { running: new Set(running), failures };
+  }, [held]);
 }
 
-const NOTHING: Listed = { machines: [], sessions: [], runs: [], containers: [] };
+const NOTHING: Listed = { machines: [], sessions: [], containers: [] };
 
 const listedOf = (parts: Parts): Listed => ({
   machines: rowsOf<MachineRow>(parts["machines.list"]),
   sessions: rowsOf<SessionRow>(parts["local_sessions.list"]),
-  runs: rowsOf<RunRow>(parts["local_runs.list"]),
   // 前の版が端末に残した写しには無い
   containers: rowsOf<ContainerRow>(parts["session_containers.list"]),
 });
 
 export function useSessionFeed({ client, io, online, teams, projects }: FeedSource): SessionFeed {
-  const { timeZone } = useI18n();
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
   const counted = useMemo(
@@ -301,14 +300,19 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const parts = valueOf(read);
   const value = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
   useForgetRemovedMachines(io.device, value);
-  const { machines, sessions, runs, containers } = value ?? NOTHING;
+  const { machines, sessions, containers } = value ?? NOTHING;
   const { names, branches } = useLastSeen(io.device, sessions);
   const tick = useStatusTick();
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
-  const approvals = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
-  const queueRunning = useRunningQueues(client, containers, online);
+  const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
+  const { running: queueRunning, failures } = useQueues(client, containers, online);
+  // 答えた後に、一覧・ベル・会話から一度に消えるよう、待っている承認も読み直す
+  const reloadAll = useCallback(() => {
+    reload();
+    reloadApprovals();
+  }, [reload, reloadApprovals]);
   const clock = io.clock;
   const kind = value !== null ? "ready" : read.kind === "offline" ? "uncached" : read.kind === "loading" ? "loading" : "error";
 
@@ -319,7 +323,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
     const listed = listSessions(source);
     const withoutSession = containersWithoutSession(source);
     const bell =
-      value === null ? null : bellItems({ rows: listed, machines, containers, runs, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [] });
+      value === null ? null : bellItems({ rows: listed, machines, containers, failures, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
     // 一覧の要対応は、ベルに並ぶものと同じ値で決める
     const rows = withAttention(listed, bell);
     return {
@@ -327,15 +331,14 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       machines,
       rows,
       withoutSession,
-      runs: runs.map((run) => ({ ...run, teamId: teamOf(run.repo) })),
       teams: places?.teams ?? null,
       projects: places?.projects ?? [],
       repositories: places?.repositories ?? [],
       containers,
       failedAt,
-      facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], runs, now, timeZone }) : null,
+      facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], now }) : null,
       bell,
-      reload,
+      reload: reloadAll,
     };
-  }, [kind, value, machines, sessions, runs, containers, names, branches, teamOf, places, approvals, queueRunning, clock, tick, timeZone, failedAt, live, reload]);
+  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, failures, clock, tick, failedAt, live, reloadAll]);
 }

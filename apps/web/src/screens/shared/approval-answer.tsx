@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -10,6 +10,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision, Waiting } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
@@ -54,8 +55,8 @@ export type ApprovalClient = RouteClient<"R6">;
 
 export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision };
 
-/** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う */
-export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string }): OpenApproval {
+/** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う。onSettled は、開いている間に答えが確定したときに呼ぶ */
+export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string; onSettled?: () => void }): OpenApproval {
   const { client, io, approvalId, projectId, returnTo } = o;
   const spec = useMemo(
     () => ({
@@ -76,6 +77,21 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   if (projectId === undefined && approval !== null) known.current = approval.project_id;
   const ids = useMemo(() => ({ approval_id: approvalId }), [approvalId]);
   const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload });
+  // 開いている間に待ちが解けたら、一覧・ベル・会話からも消えるように、枠の一覧を読み直す
+  const { reload: reloadFeed } = useContext(SessionFeedContext);
+  const settled = useRef({ waited: false, run: () => {} });
+  settled.current.run = () => {
+    reloadFeed();
+    o.onSettled?.();
+  };
+  const state = approval?.state ?? null;
+  useEffect(() => {
+    if (state === "waiting") settled.current.waited = true;
+    else if (state !== null && settled.current.waited) {
+      settled.current.waited = false;
+      settled.current.run();
+    }
+  }, [state]);
   return { read, approval, decision };
 }
 
@@ -260,7 +276,7 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
 }
 
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
-export function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
+function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
   const { t } = useI18n();
   const { approval, decision } = open;
   if (approval === null) return null;

@@ -3,13 +3,13 @@ import { lstat, open, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, containerId } from "@nd-factory/contracts/rows/local";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
 import { listMessages, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
-import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, type SessionNotice } from "./sessions.ts";
+import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, statusPath, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 import { scanTitle } from "./title-source.ts";
@@ -319,7 +319,7 @@ async function readContainerJson(dir: string): Promise<ContainerJson | null> {
 async function containerDirs(root: string): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true });
   return entries
-    .filter((entry) => entry.isDirectory() && placeContainerId.safeParse(entry.name).success)
+    .filter((entry) => entry.isDirectory() && containerId.safeParse(entry.name).success)
     .map((entry) => entry.name)
     .sort();
 }
@@ -337,7 +337,10 @@ function sessionFileOf(notice: SessionNotice): Record<string, unknown> {
     ...(notice.configDir === undefined ? {} : { config_dir: notice.configDir }),
     ...(notice.noRelay === true ? { relay: false } : {}),
     ...(notice.process === undefined ? {} : { process: notice.process }),
+    ...(notice.continues === undefined ? {} : { continues: notice.continues }),
     ...(notice.working === true ? { working: true } : {}),
+    ...(notice.workingSince === undefined ? {} : { working_since: notice.workingSince }),
+    ...(notice.background === undefined ? {} : { background: notice.background }),
   };
 }
 
@@ -377,7 +380,7 @@ async function collectContainer(root: string, id: string, out: CollectBody): Pro
     });
     // relay: false のセッションの status のファイルは開かない
     if (item.noRelay === true) continue;
-    const status = await readStatusFile(join(dir, "sessions", `${item.sessionId}.status.json`));
+    const status = await readStatusFile(statusPath(dir, item.sessionId));
     if (status.ok) out.statuses.push({ container_id: id, session_id: item.sessionId, status: status.value as Record<string, unknown> });
     else if (status.reason !== "missing") out.statuses.push({ container_id: id, session_id: item.sessionId, skipped: STATUS_SKIP[status.reason] });
   }
@@ -394,7 +397,7 @@ async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: 
   const rootsOf = new Map<string, readonly string[]>();
   let total = 0;
   for (const cursor of cursors) {
-    if (!placeContainerId.safeParse(cursor.container_id).success) continue;
+    if (!containerId.safeParse(cursor.container_id).success) continue;
     let read: CollectRead | null;
     try {
       const roots = rootsOf.get(cursor.container_id) ?? (await containerProjectsRoots(root, cursor.container_id));

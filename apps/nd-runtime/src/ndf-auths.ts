@@ -109,6 +109,7 @@ function stoppedProblem(result: NdfResult): AuthLoginProblem {
 
 type StatusOutput = {
   github?: string;
+  github_workflow_missing?: unknown;
   codex?: string;
   kiro?: string;
   accounts?: { name?: unknown; error?: unknown; five_hour?: unknown; seven_day?: unknown; five_hour_resets_at?: unknown; seven_day_resets_at?: unknown }[];
@@ -122,7 +123,7 @@ const isoOf = (value: unknown): string | null => {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 };
 
-/** session.sh の status の出力を、サーバーへ送る状態にする。名前と使用率だけを残す */
+/** session.sh の status の出力を、サーバーへ送る状態にする。名前と使用率と、GitHub の workflow の権限が無いことだけを残す */
 export function statusesOf(stdout: string): NdfAuthStatus[] {
   let parsed: StatusOutput;
   try {
@@ -130,7 +131,7 @@ export function statusesOf(stdout: string): NdfAuthStatus[] {
   } catch {
     return [];
   }
-  const device = (["github", "codex", "kiro"] as const).map((kind): NdfAuthStatus => ({ kind, name: null, state: stateOf(parsed[kind]), usage_percent: null, resets_at: null }));
+  const device = (["github", "codex", "kiro"] as const).map((kind): NdfAuthStatus => ({ kind, name: null, state: stateOf(parsed[kind]), usage_percent: null, resets_at: null, ...(kind === "github" && parsed.github_workflow_missing === true ? { workflow_missing: true } : {}) }));
   const accounts = (parsed.accounts ?? []).map((a): unknown => {
     const five = percentOf(a.five_hour);
     const seven = percentOf(a.seven_day);
@@ -403,6 +404,8 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     if (timedOut) throw new LoginFailure("expired");
     if (code === CLI_MISSING) throw new LoginFailure("cli_missing");
     if (code !== 0 || !waiting) throw new LoginFailure("cli_failed");
+    // 画面は成功を見ると読み直しを止めるので、新しい状態（権限を足した後など）を先に読む
+    await readStatuses(true);
     report({ login_id: login.login_id, kind: "succeeded" });
   };
 
@@ -431,8 +434,8 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       fail(login.login_id, error instanceof LoginFailure ? error.problem : "cli_failed");
       return;
     }
-    // 1 段目のほかは、終わったら状態を読み直す
-    if (!(login.kind === "claude" && login.state === "requested")) await readStatuses(true);
+    // Claude アカウントの 2 段目は、終わったら状態を読み直す（デバイスの形は、成功を知らせる前に読んでいる）
+    if (login.kind === "claude" && login.state === "sent") await readStatuses(true);
   };
 
   // 画面で取り消したログインを止める。コンテナは nd ランタイムを起こし直した後にも残るので、進めていなくても消す。

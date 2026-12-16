@@ -14,26 +14,26 @@ const OPEN = `apr_${uuid(0xd002)}`;
 const CLOSED = `apr_${uuid(0xd042)}`;
 const CHANGED = `apr_${uuid(0xd052)}`;
 // 見本の手元の会話（packages/contracts/src/operations/local-sessions.ts の見本と同じ）
-const SESSION = `/m/mch_${uuid(0xe201)}/c/host/sessions/organizer-1`;
+const SESSION = `/m/mch_${uuid(0xe201)}/c/dev-1-a1b2c3/sessions/organizer-1`;
 // 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN の未読の通知）
 const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
 
 const main = (page: Page) => page.locator("main");
 const banner = (page: Page) => page.getByRole("status").first();
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
-const waitingRow = (page: Page, id: string) => main(page).locator(`[data-section="waiting"] [data-row="${id}"]`);
+const waitingRow = (page: Page, id: string) => main(page).locator(`[data-row="${id}"]`);
 const sentWith = async (page: Page, prefix: string) => (await sentIds(page)).filter((id) => id.startsWith(prefix));
 
 test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-// 承認待ちの一覧から、ids の依頼の詳細を 1 件ずつ開いて写しを置き、一覧へ戻る
+// 承認待ちの一覧から、ids の依頼を 1 件ずつ開いて写しを置き、一覧へ戻る
 async function cacheApprovals(page: Page, ids: readonly string[]) {
   await page.goto(`${DUMMY}/approvals`);
   for (const [n, id] of ids.entries()) {
     await waitingRow(page, id).getByRole("link").click();
-    await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals/${id}$`));
+    await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals\\?item=approval%3A${id}$`));
     await expect(button(page, "承認"), `${n + 1} 件目の依頼`).toBeVisible();
     // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれるまで待つ
     await expect.poll(() => snapshotCount(page, "approval")).toBe(n + 1);
@@ -72,7 +72,7 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 
   // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる
   await waitingRow(page, OPEN).getByRole("link").click();
-  await expect(main(page).locator("[data-answered]")).toContainText("却下");
+  await expect(main(page).locator('[data-part="answered-notice"]')).toContainText("回答済み");
   await page.goBack();
   await waitingRow(page, CLOSED).getByRole("link").click();
   await expect(main(page)).toContainText("この依頼はもう回答を待っていません");

@@ -19,7 +19,8 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
-import { availableRepositories } from "./project-new-github.tsx";
+import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
+import { PaneHeading } from "./settings/settings-pane.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -35,7 +36,6 @@ type GetOp = Extract<(typeof OPERATIONS)[number], { name: "projects.get" }>;
 type Project = Extract<ResultOf<GetOp>, { ok: true }>["item"];
 type Transfer = NonNullable<Project["transfer"]>;
 type Repository = ListRow<"repositories.list">;
-type Installation = ListRow<"github_installations.list">;
 type Detail = { project: Project | null; repositories: Repository[] };
 
 const TRANSFER_STATES: Record<Transfer["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
@@ -181,15 +181,7 @@ function AddRepository({
 }: Omit<RepositoriesProps, "repositories" | "owner"> & { registered: readonly Repository[] }) {
   const { t } = useI18n();
   const online = io.online();
-  const spec = useMemo(
-    (): ReadSpec<"R9", Installation[]> => ({
-      reads: [{ op: "github_installations.list", item: { team_id: project.team_id }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
-    }),
-    [project.team_id, returnTo],
-  );
+  const spec = useMemo(() => installationsSpec(project.team_id, returnTo), [project.team_id, returnTo]);
   const installations = useScreenRead(spec, client, io);
   const [repo, setRepo] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -505,7 +497,9 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
 
   return (
     <>
-      <h2 data-part="project-title">{project?.name ?? projectNameOf(frame, projectId)}</h2>
+      <PaneHeading item="projects" list={t("settings.team.projects")}>
+        {project?.name ?? projectNameOf(frame, projectId)}
+      </PaneHeading>
       {body}
       <AskDialog action={action} />
     </>

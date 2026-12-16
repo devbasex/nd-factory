@@ -1,0 +1,120 @@
+import type { Clock } from "@nd-factory/core/clock";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { useI18n } from "../../i18n/context.ts";
+import { formatDuration, formatRelative } from "../../i18n/format.ts";
+import { type Activity, activityOf, type ActivitySource, shortTokens } from "./session-activity.ts";
+
+// 会話の末尾の、動いていることを示す 1 行の描き方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）
+
+const TICK_MS = 1000;
+/** 名前を並べる実行の数。残りは件数で出し、全部は進捗のパネルで読む */
+const NAMES_MAX = 3;
+
+/** 動いている印。読み上げの言葉は置く側が添える */
+export const MovingMark = () => (
+  <span className="nd-moving" aria-hidden="true">
+    ✳
+  </span>
+);
+
+/** 1 秒ごとに進む今の時刻。通信はしない */
+function useNow(clock: Clock): number {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") setTick((n) => n + 1);
+    }, TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return clock.epochMs();
+}
+
+/** 読み上げの言葉の組。ツールと思考の行き来と、秒の進みは知らせない */
+const SAY = { thinking: "working", tool: "working", background: "background", asking: "asking", disconnected: "disconnected" } as const;
+
+export type SessionActivityProps = {
+  source: ActivitySource;
+  clock: Clock;
+  // 進捗のパネルを開く URL の後ろの値
+  queueSearch: string;
+  onOpenQueue: () => void;
+  // 答える所へ移る
+  onAnswer: () => void;
+};
+
+export function SessionActivity({ source, clock, queueSearch, onOpenQueue, onAnswer }: SessionActivityProps) {
+  const { t } = useI18n();
+  const now = useNow(clock);
+  const activity = activityOf(source, now);
+  return (
+    <>
+      {activity === null ? null : (
+        <div className="nd-activity" data-activity={activity.kind}>
+          <Line activity={activity} now={now} queueSearch={queueSearch} onOpenQueue={onOpenQueue} onAnswer={onAnswer} />
+        </div>
+      )}
+      <Announce say={activity === null ? null : SAY[activity.kind]} text={(say) => t(say === "asking" ? "local.activity.asking" : `local.activity.say.${say}`)} />
+    </>
+  );
+}
+
+type Say = (typeof SAY)[keyof typeof SAY];
+
+/** スクリーンリーダーへの知らせ。状態が変わったときだけ文が変わる。終わったことは、動いていた後にだけ知らせる */
+function Announce({ say, text }: { say: Say | null; text: (say: Say | "done") => string }) {
+  const last = useRef<Say | null>(null);
+  useEffect(() => {
+    if (say !== null) last.current = say;
+  }, [say]);
+  const moved = last.current === "working" || last.current === "background";
+  return (
+    <p className="nd-visually-hidden" role="status" data-part="activity-status">
+      {say !== null ? text(say) : moved ? text("done") : ""}
+    </p>
+  );
+}
+
+function Line({ activity, now, queueSearch, onOpenQueue, onAnswer }: { activity: Activity; now: number } & Pick<SessionActivityProps, "queueSearch" | "onOpenQueue" | "onAnswer">) {
+  const { t, locale, timeZone } = useI18n();
+  if (activity.kind === "asking") {
+    return (
+      <button type="button" onClick={onAnswer}>
+        {t("local.activity.asking")}
+      </button>
+    );
+  }
+  if (activity.kind === "disconnected") {
+    // 端末の時計が遅れていても「〜後」と出さない
+    const at = formatRelative(new Date(Math.min(activity.at, now - 1)).toISOString(), now, { locale, timeZone });
+    return <p>{t("local.activity.disconnected", { at })}</p>;
+  }
+  const time = activity.since === null ? null : formatDuration(now - activity.since, { locale });
+  const tokens = activity.kind === "thinking" && activity.tokens !== null ? shortTokens(activity.tokens) : null;
+  const body = (
+    <>
+      <MovingMark />
+      <span>
+        <Doing activity={activity} />
+        {time === null ? null : <span data-part="activity-time">{tokens === null ? t("local.activity.time", { time }) : t("local.activity.timeTokens", { time, tokens })}</span>}
+      </span>
+    </>
+  );
+  return activity.kind === "background" ? (
+    <Link to={{ search: queueSearch }} onClick={onOpenQueue}>
+      {body}
+    </Link>
+  ) : (
+    <p>{body}</p>
+  );
+}
+
+function Doing({ activity }: { activity: Extract<Activity, { since: number | null }> }) {
+  const { t } = useI18n();
+  if (activity.kind === "thinking") return t("local.activity.thinking");
+  if (activity.kind === "tool") return t("local.activity.tool", { name: activity.name });
+  const { names, count } = activity;
+  const rest = names.length - NAMES_MAX;
+  const shown = [...names.slice(0, NAMES_MAX), ...(rest > 0 ? [t("local.activity.more", { count: rest })] : [])];
+  return t("local.activity.background", { names: names.length === 0 ? t("local.activity.works", { count }) : shown.join("・") });
+}

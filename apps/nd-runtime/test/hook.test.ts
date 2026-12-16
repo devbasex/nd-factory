@@ -139,11 +139,38 @@ describe("hook: 会話の状態", () => {
     }
   });
 
+  it("応答を終えたときに残っている裏の作業の数と、初めて見つけた時刻を残す。残っていなければ消し、コマンドの文は書かない（#762）", async () => {
+    const stop = async (tasks: unknown, startedMs: number, name = "Stop"): Promise<void> => {
+      const fake = fakeIo({ home, env, stdin: input({ hook_event_name: name, ...(tasks === undefined ? {} : { background_tasks: tasks }) }) });
+      fake.io.scriptPath = join(state, "nd-runtime.mjs");
+      expect(await hookCommand(fake.io, relayRoot, undefined, { wait: true, startedMs })).toBe(0);
+    };
+    await run("hook", { stdin: input(), env });
+    await stop([{ id: "b1", command: "npm run secret-job" }], 1_000);
+    expect(await read()).toMatchObject({ background: { count: 1, since: 1_000 } });
+    await stop([{ id: "b1" }, { id: "b2" }], 5_000);
+    expect(await read()).toMatchObject({ background: { count: 2, since: 1_000 } });
+    const written = await readFile(join(relayDir, "sessions", `${SESSION}.background`), "utf8");
+    expect(written).not.toContain("secret-job");
+    // 先に見つけた方が終わると、残りの時刻になる
+    await stop([{ id: "b2" }], 9_000);
+    expect(await read()).toMatchObject({ background: { count: 1, since: 5_000 } });
+    // 一覧を渡さない版の Claude Code では、前の値を変えない
+    await stop(undefined, 10_000, "Interrupt");
+    expect(await read()).toMatchObject({ background: { count: 1 } });
+    await stop([], 11_000);
+    expect(await read()).not.toHaveProperty("background");
+    await stop([{ id: "b3" }], 12_000);
+    await run("hook", { stdin: input({ source: "resume" }), env });
+    expect(await read()).not.toHaveProperty("background");
+  });
+
   it("作業の途中で落ちた会話を続けると、前の作業の印を残さない。会話が終わると、印も消える", async () => {
     await run("hook", { stdin: input(), env });
     await run("hook", { stdin: prompt(), env });
     await run("hook", { stdin: input({ source: "resume" }), env });
     expect(await read()).not.toHaveProperty("working");
+    await run("hook", { args: ["wait"], stdin: event("Stop"), env });
     await run("hook", { stdin: prompt(), env });
     await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }), env });
     expect(await readdir(join(relayDir, "sessions"))).toEqual([]);
@@ -288,6 +315,20 @@ describe("hook: 画面から会話へ送る文", () => {
     }
   });
 
+  it("! や / で始まる文も、シェルでも命令としても実行せず、送った文のまま会話へ渡す（#782）", async () => {
+    const made = join(home, "made-by-shell");
+    for (const [i, line] of [`! touch ${made}`, `!touch ${made}`, `$(touch ${made})`, "/clear"].entries()) {
+      const message = { input_id: `inp_0190a0b0-0000-7000-8000-0000000000c${i}`, text: `（nd-factory の画面から ops が送った）\n${line}` };
+      const waiting = waitHook();
+      await idle();
+      await put(message);
+      const result = await waiting;
+      expect([result.code, result.out, result.err]).toEqual([2, [], [message.text]]);
+      await put(null);
+    }
+    expect(await readdir(home)).not.toContain("made-by-shell");
+  });
+
   it("裏の作業が残る終わりでも待ち、送った文をすぐ渡す（#764）", async () => {
     const waiting = waitHook(background());
     await idle();
@@ -408,6 +449,7 @@ describe("hook-install・hook-uninstall", () => {
         ...original,
         hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
           UserPromptSubmit: [own], Stop: [wait], Interrupt: [wait] },
+        statusLine: { type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} statusline` },
       });
       expect((await run("hook-uninstall", { script })).code).toBe(0);
       expect(await read()).toBe(before);
@@ -436,7 +478,20 @@ describe("hook-install・hook-uninstall", () => {
         Stop: wait,
         Interrupt: wait,
       },
+      statusLine: { type: "command", command: `${link} ${join(state, "nd-runtime.mjs")} statusline` },
     });
+  });
+
+  it("利用者の statusLine があれば、入れても外しても変えず、画面に出ないことを知らせる", async () => {
+    const statusLine = { type: "command", command: "bash ~/.claude/my-statusline.sh", padding: 0 };
+    await writeFile(settings, JSON.stringify({ statusLine }));
+    const installed = await run("hook-install", { script });
+    expect(installed.out.join("\n")).toContain("statusLine は既に設定されている");
+    const value = JSON.parse(await read()) as Record<string, unknown>;
+    expect(value["statusLine"]).toEqual(statusLine);
+    expect(value["hooks"]).toBeDefined();
+    expect((await run("hook-uninstall", { script })).code).toBe(0);
+    expect(JSON.parse(await read())).toEqual({ statusLine });
   });
 
   it("settings.json が無ければ作り、外すと無い状態に戻る。hook が呼ぶ配布物を状態ディレクトリへ写す", async () => {

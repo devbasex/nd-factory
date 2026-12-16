@@ -10,12 +10,12 @@ export const BUDGET_SCENES = [
   { name: "S15 会話で指示する", budget: { actions: 1, pages: 0 } },
   { name: "S1 始める", budget: { actions: 2, pages: 0 } },
   { name: "S2 いま", budget: { actions: 0, pages: 1 } },
-  { name: "S3 承認", budget: { actions: 2, pages: 1 } },
-  { name: "S3 却下", budget: { actions: 3, pages: 1 } },
+  { name: "S3 承認", budget: { actions: 2, pages: 0 } },
+  { name: "S3 却下", budget: { actions: 3, pages: 0 } },
   { name: "S5 通知から承認", budget: { actions: 2, pages: 1 } },
-  { name: "S5 Slack から承認", budget: { actions: 3, pages: 2 } },
-  // 表の「S2・S3 と同じ」は、開く（S2 の 0 手・1 ページ）と承認の詳細を読む（S3 の 2 手・1 ページ）の和とする
-  { name: "S6 移動中に読む", budget: { actions: 2, pages: 2 } },
+  { name: "S5 Slack から承認", budget: { actions: 3, pages: 1 } },
+  // 表の「S2・S3 と同じ」は、開く（S2 の 0 手・1 ページ）と承認資料を読む（S3 の 2 手・0 ページ）の和とする
+  { name: "S6 移動中に読む", budget: { actions: 2, pages: 1 } },
   { name: "サインインから", budget: { actions: 1, pages: 1 } },
 ] as const satisfies readonly { name: string; budget: SceneBudget }[];
 

@@ -19,6 +19,7 @@ import { collectedPlaces, type PlacementData, placementLabel } from "./local/gro
 import { MachineDot } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { DevContainersPanel, DevContainersSummary, useDevContainers } from "./me-dev-containers.tsx";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
 import { NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
 import { machineNeedsAction } from "./settings/attention.ts";
@@ -31,7 +32,7 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・開発コンテナ（#792）・同時実行の上限・登録の解除を項目に並べる。
 // 登録は R20 の画面で行う。コンテナの操作（#617）は、その課題がこの枠に項目を足す（web-screens.md の「設定」）。
 // 一覧は端末に写しを置き、つながらないときも読める。NDF の認証は写しに置かない。登録の後に状態が変わるので、間隔ごとに読み直す
 
@@ -105,6 +106,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const chosen = search.get("machine");
   const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
   const auths = useNdfAuths(client, io, machine?.machine_id ?? null);
+  const devContainers = useDevContainers(client, io, machine?.machine_id ?? null);
 
   const close = () => {
     setRemoving(null);
@@ -210,6 +212,13 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
               ))}
             </ul>
           ),
+      },
+      {
+        id: "dev-containers",
+        title: "settings.machines.devContainers.title",
+        state: null,
+        value: <DevContainersSummary value={devContainers.value} />,
+        body: <DevContainersPanel {...devContainers} />,
       },
       {
         id: "limits",
@@ -499,11 +508,10 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
 
 function PlaceItem({ place }: { place: PlacementData }) {
   const { t } = useI18n();
-  const label = placementLabel(place.kind === "host" ? { kind: "host" } : { kind: "container", id: place.containerId, name: place.name });
   return (
     <li data-place={place.containerId}>
-      <span>{label.text ?? t("local.session.placeHost")}</span>
-      {place.kind === "host" ? null : <code>{place.containerId}</code>}
+      <span>{placementLabel(place.containerId, place.name)}</span>
+      <code>{place.containerId}</code>
       {place.stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
       {place.lastReceivedAt === null ? null : (
         <span className="nd-note">

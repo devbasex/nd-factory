@@ -43,6 +43,17 @@ describe("foldEntries の正常", () => {
     expect(units[10]).toMatchObject({ kind: "human", text: "見本: 画像つきの発言", images: [{ line: 17, path: [1], mediaType: "image/png" }] });
   });
 
+  it("出力の token の数は、会話ログに書かれた値を 1 つの応答で 1 回だけ持ち、書かれていなければ持たない", () => {
+    const part = (uuid: string, id: string, at: string, usage?: object) => JSON.stringify({ type: "assistant", uuid, timestamp: at, message: { id, model: "m", ...(usage === undefined ? {} : { usage }), content: [{ type: "text", text: "見本" }] } });
+    const units = fold(sourceLines([
+      part("a", "m1", "2026-01-02T00:00:00.000Z", { output_tokens: 300 }),
+      part("b", "m1", "2026-01-02T00:00:05.000Z", { output_tokens: 300 }),
+      part("c", "m2", "2026-01-02T00:00:06.000Z"),
+    ]));
+    expect(units[0]).toMatchObject({ outputTokens: 300, at: "2026-01-02T00:00:00.000Z", lastAt: "2026-01-02T00:00:05.000Z" });
+    expect(units[1]).not.toHaveProperty("outputTokens");
+  });
+
   it("同じ message.id の 3 行（thinking・text・tool_use）が 1 単位になり、結果が呼び出しのカードへ付く", () => {
     const units = foldIds(["a-0001", "a-0002", "a-0003", "u-0002"]);
     expect(units).toHaveLength(1);
@@ -83,6 +94,18 @@ describe("foldEntries の正常", () => {
     expect(units.map((unit) => unit.kind)).toEqual(["human", "file_switch", "human", "file_switch", "human"]);
     expect(units[1]).toMatchObject({ rewritten: false });
     expect(units[3]).toMatchObject({ rewritten: true });
+  });
+
+  it("続きの会話の最初の行に区切りが入り、引継ぎの文をその中へ畳む。後の発言はそのまま出す", () => {
+    const next = { fileId: "bbbb-0", generation: 0 };
+    const units = fold([
+      sourceLine(human("u-a", "見本: 前"), 0, { fileId: "aaaa-0", generation: 0 }),
+      { ...sourceLine(human("u-b", "見本: 引継ぎ"), 1, next), opens: true },
+      sourceLine(human("u-c", "見本: 次の指示"), 2, next),
+    ]);
+    expect(units.map((unit) => unit.kind)).toEqual(["human", "relay_switch", "human"]);
+    expect(units[1]).toMatchObject({ handover: "見本: 引継ぎ", source: { lines: [1] } });
+    expect(units[2]).toMatchObject({ text: "見本: 次の指示" });
   });
 
   it("画面から送った文の印を単位へ写し、元の行を参照する", () => {

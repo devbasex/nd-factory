@@ -71,6 +71,18 @@ async function turn(text: string, answer = "見本: 終わりました"): Promis
 }
 
 describe("会話ログに書かれたタイトル", () => {
+  it("続きの会話は、前の会話で人が付けた名前を引き継ぎ、自分に付けた名前があればそれを使う", async () => {
+    const w = world();
+    await appendFile(path, customTitle("見本: 請求の直し"));
+    await w.poll({ sessionId: "w-before" });
+    await writeFile(path, "");
+    await w.poll({ path });
+    expect([w.title(), w.titles.titleOf("c0", "w-org", ["w-before"])]).toEqual([null, "見本: 請求の直し"]);
+    await appendFile(path, customTitle("見本: 別の名前"));
+    await w.poll();
+    expect(w.titles.titleOf("c0", "w-org", ["w-before"])).toBe("見本: 別の名前");
+  });
+
   it("人が付けた名前・作ったタイトル・Claude Code の要約の順に使う", async () => {
     const w = world(["検索の速度の調査"]);
     expect(w.title()).toBeUndefined();

@@ -1,3 +1,4 @@
+import devContainersList from "@nd-factory/contracts/generated/dummy/dev_containers.list.json";
 import {
   type AfterEntry,
   createDummyTransport,
@@ -33,7 +34,6 @@ import documentsSearch from "@nd-factory/contracts/generated/dummy/documents.sea
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
 import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messages.list.json";
-import localRunsList from "@nd-factory/contracts/generated/dummy/local_runs.list.json";
 import localSessionsList from "@nd-factory/contracts/generated/dummy/local_sessions.list.json";
 import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_downloads.list.json";
 import machineRegistrationsConfirmCode from "@nd-factory/contracts/generated/dummy/machine_registrations.confirm_code.json";
@@ -55,6 +55,9 @@ import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.cr
 import modelKeysDelete from "@nd-factory/contracts/generated/dummy/model_keys.delete.json";
 import modelKeysList from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
+import allowedDomainsCreate from "@nd-factory/contracts/generated/dummy/allowed_domains.create.json";
+import allowedDomainsDelete from "@nd-factory/contracts/generated/dummy/allowed_domains.delete.json";
+import allowedDomainsList from "@nd-factory/contracts/generated/dummy/allowed_domains.list.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import notificationTargetsCreate from "@nd-factory/contracts/generated/dummy/notification_targets.create.json";
 import notificationTargetsDelete from "@nd-factory/contracts/generated/dummy/notification_targets.delete.json";
@@ -189,6 +192,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "documents.search": documentsSearch as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
+  "allowed_domains.list": allowedDomainsList as DummyDoc,
+  "allowed_domains.create": allowedDomainsCreate as DummyDoc,
+  "allowed_domains.delete": allowedDomainsDelete as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,
   "delegations.create": delegationsCreate as DummyDoc,
   "delegations.revoke": delegationsRevoke as DummyDoc,
@@ -201,7 +207,6 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machines.list": machinesList as DummyDoc,
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
-  "local_runs.list": localRunsList as DummyDoc,
   "session_containers.list": sessionContainersList as DummyDoc,
   "session_containers.create": sessionContainersCreate as DummyDoc,
   "session_containers.resume": sessionContainersResume as DummyDoc,
@@ -218,6 +223,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_registrations.confirm_code": machineRegistrationsConfirmCode as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
   "machine_registrations.get": machineRegistrationsGet as DummyDoc,
+  "dev_containers.list": devContainersList as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
   "ndf_auth_logins.create": ndfAuthLoginsCreate as DummyDoc,

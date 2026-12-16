@@ -194,34 +194,53 @@ export async function authLoginsList(db: Db, machineId: Id<"mch">, nowMs: number
 // 知らせた時刻から数えた、ログインの期限（秒）
 const expireFrom = (nowMs: number): number => Math.floor(nowMs / 1000) + AUTH_LOGIN_TTL_SECONDS;
 
-// 知らせを行に当てる。今の状態と合わない知らせは null。
-// 準備の知らせと URL の知らせは、期限をその時刻から数え直す。初回の準備の時間を、ログインの 10 分に含めない（#691）
-function afterReport(row: AuthLoginRow, report: AuthReport, nowMs: number): Patch | "same" | null {
+type ReportOf<K extends AuthReport["kind"]> = Extract<AuthReport, { kind: K }>;
+type Applied = Patch | "same" | null;
+
+// 準備の知らせ。期限をその時刻から数え直す。初回の準備の時間を、ログインの 10 分に含めない（#691）
+function afterPreparing(row: AuthLoginRow, report: ReportOf<"preparing">, nowMs: number): Applied {
+  if (row.removal === true) return null;
+  // URL を出した後に遅れて届いた準備の知らせは、読み捨てる
+  if (row.state !== "requested") return row.state === "failed" || row.state === "succeeded" ? null : "same";
+  const now = new Date(nowMs).toISOString();
+  const startedAt = row.image_started_at ?? (report.phase === "image" ? now : undefined);
+  return { phase: report.phase, build_steps: report.steps, phase_reported_at: now, ...(startedAt === undefined ? {} : { image_started_at: startedAt }), expire_at: expireFrom(nowMs) };
+}
+
+// URL の知らせ。期限をその時刻から数え直す
+function afterWaiting(row: AuthLoginRow, report: ReportOf<"waiting">, nowMs: number): Applied {
+  if (row.removal === true) return null;
+  if (row.state !== "requested") return row.state === "waiting" ? "same" : null;
+  // 暗号文を戻す種類は公開鍵が要る
+  if (SEALED_AUTH_KINDS.includes(row.kind) !== (report.public_key !== null)) return null;
+  return { state: "waiting", url: report.url, user_code: report.user_code, public_key: report.public_key, expire_at: expireFrom(nowMs) };
+}
+
+function afterSucceeded(row: AuthLoginRow): Applied {
+  if (row.state === "waiting" || row.state === "received" || (row.removal === true && row.state === "requested")) return { state: "succeeded", sealed: null };
+  return row.state === "succeeded" ? "same" : null;
+}
+
+function afterFailed(row: AuthLoginRow, report: ReportOf<"failed">): Applied {
+  // 取り消したログインの CLI を、マシンが止め終えた。次からは渡さない
+  if (report.problem === "cancelled" && row.problem === "cancelled" && row.stopped !== true) return { stopped: true };
+  return CLOSED.includes(row.state) ? (row.state === "failed" ? "same" : null) : { state: "failed", problem: report.problem, sealed: null };
+}
+
+// 知らせを行に当てる。今の状態と合わない知らせは null
+function afterReport(row: AuthLoginRow, report: AuthReport, nowMs: number): Applied {
   switch (report.kind) {
-    case "preparing": {
-      if (row.removal === true) return null;
-      // URL を出した後に遅れて届いた準備の知らせは、読み捨てる
-      if (row.state !== "requested") return row.state === "failed" || row.state === "succeeded" ? null : "same";
-      const now = new Date(nowMs).toISOString();
-      const startedAt = row.image_started_at ?? (report.phase === "image" ? now : undefined);
-      return { phase: report.phase, build_steps: report.steps, phase_reported_at: now, ...(startedAt === undefined ? {} : { image_started_at: startedAt }), expire_at: expireFrom(nowMs) };
-    }
-    case "waiting": {
-      if (row.removal === true) return null;
-      if (row.state !== "requested") return row.state === "waiting" ? "same" : null;
-      // 暗号文を戻す種類は公開鍵が要る
-      if (SEALED_AUTH_KINDS.includes(row.kind) !== (report.public_key !== null)) return null;
-      return { state: "waiting", url: report.url, user_code: report.user_code, public_key: report.public_key, expire_at: expireFrom(nowMs) };
-    }
+    case "preparing":
+      return afterPreparing(row, report, nowMs);
+    case "waiting":
+      return afterWaiting(row, report, nowMs);
     case "received":
       // 受け取ったら、すぐに暗号文を消す
       return row.state === "sent" ? { state: "received", sealed: null } : row.state === "received" ? "same" : null;
     case "succeeded":
-      return row.state === "waiting" || row.state === "received" || (row.removal === true && row.state === "requested") ? { state: "succeeded", sealed: null } : row.state === "succeeded" ? "same" : null;
+      return afterSucceeded(row);
     case "failed":
-      // 取り消したログインの CLI を、マシンが止め終えた。次からは渡さない
-      if (report.problem === "cancelled" && row.problem === "cancelled" && row.stopped !== true) return { stopped: true };
-      return CLOSED.includes(row.state) ? (row.state === "failed" ? "same" : null) : { state: "failed", problem: report.problem, sealed: null };
+      return afterFailed(row, report);
   }
 }
 

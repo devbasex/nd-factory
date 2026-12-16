@@ -6,6 +6,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -13,6 +14,8 @@ import {
   authLoginRow,
   authStatesKey,
   authStatesRow,
+  devContainersKey,
+  devContainersRow,
   chunkKey,
   chunkRow,
   connectionKey,
@@ -48,6 +51,8 @@ import {
 } from "../../src/rows/local.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
+  allowedDomainKey,
+  allowedDomainRow,
   cognitoSubjectKey,
   cognitoSubjectRow,
   delegationKey,
@@ -87,6 +92,7 @@ const SPR = id("spr", 4);
 const LANE = id("lane", 5);
 const SES = id("ses", 7);
 const APR = id("apr", 6);
+const SEC = id("sec", 14);
 
 export type RowCase = {
   readonly schema: z.ZodType;
@@ -179,6 +185,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       lease_key: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
       lease_until: AT,
     },
+  },
+  allowed_domain: {
+    schema: allowedDomainRow,
+    keyOf: allowedDomainKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, domain: "*.example.com", created_at: AT },
   },
   delegation_used: {
     schema: delegationUsedRow,
@@ -276,7 +288,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: statusRow,
     keyOf: statusKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "host", session_id: "wrapper-1", status: { schema: 1 }, received_at: AT, expire_at: 1_900_000_000 },
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", status: { schema: 1 }, received_at: AT, expire_at: 1_900_000_000 },
   },
   runs: {
     schema: runsRow,
@@ -288,7 +300,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: tailRow,
     keyOf: tailKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "host", session_id: "wrapper-1", file_id: "0123456789abcdef-0", tail: new Uint8Array([1, 2, 3]), tail_since: AT, expire_at: 1_900_000_000 },
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", file_id: "0123456789abcdef-0", tail: new Uint8Array([1, 2, 3]), tail_since: AT, expire_at: 1_900_000_000 },
   },
   chunk: {
     schema: chunkRow,
@@ -298,7 +310,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       schema_version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       seq: 1_767_000_000_000,
       file_id: "0123456789abcdef-0",
@@ -321,7 +333,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       name: "acme-organizer",
       role: "organizer",
@@ -341,7 +353,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       incarnation: INC,
       machine_id: id("mch", 9),
       input_id: id("inp", 1),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       question_id: `${"0123456789abcdef".repeat(2)}-1767000000000`,
       answers: ["A"],
@@ -423,6 +435,19 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       incarnation: INC,
       machine_id: id("mch", 9),
       items: [{ kind: "claude", name: "main", state: "ready", usage_percent: 10, resets_at: AT }],
+      reported_at: AT,
+    },
+  },
+  dev_containers: {
+    schema: devContainersRow,
+    keyOf: devContainersKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      items: [{ docker_container_id: "a".repeat(64), name: "dev-1", source: { kind: "compose", name: "web" }, state: "not_installed" }],
       reported_at: AT,
     },
   },
@@ -568,6 +593,14 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: id("ses", 9), digest: SHA, approval_id: APR, project_id: PRJ },
   },
+  secret: {
+    schema: secretRow,
+    keyOf: secretKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: USR, updated_at: AT },
+  },
+  secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
+  secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
   approval_material: {
     schema: materialPartRow,
     keyOf: materialPartKey,

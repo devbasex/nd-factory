@@ -1,3 +1,5 @@
+import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
@@ -19,22 +21,25 @@ import { startForegroundPolling, useForegroundPolling } from "../shared/foregrou
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
-import { ApprovalCards, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
+import { ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals, WaitingBand } from "./approval-panel.tsx";
+import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
 import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
-import { containerOfRow, currentConversation, isContainerStopped, listStateOf } from "./session-list.ts";
+import { containerOfRow, currentConversation, isContainerStopped, isStarting, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
+import { sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
+import { SessionActivity } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
-import { useStatusNow } from "./session-status-view.tsx";
+import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
@@ -55,13 +60,11 @@ type SessionRow = ListRow<"local_sessions.list">;
 type MessageRow = ListRow<"local_messages.list">;
 type LocalClient = RouteClient<"R17">;
 
-// 応答 1 件の読み方。404 は登録解除・本人でない・セッションが消えた、のどれでも「見つかりません」にする
-type Page<T> = { kind: "ok"; items: readonly T[]; next: string | null } | { kind: "notFound" } | { kind: "error" };
-
-function pageOf<T>(reply: Awaited<ReturnType<LocalClient["call"]>>): Page<T> {
+// 応答の 1 件の読み方。404 は登録解除・本人でない・セッションが消えた、のどれでも「見つかりません」にする
+function pageOf<T>(reply: Awaited<ReturnType<LocalClient["call"]>>, index = 0): MessagePage<T> {
   if (reply.kind !== "response") return { kind: "error" };
   if (!reply.result.ok) return reply.status === 404 ? { kind: "notFound" } : { kind: "error" };
-  const first = reply.result.results[0] as { ok: boolean; status?: number; items?: readonly T[]; next_cursor?: string | null } | undefined;
+  const first = reply.result.results[index] as { ok: boolean; status?: number; items?: readonly T[]; next_cursor?: string | null } | undefined;
   if (first === undefined) return { kind: "error" };
   if (!first.ok) return first.status === 403 || first.status === 404 ? { kind: "notFound" } : { kind: "error" };
   return { kind: "ok", items: first.items ?? [], next: first.next_cursor ?? null };
@@ -82,16 +85,18 @@ function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "syst
     case "task_notice":
     case "gap":
     case "file_switch":
+    case "relay_switch":
       return "system";
     default:
       return "other";
   }
 }
 
-// 読み直しても変わらない、単位の指紋。読み直すと変わる番号と、後から足される続き・結果を除いた先頭の文から作る
-const CHANGING: ReadonlySet<string> = new Set(["key", "source", "line", "count", "types", "units", "result", "resultAgentId", "output", "summary", "images"]);
+// 指紋に入れない項目。読み直すと変わる番号と、後から足される続き・結果
+const CHANGING: ReadonlySet<string> = new Set(["key", "lastAt", "outputTokens", "source", "line", "count", "types", "units", "result", "resultAgentId", "output", "summary", "images"]);
 const MARK_CHARS = 500;
-function markOf(unit: DisplayUnit): string {
+/** 読み直しても変わらない、単位の指紋。変わる項目を除いた先頭の文から作る。テストが確かめるために書き出す @internal */
+export function markOf(unit: DisplayUnit): string {
   const text = JSON.stringify(unit, (name, value: unknown) => (CHANGING.has(name) ? undefined : value)).slice(0, MARK_CHARS);
   // 32 ビットの FNV-1a。端末に残るのは数だけで、文は読み戻せない
   return [...text].reduce((hash, char) => Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0, 0x811c9dc5).toString(36);
@@ -108,14 +113,29 @@ function followKeyOf(units: readonly DisplayUnit[]): string | null {
 // ブランチを探す、新しい方のチャンクの数。Claude Code はほとんどの行にブランチを書くので、末尾だけで足りる
 const BRANCH_CHUNKS = 5;
 
+/** 送った文と答えを読む会話の数。切り替わる前の会話へ送ったものは、続きの会話へ渡るまでそのままの ID で残る */
+const INPUT_CONVERSATIONS = 3;
+
+/** 1 つ以上と分かっている要求の並び */
+const itemsOf = <T,>(items: readonly T[]): readonly [T, ...T[]] => items as readonly [T, ...T[]];
+
+const bySession = (agents: readonly SessionRow[]): ReadonlyMap<string, readonly SessionRow[]> =>
+  new Map(agents.map(({ session_id }) => [session_id, agents.filter((row) => row.session_id === session_id)]));
+
 type ReadStatus = "loading" | "ready" | "notFound";
 
-function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string) {
+// rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
+function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null) {
   const transcript = useTranscript(`${machineId}/${containerId}/${sessionId}`);
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
-  const [agents, setAgents] = useState<readonly SessionRow[]>([]);
-  const [status, setStatus] = useState<ReadStatus>("loading");
+  // 会話ごとの、サブエージェントの会話の行。切り替わる前の会話の分は、その会話を読んだときに 1 度だけ読む
+  const [agentsOf, setAgentsOf] = useState<ReadonlyMap<string, readonly SessionRow[]>>(new Map());
+  const knownAgents = useRef(agentsOf);
+  const addAgents = useCallback((found: ReadonlyMap<string, readonly SessionRow[]>) => setAgentsOf((knownAgents.current = new Map([...knownAgents.current, ...found]))), []);
+  // コンテナの ID の形でない URL（PC のシェルの会話を扱っていたころの host など）は、読まずに「見つかりません」にする
+  const exists = CONTAINER_ID_PATTERN.test(containerId);
+  const [status, setStatus] = useState<ReadStatus>(exists ? "loading" : "notFound");
   const [branch, setBranch] = useState<string | null>(null);
   const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
   // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
@@ -132,13 +152,14 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   device.current = io.device;
 
   // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
-  // restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
-  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; gone: boolean }>({
+  // linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
+  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; gone: boolean; linked: boolean }>({
     epoch: -1,
     loaded: false,
     restorable: true,
     newest: null,
-    gone: false,
+    gone: !exists,
+    linked: false,
   });
   // 読み出しと「古い分を読む」の入れ違いで連番の順を崩さない
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -148,11 +169,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     return next;
   }, []);
 
-  const messages = useCallback(
-    async (item: { direction: "older" | "newer"; cursor?: string; agent_id?: string }) =>
-      pageOf<MessageRow>(await client.call("local_messages.list", [{ machine_id: machineId as never, container_id: containerId, session_id: sessionId, ...item }])),
+  // 中継が切り替えた会話を 1 本にして読む。会話ごとの写しは、開いた URL の会話に 1 本の分を置く
+  const reader = useMemo(
+    () => createChainReader(async (id, item) => pageOf<MessageRow>(await client.call("local_messages.list", [{ machine_id: machineId as never, container_id: containerId, session_id: id, ...item }])), sessionId),
     [client, machineId, containerId, sessionId],
   );
+  const linkedRows = useRef(rows);
+  linkedRows.current = rows;
 
   const markGone = useCallback(() => {
     position.current.gone = true;
@@ -182,7 +205,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
           // 先に読めたサーバーの行があれば、それを残す
           setSession((prev) => prev ?? found.rows.session);
           setMachine((prev) => prev ?? found.rows.machine);
-          setAgents((prev) => (prev.length > 0 ? prev : found.rows.agents));
+          if (knownAgents.current.size === 0) addAgents(bySession(found.rows.agents));
         }
         const { items, older } = cache.tail();
         pos.restorable = false;
@@ -194,11 +217,11 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
         }
         setStatus((prev) => (prev === "loading" ? "ready" : prev));
       }),
-    [cache, serial, syncEpoch],
+    [addAgents, cache, serial, syncEpoch],
   );
 
   const loadLatest = useCallback(async () => {
-    const page = await messages({ direction: "older" });
+    const page = await reader.older(null);
     if (page.kind === "notFound") {
       markGone();
       return;
@@ -212,14 +235,15 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     position.current.newest = newestOf(page.items);
     setOlderMore(page.next !== null);
     if (reload.length > 0) position.current.loaded = false;
-  }, [cache, markGone, messages]);
+  }, [cache, markGone, reader]);
 
   const readNewer = useCallback(async () => {
     // 新しい方の行を落としている間は、新しい方へ読まない
     if (latest.current.trimmedAfter !== null) return;
     for (let guard = 0; guard < 20; guard += 1) {
       const cursor = position.current.newest;
-      const page = await messages(cursor === null ? { direction: "older" } : { direction: "newer", cursor: String(cursor) });
+      const page = cursor === null ? await reader.older(null) : await reader.newer(cursor);
+      if (page.kind === "stale") return await loadLatest();
       if (page.kind === "notFound") {
         markGone();
         return;
@@ -238,36 +262,53 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
       }
       if (page.next === null) return;
     }
-  }, [cache, markGone, messages]);
+  }, [cache, loadLatest, markGone, reader]);
 
   // 画面から送った答えと文を読む。サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
   const readInputs = useCallback(async () => {
-    const page = pageOf<LocalInput>(await client.call("local_inputs.list", [{ machine_id: machineId as never, container_id: containerId, session_id: sessionId }]));
-    if (page.kind !== "ok") return;
-    delivering.current = page.items.some((input) => input.state === "pending" || input.state === "claimed");
-    setInputs(page.items);
-  }, [client, machineId, containerId, sessionId]);
+    const ids = reader.recentIds(INPUT_CONVERSATIONS);
+    const reply = await client.call("local_inputs.list", itemsOf(ids.map((id) => ({ machine_id: machineId as never, container_id: containerId, session_id: id }))));
+    const pages = ids.map((_, i) => pageOf<LocalInput>(reply, i));
+    // 前の会話の行は、保存の期限を過ぎて無いことがある
+    if (pages.at(-1)?.kind !== "ok" || pages.some((page) => page.kind === "error")) return;
+    const items = pages.flatMap((page) => (page.kind === "ok" ? page.items : []));
+    delivering.current = items.some((input) => input.state === "pending" || input.state === "claimed");
+    setInputs(items);
+  }, [client, machineId, containerId, reader]);
 
   const read = useCallback(async () => {
     const pos = position.current;
     if (pos.gone) return;
     await restore();
     await cache.prepare(device.current);
-    const sessions = pageOf<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never, container_id: containerId, session_id: sessionId }]));
-    if (sessions.kind === "error") throw new Error("read");
-    const body = sessions.kind === "ok" ? sessions.items.find((row) => row.agent_id === null) : undefined;
+    // 読む間に一覧が届いても、この回は同じつながりで読む
+    const known = linkedRows.current;
+    if (known !== null) {
+      reader.update(known);
+      // 初めてつながりを受けたときに、開いた会話より後の会話があれば、今の会話の最新のページから読む
+      if (!pos.linked && reader.hasAfter(pos.newest)) pos.loaded = false;
+      pos.linked = true;
+    }
+    const [current, ...others] = reader.readIds();
+    const ids = [current!, ...others.filter((id) => !knownAgents.current.has(id))].slice(0, MAX_ITEMS);
+    const reply = await client.call("local_sessions.list", itemsOf(ids.map((id) => ({ machine_id: machineId as never, container_id: containerId, session_id: id }))));
+    const pages = ids.map((_, i) => pageOf<SessionRow>(reply, i));
+    if (pages.some((page) => page.kind === "error")) throw new Error("read");
+    const itemsAt = (i: number): readonly SessionRow[] => (pages[i]?.kind === "ok" ? pages[i].items : []);
+    const body = itemsAt(0).find((row) => row.agent_id === null);
     if (body === undefined) {
       markGone();
       return;
     }
+    // 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す
+    if ((known ?? []).length === 0) reader.update([body]);
     setSession(body);
     if (delivering.current || (body.open_questions ?? []).length > 0) await readInputs();
     // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
     const machines = pageOf<MachineRow>(await client.call("machines.list", [{}]));
     const found = machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === body.machine_id) ?? null) : null;
     setMachine(found);
-    const children = sessions.kind === "ok" ? sessions.items.filter((row) => row.agent_id !== null) : [];
-    setAgents(children);
+    addAgents(new Map(ids.map((id, i) => [id, itemsAt(i).filter((row) => row.agent_id !== null)])));
     await serial(async () => {
       syncEpoch();
       if (!pos.loaded) await loadLatest();
@@ -276,15 +317,17 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     if (pos.gone) return;
     setStatus("ready");
     if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
-    cache.commit({ machine: found, session: body, agents: children } satisfies SessionRows);
-  }, [cache, client, machineId, containerId, sessionId, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
+    cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
+  }, [addAgents, cache, client, machineId, containerId, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
   const polling = useForegroundPolling(read, POLL_MS);
 
   // 端末のデータは画面より後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
   useEffect(() => {
-    if (io.device !== null) void restore().catch(() => {});
-  }, [io.device, restore]);
+    if (io.device === null) return;
+    if (exists) void restore().catch(() => {});
+    else cache.clear(io.device);
+  }, [io.device, restore, exists, cache]);
 
   // 画面を離れるか隠すときに、まだ書いていない分を書く
   useEffect(() => {
@@ -306,7 +349,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
       const cursor = trimmedBefore === null ? oldestSeq : trimmedBefore + 1;
       if (cursor === null) return;
       try {
-        const page = await messages({ direction: "older", cursor: String(cursor) });
+        const page = await reader.older(cursor);
         if (page.kind !== "ok") throw new Error("read");
         cache.older(page.items, cursor, page.next !== null);
         if (page.items.length > 0) await latest.current.prepend(page.items.map(toChunk));
@@ -315,27 +358,30 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
         setOlderFailed(true);
       }
     });
-  }, [cache, messages, serial]);
+  }, [cache, reader, serial]);
 
   const loadNewer = useCallback(async () => {
     await serial(async () => {
       const from = latest.current.trimmedAfter;
       if (from === null) return;
       // 落とした境目のチャンクも含めて読む
-      const page = await messages({ direction: "newer", cursor: String(from - 1) });
+      const page = await reader.newer(from - 1);
       if (page.kind !== "ok") return;
       cache.newer(page.items);
       await latest.current.append(page.items.map(toChunk), page.next === null);
       position.current.newest = newestOf(page.items) ?? position.current.newest;
     });
-  }, [cache, messages, serial]);
+  }, [cache, reader, serial]);
 
   // 最新の 1 ページから読み直す
   const backToLatest = useCallback(async () => {
     await serial(loadLatest);
   }, [serial, loadLatest]);
 
-  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
+  const agents = useMemo(() => [...agentsOf.values()].flat(), [agentsOf]);
+  // 読んだ分より前に、切り替わる前の会話がある
+  const olderConversation = reader.hasBefore(transcript.oldestSeq);
+  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: olderMore || olderConversation, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
 }
 
 type OpenThread = { agentId: string; evict: () => void };
@@ -362,8 +408,8 @@ function createOpenThreads(): OpenThreads {
 // 開いたサブエージェントの会話。本体と同じく末尾の 1 ページから読み、開いている間は 2 秒ごとに新しい方へ読む
 function openSubagent(
   client: LocalClient,
-  scope: { machineId: string; containerId: string; sessionId: string },
-  row: { agent_id: string | null },
+  scope: { machineId: string; containerId: string },
+  row: { agent_id: string | null; session_id: string },
   transcript: () => { epoch: number; openStream(agentId: string): TranscriptStream },
   opened: OpenThreads,
 ): ReturnType<SubagentSource["open"]> {
@@ -378,7 +424,7 @@ function openSubagent(
       let closed = false;
       const call = async (item: { direction: "older" | "newer"; cursor?: string }) =>
         pageOf<MessageRow>(
-          await client.call("local_messages.list", [{ machine_id: scope.machineId as never, container_id: scope.containerId, session_id: scope.sessionId, agent_id: agentId, ...item }]),
+          await client.call("local_messages.list", [{ machine_id: scope.machineId as never, container_id: scope.containerId, session_id: row.session_id, agent_id: agentId, ...item }]),
         );
       const read = async () => {
         // Worker を作り直していたら、この流れの行も消えているので、末尾のページから読み直す
@@ -444,6 +490,19 @@ function useSessionQueue(client: LocalClient, machineId: string, containerId: st
   return row;
 }
 
+// 人の答えを待っている所。問いのカード・承認と質問の行の順に探す。どちらも無ければ、端末が待っているときは「ターミナル」、ほかは一覧を開く帯にする
+const ANSWER_PLACES = [".nd-chat-flow .nd-question-card[data-answered=false]", ".nd-approval-line[data-waiting=true]"];
+
+/** 答える所を画面の中へ送り、フォーカスを移す */
+function goToAnswer(terminalWaiting: boolean): void {
+  const card = ANSWER_PLACES.map((selector) => [...document.querySelectorAll<HTMLElement>(selector)].at(-1)).find((found) => found !== undefined);
+  // カードと行は押せる要素でないので、フォーカスを受けられるようにする
+  if (card !== undefined) card.tabIndex = -1;
+  const target = card ?? document.querySelector<HTMLElement>(terminalWaiting ? ".nd-terminal-menu > button" : ".nd-approval-band > a");
+  target?.scrollIntoView?.({ block: "center" });
+  target?.focus({ preventScroll: true });
+}
+
 /** パネルの URL の値の、実行の詳細を指す値 */
 function runTarget(search: string): { repo: string | null; issue: number | null } {
   const params = new URLSearchParams(search);
@@ -459,10 +518,19 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const location = useLocation();
   const navigate = useNavigate();
   const requested = panelOf(location.search);
-  const s = useLocalSession(client, io, machineId, containerId, sessionId);
-  const { transcript, machine, session } = s;
   const feed = useContext(SessionFeedContext);
-  const { runs } = feed;
+  // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
+  const linked = useMemo(() => conversationWith(feed.rows, { machine_id: machineId, container_id: containerId, session_id: sessionId }), [feed.rows, machineId, containerId, sessionId]);
+  const rows = useMemo(() => (linked === undefined ? [] : [...linked.earlier, linked.row]), [linked]);
+  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows);
+  const { transcript, machine } = s;
+  // 今の会話。送る文・状態・見出しは、どれもこの会話のもの
+  const session = useMemo(() => {
+    if (s.session === null) return null;
+    const at = rows.findIndex((row) => row.session_id === s.session?.session_id);
+    return withEarlier(s.session, rows.slice(0, Math.max(at, 0)));
+  }, [s.session, rows]);
+  const currentId = session?.session_id ?? sessionId;
   const approvals = useSessionApprovals({ client, io, frame, session });
   const queueRow = useSessionQueue(client, machineId, containerId);
   const isSession = SESSION_CONTAINER.test(containerId);
@@ -483,11 +551,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const subagents = useMemo<SubagentSource>(() => {
     const opened = createOpenThreads();
     return {
-      find: (call) => findSubagent({ id: call.id, resultAgentId: call.resultAgentId, containerId, sessionId }, agentsRef.current),
-      open: (row) => openSubagent(client, { machineId, containerId, sessionId }, row, () => transcriptRef.current, opened),
+      find: (call) => {
+        const sessionIds = [...new Set(agentsRef.current.map((row) => row.session_id))];
+        return sessionIds.map((id) => findSubagent({ id: call.id, resultAgentId: call.resultAgentId, containerId, sessionId: id }, agentsRef.current)).find((row) => row !== null) ?? null;
+      },
+      open: (row) => openSubagent(client, { machineId, containerId }, row, () => transcriptRef.current, opened),
       images: (row) => transcriptRef.current.imagesOf(row.agent_id ?? ""),
     };
-  }, [client, machineId, containerId, sessionId]);
+  }, [client, machineId, containerId]);
 
   // 問いへの答えと会話の文。どのカードと欄からの操作も、画面に 1 つの書き込みの入口を通す
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
@@ -501,7 +572,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer") return null;
-    const ids = { machine_id: machineId, container_id: containerId, session_id: sessionId };
+    const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
     return {
       // 端末のキャッシュの古い行には項目が無い
       openQuestions: session.open_questions ?? [],
@@ -512,7 +583,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
       draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
     };
-  }, [session, s.inputs, online, action, machineId, containerId, sessionId, stopped]);
+  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
   const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
@@ -530,20 +601,23 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     // 狭い幅ではパネルが会話を覆うので、閉じて入力欄を見せる
     if (narrow) closePanel();
   };
+  const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} />;
   const composer = (
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
       now={io.clock.epochMs()}
-      delayReason={delayReasonOf(machine, session?.state ?? null)}
+      delayReason={delayReasonOf(machine, session)}
       terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
       preset={preset}
       inputs={s.inputs}
+      history={() => sentTexts(transcript.units, s.inputs)}
       online={online}
       busy={action.busy}
-      send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: sessionId } }, "local.message.sent", onSent)}
+      send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", onSent)}
       withdraw={(inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn")}
       covered={panel !== null && narrow}
+      statusLine={statusLine}
     />
   );
 
@@ -571,14 +645,22 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 
   // 枠の一覧と同じ決め方で、見出しの状態を出す。同じコンテナの前の会話には、コンテナとキューの動きを当てない
   const current = currentConversation(feed.rows.map(({ row }) => row), session);
-  const state = listStateOf(session, {
-    containerStopped: isContainerStopped({ places: machine?.places ?? [] }, session, container),
-    container: current === null || current.session_id === sessionId ? container : null,
+  const isCurrent = current === null || current.session_id === currentId;
+  const containerStopped = isContainerStopped({ places: machine?.places ?? [] }, session, container);
+  const listed = listStateOf(session, {
+    containerStopped,
+    container: isCurrent ? container : null,
     queueRunning: (queueCounts(queueRow?.queue ?? null)?.running ?? 0) > 0,
   });
+  // この会話で人を待っているもの。承認はこの画面が読んだもの、ほかの種類は枠の一覧と同じ値を使う
+  const waitingItems = (feed.bell ?? []).filter(({ place, about }) => about.type !== "approval" && place !== null && place.machine_id === machineId && place.container_id === containerId && place.session_id === currentId);
+  const state = waitingItems.length > 0 ? "attention" : listed;
   const units = transcript.units;
-  // ホストの会話には、収集コンテナの文言を出さない
-  const notices = machine === null ? [] : machineNotices(machine).filter((n) => n.kind !== "collector" || containerId !== "host");
+  const behind = transcript.trimmedAfter !== null;
+  const onOpenQueue = () => {
+    if (!narrow) pane.setClosed(false);
+  };
+  const notices = machine === null ? [] : machineNotices(machine);
   const items = units.map((unit) => ({
     key: unit.key,
     mark: () => markOf(unit),
@@ -595,9 +677,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       </li>
     ),
   }));
-  const behind = transcript.trimmedAfter !== null;
+  const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   // 人がまだ何も頼んでいない会話には、開始の画面を出す
-  const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command");
+  const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command" || unit.kind === "relay_switch");
+  const hasOlder = transcript.hasOlder || s.olderMore;
 
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
@@ -618,9 +701,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             queue={queueRow?.queue ?? null}
             search={location.search}
             session={isSession}
-            onOpen={() => {
-              if (!narrow) pane.setClosed(false);
-            }}
+            onOpen={onOpenQueue}
           />
         </div>
         {machine === null ? null : (
@@ -656,20 +737,38 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 olderLabel={t("local.session.older")}
                 dataState="messages"
                 followKey={followKeyOf(units)}
-                onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
+                onLoadOlder={hasOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}
                 layoutKey={panel}
-                items={items}
+                items={!hasOlder && linked?.expired === true && units.length > 0 ? [expiredNote, ...items] : items}
                 dock={
                   <>
                     <ActionNotes action={action} online={online} />
-                    {approvals.waiting.length === 0 ? null : (
-                      <p className="nd-approval-band">
-                        <Link to={{ search: withPanel(location.search, { panel: "queue" }) }}>{t("local.approval.band", { count: approvals.waiting.length })}</Link>
-                      </p>
+                    <WaitingBand approvals={approvals.waiting} items={waitingItems} session={isSession} />
+                    <SessionActivity
+                      source={{
+                        online,
+                        machine,
+                        session,
+                        stopped: containerStopped || isStarting(container),
+                        queue: isCurrent ? (queueRow?.queue ?? null) : null,
+                        approvalsWaiting: approvals.waiting.length > 0,
+                        units: behind ? [] : units,
+                      }}
+                      clock={io.clock}
+                      queueSearch={withPanel(location.search, { panel: "queue" })}
+                      onOpenQueue={onOpenQueue}
+                      onAnswer={() => goToAnswer(session.state?.terminal_waiting === true)}
+                    />
+                    {session.role === "conductor" ? (
+                      <>
+                        <p className="nd-note">{t("local.session.readOnly")}</p>
+                        {statusLine}
+                      </>
+                    ) : (
+                      composer
                     )}
-                    {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
                   </>
                 }
               >
@@ -680,7 +779,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                     <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
                   </p>
                 ) : null}
-                <ApprovalCards client={client} io={io} approvals={approvals} />
+                <ApprovalLines approvals={approvals} />
               </ConversationFlow>
             </SessionRepoContext>
           </QuestionAnswersContext>
@@ -690,17 +789,15 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       {panel === null ? null : (
         <SidePanel key={panel} kind={panel} auto={requested === null} onClose={closePanel}>
           {panel === "approval" || panel === "question" ? (
-            <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} />
+            <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              runs={runs.filter((run) => run.machine_id === machineId)}
               queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} now={stopped && queueRow !== null ? Date.parse(queueRow.received_at) : now} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel
               waiting={approvals.waiting}
-              runs={runs.filter((run) => run.machine_id === machineId)}
               detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} {...runTarget(location.search)} search={location.search} /> : null}
             />
           ) : null}

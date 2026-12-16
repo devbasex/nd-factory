@@ -66,8 +66,8 @@ export type TitleManagerDeps = {
 export type TitleManager = {
   /** 間隔が来ていれば、裏で会話ログを読み、要る会話のタイトルを作る。`enabled` が偽なら、モデルを呼ばず、前に作ったタイトルも使わない */
   poll(logs: readonly TitleLog[], enabled: boolean): void;
-  /** 会話のタイトル。無ければ null、まだ読み終えていなければ undefined */
-  titleOf(containerId: string, sessionId: string): string | null | undefined;
+  /** 会話のタイトル。無ければ null、まだ読み終えていなければ undefined。`earlier`（続きを受けた前の会話。古い順）で人が付けた名前も引き継ぐ */
+  titleOf(containerId: string, sessionId: string, earlier?: readonly string[]): string | null | undefined;
   records(): readonly TitleRecord[];
   /** 始めた処理が終わるまで待つ */
   idle(): Promise<void>;
@@ -128,12 +128,13 @@ export function createTitleManager(deps: TitleManagerDeps): TitleManager {
   let polledAt: number | null = null;
   let running: Promise<void> | null = null;
 
-  const titleOf: TitleManager["titleOf"] = (containerId, sessionId) => {
+  const titleOf: TitleManager["titleOf"] = (containerId, sessionId, earlier = []) => {
     const key = keyOf(containerId, sessionId);
     const scan = scans.get(key);
     if (scan === undefined || !scan.done) return undefined;
     const made = enabled ? (records.get(key)?.title ?? null) : null;
-    return oneLine(scan.source.custom, SESSION_TITLE_MAX) ?? made ?? oneLine(scan.source.ai, SESSION_TITLE_MAX);
+    const custom = [...earlier, sessionId].map((id) => scans.get(keyOf(containerId, id))?.source.custom ?? null).findLast((name) => name !== null) ?? null;
+    return oneLine(custom, SESSION_TITLE_MAX) ?? made ?? oneLine(scan.source.ai, SESSION_TITLE_MAX);
   };
 
   const readLogs = async (logs: readonly TitleLog[]): Promise<void> => {

@@ -27,6 +27,7 @@ import { useMedia } from "../screens/documents/media.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
+import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
@@ -38,6 +39,7 @@ import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
 import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
+import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
@@ -51,6 +53,7 @@ import { UpdateNotice } from "../ui/update-notice.tsx";
 import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
 import type { AppUpdate } from "../sw/update.ts";
+import { type AllowedDomainsState, useAllowedDomains } from "./allowed-domains.ts";
 import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceProblem, DeviceProblemBanner, keepOpening } from "./device-problem.tsx";
@@ -129,6 +132,21 @@ const SettingsContext = createContext<((settings: DisplaySettings) => void) | un
 // R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
 const LinkContext = createContext<LinkLogin | undefined>(undefined);
 
+// 確認のダイアログからの、許可されたドメインの登録の失敗。リンクは開いた後なので、帯で知らせる
+const AllowFailedContext = createContext<Pick<AllowedDomainsState, "failed" | "dismiss">>({ failed: null, dismiss: () => {} });
+
+function AllowFailedBanner() {
+  const { t } = useI18n();
+  const { failed, dismiss } = useContext(AllowFailedContext);
+  if (failed === null) return null;
+  return (
+    <div className="nd-banner" role="status" data-part="allow-failed">
+      <span>{t("externalLink.notAllowed", { domain: failed.domain, reason: t(failed.reason) })}</span>
+      <Button onClick={dismiss}>{t("common.close")}</Button>
+    </div>
+  );
+}
+
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
 
@@ -159,6 +177,7 @@ function Banner({ online }: { online: boolean }) {
         onDismiss={view?.dismiss}
       />
       <DeviceProblemBanner problem={problem} resignIn={signout} />
+      <AllowFailedBanner />
       {view === undefined ? null : (
         <HeldListDialog
           store={view.heldStore}
@@ -485,7 +504,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={route.id === "R2" || (route.id === "R22" && !new URLSearchParams(search).has("path")) ? "list" : "main"}
       sidePane={choice.side}
-      sideControls={<SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />}
+      sideControls={
+        <>
+          {paned ? <WaitingLink items={feed.bell} place="side" /> : null}
+          <SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />
+        </>
+      }
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
@@ -500,16 +524,18 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           feed={feed}
           teamId={teamId}
           owned={owned}
-          onMachineList={() => {
-            choice.setTeam(null);
-            choice.setMode("machine");
-          }}
           onTeamList={choice.setTeam}
           side={paned ? choice.side : null}
         />
       }
       // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
-      bell={<Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />}
+      bell={
+        <>
+          {/* 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く */}
+          {paned ? null : <WaitingLink items={feed.bell} place="header" />}
+          <Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />
+        </>
+      }
       side={
         route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
@@ -567,6 +593,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     () => router.state.location.key,
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
+  const [clock] = useState(() => deps.clock ?? createClock());
+  const [linkClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const allowed = useAllowedDomains(linkClient, routeId === "R1", online, clock);
   const [device, setDevice] = useState<DeviceView>();
   const [feed, setFeed] = useState(NO_FEED);
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
@@ -621,7 +650,11 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>
-                  <RouterProvider router={router} />
+                  <AllowedDomainsContext value={allowed.value}>
+                    <AllowFailedContext value={allowed}>
+                      <RouterProvider router={router} />
+                    </AllowFailedContext>
+                  </AllowedDomainsContext>
                 </FrameChoiceContext>
               </SetupContext>
             </SessionFeedContext>
