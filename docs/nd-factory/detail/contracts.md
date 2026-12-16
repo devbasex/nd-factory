@@ -5,7 +5,7 @@ covers:
   - "packages/contracts/generated/**"
   - "packages/contracts/schema/**"
   - "packages/contracts/scripts/**"
-  - "packages/contracts/src/*"
+  - "packages/contracts/*/*.ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/fields.ts"
   - "packages/contracts/src/operations/index.ts"

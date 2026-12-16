@@ -552,6 +552,20 @@ describe("appPermissionsBoundary", () => {
     },
   );
 
+  // シークレットの値の鍵は、関数が直に呼ぶ（#754）。設置の外の鍵と、用途の文脈の無い呼び出しは許さない
+  it.each(["kms:Encrypt", "kms:Decrypt"])("直の %s は、この設置のタグの鍵を、用途がシークレットの文脈で使うときだけ許す", (action) => {
+    const secret = { "kms:EncryptionContext:purpose": "secret" };
+    expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), ...secret })).toBe(true);
+    expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:EncryptionContext:purpose": "other" })).toBe(false);
+    expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "other", "test"), ...secret })).toBe(false);
+    expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "prod"), ...secret })).toBe(false);
+    expect(allows(doc, action, KEY, secret)).toBe(false);
+  });
+
+  it.each(["kms:GenerateDataKey", "kms:ReEncryptFrom", "kms:DescribeKey"])("%s は、用途がシークレットの文脈があっても直には許さない", (action) => {
+    expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:EncryptionContext:purpose": "secret" })).toBe(false);
+  });
+
   // API の ID は CloudFormation が付けるので名前で限れない。この設置のアカウントとリージョンの、この設置の名前のステージの接続の経路に限る。
   // ステージの名前を設置で分けるので、同じアカウントの別の設置の接続は境界の外になる
   it("execute-api:ManageConnections は、この設置の名前のステージの接続の経路だけに許す", () => {
