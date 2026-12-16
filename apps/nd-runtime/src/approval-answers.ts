@@ -109,7 +109,7 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
   };
 
   /** リリースの確認の答え（issue が null）と、Issue の承認の答えで違うところ */
-  type Lane = {
+  type AnswerRoute = {
     readonly retry: Retry;
     readonly read: () => Promise<readonly (Approval | ReleaseApproval)[] | null>;
     /** 答えを打ってよい NDF か */
@@ -118,7 +118,7 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     /** 打てなかったと分かれば、待たずに理由を返すか */
     readonly failFast: boolean;
   };
-  const laneOf = (i: RunAnswer, place: { path: string; ndf: CommandRunner }): Lane => {
+  const routeOf = (i: RunAnswer, place: { path: string; ndf: CommandRunner }): AnswerRoute => {
     const { issue } = i;
     if (issue === null) {
       return {
@@ -143,20 +143,20 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
   const answerRun = async (i: RunAnswer): Promise<ApprovalAnswerResult | null> => {
     const place = await placeOf(i);
     if (typeof place === "string") return failed(i, "launch_failed", place);
-    const lane = laneOf(i, place);
-    const approvals = await lane.read();
+    const route = routeOf(i, place);
+    const approvals = await route.read();
     if (approvals === null) return null;
     const waiting = approvals.find((a) => a.issue === i.issue && a.digest === i.digest);
     const before = await recordOf(i);
     // 打った後に待たなくなったか、別の承認を待つようになったら、渡っている。届いたことは、待っている承認の知らせを受けた API が決める
     if (waiting === undefined) return before === undefined ? failed(i, "approval_changed", null) : null;
-    const next = retryOf(before, lane.retry);
+    const next = retryOf(before, route.retry);
     if (next === "wait") return null;
     if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
-    if (!(await lane.usable())) return failed(i, "answer_unavailable", null);
-    const ran = await recorded(i, before, () => lane.run(waiting));
+    if (!(await route.usable())) return failed(i, "answer_unavailable", null);
+    const ran = await recorded(i, before, () => route.run(waiting));
     // 打てなかったと分かれば、待たずに理由を返す
-    return lane.failFast && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
+    return route.failFast && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
   };
 
   /**
