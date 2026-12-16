@@ -2233,6 +2233,10 @@
         "status": 403
       },
       {
+        "code": "local_machine_read_only",
+        "status": 409
+      },
+      {
         "code": "question_closed",
         "status": 409
       },
@@ -2755,6 +2759,122 @@
     ],
 
     "dev_containers.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "secrets.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "name_taken",
+        "status": 409
+      },
+      {
+        "code": "name_not_allowed",
+        "status": 400
+      },
+      {
+        "code": "value_too_long",
+        "status": 400
+      },
+      {
+        "code": "cloud_key_not_allowed",
+        "status": 400
+      }
+    ],
+
+    "secrets.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "value_too_long",
+        "status": 400
+      },
+      {
+        "code": "cloud_key_not_allowed",
+        "status": 400
+      }
+    ],
+
+    "secrets.delete": [
       {
         "code": "item_invalid",
         "status": 400

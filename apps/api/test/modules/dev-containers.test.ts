@@ -98,6 +98,14 @@ describe("ハートビートの dev_containers", () => {
     expect(machineRowNow(e)).toMatchObject({ paused: false });
   });
 
+  it("送信と回答の許しをマシンの行に残す。載せない前の版に戻ったら、許していないものに戻す（#794）", async () => {
+    const e = await newEnv();
+    const first = await register(e, { dev_container_input: true });
+    expect(machineRowNow(e)).toMatchObject({ dev_container_input: true });
+    expect((await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() })).statusCode).toBe(200);
+    expect(machineRowNow(e)).toMatchObject({ dev_container_input: false });
+  });
+
   it("持ち主の選びを応答で渡す。知らせた一覧から消えたコンテナの選びは落とす", async () => {
     const e = await newEnv();
     const first = await register(e, { dev_containers: [container("dev-1")] });

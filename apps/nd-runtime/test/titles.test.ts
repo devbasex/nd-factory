@@ -111,7 +111,7 @@ describe("会話ログに書かれたタイトル", () => {
 
   it("セッションのコンテナが渡す名前は人が付けた名前にせず、その後も人が付けた名前を残す", async () => {
     await writeFile(path, aiTitle("要約") + customTitle("session"));
-    const container = world([], { containerId: "ses_1" });
+    const container = world([], { containerId: "ses_0190a0b0-0000-7000-8000-000000000001" });
     await container.poll();
     expect(container.title()).toBe("要約");
     await appendFile(path, customTitle("人が付けた名前") + customTitle("session"));

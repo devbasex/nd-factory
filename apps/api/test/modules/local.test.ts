@@ -1349,10 +1349,13 @@ describe("手元の入力（local_inputs.*）", () => {
   let keys = 0;
   const create = (e: Env, over: Record<string, unknown> = {}, principal?: Principal) =>
     call(e, "local_inputs.create", { ...sessionItem(), question_id: QUESTION, answers: ["はい"], idempotency_key: `0190a0b0-0000-7000-8000-${String((keys += 1)).padStart(12, "0")}`, ...over }, principal);
+  const machineAt = (e: Env) => e.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` });
+  const allowInput = (e: Env, input: boolean) => e.table.seed("local", { ...machineAt(e), dev_container_input: input } as never);
   const opened = (over: Partial<LocalSessionRow> = {}): Env => {
     const e = env();
     // 書く操作は、ログインと利用者を結ぶ行を確かめる。human() はどの人も同じログインの印を持つので、持ち主のものを置く
     e.table.seed("users", { pk: "COGNITO#acme-sub-1", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-1", user_id: OWNER, bound_auth_time: "2026-12-11T03:00:00.000Z" });
+    allowInput(e, true);
     seedSession(e, { open_questions: [QUESTION], ...over });
     return e;
   };
@@ -1415,6 +1418,23 @@ describe("手元の入力（local_inputs.*）", () => {
     expect(await dispatch(callOf("local_inputs.create", item, delegation(OWNER, { projectIds: [PRJ], localMachines: true })), e.deps)).toMatchObject({ kind: "problem", status: 403, reason: "human_only" });
     expect(inputRows(e)).toHaveLength(1);
     expect(await create(opened({ role: "conductor" }), message)).toMatchObject({ ok: false, status: 403, reason: "local_readonly" });
+  });
+
+  it("PC で許していないマシンの開発コンテナの会話へは、答えも文も 409 local_machine_read_only で断る。セッションのコンテナの会話と、読むことは断らない（#794）", async () => {
+    const message = { question_id: null, answers: ["テストも足して"] };
+    const refused = { ok: false, status: 409, reason: "local_machine_read_only" };
+    for (const [machine, over] of [["許していない", { dev_container_input: false }], ["前の版のまま", { dev_container_input: undefined }]] as const) {
+      const e = opened();
+      const { dev_container_input: _removed, ...row } = { ...machineAt(e) };
+      e.table.seed("local", { ...row, ...(over.dev_container_input === undefined ? {} : over) } as never);
+      expect(await create(e), machine).toMatchObject(refused);
+      expect(await create(e, message), machine).toMatchObject(refused);
+      expect(inputRows(e)).toEqual([]);
+      expect(await call(e, "local_inputs.list", sessionItem())).toMatchObject({ ok: true, items: [] });
+    }
+    const ses = opened({ container_id: id("ses", 1) });
+    allowInput(ses, false);
+    expect(await create(ses, { ...message, container_id: id("ses", 1) })).toMatchObject({ ok: true });
   });
 
   describe("応答の停止（#765）", () => {
@@ -1512,7 +1532,8 @@ describe("同じ持ち主の 2 台のマシン（#403）", () => {
   function twoMachines() {
     const e = env();
     e.table.seed("users", { pk: "COGNITO#acme-sub-1", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-1", user_id: OWNER, bound_auth_time: "2026-12-11T03:00:00.000Z" });
-    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, SECOND, { name: "acme-laptop" })));
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, SECOND, { name: "acme-laptop", dev_container_input: true })));
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH, { dev_container_input: true })));
     e.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, active: 2 }));
     for (const [machineId, byte] of [[MCH, 1], [SECOND, 2]] as const) {
       seedSession(e, { machine_id: machineId, open_questions: machineId === MCH ? [QUESTION] : [] });

@@ -19,6 +19,7 @@ export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";
+import { SECRET_OPERATIONS } from "./secrets.ts";
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";
@@ -43,6 +44,7 @@ export const OPERATIONS = [
   ...SESSION_CONTAINER_OPERATIONS,
   ...NDF_AUTH_OPERATIONS,
   ...DEV_CONTAINER_OPERATIONS,
+  ...SECRET_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...ORGANIZER_OPERATIONS,

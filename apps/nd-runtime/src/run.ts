@@ -31,7 +31,7 @@ import {
   type TitleScan,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -123,7 +123,6 @@ import {
 } from "./status.ts";
 import { watchFiles } from "./tail.ts";
 import { interruptResponse, terminalAwaitsChoice } from "./terminal.ts";
-import { isSessionContainer } from "./title-source.ts";
 import { createTitleManager, type TitleLog } from "./titles.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
 
@@ -435,8 +434,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let devPollAtMs = 0;
   let devPolling = false;
   const devDeps: DevContainerDeps = { docker: collector.docker, uid: io.uid, collectorName: collector.name, signal };
+  const devChoices = await readDevContainerChoices(dir);
   /** 持ち主が PC で自分のものとして選んだコンテナ。持ち主の判定に使う */
-  let devAdded: ReadonlySet<string> = new Set((await readDevContainerChoices(dir)).added);
+  let devAdded: ReadonlySet<string> = new Set(devChoices.added);
+  /** 開発コンテナの会話への、画面からの送信と回答を、持ち主が PC で許しているか。最後に 2xx を受けた値と違えば、待たずに知らせる */
+  let devInput = devChoices.input;
+  let sentDevInput: boolean | null = null;
+  /** この回に読めなかった開発コンテナ（会話のコンテナの ID）。問いと会話の今の状態が分からない */
+  let devUnread: ReadonlySet<string> = new Set();
   const devRelay = createDevContainerRelay({
     ...devDeps,
     bundlePath: collector.bundlePath,
@@ -759,17 +764,27 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const state = interrupted.get(input_id);
       return state === undefined ? [] : [{ input_id, state }];
     });
-    // 収集コンテナで読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ。
-    // 画面から表示を始めた開発コンテナの会話は、まだ画面からの答えと文を受けないので、いつも渡せなかったと返す
-    const known = inputs.filter(({ container_id }) => devRelay.knows(container_id) || collectorOk);
+    // 読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ
+    const readNow = ({ container_id }: MachineInput): boolean => (devRelay.knows(container_id) ? !devUnread.has(container_id) : collectorOk);
+    const known = inputs.filter(readNow);
     const answers = planAnswers(known, questions);
     const messages = planMessages(known, messageStates, relayed.view(now()));
-    return { results: [...stopped, ...answers.results, ...messages.results], answers: answers.place, messages: messages.place };
+    const results = [...answers.results, ...messages.results];
+    // 持ち主が PC で許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
+    const isRefused = (input: MachineInput): boolean => !devInput && !isSessionContainer(input.container_id);
+    const refused = inputs.flatMap((input): InputResult[] => {
+      if (!isRefused(input) || input.interrupt === true || (input.state !== "pending" && !readNow(input))) return [];
+      return [{ input_id: input.input_id, state: results.some((r) => r.input_id === input.input_id && r.state === "delivered") ? "delivered" : "failed" }];
+    });
+    const refusedIds = new Set(inputs.filter(isRefused).map((input) => input.input_id));
+    const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);
+    return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter(allowed) };
   };
-  const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> => answerOnce(collector, input, answer);
+  const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> =>
+    devRelay.knows(input.container_id) ? devRelay.answer(devAdded, input, answer) : answerOnce(collector, input, answer);
   const putMessageAt = async (input: MachineInput, message: SessionMessage | null): Promise<boolean> => {
     const { container_id, session_id } = input;
-    const state = await messageOnce(collector, input, message);
+    const state = await (devRelay.knows(container_id) ? devRelay.message(devAdded, input, message) : messageOnce(collector, input, message));
     if (state === null) return false;
     messageStates = [...messageStates.filter((known) => known.container_id !== container_id || known.session_id !== session_id), { container_id, ...state }];
     return true;
@@ -809,6 +824,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const unreported =
       (!paused && changedQueues().length > 0) ||
       devContainersDue() ||
+      devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
       endedSessions().length > 0 ||
       reportedAll().some(isUnreported);
@@ -956,6 +972,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       // 会話を送らない設定（muted）でも、セッションの承認は知らせる。変わらなくても毎回載せるので、サーバーが 1 回の書き込みに失敗しても次の回が同じ所から続く
       ...(paused || placeApprovals === null ? {} : { approvals_waiting: waitingPlaces(placeApprovals) }),
       paused,
+      dev_container_input: devInput,
       collector: collectorState,
       no_organizer: containerScan?.noOrganizer ?? true,
       rejected_sessions: rejected.filter((item) => item.scope === "session").length,
@@ -992,9 +1009,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     collectorState = "unavailable" in result ? result.unavailable : "running";
     if (!("unavailable" in result)) {
       collectorLast = result;
-      questions = result.questions ?? [];
-      messageStates = result.messages ?? [];
     } else if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
+    devUnread = new Set(devReads.flatMap((read) => (read.fresh ? [] : [read.containerId])));
+    // 収集コンテナを読めなかった回は、その分を前の値のままにする
+    const ofCollector = ({ container_id }: { container_id: string }): boolean => !devIds.has(container_id);
+    const collected = "unavailable" in result ? { questions: questions.filter(ofCollector), messages: messageStates.filter(ofCollector) } : result;
+    questions = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.questions ?? []);
+    messageStates = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.messages ?? []);
     const fresh = [...("unavailable" in result ? [] : [result]), ...devReads.flatMap((read) => (read.fresh ? [read.result] : []))];
     containerChanged = new Map(fresh.flatMap((r) => r.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
     const { probes, reads } = splitProbes(fresh.flatMap((r) => r.reads));
@@ -1015,8 +1036,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           },
         },
       );
-      // 画面からの文を受けない開発コンテナの会話は、切り替えを待たせない
-      relayed.update(containerScan.reported.filter((notice) => !devRelay.knows(notice.containerId)), messageStates, now());
+      relayed.update(containerScan.reported, messageStates, now());
       // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）。表示をやめた開発コンテナの残りは送らない
       const active = new Set(devReads.map((read) => read.containerId));
       const sendable = previousConvs.filter((conv) => !devIds.has(conv.containerId) || active.has(conv.containerId));
@@ -1197,6 +1217,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     markStatusesSent(pendingStatuses().slice(0, body.statuses?.length ?? 0));
     for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
+    sentDevInput = body.dev_container_input ?? null;
     if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
     await persist();
     await afterOk();
@@ -1580,6 +1601,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted === true) break;
       try {
         await checkPause();
+        devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());
         pollDevContainers(now());
         if (!muted && !paused) await pollTitles();

@@ -76,6 +76,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   // 読む操作と形の未定の操作は省くと "item"。形の決まった書く操作は省けない（resolveSameTarget）
   sameTarget?: SameTarget;
   resultOnlyField?: string | null;
+  secretFields?: readonly string[];
   onceOnly?: readonly string[];
   item: I;
   result: R;
@@ -113,6 +114,9 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // 結果の照会（保存済みの結果を知るためだけの送り直し）を表すアイテムの項目の名前。持たない操作は null。
   // この項目はアイテムのフィンガープリントに入れないため、1 回目の要求と照会は同じ冪等キーの行に当たる
   readonly resultOnlyField: string | null;
+  // 冪等の鍵の指紋に入れないアイテムの項目。短い秘密の値は、残した SHA-256 から総当たりで当てられる。
+  // 同じ鍵で値だけを替えた送り直しは見分けられず 1 回目の結果を返すため、呼び手は値を打ち直すたびに鍵を替える
+  readonly secretFields: readonly string[];
   // 1 回だけ返す値（委任の token など）の、成功の結果の中の場所（"item.token" の形）。冪等の鍵の 2 回目はこの場所だけを null にする
   readonly onceOnly: readonly string[];
   readonly item: I;
@@ -676,6 +680,13 @@ function checkResultOnlyField({ name, idempotencyKey, item, resultOnlyField: fie
   if (!isPending(item) && schemasAt(item, [field]).length === 0) fail(name, "結果の照会の項目がアイテムに無い");
 }
 
+// 指紋に入れない項目は、冪等キーと秘密の値を受ける印を持つ操作だけが持ち、アイテムの形にある。診断には項目の名前の値を載せない
+function checkSecretFields({ name, idempotencyKey, secretInput, item, secretFields }: Pick<OperationDef, "name" | "idempotencyKey" | "secretInput" | "item" | "secretFields">): void {
+  if (secretFields.length === 0) return;
+  if (!idempotencyKey || !secretInput) fail(name, "指紋に入れない項目は、冪等キーを持ち、秘密の値を受ける操作だけが持つ");
+  if (!isPending(item) && secretFields.some((field) => schemasAt(item, [field]).length === 0)) fail(name, "指紋に入れない項目がアイテムに無い");
+}
+
 // 定義の項目のうち、sameTarget より前に並ぶものと後に並ぶもの。sameTarget は検査の後に resolveSameTarget で決めるため、
 // 既定の値を埋めた中間の値は sameTarget を除いて組み、定義はこの 2 つの間へ sameTarget を挟んで鍵の順を保つ
 type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
@@ -702,6 +713,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   };
   const tail: Pick<OperationDef<N, I, R>, TailFields> = {
     resultOnlyField: def.resultOnlyField ?? null,
+    secretFields: def.secretFields ?? [],
     onceOnly: def.onceOnly ?? [],
     item: def.item,
     result: def.result,
@@ -726,6 +738,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkResult(filled);
   checkOnceOnly(filled);
   checkResultOnlyField(filled);
+  checkSecretFields(filled);
   checkFields(filled);
   checkAfter(filled);
   checkTargetId(filled);

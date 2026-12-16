@@ -50,7 +50,7 @@ flowchart TB
 | --- | --- | --- |
 | `packages/contracts/` | スキーマの正本。操作・テーブルの行・環境変数・終了コードの形 | [contracts](detail/contracts.md) |
 | `packages/core/` | 認証・認可・冪等・記録など、どの操作も同じに行うこと | [core](detail/core.md)・[API の起点と認可](detail/api.md) |
-| `apps/api/` | 利用者・チーム・プロジェクト・承認・手元のマシンと会話の処理、DB の用意、Lambda の起点 | [サインイン](detail/signin.md)・[チーム](detail/users-and-teams.md)・[承認と通知](detail/decisions.md)・[マシン](detail/machines.md)・[データベース](detail/database.md) |
+| `apps/api/` | 利用者・チーム・プロジェクト・承認・シークレット・手元のマシンと会話の処理、DB の用意、Lambda の起点 | [サインイン](detail/signin.md)・[チーム](detail/users-and-teams.md)・[承認と通知](detail/decisions.md)・[シークレット](detail/secrets.md)・[マシン](detail/machines.md)・[データベース](detail/database.md) |
 | `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[文書ビューア](detail/documents.md)・[仕事のリポジトリ](detail/work-repository.md)・[手元の会話](detail/local-conversation.md) |
 | `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、画面からの答えと文を渡す。画面からの指示で `ndf run` を起動し、止める | [マシン](detail/machines.md)・[ランナー](detail/runner.md) |
 | `infra/` | AWS のスタック・反映のパイプライン・設置のコマンド | [スタック](detail/app-stack.md)・[パイプライン](detail/pipeline.md)・[設置](detail/setup.md) |
@@ -121,7 +121,7 @@ sequenceDiagram
 | --- | --- | --- |
 | DynamoDB のサービスのテーブル | 利用者・チーム・プロジェクト・承認の依頼・冪等・操作の記録。持ち主のモジュールごとに分ける | 使った分だけの課金で、VPC の外から届く |
 | DynamoDB の `local` | 手元の会話の本文と、セッションのキューを 30 日（[仕事のリポジトリの相談](detail/work-repository.md#会話を残す長さ) は 7 日） | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
-| DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。今は器だけがあり、登録と受け渡しはこれから | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
+| DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。登録の操作まであり、画面と受け渡しはこれから | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
 | Aurora PostgreSQL（進行テーブルの DB） | ホステッドの実行で NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使う側はこれから | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
 | 端末の IndexedDB | 暗号化したログイン情報と、画面が受け取った写し | つながらなくても読めるようにする（Value 3）。平文で残さない |
@@ -362,10 +362,11 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
 | F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | 版を選んで Markdown と HTML を読み、検索できる（[文書ビューア](detail/documents.md)） |
 | F39 | NDF の設定を、ユーザー・所有PC・コンテナ・リポジトリのスコープごとに読み、追加・編集・削除する | 本人。読むだけなら、範囲を選んだ委任も | S17 | これから（[ndf設定](detail/web-screens.md#ndf設定)） |
-| F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる | F27 と同じ | S17 | 使える。画面からの送信と回答はこれから（[開発コンテナを作り直さずに表示する](detail/machines.md#開発コンテナを作り直さずに表示する)） |
+| F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/machines.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | これから（[ミッションモード](mission-mode.md#最初の画面)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
 | F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[仕事のリポジトリとテーマ](detail/work-repository.md)）。相談のコンテナと push は API と nd ランタイムまでできた。相談の画面・開発へ渡すはこれから（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[自分の仕事を進める場](mission-work.md)） |
+| F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 登録・変更・削除は API からできる。画面と、セッションへの受け渡しはこれから（[シークレットの管理](detail/secrets.md)） |
 
 F9・F10・F13 は欠番で、使い回さない。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

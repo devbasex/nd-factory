@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { type DevContainerHints, devContainersCommand, type ProbeCache, readDevContainerChoices, scanDevContainers } from "../src/dev-containers.ts";
+import { type DevContainerHints, devContainersCommand, devContainersInputCommand, type ProbeCache, readDevContainerChoices, scanDevContainers } from "../src/dev-containers.ts";
 import { writeState } from "../src/state.ts";
 import { fakeIo, MACHINE_ID } from "./support.ts";
 
@@ -153,7 +153,20 @@ describe("nd-runtime dev-containers", () => {
     expect(lineOf(excluded, "run-by-hand")).toContain("自分のコンテナと確認できません");
     expect(lineOf(excluded, "db")).toContain("Claude Code がありません");
     expect(lineOf(excluded, "nd-session")).toContain("nd ランタイムが作成した");
-    expect(await readDevContainerChoices(dir)).toEqual({ added: [], rechecked_at: 7 });
+    expect(await readDevContainerChoices(dir)).toEqual({ added: [], rechecked_at: 7, input: false });
+    expect(out.at(-1)).toContain("許可していません");
+  });
+
+  it("input on と off で送信と回答の許しを替え、add で選んだものを保つ。登録していなければ断る（#794）", async () => {
+    await command("run-by-hand");
+    const set = (input: boolean, at = dir) => devContainersInputCommand(at, input, fakeIo({ home: at }).io);
+    expect(await set(true)).toBe(0);
+    expect(await readDevContainerChoices(dir)).toEqual({ added: [idOf(3)], rechecked_at: 7, input: true });
+    // 一覧の見直しは、許しを替えない
+    expect((await command(null)).out.at(-1)).toContain("許可しています");
+    expect(await set(false)).toBe(0);
+    expect(await readDevContainerChoices(dir)).toMatchObject({ added: [idOf(3)], input: false });
+    expect(await set(true, join(dir, "unregistered"))).toBe(1);
   });
 
   it("add は、コンテナを ID で覚えて一覧に出す。同じ名前で作り直したものは含めない", async () => {

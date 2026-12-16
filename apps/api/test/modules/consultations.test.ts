@@ -36,7 +36,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
   w.project(WORK, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" }));
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));
-  const machine = (over: Partial<MachineRow> = {}, machineId: Id<"mch"> = MCH) => w.machine(machineId, OWNER, { containers: "ready", runtime_version: "0.7.0", ...over });
+  const machine = (over: Partial<MachineRow> = {}, machineId: Id<"mch"> = MCH) => w.machine(machineId, OWNER, { containers: "ready", runtime_version: "0.8.0", ...over });
   machine();
   machine({}, MCH2);
   const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, web: true, ...over });
@@ -101,7 +101,7 @@ describe("相談を始める", () => {
 
   it("相談を扱えない前の版には、始めさせず、指示も渡さない", async () => {
     const at = setup();
-    at.machine({ runtime_version: "0.6.3" });
+    at.machine({ runtime_version: "0.7.0" });
     expect(await at.consult()).toEqual(refusal(409, "runtime_outdated"));
     at.machine();
     const session = (await at.consult()).item["session_id"] as string;

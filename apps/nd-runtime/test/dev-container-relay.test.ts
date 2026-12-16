@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
+import type { CollectResponse } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { collectDevCommand, collectUserCommand, type CollectResult, type RunAsUser } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
@@ -31,7 +32,7 @@ afterEach(async () => {
 
 /** 偽の docker の上で動かす。`ran` に、持ち主を確かめた後に中で打ったもの（調べるコマンドを除く）を残す */
 function setup(boxes: Box[], choices: readonly DevContainerChoice[] = []) {
-  const world = { boxes, owner: ME, code: 0, answer: EMPTY, ran: [] as { id: string; kind: "install" | "uninstall" | "collect"; args: readonly string[]; input: string }[], recreated: [] as string[], problems: [] as string[] };
+  const world = { boxes, owner: ME, code: 0, answer: EMPTY as CollectResponse, ran: [] as { id: string; kind: "install" | "uninstall" | "collect"; args: readonly string[]; input: string }[], recreated: [] as string[], problems: [] as string[] };
   const docker: CommandRunner = async (args, opts) => {
     const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
     if (args[0] === "ps") return ok(world.boxes.map((b) => `${b.id}\n`).join(""));
@@ -128,6 +129,39 @@ describe("置く・消す", () => {
   });
 });
 
+describe("ラベルで表示する（#794）", () => {
+  const LABELED: Box = { ...WEB, labels: { ...WEB.labels, "dev.nd-factory.dev-container": "show" } };
+
+  it("自分のものでラベルのあるコンテナには、選ばなくても置く。ほかの人のものと、値の違うラベルには置かない", async () => {
+    const at = setup([LABELED, { ...API, labels: { ...API.labels, "dev.nd-factory.dev-container": "hide" } }]);
+    expect((await at.pass()).map((c) => [c.name, c.state])).toEqual([["api-dev-1", "not_installed"], ["web-dev-1", "shown"]]);
+    expect(at.ran()).toEqual([[WEB.id, "install"]]);
+    const others = setup([LABELED]);
+    others.world.owner = 2000;
+    expect(await others.pass()).toEqual([]);
+    expect(others.ran()).toEqual([]);
+  });
+
+  it("「表示を終了する」を優先し、作り直しても、nd ランタイムを起こし直しても、置き直さない", async () => {
+    const at = setup([LABELED]);
+    await at.pass();
+    at.want(WEB.id, false);
+    expect(await at.pass()).toMatchObject([{ state: "not_installed" }]);
+    at.world.boxes = [{ ...LABELED, id: idOf(5) }];
+    expect(await at.pass()).toMatchObject([{ state: "not_installed" }]);
+    const again = setup([{ ...LABELED, id: idOf(6) }], at.relay.choices());
+    expect(await again.pass()).toMatchObject([{ state: "not_installed" }]);
+    expect([...at.ran(), ...again.ran()].filter(([, kind]) => kind === "install")).toHaveLength(1);
+  });
+
+  it("選びの記録を失っていても、画面でやめたコンテナには置かない", async () => {
+    const at = setup([LABELED]);
+    at.want(WEB.id, false);
+    expect(await at.pass()).toMatchObject([{ state: "not_installed" }]);
+    expect(at.ran().map(([, kind]) => kind)).not.toContain("install");
+  });
+});
+
 describe("読む", () => {
   const shown = async () => {
     const at = setup([WEB]);
@@ -152,6 +186,23 @@ describe("読む", () => {
     const at = await shown();
     at.world.owner = 2000;
     expect(await at.relay.collect(new Set(), [], undefined)).toEqual([]);
+    expect(at.ran()).toEqual([]);
+  });
+
+  it("答えと文は、表示しているコンテナのうち、今も自分のものへだけ渡す（#794）", async () => {
+    const at = await shown();
+    const state = { session_id: "a", phase: "idle", message: null, handed: null } as const;
+    const message = { input_id: "inp_0190a0b0-0000-7000-8000-000000000001", text: "続けて" };
+    at.world.answer = { op: "message", state };
+    expect(await at.relay.message(new Set(), { container_id: at.containerId, session_id: "a" }, message)).toEqual(state);
+    expect(JSON.parse(at.world.ran[0]!.input)).toEqual({ op: "message", container_id: at.containerId, session_id: "a", message });
+    at.world.answer = { op: "answer" };
+    const question = { container_id: at.containerId, session_id: "a", question_id: `${"0".repeat(32)}-1` };
+    expect(await at.relay.answer(new Set(), question, { input_id: message.input_id, answers: ["A"] })).toBe(true);
+    at.world.ran.length = 0;
+    expect(await at.relay.answer(new Set(), { ...question, container_id: "other-a1b2c3" }, null)).toBe(false);
+    at.world.owner = 2000;
+    expect(await at.relay.message(new Set(), { container_id: at.containerId, session_id: "a" }, message)).toBeNull();
     expect(at.ran()).toEqual([]);
   });
 
@@ -202,10 +253,23 @@ describe("コンテナの中で読む役（collect --dev・--user-root）", () =
     expect(result.reads.map((r) => r.path)).toEqual([log]);
   });
 
-  it("答えと文を渡す要求は受けない", async () => {
-    const dev = sink();
-    const message = { op: "message", container_id: "c1", session_id: "a", message: null };
-    expect(await collectDevCommand(tmp, Readable.from([JSON.stringify(message)]), dev.out, () => "")).toBe(2);
-    expect(dev.text()).toBe("");
+  it("答えと文を、その会話の利用者のディレクトリへ置く。後片付けの要求は受けない（#794）", async () => {
+    const base = join(tmp, "relay");
+    const place = join(base, String(uid), "c1");
+    await mkdir(join(place, "messages"), { recursive: true });
+    await writeFile(join(place, "messages", "a.idle"), "1");
+    const ask = async (body: object) => {
+      // 利用者を替えて子で動かす代わりに、同じ処理を先に打っておく
+      const user = sink();
+      expect(await collectUserCommand(join(base, String(uid)), Readable.from([JSON.stringify(body)]), user.out)).toBe(0);
+      const dev = sink();
+      expect(await collectDevCommand(base, Readable.from([JSON.stringify(body)]), dev.out, () => user.text())).toBe(0);
+      return JSON.parse(dev.text()) as unknown;
+    };
+    const input_id = "inp_0190a0b0-0000-7000-8000-000000000001";
+    expect(await ask({ op: "message", container_id: "c1", session_id: "a", message: { input_id, text: "続けて" } })).toEqual({ op: "message", state: { session_id: "a", phase: "idle", message: input_id, handed: null } });
+    expect(JSON.parse(await readFile(join(place, "messages", "a.message"), "utf8"))).toMatchObject({ text: "続けて" });
+    expect(await ask(request())).toMatchObject({ messages: [{ container_id: "c1", session_id: "a", phase: "idle", message: input_id }], questions: [] });
+    expect(await collectDevCommand(base, Readable.from([JSON.stringify({ op: "sweep", docker_ids: [], now: 0 })]), sink().out, () => "")).toBe(2);
   });
 });

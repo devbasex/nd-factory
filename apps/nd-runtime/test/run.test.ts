@@ -12,6 +12,7 @@ import { CONTAINER_ID, createHarness, readRunState, type Harness } from "./fixtu
 import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
 import { addSubagent, jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
+import { devContainersInputCommand } from "../src/dev-containers.ts";
 import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
@@ -2163,7 +2164,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
   const prepare = async (state: Parameters<typeof createHarness>[0] = {}) => {
     h = await createHarness(state);
     const harness = h;
-    await writeFile(join(harness.dir, "dev-containers.json"), JSON.stringify({ added: [MINE], rechecked_at: 1 }));
+    await writeFile(join(harness.dir, "dev-containers.json"), JSON.stringify({ added: [MINE], rechecked_at: 1, input: false }));
     const execs: string[] = [];
     const world = { running: true };
     const dev = { containerId: "" };
@@ -2192,7 +2193,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     };
     const start = () => harness.start({ collector: createCollectorContext(docker, {}, join(harness.dir, "nd-runtime.mjs")) });
     const lists = () => harness.server.heartbeats.flatMap((b) => (b.dev_containers === undefined ? [] : [b.dev_containers.map((c) => [c.name, c.state])]));
-    return { harness, execs, world, start, lists };
+    return { harness, execs, world, start, lists, dev };
   };
 
   it("自分のものだけを、変わったときだけ送る。確かめられないものは名前も送らず、中でコマンドも動かさない。止まったものは一覧に残す", async () => {
@@ -2237,15 +2238,51 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect((await readRunState(at.harness.dir)).dev_container_choices).toMatchObject([{ container_id: shown.container_id, shown: true }]);
     // 置き場に、ほかの人のコンテナは現れない
     expect(at.execs).not.toContain(THEIRS);
-    // 中継の子の会話でも、画面からの文は、続きの会話を待たずに渡せなかったと返す
+    // PC で許していなければ、中継の子の会話でも、続きの会話を待たずに渡せなかったと返す
     const askedAt = at.harness.server.inputResults.length;
     at.harness.server.inputs = [{ input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: shown.container_id!, session_id: "w-dev", question_id: null, answers: ["続けて"], state: "pending" }];
     await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
     expect(at.harness.server.inputResults.slice(askedAt).map((r) => r.state)).toEqual(["failed"]);
+    expect(at.harness.server.heartbeats.map((b) => b.dev_container_input)).not.toContain(true);
     want(false);
     await at.harness.runUntil(() => at.lists().at(-1)?.[0]?.[1] === "not_installed");
     const sent = at.harness.server.chunkRequests.length;
     await at.harness.runFor(180_000);
     expect(at.harness.server.chunkRequests).toHaveLength(sent);
+  });
+
+  it("PC で許すと、待たずに知らせて文を開発コンテナの中へ置く。取り消すと、何も置かずに断る（#794）", async () => {
+    const at = await prepare();
+    at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show: true, requested_at: "2026-12-10T01:00:00.000Z" }];
+    at.start();
+    await at.harness.runUntil(() => at.harness.server.streams.size === 1);
+    const messages = join(at.harness.root, "dev", at.dev.containerId, "messages");
+    const fileOf = (kind: string) => join(messages, `w-dev.${kind}`);
+    await mkdir(messages, { recursive: true });
+    await writeFile(fileOf("idle"), "1");
+    const send = (n: number) => (at.harness.server.inputs = [{ input_id: `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`, container_id: at.dev.containerId, session_id: "w-dev", question_id: null, answers: [`文 ${n}`], state: "pending" }]);
+    const states = () => at.harness.server.inputResults.map((r) => r.state);
+
+    send(1);
+    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    expect(states()).toEqual(["failed"]);
+
+    const allow = (input: boolean) => devContainersInputCommand(at.harness.dir, input, at.harness.io.io);
+    const told = () => at.harness.server.heartbeats.at(-1)?.dev_container_input;
+    await allow(true);
+    await at.harness.runUntil(() => told() === true);
+    send(2);
+    await at.harness.runUntil(() => existsSync(fileOf("message")));
+    expect(JSON.parse(await readFile(fileOf("message"), "utf8"))).toMatchObject({ text: expect.stringContaining("文 2") });
+    await rename(fileOf("message"), fileOf("handed"));
+    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    expect(states()).toEqual(["failed", "claimed", "delivered"]);
+
+    await allow(false);
+    await at.harness.runUntil(() => told() === false);
+    send(3);
+    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    expect(states().at(-1)).toBe("failed");
+    expect(existsSync(fileOf("message"))).toBe(false);
   });
 });

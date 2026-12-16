@@ -72,6 +72,8 @@ const EXPECTED: Record<string, FunctionShape> = {
     "IDP_NAMES",
     "MACHINE_SOCKET_ENDPOINT",
     "NOTIFY_SECRET_PREFIX",
+    "SECRETS_KEY_ID",
+    "SECRETS_TABLE",
     "VAPID_PRIVATE_KEY_ID",
     "VAPID_PUBLIC_KEY",
     "WEB_ORIGIN",

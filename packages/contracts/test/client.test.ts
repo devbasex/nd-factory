@@ -11,13 +11,12 @@ import {
   httpTransport,
   dummyReplayOf,
   pickDummy,
-  replayFingerprintOf,
   type Transport,
 } from "../src/client.ts";
 import { z } from "zod";
 import { AFTER_ROWS, defineOperation, isPending, type ItemOf, itemWith, MAX_ITEMS, okItem, okList, type OperationDef, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
-import { canonicalJson, itemFingerprintOf } from "../src/request-body.ts";
+import { canonicalJson, itemFingerprintOf, replayFingerprintOf } from "../src/request-body.ts";
 import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
 import {
   CREATED_COMMENT_IDS,

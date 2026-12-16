@@ -18,6 +18,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
+import { DevContainerInputNote, isInputRefused } from "../shared/dev-container-input.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
@@ -570,6 +571,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const container = session === null ? null : containerOfRow(session, feed.containers);
   const stopped = session !== null && isSessionStopped(machine, session, container);
+  const refused = isInputRefused(machine, containerId);
   // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
   // 最後に送った応答の停止。一覧に出るまでの間も、止めている途中とする
@@ -582,7 +584,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   const answers = useMemo<QuestionAnswers | null>(() => {
-    if (session?.role !== "organizer") return null;
+    if (session?.role !== "organizer" || refused) return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
     return {
       // 端末のキャッシュの古い行には項目が無い
@@ -594,7 +596,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
       draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
     };
-  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped]);
+  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused]);
   const hasOlder = transcript.hasOlder || s.olderMore;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
@@ -714,7 +716,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }));
   const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   // 人がまだ何も頼んでいない会話には、開始の画面を出す
-  const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command" || unit.kind === "relay_switch");
+  const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command" || unit.kind === "relay_switch");
 
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
@@ -792,6 +794,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                         <p className="nd-note">{t("local.session.readOnly")}</p>
                         {statusLine}
                       </>
+                    ) : refused ? (
+                      statusLine
                     ) : (
                       composer
                     )}
@@ -806,6 +810,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                   </p>
                 ) : null}
                 <ApprovalLines approvals={approvals} />
+                {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
+                {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
               </ConversationFlow>
             </SessionRepoContext>
           </QuestionAnswersContext>
@@ -815,7 +821,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       {panel === null ? null : (
         <SidePanel key={panel} kind={panel} auto={requested === null} onClose={closePanel}>
           {panel === "approval" || panel === "question" ? (
-            <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
+            <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
