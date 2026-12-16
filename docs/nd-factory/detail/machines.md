@@ -6,6 +6,7 @@ covers:
   - "apps/nd-runtime/scripts/**"
   - "apps/nd-runtime/session/**"
   - "apps/nd-runtime/src/**"
+  - "apps/nd-runtime/test/session-queues.test.ts"
   - "apps/api/src/modules/local/**"
   - "apps/api/src/entries/local-purge-fn.ts"
   - "apps/api/src/entries/machine-socket-fn.ts"
@@ -1034,10 +1035,11 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 
 | 送るもの | 元 | 前の NDF で無いとき |
 | --- | --- | --- |
-| `ndf supervisor` の名前（`command`） | キューを読めた名前 | `queue`（[改名の前の NDF](runner.md#改名の前の-ndf)）。どちらの名前も知らない NDF と、前の nd ランタイムでは項目が無く、画面は `supervisor` とみなす |
+| `ndf supervisor` の名前（`command`） | キューを読めた名前 | `queue`（[改名の前の NDF](runner.md#改名の前の-ndf)）。どちらの名前も知らない NDF と、前の nd ランタイムでは項目が無い。画面は、案内するコマンドには `supervisor` を使い、[待機を返す版](local-conversation.md#進捗と実行の詳細) とはみなさない |
 | 計画の状態・同時実行の上限・上限と比べる実行中の数 | `metrics.state`・`concurrency`・`running` | 上限と数は null。画面が実行中の行を数える |
 | キューの 1 件（種類・リポジトリのディレクトリの名前・番号・状態・理由・題・並び順・待つ理由） | `items[]` | 題・並び順・待つ理由は null |
 | 実行の 1 件（番号・状態・今の工程・理由・PR・費用・時刻） | `ndf run --status` の `items[]` | `ndf supervisor` を前の名前でも知らない版でも送る。キューは計画の無いもの（`state` が null）にする |
+| 始めていない実行の並び順（`position`） | `ndf run --status` の `items[].position`（`queued` だけ） | 項目を付けない。12.4.0 より前は `queued` の行そのものが無い |
 | 中断の印（`interrupted`） | 停止で残した `/work/.nd/runs-interrupted`。最終更新が同じものだけ | 印を付けない |
 | 片付いた印（`settled`） | 止まった実行について、コンテナの中の `gh` で読む Issue と PR の状態 | 印を付けない |
 | 実行の題 | キューの行に題が無い実行だけ、コンテナの中の `gh issue view` | null。前の nd ランタイムは項目を送らない |

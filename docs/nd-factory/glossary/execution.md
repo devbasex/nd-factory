@@ -25,7 +25,7 @@
 | キュー | — | 1 つのコンテナの `ndf supervisor` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの | スプリント | — | `docs/nd-factory/detail/runner.md` |
 | 中断 | — | Issue の実行が、工程の失敗でなく途中で終わったこと。セッションの停止で止めたものと、進めていたプロセスが消えたものを指す。人が止めたキューも「中断」と出す。止まった工程から続けられる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | Issue の実行 | — | キューか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す | レーン | — | `docs/nd-factory/detail/runner.md` |
-| 待機中 | — | キューの中の Issue が、空きかほかの Issue の完了を待っている状態 | — | — | `docs/nd-factory/detail/web-foundation.md` |
+| 待機中 | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、空きかほかの Issue の完了を待っている状態 | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 続きから実行 | — | 失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 同時実行の上限 | — | 同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない | — | — | `docs/nd-factory/detail/runner.md` |
 | 使用するチーム | — | 手元のマシンの持ち主が、そのマシンで開発してよいと決めたチーム。オンのチームのプロジェクトだけでセッションを始められる | — | — | `docs/nd-factory/detail/web-routes.md` |

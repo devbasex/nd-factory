@@ -162,7 +162,7 @@ describe("新しい項目の無い古い NDF", () => {
 
   it("ndf supervisor を持たない版でも、実行だけで出す。何も無ければ、始め方を案内する", () => {
     const runsOnly = queueOf({ status_version: "none", state: null, concurrency: null, runs: [run(9, "stopped")] });
-    expect(queueCounts(runsOnly)).toEqual({ approval: 0, failed: 1, running: 0, waiting: 0 });
+    expect(queueCounts(runsOnly)).toEqual({ approval: 0, failed: 1, running: 0, waiting: null });
     const empty = queueOf({ status_version: "none", state: null });
     expect(queueCounts(empty)).toBeNull();
     const { host } = render(<QueuePanelBody queue={empty} receivedAt={null} stopped={false} search="" now={NOW} />);
@@ -247,6 +247,31 @@ describe("行と帯の進み（#761）", () => {
     const host = panel(runOnly(run(9, "queued", { step: null, started_at: null, reason: "同時に流す数のスロットが空くのを待っている（1 番目）" })));
     expect(groupOf(host, "-/#9")).toBe("waiting");
     for (const part of ["待機中", "1 番目"]) expect(textOf(host, "-/#9")).toContain(part);
+  });
+
+  it("ndf run に上限より多く渡した Issue は、待機中に番号・題・並び順付きで出て、帯の件数も同じになる（#869）", () => {
+    const waiting = (issue: number, position: number) => run(issue, "queued", { title: `題 ${issue}`, step: null, started_at: null, position });
+    const queue = { ...runOnly(run(1005, "running"), run(401, "running"), run(388, "running"), waiting(86, 3), waiting(529, 2), waiting(539, 1), run(567, "done")), command: "supervisor" as const };
+    const host = panel(queue);
+    expect([...host.querySelectorAll('section[data-group="waiting"] [data-entry]')].map((e) => e.getAttribute("data-entry"))).toEqual(["-/#539", "-/#529", "-/#86"]);
+    for (const part of ["#529", "題 529", "2 番目"]) expect(textOf(host, "-/#529")).toContain(part);
+    expect(host.querySelector('[data-part="queue-no-waiting"]')).toBeNull();
+    expect(queueCounts(queue)).toEqual({ approval: 0, failed: 0, running: 3, waiting: 3 });
+  });
+
+  it.each([["queue"], [undefined]] as const)("待機を返さない版（ndf の名前が %s）では、待機中を 0 と言い切らず、読めないことと更新を案内する（#869）", (command) => {
+    const queue: SessionQueue = { ...runOnly(run(9, "running")), ...(command === undefined ? {} : { command }) };
+    const band = (q: SessionQueue) => render(<QueueBand queue={q} search="" session={true} onOpen={() => {}} />).host.querySelector('[data-group="waiting"]')?.textContent;
+    expect(band(queue)).toBe("待機中 不明");
+    expect(panel(queue).querySelector('[data-part="queue-no-waiting"]')?.textContent).toContain("12.4.0");
+    // 待機を返す版では、0 は本当に無いこと
+    expect(band({ ...queue, command: "supervisor" })).toBe("待機中 0");
+  });
+
+  it("止まった Issue を流し直して順番を待つ間は、待機中に置き、前の失敗の理由を出さない（#869）", () => {
+    const queue = queueOf({ command: "supervisor", items: [item("#1", "stuck", { reason: "検査が落ちた" })], runs: [run(1, "queued", { position: 2, reason: "空き待ち" })] });
+    expect(queueView(queue).groups.waiting).toMatchObject([{ name: "#1", position: 2, reason: "空き待ち" }]);
+    expect(queueCounts(queue)).toMatchObject({ failed: 0, waiting: 1 });
   });
 
   it("帯に、実行中の件数と今の工程を出す", () => {
