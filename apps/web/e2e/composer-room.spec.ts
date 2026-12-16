@@ -24,7 +24,6 @@ const status = () => ({
   model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
   effort: "high",
   context: { used_tokens: 252000, used_percentage: 63, window_size: 400000 },
-  cost_usd: 1.25,
   rate_limits: { five_hour_used_percentage: 30, seven_day_used_percentage: 36 },
   claude_code_version: "2.1.0",
   account_label: "acme-dev",
@@ -70,7 +69,7 @@ test("いつもの入力欄のまわりは、裏の作業の 1 行・入力欄�
   // 送信のキーは、ボタンのツールチップと読み上げの説明で分かる
   await expect(page.getByRole("button", { name: "送る" })).toHaveAccessibleDescription("Enter で送信・Shift+Enter で改行");
   await page.getByRole("button", { name: "詳しく" }).click();
-  await expect(page.locator(".nd-status [data-cell]").filter({ visible: true })).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k", "$1.25", "5 時間 30%", "7 日 36%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  await expect(page.locator(".nd-status [data-cell]").filter({ visible: true })).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k","5 時間 30%", "7 日 36%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   await page.screenshot({ path: test.info().outputPath("rows.png") });
 });
 
