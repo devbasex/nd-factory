@@ -5,7 +5,7 @@ import { smallTargets } from "./support/measure.ts";
 import { createRuntimeRig, PC_SESSION, type RuntimeRig } from "./support/nd-runtime.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// セッションの status の見せ方（#399 の受け入れ条件 12）。statusline が書く形のファイルを偽の開発コンテナの共有ディレクトリに置き、
+// セッションの status の見せ方（#399 の受け入れ条件 12・#772）。本物の statusLine のコマンドか、それが書く形のファイルを偽の開発コンテナに置いて、
 // 本物の nd ランタイムが送った値を、サーバーの代わりの作り物が行に写して画面へ返す
 
 const SESSION = "organizer-1";
@@ -51,21 +51,47 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => rig.close());
 
-test("statusline のファイルの値が nd ランタイムを経て R17 の見出しに statusline の並びで出て、書き換えると置き換わり、一覧の行と下端の帯にも出る", async ({ page }) => {
-  await rig.writeStatus(SESSION, statusOf());
+// Claude Code が statusLine のコマンドに渡す値
+const claudeInput = (used: number, cost: number, fiveHour: number): Record<string, unknown> => ({
+  model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
+  version: "2.1.0",
+  effort: { level: "high" },
+  cost: { total_cost_usd: cost },
+  context_window: { context_window_size: 200000, used_percentage: used },
+  rate_limits: { five_hour: { used_percentage: fiveHour }, seven_day: { used_percentage: 12 } },
+});
+const shown = (page: Page) => bar(page).locator("[data-cell]").filter({ visible: true });
+const details = (page: Page) => bar(page).getByRole("button", { name: "詳しく" });
+
+test("statusLine のコマンドを動かすと、その値が入力欄のすぐ下に 1 行で出て、端末の 1 行と合い、次の値に置き換わる。一覧の行と下端の帯にも出る（#772）", async ({ page }, testInfo) => {
+  // 768 px では、左の列の分だけ会話が狭い
+  const narrow = page.viewportSize()!.width < 1024;
+  expect(await rig.runStatusLine(SESSION, claudeInput(42.5, 1.28, 31))).toBe("Opus 5.5 · effort high · コンテキスト 42% · $1.28 · 5 時間 31% · 7 日 12%");
   await rig.start();
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await serveLocal(page, worldFrom(rig));
   await signIn(page, urlOf());
-  await expect(bar(page).locator("[data-cell]")).toHaveText(["Opus 5.5", "effort high", "コンテキスト 42%", "$1.25", "5 時間 30%", "7 日 41%", /前に更新$/]);
-  await expect(page.locator(".nd-local-head")).toContainText("acme-app・main");
-  await bar(page).getByText("詳しく").click();
-  await expect(bar(page)).toContainText("Claude Code 2.1.0・アカウント acme-dev");
-  expect(await fits(page)).toBe(true);
+  await expect(shown(page)).toHaveText(narrow ? ["Opus 5.5", "コンテキスト 42%", "5 時間 31%"] : ["Opus 5.5", "effort high", "コンテキスト 42%", "$1.28", "5 時間 31%", "7 日 12%"]);
+  await expect(bar(page)).toHaveCount(1);
+  await expect(page.locator(".nd-local-head")).toContainText("acme/web・main");
+  // 入力欄のすぐ下で、1 行に収まる
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const [box, line, button] = [await page.locator(".nd-composer-box").boundingBox(), await bar(page).boundingBox(), await details(page).boundingBox()];
+    expect(line!.y - (box!.y + box!.height)).toBeGreaterThanOrEqual(0);
+    expect(line!.y - (box!.y + box!.height)).toBeLessThan(12);
+    expect(line!.height).toBeLessThanOrEqual(button!.height + 1);
+    expect(await fits(page)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`status-${colorScheme}.png`) });
+  }
   expect(await smallTargets(page)).toEqual([]);
+  await details(page).click();
+  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 42%", "$1.28", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  expect(await fits(page)).toBe(true);
 
-  // ファイルを書き換えると、再読み込みなしで置き換わる
-  await rig.writeStatus(SESSION, statusOf({ context: { used_percentage: 85 }, cost_usd: 2.5, rate_limits: { five_hour_used_percentage: 96, seven_day_used_percentage: 41 } }));
+  // 会話が進むと、再読み込みなしで置き換わる
+  await rig.runStatusLine(SESSION, claudeInput(85, 2.5, 96));
+  await rig.addSession(SESSION, `${humanLine(1)}\n${humanLine(2)}\n`);
   await expect(bar(page)).toContainText("コンテキスト 85%（注意）", { timeout: 15_000 });
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
   await expect(bar(page)).toContainText("$2.50");
@@ -75,7 +101,7 @@ test("statusline のファイルの値が nd ランタイムを経て R17 の見
   // 使用率は、帯のある幅だけに出す
   const account = page.locator('[data-fact="account"]');
   if (page.viewportSize()!.width < 640) await expect(account).toBeHidden();
-  else await expect(account).toHaveText("acme-dev 5 時間 96% 7 日 41%");
+  else await expect(account).toHaveText("acme-dev 5 時間 96% 7 日 12%");
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 });

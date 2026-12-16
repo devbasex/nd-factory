@@ -4,7 +4,7 @@ import { LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus } from "@nd-factory
 import { afterEach, describe, expect, it } from "vitest";
 import { statusCells } from "../src/screens/local/session-status.ts";
 import { SessionStatusBar } from "../src/screens/local/session-status-view.tsx";
-import { NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 手元の会話の status の並べ方・しきい値・古さ（#399 の受け入れ条件 12、設計書の決定 22）
 
@@ -87,7 +87,7 @@ describe("statusCells", () => {
 describe("SessionStatusBar", () => {
   const bar = (status: LocalSessionStatus | null) => render(createElement(SessionStatusBar, { status, now: NOW })).host;
 
-  it("見出しの値を並びの順に文字で出し、注意と警告も文字で分かり、版とアカウントは「詳しく」に入る", () => {
+  it("値を並びの順に文字で出し、注意と警告も文字で分かり、版とアカウントと更新の時刻は「詳しく」を押すと開く", () => {
     const host = bar(full({ context: { used_percentage: 96 } }));
     expect([...host.querySelectorAll("[data-cell]")].map((e) => e.textContent)).toEqual([
       "Opus 5.5",
@@ -97,9 +97,16 @@ describe("SessionStatusBar", () => {
       "▲5 時間 86%（注意）",
       "7 日 41%",
       "1 分前に更新",
+      "Claude Code 2.1.0",
+      "アカウント acme-dev",
     ]);
-    expect(host.querySelector("details summary")?.textContent).toBe("詳しく");
-    expect(host.querySelector("details")?.textContent).toContain("Claude Code 2.1.0・アカウント acme-dev");
+    const folded = (fold: string) => [...host.querySelectorAll(`[data-fold="${fold}"] [data-cell]`)].map((e) => e.getAttribute("data-cell"));
+    expect(folded("narrow")).toEqual(["effort", "cost", "limit_7d"]);
+    expect(folded("always")).toEqual(["updated", "version", "account"]);
+    expect(host.querySelector(".nd-status")?.getAttribute("data-open")).toBe("false");
+    click(buttonNamed(host, "詳しく"));
+    expect(host.querySelector(".nd-status")?.getAttribute("data-open")).toBe("true");
+    expect(buttonNamed(host, "詳しく")?.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector("[data-stale]")?.getAttribute("data-stale")).toBe("false");
   });
 
@@ -108,6 +115,7 @@ describe("SessionStatusBar", () => {
     expect(host.querySelector('[data-stale="true"]')).not.toBeNull();
     expect(host.textContent).toContain("6 分前の値");
     expect(host.textContent).not.toContain("更新");
+    expect(host.querySelector('[data-cell="updated"]')?.closest("[data-fold]")).toBeNull();
     expect(bar({ schema: 1, effort: "high" }).textContent).toContain("（古い値）");
   });
 

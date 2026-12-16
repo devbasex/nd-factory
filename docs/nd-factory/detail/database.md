@@ -8,7 +8,7 @@ covers:
   - "apps/api/src/entries/migrate.ts"
   - "infra/lib/db-prep-function.ts"
   - "infra/lib/progress-db.ts"
-  - "infra/lib/service-table.ts"
+  - "infra/**/service-table*.ts"
 ---
 # データベース
 
@@ -48,6 +48,7 @@ covers:
 | `decisions` | 承認の依頼と答え・承認資料・依頼の ID の引き当て・セッションの待っている承認の印 | プロジェクト。資料と引き当ては依頼、印はマシン |
 | `notices` | 通知と通知先。行ができたことをストリームで伝える（[承認と通知](decisions.md#通知)） | 利用者 |
 | `usage` | 形だけがある。書き手はこれから | プロジェクト |
+| `secrets` | [シークレット](secrets.md#保管) と、その暗号文。書き手はこれから | 置き場（利用者・プロジェクト・チーム） |
 
 | 決まり | 理由 |
 | --- | --- |
@@ -95,7 +96,7 @@ covers:
 
 ## 手元の会話のテーブル
 
-`local` だけは専用の KMS の鍵で暗号化する。会話には本人の環境の値が入りうるので、読める関数を鍵の側でも絞る。
+テーブルごと専用の KMS の鍵で暗号化するのは `local` だけである（`secrets` は、値だけを [別の鍵](secrets.md#保管) で暗号化する）。会話には本人の環境の値が入りうるので、読める関数を鍵の側でも絞る。
 
 | 決まり | 理由 |
 | --- | --- |

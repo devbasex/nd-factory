@@ -7,6 +7,7 @@ import { collectDevCommand, collectUserCommand, type CollectResult, type RunAsUs
 import type { CommandRunner } from "../src/command.ts";
 import { createDevContainerRelay } from "../src/dev-container-relay.ts";
 import { type ProbeCache, scanDevContainers } from "../src/dev-containers.ts";
+import { hookSettingsText } from "../src/hook-settings.ts";
 import type { DevContainerChoice } from "../src/state.ts";
 import { jsonlLine } from "./fixtures/sessions.ts";
 
@@ -72,6 +73,12 @@ describe("置く・消す", () => {
     expect(at.ran()).toEqual([[WEB.id, "install"]]);
     expect(at.world.ran[0]!.input).toBe(await readFile(join(tmp, "nd-runtime.mjs"), "utf8"));
     expect(listed.map((c) => [c.name, c.state, c.container_id])).toEqual([["api-dev-1", "not_installed", undefined], ["web-dev-1", "shown", expect.stringMatching(/^web-dev-1-[0-9a-f]{6}$/)]]);
+  });
+
+  it("置く設定は hook だけで、利用者の statusLine を隠す statusLine を持たない", () => {
+    const settings = JSON.parse(hookSettingsText("run hook")) as { hooks: Record<string, { hooks: { command: string }[] }[]> };
+    expect(Object.keys(settings)).toEqual(["hooks"]);
+    expect(settings.hooks["SessionStart"]?.map((group) => group.hooks[0]?.command)).toEqual(["run hook", "run hook wait"]);
   });
 
   it("一覧に無い ID は、何もしない", async () => {

@@ -258,6 +258,17 @@ function printNames(s: Settings, stacks: StackKey[], target: Target, deps: Setup
   }
 }
 
+// profile からアカウントとリージョンを引く。引けなければ理由を出して null
+async function targetOf(profile: string, deps: SetupDeps): Promise<Target | null> {
+  try {
+    return await deps.resolveProfile(profile);
+  } catch (e) {
+    if (!(e instanceof ProfileError)) throw e;
+    deps.stderr(e.message);
+    return null;
+  }
+}
+
 export async function runDiff(a: DiffArgs, deps: SetupDeps): Promise<number> {
   const settingsPath = resolve(deps.cwd, a.settings);
   const out = resolve(deps.cwd, a.out);
@@ -277,14 +288,8 @@ export async function runDiff(a: DiffArgs, deps: SetupDeps): Promise<number> {
     return EXIT.USAGE;
   }
 
-  let target: Target;
-  try {
-    target = await deps.resolveProfile(a.profile);
-  } catch (e) {
-    if (!(e instanceof ProfileError)) throw e;
-    deps.stderr(e.message);
-    return EXIT.PROFILE;
-  }
+  const target = await targetOf(a.profile, deps);
+  if (target === null) return EXIT.PROFILE;
 
   try {
     await synthesize(settingsPath, out, stacks, target, deps);
@@ -358,14 +363,8 @@ export async function runDeploy(a: DeployArgs, deps: SetupDeps): Promise<number>
     return EXIT.SETTINGS;
   }
 
-  let target: Target;
-  try {
-    target = await deps.resolveProfile(a.profile);
-  } catch (e) {
-    if (!(e instanceof ProfileError)) throw e;
-    deps.stderr(e.message);
-    return EXIT.PROFILE;
-  }
+  const target = await targetOf(a.profile, deps);
+  if (target === null) return EXIT.PROFILE;
 
   const gate = await bootstrapGate(assembly, target, deps, EXIT.SETTINGS);
   if (gate !== null) return gate;

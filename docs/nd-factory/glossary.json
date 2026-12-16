@@ -155,9 +155,25 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "承認待ち・問い合わせ",
+      "context": "notice",
+      "meaning": "自分の答えを待つもの（承認・質問・ツールの許可・ブラウザーでの承認・失敗・再ログイン）を、すべてのセッションとプロジェクトから集め、その場で答える画面。どの画面からも開ける入口に件数を出す",
+      "deprecated": [
+        "対応待ち",
+        "対応待ちの一覧"
+      ],
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
+      "term": "ブラウザーでの承認",
+      "context": "local",
+      "meaning": "会話のコマンド（`gh auth login`・`gh auth refresh`）が、コードと URL を出して待つ承認。nd ランタイムが見つけて会話の状態に添え、承認されるか期限が切れると消える",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "ベルの一覧",
       "context": "notice",
-      "meaning": "ヘッダーのベルから開く、自分の対応を待つもの（承認・質問・失敗・再ログイン）の一覧。セッションの一覧の要対応と同じ値から決め、選ぶとその承認資料・質問のカード・実行の詳細・準備の画面を開く。終わったことの通知は並べない",
+      "meaning": "ヘッダーのベルから開く、「承認待ち・問い合わせ」と同じものの短い一覧。選ぶと、その承認資料・会話・実行の詳細・準備の画面を開く。終わったことの通知は並べない",
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
@@ -260,7 +276,7 @@
     {
       "term": "付属の画面",
       "context": "organizer",
-      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（対応待ちの一覧・承認・設定）",
+      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（承認待ち・問い合わせ・承認・設定）",
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {
@@ -454,13 +470,13 @@
       "term": "シークレット",
       "context": "project",
       "meaning": "利用者が画面から登録し、選んだプロジェクトのセッションのコンテナへ環境変数かファイルで渡す値。API キー・レジストリの token・DB の接続情報など。サービス自身が使う秘密の値と、認証ボリュームのログインは含まない",
-      "source": "docs/nd-factory/secrets.md"
+      "source": "docs/nd-factory/detail/secrets.md"
     },
     {
       "term": "シークレットの置き場",
       "context": "project",
       "meaning": "シークレットを登録する単位。利用者・プロジェクト・チームの 3 つで、書ける人と渡る先が決まる。同じ名前が重なれば、この順に優先する",
-      "source": "docs/nd-factory/secrets.md"
+      "source": "docs/nd-factory/detail/secrets.md"
     },
     {
       "term": "ログインの待ちのコンテナ",
@@ -543,7 +559,13 @@
     {
       "term": "会話の状態",
       "context": "local",
-      "meaning": "手元の会話が今どうなっているか。`asking`（答えられる問いが開いている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す。作業中と待機中には、端末が選択画面の答えを待っている印を添えることがある",
+      "meaning": "手元の会話が今どうなっているか。`asking`（質問への回答を待っている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す。作業中と待機中には、端末が選択画面の答えを待っている印を添えることがある。人が話す会話には、コマンドが待つブラウザーでの承認を添えることがある",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "セッションの状態",
+      "context": "local",
+      "meaning": "手元の会話の、今のモデル・effort・コンテキストの使用率・料金・利用上限など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -624,7 +646,7 @@
     {
       "term": "要対応",
       "context": "local",
-      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・失敗した実行があること。設定では、直さないと開発を始められない項目があること",
+      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ツールの許可・ブラウザーでの承認・失敗した実行があること。設定では、直さないと開発を始められない項目があること",
       "deprecated": [
         "返事待ち"
       ],
@@ -733,7 +755,7 @@
     {
       "term": "承認カード",
       "context": "judgment",
-      "meaning": "会話の中に出す承認の依頼。何を承認するか・変更の量・CI・未確認のことの件数と、承認資料を開くボタンを持つ",
+      "meaning": "会話の中に残す承認の依頼の行。区分と題、承認資料を開くリンク、「承認待ち・問い合わせ」で答えるリンクを持つ",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -745,7 +767,7 @@
     {
       "term": "質問のカード",
       "context": "judgment",
-      "meaning": "会話の中に出す `ndf ask` の質問。何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨とその理由を出し、文中の根拠の場所から判断資料の根拠を開く",
+      "meaning": "会話の中に出す質問。標準の質問（AskUserQuestion）では問いと選択肢と答えの欄を持ち、`ndf ask` の質問では、判断資料と「承認待ち・問い合わせ」へのリンクを持つ 1 行にする",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -871,6 +893,36 @@
       "context": "local",
       "meaning": "Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの",
       "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "ミッションモード",
+      "context": "platform",
+      "meaning": "利用者の自分の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませる画面の並べ方。プロジェクト MVV の Mission とは別のもの",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "チャットモード",
+      "context": "platform",
+      "meaning": "Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "仕事のリポジトリ",
+      "context": "project",
+      "meaning": "利用者が、雑多な構想や業務をためる自分のリポジトリ。仮の名前。1 人のチームのプロジェクトとして扱い、本人だけが見られる",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "テーマ",
+      "context": "project",
+      "meaning": "仕事のリポジトリの中の、1 つの考えごと。ねらい・決めたことと理由・まだ決めていないことを文書に持つ。仮の名前",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
+      "term": "急ぎの判断",
+      "context": "judgment",
+      "meaning": "人の答えを待つもののうち、期限があるか、そのキューにほかに進められる Issue が 1 つも無いもの。ほかは、まとめて答えればよいものとして扱う",
+      "source": "docs/nd-factory/mission-mode.md"
     }
   ]
 }

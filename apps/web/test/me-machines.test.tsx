@@ -1049,6 +1049,17 @@ describe("R19 の NDF の認証（#626）", () => {
     }
   });
 
+  it("GitHub に workflow の権限が無ければ、設定済みのまま案内と「権限を追加」を出す（#781）", async () => {
+    const statuses = [{ ...READY[0], workflow_missing: true }, READY[1]];
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }), "ndf_auth_logins.create": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-workflow-missing"]')).not.toBeNull());
+    // 必須の認証はそろっている扱いのまま
+    expect(host.textContent).toContain("GitHub ・ Claude アカウント 1 件");
+    expect(host.textContent).not.toContain("要対応");
+    click(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-github"]')!, "権限を追加"));
+    await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "github" }));
+  });
+
   it("どの行も、状態のラベルは 1 つで、同じ働きのボタンは同じ名前にする（#712）", async () => {
     const statuses = [...READY, { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }];
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });

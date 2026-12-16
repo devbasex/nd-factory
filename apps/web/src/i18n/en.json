@@ -49,7 +49,9 @@
         "approval": "Approval",
         "question": "Question",
         "failure": "Failed",
-        "login": "Log in again"
+        "login": "Log in again",
+        "permission": "Permission",
+        "browser": "Browser approval"
       }
     },
     "account": {
@@ -394,23 +396,69 @@
         "ask": "Question"
       },
       "actions": {
-        "filter": "Filter by project"
+        "filter": "Filter by project",
+        "filterKind": "Filter by kind"
       },
       "items": {
         "stopped": "Stopped organizers",
-        "waiting": "Waiting for a person",
+        "waiting": "Waiting for you",
         "allProjects": "All",
         "unread": "Unread",
         "waitingFor": "Waiting for {{time}}",
-        "organizer": "Started by organizer: {{title}}"
+        "organizer": "Started by organizer: {{title}}",
+        "others": "Waiting for someone else",
+        "sent": "Answer sent"
       },
       "empty": {
-        "waiting": "Nothing is waiting for a person"
+        "waiting": "Nothing is waiting for you"
       },
       "states": {
         "stoppedUnread": "Could not be read",
         "unreadProjects_one": "{{count}} project could not be read",
         "unreadProjects_other": "{{count}} projects could not be read"
+      },
+      "titles": {
+        "approval": "Approval request",
+        "question": "A question from Claude",
+        "permission": "The terminal on your machine is waiting for a choice",
+        "browser": "A command is waiting for approval in a browser",
+        "failure": "Failed issue",
+        "login": "Log in again"
+      },
+      "blocks": {
+        "design": "Work on this issue does not start until you answer",
+        "merge": "This change is not merged until you answer",
+        "release": "The release does not go out until you answer",
+        "other": "The work behind this request does not continue until you answer",
+        "issueRequest": "The issue is not created until you answer",
+        "ask": "Only the work behind this question is stopped. The conversation can continue",
+        "question": "The conversation is stopped until you answer",
+        "permission": "The conversation is stopped until you choose in the terminal",
+        "browser": "The command and the conversation are stopped until you approve or the code expires",
+        "failure": "This issue does not continue until you act. The conversation can continue",
+        "login": "The session cannot start until you log in again"
+      },
+      "notes": {
+        "answered": "\"{{title}}\" has been answered",
+        "sent": "Answer to \"{{title}}\" sent"
+      },
+      "detail": {
+        "back": "Back to the list",
+        "gone": "This is no longer waiting",
+        "conversation": "Open the conversation",
+        "questionLoading": "Loading the question. If it does not appear, open the conversation to answer it",
+        "askPreparing": "Receiving the question from your machine. If it does not appear, check the conversation",
+        "permission": "A choice such as a tool permission is shown in the terminal on your machine. It cannot be answered here. Open the terminal with this command and choose",
+        "browser": "\"{{command}}\" is waiting for approval in a browser. Open the URL, enter the code and approve",
+        "url": "URL",
+        "code": "Code",
+        "expires": "Expires",
+        "left": "{{time}} left",
+        "browserCare": "Approve only if you recognize this command. If you do not, open the conversation and stop it",
+        "noReason": "No reason was received. Check the run details",
+        "openRun": "Open the run details",
+        "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
+        "openLogin": "Open the preparation screen"
       }
     },
     "decision": {
@@ -482,7 +530,6 @@
         "fixes": "Fixes",
         "compatibility": "Compatibility",
         "levelReason": "Reason for the version",
-        "changes": "Size of the change",
         "changeSize": "{{files}} files, +{{additions}} −{{deletions}} lines",
         "codeDiff": "Open the code diff on GitHub",
         "criteria": "Acceptance criteria",
@@ -495,8 +542,6 @@
         "githubNow": "GitHub now:",
         "review": "Review findings",
         "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
-        "count_one": "{{count}}",
-        "count_other": "{{count}}",
         "readDocuments": "Read the documents in this pull request"
       },
       "words": {
@@ -548,8 +593,7 @@
         "none": "None: {{detail}}",
         "unavailable": "Could not be obtained: {{reason}}",
         "unsupported": "This NDF does not report it",
-        "noneShort": "None",
-        "unavailableShort": "Could not be obtained"
+        "noneShort": "None"
       },
       "impact": {
         "api": "API",
@@ -2096,7 +2140,7 @@
       "label": "Message to your local Claude Code",
       "send": "Send",
       "withdraw": "Withdraw",
-      "note": "Writing here does not grant permission or approval. Answer on the question or approval card, or in your terminal",
+      "note": "Text here does not grant a permission or an approval. Answer in \"Waiting for you\" or in the terminal on your machine",
       "pending": "Waiting to be sent to the machine",
       "claimed": "Delivering to your machine",
       "delivered": "Delivered to your local Claude Code",
@@ -2108,6 +2152,7 @@
       "placeholder": "Reply to Claude",
       "keys": "Press Enter to send and Shift+Enter or Alt+Enter for a new line.",
       "queued": "Your message is delivered when the current work ends.",
+      "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
       "delay": {
@@ -2117,7 +2162,8 @@
         "terminal": "The terminal on your machine is waiting for an answer. Answer it there so the message can be delivered",
         "working": "Claude is still responding. The message is delivered when it finishes",
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
-        "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine"
+        "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
+        "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
       }
     },
     "panel": {
@@ -2127,15 +2173,18 @@
       "question": "Decision material"
     },
     "approval": {
-      "card": "Approval card: {{title}}",
+      "card": "Approval request: {{title}}",
       "read": "Read the approval material",
       "ask": "Ask a question",
       "askDraft": "I have a question about the approval material for \"{{title}}\".",
-      "band_one": "{{count}} waiting for approval",
-      "band_other": "{{count}} waiting for approval",
+      "band_one": "{{count}} waiting for you ({{kinds}})",
+      "band_other": "{{count}} waiting for you ({{kinds}})",
       "waiting": "Waiting for approval",
       "empty": "No approval is waiting in this conversation.",
-      "noRun": "This run was not found"
+      "noRun": "This run was not found",
+      "openList": "Answer in the list",
+      "settled": "No longer waiting for an answer",
+      "bandStopped": "This conversation is stopped until you answer"
     },
     "queue": {
       "band": {
@@ -2216,7 +2265,7 @@
       }
     },
     "ask": {
-      "card": "Question card: {{title}}",
+      "card": "Question: {{title}}",
       "read": "Read the decision material",
       "decide": "What to decide",
       "blocked": "Why this is asked",
@@ -2249,7 +2298,7 @@
       "answer": "Reply",
       "noOption": "No option (reply in text only)",
       "note": "Reply text (optional)",
-      "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval card",
+      "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
       "answeredOption": "Chosen option"
     },
     "control": {
@@ -2408,6 +2457,9 @@
         "addAccount": "Add account",
         "twoAccounts": "With two or more accounts, work continues on another account when one reaches its usage limit. NDF picks the account each time it starts.",
         "separateLogin": "To use a Claude account you already use on this computer, sign in once here. Your existing sign-in on the computer keeps working.",
+        "workflowLead": "Also asks for the workflow scope, to push issues that change CI definitions.",
+        "workflowMissing": "No permission to change CI definitions. Once added, running sessions can use it right away.",
+        "addWorkflow": "Add permission",
         "started": "Sign-in started. Waiting for the machine.",
         "enterCode": "Enter this code on the provider's page and approve.",
         "openSite": "Open the approval page",
@@ -2548,7 +2600,8 @@
     "failed": "Could not copy",
     "message": "Copy message",
     "code": "Copy code",
-    "command": "Copy command"
+    "command": "Copy command",
+    "deviceCode": "Copy code"
   },
   "device": {
     "owner": {

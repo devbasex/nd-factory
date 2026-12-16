@@ -546,7 +546,7 @@ describe("runCommand: サブエージェントの会話", () => {
 });
 
 describe("runCommand: status", () => {
-  it("status のファイルを書き換えると、次の回の要求の statuses にその値がそのまま載り、変えなければ載らない", async () => {
+  it("status のファイルを書き換えると、次のハートビートにその値がそのまま載り、変えなければ載らない。status だけの要求は作らない", async () => {
     h = await createHarness();
     await addSession(h, "w-org", { content: jsonlLine(1) });
     const first = sampleStatus();
@@ -562,14 +562,17 @@ describe("runCommand: status", () => {
     expect(allStatuses()[0]).toMatchObject({ container_id: CONTAINER_ID, session_id: "w-org", status: first });
     await h.runFor(30_000);
     expect(allStatuses()).toHaveLength(1);
-    // 書き換える（会話ログのバイト列は変わらない）→ chunks が空で statuses だけの要求になる
+    // 会話ログを変えずに何度書き換えても、要求は増えず、最後の値だけがハートビートに載る
+    const before = h.server.chunkRequests.length;
+    for (const cost of [1.5, 2]) {
+      await writeStatusFile(h.fake.relay, "w-org", sampleStatus({ cost_usd: cost }));
+      await h.runFor(4_000);
+    }
     const second = sampleStatus({ updated_at: "2026-12-10T01:09:00Z", cost_usd: 2.5 });
     await writeStatusFile(h.fake.relay, "w-org", second);
     await h.runUntil(() => allStatuses().length >= 2);
     expect(allStatuses()[1]).toMatchObject({ status: second });
-    // 会話ログのバイト列が無く status だけが変わった回は、chunks が空の要求になる（60 秒のハートビートを待たない）
-    const statusOnly = h.server.chunkRequests.find((r) => (r.statuses ?? []).length > 0 && r.chunks.length === 0);
-    expect(statusOnly).toBeDefined();
+    expect(h.server.chunkRequests).toHaveLength(before);
   });
 
   it("形の違う status・大きすぎる status は送らず、会話ログは送る", async () => {
@@ -1845,6 +1848,31 @@ describe("runCommand: 会話の状態", () => {
     screen = "❯ ";
     await h.runUntil(() => last()?.kind === "waiting");
     expect(last()).not.toHaveProperty("terminal_waiting");
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("セッションのコンテナのコマンドがブラウザーでの承認を待つ間だけ、URL・コード・期限を人が話す会話の状態に添える（#763）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    fake.processes.set("d9", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+    let output = "\u001egh\u001f60\u001fgh auth refresh -s project \u001fFirst copy your one-time code: AB12-CD34\nOpen https://github.com/login/device\n";
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return args.some((arg) => arg.includes("/proc/uptime")) ? { code: 0, stdout: output, stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const last = () => statesOf(h!).at(-1) as { kind: string; browser_approval?: { command: string; url: string; code: string } } | undefined;
+    await h.runUntil(() => last()?.browser_approval !== undefined);
+    expect(last()).toMatchObject({ kind: "waiting", browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "AB12-CD34" } });
+    // 承認されるか期限が切れると、コマンドが終わる
+    output = "";
+    await h.runUntil(() => last()?.browser_approval === undefined);
+    expect(last()?.kind).toBe("waiting");
     expect(h.server.invalid).toBe(0);
   });
 
