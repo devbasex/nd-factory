@@ -158,10 +158,10 @@ describe("ベルに並べるもの", () => {
 
   it("一覧から削除した実行を並べず、もう一度動いて止まる（最終更新が進む）とまた並べる。ほかのリポジトリの実行は操作できない（#865）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, continueProblem: "tmux" } as BellSource["failures"][number];
     const items = (failures: BellSource["failures"], until: string | null) =>
       bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_runs: until === null ? [] : [{ issue: 7, until }] })] }))!.map((item) => item.about);
-    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", run: { issue: 7, updatedAt: AT, step: "検査" } }]);
+    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査" } }]);
     expect(items([failure], AT)).toEqual([]);
     expect(items([{ ...failure, issue: 8, name: "#8" }], AT)).toHaveLength(1);
     expect(items([{ ...failure, since: "2026-01-02T12:30:00.000Z" }], AT)).toHaveLength(1);

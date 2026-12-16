@@ -103,7 +103,8 @@ describe("statusline", () => {
     ["NDF のアカウントの名前が metered で始まるだけ", { NDF_CLAUDE_ACCOUNT: "metered-team" }, { rate_limits: undefined }],
   ])("月額固定か分からないセッション（%s）では、費用を書かず、ドルも出さない（#884）", async (_name, env, over) => {
     expect((await run(JSON.stringify(sample(over)), { env })).out.join()).not.toContain("$");
-    expect(JSON.stringify(await written())).not.toMatch(/usd|1\.28/);
+    // 書いた時刻は、秒が 21.28 のようなときに金額と同じ並びになるので、除いて比べる
+    expect(JSON.stringify({ ...(await written() as object), updated_at: undefined })).not.toMatch(/usd|1\.28/);
   });
 
   it("欠けた項目と null の項目は、0 にせず、書きも出しもしない", async () => {

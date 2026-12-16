@@ -118,14 +118,18 @@ function EntryRow({ entry, search, now }: { entry: QueueEntry; search: string; n
   );
 }
 
-/** 進捗のパネルの中身。halted はセッションのコンテナが止まっているか、now は経過時間を数える今の時刻 */
-export function QueuePanelBody({ queue, receivedAt, halted, search, now }: { queue: SessionQueue | null; receivedAt: string | null; halted: boolean; search: string; now: number }) {
+/** 進捗のパネルの中身。halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、now は経過時間を数える今の時刻 */
+export function QueuePanelBody({ queue, receivedAt, halted, beforeResume = false, search, now }: { queue: SessionQueue | null; receivedAt: string | null; halted: boolean; beforeResume?: boolean; search: string; now: number }) {
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
   const command = queue?.command ?? "supervisor";
   if (!hasQueue(queue)) return <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
-  const view = queueView(queue, halted);
+  const view = queueView(queue, halted || beforeResume);
   const { slots } = view;
+  let note: string | null = null;
+  if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
+  else if (!halted && beforeResume) note = t("local.queue.beforeResume");
+  else if (view.paused) note = t("local.queue.pausedRunning", { command });
   return (
     <div data-part="queue">
       <p className="nd-local-meta" data-part="queue-slots">
@@ -137,7 +141,7 @@ export function QueuePanelBody({ queue, receivedAt, halted, search, now }: { que
         )}
       </p>
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
-      {view.paused || (halted && queue.state !== null) ? <p className="nd-note" data-part="queue-paused">{halted ? t("local.queue.pausedStopped") : t("local.queue.pausedRunning", { command })}</p> : null}
+      {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
       {GROUPS.map((group) =>
         view.groups[group].length === 0 ? null : (

@@ -188,6 +188,12 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
       {about.type === "failure" || about.type === "interrupted" ? (
         <>
           <p className="nd-plain">{about.type === "interrupted" ? t(`screens.approvals.detail.interrupted.${about.cause}`) : (about.reason ?? t("screens.approvals.detail.noReason"))}</p>
+          {about.type === "interrupted" && about.continueProblem !== null ? (
+            <div data-part="resume-problem">
+              <p>{t("screens.approvals.detail.interrupted.notContinued")}</p>
+              {about.continueProblem === "" ? null : <pre className="nd-plain">{about.continueProblem}</pre>}
+            </div>
+          ) : null}
           {about.run === null || place === null ? null : <RunWaiting client={client} io={io} place={place} run={about.run} onDismissed={onDismissed} />}
           <p>
             <Link className="nd-link-block" to={item.to}>

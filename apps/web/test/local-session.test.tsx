@@ -1114,9 +1114,9 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(menu).toMatch(/VS Code では Shift.*macOS では Option/);
   });
 
-  async function openSession(rows: readonly Row[], at = "/", state: { container: string; kind: string } | null = null) {
-    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: "2026-01-02T00:00:00.000Z" } }) }) });
-    const containers = state === null ? [] : [{ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: state.container, step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z" }];
+  async function openSession(rows: readonly Row[], at = "/", state: { container: string; kind: string; at?: string; resumed_at?: string } | null = null) {
+    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: state.at ?? "2026-01-02T00:00:00.000Z" } }) }) });
+    const containers = state === null ? [] : [{ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: state.container, step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z", ...(state.resumed_at === undefined ? {} : { resumed_at: state.resumed_at }) }];
     const base = clientOf(world);
     const client = {
       call: async (name: string, items: readonly Row[]) => {
@@ -1160,6 +1160,16 @@ describe("R17: セッションのキュー（#625）", () => {
     const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue", { container, kind });
     expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain(count);
     expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')?.getAttribute("data-group")).toBe(group);
+  });
+
+  it.each([
+    ["再開の前に届いた値", "2026-01-02T00:00:01.000Z", "中断 1", "paused", false],
+    ["再開の後に届いた値", "2026-01-01T23:59:59.000Z", "実行中 1", "running", true],
+  ])("再開して動いているセッションで、キューが%sなら（再開は %s）「%s」と出し、裏の作業もそれに合わせる（#932）", async (_name, resumed_at, count, group, background) => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue", { container: "running", kind: "waiting", at: new Date().toISOString(), resumed_at });
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain(count);
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')?.getAttribute("data-group")).toBe(group);
+    expect(host.textContent?.includes("裏で作業しています")).toBe(background);
   });
 
   it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {
