@@ -5,7 +5,7 @@ import type { ChunkIn, DisplayUnit } from "../../transcript/types.ts";
 
 // local_messages.list の行を、会話ログのパーサーが受けるチャンクへ写す。R17 の流れと、R2 の行の「最後の人の発言」とブランチが使う
 
-type MessageRow = ListRow<"local_messages.list">;
+type MessageRow = ListRow<"local_messages.list"> & { continued?: true };
 
 function decodeBase64(text: string): Uint8Array {
   const binary = atob(text);
@@ -28,6 +28,7 @@ export function toChunk(row: MessageRow): ChunkIn {
     length: row.length,
     body: row.body === null ? null : decodeBase64(row.body),
     gapReason: row.gap ? (row.gap_reason ?? "missing") : null,
+    ...(row.continued ? { continued: row.continued } : {}),
   };
 }
 

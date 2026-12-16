@@ -31,7 +31,7 @@ const transcript = (harness: Harness, name: string): string => join(harness.fake
 const key = (container: string, session: string): string => `${container}/${session}/`;
 
 /** 会話ログを書き、そのセッションファイルを置く */
-async function addSession(harness: Harness, id: string, over: { process?: { pid: number; started: string }; role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
+async function addSession(harness: Harness, id: string, over: { process?: { pid: number; started: string }; continues?: string[]; role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
   const path = over.transcriptPath ?? transcript(harness, id);
   if (over.content !== undefined) await writeFile(path, over.content);
   await writeSessionFile(harness.fake.relay, {
@@ -40,6 +40,7 @@ async function addSession(harness: Harness, id: string, over: { process?: { pid:
     role: over.role ?? "organizer",
     transcriptPath: path,
     ...(over.process === undefined ? {} : { process: over.process }),
+    ...(over.continues === undefined ? {} : { continues: over.continues }),
     ...(over.configDir === undefined ? {} : { configDir: over.configDir }),
     ...(over.relay === undefined ? {} : { relay: over.relay }),
   });
@@ -1264,6 +1265,63 @@ describe("runCommand: 画面から会話へ送る文", () => {
     h.start();
     await h.runUntil(() => h!.server.inputs.length === 0);
     expect(states(h)).toEqual(["failed"]);
+  });
+
+  describe("中継が会話を切り替えたとき", () => {
+    const at = (relay: string, id: string, kind: string): string => join(relay, "messages", `${id}.${kind}`);
+    const begin = async (): Promise<{ harness: Harness; relay: string }> => {
+      h = await createHarness();
+      await addSession(h, "w-org", { content: jsonlLine(1), continues: [] });
+      await become(h.fake.relay, "idle");
+      h.start();
+      await h.runUntil(() => h!.server.streams.has(key(CONTAINER_ID, "w-org")));
+      return { harness: h, relay: h.fake.relay };
+    };
+    /** 前の会話の SessionEnd の hook の代わり。渡した印は残る */
+    const end = async (relay: string): Promise<void> => {
+      await rm(join(relay, "sessions", "w-org.json"));
+      for (const kind of ["idle", "busy", "message"]) await rm(fileOf(relay, kind), { force: true });
+    };
+    const resumeAs = async (harness: Harness, id: string, continues: string[]): Promise<void> => {
+      await addSession(harness, id, { content: jsonlLine(2), continues });
+      await writeFile(at(harness.fake.relay, id, "busy"), "1");
+    };
+
+    it("前の会話へ置いてまだ渡っていない文は、失敗にせず待たせ、続きの会話へ 1 回だけ渡す", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1)];
+      await harness.runUntil(() => placed(relay));
+      await end(relay);
+      await harness.runFor(60_000);
+      expect(states(harness)).toEqual(["claimed", "pending"]);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await harness.runUntil(() => harness.server.heartbeats.at(-1)!.sessions.some((s) => s.session_id === "w-next" && s.continues === "w-org"));
+      await rm(at(relay, "w-next", "busy"));
+      await writeFile(at(relay, "w-next", "idle"), "1");
+      await harness.runUntil(() => existsSync(at(relay, "w-next", "message")));
+      await rename(at(relay, "w-next", "message"), at(relay, "w-next", "handed"));
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      await harness.runFor(10_000);
+      expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+      expect(existsSync(at(relay, "w-next", "handed"))).toBe(false);
+      expect(harness.server.invalid).toBe(0);
+    });
+
+    it("前の会話へ渡した直後に切り替わった文は、続きの会話へ二度渡さない", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1)];
+      await harness.runUntil(() => placed(relay));
+      await harness.stop();
+      await take(relay);
+      await end(relay);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await writeFile(at(relay, "w-next", "idle"), "1");
+      harness.start();
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(states(harness)).toEqual(["claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+    });
   });
 
   it("開発コンテナの会話にも、収集コンテナを通して文を置き、結果を受け取る", async () => {

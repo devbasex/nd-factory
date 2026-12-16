@@ -13,13 +13,15 @@ export type ChunkIn = {
   length: number;
   body: Uint8Array | null;
   gapReason: GapReason | null;
+  // 中継が切り替えた、続きの会話のもの
+  continued?: true;
 };
 
 // LineStore が持つ 1 行。line は LineStore が振る行の番号（新しい方へ 0・1・2…、古い方へ -1・-2…）で、
 // 表示単位の元の行の参照（SourceRef）と画像の参照（ImageRef）はこの番号を指す
-export type SourceLine =
-  | { line: number; seq: number; fileId: string; generation: number; text: string }
-  | { line: number; seq: number; fileId: string; generation: number; gap: true; reason: GapReason };
+// opens は、続きの会話の最初の行の印
+type LinePosition = { line: number; seq: number; fileId: string; generation: number; opens?: true };
+export type SourceLine = LinePosition & ({ text: string } | { gap: true; reason: GapReason });
 
 // appendChunk が会話ログの ID ごとに持ち越す、改行がまだ来ていないバイト列
 export type LineBuffer = { readonly pending: ReadonlyMap<string, Uint8Array> };
@@ -62,6 +64,8 @@ export type DisplayUnit =
   | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: SourceRef }
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
   | { kind: "file_switch"; key: string; rewritten: boolean }
+  // 中継が続きの会話へ切り替えた所。handover は、続きの会話へ最初に渡した引継ぎの文
+  | { kind: "relay_switch"; key: string; at: string | null; handover: string | null; source: SourceRef }
   | { kind: "gap"; key: string; reason: GapReason };
 
 // user の行の内容のブロックを分けたもの
@@ -72,7 +76,7 @@ export type UserPart =
   | { type: "raw_block"; json: string };
 
 // 行の項目に共通の値。line・seq・fileId・generation は元の行の位置、uuid は重なったチャンクの 2 回目を捨てるのに使う
-type EntryBase = { line: number; seq: number; fileId: string; generation: number; uuid: string | null; at: string | null };
+type EntryBase = LinePosition & { uuid: string | null; at: string | null };
 
 // classifyLine の結果（1 行を写しの表で分けた「行の項目」）。foldEntries はこの形だけを読み、行の形を読まない
 export type LineEntry = EntryBase &

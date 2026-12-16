@@ -292,6 +292,8 @@ export const heartbeatSession = z.strictObject({
   title: sessionTitle.optional(),
   // 会話の状態。分からなければ省く（サーバーは前の値を消す）
   state: z.strictObject(localSessionStateShape).optional(),
+  // この会話が続きを受けた、前の会話の ID。続きでなければ省く（サーバーは前の値を残す）
+  continues: wrapperId.optional(),
 });
 
 export type HeartbeatSession = z.infer<typeof heartbeatSession>;

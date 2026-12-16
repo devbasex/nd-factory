@@ -202,6 +202,12 @@ afterEach(() => {
 });
 
 describe("LocalSession", () => {
+  it("枠の一覧を読む前でも、続きの会話は区切りから出し、引継ぎの文を発言として出さない", async () => {
+    const { host } = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ continues: "organizer-0" }) }));
+    expect(host.querySelectorAll('[data-kind="relay_switch"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(0);
+  });
+
   it("この会話で待っている承認だけを 1 行で残し、一覧と資料へのリンクを置く。質問は入力欄に下書きを入れるだけで送らない", async () => {
     const samples = approvalsGetDoc as unknown as { normal: { item: Row }[] };
     const [, , merge] = samples.normal.map((r) => r.item) as [Row, Row, Row];

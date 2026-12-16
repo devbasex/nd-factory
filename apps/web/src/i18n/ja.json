@@ -1828,6 +1828,8 @@
       "commandOutput": "出力",
       "compact": "ここまでの会話を要約しました",
       "compactSummary": "要約",
+      "relaySwitch": "文脈を整理して続けています",
+      "relayHandover": "引継ぎの内容",
       "systemError": "エラー",
       "systemWarning": "注意",
       "taskNotice": {
@@ -1883,6 +1885,7 @@
       "older": "以前のメッセージを読み込む",
       "olderFailed": "以前のメッセージを読み込めませんでした",
       "olderOffline": "これより前は、オンラインになると表示できます",
+      "olderExpired": "これより前の会話は、保存期間（30 日）を過ぎたため表示できません",
       "newer": "新しいメッセージを読み込む",
       "latest": "最新へ戻る",
       "unseen": "新しい発言 {{count}} 件",

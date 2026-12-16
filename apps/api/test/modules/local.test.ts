@@ -636,6 +636,14 @@ describe("localSessionsListHandler", () => {
   };
   const keyOf = (i: SessionItem) => `${i.container_id}/${i.session_id}${i.agent_id === null ? "" : `#${i.agent_id}`}`;
 
+  it("続きの会話は前の会話の ID を返し、続きでない会話は null を返す", async () => {
+    const e = env();
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH)));
+    seedSession(e);
+    seedSession(e, { session_id: "organizer-2", continues: "organizer-1" });
+    expect((await listSessions(e)).items.map((i) => [i.session_id, i["continues"]])).toEqual([["organizer-1", null], ["organizer-2", "organizer-1"]]);
+  });
+
   it("行ごとに place・place_state とセッションの状態が付き、本体だけが返る", async () => {
     const e = env();
     e.table.seed(

@@ -58,6 +58,8 @@ const localSessionRow = z.strictObject({
   // 会話の状態と、マシンがそれを最後に確かめた時刻。分からなければ null（サブエージェントの会話は常に null）。
   // マシンとつながらない間は、最後に受けた値のまま変わらない
   state: z.strictObject(localSessionStateShape).nullable(),
+  // この会話が続きを受けた、同じ置き場の前の会話の ID。続きでなければ null。前の会話の行は、保存の期限を過ぎて無いことがある
+  continues: wrapperId.nullable(),
 });
 type LocalSessionRow = z.infer<typeof localSessionRow>;
 
@@ -79,6 +81,7 @@ const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   status_received_at: "2026-01-02T23:58:40.000Z",
   open_questions: [],
   state: { kind: "waiting", at: "2026-01-02T23:59:30.000Z" },
+  continues: null,
   ...over,
 });
 
