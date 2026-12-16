@@ -132,14 +132,12 @@ export const RUNTIME_MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 // 設置の設定の local.min_runtime_version で上げられる。0.3.0 は、PC のシェルの会話を送る版（0.2 台まで）を受けない最初の版（#744）
 export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
-// 画面の操作と自動の更新を受けられる最初の版（#700）。これより古い版は、ターミナルの手順で 1 回だけ更新する
-export const RUNTIME_UPDATE_MIN_VERSION = "0.4.0";
-
-// 相談のセッションを扱える最初の版
-export const CONSULTATION_MIN_VERSION = "0.8.0";
-
-// 止まった実行の続きを流せる最初の版
-export const CONTINUE_RUN_MIN_VERSION = "0.12.0";
+// 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（machines.md の「使える機能の知らせ」）。
+// runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き。
+// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
+export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run"] as const;
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;

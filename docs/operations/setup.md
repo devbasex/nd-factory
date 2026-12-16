@@ -13,7 +13,7 @@ AWS へ設置するときは、設置のコマンド `npm run nd-setup` を使�
 
 | 要るもの | 中身 |
 | --- | --- |
-| Node | 24（`.node-version`）。最上位で `npm ci` を打っておく |
+| Node | 24（`.node-version`）。最上位で `npm ci` を打っておく。リポジトリは、履歴の全部を持つ `git clone` で取る（[バージョン](../nd-factory/detail/repository.md#バージョン) をコミットの時刻から決めるため） |
 | AWS の profile | 反映する先のアカウントへ入れる profile。アカウントは profile の主体（`sts get-caller-identity`）から、リージョンは profile の `region` から読む。資格情報は profile だけから受け、環境変数の資格情報を混ぜない。環境変数 `AWS_REGION` を置いているとそちらのリージョンが先になるため、外して打つ |
 | 設定のファイル | リポジトリの外に置く JSON。キーと置き場は [settings.md](settings.md) にある |
 | CDK の bootstrap | 反映する先のアカウントとリージョンに、既定の qualifier（`hnb659fds`）の bootstrap があり、その版が合成の結果の求める版以上であること |

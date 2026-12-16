@@ -149,6 +149,8 @@ export type SendOptions = {
   readonly nonce?: string | null;
   readonly jti?: string;
   readonly version?: string | null;
+  // 使える機能の知らせ。省くと知らせない（0.x の nd ランタイム）
+  readonly features?: string;
   readonly proof?: boolean;
   readonly iat?: number;
 };
@@ -165,6 +167,7 @@ export async function send(e: Env, options: SendOptions = {}): Promise<HttpRespo
   const key = options.key ?? e.key;
   const headers: Record<string, string> = { "nd-request-nonce": requestNonce };
   if (options.version !== null) headers["nd-runtime-version"] = options.version ?? "0.3.0";
+  if (options.features !== undefined) headers["nd-runtime-features"] = options.features;
   if (token !== null) headers["authorization"] = `Bearer ${token}`;
   if (options.proof !== false && token !== null) {
     headers["dpop"] = await createDpopProof(

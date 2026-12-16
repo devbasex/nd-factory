@@ -889,7 +889,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   });
 
   it("配布物は /downloads/ に、名前へ SHA-256 の先頭 12 字を入れて置き、URL と値を API の関数へ渡す", () => {
-    const content = "export const main = () => 7;\n";
+    const content = "// nd-runtime 2026.1216.2230\nexport const main = () => 7;\n";
     const sha = createHash("sha256").update(content).digest("hex");
     const withBundle = buildLocal(BASE_SETTINGS, tempNdRuntimeBundle(content));
     const variables = variablesOf(functionNamed(withBundle.template, "acme-test-machine-api"));
@@ -950,13 +950,5 @@ describe("AppStack の量の上限と最小の版", () => {
         expected.minRuntimeVersion,
       ]);
     }
-  });
-
-  it("束ねた nd ランタイムの版は、サーバーが受ける最小の版以上である", () => {
-    const pkg = JSON.parse(readFileSync(new URL("../../apps/nd-runtime/package.json", import.meta.url), "utf8")) as { version: string };
-    const parse = (v: string): number[] => v.split(".").map(Number);
-    const [a, b] = [parse(pkg.version), parse(ND_RUNTIME_MIN_VERSION)];
-    const cmp = a.reduce((acc, x, i) => (acc !== 0 ? acc : x - (b[i] ?? 0)), 0);
-    expect(cmp).toBeGreaterThanOrEqual(0);
   });
 });

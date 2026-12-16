@@ -1508,12 +1508,12 @@
         "items": {
           "aws_sso": {
             "name": "AWS（SSO の設定）",
-            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。AWS CLI は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。使う前に、会話で Claude に AWS へのログインを頼み、表示された URL とコードでログインします。自分で実行するなら、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。",
+            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。AWS CLI は、この設定を渡したセッションに入ります（nd ランタイムが最新のバージョンのとき）。使う前に、会話で Claude に AWS へのログインを頼み、表示された URL とコードでログインします。自分で実行するなら、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。",
             "scope": "読み取りだけの許可セットの profile を使ってください。必要な profile だけを残し、アクセスキーは含めないでください。"
           },
           "gcp_adc": {
             "name": "Google Cloud（ユーザーの ADC）",
-            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。gcloud は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。セッションの中でのログインは不要で、gcloud と SDK の両方から使えます。",
+            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。gcloud は、この設定を渡したセッションに入ります（nd ランタイムが最新のバージョンのとき）。セッションの中でのログインは不要で、gcloud と SDK の両方から使えます。",
             "scope": "必要なプロジェクトの閲覧者など、読み取りだけのロールを持つアカウントでログインしてください。使い終えたら gcloud auth application-default revoke で無効にします。"
           },
           "gcp_project": {
@@ -2816,6 +2816,7 @@
   },
   "settings": {
     "title": "設定",
+    "serviceVersion": "バージョン {{version}}（コミット {{commit}}）",
     "attentionCount_one": "要対応 {{count}} 件",
     "attentionCount_other": "要対応 {{count}} 件",
     "attention": {
@@ -2966,7 +2967,7 @@
         "summary": "会話を表示中 {{shown}} ・ 未設置 {{notInstalled}}",
         "none": "Claude Code の入った開発コンテナはありません",
         "notReported": "PC からまだ届いていません",
-        "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを 0.5.0 以降に更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
+        "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを最新のバージョンに更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
         "lead": "このPCで、自分で作成した開発コンテナです。コンテナを再作成せずに、中の Claude Code の会話を表示できます。",
         "states": {
           "not_installed": "起動中 ・ 会話は表示していません",
@@ -2987,7 +2988,7 @@
         "showRequested": "PC に表示の開始を伝えました",
         "hideRequested": "PC に表示の終了を伝えました",
         "requested": {
-          "show": "準備しています…（終わらないときは、nd ランタイムを 0.6.0 以降に更新し、PC が一時停止中でないかを確認してください）",
+          "show": "準備しています…（終わらないときは、nd ランタイムを最新のバージョンに更新し、PC が一時停止中でないかを確認してください）",
           "hide": "表示を終了しています…"
         },
         "confirm": {
@@ -3002,7 +3003,7 @@
         "input": {
           "title": "画面からの送信と回答",
           "on": "許可しています。PC で `nd-runtime dev-containers input off` を実行すると、表示のみに戻ります。",
-          "off": "今は表示のみです。送信と回答もするには、PC のターミナルで次のコマンドを 1 回実行してください（nd ランタイム 0.7.0 以降）。"
+          "off": "今は表示のみです。送信と回答もするには、PC のターミナルで次のコマンドを 1 回実行してください（nd ランタイムが古いときは、先に最新のバージョンに更新してください）。"
         }
       },
       "limits": "同時実行の上限",
@@ -3125,7 +3126,7 @@
       "missing": {
         "waiting": "PC から読み取っています。1 分ほどかかることがあります。",
         "none": "この場所の値は、まだ届いていません。",
-        "help": "PC がオンラインで、nd ランタイムが 0.10.0 以降かを確認してください。「PC だけ」は、セッションのイメージの用意が終わると表示できます。"
+        "help": "PC がオンラインで、nd ランタイムが最新のバージョンかを確認してください。「PC だけ」は、セッションのイメージの用意が終わると表示できます。"
       },
       "problems": {
         "unsupported": "この NDF では設定を表示できません。セッションを停止して再開するか、新しいセッションを始めると、新しい NDF になります。",

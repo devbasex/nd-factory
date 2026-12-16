@@ -582,6 +582,16 @@ describe("エンドポイント machine の経路", () => {
     expect(res.headers?.["dpop-nonce"]).toBe("n-1");
   });
 
+  it("人の API とマシンの API の応答のヘッダに、失敗のときも、サービスのバージョンとコミットの番号を載せる", async () => {
+    const serviceVersion = "2026.12.16-2230+0123456789ab";
+    const deps: ApiDeps = { ...defaultApiDeps({ ...env, SERVICE_VERSION: serviceVersion }, new FakeStore().asClient()), machine: async () => ({ statusCode: 200, headers: { "dpop-nonce": "n-1" }, body: "{}" }) };
+    const handle = createApiHandler(deps);
+    expect(structured(await handle(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).headers).toEqual({ "dpop-nonce": "n-1", "nd-service-version": serviceVersion });
+    const refused = structured(await handle(event("/v1/users/get", "[{}]", { token: null }), context()));
+    expect(refused.statusCode).toBe(401);
+    expect(refused.headers?.["nd-service-version"]).toBe(serviceVersion);
+  });
+
   it("利用者向けの経路は machine の処理へ渡らない", async () => {
     const seen: string[] = [];
     const deps: ApiDeps = { ...defaultApiDeps(env, new FakeStore().asClient()), machine: async (e) => (seen.push(e.rawPath), { statusCode: 200, headers: {}, body: "{}" }) };

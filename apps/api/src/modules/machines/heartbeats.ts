@@ -10,6 +10,7 @@ import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/ses
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
+import type { RuntimeFacts } from "./features.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
@@ -52,7 +53,7 @@ export type HeartbeatResult =
   | { readonly kind: "conflict" };
 
 export type HeartbeatContext = {
-  readonly runtimeVersion: string;
+  readonly runtime: RuntimeFacts;
   // 要求の数の窓の列
   readonly rate: RatePatch;
   // 要求 1 回の操作の記録の行（同じトランザクションで書く）
@@ -91,11 +92,11 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     paused: request.paused,
     // 載せない前の版に戻ったら、許していないものに戻す
     dev_container_input: request.dev_container_input ?? false,
-    runtime_version: context.runtimeVersion,
+    ...context.runtime,
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
     ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),
   };
-  const finished = finishedUpdate(row.runtime_update, context.runtimeVersion, new Date(nowMs).toISOString());
+  const finished = finishedUpdate(row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
   const devRequests = row.dev_container_requests?.filter((r) => request.dev_containers?.some((c) => c.docker_container_id === r.docker_container_id) ?? true) ?? [];
   if (devRequests.length < (row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
@@ -170,7 +171,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(settingsViewed === null ? {} : { ndf_settings_viewed: settingsViewed }),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
-      ...(runtimeUpdateWanted(row, context.runtimeVersion, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),
+      ...(runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),
     },
   };
 }
