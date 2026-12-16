@@ -223,7 +223,8 @@ function sessionSort(row: SessionPart): string {
 // at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
-export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime };
+// terminal_waiting は、端末が選択画面（Claude Code のお知らせ・許可の確認など）の答えを待っている印。画面からは答えられない
+export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime, terminal_waiting: z.literal(true).optional() };
 
 // 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
 const sessionFile = z.object({

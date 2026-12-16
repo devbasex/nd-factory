@@ -2088,7 +2088,17 @@
       "placeholder": "Reply to Claude",
       "keys": "Press Enter to send and Shift+Enter for a new line.",
       "queued": "Your message is delivered when the current work ends.",
-      "stopped": "This session is stopped. Resume it to continue the conversation"
+      "stopped": "This session is stopped. Resume it to continue the conversation",
+      "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
+      "delay": {
+        "offline": "Your machine is offline. The message is delivered when it is back online",
+        "paused": "Your machine is paused. The message is delivered when you resume it",
+        "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer and the response ends",
+        "terminal": "The terminal on your machine is waiting for an answer. Answer it there so the message can be delivered",
+        "working": "Claude is still responding. The message is delivered when it finishes",
+        "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
+        "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine"
+      }
     },
     "panel": {
       "queue": "Progress",

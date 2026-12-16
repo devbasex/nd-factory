@@ -261,6 +261,7 @@ describe("hook: 画面から会話へ送る文", () => {
   const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory の画面から ops が送った）\nテストも足して" };
   const event = (name: string, over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, transcript_path: transcript(), hook_event_name: name, ...over });
   const waitHook = (stdin = event("Stop", { background_tasks: [] }), env: NodeJS.ProcessEnv = CLI) => run("hook", { args: ["wait"], stdin, env });
+  const background = () => event("Stop", { background_tasks: [{ id: "b1" }] });
   const idleFile = (): string => join(relayDir, "messages", `${SESSION}.idle`);
   const idle = async (other?: string): Promise<string> => await vi.waitFor(async () => {
     const token = await readFile(idleFile(), "utf8");
@@ -285,6 +286,47 @@ describe("hook: 画面から会話へ送る文", () => {
       await put(null);
       expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
     }
+  });
+
+  it("裏の作業が残る終わりでも待ち、送った文をすぐ渡す（#764）", async () => {
+    const waiting = waitHook(background());
+    await idle();
+    await put();
+    expect([(await waiting).code, (await waiting).err]).toEqual([2, [MESSAGE.text]]);
+  });
+
+  // 裏の作業の終わりの知らせでも、Claude Code は UserPromptSubmit の hook を呼ぶ
+  const notice = async () => {
+    const told = await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
+    // 0 で終わり、何も出さなければ、知らせはそのまま会話へ届く
+    expect([told.code, told.out, told.err]).toEqual([0, [], []]);
+  };
+
+  it("裏の作業の終わりの知らせが、文を渡した直後に来ても、知らせを止めず、文をもう一度渡さない（#764）", async () => {
+    const first = waitHook(background());
+    await idle();
+    await put();
+    expect((await first).err).toEqual([MESSAGE.text]);
+    await notice();
+    const next = waitHook(background());
+    await idle();
+    expect(await put()).toMatchObject({ message: null, handed: MESSAGE.input_id });
+    await notice();
+    expect([(await next).code, (await next).err]).toEqual([0, []]);
+  });
+
+  it("裏の作業の終わりの知らせが、置いた文を hook が受け取る前に来ると、文を引き取り、次の終わりに 1 回だけ渡す（#764）", async () => {
+    const first = waitHook(background());
+    await idle();
+    await writeFile(idleFile(), "gone");
+    expect((await first).code).toBe(0);
+    expect(await put()).toMatchObject({ message: MESSAGE.input_id });
+    await notice();
+    expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+    const next = waitHook(background());
+    await idle();
+    await put();
+    expect([(await next).code, (await next).err]).toEqual([2, [MESSAGE.text]]);
   });
 
   it("端末で作業が始まると待つのをやめ、作業中は文を置けない。まだ渡っていない文は引き取る", async () => {
@@ -330,12 +372,11 @@ describe("hook: 画面から会話へ送る文", () => {
     expect(await listMessages(relayDir)).toEqual([]);
   });
 
-  it("対話でない起動（claude -p）・送らない会話・裏の作業が残る終わり・会話の圧縮では、待たずに終わる", async () => {
+  it("対話でない起動（claude -p）・送らない会話・会話の圧縮では、待たずに終わる", async () => {
     for (const env of [{}, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, { ...CLI, ND_RUNTIME_NO_RELAY: "1" }]) {
       expect((await waitHook(undefined, env)).code).toBe(0);
       await run("hook", { stdin: event("UserPromptSubmit"), env });
     }
-    expect((await waitHook(event("Stop", { background_tasks: [{ id: "b1" }] }))).code).toBe(0);
     expect((await waitHook(event("SessionStart", { source: "compact" }))).code).toBe(0);
     expect(await listMessages(relayDir)).toEqual([]);
   });
