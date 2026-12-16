@@ -276,7 +276,7 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
 }
 
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
-export function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
+function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
   const { t } = useI18n();
   const { approval, decision } = open;
   if (approval === null) return null;

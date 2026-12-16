@@ -530,7 +530,6 @@
         "fixes": "修正",
         "compatibility": "互換性",
         "levelReason": "バージョンの理由",
-        "changes": "変更量",
         "changeSize": "ファイル {{files}} 個、+{{additions}} −{{deletions}} 行",
         "codeDiff": "コードの差分を GitHub で開く",
         "criteria": "受け入れ条件",
@@ -543,8 +542,6 @@
         "githubNow": "今の GitHub:",
         "review": "レビューの指摘",
         "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
-        "count_one": "{{count}} 件",
-        "count_other": "{{count}} 件",
         "readDocuments": "この Pull Request の文書を読む"
       },
       "words": {
@@ -596,8 +593,7 @@
         "none": "なし: {{detail}}",
         "unavailable": "取得できませんでした: {{reason}}",
         "unsupported": "このバージョンの NDF は対応していません",
-        "noneShort": "なし",
-        "unavailableShort": "取得できませんでした"
+        "noneShort": "なし"
       },
       "impact": {
         "api": "API",

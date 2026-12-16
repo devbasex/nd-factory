@@ -28,7 +28,7 @@ export type BellKind = (typeof BELL_KINDS)[number];
 export const blocksConversation = (item: Pick<BellItem, "about">): boolean => item.about.type === "question" || item.about.type === "permission" || item.about.type === "browser";
 
 /** 答えるのに要る値。`ndf ask` の質問は、承認と同じ依頼なので approval */
-export type BellAbout =
+type BellAbout =
   | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number }
   // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }

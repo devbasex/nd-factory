@@ -530,7 +530,6 @@
         "fixes": "Fixes",
         "compatibility": "Compatibility",
         "levelReason": "Reason for the version",
-        "changes": "Size of the change",
         "changeSize": "{{files}} files, +{{additions}} −{{deletions}} lines",
         "codeDiff": "Open the code diff on GitHub",
         "criteria": "Acceptance criteria",
@@ -543,8 +542,6 @@
         "githubNow": "GitHub now:",
         "review": "Review findings",
         "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
-        "count_one": "{{count}}",
-        "count_other": "{{count}}",
         "readDocuments": "Read the documents in this pull request"
       },
       "words": {
@@ -596,8 +593,7 @@
         "none": "None: {{detail}}",
         "unavailable": "Could not be obtained: {{reason}}",
         "unsupported": "This NDF does not report it",
-        "noneShort": "None",
-        "unavailableShort": "Could not be obtained"
+        "noneShort": "None"
       },
       "impact": {
         "api": "API",
