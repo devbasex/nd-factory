@@ -27,6 +27,7 @@ import { useMedia } from "../screens/documents/media.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
+import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
@@ -479,7 +480,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={route.id === "R2" || (route.id === "R22" && !new URLSearchParams(search).has("path")) ? "list" : "main"}
       sidePane={choice.side}
-      sideControls={<SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />}
+      sideControls={
+        <>
+          {paned ? <WaitingLink items={feed.bell} place="side" /> : null}
+          <SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />
+        </>
+      }
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
@@ -503,7 +509,13 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
-      bell={<Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />}
+      bell={
+        <>
+          {/* 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く */}
+          {paned ? null : <WaitingLink items={feed.bell} place="header" />}
+          <Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />
+        </>
+      }
       side={
         route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}

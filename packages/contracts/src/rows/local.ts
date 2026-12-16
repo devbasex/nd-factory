@@ -210,6 +210,10 @@ export const connectionRow = overwriteRow(1, {
 export type ConnectionRow = z.infer<typeof connectionRow>;
 export const connectionKey = (row: ConnectionRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` });
 
+// 相手のサービスの画面で認可する URL と、その画面に入れるコード
+export const authUrl = z.string().max(2_000).regex(/^https:\/\/\S+$/);
+export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
+
 // 手元の会話の行のソートキーの部分。本体は SESSION#<コンテナの ID>#<ラッパーの ID>、
 // サブエージェントの会話は本体の後ろに #SUB#<エージェントの ID> を付ける（本体の行と本体のチャンクの行の後ろに並ぶ）
 type SessionPart = { readonly container_id: string; readonly session_id: string; readonly agent_id?: string | undefined };
@@ -224,7 +228,16 @@ function sessionSort(row: SessionPart): string {
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
 // terminal_waiting は、端末が選択画面（Claude Code のお知らせ・許可の確認など）の答えを待っている印。画面からは答えられない
-export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime, terminal_waiting: z.literal(true).optional() };
+// browser_approval は、会話のコマンド（gh auth refresh など）が待っている、ブラウザーでの承認。承認されるか期限が切れると載らなくなる
+export const browserApproval = z.strictObject({
+  // 待っているコマンド（引数の値は載せない）
+  command: z.string().min(1).max(64),
+  url: authUrl,
+  code: authUserCode,
+  expires_at: utcDateTime,
+});
+export type BrowserApproval = z.infer<typeof browserApproval>;
+export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime, terminal_waiting: z.literal(true).optional(), browser_approval: browserApproval.optional() };
 
 // 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
 const sessionFile = z.object({
@@ -576,8 +589,6 @@ export const authLoginPhase = z.enum(["image", "starting"]);
 export type AuthLoginPhase = z.infer<typeof authLoginPhase>;
 // イメージの組み立ての段（済んだ段の数と全体の数）
 export const imageBuildSteps = z.strictObject({ step: z.int().min(0).max(1_000), total: z.int().min(1).max(1_000) });
-export const authUrl = z.string().max(2_000).regex(/^https:\/\/\S+$/);
-export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
 
 // ログイン 1 回か、認証を外す指示 1 回（MACHINE#<マシン> / AUTH#<ログインの ID>）。上書き。10 分で TTL で消え、読み手も期限を過ぎた行の暗号文を渡さない
 export const authLoginRow = overwriteRow(1, {

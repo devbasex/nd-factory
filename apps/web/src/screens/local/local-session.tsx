@@ -19,7 +19,7 @@ import { startForegroundPolling, useForegroundPolling } from "../shared/foregrou
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
-import { ApprovalCards, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
+import { ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals, WaitingBand } from "./approval-panel.tsx";
 import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
@@ -27,7 +27,7 @@ import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isContainerStopped, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
-import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
+import { panelOf, SidePanel, withoutPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { delayReasonOf } from "./message-delay.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
@@ -525,7 +525,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
       now={io.clock.epochMs()}
-      delayReason={delayReasonOf(machine, session?.state ?? null)}
+      delayReason={delayReasonOf(machine, session)}
       terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
       preset={preset}
       inputs={s.inputs}
@@ -561,11 +561,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 
   // 枠の一覧と同じ決め方で、見出しの状態を出す。同じコンテナの前の会話には、コンテナとキューの動きを当てない
   const current = currentConversation(feed.rows.map(({ row }) => row), session);
-  const state = listStateOf(session, {
+  const listed = listStateOf(session, {
     containerStopped: isContainerStopped({ places: machine?.places ?? [] }, session, container),
     container: current === null || current.session_id === sessionId ? container : null,
     queueRunning: (queueCounts(queueRow?.queue ?? null)?.running ?? 0) > 0,
   });
+  // この会話で人を待っているもの。承認はこの画面が読んだもの、ほかの種類は枠の一覧と同じ値を使う
+  const waitingItems = (feed.bell ?? []).filter(({ place, about }) => about.type !== "approval" && place !== null && place.machine_id === machineId && place.container_id === containerId && place.session_id === sessionId);
+  const state = waitingItems.length > 0 ? "attention" : listed;
   const units = transcript.units;
   // ホストの会話には、収集コンテナの文言を出さない
   const notices = machine === null ? [] : machineNotices(machine).filter((n) => n.kind !== "collector" || containerId !== "host");
@@ -653,11 +656,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 dock={
                   <>
                     <ActionNotes action={action} online={online} />
-                    {approvals.waiting.length === 0 ? null : (
-                      <p className="nd-approval-band">
-                        <Link to={{ search: withPanel(location.search, { panel: "queue" }) }}>{t("local.approval.band", { count: approvals.waiting.length })}</Link>
-                      </p>
-                    )}
+                    <WaitingBand approvals={approvals.waiting} items={waitingItems} session={isSession} />
                     {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
                   </>
                 }
@@ -669,7 +668,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                     <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
                   </p>
                 ) : null}
-                <ApprovalCards client={client} io={io} approvals={approvals} />
+                <ApprovalLines approvals={approvals} />
               </ConversationFlow>
             </SessionRepoContext>
           </QuestionAnswersContext>
@@ -679,7 +678,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       {panel === null ? null : (
         <SidePanel key={panel} kind={panel} auto={requested === null} onClose={closePanel}>
           {panel === "approval" || panel === "question" ? (
-            <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} />
+            <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
