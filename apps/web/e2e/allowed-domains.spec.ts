@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, machineRow, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
-import { smallTargets } from "./support/measure.ts";
+import { oddChoices, smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
 // 許可されたドメイン（#770）。会話・文書・NDF の認証の 3 か所のリンクと、設定の「アカウント」の一覧。
@@ -218,6 +218,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.keyboard.press("Enter");
     await expect(dialog(page)).toBeVisible();
     await sound("dialog");
+    expect(await oddChoices(page)).toEqual([]);
     // 初めのフォーカスは「キャンセル」。Tab を回すとチェックに届き、Space で付けて、「開く」を押せる
     await expect(dialog(page).getByRole("button", { name: "キャンセル" })).toBeFocused();
     await page.keyboard.press("Shift+Tab");

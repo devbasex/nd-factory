@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
 
@@ -17,6 +18,7 @@ const MARKDOWN = [
   '<script>window.__xss = 2</script>\n\n<img src="x" onerror="window.__xss = 3">\n\n<iframe srcdoc="<script>parent.__xss=4</script>"></iframe>',
   `| ${Array.from({ length: 14 }, (_, i) => `長い列の名前${i}`).join(" | ")} |\n|${" - |".repeat(14)}\n| ${Array.from({ length: 14 }, () => "とても長い値を入れる").join(" | ")} |`,
   `\`\`\`ts\nconst long = "${"x".repeat(400)}";\n\`\`\``,
+  "- [x] 済んだ作業\n- [ ] 残りの作業",
   ...Array.from({ length: 60 }, (_, i) => `段落 ${i}`),
   "## 終わりの見出し",
   "終わり",
@@ -64,6 +66,7 @@ test("図を描き、描けない図は理由とソースを出し、ほかの�
   const [natural, shown] = await page.locator('[data-diagram="drawn"] img').first().evaluate((img: HTMLImageElement) => [img.naturalWidth, img.getBoundingClientRect().width]);
   expect(natural).toBeGreaterThan(50);
   expect(shown).toBeLessThanOrEqual(natural! + 1);
+  expect(await oddChoices(page)).toEqual([]);
   // ソースも読める
   await page.locator('[data-diagram="drawn"] summary').first().click();
   await expect(page.locator('[data-diagram="drawn"] pre').first()).toContainText("A[画面] --> B[API]");

@@ -384,7 +384,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
                 <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />
               ) : (
                 <>
-                  <label className="nd-choice">
+                  <label>
                     <input type="checkbox" checked={entry.include} onChange={(event) => change(index, { include: event.target.checked })} />
                     <span>{t("screens.secrets.tools.include")}</span>
                   </label>
@@ -414,7 +414,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
           <legend>{t("fields.secrets_create.project_ids.label")}</legend>
           {projects.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
           {projects.map((id) => (
-            <label key={id} className="nd-choice">
+            <label key={id}>
               <input type="checkbox" checked={chosen.includes(id)} onChange={(event) => toggle(id, event.target.checked)} />
               <span>{projectNameOf(frame, id)}</span>
             </label>

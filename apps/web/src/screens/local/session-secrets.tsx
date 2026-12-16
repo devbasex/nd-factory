@@ -85,7 +85,7 @@ function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
         <fieldset className="nd-field" data-part="secrets-ask">
           <legend>{t("local.start.secrets.ask")}</legend>
           {choices.map((s) => (
-            <label key={s.secret_id} className="nd-check">
+            <label key={s.secret_id}>
               <input type="checkbox" checked={asked.has(s.secret_id)} onChange={() => toggle(s.secret_id)} />
               {label(s)}
             </label>

@@ -148,11 +148,11 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
                     {t("screens.projectNew.items.primaryOf", { project: primaryProjectOf(repo)! })}
                   </span>
                 )}
-                <label className="nd-choice">
+                <label>
                   <input type="radio" name="primary_repository" value={repo} disabled={primaryProjectOf(repo) !== undefined} checked={primary === repo} onChange={() => choosePrimary(repo)} />
                   <span>{t("screens.projectNew.items.primary")}</span>
                 </label>
-                <label className="nd-choice">
+                <label>
                   <input
                     type="checkbox"
                     name="sub_repositories"
