@@ -3,6 +3,7 @@ import type { ProjectId } from "@nd-factory/core/authorize";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
+import { createByteCache } from "./byte-cache.ts";
 import { issueCandidatesListHandler } from "./candidates.ts";
 import { createDocumentHandlers } from "./documents.ts";
 import { executionSettingsGetHandler, executionSettingsUpdateHandler } from "./execution-settings.ts";
@@ -11,8 +12,12 @@ import { installationsLinkHandler, installationsListHandler, installationsStartH
 import { projectsCreateHandler, projectsGetHandler, projectsListHandler, projectsUpdateHandler } from "./projects.ts";
 import { projectsArchiveHandler, transfersAcceptHandler, transfersCreateHandler, transfersDeleteHandler, transfersListHandler } from "./transfers.ts";
 import { repositoriesAddHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
+import { createThemeHandlers } from "./themes.ts";
+import { workRepositoriesCreateHandler } from "./work-repository.ts";
 
-// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューア）と、F17 の実行の場所の設定の操作のハンドラーを組む
+// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューア）・F43（仕事のリポジトリとテーマ）と、F17 の実行の場所の設定の操作のハンドラーを組む
+
+const CACHE_BYTES = 32 * 1024 * 1024;
 
 export type ProjectModuleDeps = {
   readonly clock: Clock;
@@ -27,6 +32,8 @@ export type ProjectModuleDeps = {
 export { settleTransfers } from "./transfers.ts";
 
 export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<string, Handler>> {
+  // 文書とテーマが、同じ本文の控えを使う
+  const cache = createByteCache(CACHE_BYTES);
   return {
     "projects.list": projectsListHandler(deps),
     "projects.get": projectsGetHandler(deps),
@@ -46,7 +53,9 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "project_transfers.delete": transfersDeleteHandler(deps),
     "projects.archive": projectsArchiveHandler(deps),
     "issue_candidates.list": issueCandidatesListHandler(deps),
-    ...createDocumentHandlers(deps),
+    ...createDocumentHandlers(deps, cache),
+    "work_repositories.create": workRepositoriesCreateHandler(deps),
+    ...createThemeHandlers(deps, cache),
     "execution_settings.get": executionSettingsGetHandler,
     "execution_settings.update": executionSettingsUpdateHandler,
   };

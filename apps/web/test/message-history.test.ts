@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftOf, moveRecall, sentTexts, startRecall } from "../src/screens/local/message-history.ts";
+import { draftOf, matchDelivered, moveRecall, sentTexts, startRecall } from "../src/screens/local/message-history.ts";
 import type { DisplayUnit } from "../src/transcript/types.ts";
 
 // 会話の入力欄の履歴（#771）。並べ方とたどり方
@@ -18,19 +18,52 @@ const input = (text: string, second: number, state: "pending" | "delivered" | "f
 
 describe("sentTexts", () => {
   it("会話の発言と画面から送った文を、時刻の順に並べる。時刻の無い発言は並びを保つ", () => {
-    expect(sentTexts([human("a", 1), human("b", null), human("d", 5)], [input("c", 3), input("e", 6, "failed")])).toEqual(["a", "b", "c", "d", "e"]);
+    expect(sentTexts([human("a", 1), human("b", null), human("d", 5)], [input("c", 3), input("e", 6, "failed")], false)).toEqual(["a", "b", "c", "d", "e"]);
   });
 
   it("続けて同じ文は 1 つにまとめ、離れた同じ文は残す", () => {
-    expect(sentTexts([human("a", 1), human("a", 2), human("b", 3), human("a", 4)], [])).toEqual(["a", "b", "a"]);
+    expect(sentTexts([human("a", 1), human("a", 2), human("b", 3), human("a", 4)], [], false)).toEqual(["a", "b", "a"]);
   });
 
   it("渡した文を、会話の発言と二重に並べない。読み込んだ会話に無ければ並べる", () => {
-    expect(sentTexts([human("端末の文", 2), human("画面の文", 3, true)], [input("画面の文", 1, "delivered"), input("前の文", 0, "delivered")])).toEqual(["前の文", "端末の文", "画面の文"]);
+    expect(sentTexts([human("端末の文", 2), human("画面の文", 3, true)], [input("画面の文", 1, "delivered"), input("前の文", 0, "delivered")], false)).toEqual(["前の文", "端末の文", "画面の文"]);
   });
 
   it("問いへの答え・文の無い発言・応答を止めた印は入れない", () => {
-    expect(sentTexts([human("", 1), human("[Request interrupted by user for tool use]", 2)], [input("答え", 3, "pending", "qst_1")])).toEqual([]);
+    expect(sentTexts([human("", 1), human("[Request interrupted by user for tool use]", 2)], [input("答え", 3, "pending", "qst_1")], false)).toEqual([]);
+  });
+});
+
+describe("matchDelivered", () => {
+  const landed = (units: readonly DisplayUnit[], inputs: readonly ReturnType<typeof input>[], hasOlder = false) => {
+    const found = matchDelivered(units, inputs, hasOlder).landed;
+    return inputs.map((one) => found.has(one));
+  };
+
+  it("渡した文は、画面から送った発言として会話に出たときだけ載ったとする。端末で打った同じ文では載ったとしない", () => {
+    const sent = [input("続けて", 1, "delivered")];
+    expect(landed([], sent)).toEqual([false]);
+    expect(landed([human("続けて", 2)], sent)).toEqual([false]);
+    expect(landed([human("続けて\n", 2, true)], sent)).toEqual([true]);
+  });
+
+  it("同じ文を続けて 2 回送ると、2 回目は、2 つ目の発言が出るまで載ったとしない", () => {
+    const sent = [input("続けて", 1, "delivered"), input("続けて", 2, "delivered")];
+    expect(landed([human("続けて", 3, true)], sent)).toEqual([true, false]);
+    expect(landed([human("続けて", 3, true), human("続けて", 5, true)], sent)).toEqual([true, true]);
+  });
+
+  it("送った記録の残っていない前の同じ発言では、載ったとしない。PC の時計が少し遅れていても照らせる", () => {
+    const sent = [{ ...input("続けて", 0, "delivered"), created_at: "2026-01-02T01:00:00.000Z" }];
+    expect(landed([human("続けて", 3, true)], sent)).toEqual([false]);
+    expect(landed([{ ...human("続けて", 3, true), at: "2026-01-02T00:59:00.000Z" } as DisplayUnit], sent)).toEqual([true]);
+  });
+
+  it("まだ読み込んでいない前の会話があれば、読み込んだ会話より前に送った文は載ったとし、後の同じ文の発言を取らない", () => {
+    const sent = [input("続けて", 1, "delivered"), input("続けて", 11, "delivered")];
+    expect(landed([human("a", 10)], sent, true)).toEqual([true, false]);
+    expect(landed([human("a", 10), human("続けて", 12, true)], sent, true)).toEqual([true, true]);
+    expect(landed([human("a", 10)], sent, false)).toEqual([false, false]);
   });
 });
 

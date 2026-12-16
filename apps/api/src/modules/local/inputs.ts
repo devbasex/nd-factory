@@ -1,6 +1,6 @@
 import { INPUT_BATCH_MAX, inputResultsRequest, inputsRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { localInputCodec, type LocalInputRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { localInputCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -12,7 +12,7 @@ import { isExpired, isPcConversation, readSession } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 手元の入力（画面からの、問いへの答え #400 と会話の文 #401）。持ち主の 3 つの操作と、エンドポイント machine の 2 つの経路の部品。
+// 手元の入力（画面からの、問いへの答え #400・会話の文 #401・応答の停止 #765）。持ち主の 4 つの操作と、エンドポイント machine の 2 つの経路の部品。
 // 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えと文はログに出さない
 
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
@@ -20,6 +20,9 @@ const INPUT_TTL_SECONDS = 86_400;
 
 // 作ってからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる
 export const WAKE_WINDOW_MS = 10_000;
+
+// 応答の停止を PC へ渡す長さ（ミリ秒）。後から渡すと、次の応答を止めてしまう。PC が入力に気づくまで長くて 70 秒かかるので、それより少し長くする
+const INTERRUPT_WINDOW_MS = 90_000;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const ALREADY_DELIVERED = { ok: false, status: 409, reason: "already_delivered" } as const;
@@ -56,6 +59,9 @@ async function readInput(db: Db, machineId: string, inputId: string, nowMs: numb
   return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
 }
 
+// 渡す長さを過ぎた、渡していない応答の停止か
+const isMissedInterrupt = (row: LocalInputRow, nowMs: number): boolean => row.interrupt === true && row.state === "pending" && nowMs - Date.parse(row.created_at) > INTERRUPT_WINDOW_MS;
+
 // 状態を移す書き込み。読んだ版を条件にするので、並んだ 2 つの確定の片方だけが通る（I35）
 const moveTo = (row: LocalInputRow, state: LocalInputRow["state"], onConflict: TransactItem["onConflict"]): TransactItem => ({
   table: "local",
@@ -76,42 +82,61 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
     const body = record(item);
     const machine = await ownMachine(ctx, body["machine_id"]);
     if (machine === null) return { result: NOT_FOUND, writes: [] };
-    const rows = (await readInputs(ctx.db, machine.machine_id, ctx.clock.epochMs())).filter((row) => row.container_id === body["container_id"] && row.session_id === body["session_id"]);
-    if (ctx.principal.kind === "human" && rows.some((row) => row.state === "pending" && ctx.clock.epochMs() - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {
+    const nowMs = ctx.clock.epochMs();
+    const rows = (await readInputs(ctx.db, machine.machine_id, nowMs)).filter((row) => row.container_id === body["container_id"] && row.session_id === body["session_id"]);
+    if (ctx.principal.kind === "human" && rows.some((row) => row.state === "pending" && nowMs - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
-    const items = rows.map(({ input_id, question_id, answers, state, created_at }) => ({ input_id, question_id, answers, state, created_at }));
+    const items = rows.map((row) => {
+      const { input_id, question_id, answers, interrupt, state, created_at } = row;
+      return { input_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, created_at };
+    });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
 
+type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt">;
+
+// 会話 1 つへの入力を作る。check が返した理由があれば作らない
+async function createInput(item: unknown, ctx: HandlerContext, input: SessionInput, check: (session: LocalSessionRow) => HandlerOutput["result"] | null = () => null): Promise<HandlerOutput> {
+  const body = record(item);
+  const machine = await ownMachine(ctx, body["machine_id"]);
+  if (machine === null) return { result: NOT_FOUND, writes: [] };
+  const nowMs = ctx.clock.epochMs();
+  const session = await readSession(ctx.db, machine.machine_id as Id<"mch">, String(body["container_id"]), String(body["session_id"]), null);
+  if (session === null || isExpired(session.expire_at, nowMs)) return { result: NOT_FOUND, writes: [] };
+  if (session.role !== "organizer") return { result: { ok: false, status: 403, reason: "local_readonly" }, writes: [] };
+  const refused = check(session);
+  if (refused !== null) return { result: refused, writes: [] };
+  const inputId = newId("inp", ctx.clock);
+  const row = rowToCreate(localInputCodec, {
+    version: 1,
+    machine_id: machine.machine_id,
+    input_id: inputId,
+    container_id: session.container_id,
+    session_id: session.session_id,
+    ...input,
+    state: "pending",
+    created_at: ctx.clock.iso(),
+    expire_at: Math.floor(nowMs / 1000) + INPUT_TTL_SECONDS,
+  });
+  return { result: { ok: true, item: { input_id: inputId } }, writes: [putIfAbsent({ table: "local", item: row, onConflict: "fail" })] };
+}
+
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
 export function localInputsCreateHandler(): Handler {
-  return async (item, ctx): Promise<HandlerOutput> => {
+  return (item, ctx) => {
     const body = record(item);
-    const machine = await ownMachine(ctx, body["machine_id"]);
-    if (machine === null) return { result: NOT_FOUND, writes: [] };
-    const nowMs = ctx.clock.epochMs();
-    const session = await readSession(ctx.db, machine.machine_id as Id<"mch">, String(body["container_id"]), String(body["session_id"]), null);
-    if (session === null || isExpired(session.expire_at, nowMs)) return { result: NOT_FOUND, writes: [] };
-    if (session.role !== "organizer") return { result: { ok: false, status: 403, reason: "local_readonly" }, writes: [] };
     const questionId = body["question_id"] === null ? null : String(body["question_id"]);
-    if (questionId !== null && session.open_questions?.includes(questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
-    const inputId = newId("inp", ctx.clock);
-    const row = rowToCreate(localInputCodec, {
-      version: 1,
-      machine_id: machine.machine_id,
-      input_id: inputId,
-      container_id: session.container_id,
-      session_id: session.session_id,
-      question_id: questionId,
-      answers: body["answers"] as string[],
-      state: "pending",
-      created_at: ctx.clock.iso(),
-      expire_at: Math.floor(nowMs / 1000) + INPUT_TTL_SECONDS,
-    });
-    return { result: { ok: true, item: { input_id: inputId } }, writes: [putIfAbsent({ table: "local", item: row, onConflict: "fail" })] };
+    return createInput(item, ctx, { question_id: questionId, answers: body["answers"] as string[] }, (session) =>
+      questionId !== null && session.open_questions?.includes(questionId) !== true ? { ok: false, status: 409, reason: "question_closed" } : null,
+    );
   };
+}
+
+// 今の応答を止める入力を作る。応答がもう終わっていたかは、渡す時点で手元の側が確かめる
+export function localInputsInterruptHandler(): Handler {
+  return (item, ctx) => createInput(item, ctx, { question_id: null, answers: [], interrupt: true });
 }
 
 // 渡す前の入力だけを取り下げる
@@ -122,7 +147,7 @@ export function localInputsWithdrawHandler(): Handler {
     const row = machine === null ? null : await readInput(ctx.db, machine.machine_id, String(body["input_id"]), ctx.clock.epochMs());
     if (row === null) return { result: NOT_FOUND, writes: [] };
     if (row.state === "claimed" || row.state === "delivered") return { result: ALREADY_DELIVERED, writes: [] };
-    if (row.state !== "pending") return { result: { ok: false, status: 409, reason: "input_closed" }, writes: [] };
+    if (row.state !== "pending" || row.interrupt === true) return { result: { ok: false, status: 409, reason: "input_closed" }, writes: [] };
     return { result: { ok: true, item: { input_id: row.input_id } }, writes: [moveTo(row, "withdrawn", "state_mismatch")], conflicts: [{ result: ALREADY_DELIVERED }] };
   };
 }
@@ -132,7 +157,7 @@ export function localInputsWithdrawHandler(): Handler {
 type ActiveInput = LocalInputRow & { readonly state: MachineInput["state"] };
 
 async function activeInputs(db: Db, machineId: string, nowMs: number): Promise<ActiveInput[]> {
-  return (await readInputs(db, machineId, nowMs)).filter((row): row is ActiveInput => row.state === "pending" || row.state === "claimed");
+  return (await readInputs(db, machineId, nowMs)).filter((row): row is ActiveInput => (row.state === "pending" || row.state === "claimed") && !isMissedInterrupt(row, nowMs));
 }
 
 // 渡していないか結果を受けていない入力があるか。読めなければ無いものとする（次のハートビートで知らせる）
@@ -152,6 +177,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
   const waiting = new Set<string>();
   return (await activeInputs(db, machineId, nowMs))
     .filter((row) => {
+      if (row.interrupt === true) return parsed.data.interrupts === true;
       if (row.question_id !== null) return true;
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
@@ -159,7 +185,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       return true;
     })
     .slice(0, INPUT_BATCH_MAX)
-    .map(({ input_id, container_id, session_id, question_id, answers, state }) => ({ input_id, container_id, session_id, question_id, answers, state }));
+    .map(({ input_id, container_id, session_id, question_id, answers, interrupt, state }) => ({ input_id, container_id, session_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state }));
 }
 
 // 受けた結果に移れる今の状態。pending は、渡らなかったと分かった会話の文を渡す前に戻す。claimed と確定の送り直しは、書かずに記録済みとして返す
@@ -169,6 +195,8 @@ const FROM: Readonly<Record<InputResult["state"], readonly LocalInputRow["state"
   failed: ["pending", "claimed"],
   pending: ["claimed"],
 };
+// 応答の停止は取り下げと競わないので、渡し始めを記さずに結果だけを受ける
+const INTERRUPT_FROM: typeof FROM = { claimed: [], delivered: ["pending"], failed: ["pending"], pending: [] };
 
 // マシンから受けた結果の書き込みと、結果ごとの扱い。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない
 export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly writes: readonly TransactItem[]; readonly results: readonly ("recorded" | "closed")[] } | null> {
@@ -182,7 +210,7 @@ export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unk
     const row = rows[index] ?? null;
     if (row === null) return "closed";
     if (row.state === result.state) return "recorded";
-    if (!FROM[result.state].includes(row.state)) return "closed";
+    if (!(row.interrupt === true ? INTERRUPT_FROM : FROM)[result.state].includes(row.state)) return "closed";
     writes.push(moveTo(row, result.state, "fail"));
     return "recorded";
   });

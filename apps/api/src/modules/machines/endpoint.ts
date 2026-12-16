@@ -194,7 +194,7 @@ async function inputsExchange(operation: string, auth: MachineAuthOk, json: unkn
   if (operation === INPUTS_OPERATION) {
     const inputs = await local.inputsList(deps.db, auth.machineId, json, nowMs);
     if (inputs === null) return problem(400, "body_invalid");
-    const ownerName = inputs.some((input) => input.question_id === null) ? await ownerNameOf(deps, auth) : null;
+    const ownerName = inputs.some((input) => input.question_id === null && input.interrupt !== true) ? await ownerNameOf(deps, auth) : null;
     body = { inputs, ...(ownerName === null ? {} : { owner_name: ownerName }) };
   } else {
     const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);

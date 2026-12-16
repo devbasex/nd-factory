@@ -27,8 +27,9 @@ import { ActionNotes, AskConfirm, AskDialog } from "./shared/settings-parts.tsx"
 import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
+import { MyWork } from "./work/my-work.tsx";
 
-// R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・許可されたドメイン・委任・所属チームを項目に並べる
+// R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・許可されたドメイン・委任・所属チーム・自分の仕事を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -92,6 +93,8 @@ type SelfRow = {
   time_zone: string;
   created_at: string;
   logins: Login[];
+  // 仕事のリポジトリのプロジェクト。登録していなければ無い
+  work_project_id?: string;
   version: number;
 };
 type Login = { idp: Idp; subject: string; account_label: string; is_current: boolean; bound_auth_time: string; delete_pending: boolean };
@@ -271,6 +274,13 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             value: frame.teams === null ? null : frame.teams.length === 0 ? t("settings.attention.noTeam") : frame.teams.map((team) => team.name).join(" ・ "),
             body: <MyTeams client={client} io={io} frame={frame} />,
           },
+          {
+            id: "work",
+            title: "settings.me.work",
+            state: row.work_project_id === undefined ? "unset" : "done",
+            value: t(row.work_project_id === undefined ? "settings.me.workNone" : "settings.me.workRegistered"),
+            body: <MyWork {...{ client, io, frame, reload }} projectId={row.work_project_id ?? null} />,
+          },
         ];
 
   return (
@@ -341,9 +351,13 @@ function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">
               <Link className="nd-link-block" to={generatePath(routePath("R9"), { teamId: team.team_id })}>
                 {t(team.my_role === "owner" ? "settings.me.manage" : "settings.me.view")}
               </Link>
-              <Button needsConnection={!online} disabled={action.busy} onClick={() => setLeaving(team)}>
-                {t("settings.me.leave")}
-              </Button>
+              {team.solo === true ? (
+                <span className="nd-note">{t("settings.team.solo")}</span>
+              ) : (
+                <Button needsConnection={!online} disabled={action.busy} onClick={() => setLeaving(team)}>
+                  {t("settings.me.leave")}
+                </Button>
+              )}
             </li>
           ))}
         </ul>

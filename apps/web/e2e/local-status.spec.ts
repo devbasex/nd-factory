@@ -26,7 +26,7 @@ const statusOf = (over: Record<string, unknown> = {}): Record<string, unknown> =
 
 // サーバーと同じく、最後に受けた status を整えて行に持つ。受けるたびに新しい値になるよう、読まれるときに引く
 function worldFrom(rig: RuntimeRig): LocalWorld {
-  const world = newWorld({ replies: { "organizers.list": listOf([]), "projects.list": listOf([]), "teams.list": listOf([]) } });
+  const world = newWorld({ replies: { "projects.list": listOf([]), "teams.list": listOf([]) } });
   const row = sessionRow();
   Object.defineProperty(row, "status", {
     enumerable: true,

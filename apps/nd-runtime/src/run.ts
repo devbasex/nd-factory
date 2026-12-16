@@ -122,7 +122,7 @@ import {
   type SnapshotSession,
 } from "./status.ts";
 import { watchFiles } from "./tail.ts";
-import { terminalAwaitsChoice } from "./terminal.ts";
+import { interruptResponse, terminalAwaitsChoice } from "./terminal.ts";
 import { isSessionContainer } from "./title-source.ts";
 import { createTitleManager, type TitleLog } from "./titles.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
@@ -334,8 +334,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
   const aliveProcesses = new Set<string>();
   const goneProcesses = new Set<string>();
-  /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナ */
-  let waitingTerminals: ReadonlySet<string> = new Set();
+  /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、それを初めて見つけた時刻。起き直した後は、最後に知らせた時刻から続ける */
+  let waitingTerminals: ReadonlyMap<string, string> = new Map(
+    [...reported.values()].flatMap(({ session: { container_id, state } }) => (state?.terminal_waiting_since === undefined ? [] : [[container_id, state.terminal_waiting_since] as const])),
+  );
   /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
   let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
   /** 最後に収集コンテナで読めた、問いの状態 */
@@ -347,6 +349,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let inputs: MachineInput[] = [];
   let ownerName: string | null = null;
   const placedInputs = new Set<string>();
+  /** 応答を止めた結果（入力の ID ごと。メモリ）。結果を送り直す間に、もう一度止めない */
+  const interrupted = new Map<string, "delivered" | "failed">();
   let inputsDue = false;
   const deferredKeys = new Set<string>();
   const stalledSize = new Map<string, number>();
@@ -703,8 +707,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答えと、コマンドのブラウザーでの承認 */
   const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
     const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
+    // 問いの選択肢も選択画面に見えるので、問いが開いている間の時刻は、次に出る選択画面へ引き継がない
+    const sinceOf = (id: string): string => (questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals.get(id)) ?? new Date(now()).toISOString();
     const [terminals, approvals] = await Promise.all([
-      Promise.all(running.map(async (id) => ((await terminalAwaitsChoice(sessionContainers.runnerOf(id, "tmux"))) ? [id] : []))),
+      Promise.all(running.map(async (id) => ((await terminalAwaitsChoice(sessionContainers.runnerOf(id, "tmux"))) ? [[id, sinceOf(id)] as const] : []))),
       Promise.all(
         running.map(async (id) => {
           const found = await readBrowserApproval(sessionContainers.runnerOf(id, "sh"), now());
@@ -712,7 +718,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         }),
       ),
     ]);
-    waitingTerminals = new Set(terminals.flat());
+    waitingTerminals = new Map(terminals.flat());
     browserApprovals = new Map(approvals.flat());
   };
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
@@ -727,7 +733,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const approval = notice.role === "organizer" ? browserApprovals.get(notice.containerId) : undefined;
     const browser = approval === undefined ? {} : { browser_approval: approval };
     if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice)) return { kind: "asking", at, ...browser };
-    const terminal = waitingTerminals.has(notice.containerId) ? { terminal_waiting: true as const } : {};
+    const choiceSince = waitingTerminals.get(notice.containerId);
+    const terminal = choiceSince === undefined ? {} : { terminal_waiting: true as const, terminal_waiting_since: choiceSince };
     const { working, workingSince, background } = notice;
     if (working === true) return { kind: "working", at, ...terminal, ...browser, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
     return { kind: "waiting", at, ...terminal, ...browser, ...(background === undefined ? {} : { background: { count: background.count, since: new Date(background.since).toISOString() } }) };
@@ -748,12 +755,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 終わったことを、もう 1 度だけ知らせる会話 */
   const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended");
   const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
+    const stopped = inputs.flatMap(({ input_id }): InputResult[] => {
+      const state = interrupted.get(input_id);
+      return state === undefined ? [] : [{ input_id, state }];
+    });
     // 収集コンテナで読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ。
     // 画面から表示を始めた開発コンテナの会話は、まだ画面からの答えと文を受けないので、いつも渡せなかったと返す
     const known = inputs.filter(({ container_id }) => devRelay.knows(container_id) || collectorOk);
     const answers = planAnswers(known, questions);
     const messages = planMessages(known, messageStates, relayed.view(now()));
-    return { results: [...answers.results, ...messages.results], answers: answers.place, messages: messages.place };
+    return { results: [...stopped, ...answers.results, ...messages.results], answers: answers.place, messages: messages.place };
   };
   const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> => answerOnce(collector, input, answer);
   const putMessageAt = async (input: MachineInput, message: SessionMessage | null): Promise<boolean> => {
@@ -775,6 +786,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (placedInputs.has(input.input_id)) continue;
       if (await putAnswerAt(input, { input_id: input.input_id, answers: input.answers })) placedInputs.add(input.input_id);
       else log("answer_not_placed", { session_id: input.session_id });
+    }
+  };
+
+  /** 受け取った応答の停止を、すぐに行う。行えなかったものは手元で捨てる（持ち続けると後の応答を止める。渡せる間は、サーバーがまた渡す） */
+  const interruptResponses = async (): Promise<void> => {
+    for (const input of inputs.filter((i) => i.interrupt === true && !interrupted.has(i.input_id))) {
+      const notice = reportedAll().find((n) => n.containerId === input.container_id && n.sessionId === input.session_id);
+      const state = paused || notice === undefined || !isSessionContainer(notice.containerId) ? null : await interruptResponse(sessionContainers.runnerOf(notice.containerId, "sh"), notice);
+      if (state !== null) interrupted.set(input.input_id, state);
+      else {
+        inputs = inputs.filter((i) => i !== input);
+        log("response_not_interrupted", { session_id: input.session_id });
+      }
     }
   };
 
@@ -1184,7 +1208,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestAtMs = now();
     lastRequestKind = "inputs";
     inputsDue = false;
-    const result = await sendSigned("local_inputs/list", { messages: true }, ctx);
+    const result = await sendSigned("local_inputs/list", { messages: true, interrupts: true }, ctx);
     const response = result.kind === "ok" ? inputsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
@@ -1219,6 +1243,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     inputs = inputs.filter((i) => !ended.has(i.input_id));
     for (const input of closed) {
       placedInputs.delete(input.input_id);
+      if (interrupted.delete(input.input_id)) continue;
       const { question_id } = input;
       if (question_id === null) {
         // 中継が切り替えた会話への文は、続きの会話へ渡している
@@ -1559,6 +1584,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         pollDevContainers(now());
         if (!muted && !paused) await pollTitles();
         await saveSnapshot();
+        await interruptResponses();
         if (!muted && !paused) await placeInputs();
         const at = now();
         const times = (await readSendTimes(dir)) ?? [];

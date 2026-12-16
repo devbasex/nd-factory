@@ -3,7 +3,8 @@ import { z } from "zod";
 // ID は <種類の頭>_<UUIDv7>（RFC 9562 の文字の形、小文字）。頭の集まりは docs/nd-factory/detail/contracts.md の「値の形」
 
 // spr は、廃止したスプリントの ID（#632）。保存済みの承認・通知・操作の記録を読むために残す。lane は、その行と、ホステッドの 1 回の実行の ID（tokens.ts）が使う
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec"] as const;
+// thm はテーマの ID で、行を持たず、仕事のリポジトリの theme.md に書く（docs/nd-factory/detail/work-repository.md）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

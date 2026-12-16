@@ -33,7 +33,7 @@ const settle = () => act(async () => {});
 describe("書きかけの印", () => {
   it("手元の会話の欄は、文がある間だけロックを持ち、空に戻すと放す", async () => {
     const held = stubLocks();
-    const { host } = render(<MessageComposer inputs={[]} history={() => []} online busy={false} working={false} stopped={false} now={0} delayReason="local.message.delay.unknown" terminalWaiting={false} send={() => {}} withdraw={() => {}} />);
+    const { host } = render(<MessageComposer inputs={[]} landed={new Set()} history={() => []} online busy={false} working={false} stopped={false} now={0} delayReason="local.message.delay.unknown" terminalWaiting={false} send={() => {}} withdraw={() => {}} stop={null} stopState={null} />);
     expect([...held]).toEqual([]);
     typeInto(host.querySelector("textarea"), "続けて");
     expect([...held]).toEqual(DRAFT);

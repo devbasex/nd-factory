@@ -27,6 +27,8 @@ const SIDECAR_MEMORY = "4g";
 const SHORT_MS = 60_000;
 const START_MS = 5 * 60_000;
 const LONG_MS = 30 * 60_000;
+/** NDF の更新を待つ長さ。中の手順が自分で打ち切る長さの合計より長くする */
+const NDF_UPDATE_MS = 10 * 60_000;
 /** イメージの組み立ての出力がこの長さ進まなければ、止まったとみて打ち切る */
 const BUILD_STALL_MS = 120_000;
 /** 止まった組み立てを始め直す回数 */
@@ -40,8 +42,12 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
-/** 写しを標準入力の中身に入れ替え、その写しで設定（hook と statusLine）を入れ直す。まだ写しが無いか、途中で切れたら変えない */
-const REPLACE_HOOK = 'test -f "$1" || exit 0; new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod 600 "$new" && mv "$new" "$1" || { rm -f "$new"; exit 1; }; node "$1" hook-install > /dev/null';
+/** 標準入力の中身で `$1` のファイルを置き換えるシェルの文。`$2` は中身のバイト数で、途中で切れたら変えずに 1 で終わる */
+const receiveFile = (mode: string): string => `new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod ${mode} "$new" && mv -f "$new" "$1" || { rm -f "$new"; exit 1; }`;
+/** 写しを入れ替え、その写しで設定（hook と statusLine など）を入れ直す。まだ写しが無ければ変えない */
+const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
+/** コンテナの中の手順を入れ替え、その手順で `ndf` の入口を置く */
+const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
 
 /** session.sh の終了コードが示す失敗の種類 */
 const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed", 15: "issue_authors_open" };
@@ -381,6 +387,26 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (signal?.aborted !== true) deps.onProblem("session_hook_not_refreshed");
   };
 
+  // ---- コンテナの中の手順と NDF ----
+
+  /** コンテナの中の手順と NDF を新しい版にする。前のイメージから作ったコンテナも、再開で今の手順になる。できなければ、今ある版で続ける */
+  const updateNdf = async (container: string): Promise<void> => {
+    const text = (deps.files ?? (await readSessionFiles()))["session.sh"];
+    const steps = [
+      // 手順と `ndf` の入口は root のもの。会話の利用者（node）には書けないままにする
+      async () => await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }),
+      async () => await run(["exec", container, ...SCRIPT, "update-ndf"], NDF_UPDATE_MS),
+    ];
+    for (const step of steps) {
+      const done = await step().then((result) => result.code === 0, () => false);
+      if (signal?.aborted === true) throw new Superseded();
+      if (!done) {
+        deps.onProblem("session_ndf_not_updated");
+        return;
+      }
+    }
+  };
+
   // ---- 始める・再開する ----
 
   type Step = (step: SessionStep) => void;
@@ -519,6 +545,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
 
     step("claude");
+    await updateNdf(names.container);
     await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
     // 前の版のイメージから作ったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);

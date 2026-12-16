@@ -61,9 +61,10 @@ export function browserApprovalOf(stdout: string, nowMs: number): BrowserApprova
     const subcommand = login?.args.exec(args ?? "")?.[1];
     if (login === undefined || subcommand === undefined) continue;
     const text = output.join("");
-    const expiresMs = nowMs + (login.lifetime - Number(age)) * 1000;
+    const startedMs = nowMs - Number(age) * 1000;
+    const expiresMs = startedMs + login.lifetime * 1000;
     if (urlIn(text) !== login.url || !(expiresMs > nowMs)) continue;
-    const found = browserApproval.safeParse({ command: login.command(subcommand), url: login.url, code: codeIn(text), expires_at: new Date(expiresMs).toISOString() });
+    const found = browserApproval.safeParse({ command: login.command(subcommand), url: login.url, code: codeIn(text), expires_at: new Date(expiresMs).toISOString(), since: new Date(startedMs).toISOString() });
     if (found.success) return found.data;
   }
   return null;

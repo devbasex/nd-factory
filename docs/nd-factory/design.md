@@ -51,7 +51,7 @@ flowchart TB
 | `packages/contracts/` | スキーマの正本。操作・テーブルの行・環境変数・終了コードの形 | [contracts](detail/contracts.md) |
 | `packages/core/` | 認証・認可・冪等・記録など、どの操作も同じに行うこと | [core](detail/core.md)・[API の起点と認可](detail/api.md) |
 | `apps/api/` | 利用者・チーム・プロジェクト・承認・手元のマシンと会話の処理、DB の用意、Lambda の起点 | [サインイン](detail/signin.md)・[チーム](detail/users-and-teams.md)・[承認と通知](detail/decisions.md)・[マシン](detail/machines.md)・[データベース](detail/database.md) |
-| `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[文書ビューア](detail/documents.md)・[手元の会話](detail/local-conversation.md) |
+| `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[文書ビューア](detail/documents.md)・[仕事のリポジトリ](detail/work-repository.md)・[手元の会話](detail/local-conversation.md) |
 | `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、画面からの答えと文を渡す。画面からの指示で `ndf run` を起動し、止める | [マシン](detail/machines.md)・[ランナー](detail/runner.md) |
 | `infra/` | AWS のスタック・反映のパイプライン・設置のコマンド | [スタック](detail/app-stack.md)・[パイプライン](detail/pipeline.md)・[設置](detail/setup.md) |
 | `tools/`・`.github/` | 検査・文書の公開・モックの配信 | [漏れの検査](detail/leak-check.md)・[1 回の探し](detail/leak-scan.md)・[CI](detail/ci.md)・[NDF の契約の照合](detail/ndf-contract.md)・[モック](detail/mock-viewer.md) |
@@ -200,6 +200,9 @@ sequenceDiagram
 | I33 | 入力を渡す先はオーガナイザーだけ。答えは問いが開いているときだけ | 守る | 同上 |
 | I34 | 会話の本文は、会話ログのバイト列のまま保存して返す | 守る | 同上 |
 | I35 | 1 つの入力の結末は 1 つだけに決まる | 守る | 同上 |
+| I36 | 仕事のリポジトリの名前・テーマ・文書・件数は、本人と、本人がそのプロジェクトを名指しで選んだ委任だけに見せる | 守る | [仕事のリポジトリとテーマ](detail/work-repository.md#受け持つ不変条件) |
+| I37 | 「1 人だけ」のチームの席は、いつも 1 つ | 守る | 同上 |
+| I38 | 仕事のリポジトリが `private` でなければ、登録・相談・push をしない | 登録で守る。相談と push はこれから | 同上 |
 
 ## 主な決定と理由
 
@@ -301,8 +304,8 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 
 | 主題 | 文書 |
 | --- | --- |
-| ミッションモード（承認済みの設計。まだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
-| 自分の仕事を進める場 | [mission-work.md](mission-work.md) |
+| ミッションモード（承認済みの設計。画面はまだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
+| 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
@@ -348,7 +351,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F26 | 手元のマシンを自分に登録する・一覧を読む・解除する | 本人 | S2 | できる |
 | F27 | 手元のマシンのコンテナの中の Claude Code の会話を読む | 持ち主本人と、範囲を選んだ委任 | S2 | 本人はできる |
 | F28 | 手元の Claude Code の問いに答える | 持ち主本人 | S4 | できる |
-| F29 | 手元の Claude セッションへ送る・取り下げる | 持ち主本人 | S15 | できる |
+| F29 | 手元の Claude セッションへ送る・取り下げる・応答を止める | 持ち主本人 | S15 | できる |
 | F30 | セッションをコンテナで始める・停止する・再開する・削除する | 持ち主本人 | S1・S16 | セッションの一覧と会話からできる。自分のマシンのコンテナの項目はこれから |
 | F31 | セッションのキューと、実行の詳細を読む | F27 と同じ | S2 | できる（[進捗と実行の詳細](detail/local-conversation.md#進捗と実行の詳細)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | できる（[質問を会話の中で受ける](detail/decisions.md#質問を会話の中で受ける)）。セッションのコンテナの会話だけ |
@@ -362,7 +365,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる | F27 と同じ | S17 | 使える。画面からの送信と回答はこれから（[開発コンテナを作り直さずに表示する](detail/machines.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | これから（[ミッションモード](mission-mode.md#最初の画面)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
-| F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | これから（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[自分の仕事を進める場](mission-work.md)） |
+| F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[仕事のリポジトリとテーマ](detail/work-repository.md)）。相談・文書に残す・開発へ渡すはこれから（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[自分の仕事を進める場](mission-work.md)） |
 
 F9・F10・F13 は欠番で、使い回さない。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

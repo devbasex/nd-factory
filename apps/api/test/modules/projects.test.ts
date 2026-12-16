@@ -58,7 +58,7 @@ function fakeGithub() {
       const [n, per] = [Number(url.searchParams.get("page")), Number(url.searchParams.get("per_page"))];
       return Response.json({ total_count: all.length, [key]: all.slice((n - 1) * per, n * per) });
     };
-    const repos = (list: [number, string][]) => list.map(([id, full_name]) => ({ id, full_name }));
+    const repos = (list: [number, string][]) => list.map(([id, full_name]) => ({ id, full_name, visibility: full_name === "acme/Web" ? "private" : "internal" }));
     if (url.pathname === "/login/oauth/access_token") {
       const code = new URLSearchParams(await input.text()).get("code") ?? "";
       return Response.json(code.startsWith("code-") ? { access_token: code.replace("code-", "user-") } : { error: "bad_verification_code" });
@@ -158,7 +158,7 @@ describe("GitHub App の導入を結ぶ（#259）", () => {
     w.gh.installations.get(1001)!.repositories[1] = [2002, "acme/renamed"];
     expect(await w.one(human(OWNER), "github_installations.list", { team_id: TEAM })).toEqual({
       ok: true,
-      items: [{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/Web", "acme/renamed"] }],
+      items: [{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/Web", "acme/renamed"], private_repositories: ["acme/Web"], readers: null }],
       next_cursor: null,
     });
     // 取引は 1 回だけ使える

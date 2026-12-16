@@ -36,7 +36,8 @@ export const questionId = z.string().regex(QUESTION_ID_PATTERN);
 // 1 つの会話で同時に開いている問いの数の上限
 export const OPEN_QUESTIONS_MAX = 16;
 // 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、画面がコンマでつなぐ
-export const questionAnswers = z.array(z.string().min(1).max(4_000)).min(1).max(4);
+export const inputAnswers = z.array(z.string().min(1).max(4_000)).max(4);
+export const questionAnswers = inputAnswers.min(1);
 
 // 1 つの要求で送るチャンクの数と、復号した本文の合計の上限
 export const BATCH_MAX_CHUNKS = 16;
@@ -261,6 +262,8 @@ export const browserApproval = z.strictObject({
   url: authUrl,
   code: authUserCode,
   expires_at: utcDateTime,
+  // コマンドが始まった時刻。送らない版の nd ランタイムの会話には無い
+  since: utcDateTime.optional(),
 });
 export type BrowserApproval = z.infer<typeof browserApproval>;
 // since は、作業中の会話が今の作業を始めた時刻。background は、会話が最後に応答を終えたときに残っていた裏の作業（背景のコマンドなど）の数と、
@@ -269,6 +272,8 @@ export const localSessionStateShape = {
   kind: localSessionStateKind,
   at: utcDateTime,
   terminal_waiting: z.literal(true).optional(),
+  // nd ランタイムが、選択画面を初めて見つけた時刻。送らない版の nd ランタイムの会話には無い
+  terminal_waiting_since: utcDateTime.optional(),
   browser_approval: browserApproval.optional(),
   since: utcDateTime.optional(),
   background: z.strictObject({ count: z.int().min(1), since: utcDateTime }).optional(),
@@ -380,9 +385,10 @@ export const runsKey = (row: Pick<RunsRow, "machine_id">): RowKey => ({ pk: `MAC
 
 // 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答えか会話の文。上書き。作ってから 24 時間で TTL。
 // 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）。
+// 応答の停止は取り下げられず、pending から delivered（止めた）か failed（もう終わっていた）へ直に移る。
 // 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
-// 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る
+// 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
 export const localInputRow = overwriteRow(1, {
   machine_id: idOf("mch"),
@@ -390,7 +396,9 @@ export const localInputRow = overwriteRow(1, {
   container_id: storedContainerId,
   session_id: wrapperId,
   question_id: inputQuestionId,
-  answers: questionAnswers,
+  answers: inputAnswers,
+  // 応答の停止にだけ付く
+  interrupt: z.literal(true).optional(),
   state: localInputState,
   created_at: utcDateTime,
   expire_at: expireAt,

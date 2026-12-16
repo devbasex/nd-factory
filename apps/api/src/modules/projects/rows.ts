@@ -1,5 +1,6 @@
 import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
 import { projectCodec, type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
+import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { ScopeReader, Target, TeamId } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
@@ -42,6 +43,20 @@ export const projectPk = (projectId: string): string => `PROJECT#${projectId}`;
 export const loadProject = (db: Db, projectId: string): Promise<Loaded<ProjectRow> | null> => load(db, projectCodec, { pk: projectPk(projectId), sk: "PROJECT" });
 
 export const repositoriesOf = (db: Db, projectId: string): Promise<Loaded<RepositoryRow>[]> => loadAll(db, repositoryCodec, projectPk(projectId), "REPO#");
+
+// その人の仕事のリポジトリのプロジェクト。登録していないか、アーカイブしていれば null
+export async function workProjectOf(db: Db, userId: string): Promise<Loaded<ProjectRow> | null> {
+  const projectId = (await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users"))?.row.work_project_id;
+  const project = projectId === undefined ? null : await loadProject(db, projectId);
+  return project?.row.current_team_id === undefined ? null : project;
+}
+
+// 仕事のリポジトリの名前（小文字）。登録していなければ null
+export async function workRepositoryNameOf(db: Db, userId: string): Promise<string | null> {
+  const project = await workProjectOf(db, userId);
+  if (project === null) return null;
+  return (await repositoriesOf(db, project.row.project_id)).find((r) => r.row.primary)?.row.github_repo.toLowerCase() ?? null;
+}
 
 // 索引は候補を出すだけで、今の割り当ては本体を強い整合で読んで確かめる（決定 14）
 export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {

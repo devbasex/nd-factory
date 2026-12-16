@@ -135,6 +135,7 @@ nd ランタイム 0.1.x が受けていた `--lane-repo` と `--concurrency` �
 - 初回はイメージを組み立てるので、数分と、約 3 GB の空きが要る。収集コンテナとボリューム `nd-relay`（2.1）が無ければ、nd ランタイムが作る
 - 作るものには、どれもラベル `dev.nd-factory.machine` が付く。`docker ps -a --filter label=dev.nd-factory.machine` で見られる。このラベルの無いコンテナとボリュームには触れない
 - 止める・消すのは画面から行う。画面の削除は、保存していない変更を先に調べる。`docker rm` と `docker volume rm` は調べずに消す
+- コンテナの中の NDF は、セッションを始めるときと再開するときに新しい版になる。長い会話を自動要約でなく NDF の中継で続ける仕組みは、nd ランタイム 0.6.2 で入った。それより前から動いているセッションは、画面で停止してから再開すると効く
 - `uninstall` とマシンの登録の解除は、コンテナとボリュームを消さない。先に画面で削除する。GitHub と Claude のログインの入ったボリューム `nd-auth-<マシンの ID>` は、最後に `docker volume rm` で消す
 
 ## 2. 開発コンテナの会話を集める
@@ -455,7 +456,7 @@ docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install
 
 `hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart`・`SessionEnd`・`UserPromptSubmit`・`Stop`・`Interrupt`・`PermissionRequest`・`PostToolUse` に、nd ランタイムを呼ぶ hook を足す。後の 2 つは、Claude Code の問い（AskUserQuestion）だけに付く。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
 
-`hook-install` は `statusLine` も入れる。端末の入力欄の下に、モデル・effort・コンテキストの使用率・料金・利用上限が 1 行で出て、同じ値が会話の画面にも出る。自分で `statusLine` を設定していれば変えず、その会話の値は画面に出ない。NDF が自動で入れた表示なら、端末には NDF の表示を出したまま、値を画面にも出す（nd ランタイム 0.6.1 以降）。前の版で hook だけを入れた人は、`hook-install` をもう一度打つと出る。`hook-uninstall` は、足した `statusLine` も除き、NDF の表示があったなら元に戻す。
+`hook-install` は `statusLine` も入れる。端末の入力欄の下に、モデル・effort・コンテキストの使用率・料金・利用上限が 1 行で出て、同じ値が会話の画面にも出る。自分で `statusLine` を設定していれば変えず、その会話の値は画面に出ない。NDF が自動で入れた表示なら、端末には NDF の表示を出したまま、値を画面にも出す（nd ランタイム 0.6.3 以降）。前の版で hook だけを入れた人は、`hook-install` をもう一度打つと出る。`hook-uninstall` は、足した `statusLine` も除き、NDF の表示があったなら元に戻す。
 
 hook は、会話の始まりに、会話の ID・会話ログのパス・作業フォルダの名前などを書いた小さなファイル（セッションファイル）を、ボリュームの `/nd-relay/<コンテナの ID>/sessions/` に置き、会話の終わりに消す。消えた会話は、残りを送り切って終わりになる。会話ログの中身は読まない。書けなかったときも Claude Code の会話は止めない。
 

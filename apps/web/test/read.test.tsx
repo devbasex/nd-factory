@@ -588,15 +588,15 @@ describe("useScreenRead（端末のデータ無し）", () => {
     const g = generationOf();
     let down = false;
     const { client } = clientOf<"R16">((name) => {
-      if (name === "organizers.list") return ok([list([{ project_id: "prj_1" }])]);
+      if (name === "notices.list") return ok([list([{ project_id: "prj_1" }])]);
       return down ? { kind: "network", owner: OWNER } : ok([list([{ project_id: "prj_2", name: "acme の画面" }])]);
     });
     const spec: ReadSpec<"R16", string> = {
       reads: [
-        { op: "organizers.list", item: {}, pages: "all" },
+        { op: "notices.list", item: {}, pages: "all" },
         { op: "approvals.list", item: {}, pages: "all" },
       ],
-      snapshot: { kind: "organizers", targetId: "list" },
+      snapshot: { kind: "notices", targetId: "list" },
       returnTo: "/",
       select: (parts) => ((parts["approvals.list"] ?? []) as { name: string }[]).map((p) => p.name).join(),
     };

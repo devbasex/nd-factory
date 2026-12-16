@@ -2,7 +2,7 @@
   "name": "@nd-factory/nd-runtime",
   "private": true,
   "type": "module",
-  "version": "0.6.1",
+  "version": "0.6.3",
   "scripts": {
     "bundle": "node scripts/bundle.ts",
     "typecheck": "tsc --noEmit -p ."

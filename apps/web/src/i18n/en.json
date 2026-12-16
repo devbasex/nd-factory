@@ -186,6 +186,9 @@
     },
     "documents": {
       "title": "Documents"
+    },
+    "theme": {
+      "title": "Theme"
     }
   },
   "state": {
@@ -333,7 +336,13 @@
       "login_closed": "This sign-in has already ended.",
       "sessions_not_stopped": "The project cannot be archived while sessions are running. Stop them first",
       "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update.",
-      "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen"
+      "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen",
+      "team_solo": "This team is for one person only, so you cannot invite anyone or transfer projects",
+      "team_not_solo": "You can register a work repository only in a team for one person",
+      "work_repository_exists": "You have already registered a work repository. Each person can have one",
+      "repository_not_private": "This repository cannot be registered. Only repositories that are private on GitHub can be registered",
+      "repository_in_project": "This repository is already in another of your projects. Your team can see it there, so it cannot be your work repository",
+      "repository_is_work": "This is your work repository. Adding it to another project would show it to your team"
     }
   },
   "held": {
@@ -401,7 +410,6 @@
         "filterKind": "Filter by kind"
       },
       "items": {
-        "stopped": "Stopped organizers",
         "waiting": "Waiting for you",
         "allProjects": "All",
         "unread": "Unread",
@@ -414,7 +422,6 @@
         "waiting": "Nothing is waiting for you"
       },
       "states": {
-        "stoppedUnread": "Could not be read",
         "unreadProjects_one": "{{count}} project could not be read",
         "unreadProjects_other": "{{count}} projects could not be read"
       },
@@ -1343,6 +1350,65 @@
         "unsearched_one": "The full text of {{count}} document was not searched",
         "unsearched_other": "The full text of {{count}} documents was not searched"
       }
+    },
+    "work": {
+      "teamName": "My work",
+      "lead": "Register the repository where you keep your own plans and work documents to read its themes and documents here. Only you can see them",
+      "storage": "Documents are read from GitHub and are not stored on the server. This device keeps only the list of themes and the themes you open, encrypted, for 14 days",
+      "start": "Start registration",
+      "started": "Created the team \"My work\" for you alone",
+      "connect": "Connect the GitHub App and choose repositories",
+      "connectMore": "Add a repository that is not listed",
+      "new": "Create a private repository on GitHub",
+      "noRepositories": "There are no repositories to register yet. Connect the GitHub App",
+      "choose": "Work repository",
+      "notPrivate": "Not private, so it cannot be registered",
+      "readers": {
+        "one": "You are the only person who can read this repository on GitHub",
+        "many": "{{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "full": "At least {{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "unknown": "We could not check how many people can read this repository on GitHub. Check its settings before you continue",
+        "open": "Check who can read it on GitHub"
+      },
+      "register": "Register",
+      "registered": "Registered your work repository",
+      "failed": "Something went wrong. Wait a moment and try again",
+      "exposed": "{{repository}} is no longer private on GitHub. Other people can read its documents",
+      "exposedOpen": "Open its GitHub settings",
+      "themes": "Themes",
+      "noThemes": "There are no themes yet. Put a theme.md in a folder to make that folder a theme",
+      "themesOmitted": "Showing up to 100 themes. There are {{omitted}} more",
+      "folders": "Folders that are not themes yet",
+      "folderRoot": "(top of the repository)",
+      "folderDocuments": "Documents: {{documents}}",
+      "foldersOmitted": "There are {{omitted}} more folders",
+      "truncated": "GitHub returned only part of the file list because there are many files. Some themes and folders are not shown",
+      "status": {
+        "active": "Active",
+        "paused": "Paused",
+        "done": "Done"
+      },
+      "latest": "Last decision: {{text}}",
+      "next": "Next to think about: {{text}}",
+      "updated": "Last updated",
+      "problem": {
+        "id_missing": "theme.md has no valid ID, so this cannot be opened as a theme",
+        "id_duplicated": "This ID is used twice. Give it a different ID from the theme.md in the other folder"
+      },
+      "openFile": "Read theme.md as a document",
+      "back": "All themes",
+      "sections": {
+        "aim": "Aim",
+        "decisions": "Decisions and reasons",
+        "undecided": "Not decided yet",
+        "next": "Next to think about",
+        "handed": "Handed over"
+      },
+      "nothing": "Nothing yet",
+      "noHeading": "Notes",
+      "documents": "Documents",
+      "noDocuments": "This theme has no documents yet",
+      "documentsOmitted": "There are {{omitted}} more documents"
     }
   },
   "fields": {
@@ -2143,7 +2209,13 @@
     "message": {
       "label": "Message to your local Claude Code",
       "send": "Send",
-      "withdraw": "Withdraw",
+      "withdraw": "Withdraw the message",
+      "withdrawing": "Withdrawing the message",
+      "stop": "Stop the response",
+      "stopping": "Stopping the response",
+      "responseStopped": "The response was stopped",
+      "responseEnded": "The response had already ended",
+      "notStopped": "The response could not be stopped. Check the connection and the nd runtime version on your machine, or press Esc in its terminal",
       "note": "Text here does not grant a permission or an approval. Answer in \"Waiting for you\" or in the terminal on your machine",
       "pending": "Waiting to be sent to the machine",
       "claimed": "Delivering to your machine",
@@ -2427,7 +2499,10 @@
       "leave": "Leave",
       "leaveTitle": "Leave the team",
       "leaveBody": "You will leave {{name}}. You will no longer see the team's projects and sessions. To come back, accept a new invitation. The last owner cannot leave.",
-      "left": "You left the team"
+      "left": "You left the team",
+      "work": "My work",
+      "workNone": "Not registered",
+      "workRegistered": "Registered"
     },
     "machines": {
       "choose": "Machine to set up",
@@ -2602,7 +2677,10 @@
       "usage": "Usage and limits",
       "audit": "Audit log",
       "auditOwner": "Records of approvals, invitations, and setting changes",
-      "auditMember": "Records of your own operations"
+      "auditMember": "Records of your own operations",
+      "solo": "Just you",
+      "soloMembers": "This team is for one person only. To keep your work repository out of other people's sight, you cannot invite anyone or transfer projects",
+      "backToWork": "Go back to My work and choose a repository"
     }
   },
   "copy": {

@@ -126,6 +126,11 @@ function clientOf(world: World) {
         case "local_inputs.withdraw":
           world.inputs = world.inputs.map((input) => (input["input_id"] === item["input_id"] ? { ...input, state: "withdrawn" } : input));
           return reply({ ok: true, item: { input_id: item["input_id"] } });
+        case "local_inputs.interrupt": {
+          const input_id = `inp_01935b4e-7c2a-7d10-8f3e-${String(world.inputs.length + 1).padStart(12, "0")}`;
+          world.inputs.push({ input_id, question_id: null, answers: [], interrupt: true, state: "pending", created_at: new Date().toISOString() });
+          return reply({ ok: true, item: { input_id } });
+        }
         default:
           throw new Error(`知らない操作: ${name}`);
       }
@@ -806,6 +811,7 @@ describe("会話の文", () => {
   };
   const textarea = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>(".nd-composer textarea");
   const inputOf = (n: number, state: string, answers = [`文 ${n}`]): Row => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, question_id: null, answers, state, created_at: "2026-01-02T00:00:00.000Z" });
+  const enter = (host: HTMLElement) => act(() => void textarea(host)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
   const shown = (host: HTMLElement) => [...host.querySelectorAll("[data-message]")].map((m) => [m.querySelector(".nd-plain")?.textContent, m.getAttribute("data-message")]);
 
   it("送ると欄が空になり、待っていることが出て、渡ると渡したことが出る", async () => {
@@ -861,18 +867,19 @@ describe("会話の文", () => {
     expect(text(offline.host)).not.toContain("発言 2");
   });
 
-  it("開き直しても前に送った文が出て、渡す前なら取り下げられる。渡し始めた文には取り下げるボタンが無い", async () => {
+  it("開き直しても前に送った文が出て、渡す前なら取り下げて欄へ戻せる。渡し始めた文は取り下げられない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "delivered"), inputOf(2, "failed"), inputOf(3, "pending")] });
     const { host } = await openWith(world);
     expect(shown(host)).toEqual([["文 2", "failed"], ["文 3", "pending"]]);
-    await press(host, "取り下げる");
+    await press(host, "送信を取り下げる");
+    expect(textarea(host)?.value).toBe("文 3");
     expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: inputOf(3, "")["input_id"] });
     expect(shown(host)).toEqual([["文 2", "failed"]]);
     world.inputs = [inputOf(4, "claimed")];
     unmountAll();
     const again = await openWith(world);
     expect(shown(again.host)).toEqual([["文 4", "claimed"]]);
-    expect(buttonNamed(again.host, "取り下げる")).toBeUndefined();
+    expect(buttonNamed(again.host, "送信を取り下げる")).toBeUndefined();
   });
 
   it("処理の途中では、送った文がいつ渡るかを欄の下に出し、停止中は欄を出さずに再開を案内する", async () => {
@@ -920,7 +927,7 @@ describe("会話の文", () => {
   it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
     const { host } = await openWith(worldOf({ main: chunks([human(1)], 1000) }));
     const alerts = () => [...host.querySelectorAll('.nd-composer [role="alert"]')].map((p) => p.textContent);
-    await press(host, "送る");
+    enter(host);
     expect(alerts()).toEqual(["メッセージを入力してください"]);
     // 欄の説明にも入れると、欄に移ったときにもう一度読まれる
     expect(textarea(host)?.hasAttribute("aria-describedby")).toBe(false);
@@ -929,7 +936,7 @@ describe("会話の文", () => {
     await advance(1_000);
     expect(alerts()).toEqual([]);
     expect(textarea(host)?.getAttribute("aria-invalid")).toBe("false");
-    await press(host, "送る");
+    enter(host);
     expect(alerts()).toHaveLength(1);
     typeInto(textarea(host), "あ");
     expect(alerts()).toEqual([]);
@@ -938,7 +945,8 @@ describe("会話の文", () => {
   it("空の文と長すぎる文は送らずに文言を出し、つながらない間とレーンの会話では送れない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
-    await press(host, "送る");
+    expect(buttonNamed(host, "送る")?.disabled).toBe(true);
+    enter(host);
     expect(host.textContent).toContain("メッセージを入力してください");
     typeInto(textarea(host), "あ".repeat(4_001));
     await press(host, "送る");
