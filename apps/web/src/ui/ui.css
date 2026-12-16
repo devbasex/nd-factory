@@ -535,6 +535,7 @@ textarea {
 }
 .nd-unit[data-kind="gap"],
 .nd-unit[data-kind="file_switch"],
+.nd-unit[data-kind="relay_switch"],
 .nd-unit[data-kind="system"],
 .nd-unit[data-kind="compact"] {
   align-items: center;

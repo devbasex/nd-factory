@@ -168,7 +168,7 @@ function assistantBlocks(content: readonly unknown[]): AssistantBlock[] {
   });
 }
 
-type Base = Pick<LineEntry, "line" | "seq" | "fileId" | "generation" | "uuid" | "at">;
+type Base = Pick<LineEntry, "line" | "seq" | "fileId" | "generation" | "opens" | "uuid" | "at">;
 
 // 行の type ごとの分け方。isSidechain を見ない（サブエージェントの行の中身もこの分け方で分ける）
 function classifyObject(obj: Json, text: string, base: Base): LineEntry {
@@ -228,7 +228,7 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
 }
 
 export function classifyLine(line: SourceLine): LineEntry {
-  const position = { line: line.line, seq: line.seq, fileId: line.fileId, generation: line.generation };
+  const position = { line: line.line, seq: line.seq, fileId: line.fileId, generation: line.generation, ...(line.opens ? { opens: line.opens } : {}) };
   if (!("text" in line)) return { ...position, uuid: null, at: null, kind: "gap", reason: line.reason };
   let parsed: unknown;
   try {

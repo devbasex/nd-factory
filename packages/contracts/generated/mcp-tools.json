@@ -10894,10 +10894,12 @@
                       "type": "string",
                       "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     },
+
                     "container_id": {
                       "type": "string",
                       "pattern": "^(?:host|[a-z0-9][a-z0-9_.-]{0,63})$"
                     },
+
                     "place": {
                       "oneOf": [
                         {
@@ -10945,6 +10947,7 @@
                         }
                       ]
                     },
+
                     "place_state": {
                       "type": "string",
                       "enum": [
@@ -10956,10 +10959,12 @@
                         "unknown"
                       ]
                     },
+
                     "session_id": {
                       "type": "string",
                       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
                     },
+
                     "agent_id": {
                       "anyOf": [
                         {
@@ -10971,6 +10976,7 @@
                         }
                       ]
                     },
+
                     "parent_file_id": {
                       "anyOf": [
                         {
@@ -10982,6 +10988,7 @@
                         }
                       ]
                     },
+
                     "tool_use_id": {
                       "anyOf": [
                         {
@@ -10994,10 +11001,12 @@
                         }
                       ]
                     },
+
                     "name": {
                       "type": "string",
                       "maxLength": 128
                     },
+
                     "title": {
                       "anyOf": [
                         {
@@ -11010,6 +11019,7 @@
                         }
                       ]
                     },
+
                     "role": {
                       "type": "string",
                       "enum": [
@@ -11017,11 +11027,13 @@
                         "conductor"
                       ]
                     },
+
                     "started_at": {
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                     },
+
                     "last_chunk_at": {
                       "anyOf": [
                         {
@@ -11034,6 +11046,7 @@
                         }
                       ]
                     },
+
                     "status": {
                       "anyOf": [
                         {
@@ -11135,6 +11148,7 @@
                         }
                       ]
                     },
+
                     "status_received_at": {
                       "anyOf": [
                         {
@@ -11147,6 +11161,7 @@
                         }
                       ]
                     },
+
                     "open_questions": {
                       "maxItems": 16,
                       "type": "array",
@@ -11155,6 +11170,7 @@
                         "pattern": "^[0-9a-f]{32}-\\d{1,16}$"
                       }
                     },
+
                     "state": {
                       "anyOf": [
                         {
@@ -11241,6 +11257,18 @@
                           "type": "null"
                         }
                       ]
+                    },
+
+                    "continues": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
 
@@ -11261,7 +11289,8 @@
                     "status",
                     "status_received_at",
                     "open_questions",
-                    "state"
+                    "state",
+                    "continues"
                   ],
 
                   "additionalProperties": false

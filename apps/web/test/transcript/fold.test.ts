@@ -96,6 +96,18 @@ describe("foldEntries の正常", () => {
     expect(units[3]).toMatchObject({ rewritten: true });
   });
 
+  it("続きの会話の最初の行に区切りが入り、引継ぎの文をその中へ畳む。後の発言はそのまま出す", () => {
+    const next = { fileId: "bbbb-0", generation: 0 };
+    const units = fold([
+      sourceLine(human("u-a", "見本: 前"), 0, { fileId: "aaaa-0", generation: 0 }),
+      { ...sourceLine(human("u-b", "見本: 引継ぎ"), 1, next), opens: true },
+      sourceLine(human("u-c", "見本: 次の指示"), 2, next),
+    ]);
+    expect(units.map((unit) => unit.kind)).toEqual(["human", "relay_switch", "human"]);
+    expect(units[1]).toMatchObject({ handover: "見本: 引継ぎ", source: { lines: [1] } });
+    expect(units[2]).toMatchObject({ text: "見本: 次の指示" });
+  });
+
   it("画面から送った文の印を単位へ写し、元の行を参照する", () => {
     const entry = { ...classifyLine(sourceLine(human("u-a", "見本: 送った文"), 3)), kind: "human", text: "見本: 送った文", fromScreen: true } as const;
     expect(foldEntries([entry])).toEqual([{ kind: "human", key: "L3", at: null, text: "見本: 送った文", images: [], fromScreen: true, source: { lines: [3] } }]);

@@ -1,5 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder, dataOf, isPlaceStopped, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
+import { type Conversation, conversationsOf, withEarlier } from "./session-chain.ts";
 import { isStale } from "./session-status.ts";
 
 // 枠のセッションの一覧と、チームの切り替え・下端の帯の中身の決め方（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。
@@ -74,7 +75,7 @@ export type ListedSession = SessionData & {
   asOf: string | null;
   // 席のあるチームの ID。どのチームのものか分からなければ null
   teamId: string | null;
-};
+} & Pick<Conversation, "earlier" | "expired">;
 
 type TeamRow = { readonly team_id: string };
 type ProjectRow = { readonly project_id: string; readonly team_id: string };
@@ -119,13 +120,14 @@ export type ListSource = {
 /** セッションのコンテナ 1 つを指す鍵 */
 export const containerKey = (c: { readonly machine_id: string; readonly session_id: string }): string => `${c.machine_id}/${c.session_id}`;
 
-/** 一覧の行。状態の順に、同じ状態の中は最後に受けた時刻の新しい順に並べる */
+/** 一覧の行。中継が切り替えた会話は 1 行にまとめる。状態の順に、同じ状態の中は最後に受けた時刻の新しい順に並べる */
 export function listSessions({ machines, sessions, names = new Map(), branches = new Map(), teamOf = () => null, containers = [], queueRunning = new Set(), now }: ListSource): readonly ListedSession[] {
   const byId = new Map(machines.map((machine) => [machine.machine_id, machine]));
-  const rows = sessions.flatMap((row): ListedSession[] => {
+  // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
+  const rows = conversationsOf(sessions).flatMap(({ row: current, earlier, expired }): ListedSession[] => {
+    const row = withEarlier(current, earlier);
     const machine = byId.get(row.machine_id);
-    // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
-    if (machine === undefined || (row.agent_id ?? null) !== null) return [];
+    if (machine === undefined) return [];
     const data = dataOf(row, names, branches);
     const container = containerOfRow(data.row, containers);
     const containerStopped = isContainerStopped(machine, data.row, container);
@@ -141,6 +143,8 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
         state: listStateOf(row, { containerStopped, container: isCurrent ? container : null, queueRunning: queueIsRunning }),
         asOf: containerStopped ? null : stateAsOf(machine, row, now),
         teamId: teamOf(row.status?.workspace?.repository),
+        earlier,
+        expired,
       },
     ];
   });
@@ -177,9 +181,10 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       status_received_at: null,
       open_questions: [],
       state: { kind: "waiting", at: updated_at },
+      continues: null,
     };
     const facts = { containerStopped: STOPPED_STATES.includes(container.state), container, queueRunning: queueRunning.has(containerKey(container)) };
-    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, ...facts, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository) }];
+    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, ...facts, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];
   });
 }
 

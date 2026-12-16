@@ -8,6 +8,7 @@ import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { dataOf, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
+import { conversationsOf } from "./session-chain.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
@@ -56,8 +57,9 @@ async function readPast(client: LocalClient, machine: MachineRow | null, current
     return first.next_cursor;
   };
   for (let cursor = await read(null); cursor !== null; cursor = await read(cursor));
-  return rows
-    .filter((row) => row.container_id === current.container_id && row.session_id !== current.session_id && row.agent_id === null && isSessionStopped(machine, row, container))
+  return conversationsOf(rows)
+    .map(({ row }) => row)
+    .filter((row) => row.container_id === current.container_id && row.session_id !== current.session_id && isSessionStopped(machine, row, container))
     .sort((a, b) => timeOf(b.last_chunk_at) - timeOf(a.last_chunk_at))
     .map(dataOfRow);
 }

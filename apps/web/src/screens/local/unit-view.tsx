@@ -180,6 +180,18 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
           <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />
         </>
       );
+    case "relay_switch":
+      return (
+        <>
+          <hr />
+          <p className="nd-note">{t("local.render.relaySwitch")}</p>
+          {unit.handover === null ? null : (
+            <Disclosure label={t("local.render.relayHandover")}>
+              <DocumentBody markdown={unit.handover} links="app-or-https-confirm" copyCode />
+            </Disclosure>
+          )}
+        </>
+      );
     case "file_switch":
       return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
     case "gap":

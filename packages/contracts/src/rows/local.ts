@@ -282,6 +282,8 @@ export const localSessionRow = overwriteRow(1, {
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
   // 最後のハートビートで知らせた会話の状態。状態を送らない版の nd ランタイムの会話と、プロセスの分からない会話には無い
   state: z.object(localSessionStateShape).optional(),
+  // 中継が、同じセッションの中で新しい会話へ切り替えたときの、前の会話の ID（local-conversation.md の「続きの会話」）。つなぎはここにだけ持つ
+  continues: wrapperId.optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;

@@ -1847,6 +1847,8 @@
       "commandOutput": "Output",
       "compact": "The conversation up to here was summarized",
       "compactSummary": "Summary",
+      "relaySwitch": "Continuing with a tidied-up context",
+      "relayHandover": "Handover notes",
       "systemError": "Error",
       "systemWarning": "Warning",
       "taskNotice": {
@@ -1902,6 +1904,7 @@
       "older": "Read older messages",
       "olderFailed": "Could not read older messages",
       "olderOffline": "Anything before this can be read once you are connected",
+      "olderExpired": "Earlier messages are past the 30-day retention period and can no longer be shown",
       "newer": "Read newer messages",
       "latest": "Back to the latest",
       "unseen": "{{count}} new messages",

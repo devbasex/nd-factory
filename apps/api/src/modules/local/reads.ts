@@ -122,6 +122,7 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
     status_received_at: status?.received_at ?? null,
     open_questions: row.open_questions ?? [],
     state: row.state ?? null,
+    continues: row.continues ?? null,
   };
 }
 

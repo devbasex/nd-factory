@@ -21067,8 +21067,10 @@
 
             "items": {
               "type": "array",
+
               "items": {
                 "type": "object",
+
                 "properties": {
                   "machine_id": {
                     "type": "string",
@@ -21421,8 +21423,20 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "continues": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
+
                 "required": [
                   "machine_id",
                   "container_id",
@@ -21440,8 +21454,10 @@
                   "status",
                   "status_received_at",
                   "open_questions",
-                  "state"
+                  "state",
+                  "continues"
                 ],
+
                 "additionalProperties": false
               }
             },
