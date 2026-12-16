@@ -535,8 +535,20 @@
     {
       "term": "配布のマニフェスト",
       "context": "platform",
-      "meaning": "nd ランタイムの版と配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる",
+      "meaning": "nd ランタイムのバージョンと配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる",
       "source": "docs/nd-factory/detail/machine-security.md"
+    },
+    {
+      "term": "日付と時刻のバージョン",
+      "context": "platform",
+      "meaning": "画面と API・nd ランタイム・main へのリリースのバージョン。コミットの時刻（日本時間）から自動で決まり、`2026.12.16-2230` の形で見せる。nd ランタイムの中では、比べるために `2026.1216.2230` の形で持つ",
+      "source": "docs/nd-factory/detail/repository.md"
+    },
+    {
+      "term": "使える機能",
+      "context": "local",
+      "meaning": "nd ランタイムが要求のたびにサービスへ送る、扱える機能の名前。サービスは、バージョンの大小でなくこの有無で、できることを決める",
+      "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "nd ランタイムの更新",
@@ -845,7 +857,7 @@
     {
       "term": "続けて許可",
       "context": "execution",
-      "meaning": "1 台の PC に足りない NDF の認証を、1 つの画面で 1 件ずつ順にログインする操作。1 件の許可が済むと、次のログインが始まる。許可の回数は減らさない。まだ作っていない",
+      "meaning": "1 台の PC に足りない NDF の認証を、1 つの画面で 1 件ずつ順にログインする操作。1 件の許可が済むと、次のログインが始まる。許可の回数は減らさない",
       "source": "docs/nd-factory/account-auth.md"
     },
     {

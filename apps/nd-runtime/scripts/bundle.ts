@@ -1,17 +1,25 @@
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { commitVersions } from "@nd-factory/contracts/git-version";
 import { build } from "esbuild";
 import { readSessionFiles } from "../src/session-image.ts";
 
 // `src/main.ts` を Node.js 24 の ESM の 1 ファイル（`dist/nd-runtime.mjs`）に束ねる。
-// package.json の版を定数として入れる（ヘッダ `ND-Runtime-Version` と `--version` の値）
+// バージョンは、束ねた中身が最後に変わったコミットの時刻から決め、定数と、ファイルの 1 行目のコメントに入れる
+// （ヘッダ `ND-Runtime-Version` と `--version` の値。1 行目は、合成（infra/lib/app-stack.ts）が署名する値として読む）
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const REPO = fileURLToPath(new URL("../../../", import.meta.url));
+const PACKAGE = "apps/nd-runtime";
+/** 束ねた中身を変えうる置き場。この外の変更では、バージョンは変わらない */
+const SOURCES = [PACKAGE, "packages/contracts", "packages/core", "package-lock.json", "tsconfig.base.json"];
 
-export async function bundle(opts: { outfile?: string } = {}): Promise<void> {
-  const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { version: string };
-  await build({
+async function render(repo: string, version: string): Promise<{ text: string; inputs: string[] }> {
+  const root = join(repo, PACKAGE);
+  const result = await build({
     // 入口は main を呼ぶだけの短い文にする（main.ts を読み込むだけでは何も動かさず、テストで安全に読める）
     stdin: {
       contents: 'import { main } from "./src/main.ts";\nprocess.exitCode = await main(process.argv.slice(2), process.env);\n',
@@ -19,25 +27,77 @@ export async function bundle(opts: { outfile?: string } = {}): Promise<void> {
       sourcefile: "entry.ts",
       loader: "ts",
     },
+    absWorkingDir: root,
     bundle: true,
+    write: false,
+    metafile: true,
     platform: "node",
     format: "esm",
     target: "node24",
-    outfile: opts.outfile ?? join(root, "dist", "nd-runtime.mjs"),
     // Swift のヘルパーのソースは文字列の定数として入れる（利用者の手元で `swiftc` がビルドする）
     define: {
-      __ND_RUNTIME_VERSION__: JSON.stringify(pkg.version),
+      __ND_RUNTIME_VERSION__: JSON.stringify(version),
       __ND_SE_HELPER_SOURCE__: JSON.stringify(await readFile(join(root, "helpers", "se-helper.swift"), "utf8")),
       // セッションのコンテナのイメージを、利用者の Docker が組み立てるためのファイル
-      __ND_SESSION_FILES__: JSON.stringify(await readSessionFiles()),
+      __ND_SESSION_FILES__: JSON.stringify(await readSessionFiles(root)),
     },
     // CommonJS の部品（`ws`）が Node.js の組み込みを `require` で読むため、ESM の出力に `require` を用意する
-    banner: { js: 'import { createRequire as __ndCreateRequire } from "node:module";\nconst require = __ndCreateRequire(import.meta.url);' },
+    banner: { js: `// nd-runtime ${version}\nimport { createRequire as __ndCreateRequire } from "node:module";\nconst require = __ndCreateRequire(import.meta.url);` },
     legalComments: "none",
-    logLevel: "warning",
+    logLevel: "silent",
   });
+  return { text: result.outputFiles[0]!.text, inputs: Object.keys(result.metafile.inputs) };
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
-  await bundle();
+/** lock のキー（`node_modules/zod` など）。リポジトリの中のファイルなら null */
+const packageOf = (input: string): string | null => /(?:(?:apps|packages)\/[^/]+\/)?node_modules\/(?:.*node_modules\/)?(?:@[^/]+\/)?[^/]+(?=\/)/.exec(input)?.[0] ?? null;
+
+/**
+ * コミットの木から束ねた中身。バージョンの値を除いて比べられる形にし、依存のバージョンと束ね方（この scripts）を添える。
+ * 依存の中身は今の node_modules から読むので、変わったかは lock で見分ける
+ */
+async function contentAt(repo: string, commit: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "nd-runtime-source-"));
+  try {
+    const tar = execFileSync("git", ["archive", commit, "--", ...SOURCES], { cwd: repo, maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    execFileSync("tar", ["-x", "-C", dir], { input: tar });
+    // 依存は今あるものを指し、このリポジトリの部品だけを、取り出した木に向ける
+    const modules = join(dir, "node_modules");
+    await mkdir(join(modules, "@nd-factory"), { recursive: true });
+    for (const name of ["contracts", "core"]) await symlink(join(dir, "packages", name), join(modules, "@nd-factory", name));
+    for (const name of await readdir(join(repo, "node_modules"))) if (name !== "@nd-factory") await symlink(join(repo, "node_modules", name), join(modules, name));
+    for (const place of [PACKAGE, "packages/contracts", "packages/core"]) {
+      const own = join(repo, place, "node_modules");
+      if (existsSync(own)) await symlink(own, join(dir, place, "node_modules"));
+    }
+    const { text, inputs } = await render(dir, "");
+    const { packages } = JSON.parse(await readFile(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, { version?: string }> };
+    const used = [...new Set(["node_modules/esbuild", ...inputs.map(packageOf).filter((name) => name !== null)])].sort();
+    return JSON.stringify([text, used.map((name) => [name, packages[name]?.version]), await readFile(join(dir, PACKAGE, "scripts", "bundle.ts"), "utf8")]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
+
+/** 束ねた中身が最後に変わったコミットのバージョン。前のコミットを束ねられなければ、そこで変わったとみなす */
+export async function runtimeVersion(repo: string): Promise<string> {
+  const commits = commitVersions(repo, SOURCES);
+  const [newest] = commits;
+  if (newest === undefined) throw new Error("nd ランタイムのコミットが無いので、バージョンを決められない");
+  const now = await contentAt(repo, newest.commit);
+  for (const { commit, version } of commits) {
+    if ((await contentAt(repo, `${commit}^`).catch(() => null)) !== now) return version;
+  }
+  throw new Error("nd ランタイムの最初のコミットに届かない");
+}
+
+export async function bundle(opts: { outfile?: string } = {}): Promise<string> {
+  const outfile = opts.outfile ?? join(REPO, PACKAGE, "dist", "nd-runtime.mjs");
+  const version = await runtimeVersion(REPO);
+  const { text } = await render(REPO, version);
+  await mkdir(dirname(outfile), { recursive: true });
+  await writeFile(outfile, text);
+  return version;
+}
+
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) console.log(`nd ランタイム ${await bundle()}`);

@@ -423,8 +423,9 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
     expect(buttonNamed(part(host)!, "更新する")).toBeUndefined();
     unmountAll();
 
-    const done = await open(update({ available_version: null, state: at("succeeded") }), { runtime_version: "0.5.0" });
-    expect(part(done.host)!.textContent).toBe("nd ランタイムを 0.5.0 に更新しました");
+    const done = await open(update({ available_version: null, state: at("succeeded") }), { runtime_version: "2027.105.903" });
+    expect(part(done.host)!.textContent).toBe("nd ランタイムを 2027.01.05-0903 に更新しました");
+    expect(done.host.querySelector('[data-part="runtime-version"]')!.textContent).toBe("nd ランタイムのバージョン: 2027.01.05-0903");
   });
 
   it.each([
@@ -631,8 +632,8 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     current = registration({ step: "ready", name: "acme-linux", os: "linux", containers: "ready" });
     await until(() => expect(step()).toBe("done"));
     expect(reg().textContent).toContain("acme-linux を登録しました");
-    // 続けて、同じマシンの NDF の認証の項目を開ける
-    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=auth`);
+    // 続けて、同じマシンの、足りない認証の続けて許可を開ける（#895）
+    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me?item=auth&machine=${MACHINE}`);
     const reads = count(calls, "machine_registrations.get");
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(count(calls, "machine_registrations.get")).toBe(reads);
@@ -1125,10 +1126,10 @@ describe("R19 の開発コンテナ（#792・#793）", () => {
 
   it("まだ届いていない PC と、届いて 0 件の PC を、別の文で出す", async () => {
     const before = opened(null);
-    await until(() => expect(item(before.host)!.textContent).toContain("0.5.0 以降に更新"));
+    await until(() => expect(item(before.host)!.textContent).toContain("PC から一覧がまだ届いていません"));
     const none = opened([]);
     await until(() => expect(item(none.host)!.textContent).toContain("Claude Code の入った開発コンテナはありません"));
-    expect(item(none.host)!.textContent).not.toContain("0.5.0");
+    expect(item(none.host)!.textContent).not.toContain("PC から一覧がまだ届いていません");
   });
 
   it("「会話を表示する」は確認を経て送り、PC が済ませるまで準備中と出す。表示中は会話の数と「表示を終了する」を出す", async () => {

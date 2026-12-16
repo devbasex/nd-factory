@@ -85,7 +85,8 @@
       "found_other": "{{count}} 件",
       "none": "見つかりません",
       "truncated": "種類ごとに {{count}} 件まで表示しています。文字を追加すると絞り込めます",
-      "documents": "{{project}} の文書"
+      "documents": "{{project}} の文書",
+      "sharedDocuments": "{{project}} の共有文書"
     }
   },
   "boot": {
@@ -366,7 +367,9 @@
       "ndf_setting_not_read": "PC から設定の一覧がまだ届いていません。PC がオンラインで、「PC だけ」の値が表示されるかを確認してください",
       "ndf_setting_change_started": "PC への反映が始まったため、取り下げできません",
       "run_not_started": "続きを始められませんでした。出力を読み、原因を直してから、もう一度「続きから実行」を押してください",
-      "repository_is_document_place": "このリポジトリは、共有文書の置き場です。ほかの用途には登録できません"
+      "repository_is_document_place": "このリポジトリは、共有文書の置き場です。ほかの用途には登録できません",
+      "shared_document_place_unset": "このプロジェクトには、共有文書の置き場がまだ設定されていません",
+      "shared_document_deleted": "この文書は削除されました"
     }
   },
   "held": {
@@ -1379,6 +1382,35 @@
         "truncated": "件数が多いため、一部だけを表示しています。語を追加して絞ってください",
         "unsearched_one": "{{count}} 件は、本文の全体を検索できていません",
         "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
+      },
+      "sources": {
+        "label": "読む文書の種類",
+        "shared": "共有文書",
+        "repository": "リポジトリの文書"
+      },
+      "shared": {
+        "choose": "文書を一覧から選んでください",
+        "empty": "共有文書はまだありません。共有する文書は、プロジェクトの共有文書の置き場に保存されます",
+        "search": "共有文書を検索",
+        "old_one": "古い文書（90 日以上更新なし） {{count}} 件",
+        "old_other": "古い文書（90 日以上更新なし） {{count}} 件",
+        "truncated": "文書が多いため、新しいものだけを並べています",
+        "untitled_one": "{{count}} 件は、タイトルの代わりに文書の ID で表示しています",
+        "untitled_other": "{{count}} 件は、タイトルの代わりに文書の ID で表示しています",
+        "readers": "このプロジェクトのチームのメンバーと、GitHub で共有文書の置き場を読める人が読めます。修正は、この URL を会話に貼って依頼してください",
+        "version": "バージョン",
+        "latest": "{{time}}（最新）",
+        "pick": "バージョンを選んでください",
+        "past": "前のバージョンを読んでいます",
+        "openLatest": "最新のバージョンを開く",
+        "download": "ダウンロード",
+        "deletedHelp": "前のバージョンは、下で選ぶか、GitHub の履歴から読めます。パスワードなどの秘密を含んでいた場合は、削除だけでは不十分です。その秘密を無効にし、履歴も GitHub の手順で削除してください",
+        "history": "GitHub で履歴を開く",
+        "unsetHelp": "AI が作成した報告や比較を、チームで読めるようになります。チームのオーナーが、専用の非公開リポジトリを設定してください",
+        "settings": "プロジェクトの設定を開く",
+        "exposedTitle": "共有文書の置き場が、非公開（private）と確認できません",
+        "exposed": "{{repository}} は、チームの外の人も読める可能性があります。GitHub でリポジトリの公開範囲を確認し、非公開に戻してください",
+        "exposedOpen": "GitHub の設定を開く"
       }
     },
     "work": {
@@ -1513,12 +1545,12 @@
         "items": {
           "aws_sso": {
             "name": "AWS（SSO の設定）",
-            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。AWS CLI は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。使う前に、会話で Claude に AWS へのログインを頼み、表示された URL とコードでログインします。自分で実行するなら、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。",
+            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。AWS CLI は、この設定を渡したセッションに入ります（nd ランタイムが最新のバージョンのとき）。使う前に、会話で Claude に AWS へのログインを頼み、表示された URL とコードでログインします。自分で実行するなら、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。",
             "scope": "読み取りだけの許可セットの profile を使ってください。必要な profile だけを残し、アクセスキーは含めないでください。"
           },
           "gcp_adc": {
             "name": "Google Cloud（ユーザーの ADC）",
-            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。gcloud は、この設定を渡したセッションに入ります（nd ランタイム 0.13.0 以降）。セッションの中でのログインは不要で、gcloud と SDK の両方から使えます。",
+            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。gcloud は、この設定を渡したセッションに入ります（nd ランタイムが最新のバージョンのとき）。セッションの中でのログインは不要で、gcloud と SDK の両方から使えます。",
             "scope": "必要なプロジェクトの閲覧者など、読み取りだけのロールを持つアカウントでログインしてください。使い終えたら gcloud auth application-default revoke で無効にします。"
           },
           "gcp_project": {
@@ -2582,7 +2614,7 @@
       "notStopped": "応答を止められませんでした。PC の接続と nd ランタイムのバージョンを確認するか、PC のターミナルで Esc を押してください",
       "note": "ここに入力しても許可や承認にはなりません。",
       "pending": "PC への送信待ち",
-      "claimed": "PC へ渡しています",
+      "claimed": "Claude の受け取りを待っています",
       "delivered": "PC の Claude Code へ渡しました",
       "failed": "会話がメッセージを受け取れなかったため、Claude に届いていません",
       "unconfirmed": "Claude に届いたか確認できないので、会話に出ていなければもう一度送ってください",
@@ -2602,12 +2634,12 @@
       "stopped": "停止中のセッションです。再開すると会話を続けられます",
       "movedOn": "この会話は終わりました。同じセッションで別の会話が動いています。",
       "openRunning": "動いている会話を開く",
-      "terminalWaiting": "PC のターミナルが回答を待っています。見出しの「ターミナル」のコマンドで接続して回答してください。回答するまで会話は進みません",
+      "terminalWaiting": "Claude Code が確認の画面で止まっています。見出しの「ターミナル」のコマンドで接続して回答してください。回答するまで会話は進みません",
       "delay": {
         "offline": "PC がオフラインです。オンラインになると渡します",
         "paused": "PC からの送受信を一時停止しています。再開すると渡します",
         "asking": "質問への回答を待っています。回答して応答が終わると渡します",
-        "terminal": "PC のターミナルが回答を待っています。ターミナルで回答すると渡せます",
+        "terminal": "Claude Code が確認の画面で止まっているため、まだ届いていません。ターミナルで回答すると届きます",
         "working": "Claude が応答中です。応答が終わり次第渡します",
         "waiting": "PC が受け取るのを待っています。1 分たっても渡らないときは、ターミナルで会話を確認するか、セッションを停止して再開してください",
         "unknown": "会話の状態を確認できません。PC の nd ランタイムと会話が動いているかを確認してください",
@@ -2640,6 +2672,7 @@
         "approval": "承認待ち {{count}}",
         "failed": "失敗 {{count}}",
         "running": "実行中 {{count}}",
+        "paused": "中断 {{count}}",
         "waiting": "待機中 {{count}}",
         "waitingUnknown": "待機中 不明",
         "blocked": "前工程待ち {{count}}",
@@ -2835,6 +2868,7 @@
   },
   "settings": {
     "title": "設定",
+    "serviceVersion": "バージョン {{version}}（コミット {{commit}}）",
     "attentionCount_one": "要対応 {{count}} 件",
     "attentionCount_other": "要対応 {{count}} 件",
     "attention": {
@@ -2985,7 +3019,7 @@
         "summary": "会話を表示中 {{shown}} ・ 未設置 {{notInstalled}}",
         "none": "Claude Code の入った開発コンテナはありません",
         "notReported": "PC からまだ届いていません",
-        "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを 0.5.0 以降に更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
+        "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを最新のバージョンに更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
         "lead": "このPCで、自分で作成した開発コンテナです。コンテナを再作成せずに、中の Claude Code の会話を表示できます。",
         "states": {
           "not_installed": "起動中 ・ 会話は表示していません",
@@ -3006,7 +3040,7 @@
         "showRequested": "PC に表示の開始を伝えました",
         "hideRequested": "PC に表示の終了を伝えました",
         "requested": {
-          "show": "準備しています…（終わらないときは、nd ランタイムを 0.6.0 以降に更新し、PC が一時停止中でないかを確認してください）",
+          "show": "準備しています…（終わらないときは、nd ランタイムを最新のバージョンに更新し、PC が一時停止中でないかを確認してください）",
           "hide": "表示を終了しています…"
         },
         "confirm": {
@@ -3021,7 +3055,7 @@
         "input": {
           "title": "画面からの送信と回答",
           "on": "許可しています。PC で `nd-runtime dev-containers input off` を実行すると、表示のみに戻ります。",
-          "off": "今は表示のみです。送信と回答もするには、PC のターミナルで次のコマンドを 1 回実行してください（nd ランタイム 0.7.0 以降）。"
+          "off": "今は表示のみです。送信と回答もするには、PC のターミナルで次のコマンドを 1 回実行してください（nd ランタイムが古いときは、先に最新のバージョンに更新してください）。"
         }
       },
       "limits": "同時実行の上限",
@@ -3144,7 +3178,7 @@
       "missing": {
         "waiting": "PC から読み取っています。1 分ほどかかることがあります。",
         "none": "この場所の値は、まだ届いていません。",
-        "help": "PC がオンラインで、nd ランタイムが 0.10.0 以降かを確認してください。「PC だけ」は、セッションのイメージの用意が終わると表示できます。"
+        "help": "PC がオンラインで、nd ランタイムが最新のバージョンかを確認してください。「PC だけ」は、セッションのイメージの用意が終わると表示できます。"
       },
       "problems": {
         "unsupported": "この NDF では設定を表示できません。セッションを停止して再開するか、新しいセッションを始めると、新しい NDF になります。",
@@ -3191,7 +3225,7 @@
           "notAllowed": "この設定は、{{scope}}には置けません。別のスコープを選択してください。",
           "managed": "この設定は、nd-factory が所有PC の「同時実行の上限」から決めます。",
           "pending": "NDF がまだ使わない設定のため、変更できません。",
-          "runtime": "変更するには、PC の nd ランタイムを 0.14.0 以降に更新してください。",
+          "runtime": "変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
           "class": "コマンドの実行や守りに関わる設定のため、この画面では変更できません。PC かリポジトリの設定ファイルを直接変更してください。",
           "form": "この設定は、1 つの入力欄で表せない形のため、この画面では変更できません。PC かリポジトリの設定ファイルを直接変更してください。"
         }
@@ -3212,6 +3246,29 @@
         },
         "count": "反映済み {{done}} / {{total}} 台"
       }
+    },
+    "authSetup": {
+      "missing_one": "あと {{count}} 件",
+      "missing_other": "あと {{count}} 件",
+      "missingNames": "足りない認証: {{names}}",
+      "reloginName": "{{name}}（再ログイン）",
+      "skippedName": "{{name}}（飛ばした）",
+      "none": "足りない認証はありません",
+      "noMachines": "PC を登録すると、ここで認証を設定できます。",
+      "start_one": "{{count}} 件を続けて許可",
+      "start_other": "{{count}} 件を続けて許可",
+      "resume": "続きから許可",
+      "openMachine": "このPCを見る",
+      "heading": "{{name}} の認証",
+      "startLead": "1 件ずつ順に許可します。途中で閉じても、残りから続けられます。",
+      "nextLead": "許可が済むと、自動で次へ進みます。途中で閉じても、済んだ分は残ります。",
+      "notConnected": "このPCは接続されていません。ログインは PC の中で行うので、PC を起動すると続けて許可できます。",
+      "startLogin": "ログインを始める",
+      "skip": "飛ばす",
+      "later": "あとで続ける",
+      "complete": "{{name}} の認証がそろいました",
+      "left_one": "飛ばした認証が、あと {{count}} 件残っています。あとから続けられます。",
+      "left_other": "飛ばした認証が、あと {{count}} 件残っています。あとから続けられます。"
     }
   },
   "copy": {
@@ -3221,7 +3278,8 @@
     "message": "発言をコピー",
     "code": "コードをコピー",
     "command": "コマンドをコピー",
-    "deviceCode": "コードをコピー"
+    "deviceCode": "コードをコピー",
+    "url": "URL をコピー"
   },
   "device": {
     "owner": {

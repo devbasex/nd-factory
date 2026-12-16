@@ -1,3 +1,4 @@
+import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
 import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
@@ -100,15 +101,10 @@ export function candidatesOf({ feed, teamId, owned, sideOpen, search }: Candidat
         go: { teamList: team_id },
       }),
     ),
-    ...projects.map(
-      ({ project_id, team_id, name }): Candidate => ({
-        id: `documents:${project_id}`,
-        kind: "project",
-        label: t("frame.search.documents", { project: name }),
-        detail: teamNames.get(team_id) ?? "",
-        go: { to: documentsPath(project_id, {}) },
-      }),
-    ),
+    ...projects.flatMap(({ project_id, team_id, name }): Candidate[] => [
+      { id: `documents:${project_id}`, kind: "project", label: t("frame.search.documents", { project: name }), detail: teamNames.get(team_id) ?? "", go: { to: documentsPath(project_id, {}) } },
+      { id: `shared-documents:${project_id}`, kind: "project", label: t("frame.search.sharedDocuments", { project: name }), detail: teamNames.get(team_id) ?? "", go: { to: documentsPath(project_id, { repo: SHARED_DOCUMENTS }) } },
+    ]),
     setting(me, meTitle, ""),
     ...ME_ITEMS.map(({ id, title }) => setting(withQuery(me, { item: id }), t(title), meTitle)),
     setting(routePath("R19"), t(titleKeyOf("R19")), ""),
