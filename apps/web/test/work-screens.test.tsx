@@ -128,7 +128,7 @@ describe("仕事のリポジトリの登録", () => {
     expect(host.querySelector('[data-part="readers"]')?.textContent).toContain("あなただけです");
     click(buttonNamed(host, "登録する"));
     await settle();
-    expect(host.textContent).toContain("GitHub で非公開（private）のリポジトリだけを登録できます");
+    expect(host.textContent).toContain("GitHub で非公開（private）と確認できないリポジトリは使えません");
   });
 });
 

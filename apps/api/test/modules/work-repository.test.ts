@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { destinationCodec, noticeCodec } from "@nd-factory/contracts/rows/notices";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
+import { localSessionCodec } from "@nd-factory/contracts/rows/local";
 import { invitationCodec } from "@nd-factory/contracts/rows/teams";
 import { loginCodec } from "@nd-factory/contracts/rows/users";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
@@ -11,7 +12,7 @@ import { deliverNotice } from "../../src/modules/notices/deliver.ts";
 import { messageText, type Message } from "../../src/modules/notices/text.ts";
 import { type GithubApp, GithubContentsError } from "../../src/modules/projects/github-app.ts";
 import { usersGetHandler } from "../../src/modules/users/profile.ts";
-import { delegation, human, INC, MEMBER, OUTSIDER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, OUTSIDER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
 
 // 仕事のリポジトリの登録とテーマの読み出し（docs/nd-factory/detail/work-repository.md）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
 
@@ -192,6 +193,27 @@ describe("本人のほかに見せない（I36）", () => {
     for (const operation of ["projects.list", "approvals.list", ...(who.kind === "human" ? ["teams.list"] : [])]) {
       expect(JSON.stringify(await w.read(who, operation, {}))).not.toMatch(new RegExp(`${project}|${team}|notes|自分の仕事`, "i"));
     }
+  });
+
+  // 手元のマシンの出口。委任は「自分の手元のマシン」も選んだもの
+  const local = strangers.map(([name, who]) => [name, who.kind === "delegation" ? { ...who, scope: { ...who.scope, localMachines: true } } : who] as const);
+  it.each(local)("%s には、相談と、仕事のリポジトリのほかのセッションを見せず、始めさせない", async (_who, who) => {
+    const { w, me, team, project } = await registered();
+    const consulting = `ses_${uuid(0x61)}` as const;
+    const plain = `ses_${uuid(0x62)}` as const;
+    for (const session_id of [consulting, plain]) {
+      w.session({ session_id, project_id: project, team_id: team, repository: "acme/Notes", ...(session_id === consulting ? { consultation: { theme_id: thm(1), web: true } } : {}) });
+      w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session_id, session_id: "organizer-1", name: "main", role: "organizer", started_at: AT, files: {}, next_seq: 1, expire_at: 2_000_000_000 }));
+      const at = { machine_id: MCH, container_id: session_id, session_id: "organizer-1" };
+      for (const operation of ["local_messages.list", "local_inputs.list"]) expect([operation, await w.read(who, operation, at)]).toEqual([operation, refusal(404, "not_found")]);
+      expect((await w.read(who, "session_queues.list", { machine_id: MCH, session_id })).items).toEqual([]);
+      expect((await w.read(who, "consultations.push", { machine_id: MCH, session_id, commit: COMMIT })).ok).not.toBe(true);
+    }
+    for (const operation of ["session_containers.list", "local_sessions.list"]) {
+      expect((await w.read(who, operation, {})).items).toEqual([]);
+      expect((await w.read(me, operation, {})).items).toHaveLength(2);
+    }
+    expect((await w.call(who, "consultations.create", { project_id: project, theme_id: thm(1), machine_id: MCH, web: true })).ok).not.toBe(true);
   });
 
   it("本人がこのプロジェクトを名指しで選んだ委任には見せる", async () => {

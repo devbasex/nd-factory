@@ -2239,6 +2239,10 @@
       {
         "code": "question_closed",
         "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
       }
     ],
 
@@ -2384,6 +2388,10 @@
         "status": 409
       },
       {
+        "code": "too_many_secrets",
+        "status": 409
+      },
+      {
         "code": "session_containers_full",
         "status": 409
       }
@@ -2448,6 +2456,18 @@
       {
         "code": "project_transfer_in_progress",
         "status": 409
+      },
+      {
+        "code": "too_many_secrets",
+        "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
       }
     ],
 
@@ -2470,6 +2490,124 @@
       },
       {
         "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "consultations.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "too_many_secrets",
+        "status": 409
+      },
+      {
+        "code": "session_containers_full",
+        "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "version_not_found",
+        "status": 409
+      }
+    ],
+
+    "consultations.push": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "too_many_secrets",
+        "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
         "status": 409
       }
     ],
@@ -2787,6 +2925,36 @@
       {
         "code": "state_mismatch",
         "status": 409
+      }
+    ],
+
+    "session_secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "given_secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
       }
     ],
 
@@ -3686,6 +3854,29 @@
     ],
 
     "machine.ndf_setting_reports.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_secrets.list": [
       {
         "code": "item_invalid",
         "status": 400

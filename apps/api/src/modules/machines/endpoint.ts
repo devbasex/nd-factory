@@ -1,4 +1,4 @@
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -31,6 +31,7 @@ const ANSWERS_OPERATION = "machine.approval_answers.list";
 const ANSWER_RESULTS_OPERATION = "machine.approval_answer_results.create";
 const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
 const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
+const SESSION_SECRETS_OPERATION = "machine.session_secrets.list";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
 const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
@@ -47,6 +48,7 @@ const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([
   ANSWER_RESULTS_OPERATION,
   SESSION_INSTRUCTIONS_OPERATION,
   SESSION_REPORTS_OPERATION,
+  SESSION_SECRETS_OPERATION,
   AUTH_LOGINS_OPERATION,
   AUTH_REPORTS_OPERATION,
   RUNTIME_UPDATES_OPERATION,
@@ -151,7 +153,10 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
     return problem(400, "body_not_json");
   }
 
-  const audit = machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" });
+  const audited = { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" } as const;
+  // 渡したシークレットの ID を記録に残すので、記録の行を自分で組む
+  if (operation === SESSION_SECRETS_OPERATION) return secretsExchange(auth, json, deps, local, { rate: rate.patch, auditOf: (more) => machineAuditItem(deps, { ...audited, ...more }), log, nowMs });
+  const audit = machineAuditItem(deps, audited);
   if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === APPROVALS_OPERATION || operation === ANSWERS_OPERATION || operation === ANSWER_RESULTS_OPERATION) return approvalsExchange(operation, auth, json, deps, local, approvals, { rate: rate.patch, audit, log, nowMs });
@@ -242,9 +247,27 @@ async function sessionsExchange(operation: string, auth: MachineAuthOk, json: un
   const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
-  const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, asked.data?.teams === true) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
+  const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, { withTeams: asked.data?.teams === true, withSecrets: asked.data?.secrets === true, withConsultations: asked.data?.consultations === true, nowMs }) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// 始める途中のセッションに渡すシークレット。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
+// 渡せないときは、理由を返さずに null を返す。本文はログに出さない
+type AuditMore = { readonly reasons?: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>> };
+async function secretsExchange(auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; auditOf: (more: AuditMore) => TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const request = sessionSecretsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const delivered = await local.deliverSecrets(deps.db, auth.row, request.data, nowMs);
+  const { session_id } = request.data;
+  const audit = context.auditOf(delivered.ok ? { targetIds: { session_id, secret_ids: delivered.secretIds } } : { targetIds: { session_id }, reasons: ["secrets_unavailable"] });
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [...(delivered.ok ? delivered.writes : []), audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  if (!delivered.ok) log.warn("シークレットを渡さない", { machine_id: auth.machineId, session_id, reason: delivered.refusal });
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { sealed: delivered.ok ? delivered.sealed : null, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }
 
 // NDF の認証のログインの受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。

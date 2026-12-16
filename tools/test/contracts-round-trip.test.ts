@@ -165,6 +165,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.delete",
+  "consultations.create",
+  "consultations.push",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auth_logins.create",
@@ -200,8 +202,8 @@ const PROJECT_OPERATIONS: readonly string[] = [
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// シークレットの 4 つの操作（#754）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete"];
+// シークレットの 6 つの操作（#754）
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "given_secrets.list"];
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 /** Issue の候補・文書ビューア・仕事のリポジトリ・実行の場所の 9 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */

@@ -1,4 +1,5 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
@@ -37,6 +38,9 @@ export type MachineServer = {
   answerResults: ApprovalAnswerResult[];
   /** セッションのコンテナの指示（終わりの知らせを受けるまで返す）と、受けた知らせ */
   sessionInstructions: SessionInstruction[];
+  /** 始めるセッションに渡すシークレット（渡さないなら null）と、受け取りの要求の数 */
+  sessionSecrets: SessionSecrets | null;
+  secretRequests: number;
   sessionReports: SessionReport[];
   /** セッションのコンテナの指示に添える、使用するチーム */
   enabledTeams: string[];
@@ -75,6 +79,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     answers: [],
     answerResults: [],
     sessionInstructions: [],
+    sessionSecrets: null,
+    secretRequests: 0,
     sessionReports: [],
     enabledTeams: [],
     approvals: [],
@@ -142,6 +148,12 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/session_secrets/list")) {
+      const { public_key } = sessionSecretsRequest.parse(json);
+      server.secretRequests += 1;
+      const sealing = server.sessionSecrets === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.sessionSecrets), "session-secrets");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
     if (req.path.endsWith("/session_reports/create")) {
       const { reports } = sessionReportsRequest.parse(json);
       server.sessionReports.push(...reports);

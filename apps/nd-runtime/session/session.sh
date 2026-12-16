@@ -5,6 +5,8 @@ set -euo pipefail
 
 work=${ND_WORK:-/work}
 relay=${ND_RELAY:-/nd-relay}
+# シークレットを置く、メモリの上の置き場（session-secrets.ts の SECRETS_TMPFS）。止めると消える
+secrets=${ND_SECRETS:-/run/nd-secrets}
 fail() { echo "$2" >&2; exit "$1"; }
 clone_dir() { echo "$work/${1##*/}"; }
 wrapper=session
@@ -15,6 +17,31 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 - 利用者に「! で始まるコマンドを入力欄に打って」と頼まない。
 - ログインや権限の追加（gh auth refresh など）は自分でコマンドを起動し、利用者が開く URL と入力するコードを会話に出す。
 - 対話の入力が要って自分では進められないときだけ、会話の見出しの「ターミナル」から接続して打つコマンドを示す。'
+# 仕事のリポジトリの相談への案内（docs/nd-factory/mission-work.md の「相談のコンテナ」）。$1 はテーマの ID、$2 は Web を使うか（yes か no）
+consult_guide() {
+  cat << EOF
+これは、仕事のリポジトリのテーマ $1 の相談である。ID の一致する theme.md を読んでから始める。無ければ、利用者とねらいを決めてから作る。
+- 1 回に問うのは 1 つにする。決まったことと理由を theme.md に書き、調べたことは同じフォルダの文書に書く。
+- 区切りごとに git commit する。push はできない（GitHub のログインを渡していない）。利用者が画面で差分を確かめてから push する。
+- Issue の作成・開発の工程・ndf queue は使わない。
+EOF
+  if [ "$2" = yes ]; then
+    echo '- 検索の語と開いた URL は外へ出る。人の名前・社内の名前・金額を入れない。'
+  else
+    echo '- この相談では Web を使わない。curl などのほかのコマンドでも、検索や閲覧をしない。'
+  fi
+}
+
+# 仕事のリポジトリが今も private か（design.md の I38）。確かめられなければ止める
+must_be_private() {
+  local visibility
+  visibility=$(gh api "repos/$1" --jq .visibility 2>&1) || fail 17 "$visibility"
+  [ "$visibility" = private ] || fail 17 "$1 は private ではありません（$visibility）"
+}
+exchange=${ND_EXCHANGE:-/nd-exchange}
+# 相談の作業場所で git を打つ。作業場所の設定が指すフックとコマンドを動かさない
+quiet_git() { git -c safe.directory='*' -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+
 # このディレクトリを信頼するかの問いで止めない（始めたのは、持ち主が選んだリポジトリ）。.claude.json はほかのセッションと共有するので、
 # Claude Code と同じ排他（<実パス>.lock のディレクトリ）を取ってから書く
 trust() {
@@ -45,6 +72,19 @@ lacks_workflow() {
   local scopes
   scopes=$(timeout 30 gh api --hostname github.com --include user 2> /dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:' | cut -d: -f2- | tr -d ' ') || return 1
   [ -n "$scopes" ] && [[ ",$scopes," != *,workflow,* ]]
+}
+# 渡されたシークレットを足した環境で、コマンドに置き換わる。値を引数・tmux のコマンド・ボリュームに出さない。
+# ファイルで渡す型は、環境変数にそのパスを入れる。渡されていなければ、そのまま動かす
+with_secrets() {
+  python3 -c '
+import json, os, sys
+root, command = sys.argv[1], sys.argv[2:]
+env = dict(os.environ)
+if os.path.exists(root + "/secrets.json"):
+    with open(root + "/secrets.json") as given:
+        for s in json.load(given):
+            env[s["name"]] = root + "/files/" + s["name"] if s["kind"] == "file" else s["value"]
+os.execvpe(command[0], command, env)' "$secrets" "$@"
 }
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
 accounts_dir="${HOME-}/.claude/ndf/accounts"
@@ -147,7 +187,87 @@ access)
     case "$allowed" in *"HTTP 401"*) fail 10 "$allowed" ;; *"HTTP 404"* | *"HTTP 403"*) fail 11 "$allowed" ;; *) fail 1 "$allowed" ;; esac
   }
   [ "$allowed" = true ] || fail 11 "$2 への書き込みの権限がありません"
+  [ "${3-}" != private ] || must_be_private "$2"
   ;;
+
+# ---- 相談のリポジトリの受け渡し。GitHub のログインのある一時のコンテナ（fetch・push）と、相談の作業場所をマウントした一時のコンテナ
+# （import・export・pushed）を分け、間は受け渡しのボリュームの束（git bundle）だけで渡す。作業場所の設定とフックは、ログインのある側に無い ----
+
+# GitHub から取得し、束と、ブランチの名前と、コミットに書く名前を置く。コミットの無いリポジトリでは、束を置かない
+consult-fetch)
+  must_be_private "$2"
+  fresh=$(mktemp -d)/fetch.git
+  git clone -q --bare --single-branch --no-tags ${3:+--branch "$3"} -- "https://github.com/$2.git" "$fresh" 2>&1 || fail 12 "git clone が失敗しました"
+  git -C "$fresh" symbolic-ref --short HEAD > "$exchange/branch"
+  if git -C "$fresh" rev-parse -q --verify HEAD > /dev/null; then git -C "$fresh" bundle create -q "$exchange/fetch.bundle" "refs/heads/$(cat "$exchange/branch")" HEAD; fi
+  gh api user --jq '[.name // .login, "\(.id)+\(.login)@users.noreply.github.com"] | @tsv' > "$exchange/identity" 2> /dev/null || rm -f "$exchange/identity"
+  ;;
+
+# 束を相談の作業場所に取り込む。2 回目からは、手元のコミットと書きかけを変えずに進められるときだけ進める
+consult-import)
+  dir=$(clone_dir "$2") branch=$(cat "$exchange/branch")
+  if [ ! -d "$dir" ]; then
+    rm -rf "$work/.nd/clone"
+    if [ -f "$exchange/fetch.bundle" ]; then
+      git clone -q --branch "$branch" -- "$exchange/fetch.bundle" "$work/.nd/clone" 2>&1 || fail 12 "git clone が失敗しました"
+      git -C "$work/.nd/clone" remote set-url origin "https://github.com/$2.git"
+    else
+      git init -q -b "$branch" "$work/.nd/clone"
+      git -C "$work/.nd/clone" remote add origin "https://github.com/$2.git"
+    fi
+    if [ -s "$exchange/identity" ]; then
+      git config --global user.name "$(cut -f1 "$exchange/identity")"
+      git config --global user.email "$(cut -f2 "$exchange/identity")"
+    fi
+    mv "$work/.nd/clone" "$dir"
+  elif [ -f "$exchange/fetch.bundle" ]; then
+    quiet_git -C "$dir" fetch -q --no-tags "$exchange/fetch.bundle" "+refs/heads/$branch:refs/remotes/origin/$branch" 2>&1 || fail 12 "取得したものを取り込めませんでした"
+    [ "$(quiet_git -C "$dir" symbolic-ref -q --short HEAD || true)" != "$branch" ] || quiet_git -C "$dir" merge -q --ff-only "refs/remotes/origin/$branch" > /dev/null 2>&1 || true
+  fi
+  ;;
+
+# 人が確かめたコミット $3 を束にする。先へ進んでいたら止める。GitHub にもうあれば、束を置かない
+consult-export)
+  dir=$(clone_dir "$2")
+  [ "$(quiet_git -C "$dir" rev-parse HEAD 2> /dev/null)" = "$3" ] || fail 18 "確かめたコミットの後に、作業が進みました"
+  [ "$(quiet_git -C "$dir" rev-list --count HEAD --not --remotes=origin)" = 0 ] || quiet_git -C "$dir" bundle create -q "$exchange/push.bundle" HEAD --not --remotes=origin 2>&1 || fail 1 "git bundle が失敗しました"
+  ;;
+
+# 束を新しい clone に取り込み、コミット $3 を $4（空なら既定のブランチ）へ push する。進んでいるブランチを上書きしない。push したブランチを答える
+consult-push)
+  must_be_private "$2"
+  fresh=$(mktemp -d)/push.git
+  git clone -q --bare --single-branch --no-tags ${4:+--branch "$4"} -- "https://github.com/$2.git" "$fresh" 2>&1 || fail 1 "git clone が失敗しました"
+  branch=$(git -C "$fresh" symbolic-ref --short HEAD)
+  if [ -f "$exchange/push.bundle" ] && [ ! -L "$exchange/push.bundle" ]; then
+    git -C "$fresh" -c fetch.fsckObjects=true fetch -q --no-tags "$exchange/push.bundle" HEAD 2>&1 || fail 19 "GitHub の $branch と、相談の作業場所の履歴が合いません"
+  fi
+  git -C "$fresh" cat-file -e "$3^{commit}" 2> /dev/null || fail 19 "GitHub の $branch に、確かめたコミットがありません"
+  if tip=$(git -C "$fresh" rev-parse -q --verify "refs/heads/$branch"); then
+    git -C "$fresh" merge-base --is-ancestor "$tip" "$3" || git -C "$fresh" merge-base --is-ancestor "$3" "$tip" || fail 19 "GitHub の $branch が、先に進んでいます"
+  fi
+  if [ -z "$tip" ] || ! git -C "$fresh" merge-base --is-ancestor "$3" "$tip"; then
+    out=$(git -C "$fresh" push origin "$3:refs/heads/$branch" 2>&1) || {
+      case "$out" in *"[remote rejected]"*) fail 20 "$out" ;; *"[rejected]"*) fail 19 "$out" ;; *"403"*) fail 11 "$out" ;; *) fail 1 "$out" ;; esac
+    }
+  fi
+  echo "branch: $branch"
+  ;;
+
+# push が済んだことを相談の作業場所に記す。削除のときに、push したコミットを未保存と数えない
+consult-pushed) quiet_git -C "$(clone_dir "$2")" update-ref "refs/remotes/origin/$3" "$4" ;;
+
+# root で打つ。相談の Claude Code に、Claude のアカウントに付いた外部の接続（MCP）とほかの MCP を読み込ませず、アカウントを通して外へ書く道具
+# （claude.ai のページと Design・外で動かすエージェント）も渡さない。会話の利用者（node）には変えられない。$2 が no なら、Web の検索と閲覧の道具も渡さない
+consult-settings)
+  managed=${ND_MANAGED_SETTINGS:-/etc/claude-code}
+  install -d -m 755 "$managed"
+  jq -n --arg web "$2" '{disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: {deny: (["Artifact", "DesignSync", "RemoteTrigger"] + if $web == "yes" then [] else ["WebSearch", "WebFetch"] end)}}' > "$managed/managed-settings.json.new"
+  chmod 644 "$managed/managed-settings.json.new" && mv -f "$managed/managed-settings.json.new" "$managed/managed-settings.json"
+  ;;
+
+# root の一時のコンテナで、削除したセッションの会話の受け渡し場所を消す。消した後に、残りの会話を送らない
+forget) rm -rf -- "${relay:?}/${2:?}" ;;
 
 # リポジトリを取得する。途中で止まった取得を、済んだものと取り違えない
 clone)
@@ -209,9 +329,29 @@ update-ndf)
   timeout 240 ndf --version
   ;;
 
-# Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける
+# このセッションに渡されたシークレットの一覧（JSON）を標準入力で受け、メモリの上の置き場に書く。前に渡された分は残さない
+secrets)
+  python3 -c '
+import json, os, shutil, sys
+root = sys.argv[1]
+os.umask(0o077)
+given = json.load(sys.stdin)
+shutil.rmtree(root + "/files", ignore_errors=True)
+os.mkdir(root + "/files")
+for s in given:
+    if s["kind"] == "file":
+        with open(root + "/files/" + s["name"], "w", newline="") as out:
+            out.write(s["value"])
+with open(root + "/secrets.json.new", "w") as out:
+    json.dump(given, out)
+os.replace(root + "/secrets.json.new", root + "/secrets.json")' "$secrets" || fail 1 "シークレットの置き場に書けません"
+  ;;
+
+# Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか
 start)
-  id=$2 dir=$(clone_dir "$3")
+  id=$2 dir=$(clone_dir "$3") theme=${4-}
+  [ -z "$theme" ] || guide="$guide
+$(consult_guide "$theme" "$5")"
   cd "$dir"
   # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
@@ -231,7 +371,7 @@ start)
     limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
     lower=()
     [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$context_limit_max" ] || lower=("NDF_CONTEXT_LIMIT=$context_limit_max")
-    env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
@@ -240,9 +380,11 @@ start)
     done
     compgen -G "$relay/$id/sessions/*.json" > /dev/null || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"
   fi
+  # 相談では、キューを使わない
+  [ -z "$theme" ] || exit 0
   # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
   if [ -e "$work/.nd/queue-paused" ] || ndf queue --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then
-    ndf queue --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
+    with_secrets ndf queue --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
     rm -f "$work/.nd/queue-paused"
   fi
   ;;

@@ -96,6 +96,8 @@
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
 | `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.create` | `/v1/ndf_auth_logins/create` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
@@ -108,6 +110,8 @@
 | `secrets.create` | `/v1/secrets/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.delete` | `/v1/secrets/delete` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
+| `session_secrets.list` | `/v1/session_secrets/list` | F44 | ツール | — | 読む（read） |
+| `given_secrets.list` | `/v1/given_secrets/list` | F44 | ツール | — | 読む（read） |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -151,6 +155,7 @@
 | `/v1/machine/auth_reports/create` |
 | `/v1/machine/runtime_updates/create` |
 | `/v1/machine/ndf_setting_reports/create` |
+| `/v1/machine/session_secrets/list` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -164,6 +169,7 @@
 | F4〜F6・F8（`projects.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F43（`work_repositories.*`・`themes.*`） | #813 |
+| F43（`consultations.*`） | #818 |
 | F17（`execution_settings.*`・`model_keys.*`）と、ランナー向けの 6 つの HTTP のルート（オーガナイザーのルートを除く） | #6 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
@@ -178,7 +184,7 @@
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
 | F39 の ndf設定（`ndf_settings.*`）と、読み取りを受けるルート `/v1/machine/ndf_setting_reports/create` | #752 |
-| F44 のシークレット（`secrets.*`） | #754 |
+| F44 のシークレット（`secrets.*`・`session_secrets.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

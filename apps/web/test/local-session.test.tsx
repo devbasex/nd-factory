@@ -330,7 +330,7 @@ describe("LocalSession", () => {
     click(buttonNamed(host, "ターミナル"));
     expect(text(host.querySelector(".nd-local-actions")!)).toContain("claude --resume organizer-1");
     expect(connectCommand({ container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401", session_id: "a" })).toEqual({
-      command: "docker exec -it nd-ses_01935b4e-7c2a-7d10-8f3e-00000000e401 tmux -L ndf-lanes attach -t session",
+      command: "docker exec -it -e TERM=xterm-256color nd-ses_01935b4e-7c2a-7d10-8f3e-00000000e401 tmux -L ndf-lanes attach -t session",
       attach: true,
     });
   });
@@ -1056,6 +1056,14 @@ describe("R17: セッションのキュー（#625）", () => {
     session_id,
     queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [{ kind: "issue", repo: "acme-app", name, result, reason: null, title: null, position: null, waits: null }], runs: [] },
     received_at: "2026-01-02T00:00:00.000Z",
+  });
+
+  it("「ターミナル」は、端末へつなぐコマンドに、文字の選択のしかたを添える（#844）", async () => {
+    const { host } = await openSession([]);
+    click(buttonNamed(host, "ターミナル"));
+    const menu = text(host.querySelector(".nd-local-actions")!);
+    expect(menu).toContain(`nd-${SES} tmux -L ndf-lanes attach`);
+    expect(menu).toMatch(/VS Code では Shift.*macOS では Option/);
   });
 
   async function openSession(rows: readonly Row[], at = "/") {

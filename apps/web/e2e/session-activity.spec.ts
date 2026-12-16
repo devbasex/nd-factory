@@ -21,7 +21,7 @@ const run = (issue: number, result: string) => ({
 const queueOf = (result: string) =>
   listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(540), queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [run(569, result), run(976, result)] } }]);
 const containers = listOf([
-  { machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null, unsaved: null, repository_facts: null, created_at: ago(9000), updated_at: ago(9000) },
+  { machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null, unsaved: null, repository_facts: null, consultation: null, created_at: ago(9000), updated_at: ago(9000) },
 ]);
 
 const reply = (over: { tokens?: number; tool?: object; at: number }): string =>

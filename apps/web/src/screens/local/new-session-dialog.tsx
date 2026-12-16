@@ -13,6 +13,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { BLOCK_KEYS, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
+import { useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
 // プロジェクト・リポジトリ・ブランチ・マシンを選んで始め、準備の段階を出す会話の場所（R17）へ移る
@@ -82,9 +83,11 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const createTeam = teamId ?? owned[0]?.team_id ?? null;
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
+  const secrets = useSecretChoice(client, project?.project_id, repo, online);
+
   const start = () => {
-    if (project === undefined || repo === "" || machine === undefined || !online || action.busy) return;
-    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }), ...(name.trim() === "" ? {} : { name: name.trim() }) };
+    if (project === undefined || repo === "" || machine === undefined || !online || action.busy || secrets.reading) return;
+    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }), ...(name.trim() === "" ? {} : { name: name.trim() }), ...secrets.values };
     action.run("session_containers.create", values, { ids: { project_id: project.project_id } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId !== "string") return;
@@ -94,7 +97,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   };
 
   return (
-    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} onConfirm={start} onClose={onClose}>
+    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading} onConfirm={start} onClose={onClose}>
       <div data-part="new-session">
         {projects.length === 0 ? (
           <p className="nd-note" data-part="no-projects">
@@ -173,6 +176,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
             </Link>
           </p>
         ) : null}
+        {secrets.part}
         <p className="nd-note" data-part="public-note">
           {t("local.start.publicNote")}
         </p>

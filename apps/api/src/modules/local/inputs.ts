@@ -8,6 +8,7 @@ import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import { record } from "../machines/registry.ts";
 import { readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
+import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
 import { isExpired, isPcConversation, readSession } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
@@ -82,6 +83,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
     const body = record(item);
     const machine = await ownMachine(ctx, body["machine_id"]);
     if (machine === null) return { result: NOT_FOUND, writes: [] };
+    if ((await hiddenContainers(ctx, [machine.machine_id])).has(String(body["container_id"]))) return { result: NOT_FOUND, writes: [] };
     const nowMs = ctx.clock.epochMs();
     const rows = (await readInputs(ctx.db, machine.machine_id, nowMs)).filter((row) => row.container_id === body["container_id"] && row.session_id === body["session_id"]);
     if (ctx.principal.kind === "human" && rows.some((row) => row.state === "pending" && nowMs - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {
@@ -98,7 +100,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
 type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt">;
 
 // 会話 1 つへの入力を作る。check が返した理由があれば作らない
-async function createInput(item: unknown, ctx: HandlerContext, input: SessionInput, check: (session: LocalSessionRow) => HandlerOutput["result"] | null = () => null): Promise<HandlerOutput> {
+async function createInput(item: unknown, ctx: HandlerContext, input: SessionInput, check: (session: LocalSessionRow, machine: MachineRow) => Promise<HandlerOutput["result"] | null> = async () => null): Promise<HandlerOutput> {
   const body = record(item);
   const machine = await ownMachine(ctx, body["machine_id"]);
   if (machine === null) return { result: NOT_FOUND, writes: [] };
@@ -108,7 +110,7 @@ async function createInput(item: unknown, ctx: HandlerContext, input: SessionInp
   if (session.role !== "organizer") return { result: { ok: false, status: 403, reason: "local_readonly" }, writes: [] };
   // 開発コンテナは PC の Docker まで操作できることがあるので、持ち主が PC で許すまで受けない（machines.md の「開発コンテナの守り」）
   if (!isSessionContainer(session.container_id) && machine.dev_container_input !== true) return { result: { ok: false, status: 409, reason: "local_machine_read_only" }, writes: [] };
-  const refused = check(session);
+  const refused = await check(session, machine);
   if (refused !== null) return { result: refused, writes: [] };
   const inputId = newId("inp", ctx.clock);
   const row = rowToCreate(localInputCodec, {
@@ -126,13 +128,17 @@ async function createInput(item: unknown, ctx: HandlerContext, input: SessionInp
 }
 
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
-export function localInputsCreateHandler(): Handler {
+// 相談のセッションでは、仕事のリポジトリが private でなければ受けない（I38）。応答の停止は、いつでも受ける
+export function localInputsCreateHandler(deps: LocalDeps): Handler {
   return (item, ctx) => {
     const body = record(item);
     const questionId = body["question_id"] === null ? null : String(body["question_id"]);
-    return createInput(item, ctx, { question_id: questionId, answers: body["answers"] as string[] }, (session) =>
-      questionId !== null && session.open_questions?.includes(questionId) !== true ? { ok: false, status: 409, reason: "question_closed" } : null,
-    );
+    return createInput(item, ctx, { question_id: questionId, answers: body["answers"] as string[] }, async (session, machine) => {
+      if (questionId !== null && session.open_questions?.includes(questionId) !== true) return { ok: false, status: 409, reason: "question_closed" };
+      const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
+      if (container?.consultation === undefined || (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id))) return null;
+      return { ok: false, status: 409, reason: "repository_not_private" };
+    });
   };
 }
 

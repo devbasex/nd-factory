@@ -11,6 +11,7 @@ const SESSION_FILES = {
   "base.Dockerfile": "session/base.Dockerfile",
   Dockerfile: "session/Dockerfile",
   "session.sh": "session/session.sh",
+  "tmux.conf": "session/tmux.conf",
   "nd-relay-container-setup.sh": "../../packages/contracts/data/nd-relay-container-setup.sh",
 } as const;
 export type SessionFiles = Readonly<Record<keyof typeof SESSION_FILES, string>>;
@@ -45,5 +46,5 @@ export function sessionImageTags(files: SessionFiles, runtime: Uint8Array): { ba
     return hash.digest("hex").slice(0, 12);
   };
   const base = `nd-session-base:${digest([files["base.Dockerfile"]])}`;
-  return { base, session: `nd-session:${digest([base, files.Dockerfile, files["session.sh"], files["nd-relay-container-setup.sh"], ...Object.values(SESSION_VERSIONS), runtime])}` };
+  return { base, session: `nd-session:${digest([base, files.Dockerfile, files["session.sh"], files["tmux.conf"], files["nd-relay-container-setup.sh"], ...Object.values(SESSION_VERSIONS), runtime])}` };
 }

@@ -113,11 +113,11 @@ describe("createNdfSettingsReader", () => {
     const at = { ms: 1_000_000 };
     const reads: string[] = [];
     const answers = { list: LIST };
-    const reader = createNdfSettingsReader({ nowMs: () => at.ms, onReading: () => undefined, onProblem: () => undefined });
+    const reader = createNdfSettingsReader({ onReading: () => undefined, onProblem: () => undefined });
     const place = (name: string, stamp = ""): SettingsPlace => ({ place: name, stamp, run: async (command) => (command === "list" ? (reads.push(name), answers.list) : SCHEMA) });
     const poll = async (places: SettingsPlace[], viewed: string | null = null): Promise<string[]> => {
       reads.length = 0;
-      reader.poll(places, viewed);
+      reader.poll(places, viewed, at.ms);
       await new Promise((resolve) => setTimeout(resolve, 10));
       return [...reads];
     };

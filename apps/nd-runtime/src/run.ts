@@ -17,6 +17,7 @@ import {
   authLoginsResponse,
   authReportsResponse,
   sessionReportsResponse,
+  sessionSecretsResponse,
   STATUS_BATCH_MAX,
   type HeartbeatContainers,
   type HeartbeatPlace,
@@ -107,6 +108,7 @@ import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingsReader, devSettingsRunner, pcSettingsRunner, readPcSettings, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { readSessionQueue } from "./session-queues.ts";
+import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, withoutHostRecords, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
@@ -142,6 +144,8 @@ export type { SendView } from "./schedule.ts";
 const RETRY_MAX_MS = 60_000;
 /** 1 回の待ちの上限（ミリ秒。通知を取りこぼしても、これだけたてば状態を見直す） */
 const WAIT_CAP_MS = 60_000;
+/** hook が受け取った文が、会話ログに載るのを待つ長さ。載るのはふつう 1 秒のうちで、過ぎたら渡せなかったとする */
+const LANDING_WAIT_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
 const SESSIONS_MAX = 50;
 /** 更新が要る（画面からの更新を受けられないとき） */
@@ -345,6 +349,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let questions: (QuestionState & { container_id: string })[] = [];
   /** 会話ごとの文の受け渡しの状態。置いたときは、置いた後の状態に替える */
   let messageStates: (MessageState & { container_id: string })[] = [];
+  /** hook が受け取り、まだ会話ログに載っていない文を、初めて見た時刻と、待つ長さを過ぎたもの（入力の ID） */
+  const handedSince = new Map<string, number>();
+  const lostMessages = new Set<string>();
   const relayed = createRelayedSessions();
   /** 受け取った画面からの入力と、手元に答えを置いた入力の ID と、文の頭に添える持ち主の呼び名 */
   let inputs: MachineInput[] = [];
@@ -486,6 +493,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         if (now() >= devPollAtMs) waker.wake();
       });
   };
+  const secretReceiver = createSecretReceiver(() => waker.wake());
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -494,6 +502,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     bundlePath: collector.bundlePath,
     signal,
     now,
+    receiveSecrets: secretReceiver.receive,
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
   });
@@ -533,7 +542,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const { session_id } of running) {
       const known = issueTitles.get(session_id) ?? new Map<number, string>();
       issueTitles.set(session_id, known);
-      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, signal);
+      const mask = await sessionContainers.maskOf(session_id);
+      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, signal);
       read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
@@ -562,7 +572,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
   /** ndf設定（ndf-settings.ts）。読み終わりは待たず、会話の送信を止めない */
-  const ndfSettings = createNdfSettingsReader({ nowMs: now, signal, onReading: () => waker.wake(), onProblem: () => log("ndf_settings_not_read", { reason: "error" }) });
+  const ndfSettings = createNdfSettingsReader({ signal, onReading: () => waker.wake(), onProblem: () => log("ndf_settings_not_read", { reason: "error" }) });
   /** 持ち主が画面で見ている場所（最後のハートビートの応答）と、画面が場所を開いたと知らされたか */
   let settingsViewed: string | null = null;
   let settingsAsked = false;
@@ -586,7 +596,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (paused || settingsPolling || at < settingsPollAtMs) return;
     settingsPollAtMs = at + RUNS_POLL_MS;
     settingsPolling = true;
-    void (async () => ndfSettings.poll(await settingsPlaces(), settingsViewed))()
+    void (async () => ndfSettings.poll(await settingsPlaces(), settingsViewed, at))()
       .catch(() => {
         if (signal?.aborted !== true) log("ndf_settings_not_read", { reason: "error" });
       })
@@ -804,7 +814,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const readNow = ({ container_id }: MachineInput): boolean => (devRelay.knows(container_id) ? !devUnread.has(container_id) : collectorOk);
     const known = inputs.filter(readNow);
     const answers = planAnswers(known, questions);
-    const messages = planMessages(known, messageStates, relayed.view(now()));
+    const messages = planMessages(known, messageStates, { ...relayed.view(now()), lost: (inputId) => lostMessages.has(inputId) });
     const results = [...answers.results, ...messages.results];
     // 持ち主が PC で許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
     const isRefused = (input: MachineInput): boolean => !devInput && !isSessionContainer(input.container_id);
@@ -815,6 +825,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const refusedIds = new Set(inputs.filter(isRefused).map((input) => input.input_id));
     const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);
     return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter(allowed) };
+  };
+  /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える */
+  const noteHanded = (): void => {
+    for (const { handed, landed } of messageStates) {
+      if (handed === null || landed === true) continue;
+      const since = handedSince.get(handed) ?? now();
+      handedSince.set(handed, since);
+      if (now() - since >= LANDING_WAIT_MS) lostMessages.add(handed);
+    }
   };
   const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> =>
     devRelay.knows(input.container_id) ? devRelay.answer(devAdded, input, answer) : answerOnce(collector, input, answer);
@@ -884,6 +903,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       answerResultsDue: !paused && answerRunner.results().length > 0,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
+      sessionSecretsDue: !paused && secretReceiver.due(),
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
@@ -1054,6 +1074,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const collected = "unavailable" in result ? { questions: questions.filter(ofCollector), messages: messageStates.filter(ofCollector) } : result;
     questions = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.questions ?? []);
     messageStates = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.messages ?? []);
+    noteHanded();
     const fresh = [...("unavailable" in result ? [] : [result]), ...devReads.flatMap((read) => (read.fresh ? [read.result] : []))];
     containerChanged = new Map(fresh.flatMap((r) => r.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
     const { probes, reads } = splitProbes(fresh.flatMap((r) => r.reads));
@@ -1311,6 +1332,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (interrupted.delete(input.input_id)) continue;
       const { question_id } = input;
       if (question_id === null) {
+        if (lostMessages.delete(input.input_id)) log("message_not_landed", { session_id: input.session_id });
+        handedSince.delete(input.input_id);
         // 中継が切り替えた会話への文は、続きの会話へ渡している
         const holder = messageStates.find((s) => s.container_id === input.container_id && (s.handed === input.input_id || s.message === input.input_id));
         await putMessageAt({ ...input, session_id: holder?.session_id ?? input.session_id }, null);
@@ -1375,7 +1398,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestAtMs = now();
     lastRequestKind = "session_instructions";
     sessionInstructionsDue = false;
-    const result = await sendSigned("session_instructions/list", { teams: true }, ctx);
+    const result = await sendSigned("session_instructions/list", { teams: true, secrets: true, consultations: true }, ctx);
     const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
@@ -1396,6 +1419,23 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const result = await sendSigned("session_reports/create", { reports }, ctx);
     const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : sessionReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
     if (failed === null || failed.kind === "rejected") sessionContainers.sent(reports);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  /** 始める途中のセッション 1 つに渡すシークレットを受け取る。応答の本文はログに出さない */
+  const doSessionSecrets = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "session_secrets";
+    let failed: Exclude<SendResult, { kind: "ok" }> | null = null;
+    await secretReceiver.exchange(async (request) => {
+      const result = await sendSigned("session_secrets/list", request, ctx);
+      const response = result.kind === "ok" ? sessionSecretsResponse.safeParse(result.body) : null;
+      if (response?.success === true) return response.data;
+      failed = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      return null;
+    });
     if (failed !== null) return handleFailure(failed);
     await afterOk();
     return {};
@@ -1477,6 +1517,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     answer_results: doAnswerResults,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
+    session_secrets: doSessionSecrets,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,

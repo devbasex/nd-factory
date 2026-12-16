@@ -39,7 +39,7 @@ const reading = (over: Row = {}): Row => ({
 });
 
 async function serve(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld> {
-  const world = newWorld({ session: sessionRow({ container_id: SES, session_id: SES, name: "acme-web" }), machine: machineRow({ runtime_version: "0.8.0" }) });
+  const world = newWorld({ session: sessionRow({ container_id: SES, session_id: SES, name: "acme-web" }), machine: machineRow({ runtime_version: "0.10.0" }) });
   world.replies = {
     "session_containers.list": listOf([
       {
@@ -54,6 +54,7 @@ async function serve(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld>
         unsaved: null,
         name: "画面の直し",
         repository_facts: null,
+        consultation: null,
         created_at: "2026-01-02T00:00:00.000Z",
         updated_at: "2026-01-02T00:00:00.000Z",
       },

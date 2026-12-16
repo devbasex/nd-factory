@@ -1,4 +1,5 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -6,6 +7,8 @@ import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionInstructions, sessionReportsCreate } from "./containers.ts";
+import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
+import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { buildDevContainersWrite, devContainersListHandler, devContainersUpdateHandler } from "./dev-containers.ts";
 import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsInterruptHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
 import { machineConcurrencyUpdateHandler } from "./machine-concurrency.ts";
@@ -13,7 +16,10 @@ import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } from "./ndf-auths.ts";
 import { ndfSettingReportsCreate, ndfSettingsListHandler, ndfSettingsViewed } from "./ndf-settings.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "./reads.ts";
+import { type DeliveredSecrets, deliverSecrets } from "./session-secrets.ts";
 import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
+import { retentionOf } from "./consultations.ts";
+import type { GithubApp } from "../projects/github-app.ts";
 import type { ConnectionApi } from "./wake.ts";
 
 // 手元の会話のモジュール（#399・#400・#402・#617・#625・#626）。この入口は、会話の読み出しと、手元の入力とセッションのコンテナの操作のハンドラーの表と、
@@ -24,12 +30,20 @@ export type LocalDeps = {
   readonly log?: Logger;
   // WebSocket の接続への通知（wake）の送り手。無ければ起こさない
   readonly connections?: ConnectionApi;
+  // リポジトリが非公開か。無ければ公開とみなす
+  readonly isPrivateRepository?: PrivateRepositoryCheck;
+  // シークレットの値を復号する。無ければ渡さない
+  readonly decrypt?: SecretDecryptor;
+  // 仕事のリポジトリが今も private かを確かめる GitHub App（I38）。無ければ、相談と push を断る
+  readonly github?: Pick<GithubApp, "contents"> | null;
 };
 
 // 手元のマシンのモジュール（エンドポイント machine）が、照合の後に呼ぶ手元の会話の部品。書き込みは返すだけで、自分では書かない
 export type LocalMachineRoutes = {
   // チャンクの受け取り。受けるチャンクの書き込みとマシンの行に重ねる列を返す
   readonly messagesCreate: typeof messagesCreate;
+  // 会話を残す長さ。下の 2 つに渡す
+  readonly retentionOf: typeof retentionOf;
   readonly buildSessionWrites: typeof buildSessionWrites;
   readonly buildStatusWrites: typeof buildStatusWrites;
   readonly buildDevContainersWrite: typeof buildDevContainersWrite;
@@ -41,6 +55,8 @@ export type LocalMachineRoutes = {
   readonly queuesHeartbeat: typeof queuesHeartbeat;
   readonly sessionInstructions: typeof sessionInstructions;
   readonly sessionReportsCreate: typeof sessionReportsCreate;
+  // セッションに渡すシークレット（session-secrets.ts）。渡した記録の書き込みを返すだけで、自分では書かない
+  readonly deliverSecrets: (db: Db, machine: MachineRow, request: Parameters<typeof deliverSecrets>[2], nowMs: number) => Promise<DeliveredSecrets>;
   // NDF の認証のログイン（ndf-auths.ts）。知らせは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly hasAuthLogins: typeof hasAuthLogins;
   readonly authLoginsList: typeof authLoginsList;
@@ -52,8 +68,8 @@ export type LocalMachineRoutes = {
   readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
 };
 
-export function createLocalMachineRoutes(_deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, intervalFor: requestIntervalOf };
+export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
@@ -61,7 +77,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "local_sessions.list": localSessionsListHandler(deps),
     "local_messages.list": localMessagesListHandler(deps),
     "local_inputs.list": localInputsListHandler(deps),
-    "local_inputs.create": localInputsCreateHandler(),
+    "local_inputs.create": localInputsCreateHandler(deps),
     "local_inputs.withdraw": localInputsWithdrawHandler(),
     "local_inputs.interrupt": localInputsInterruptHandler(),
     ...sessionContainersHandlers(deps),
@@ -74,7 +90,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

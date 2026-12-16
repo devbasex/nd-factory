@@ -2,8 +2,9 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { rowCodec } from "../row-codec.ts";
-import { utcDateTime } from "../values.ts";
+import { commitSha, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -417,7 +418,7 @@ export const SESSION_CONTAINERS_MAX = 64;
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "claude", "stop", "delete"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "secrets", "claude", "stop", "delete", "push"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -432,10 +433,20 @@ export const sessionProblemCode = z.enum([
   "container_missing",
   "clone_failed",
   "issue_authors_open",
+  "secrets_unavailable",
+  // 渡すシークレットがあるのに、nd ランタイムがシークレットを受け取れない版
+  "runtime_outdated",
   "claude_login_required",
   "claude_failed",
   "stop_failed",
   "delete_failed",
+  // 仕事のリポジトリが private でないか、確かめられない（I38）
+  "repo_not_private",
+  // push の失敗。人が確かめたコミットから先へ進んでいた・リモートが先に進んでいた・GitHub が断った（保護されたブランチなど）・ほかの失敗
+  "push_changed",
+  "push_conflict",
+  "push_refused",
+  "push_failed",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -444,7 +455,14 @@ export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
-export const sessionInstructionKind = z.enum(["start", "stop", "delete"]);
+// push は、相談のセッションだけ
+export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push"]);
+
+// 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか
+export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean() });
+export type Consultation = z.infer<typeof consultation>;
+// 最後に指示した push。problem は失敗の種類で、失敗していなければ null
+export const consultationPush = z.strictObject({ commit: commitSha, state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
@@ -459,6 +477,9 @@ export const REPOSITORY_BRANCHES_MAX = 30;
 export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX) });
 export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 
+// 1 つのセッションに渡せるシークレットの数
+export const SESSION_SECRETS_MAX = 64;
+
 export const sessionContainerRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   session_id: idOf("ses"),
@@ -469,8 +490,13 @@ export const sessionContainerRow = overwriteRow(1, {
   branch: branchName.nullable(),
   // 決めていなければ無い
   name: sessionName.optional(),
+  // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
+  secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // マシンがまだ知らせていなければ無い
   repository_facts: repositoryFacts.optional(),
+  // 相談のセッションだけ
+  consultation: consultation.optional(),
+  push: consultationPush.optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
@@ -488,6 +514,19 @@ export const sessionContainerRow = overwriteRow(1, {
 });
 export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
 export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
+
+// 渡したことのあるシークレット（TEAM#<チーム> / GIVEN#<利用者>#<シークレット>）。プロジェクトとチームの置き場の分だけを、その人のセッションへ渡すたびに上書きする。
+// 席を外すときに、元のサービスで替える値の名前を持ち主に出す。操作の記録は ID だけを持ち、人とチームで引けないので分けて持つ
+export const givenSecretRow = overwriteRow(1, {
+  team_id: idOf("team"),
+  user_id: idOf("usr"),
+  secret_id: idOf("sec"),
+  name: secretName,
+  given_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type GivenSecretRow = z.infer<typeof givenSecretRow>;
+export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" | "secret_id">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `GIVEN#${row.user_id}#${row.secret_id}` });
 
 // セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf queue --status` と
 // `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
@@ -678,6 +717,10 @@ export const SEALED_PLAIN_MAX = 4_096;
 // ブラウザーで暗号化した認証コード。epk は使い捨ての公開鍵、iv は 12 バイト、data は AES-256-GCM の暗号文とタグ
 export const sealedCode = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: base64url(22, Math.ceil(((SEALED_PLAIN_MAX + 16) * 4) / 3)) });
 export type SealedCode = z.infer<typeof sealedCode>;
+// 同じ形で包んだ、1 つのセッションに渡すシークレットの一覧。1 件 4,096 バイトまでの 64 件が、JSON の書き方で伸びても入る長さ
+const SEALED_SECRETS_DATA_MAX = 3_000_000;
+export const sealedSecrets = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: z.string().min(22).max(SEALED_SECRETS_DATA_MAX).regex(/^[A-Za-z0-9_-]+$/) });
+export type SealedSecrets = z.infer<typeof sealedSecrets>;
 
 // ログイン 1 回の進み。requested 画面が始めた → waiting マシンが URL を出した → sent 暗号文を置いた → received マシンが受け取った（暗号文を消した）→ succeeded・failed
 export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
@@ -787,6 +830,7 @@ export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow },
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
 export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
+export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });

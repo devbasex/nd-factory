@@ -337,10 +337,21 @@ describe("hook: 画面から会話へ送る文", () => {
     if (token === other) throw new Error("次の hook が待ち始めない");
     return token;
   }, { timeout: 4_000 });
+  const standby = async (other?: string): Promise<string> => await vi.waitFor(async () => {
+    const token = await readFile(join(relayDir, "messages", `${SESSION}.standby`), "utf8");
+    if (token === other) throw new Error("次の hook が控えない");
+    return token;
+  }, { timeout: 4_000 });
+  /** 始まった時刻を決めて hook を動かす */
+  const hookAt = async (name: string, startedMs: number, wait: boolean) => {
+    const fake = fakeIo({ home, env: CLI, stdin: event(name) });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    return { code: await hookCommand(fake.io, relayRoot, undefined, { wait, startedMs }), err: fake.err };
+  };
   const put = (message: typeof MESSAGE | null = MESSAGE) => putMessage(relayDir, SESSION, message);
 
-  it("起動・作業の終わり・Esc の後に待ち、置いた文を標準エラーに出して終了コード 2 で終わる。同じ文をもう一度置いても渡らない", async () => {
-    for (const stdin of [event("SessionStart", { source: "startup" }), event("Stop", { background_tasks: [] }), event("Interrupt")]) {
+  it("起動・作業の終わりに待ち、置いた文を標準エラーに出して終了コード 2 で終わる。同じ文をもう一度置いても渡らない", async () => {
+    for (const stdin of [event("SessionStart", { source: "startup" }), event("Stop", { background_tasks: [] })]) {
       const waiting = waitHook(stdin);
       await idle();
       expect(await put()).toMatchObject({ handed: null, message: MESSAGE.input_id });
@@ -355,6 +366,35 @@ describe("hook: 画面から会話へ送る文", () => {
       await put(null);
       expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
     }
+  });
+
+  it("作業の始まりから控えた hook が、Esc で止めた後に待って文を渡す。続けて止めても渡し、Interrupt の hook は受け取らない（#841）", async () => {
+    let last: string | undefined;
+    // 前の版の設定は、Interrupt でも `hook wait` を呼ぶ
+    for (const [startedMs, wait] of [[1_000, false], [3_000, true]] as const) {
+      await hookAt("UserPromptSubmit", startedMs, false);
+      const waiting = hookAt("UserPromptSubmit", startedMs, true);
+      last = await standby(last);
+      expect(await put()).toMatchObject({ phase: "busy", message: null });
+      expect(await hookAt("Interrupt", startedMs + 1_000, wait)).toEqual({ code: 0, err: [] });
+      await idle();
+      await put();
+      expect(await waiting).toEqual({ code: 2, err: [MESSAGE.text] });
+      await put(null);
+    }
+  });
+
+  it("次の作業が始まるか、作業がふつうに終わると、控えていた hook は文を受け取らずに終わる（#841）", async () => {
+    const first = hookAt("UserPromptSubmit", 1_000, true);
+    const token = await standby();
+    const second = hookAt("UserPromptSubmit", 2_000, true);
+    await standby(token);
+    expect(await first).toEqual({ code: 0, err: [] });
+    const stop = hookAt("Stop", 3_000, true);
+    expect(await second).toEqual({ code: 0, err: [] });
+    await idle();
+    await put();
+    expect(await stop).toEqual({ code: 2, err: [MESSAGE.text] });
   });
 
   it("! や / で始まる文も、シェルでも命令としても実行せず、送った文のまま会話へ渡す（#782）", async () => {
@@ -436,13 +476,8 @@ describe("hook: 画面から会話へ送る文", () => {
   });
 
   it("起動が遅れ、その間に次の作業が始まっていた hook は待たない", async () => {
-    const late = (name: string, startedMs: number, wait: boolean) => {
-      const fake = fakeIo({ home, env: CLI, stdin: event(name) });
-      fake.io.scriptPath = join(state, "nd-runtime.mjs");
-      return hookCommand(fake.io, relayRoot, undefined, { wait, startedMs });
-    };
-    expect(await late("UserPromptSubmit", 2_000, false)).toBe(0);
-    expect(await late("Stop", 1_000, true)).toBe(0);
+    expect((await hookAt("UserPromptSubmit", 2_000, false)).code).toBe(0);
+    expect((await hookAt("Stop", 1_000, true)).code).toBe(0);
     expect(await listMessages(relayDir)).toMatchObject([{ phase: "busy" }]);
   });
 
@@ -490,7 +525,7 @@ describe("hook-install・hook-uninstall", () => {
       expect(JSON.parse(once)).toEqual({
         ...original,
         hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
-          UserPromptSubmit: [own], Stop: [wait], Interrupt: [wait] },
+          UserPromptSubmit: [own, wait], Stop: [wait], Interrupt: [own] },
         statusLine: { type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} statusline` },
       });
       expect((await run("hook-uninstall", { script })).code).toBe(0);
@@ -530,9 +565,9 @@ describe("hook-install・hook-uninstall", () => {
         SessionEnd: own,
         PermissionRequest: [{ matcher, hooks: [{ ...hook, timeout: 86_400 }] }],
         PostToolUse: [{ matcher, hooks: [hook] }],
-        UserPromptSubmit: own,
+        UserPromptSubmit: [...own, ...wait],
         Stop: wait,
-        Interrupt: wait,
+        Interrupt: own,
       },
       statusLine: { type: "command", command: `${link} ${join(state, "nd-runtime.mjs")} statusline` },
     });

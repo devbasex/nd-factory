@@ -27,6 +27,7 @@ function view(over: Partial<SendView> = {}): SendView {
     answerResultsDue: false,
     sessionInstructionsDue: false,
     sessionReportsDue: false,
+    sessionSecretsDue: false,
     authLoginsDue: false,
     authReportsDue: false,
     approvalDue: false,
@@ -69,6 +70,12 @@ describe("nextSend", () => {
       expect(nextSend(view({ ...answersDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
       expect(nextSend(view(all), T0 + sec(70)).kind).toBe("heartbeat");
     }
+  });
+
+  it("始める途中のセッションのシークレットは、知らせの後、次の指示より先に受け取る", () => {
+    const all = { paused: true, sessionReportsDue: true, sessionSecretsDue: true, sessionInstructionsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_reports");
+    expect(nextSend(view({ ...all, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_secrets");
   });
 
   it("NDF の認証の知らせ・ログインは、セッションのコンテナの後、承認資料の前に、会話より先に送る", () => {

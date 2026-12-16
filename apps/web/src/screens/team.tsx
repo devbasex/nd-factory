@@ -33,6 +33,7 @@ import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.t
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog, errorsOf, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
 import { CreateTeamEntry } from "./team-create.tsx";
 import { type UsageSummary, UsageScreen } from "./usage.tsx";
@@ -163,8 +164,8 @@ function NameSection({ team, owner, action, online }: { team: Team; owner: boole
 
 // 席の一覧。メンバーにも全員の席を出す。持ち主にだけ、役割を変える・外す（確認）を出す。
 // 自分の席を変えた・外したときは、枠の役割と場所の一覧（teams.list）も読み直す。読み直さないと古い役割のまま持ち主の操作が残る
-type SeatsProps = { team: Team; seats: readonly Seat[]; owner: boolean; action: SettingsAction; online: boolean; frame: FrameState; self: string | null };
-function SeatsSection({ team, seats, owner, action, online, frame, self }: SeatsProps) {
+type SeatsProps = { client: RouteClient<"R9">; io: ScreenIo; returnTo: string; team: Team; seats: readonly Seat[]; owner: boolean; action: SettingsAction; online: boolean; frame: FrameState; self: string | null };
+function SeatsSection({ client, io, returnTo, team, seats, owner, action, online, frame, self }: SeatsProps) {
   const { t } = useI18n();
   const [removing, setRemoving] = useState<Seat | null>(null);
   const [reason, setReason] = useState("");
@@ -219,6 +220,7 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
         onConfirm={remove}
         onClose={() => setRemoving(null)}
       >
+        {removing === null ? null : <SecretNames {...{ client, io, returnTo }} target={{ op: "given_secrets.list", item: ids(removing) }} lead="screens.team.remove.givenSecrets" />}
         <ReasonField id="nd-seat-remove-reason" label={t("fields.seats_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
       </ConfirmDialog>
     </section>
@@ -641,7 +643,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         value: [t("settings.team.memberCount", { count: detail.seats.length }), ...(owner && pendingInvitations > 0 ? [t("settings.team.invitingCount", { count: pendingInvitations })] : [])].join(" ・ "),
         body: (
           <>
-            <SeatsSection team={team} seats={detail.seats} owner={owner} action={action} online={online} frame={frame} self={self} />
+            <SeatsSection {...{ client, io, returnTo }} team={team} seats={detail.seats} owner={owner} action={action} online={online} frame={frame} self={self} />
             {team.solo === true ? <p className="nd-note">{t("settings.team.soloMembers")}</p> : <InvitationsSection team={team} invitations={invitations} owner={owner} action={action} online={online} />}
           </>
         ),

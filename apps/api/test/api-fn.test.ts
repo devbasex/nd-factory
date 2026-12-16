@@ -199,10 +199,10 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 // #4 が処理を持つ 19 の操作（利用者とログインの 7 つと、チーム・席・招待の 12）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752 が処理を持つ、人が呼ぶ 31 の操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、セッションのコンテナの 5 つと、セッションのキューと、NDF の認証の 5 つと、開発コンテナの一覧と表示の 2 つと、ndf設定）
-const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_settings.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
+// #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752・#818 が処理を持つ、人が呼ぶ 33 の操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、セッションのコンテナの 5 つと、セッションのキューと、NDF の認証の 5 つと、開発コンテナの一覧と表示の 2 つと、相談の 2 つと、ndf設定）
+const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_settings.list", "consultations.create", "consultations.push", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
-const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43")).map((op) => op.name);
+const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#818").map((op) => op.name);
 // #6 が処理を持つ 2 の操作（実行の場所）
 const EXECUTION_OPERATIONS = ["execution_settings.get", "execution_settings.update"];
 // #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
@@ -213,7 +213,7 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
 // シークレットの操作（#754）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete"];
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "given_secrets.list"];
 const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {

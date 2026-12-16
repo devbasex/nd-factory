@@ -329,9 +329,17 @@
       "clone_failed": "The repository could not be cloned. Check the branch name and the network, then try again",
       "issue_authors_open": "This public repository is set to develop issues from anyone. Change queue.authors in .ndf/release.json from all to auto or write, then try again",
       "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
+      "secrets_unavailable": "The secrets could not be received. If trying again does not help, check that the secrets still exist and that you are still a member of the team",
+      "too_many_secrets": "Too many secrets. A session can receive up to 64",
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
+      "runtime_outdated": "The nd runtime on the machine is too old to receive secrets or run consultations. Update the nd runtime on the machine, then try again",
+      "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
+      "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
+      "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
+      "push_refused": "GitHub refused the push. Check the branch protection settings",
+      "push_failed": "The push failed. Read the output, check the network, then try again",
       "relaunch_limit": "ndf run kept ending unexpectedly and reached the relaunch limit. Fix the cause and then resume",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong",
@@ -345,7 +353,7 @@
       "team_solo": "This team is for one person only, so you cannot invite anyone or transfer projects",
       "team_not_solo": "You can register a work repository only in a team for one person",
       "work_repository_exists": "You have already registered a work repository. Each person can have one",
-      "repository_not_private": "This repository cannot be registered. Only repositories that are private on GitHub can be registered",
+      "repository_not_private": "This repository cannot be used because it could not be confirmed as private on GitHub. Check its visibility",
       "repository_in_project": "This repository is already in another of your projects. Your team can see it there, so it cannot be your work repository",
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
@@ -958,7 +966,8 @@
         "created": "Created the project",
         "failed": "Could not process",
         "documentPlacesSaved": "Document location saved"
-      }
+      },
+      "lostSecrets": "These secrets registered in this project are not carried over and can no longer be used"
     },
     "projectNew": {
       "sections": {
@@ -1058,7 +1067,8 @@
       },
       "remove": {
         "title": "Remove this seat?",
-        "body": "{{name}} will no longer see this team's projects"
+        "body": "{{name}} will no longer see this team's projects",
+        "givenSecrets": "These secrets were passed to this member's sessions. Passed values cannot be taken back, so replace them with new values in the original service. Running sessions will stop"
       },
       "withdraw": {
         "title": "Withdraw this invitation?",
@@ -1405,10 +1415,11 @@
       "documentsOmitted": "There are {{omitted}} more documents"
     },
     "secrets": {
-      "notDelivered": "Delivery to sessions is not ready yet. You can register secrets now, but their values do not reach sessions.",
+      "nextStart": "Values are passed the next time a session starts or resumes. Values in running sessions do not change.",
       "risk": "Registered values cannot be shown on this screen. The AI and code in a session can read every value passed to it. Choose only the projects that need it, and use read-only credentials.",
       "empty": "No secrets yet",
       "unread": "Could not load",
+      "namesUnread": "The names of the related secrets could not be read.",
       "noValue": "No value registered",
       "projects": "Passed to: {{names}}",
       "noProjects": "No projects selected",
@@ -2094,6 +2105,7 @@
       "pastFailed": "Could not load past conversations",
       "terminal": "Terminal",
       "terminalAttach": "Run this command in a terminal on the machine to attach to this session. To detach, press Ctrl+B and then D",
+      "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
       "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
       "stopped": "Stopped"
     },
@@ -2215,10 +2227,26 @@
           "access": "Check access to the repository",
           "container": "Create the container",
           "repository": "Clone the repository",
+          "secrets": "Receive secrets",
           "claude": "Start Claude",
           "stop": "Stop",
-          "delete": "Delete"
+          "delete": "Delete",
+          "push": "Push to GitHub"
         }
+      },
+      "secrets": {
+        "title": "Secrets to pass",
+        "ask": "Choose what to pass. For a public repository, secrets set to \"Always pass\" are chosen here too",
+        "missing": "No value registered: {{names}}",
+        "risk": "The AI and the code in the session can read every value you pass.",
+        "unread": "The secrets to pass could not be read. If you continue, only the secrets set to \"Always pass\" are passed, and only for a private repository.",
+        "holders": {
+          "user": "Yours",
+          "project": "Project",
+          "team": "Team"
+        },
+        "resumeTitle": "Resume the session?",
+        "resumeBody": "These secrets are passed with their current values."
       },
       "unknown": "The state of the repository could not be determined. Write what you want in the input box and send it",
       "recommended": "Recommended",
@@ -2320,7 +2348,7 @@
       "pending": "Waiting to be sent to the machine",
       "claimed": "Delivering to your machine",
       "delivered": "Delivered to your local Claude Code",
-      "failed": "Not delivered. The conversation has ended, or it was started in a way that cannot receive messages",
+      "failed": "Not delivered. The conversation has ended, it was started in a way that cannot receive messages, or Claude could not be confirmed to have received the message. If it does not appear in the conversation, send it again",
       "required": "Write a message",
       "tooLong": "The message is too long",
       "sent": "Message sent",
@@ -2863,7 +2891,7 @@
       "missing": {
         "waiting": "Reading from your machine. This can take about a minute.",
         "none": "No values have arrived for this place yet.",
-        "help": "Check that the machine is online and its nd runtime is 0.8.0 or later. \"Machine only\" appears once the session image is ready."
+        "help": "Check that the machine is online and its nd runtime is 0.10.0 or later. \"Machine only\" appears once the session image is ready."
       },
       "problems": {
         "unsupported": "This version of NDF cannot show its settings. Stop and resume the session, or start a new one, to get a newer NDF.",

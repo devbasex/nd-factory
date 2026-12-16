@@ -212,29 +212,28 @@ export async function readNdfSettings(run: SettingsRunner, known: Definitions | 
 export type NdfSettingsReader = {
   /**
    * 読むべき場所があれば、裏で 1 つずつ読み始める。読むのは、まだ読んでいない場所・`stamp` の変わった場所・画面で見ている場所（`viewed`）。
-   * `places` に無くなった場所（止めたコンテナ）は忘れ、次に現れたときに読み直す
+   * `atMs` は呼び出し側が読んだ今の時刻で、読んだ時刻として送る。`places` に無くなった場所（止めたコンテナ）は忘れ、次に現れたときに読み直す
    */
-  poll(places: readonly SettingsPlace[], viewed: string | null): void;
+  poll(places: readonly SettingsPlace[], viewed: string | null, atMs: number): void;
   /** まだ送っていない読み取り。無ければ null */
   due(): NdfSettingReportRequest | null;
   /** 受け取られた（`response`）か、断られた（null）。定義を求められたら、同じ読み取りを本体と一緒に送り直す。サーバーがまだ場所を知らなければ、間を置いて読み直す */
   sent(request: NdfSettingReportRequest, response: Pick<NdfSettingReportResponse, "result" | "definitions_wanted"> | null): void;
 };
 
-export function createNdfSettingsReader(deps: { nowMs: () => number; signal?: AbortSignal | undefined; onReading: () => void; onProblem: () => void }): NdfSettingsReader {
+export function createNdfSettingsReader(deps: { signal?: AbortSignal | undefined; onReading: () => void; onProblem: () => void }): NdfSettingsReader {
   const outbox = new Map<string, NdfSettingReportRequest>();
   const definitions = new Map<string, Definitions>();
   /** 最後に読もうとした時刻と、読めたときの stamp（読めなければ null） */
   const tried = new Map<string, { atMs: number; stamp: string | null }>();
   let reading = false;
 
-  const isDue = ({ place, stamp }: SettingsPlace, viewed: string | null): boolean => {
+  const isDue = ({ place, stamp }: SettingsPlace, viewed: string | null, atMs: number): boolean => {
     const last = tried.get(place);
     if (last === undefined) return true;
-    return (last.stamp !== stamp || place === viewed) && deps.nowMs() - last.atMs >= REREAD_MS;
+    return (last.stamp !== stamp || place === viewed) && atMs - last.atMs >= REREAD_MS;
   };
-  const read = async ({ place, stamp, run }: SettingsPlace): Promise<void> => {
-    const atMs = deps.nowMs();
+  const read = async ({ place, stamp, run }: SettingsPlace, atMs: number): Promise<void> => {
     tried.set(place, { atMs, stamp: null });
     const result = await readNdfSettings(run, definitions.get(place) ?? null);
     if (result === null) return;
@@ -245,17 +244,17 @@ export function createNdfSettingsReader(deps: { nowMs: () => number; signal?: Ab
   };
 
   return {
-    poll: (places, viewed) => {
+    poll: (places, viewed, atMs) => {
       if (reading) return;
       for (const known of [tried, definitions]) for (const place of known.keys()) if (!places.some((p) => p.place === place)) known.delete(place);
       // 画面の人が待っている場所から読む
-      const targets = places.filter((p) => isDue(p, viewed)).sort((a, b) => Number(b.place === viewed) - Number(a.place === viewed));
+      const targets = places.filter((p) => isDue(p, viewed, atMs)).sort((a, b) => Number(b.place === viewed) - Number(a.place === viewed));
       if (targets.length === 0) return;
       reading = true;
       void (async () => {
         for (const target of targets) {
           if (deps.signal?.aborted === true) return;
-          await read(target).catch(() => {
+          await read(target, atMs).catch(() => {
             if (deps.signal?.aborted !== true) deps.onProblem();
           });
         }

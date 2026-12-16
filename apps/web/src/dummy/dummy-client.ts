@@ -94,11 +94,15 @@ import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.
 import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
 import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import secretsUpdate from "@nd-factory/contracts/generated/dummy/secrets.update.json";
+import sessionSecretsList from "@nd-factory/contracts/generated/dummy/session_secrets.list.json";
+import givenSecretsList from "@nd-factory/contracts/generated/dummy/given_secrets.list.json";
 import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
 import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
 import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
 import sessionContainersStop from "@nd-factory/contracts/generated/dummy/session_containers.stop.json";
 import sessionContainersDelete from "@nd-factory/contracts/generated/dummy/session_containers.delete.json";
+import consultationsCreate from "@nd-factory/contracts/generated/dummy/consultations.create.json";
+import consultationsPush from "@nd-factory/contracts/generated/dummy/consultations.push.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
@@ -211,6 +215,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,
   "secrets.delete": secretsDelete as DummyDoc,
+  "session_secrets.list": sessionSecretsList as DummyDoc,
+  "given_secrets.list": givenSecretsList as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,
   "delegations.create": delegationsCreate as DummyDoc,
   "delegations.revoke": delegationsRevoke as DummyDoc,
@@ -228,6 +234,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_containers.resume": sessionContainersResume as DummyDoc,
   "session_containers.stop": sessionContainersStop as DummyDoc,
   "session_containers.delete": sessionContainersDelete as DummyDoc,
+  "consultations.create": consultationsCreate as DummyDoc,
+  "consultations.push": consultationsPush as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,

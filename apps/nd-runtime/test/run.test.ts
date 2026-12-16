@@ -49,6 +49,13 @@ async function addSession(harness: Harness, id: string, over: { process?: { pid:
   return path;
 }
 
+/** Claude Code の代わり。hook が受け取った文を、会話ログに発言として載せる */
+async function land(relay: string, id: string): Promise<void> {
+  const read = async (kind: string) => JSON.parse(await readFile(join(relay, "messages", `${id}.${kind}`), "utf8")) as { path: string; text: string };
+  const content = `<system-reminder>\nStop hook blocking error from command "UserPromptSubmit": ${(await read("handed")).text}\n</system-reminder>`;
+  await appendFile((await read("log")).path, `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`);
+}
+
 const chunkCount = (harness: Harness): number => harness.server.chunkRequests.length;
 const heartbeatCount = (harness: Harness): number => harness.server.heartbeats.length;
 
@@ -1191,10 +1198,11 @@ describe("runCommand: 画面から会話へ送る文", () => {
     if (phase === "busy") await rm(fileOf(relay, "idle"), { force: true });
     await writeFile(fileOf(relay, phase), "1");
   };
-  /** 待っている hook の代わり。置いた文を受け取り、作業中にする */
-  const take = async (relay: string): Promise<unknown> => {
+  /** 待っている hook の代わり。置いた文を受け取り、作業中にする。`landed` なら、Claude Code が文を会話ログに載せる */
+  const take = async (relay: string, landed = true): Promise<unknown> => {
     const message = JSON.parse(await readFile(fileOf(relay, "message"), "utf8")) as unknown;
     await rename(fileOf(relay, "message"), fileOf(relay, "handed"));
+    if (landed) await land(relay, "w-org");
     await become(relay, "busy");
     return message;
   };
@@ -1221,6 +1229,25 @@ describe("runCommand: 画面から会話へ送る文", () => {
     expect(states(harness)).toEqual(["claimed", "delivered"]);
     expect(await readdir(join(relay, "messages"))).toEqual(["w-org.busy"]);
     expect(harness.server.invalid).toBe(0);
+  });
+
+  it("hook が受け取っても会話ログに載らない文は、渡したとせず、待つ長さを過ぎたら渡せなかったと返し、次の文を渡せる（#841）", async () => {
+    const { harness, relay } = await started("idle");
+    await harness.runUntil(() => placed(relay));
+    await take(relay, false);
+    await harness.runFor(50_000);
+    expect(states(harness)).toEqual(["claimed"]);
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    expect(states(harness)).toEqual(["claimed", "failed"]);
+    await harness.settle();
+    expect(await readdir(join(relay, "messages"))).toEqual(["w-org.busy"]);
+    // 同じ中身でもう一度送る
+    await become(relay, "idle");
+    harness.server.inputs = [inputOf(2)];
+    await harness.runUntil(() => placed(relay));
+    await take(relay);
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    expect(states(harness)).toEqual(["claimed", "failed", "claimed", "delivered"]);
   });
 
   it("待っている間に取り下げた文は、作業が終わっても渡さない", async () => {
@@ -1302,6 +1329,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
       await writeFile(at(relay, "w-next", "idle"), "1");
       await harness.runUntil(() => existsSync(at(relay, "w-next", "message")));
       await rename(at(relay, "w-next", "message"), at(relay, "w-next", "handed"));
+      await land(relay, "w-next");
       await harness.runUntil(() => harness.server.inputs.length === 0);
       await harness.runFor(10_000);
       expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
@@ -2334,6 +2362,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     await at.harness.runUntil(() => existsSync(fileOf("message")));
     expect(JSON.parse(await readFile(fileOf("message"), "utf8"))).toMatchObject({ text: expect.stringContaining("文 2") });
     await rename(fileOf("message"), fileOf("handed"));
+    await land(join(at.harness.root, "dev", at.dev.containerId), "w-dev");
     await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
     expect(states()).toEqual(["failed", "claimed", "delivered"]);
 

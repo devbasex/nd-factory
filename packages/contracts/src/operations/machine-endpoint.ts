@@ -14,6 +14,7 @@ import {
   ndfDefinitions,
   ndfSettingReading,
   sealedCode,
+  sealedSecrets,
   BATCH_BODY_LIMIT,
   BATCH_MAX_CHUNKS,
   branchName,
@@ -37,8 +38,10 @@ import {
   questionAnswers,
   questionId,
   SESSION_CONTAINERS_MAX,
+  SESSION_SECRETS_MAX,
   repositoryFacts,
   runtimeUpdateProblem,
+  consultation,
   sessionInstructionKind,
   sessionProblem,
   sessionQueue,
@@ -49,8 +52,9 @@ import {
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
+import { secretKind, secretName } from "../rows/secrets.ts";
 import { idOf } from "../ids.ts";
-import { githubRepo, utcDateTime } from "../values.ts";
+import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
@@ -66,6 +70,7 @@ const { self: selfRegistration } = ownedBy("#619");
 const { self: selfAuth } = ownedBy("#626");
 const { self: selfUpdate } = ownedBy("#700");
 const { self: selfSettings } = ownedBy("#752");
+const { self: selfSecret } = ownedBy("#754");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -83,6 +88,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfAuth("machine", "machine.auth_reports.create", "write"),
   selfUpdate("machine", "machine.runtime_updates.create", "write"),
   selfSettings("machine", "machine.ndf_setting_reports.create", "write"),
+  // どのセッションへどのシークレットを渡したかを、操作の記録に残す
+  selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -127,6 +134,9 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
 // 画面の操作と自動の更新を受けられる最初の版（#700）。これより古い版は、ターミナルの手順で 1 回だけ更新する
 export const RUNTIME_UPDATE_MIN_VERSION = "0.4.0";
+
+// 相談のセッションを扱える最初の版
+export const CONSULTATION_MIN_VERSION = "0.8.0";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -360,10 +370,13 @@ export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z
 
 const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // teams は、使用するチームを判定できる nd ランタイムだけが付ける。付けない前の版には、使用するチームの外の start を返さず、team_id と enabled_team_ids も載せない
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional() });
+// consultations は、相談のセッションを扱える nd ランタイムだけが付ける。付けない前の版は GitHub のログインを渡して始めるので、相談の start と push を返さず、consultation と commit も載せない
+// secrets は、シークレットを受け取れる nd ランタイムだけが付ける。付けない前の版には、渡すシークレットのある start を返さず、失敗にして更新を案内する
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
-// confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional() });
+// confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
+// secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -373,7 +386,7 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない
   z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional() }),
-  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted"]) }),
+  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted", "pushed"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
 ]);
@@ -381,6 +394,14 @@ export type SessionReport = z.infer<typeof sessionReport>;
 export const sessionReportsRequest = z.strictObject({ reports: z.array(sessionReport).min(1).max(SESSION_CONTAINERS_MAX) });
 // closed は、前の世代の指示か、もう無いセッションの知らせ。何も変えない
 export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// 始める途中のセッション 1 つに渡すシークレットの受け取り。public_key は、受け取り 1 回だけのキーペアの公開鍵（docs/nd-factory/detail/secrets.md の「コンテナへの展開」）
+export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_key: authPublicKey });
+// 包む前の平文（JSON）。値はこの中にだけある
+export const sessionSecrets = z.array(z.strictObject({ name: secretName, kind: secretKind, value: z.string().min(1) })).max(SESSION_SECRETS_MAX);
+export type SessionSecrets = z.infer<typeof sessionSecrets>;
+// 渡せなければ null。理由も名前も返さない
+export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nullable(), request_interval_seconds: requestIntervalSeconds });
 
 // ハートビートに載せる、このマシンにある自分の作ったコンテナ。sessions は Docker に聞けた回だけ載せる
 export const heartbeatContainers = z.strictObject({
@@ -666,12 +687,13 @@ export const questionState = z.strictObject({
 export type QuestionState = z.infer<typeof questionState>;
 
 // 会話の文の受け渡しの状態。phase は、文を待っている（idle）・作業中（busy）・受け取れない（closed）。
-// message は置いてある文の、handed は Claude Code へ渡した文の、入力の ID
+// message は置いてある文の、handed は待っていた hook が受け取った文の、入力の ID。landed は、handed の文が会話ログに載ったか（確かめられなければ無い）
 export const messageState = z.strictObject({
   session_id: wrapperId,
   phase: z.enum(["idle", "busy", "closed"]),
   message: idOf("inp").nullable(),
   handed: idOf("inp").nullable(),
+  landed: z.boolean().optional(),
 });
 export type MessageState = z.infer<typeof messageState>;
 
