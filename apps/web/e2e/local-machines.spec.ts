@@ -111,7 +111,6 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
       sessionRow({ session_id: "organizer-4", container_id: "dev-2-d4e5f6", place: { name: "dev-2" }, place_state: "stopped", name: "acme-old" }),
     ],
     replies: {
-      "organizers.list": listOf([]),
       "projects.list": listOf([]),
       // 席を持つチームが 0 件だと、R2 がチームの作成ダイアログを開いて行を押せない
       "teams.list": listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner", version: 1 }]),
@@ -292,13 +291,15 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
 
 test("R19 の開発コンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792）", async ({ page }) => {
   const world = newWorld();
-  const container = (name: string, state: string) => ({ docker_container_id: name.charAt(0).repeat(64), name, source: { kind: "devcontainer", name: "f".repeat(128) }, state });
-  const states = ["not_installed", "shown", "node_missing", "read_only", "stopped"];
+  const container = (name: string, state: string) => ({ docker_container_id: name.charAt(0).repeat(64), name, source: { kind: "devcontainer", name: "f".repeat(128) }, state, requested: null });
+  const states = ["not_installed", "shown", "install_failed", "node_missing", "read_only", "stopped"];
   world.replies["dev_containers.list"] = listOf([{ machine_id: world.machine["machine_id"], items: states.map((state, i) => container(`${i}${"x".repeat(127)}`, state)), reported_at: new Date().toISOString() }]);
   await serveLocal(page, world);
   await signIn(page, "/me/machines?item=dev-containers");
   const panel = page.locator('[data-part="dev-containers"]');
-  await expect(panel.locator("[data-dev-container]:visible")).toHaveCount(5);
+  await expect(panel.locator("[data-dev-container]:visible")).toHaveCount(6);
+  await panel.getByRole("button", { name: "会話を表示する" }).first().click();
+  await expect(panel.getByText("コンテナは再作成しません")).toBeVisible();
   await panel.getByText("一覧に無いコンテナがあるとき").click();
   await expect(panel.getByText("理由を確認できます")).toBeVisible();
   expect(await fits(page)).toBe(true);

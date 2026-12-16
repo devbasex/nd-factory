@@ -166,6 +166,37 @@ test("ほかのタブに書きかけの文がある間は、どのタブも読�
   await expectSwitched(first, a, b);
 });
 
+test("待っている版よりさらに新しい版が配信されていれば、1 回の自動の切り替えで最新の版になり、繰り返さない", async ({ context }) => {
+  const [a, b, c] = versions as [Release, Release, Release];
+  await context.clock.install();
+  const page = await openControlled(context);
+  await update(page, b);
+  await mark(page);
+  delivery.deploy(c);
+  // 新しい版を探す 2 分ごとの回より前に、操作が無いことで切り替わる。切り替えの途中は時計を飛ばさない（探す上限も過ぎてしまう）
+  await pass(context, 60);
+  await expectSwitched(page, a, c);
+
+  await mark(page);
+  await pass(context, 600);
+  expect(await marked(page)).toBe(true);
+});
+
+test("設定の値の応答が返らない間でも、自動で新しい版に切り替わる", async ({ context }) => {
+  const [, b] = versions as [Release, Release];
+  await context.clock.install();
+  const page = await openControlled(context);
+  await update(page, b);
+  await mark(page);
+  delivery.configHang();
+  // 切り替えを頼むときに、今の Service Worker が応答を待っているようにする
+  await page.evaluate(() => void fetch("/config.json").catch(() => {}));
+  await pass(context, 60);
+  await expect.poll(() => marked(page).catch(() => true), { timeout: 20_000 }).toBe(false);
+  await expect(page.getByText(WAITING)).toBeVisible({ timeout: 15_000 });
+  expect(await cacheNames(page)).toEqual([nameOf(b)]);
+});
+
 test("新しい版のファイルを取れなければ、今の版で使い続け、読み直さない", async ({ context }) => {
   const [a, b] = versions as [Release, Release];
   await context.clock.install();

@@ -7,12 +7,13 @@ const OUTPUT = "! First copy your one-time code: AB12-CD34\nOpen this URL to con
 const record = (args: string, output = OUTPUT, age = 60, program = "gh") => `\u001e${program}\u001f${age}\u001f${args}\u001f${output}`;
 
 describe("ブラウザーでの承認を待つコマンド", () => {
-  it("待っているコマンドの名前・URL・コードと、始まりから 15 分の期限を返す。引数の値は載せない", () => {
+  it("待っているコマンドの名前・URL・コードと、始まった時刻と、そこから 15 分の期限を返す。引数の値は載せない", () => {
     expect(browserApprovalOf(record("gh auth refresh -h github.com -s project "), NOW)).toEqual({
       command: "gh auth refresh",
       url: "https://github.com/login/device",
       code: "AB12-CD34",
       expires_at: "2026-01-02T00:24:00.000Z",
+      since: "2026-01-02T00:09:00.000Z",
     });
   });
 

@@ -3,7 +3,7 @@ import type { DisplayUnit } from "../../transcript/types.ts";
 
 // 入力の履歴（docs/nd-factory/detail/local-conversation.md の「入力の履歴」）。欄と時計に触れず、並べ方とたどり方だけを決める
 
-type SentInput = Pick<ListRow<"local_inputs.list">, "question_id" | "answers" | "state" | "created_at">;
+type SentInput = Pick<ListRow<"local_inputs.list">, "question_id" | "answers" | "interrupt" | "state" | "created_at">;
 
 // 人が応答を止めたときに、Claude Code が人の発言の形で書く行。人が送った文ではない
 const INTERRUPTED = "[Request interrupted by user";
@@ -23,7 +23,7 @@ export function sentTexts(units: readonly DisplayUnit[], inputs: readonly SentIn
   for (const input of inputs) {
     const text = input.answers.join("\n");
     // 渡した文は会話ログにも出るので、読み込んだ会話にあれば足さない
-    if (input.question_id !== null || (input.state === "delivered" && delivered.has(text.trim()))) continue;
+    if (input.question_id !== null || input.interrupt === true || (input.state === "delivered" && delivered.has(text.trim()))) continue;
     sent.push({ text, at: Date.parse(input.created_at) });
   }
   return sent

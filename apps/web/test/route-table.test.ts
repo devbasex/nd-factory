@@ -43,6 +43,7 @@ describe("画面マップの表", () => {
       "local_inputs.list",
       "local_inputs.create",
       "local_inputs.withdraw",
+      "local_inputs.interrupt",
       "session_containers.list",
       "session_containers.stop",
       "session_containers.resume",
@@ -82,7 +83,7 @@ describe("画面マップの表", () => {
     const outside = missing.filter((name) => name !== "issue_requests.create");
     expect(missing).toContain("issue_requests.create");
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
-    expect(outside).toHaveLength(7);
+    expect(outside).toHaveLength(8);
   });
 });
 

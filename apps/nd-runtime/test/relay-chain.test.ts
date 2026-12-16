@@ -91,6 +91,15 @@ describe("続きの会話のつなぎ", () => {
     expect((await sessions()).map((s) => s.sessionId)).toEqual(["a", "b"]);
   });
 
+  it("画面から表示を始めた開発コンテナの会話も、途中から表示した会話から続けてつなぐ", async () => {
+    const id = "web-dev-1-a1b2c3";
+    await writeFile(join(root, "container-id"), `${id}\n`);
+    await hook("UserPromptSubmit", "a", { pid: claude(), relaySession: "a" });
+    await launch("b");
+    expect(await listSessions(join(root, "relay", "1000", id), id)).toMatchObject([{ containerId: id, sessionId: "b", continues: ["a"] }]);
+    expect(await sessions()).toEqual([]);
+  });
+
   it("並びは、上限を超えたら古い方から落とす", async () => {
     const pid = claude();
     const process = { pid, started: (await processStart(pid))! };
