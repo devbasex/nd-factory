@@ -11,7 +11,7 @@ export const ROUTE_OPERATIONS = {
   R18: ["teams.create", "github_installations.list", "ndf_auths.get"],
   R19: ["machines.list", "machines.delete", "machine_teams.update", "machine_concurrency.update", "machine_runtime.update", "machine_auto_update.update", "machine_downloads.list", "local_sessions.list", "ndf_auths.get", "ndf_auths.delete", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update"],
   R20: ["machine_downloads.list", "machines.create", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code"],
-  R22: ["repositories.list", "documents.list", "documents.get", "documents.search"],
+  R22: ["repositories.list", "documents.list", "documents.get", "documents.search", "documents.history"],
   R23: ["ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"],
   R24: ["themes.get"],
 } as const;

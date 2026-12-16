@@ -85,7 +85,8 @@
       "found_other": "{{count}} results",
       "none": "No results",
       "truncated": "Showing up to {{count}} per type. Type more to narrow down",
-      "documents": "Documents of {{project}}"
+      "documents": "Documents of {{project}}",
+      "sharedDocuments": "Shared documents of {{project}}"
     }
   },
   "boot": {
@@ -366,7 +367,9 @@
       "ndf_setting_not_read": "The list of settings has not arrived from your machine. Check that the machine is online and that \"Machine only\" shows values",
       "ndf_setting_change_started": "The machine has started to apply this change, so it cannot be withdrawn",
       "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
-      "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use"
+      "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use",
+      "shared_document_place_unset": "No shared document repository has been set for this project yet",
+      "shared_document_deleted": "This document was deleted"
     }
   },
   "held": {
@@ -1379,6 +1382,35 @@
         "truncated": "There are too many results, so only some are shown. Add words to narrow the search",
         "unsearched_one": "The full text of {{count}} document was not searched",
         "unsearched_other": "The full text of {{count}} documents was not searched"
+      },
+      "sources": {
+        "label": "Type of documents to read",
+        "shared": "Shared documents",
+        "repository": "Repository documents"
+      },
+      "shared": {
+        "choose": "Select a document from the list",
+        "empty": "There are no shared documents yet. Shared documents are stored in the repository set for this project",
+        "search": "Search shared documents",
+        "old_one": "{{count}} old document (not updated for 90 days or more)",
+        "old_other": "{{count}} old documents (not updated for 90 days or more)",
+        "truncated": "There are many documents, so only the newest ones are listed",
+        "untitled_one": "{{count}} document is shown by its ID instead of its title",
+        "untitled_other": "{{count}} documents are shown by their IDs instead of their titles",
+        "readers": "Readable by members of this project's team and anyone who can read the shared document repository on GitHub. To request changes, paste this URL into a conversation",
+        "version": "Version",
+        "latest": "{{time}} (latest)",
+        "pick": "Select a version",
+        "past": "You are reading an earlier version",
+        "openLatest": "Open the latest version",
+        "download": "Download",
+        "deletedHelp": "You can read earlier versions by selecting one below or from the history on GitHub. If the document contained secrets such as passwords, deleting it is not enough. Revoke those secrets and remove them from the history by following the GitHub procedure",
+        "history": "Open the history on GitHub",
+        "unsetHelp": "Your team will be able to read reports and comparisons created by AI. A team owner needs to set a dedicated private repository",
+        "settings": "Open the project settings",
+        "exposedTitle": "The shared document repository could not be confirmed as private",
+        "exposed": "{{repository}} may be readable by people outside the team. Check the repository visibility on GitHub and make it private again",
+        "exposedOpen": "Open the GitHub settings"
       }
     },
     "work": {
@@ -3242,7 +3274,8 @@
     "message": "Copy message",
     "code": "Copy code",
     "command": "Copy command",
-    "deviceCode": "Copy code"
+    "deviceCode": "Copy code",
+    "url": "Copy URL"
   },
   "device": {
     "owner": {

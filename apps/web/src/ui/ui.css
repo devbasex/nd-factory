@@ -2566,6 +2566,35 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-docs-contents li[data-depth="3"] {
   padding-inline-start: var(--space-6);
 }
+.nd-docs-title {
+  margin-block: 0 var(--space-1);
+  overflow-wrap: anywhere;
+}
+.nd-docs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block: var(--space-2);
+}
+.nd-docs-actions > .nd-docs-view {
+  margin: 0;
+}
+.nd-docs-note {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-side);
+  overflow-wrap: anywhere;
+}
+.nd-docs-note[data-tone="failed"] {
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-docs-note > :first-child {
+  margin-block-start: 0;
+}
 .nd-docs-version {
   display: flex;
   flex-wrap: wrap;

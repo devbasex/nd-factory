@@ -85,7 +85,8 @@
       "found_other": "{{count}} 件",
       "none": "見つかりません",
       "truncated": "種類ごとに {{count}} 件まで表示しています。文字を追加すると絞り込めます",
-      "documents": "{{project}} の文書"
+      "documents": "{{project}} の文書",
+      "sharedDocuments": "{{project}} の共有文書"
     }
   },
   "boot": {
@@ -366,7 +367,9 @@
       "ndf_setting_not_read": "PC から設定の一覧がまだ届いていません。PC がオンラインで、「PC だけ」の値が表示されるかを確認してください",
       "ndf_setting_change_started": "PC への反映が始まったため、取り下げできません",
       "run_not_started": "続きを始められませんでした。出力を読み、原因を直してから、もう一度「続きから実行」を押してください",
-      "repository_is_document_place": "このリポジトリは、共有文書の置き場です。ほかの用途には登録できません"
+      "repository_is_document_place": "このリポジトリは、共有文書の置き場です。ほかの用途には登録できません",
+      "shared_document_place_unset": "このプロジェクトには、共有文書の置き場がまだ設定されていません",
+      "shared_document_deleted": "この文書は削除されました"
     }
   },
   "held": {
@@ -1379,6 +1382,35 @@
         "truncated": "件数が多いため、一部だけを表示しています。語を追加して絞ってください",
         "unsearched_one": "{{count}} 件は、本文の全体を検索できていません",
         "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
+      },
+      "sources": {
+        "label": "読む文書の種類",
+        "shared": "共有文書",
+        "repository": "リポジトリの文書"
+      },
+      "shared": {
+        "choose": "文書を一覧から選んでください",
+        "empty": "共有文書はまだありません。共有する文書は、プロジェクトの共有文書の置き場に保存されます",
+        "search": "共有文書を検索",
+        "old_one": "古い文書（90 日以上更新なし） {{count}} 件",
+        "old_other": "古い文書（90 日以上更新なし） {{count}} 件",
+        "truncated": "文書が多いため、新しいものだけを並べています",
+        "untitled_one": "{{count}} 件は、タイトルの代わりに文書の ID で表示しています",
+        "untitled_other": "{{count}} 件は、タイトルの代わりに文書の ID で表示しています",
+        "readers": "このプロジェクトのチームのメンバーと、GitHub で共有文書の置き場を読める人が読めます。修正は、この URL を会話に貼って依頼してください",
+        "version": "バージョン",
+        "latest": "{{time}}（最新）",
+        "pick": "バージョンを選んでください",
+        "past": "前のバージョンを読んでいます",
+        "openLatest": "最新のバージョンを開く",
+        "download": "ダウンロード",
+        "deletedHelp": "前のバージョンは、下で選ぶか、GitHub の履歴から読めます。パスワードなどの秘密を含んでいた場合は、削除だけでは不十分です。その秘密を無効にし、履歴も GitHub の手順で削除してください",
+        "history": "GitHub で履歴を開く",
+        "unsetHelp": "AI が作成した報告や比較を、チームで読めるようになります。チームのオーナーが、専用の非公開リポジトリを設定してください",
+        "settings": "プロジェクトの設定を開く",
+        "exposedTitle": "共有文書の置き場が、非公開（private）と確認できません",
+        "exposed": "{{repository}} は、チームの外の人も読める可能性があります。GitHub でリポジトリの公開範囲を確認し、非公開に戻してください",
+        "exposedOpen": "GitHub の設定を開く"
       }
     },
     "work": {
@@ -3242,7 +3274,8 @@
     "message": "発言をコピー",
     "code": "コードをコピー",
     "command": "コマンドをコピー",
-    "deviceCode": "コードをコピー"
+    "deviceCode": "コードをコピー",
+    "url": "URL をコピー"
   },
   "device": {
     "owner": {
