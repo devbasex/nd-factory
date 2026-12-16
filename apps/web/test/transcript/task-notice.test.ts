@@ -5,7 +5,7 @@ import { foldEntries } from "../../src/transcript/fold.ts";
 import { lastHumanUtterance } from "../../src/transcript/subagent.ts";
 import { sourceLine, sourceLines } from "./fixture.ts";
 
-// 裏の作業の知らせ（<task-notification> の行）の見分けと読み方（#768）。行の形は Claude Code 2.1 系の写しで、値は作り物
+// 裏の作業の行（<task-notification> の行）の見分けと読み方（#768）。行の形は Claude Code 2.1 系の写しで、値は作り物
 
 const IDS = "<task-id>b0001</task-id>\n<tool-use-id>toolu_0001</tool-use-id>\n<output-file>/tmp/acme/b0001.output</output-file>";
 const wrap = (body: string) => `<task-notification>\n${body}\n</task-notification>`;
@@ -15,7 +15,7 @@ const line = (content: string, origin?: string) =>
 const entryOf = (content: string, origin?: string) => classifyLine(sourceLine(line(content, origin)));
 const notice = (body: string) => entryOf(wrap(body), "task-notification");
 
-describe("裏の作業の知らせの読み方", () => {
+describe("裏の作業の行の読み方", () => {
   it("裏のコマンドの終了は、状態と作業の名前になる", () => {
     expect(entryOf(command, "task-notification")).toMatchObject({
       kind: "task_notice",
@@ -68,7 +68,7 @@ describe("裏の作業の知らせの読み方", () => {
   });
 });
 
-describe("裏の作業の知らせと人の発言の見分け", () => {
+describe("裏の作業の行と人の発言の見分け", () => {
   it("origin が人の行は、通知を貼り付けただけでも人の発言のまま", () => {
     expect(entryOf(command, "human")).toMatchObject({ kind: "human", text: command });
     const hook = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n見本\n</system-reminder>';
