@@ -376,13 +376,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定の 39 の操作と、プロジェクトと仕事のリポジトリと共有文書の置き場の 25 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 6 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定の 39 の操作と、プロジェクトと仕事のリポジトリと共有文書の 26 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 6 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(19 + 39 + 25 + 2 + 4 + 7 + 3 + 6);
+    expect(expected).toHaveLength(19 + 39 + 26 + 2 + 4 + 7 + 3 + 6);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -889,7 +889,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   });
 
   it("配布物は /downloads/ に、名前へ SHA-256 の先頭 12 字を入れて置き、URL と値を API の関数へ渡す", () => {
-    const content = "export const main = () => 7;\n";
+    const content = "// nd-runtime 2026.1216.2230\nexport const main = () => 7;\n";
     const sha = createHash("sha256").update(content).digest("hex");
     const withBundle = buildLocal(BASE_SETTINGS, tempNdRuntimeBundle(content));
     const variables = variablesOf(functionNamed(withBundle.template, "acme-test-machine-api"));
@@ -950,13 +950,5 @@ describe("AppStack の量の上限と最小の版", () => {
         expected.minRuntimeVersion,
       ]);
     }
-  });
-
-  it("束ねた nd ランタイムの版は、サーバーが受ける最小の版以上である", () => {
-    const pkg = JSON.parse(readFileSync(new URL("../../apps/nd-runtime/package.json", import.meta.url), "utf8")) as { version: string };
-    const parse = (v: string): number[] => v.split(".").map(Number);
-    const [a, b] = [parse(pkg.version), parse(ND_RUNTIME_MIN_VERSION)];
-    const cmp = a.reduce((acc, x, i) => (acc !== 0 ? acc : x - (b[i] ?? 0)), 0);
-    expect(cmp).toBeGreaterThanOrEqual(0);
   });
 });

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { machineProblem, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { machineProblem, RUNTIME_FEATURES, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { createClock } from "@nd-factory/core/clock";
 import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
@@ -198,6 +198,7 @@ export async function signedHeaders(
     dpop: proof,
     [REQUEST_NONCE_HEADER]: requestNonce,
     [RUNTIME_VERSION_HEADER]: ctx.version,
+    [RUNTIME_FEATURES_HEADER]: RUNTIME_FEATURES.join(","),
   };
 }
 

@@ -25,7 +25,7 @@ function Label({ label }: { label: StateLabel }) {
 }
 
 /** 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける */
-const TONES: Readonly<Record<QueueEntry["group"], Tone>> = { approval: "waiting", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueEntry["group"], Tone>> = { approval: "waiting", human_work: "waiting", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -55,17 +55,17 @@ function Wait({ wait }: { wait: WaitLabel }) {
 }
 
 /**
- * 実行中・承認待ち・失敗・前工程待ち・待機中の件数と、最初の実行中の今の工程の帯。押すと進捗のパネルを開く。実行の無いセッションでは件数の代わりに
+ * 実行中・承認待ち・失敗・中断・前工程待ち・待機中の件数と、最初の実行中の今の工程の帯。押すと進捗のパネルを開く。実行の無いセッションでは件数の代わりに
  * 無いことを出し、パネルで始め方を案内する。画面から始めたセッションのコンテナでなければ（実行を読めない）出さない
  */
-export function QueueBand({ queue, search, session, onOpen }: { queue: SessionQueue | null; search: string; session: boolean; onOpen: () => void }) {
+export function QueueBand({ queue, halted, search, session, onOpen }: { queue: SessionQueue | null; halted: boolean; search: string; session: boolean; onOpen: () => void }) {
   const { t } = useI18n();
   if (!session) return null;
-  const counts = queueCounts(queue);
+  const counts = queueCounts(queue, halted);
   return (
     <Link className="nd-queue-band" to={{ search: panelSearch(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} data-part="queue-band" data-empty={counts === null}>
       <strong>{t("local.panel.queue")}</strong>
-      {counts === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : <Counts counts={counts} first={queue === null ? undefined : queueView(queue).groups.running[0]} />}
+      {counts === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : <Counts counts={counts} first={queue === null ? undefined : queueView(queue, halted).groups.running[0]} />}
     </Link>
   );
 }
@@ -83,6 +83,7 @@ function Counts({ counts, first }: { counts: NonNullable<ReturnType<typeof queue
       )}
       {counts.approval > 0 ? <span data-group="approval">{t("local.queue.band.approval", { count: counts.approval })}</span> : null}
       {counts.failed > 0 ? <span data-group="failed">{t("local.queue.band.failed", { count: counts.failed })}</span> : null}
+      {counts.paused > 0 ? <span data-group="paused">{t("local.queue.band.paused", { count: counts.paused })}</span> : null}
       {counts.blocked > 0 ? <span data-group="blocked">{t("local.queue.band.blocked", { count: counts.blocked })}</span> : null}
       <span data-group="waiting">{counts.waiting === null ? t("local.queue.band.waitingUnknown") : t("local.queue.band.waiting", { count: counts.waiting })}</span>
     </>
@@ -117,13 +118,13 @@ function EntryRow({ entry, search, now }: { entry: QueueEntry; search: string; n
   );
 }
 
-/** 進捗のパネルの中身。stopped はセッションが止まっているか（中断したキューの続け方を変える）、now は経過時間を数える今の時刻 */
-export function QueuePanelBody({ queue, receivedAt, stopped, search, now }: { queue: SessionQueue | null; receivedAt: string | null; stopped: boolean; search: string; now: number }) {
+/** 進捗のパネルの中身。halted はセッションのコンテナが止まっているか、now は経過時間を数える今の時刻 */
+export function QueuePanelBody({ queue, receivedAt, halted, search, now }: { queue: SessionQueue | null; receivedAt: string | null; halted: boolean; search: string; now: number }) {
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
   const command = queue?.command ?? "supervisor";
   if (!hasQueue(queue)) return <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
-  const view = queueView(queue);
+  const view = queueView(queue, halted);
   const { slots } = view;
   return (
     <div data-part="queue">
@@ -136,7 +137,7 @@ export function QueuePanelBody({ queue, receivedAt, stopped, search, now }: { qu
         )}
       </p>
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
-      {view.paused || (stopped && queue.state !== null) ? <p className="nd-note" data-part="queue-paused">{stopped ? t("local.queue.pausedStopped") : t("local.queue.pausedRunning", { command })}</p> : null}
+      {view.paused || (halted && queue.state !== null) ? <p className="nd-note" data-part="queue-paused">{halted ? t("local.queue.pausedStopped") : t("local.queue.pausedRunning", { command })}</p> : null}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
       {GROUPS.map((group) =>
         view.groups[group].length === 0 ? null : (
@@ -157,9 +158,9 @@ export function QueuePanelBody({ queue, receivedAt, stopped, search, now }: { qu
 }
 
 /** 実行の詳細の中身。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
-export function RunDetailBody({ queue, repo, issue, search }: { queue: SessionQueue | null; repo: string | null; issue: number | null; search: string }) {
+export function RunDetailBody({ queue, halted, repo, issue, search }: { queue: SessionQueue | null; halted: boolean; repo: string | null; issue: number | null; search: string }) {
   const { t } = useI18n();
-  const entry = findEntry(queue, repo, issue);
+  const entry = findEntry(queue, repo, issue, halted);
   const back = (
     <p>
       <Link to={{ search: panelSearch(search, { panel: "queue" }) }}>{t("local.queue.run.back")}</Link>
@@ -222,7 +223,8 @@ export function RunDetailBody({ queue, repo, issue, search }: { queue: SessionQu
                   <code>{step.id}</code>
                   <span>{step.label}</span>
                   <span>
-                    <Label label={stepLabel(step.state)} />
+                    {/* 中断した実行の工程を、動いているように見せない */}
+                    <Label label={step.state === "running" && entry.group === "paused" ? { key: "local.queue.result.paused" } : stepLabel(step.state)} />
                   </span>
                   {step.seconds === null ? null : <span className="nd-note">{t("local.queue.run.duration", minutesOf(step.seconds))}</span>}
                   {step.retries === 0 ? null : <span className="nd-note">{t("local.queue.run.retries", { count: step.retries })}</span>}

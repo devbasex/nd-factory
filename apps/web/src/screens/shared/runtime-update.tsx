@@ -1,3 +1,4 @@
+import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useEffect } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -77,7 +78,7 @@ function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reloa
   if (stage !== null && state !== null) {
     return (
       <div data-part="runtime-update" data-phase={state.phase}>
-        <WorkingNote label={t(stage.key, { version: state.version })} steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />
+        <WorkingNote label={t(stage.key, { version: displayVersion(state.version) })} steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />
         {state.phase === "requested" && machine.state === "offline" ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null}
       </div>
     );
@@ -88,9 +89,9 @@ function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reloa
   if (available === null && problem === null && !done) return null;
   return (
     <div data-part="runtime-update" data-phase={state?.phase}>
-      {done ? <p role="status">{t("local.runtimeUpdate.done", { version: machine.runtime_version ?? state.version })}</p> : null}
-      {problem === null || state === null ? null : <p role="alert">{t(problem.key, { version: state.version })}</p>}
-      {available === null ? null : <p>{t("local.runtimeUpdate.available", { version: available })}</p>}
+      {done ? <p role="status">{t("local.runtimeUpdate.done", { version: displayVersion(machine.runtime_version ?? state.version) })}</p> : null}
+      {problem === null || state === null ? null : <p role="alert">{t(problem.key, { version: displayVersion(state.version) })}</p>}
+      {available === null ? null : <p>{t("local.runtimeUpdate.available", { version: displayVersion(available) })}</p>}
       {available !== null && !update.supported ? <p className="nd-note">{t("local.runtimeUpdate.unsupported")}</p> : null}
       {/* 帯で失敗を知らせるときも、その場でやり直せるようにする */}
       {update.supported && (available !== null || (problem !== null && update.available_version !== null)) ? <UpdateButton machine={machine} client={client} io={io} returnTo={returnTo} reload={reload} /> : null}

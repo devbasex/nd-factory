@@ -6,6 +6,7 @@ import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
+import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { connectCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
@@ -964,7 +965,7 @@ describe("会話の文", () => {
       [{ kind: "asking", at }, {}, "質問への回答を待っています", ["q_1"]],
       // `ndf ask` の質問を待つ間は会話が止まらない（#763）
       [{ kind: "asking", at }, {}, "回答を待たずに渡します"],
-      [{ kind: "waiting", at, terminal_waiting: true }, {}, "PC のターミナルが回答を待っています"],
+      [{ kind: "waiting", at, terminal_waiting: true }, {}, "Claude Code が確認の画面で止まっているため、まだ届いていません"],
       [{ kind: "working", at }, { state: "offline" }, "PC がオフラインです"],
       [{ kind: "working", at }, { paused: true }, "一時停止しています"],
     ];
@@ -977,6 +978,20 @@ describe("会話の文", () => {
     world.inputs = [inputOf(1, "delivered")];
     await advance(2000);
     expect(reasons()).toEqual([]);
+  });
+
+  it("確認の画面で止まった会話には、止まっていることと直し方を 1 か所に出し、渡している途中の文は受け取り待ちと出す。ふつうの会話には出さない（#903）", async () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "claimed")] });
+    world.session = sessionRow({ state: { kind: "waiting", at } });
+    const { host } = await openWith(world);
+    const guides = () => [...host.querySelectorAll('.nd-composer > [role="status"]')].map((p) => p.textContent);
+    expect(guides()).toEqual([]);
+    world.session = sessionRow({ state: { kind: "waiting", at, terminal_waiting: true } });
+    await advance(2000);
+    expect(guides()).toEqual([expect.stringMatching(/Claude Code が確認の画面で止まっています。.*「ターミナル」のコマンドで接続して回答/)]);
+    expect(host.querySelector(".nd-sent-messages")?.textContent).toContain("Claude の受け取りを待っています");
+    expect(host.textContent).not.toContain("PC の Claude Code へ渡しました");
   });
 
   it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
@@ -1099,8 +1114,9 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(menu).toMatch(/VS Code では Shift.*macOS では Option/);
   });
 
-  async function openSession(rows: readonly Row[], at = "/") {
-    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" } }) });
+  async function openSession(rows: readonly Row[], at = "/", state: { container: string; kind: string } | null = null) {
+    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: "2026-01-02T00:00:00.000Z" } }) }) });
+    const containers = state === null ? [] : [{ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: state.container, step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z" }];
     const base = clientOf(world);
     const client = {
       call: async (name: string, items: readonly Row[]) => {
@@ -1109,7 +1125,13 @@ describe("R17: セッションのキュー（#625）", () => {
         return reply({ ok: true, items: rows, next_cursor: null });
       },
     } as unknown as RouteClient<"R17">;
-    const view = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />, {}, at);
+    const view = render(
+      <SessionFeedContext value={{ ...NO_FEED, containers: containers as never }}>
+        <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />
+      </SessionFeedContext>,
+      {},
+      at,
+    );
     await advance(0);
     await advance(0);
     return { ...view, world };
@@ -1126,6 +1148,18 @@ describe("R17: セッションのキュー（#625）", () => {
   it("パネルを開くと、キューの中身を出す", async () => {
     const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue");
     expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')).not.toBeNull();
+  });
+
+  // 見出しと枠の一覧が使うコンテナの行。会話だけが終わったときと、コンテナが止まったときを分ける
+  it.each([
+    ["stopped", "waiting", "中断 1", "paused"],
+    ["resuming", "waiting", "中断 1", "paused"],
+    ["stopping", "waiting", "実行中 1", "running"],
+    ["running", "ended", "実行中 1", "running"],
+  ])("コンテナが %s・会話が %s なら、最後に実行中と届いたキューを、帯とパネルで「%s」と出す（#900）", async (container, kind, count, group) => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue", { container, kind });
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain(count);
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')?.getAttribute("data-group")).toBe(group);
   });
 
   it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {

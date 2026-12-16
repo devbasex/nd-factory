@@ -44,9 +44,9 @@ export const COLLECTOR_IMAGE = "node:24-alpine";
 
 declare const __ND_SESSION_FILES__: SessionFiles | undefined;
 
-export async function readSessionFiles(): Promise<SessionFiles> {
+/** 束ねる前だけ、`root`（apps/nd-runtime）の下のファイルを読む */
+export async function readSessionFiles(root = join(dirname(fileURLToPath(import.meta.url)), "..")): Promise<SessionFiles> {
   if (typeof __ND_SESSION_FILES__ === "object") return __ND_SESSION_FILES__;
-  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   return Object.fromEntries(await Promise.all(Object.entries(SESSION_FILES).map(async ([name, path]) => [name, await readFile(join(root, path), "utf8")]))) as SessionFiles;
 }
 

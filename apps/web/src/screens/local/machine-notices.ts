@@ -1,3 +1,4 @@
+import { displayVersion } from "@nd-factory/contracts/version";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
@@ -18,7 +19,7 @@ export type MachineNotice = {
 export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   const notices: MachineNotice[] = [];
   if (machine.runtime_outdated) {
-    notices.push({ kind: "outdated", key: "local.notices.outdated", tone: "warn", values: { version: machine.min_runtime_version } });
+    notices.push({ kind: "outdated", key: "local.notices.outdated", tone: "warn", values: { version: displayVersion(machine.min_runtime_version) } });
   }
   // response_unverified_at は、この項目ができる前に端末へ置いた写しには無い
   if (machine.response_unverified_at != null) {

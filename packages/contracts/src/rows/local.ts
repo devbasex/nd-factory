@@ -162,6 +162,8 @@ export const machineRow = overwriteRow(1, {
   removal_kind: z.enum(["no_longer_used", "compromised", "owner_deleted"]).optional(),
   last_heartbeat_at: utcDateTime.optional(),
   runtime_version: z.string().min(1).max(64).optional(),
+  // 最後に知らせた、nd ランタイムが使える機能の名前。この項目ができる前の行には無い
+  runtime_features: z.array(z.string().min(1).max(64)).max(32).optional(),
   clock_skew_seconds: z.int().optional(),
   // nd ランタイムが、署名を検証できない応答を受けたと最後に報告した時刻
   response_unverified_at: utcDateTime.optional(),

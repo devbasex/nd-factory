@@ -76,11 +76,26 @@ async function finish(): Promise<number> {
   }
   return ended.code;
 }
+/** 今動いているバージョン */
+let from = "0.4.0";
 const phases = (): string[] => h.server.updateReports.map((r) => r.phase);
 const current = (): Promise<string> => readFile(join(h.dir, RUNTIME_FILE), "utf8");
 const marker = async (): Promise<unknown> => JSON.parse(await readFile(join(h.dir, UPDATE_FILE), "utf8").catch(() => "null"));
 
 describe("新しい版への入れ替え", () => {
+  it.each([
+    ["0.13.3", "2026.1216.2230"],
+    ["2026.1231.2359", "2027.105.903"],
+  ])("%s から、日付のバージョン %s へ上がる", async (version, next) => {
+    await setup();
+    startResult = async () => ({ code: 0, output: `${next}\n` });
+    h.server.runtimeUpdate = { release: await release({ version: next }), wanted: "auto" };
+    start({ version });
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(await current()).toBe(NEW);
+    expect(await marker()).toEqual({ state: "restarting", from: version, to: next });
+  });
+
   it("段階を知らせながら取得・確認・入れ替えをし、見張りを起こして終了コード 5 で終わる。新しい版は、最初の応答を受けたら入れ替えの印を消す", async () => {
     await setup();
     h.server.runtimeUpdate = { release: await release(), wanted: "requested" };
@@ -110,6 +125,7 @@ describe("新しい版への入れ替え", () => {
     ["別のキーが署名した", async () => void (h.server.runtimeUpdate = { release: await release({ by: await makeInstallation(createClock(() => h.clock.now())) }), wanted: "requested" }), "signature_invalid"],
     ["署名した版と応答の版が違う", async () => void (h.server.runtimeUpdate = { release: await release({ signedVersion: "0.2.2" }), wanted: "requested" }), "signature_invalid"],
     ["今の版より新しくない", async () => void (h.server.runtimeUpdate = { release: await release({ version: "0.4.0" }), wanted: "requested" }), "signature_invalid"],
+    ["日付のバージョンの PC に、正しく署名した 0.x", async () => void ((h.server.runtimeUpdate = { release: await release({ version: "0.13.3" }), wanted: "requested" }), (from = "2026.1216.2230")), "signature_invalid"],
     ["要約値が合わない", async () => void (served = "// すり替えた中身\n"), "digest_mismatch"],
     ["新しい版が違う版を名乗る", async () => void (startResult = async () => ({ code: 0, output: "0.4.0\n" })), "start_failed"],
     ["新しい版が動かない", async () => void (startResult = async () => ({ code: 1, output: "SyntaxError\n" })), "start_failed"],
@@ -118,8 +134,9 @@ describe("新しい版への入れ替え", () => {
   ])("%s配布物は入れず、理由を知らせて今の版のまま動き続ける", async (_, arrange, problem) => {
     await setup();
     h.server.runtimeUpdate = { release: await release(), wanted: "requested" };
+    from = "0.4.0";
     await arrange();
-    start();
+    start({ version: from });
     await h.runUntil(() => phases().includes("failed"));
     expect(h.server.updateReports.at(-1)).toMatchObject({ phase: "failed", problem });
     const beats = h.server.heartbeats.length;

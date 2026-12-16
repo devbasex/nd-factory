@@ -1,4 +1,5 @@
 import { CONTAINER_CONCURRENCY_DEFAULT } from "@nd-factory/contracts/rows/local";
+import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
@@ -363,7 +364,7 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
       {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
       {machine.runtime_version === null ? null : (
         <p className="nd-note" data-part="runtime-version">
-          {t("screens.me.machines.runtimeVersion", { version: machine.runtime_version })}
+          {t("screens.me.machines.runtimeVersion", { version: displayVersion(machine.runtime_version) })}
         </p>
       )}
       <MachineAlerts

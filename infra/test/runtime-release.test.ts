@@ -11,10 +11,9 @@ import type { AwsCli } from "../lib/deploy-guard.ts";
 import { bundleDeployGuard } from "../lib/pipeline-stack.ts";
 import { type ManifestParts, runtimeRelease } from "../lib/runtime-release.ts";
 import { GUARD } from "./guard-support.ts";
-import { BASE_SETTINGS, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { BASE_SETTINGS, ND_RUNTIME_BUNDLE_VERSION, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 const FAKE_ACCOUNT = "123456789012";
-const ndRuntime = JSON.parse(readFileSync(new URL("../../apps/nd-runtime/package.json", import.meta.url), "utf8")) as { version: string };
 
 // nd ランタイムの配布物の署名（#700・#240）。aws と GitHub は偽で、署名の部品と検証は core の本物を通す
 
@@ -140,10 +139,15 @@ describe("アプリのスタック", () => {
     const template = build(PIPELINE_SETTINGS);
     const machine = envOf(template, "acme-test-machine-api");
     const { Metadata: metadata, Parameters: parameters } = template.toJSON();
-    expect(metadata.NdRuntime).toEqual({ version: ndRuntime.version, sha256: machine["ND_RUNTIME_SHA256"] });
+    expect(metadata.NdRuntime).toEqual({ version: ND_RUNTIME_BUNDLE_VERSION, sha256: machine["ND_RUNTIME_SHA256"] });
     expect(parameters.RuntimeRelease).toMatchObject({ Type: "String", Default: "" });
     expect(machine["ND_RUNTIME_RELEASE"]).toEqual({ Ref: "RuntimeRelease" });
     expect(envOf(template, "acme-test-api-fn")["ND_RUNTIME_RELEASE"]).toEqual({ "Fn::Select": [0, { "Fn::Split": [",", { Ref: "RuntimeRelease" }] }] });
+  });
+
+  it("バージョンの入っていない配布物は、合成で投げる", () => {
+    const ndRuntimeBundlePath = tempNdRuntimeBundle("export const main = () => 0;\n");
+    expect(() => new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath })).toThrow(/バージョンが無い/);
   });
 
   it("反映のパイプラインが無い設置は、マニフェストを受けない", () => {

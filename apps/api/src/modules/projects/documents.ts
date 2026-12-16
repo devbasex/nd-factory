@@ -17,11 +17,11 @@ import { loadAll, projectPk } from "./rows.ts";
 // リポジトリの中身は GitHub が正本で、表にも S3 にも置かない。控えるのは、内容で決まる ID（コミット・ツリー・本文）で引くものだけ
 
 type ListOp = Extract<(typeof OPERATIONS)[number], { name: "documents.list" }>;
-type DocumentSet = Extract<ResultOf<ListOp>, { ok: true }>["items"][number];
+export type DocumentSet = Extract<ResultOf<ListOp>, { ok: true }>["items"][number];
 type Entry = DocumentSet["documents"][number];
 type DocumentEntry = Extract<Entry, { kind: "document" }>;
 type SearchOp = Extract<(typeof OPERATIONS)[number], { name: "documents.search" }>;
-type SearchResult = Extract<ResultOf<SearchOp>, { ok: true }>["item"];
+export type SearchResult = Extract<ResultOf<SearchOp>, { ok: true }>["item"];
 type Format = "markdown" | "html";
 export type File = { readonly path: string; readonly oid: string; readonly size: number };
 
@@ -39,17 +39,19 @@ const BATCH_BYTES = 1024 * 1024;
 const CHANGES_PER_PAGE = 100;
 const MAX_CHANGE_PAGES = 5;
 const MAX_MATCHES = 50;
+// フォルダの最後のコミットを、1 回の GraphQL で読む数。GitHub は履歴をたどるので、小さく分けて並べて読む
+const BATCH_HISTORIES = 20;
 
-const refuse = (reason: string, status = 409): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+export const refuse = (reason: string, status = 409): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
 export const formatOf = (path: string): Format | null => FORMATS[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""] ?? null;
 export const directoryOf = (place: string): string => (place === "." ? "" : `${place}/`);
 export const placesOf = (repository: RepositoryRow): readonly string[] => repository.doc_paths ?? DEFAULT_DOC_PATHS;
 
 export const recordOf = (value: unknown): Readonly<Record<string, unknown>> => (value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {});
-const unexpected = (): Error => new Error("GitHub のリポジトリの中身の形が違う");
+export const unexpected = (): Error => new Error("GitHub のリポジトリの中身の形が違う");
 
-function textOf(value: unknown): string {
+export function textOf(value: unknown): string {
   if (typeof value !== "string") throw unexpected();
   return value;
 }
@@ -202,6 +204,33 @@ export async function bodiesOf(github: GithubContents, files: readonly File[], c
   return { texts: bodies, partial };
 }
 
+// フォルダごとの、最後のコミットの時刻
+export async function updatedAtOf(github: GithubContents, repository: string, { commit, committedAt }: Pick<Head, "commit" | "committedAt">, folders: readonly string[], cache: ByteCache): Promise<ReadonlyMap<string, string>> {
+  const found = new Map<string, string>([[".", committedAt]]);
+  const keyOf = (folder: string) => `updated:${repository}@${commit}:${folder}`;
+  const wanted = [...new Set(folders)].filter((folder) => {
+    const hit = cache.get(keyOf(folder));
+    if (hit !== undefined) found.set(folder, hit);
+    return !found.has(folder);
+  });
+  const batches = Array.from({ length: Math.ceil(wanted.length / BATCH_HISTORIES) }, (_, k) => wanted.slice(k * BATCH_HISTORIES, (k + 1) * BATCH_HISTORIES));
+  await Promise.all(
+    batches.map(async (batch) => {
+      const fields = batch.map((_, k) => `h${k}: history(first: 1, path: $h${k}) { nodes { committedDate } }`).join(" ");
+      const { at } = await github.query(`at: object(oid: ${JSON.stringify(commit)}) { ... on Commit { ${fields} } }`, batch.map((_, k) => `, $h${k}: String!`).join(""), Object.fromEntries(batch.map((folder, k) => [`h${k}`, folder])));
+      batch.forEach((folder, k) => {
+        const { nodes } = recordOf(recordOf(at)[`h${k}`]);
+        const date = Array.isArray(nodes) ? recordOf(nodes[0])["committedDate"] : undefined;
+        if (typeof date !== "string") return;
+        const iso = new Date(date).toISOString();
+        found.set(folder, iso);
+        cache.set(keyOf(folder), iso);
+      });
+    }),
+  );
+  return found;
+}
+
 function outlineOf(text: string | undefined): readonly OutlineNode[] | null {
   try {
     const parsed = documentOutline.safeParse(JSON.parse(text ?? ""));
@@ -254,17 +283,26 @@ export async function reading(
   read: (github: GithubContents, repository: RepositoryRow) => Promise<HandlerOutput>,
 ): Promise<HandlerOutput> {
   const repository = await repositoryNamed(db, item.project_id, item.repository);
-  if (repository === null) return refuse("repo_not_in_project");
+  return repository === null ? refuse("repo_not_in_project") : readingAt(deps, repository, scope, (github) => read(github, repository));
+}
+
+// App が今そのリポジトリを読めるかを確かめてから読む。GitHub の断りは理由にして返す
+export async function readingAt(
+  deps: ProjectModuleDeps,
+  { installation_id, github_repo }: Pick<RepositoryRow, "installation_id" | "github_repo">,
+  scope: ContentsScope,
+  read: (github: GithubContents) => Promise<HandlerOutput>,
+): Promise<HandlerOutput> {
   if (deps.github === null) return refuse("documents_unreadable");
   try {
-    return await read(await deps.github.contents(repository.installation_id, repository.github_repo, scope), repository);
+    return await read(await deps.github.contents(installation_id, github_repo, scope));
   } catch (error) {
     if (!(error instanceof GithubContentsError)) throw error;
     return error.cause === "rate" ? refuse("github_rate_limited", 503) : refuse("documents_unreadable");
   }
 }
 
-type Reading = { readonly set: DocumentSet; readonly oids: ReadonlyMap<string, string>; readonly bodies: Bodies };
+export type Reading = { readonly set: DocumentSet; readonly oids: ReadonlyMap<string, string>; readonly bodies: Bodies };
 
 const scopeOf = (pull: number | null | undefined): ContentsScope => (pull == null ? "contents" : "contents_and_pulls");
 // 置き場はプロジェクトごとに違うので、同じリポジトリでもプロジェクトで分ける
@@ -330,7 +368,7 @@ async function readingOf(github: GithubContents, repository: RepositoryRow, vers
 }
 
 // 題・パス・本文に、続いた文字で当たる文書。題かパスに当たったものを先に並べる
-function searchIn({ set, oids, bodies }: Reading, query: string): Pick<SearchResult, "matches" | "truncated" | "unsearched"> {
+export function searchIn({ set, oids, bodies }: Reading, query: string): Pick<SearchResult, "matches" | "truncated" | "unsearched"> {
   const wanted = foldedOf(query);
   const documents = set.documents.filter((entry) => entry.kind === "document");
   const named: SearchResult["matches"] = [];
@@ -346,6 +384,16 @@ function searchIn({ set, oids, bodies }: Reading, query: string): Pick<SearchRes
   }
   const matches = [...named, ...inBody];
   return { matches: matches.slice(0, MAX_MATCHES), truncated: matches.length > MAX_MATCHES, unsearched };
+}
+
+// 1 つの本文を GraphQL で読む項目と、その応答から本文の文字を取り出す関数。開けなければ、その理由
+export const BLOB_FIELDS = "oid byteSize isBinary isTruncated text";
+export async function blobTextOf(github: GithubContents, blob: Readonly<Record<string, unknown>>): Promise<{ readonly text: string } | { readonly refused: string }> {
+  if (Number(blob["byteSize"]) > MAX_DOCUMENT_BYTES) return { refused: "document_too_large" };
+  if (blob["isBinary"] === true || typeof blob["text"] !== "string") return { refused: "document_not_text" };
+  // GraphQL は大きな本文を途中で切るので、REST で読み直す
+  const text = blob["isTruncated"] === true ? utf8Of(textOf((await github.get(`/git/blobs/${textOf(blob["oid"])}`))["content"])) : blob["text"];
+  return text === null ? { refused: "document_not_text" } : { text };
 }
 
 type Opened = { readonly project_id: string; readonly repository: string; readonly commit: string; readonly pull_request?: number };
@@ -396,17 +444,14 @@ export function createDocumentHandlers(deps: ProjectModuleDeps, cache: ByteCache
         const hit = oid === undefined ? undefined : cache.get(`blob:${oid}`);
         if (hit !== undefined) return answer(hit);
 
-        const found = await github.query("file: object(expression: $expression) { ... on Blob { oid byteSize isBinary isTruncated text } }", ", $expression: String!", { expression: `${item.commit}:${item.path}` });
+        const found = await github.query(`file: object(expression: $expression) { ... on Blob { ${BLOB_FIELDS} } }`, ", $expression: String!", { expression: `${item.commit}:${item.path}` });
         const blob = recordOf(found["file"]);
         // 無いパスは null、ディレクトリは Blob の値を持たない
         if (typeof blob["oid"] !== "string") return refuse("document_not_found");
-        if (Number(blob["byteSize"]) > MAX_DOCUMENT_BYTES) return refuse("document_too_large");
-        if (blob["isBinary"] === true || typeof blob["text"] !== "string") return refuse("document_not_text");
-        // GraphQL は大きな本文を途中で切るので、REST で読み直す
-        const text = blob["isTruncated"] === true ? utf8Of(textOf((await github.get(`/git/blobs/${blob["oid"]}`))["content"])) : blob["text"];
-        if (text === null) return refuse("document_not_text");
-        cache.set(`blob:${blob["oid"]}`, text);
-        return answer(text);
+        const read = await blobTextOf(github, blob);
+        if ("refused" in read) return refuse(read.refused);
+        cache.set(`blob:${blob["oid"]}`, read.text);
+        return answer(read.text);
       });
     },
   };

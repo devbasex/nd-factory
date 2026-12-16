@@ -18,9 +18,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
-      # DB の用意の手順を pg の実装で打つテストの相手。イメージは要約値で固定する
+      # DB の用意の手順を pg の実装で打つテストの相手。イメージは要約値で固定する。
+      # Docker Hub は共有の実行環境の IP からの匿名の取得を断ることがあるので、同じ要約値を配る public.ecr.aws から取る
       postgres:
-        image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        image: public.ecr.aws/docker/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
         env:
           # 使い捨てのコンテナの作り物の値
           POSTGRES_PASSWORD: postgres
@@ -52,7 +53,7 @@ jobs:
       - name: 認証の時間切れを短くした PostgreSQL を起こす
         run: |
           docker run -d --name pg-auth-timeout -p 5433:5432 -e POSTGRES_PASSWORD=postgres \
-            postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f -c authentication_timeout=3s
+            public.ecr.aws/docker/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f -c authentication_timeout=3s
           for _ in $(seq 60); do
             docker exec pg-auth-timeout pg_isready -U postgres -h localhost && exit 0
             sleep 1

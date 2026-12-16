@@ -32,6 +32,8 @@
     "./api-timing": "./src/api-timing.ts",
     "./api-env": "./src/api-env.ts",
     "./allowed-domain": "./src/allowed-domain.ts",
+    "./version": "./src/version.ts",
+    "./git-version": "./scripts/git-version.ts",
     "./wording": "./src/wording.ts",
     "./document-outline": "./src/document-outline.ts"
   },

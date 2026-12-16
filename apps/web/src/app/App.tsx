@@ -517,7 +517,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <NewSessionWriterContext value={writer}>
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
-      view={route.id === "R2" || (route.id === "R22" && !new URLSearchParams(search).has("path")) ? "list" : "main"}
+      view={route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name))) ? "list" : "main"}
       sidePane={choice.side}
       sideControls={
         <>
