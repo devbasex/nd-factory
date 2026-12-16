@@ -1824,6 +1824,10 @@ main > [data-part="signout"] {
   :root:has(.nd-composer textarea:focus) .nd-chat-dock {
     padding-block-end: var(--space-1);
   }
+  /* 枠の下に案内があれば、線は下端に付かない。余白を重ねず、本文を広く残す */
+  :root:has(.nd-composer textarea:focus) .nd-chat-dock:has(.nd-composer > p) {
+    padding-block-end: 0;
+  }
   /* 会話の流れの中にあるので、消すと会話が動く。場所を残して見えなくする */
   :root:has(.nd-composer textarea:focus) .nd-queue-band {
     visibility: hidden;

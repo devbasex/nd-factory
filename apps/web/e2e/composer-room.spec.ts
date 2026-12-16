@@ -121,6 +121,7 @@ test.describe("幅の狭い画面", () => {
     await field(page).focus();
     await expect(page.locator(".nd-composer > p")).toHaveText("処理が終わると渡されます");
     expect(await fixedHeight(page)).toBeLessThanOrEqual(80);
+    await page.screenshot({ path: test.info().outputPath("queued.png") });
   });
 
   test("入力欄に触れたまま、送るボタンと渡せなかった文のボタンを 1 回で押せる。渡せなかった文は隠れない", async ({ page }) => {
