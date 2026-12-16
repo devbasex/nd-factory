@@ -25,6 +25,7 @@
   "projects.get": "projects.get.json",
   "projects.create": "projects.create.json",
   "projects.update": "projects.update.json",
+  "shared_document_places.update": "shared_document_places.update.json",
   "github_installations.list": "github_installations.list.json",
   "github_installations.start": "github_installations.start.json",
   "github_installations.verify": "github_installations.verify.json",

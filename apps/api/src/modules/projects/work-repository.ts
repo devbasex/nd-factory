@@ -1,13 +1,13 @@
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { replaceRead } from "@nd-factory/core/conditional-write";
-import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { failed } from "../teams/rules.ts";
 import { isSolo } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
 import { projectToCreate } from "./projects.ts";
-import { load, ownedTeam, repositoriesOf, workProjectOf } from "./rows.ts";
+import { isDocumentPlaceIn, isRegisteredIn, load, ownedTeam, workProjectOf } from "./rows.ts";
 
 // work_repositories.create。仕事のリポジトリを、1 人だけのチームのプロジェクトとして登録する（docs/nd-factory/detail/work-repository.md）
 
@@ -15,12 +15,6 @@ const refuse = (status: number, reason: string): HandlerOutput => ({ result: fai
 
 // 仕事のリポジトリの文書の置き場。フォルダの分け方を決めないので、全部を読む
 const WORK_DOC_PATHS = ["."];
-
-async function isInVisibleProject(deps: ProjectModuleDeps, ctx: HandlerContext, name: string): Promise<boolean> {
-  const projects = await deps.visibleProjects(ctx.principal);
-  const repositories = (await Promise.all(projects.map((id) => repositoriesOf(ctx.db, id)))).flat();
-  return repositories.some((r) => r.row.github_repo.toLowerCase() === name);
-}
 
 export const workRepositoriesCreateHandler =
   (deps: ProjectModuleDeps): Handler =>
@@ -37,7 +31,9 @@ export const workRepositoriesCreateHandler =
     const found = (await allowedRepositories(deps, ctx, item.team_id, owned.person)).get(name);
     if (found === undefined) return refuse(409, "repository_not_allowed");
     if (!found.private) return refuse(409, "repository_not_private");
-    if (await isInVisibleProject(deps, ctx, name)) return refuse(409, "repository_in_project");
+    const visible = await deps.visibleProjects(ctx.principal);
+    if (await isRegisteredIn(ctx.db, visible, name)) return refuse(409, "repository_in_project");
+    if (await isDocumentPlaceIn(ctx.db, visible, [name])) return refuse(409, "repository_is_document_place");
 
     const created = await projectToCreate(deps, ctx, { teamId: item.team_id, person: owned.person, name: found.name.split("/")[1]!, repositories: [found], docPaths: WORK_DOC_PATHS });
     if (created === null) return refuse(409, "primary_repository_taken");

@@ -306,7 +306,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | --- | --- |
 | ミッションモード（承認済みの設計。画面はまだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
-| 共有文書（承認済みの設計。まだ作っていない） | [shared-documents.md](shared-documents.md) と [mock/](mock/README.md#共有文書のモックを見る) |
+| 共有文書（置き場を決める所だけができている） | [shared-documents.md](shared-documents.md) と [mock/](mock/README.md#共有文書のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |

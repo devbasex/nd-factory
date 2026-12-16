@@ -27,7 +27,7 @@ import {
   containerId,
   fileId,
   gapReason,
-  inputAnswers, inputQuestionId,
+  inputAnswers, inputFailure, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -139,7 +139,7 @@ export const RUNTIME_UPDATE_MIN_VERSION = "0.4.0";
 export const CONSULTATION_MIN_VERSION = "0.8.0";
 
 // 止まった実行の続きを流せる最初の版
-export const CONTINUE_RUN_MIN_VERSION = "0.11.0";
+export const CONTINUE_RUN_MIN_VERSION = "0.12.0";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -582,7 +582,8 @@ export const inputsResponse = z.strictObject({
 
 // claimed は手元へ渡す直前に記す（記した後は取り下げられない）。failed は、渡す時点で問いが閉じていたか、会話が受け取れない。
 // pending は会話の文だけが使い、渡し始めたが渡らなかったと分かったときに渡す前へ戻す
-export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending"]) });
+// failure は、渡せなかった会話の文にだけ付ける
+export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending"]), failure: inputFailure.optional() });
 export type InputResult = z.infer<typeof inputResult>;
 export const inputResultsRequest = z.strictObject({ results: z.array(inputResult).min(1).max(INPUT_BATCH_MAX) });
 

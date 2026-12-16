@@ -355,12 +355,13 @@
       "team_not_solo": "You can register a work repository only in a team for one person",
       "work_repository_exists": "You have already registered a work repository. Each person can have one",
       "repository_not_private": "This repository cannot be used because it could not be confirmed as private on GitHub. Check its visibility",
-      "repository_in_project": "This repository is already in another of your projects. Your team can see it there, so it cannot be your work repository",
+      "repository_in_project": "This repository is registered in a project. Your team can see it, so it cannot be a work repository or hold shared documents",
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
       "value_too_long": "The value is too long. Keep it within 4,096 bytes",
-      "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again"
+      "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
+      "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use"
     }
   },
   "held": {
@@ -1473,6 +1474,33 @@
       "nameTaken": "A secret with this name already exists. Edit it from the list",
       "deleteTitle": "Delete {{name}}?",
       "deleteBody": "You cannot undo this. Recovery backups keep it for up to 35 days. If the value was leaked, also revoke it at the service that issued it"
+    },
+    "sharedDocuments": {
+      "title": "Location for shared documents",
+      "lead": "A dedicated private repository where the team reads reports and diagrams made by AI",
+      "none": "Not set yet",
+      "open": "Choose a repository",
+      "change": "Change the repository",
+      "remove": "Remove the setting",
+      "keepNote": "The documents stay on GitHub even if you change or remove the setting",
+      "transferNote": "The location for shared documents is not carried over. The documents stay on GitHub",
+      "choose": "Dedicated private repository",
+      "notPrivate": "Not private, so it cannot be chosen",
+      "registered": "Already registered in the project, so it cannot be chosen",
+      "readers": {
+        "one": "You are the only person who can read this repository on GitHub",
+        "many": "{{people}} people can read this repository on GitHub. They can read the documents even if they are not on the team",
+        "full": "At least {{people}} people can read this repository on GitHub. They can read the documents even if they are not on the team",
+        "unknown": "We could not check how many people can read this repository on GitHub. Anyone who can read it can read the documents even if they are not on the team. Check its settings before you continue",
+        "open": "Check who can read it on GitHub"
+      },
+      "save": "Use this repository",
+      "saved": "Set the location for shared documents",
+      "removed": "Removed the location for shared documents",
+      "noRepositories": "There are no repositories to choose yet. Connect the GitHub App",
+      "connect": "Connect the GitHub App and choose repositories",
+      "connectMore": "Add a repository that is not listed",
+      "new": "Create a private repository on GitHub"
     }
   },
   "fields": {
@@ -1961,6 +1989,13 @@
         "tooLong": "The value is too long. Keep it within 4,096 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
+    },
+    "shared_document_places_update": {
+      "github_repo": {
+        "label": "Repository to use",
+        "required": "Choose a repository",
+        "invalid": "Choose the repository again"
+      }
     }
   },
   "write": {
@@ -2342,7 +2377,7 @@
     "status": {
       "label": "Session status",
       "effort": "effort {{effort}}",
-      "context": "Context {{used}}%",
+      "context": "Context {{used}}",
       "limit5h": "5 hours {{used}}%",
       "limit7d": "7 days {{used}}%",
       "note": " (caution)",
@@ -2364,18 +2399,24 @@
       "responseStopped": "The response was stopped",
       "responseEnded": "The response had already ended",
       "notStopped": "The response could not be stopped. Check the connection and the nd runtime version on your machine, or press Esc in its terminal",
-      "note": "Text here does not grant a permission or an approval. Answer in \"Waiting for you\" or in the terminal on your machine",
+      "note": "Text here does not grant a permission or an approval.",
       "pending": "Waiting to be sent to the machine",
       "claimed": "Delivering to your machine",
       "delivered": "Delivered to your local Claude Code",
-      "failed": "Not delivered. The conversation has ended, it was started in a way that cannot receive messages, or Claude could not be confirmed to have received the message. If it does not appear in the conversation, send it again",
+      "failed": "The conversation could not receive the message, so it did not reach Claude",
+      "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
+      "resend": "Send again",
+      "remove": "Remove",
+      "returned": "The message is back in the input field. Check it, then send it",
+      "removed": "Message removed",
+      "resumeFirst": "Delivered when you resume the session. It is discarded 24 hours after you sent it",
       "required": "Write a message",
       "tooLong": "The message is too long",
       "sent": "Message sent",
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
-      "keys": "Press Enter to send and Shift+Enter or Alt+Enter for a new line.",
-      "queued": "Your message is delivered when the current work ends.",
+      "keys": "Enter to send, Shift+Enter for a new line",
+      "queued": "Delivered when the current work ends",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "terminalWaiting": "The terminal on your machine is waiting for an answer. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",

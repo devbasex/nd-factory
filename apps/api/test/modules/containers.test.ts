@@ -363,7 +363,7 @@ describe("止まった実行の対処（#865）", () => {
   const runOf = (over: Partial<HeartbeatQueue["queue"]["runs"][number]> = {}) => ({ repo: "-", issue: 567, result: "lost", step: "merge", reason: null, pr: 9, usd: 1, started_at: null, updated_at: AT, steps: null, ...over });
   const stopped = async (options: { over?: Parameters<typeof runOf>[0]; version?: string } = {}) => {
     const at = setup();
-    at.machine(MCH, OWNER, { containers: "ready", runtime_version: options.version ?? "0.11.0" });
+    at.machine(MCH, OWNER, { containers: "ready", runtime_version: options.version ?? "0.12.0" });
     const session = (await at.running()) as Id<"ses">;
     const send = (over: Parameters<typeof runOf>[0] = {}) => queuesHeartbeat(at.db, MCH, [{ session_id: session, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [runOf(over)] } }], at.now.ms);
     await send(options.over);
@@ -416,7 +416,7 @@ describe("止まった実行の対処（#865）", () => {
   });
 
   it("古い版の nd ランタイムのマシンでは、更新を求める", async () => {
-    expect(await (await stopped({ version: "0.10.0" })).act("continue")).toEqual(refusal(409, "runtime_outdated"));
+    expect(await (await stopped({ version: "0.11.0" })).act("continue")).toEqual(refusal(409, "runtime_outdated"));
   });
 
   it("外した実行を持ち主の一覧に返し、キューの記録は変えない。もう一度止まって外すと、新しい最終更新に替わる", async () => {

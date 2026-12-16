@@ -83,16 +83,16 @@ type Conversation = Pick<MachineInput, "container_id" | "session_id">;
 export type ConversationView = {
   /** 会話の続きの、今の会話の ID。続きが無ければ同じ ID */
   currentOf: (conversation: Conversation) => string;
-  /** 中継が切り替えている途中で、続きの会話がまだ文を受けられないか */
-  switching: (conversation: Conversation) => boolean;
+  /** 中継が切り替えている途中か、セッションが止まっていて、文を受ける会話がこれから始まるか */
+  awaited: (conversation: Conversation) => boolean;
   /** hook が受け取ってから、会話ログに載らないまま待つ長さを過ぎた文か */
   lost: (inputId: string) => boolean;
 };
 
 /**
  * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文（`session_id` は渡す先の会話）を決める。会話の状態を読めた回だけ呼ぶ。
- * hook が受け取った文は、会話ログに載ったのを見てから渡したと返す。載らないまま時間が過ぎたら、渡せなかったと返す。
- * 作業中と切り替えの途中の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま作業が始まったら、渡す前に戻す
+ * hook が受け取った文は、会話ログに載ったのを見てから渡したと返す。載らないまま時間が過ぎたら、届いたか確かめられないと返す。
+ * 作業中と、切り替えの途中と、セッションが止まっている間の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま作業が始まったら、渡す前に戻す
  */
 export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[], view: ConversationView): { results: InputResult[]; place: MachineInput[] } {
   const results: InputResult[] = [];
@@ -106,14 +106,14 @@ export function planMessages(inputs: readonly MachineInput[], states: readonly (
     seen.add(key);
     const here = states.filter((s) => s.container_id === input.container_id);
     const state = here.find((s) => s.session_id === target.session_id);
-    const report = (next: InputResult["state"]): void => void results.push({ input_id: input.input_id, state: next });
+    const report = (state: InputResult["state"], failure?: InputResult["failure"]): void => void results.push({ input_id: input.input_id, state, ...(failure === undefined ? {} : { failure }) });
     // 前の会話へ渡した直後に切り替わっても、続きの会話へ二度は渡さない
     const handed = here.find((s) => s.handed === input.input_id);
     if (handed !== undefined) {
       if (handed.landed === true) report("delivered");
-      else if (view.lost(input.input_id)) report("failed");
+      else if (view.lost(input.input_id)) report("failed", "unconfirmed");
     } else if (state === undefined || state.phase === "closed") {
-      if (!view.switching(target)) report("failed");
+      if (!view.awaited(target)) report("failed", "not_delivered");
       else if (input.state !== "pending") report("pending");
     } else if (input.state === "pending") {
       if (state.phase === "idle" && state.message === null) report("claimed");

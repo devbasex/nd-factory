@@ -2340,6 +2340,11 @@ main > [data-part="signout"] {
   max-block-size: 25vh;
   overflow-y: auto;
 }
+.nd-sent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 /* 固定した領域の中にフォーカスがある間は、その側の送りの余白を外す。余白を残すと、1 文字を打つたびに会話が動く */
 :root:root:has(.nd-chat-dock :focus) {
   scroll-padding-block-end: 0;

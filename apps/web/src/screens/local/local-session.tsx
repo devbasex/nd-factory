@@ -36,6 +36,7 @@ import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { responseStopOf } from "./response-stop.ts";
+import { waitingPath } from "../frame/bell-items.ts";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
@@ -677,6 +678,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
+      resumable={isSession}
       now={io.clock.epochMs()}
       delayReason={delayReasonOf(machine, session)}
       terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
@@ -687,7 +689,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       online={online}
       busy={action.busy}
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", onSent)}
-      withdraw={(inputId, onWithdrawn) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn", onWithdrawn)}
+      withdraw={(inputId, done, onWithdrawn) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, done, onWithdrawn)}
+      approvalPath={approvals.waiting.some((row) => row.gate !== "ask") || session.state?.terminal_waiting === true || waitingItems.some((item) => item.kind === "browser") ? waitingPath() : null}
       stop={canStop ? stopResponse : null}
       stopState={stopRequested ? "stopping" : responseStopOf(s.inputs, io.clock.epochMs())}
       covered={panel !== null && narrow}

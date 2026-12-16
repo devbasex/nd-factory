@@ -183,6 +183,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/shared_document_places/update",
+    "operation": "shared_document_places.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/github_installations/list",
     "operation": "github_installations.list",
     "endpoint": "user"
