@@ -2357,7 +2357,7 @@
     "status": {
       "label": "セッションの状態",
       "effort": "effort {{effort}}",
-      "context": "コンテキスト {{used}}%",
+      "context": "コンテキスト {{used}}",
       "limit5h": "5 時間 {{used}}%",
       "limit7d": "7 日 {{used}}%",
       "note": "（注意）",

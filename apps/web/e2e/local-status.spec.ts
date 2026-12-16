@@ -15,7 +15,7 @@ const statusOf = (over: Record<string, unknown> = {}): Record<string, unknown> =
   updated_at: new Date().toISOString(),
   model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
   effort: "high",
-  context: { used_percentage: 42.5, window_size: 200000 },
+  context: { used_tokens: 252000, used_percentage: 63, window_size: 400000 },
   cost_usd: 1.25,
   rate_limits: { five_hour_used_percentage: 30, seven_day_used_percentage: 41 },
   claude_code_version: "2.1.0",
@@ -52,12 +52,16 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => rig.close());
 
 // Claude Code が statusLine のコマンドに渡す値
-const claudeInput = (used: number, cost: number, fiveHour: number): Record<string, unknown> => ({
+const claudeInput = (tokens: number, cost: number, fiveHour: number): Record<string, unknown> => ({
   model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
   version: "2.1.0",
   effort: { level: "high" },
   cost: { total_cost_usd: cost },
-  context_window: { context_window_size: 200000, used_percentage: used },
+  context_window: {
+    context_window_size: 400000,
+    used_percentage: tokens / 4000,
+    current_usage: { input_tokens: 1000, output_tokens: 500, cache_creation_input_tokens: 1000, cache_read_input_tokens: tokens - 2000 },
+  },
   rate_limits: { five_hour: { used_percentage: fiveHour }, seven_day: { used_percentage: 12 } },
 });
 const shown = (page: Page) => bar(page).locator("[data-cell]").filter({ visible: true });
@@ -66,12 +70,12 @@ const details = (page: Page) => bar(page).getByRole("button", { name: "詳しく
 test("statusLine のコマンドを動かすと、その値が入力欄のすぐ下に 1 行で出て、端末の 1 行と合い、次の値に置き換わる。一覧の行と下端の帯にも出る（#772）", async ({ page }, testInfo) => {
   // 768 px では、左の列の分だけ会話が狭い
   const narrow = page.viewportSize()!.width < 1024;
-  expect(await rig.runStatusLine(SESSION, claudeInput(42.5, 1.28, 31))).toBe("Opus 5.5 · effort high · コンテキスト 42% · $1.28 · 5 時間 31% · 7 日 12%");
+  expect(await rig.runStatusLine(SESSION, claudeInput(252_000, 1.28, 31))).toBe("Opus 5.5 · effort high · コンテキスト 252k · $1.28 · 5 時間 31% · 7 日 12%");
   await rig.start();
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await serveLocal(page, worldFrom(rig));
   await signIn(page, urlOf());
-  await expect(shown(page)).toHaveText(narrow ? ["Opus 5.5", "コンテキスト 42%", "5 時間 31%"] : ["Opus 5.5", "effort high", "コンテキスト 42%", "$1.28", "5 時間 31%", "7 日 12%"]);
+  await expect(shown(page)).toHaveText(narrow ? ["Opus 5.5", "コンテキスト 252k", "5 時間 31%"] : ["Opus 5.5", "effort high", "コンテキスト 252k", "$1.28", "5 時間 31%", "7 日 12%"]);
   await expect(bar(page)).toHaveCount(1);
   await expect(page.locator(".nd-local-head")).toContainText("acme/web・main");
   // 入力欄のすぐ下で、1 行に収まる
@@ -86,13 +90,13 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   }
   expect(await smallTargets(page)).toEqual([]);
   await details(page).click();
-  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 42%", "$1.28", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k", "$1.28", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   expect(await fits(page)).toBe(true);
 
   // 会話が進むと、再読み込みなしで置き換わる
-  await rig.runStatusLine(SESSION, claudeInput(85, 2.5, 96));
+  await rig.runStatusLine(SESSION, claudeInput(340_000, 2.5, 96));
   await rig.addSession(SESSION, `${humanLine(1)}\n${humanLine(2)}\n`);
-  await expect(bar(page)).toContainText("コンテキスト 85%（注意）", { timeout: 15_000 });
+  await expect(bar(page)).toContainText("コンテキスト 340k（注意）", { timeout: 15_000 });
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
   await expect(bar(page)).toContainText("$2.50");
 
@@ -114,12 +118,15 @@ test("nd ランタイムは開発コンテナの会話だけを送り、PC の�
 });
 
 test("最後の更新から 5 分を過ぎた値は、R17 に「6 分前の値」と出て注意の色が付かず、下端の帯には出ない", async ({ page }) => {
-  await rig.writeStatus(SESSION, statusOf({ updated_at: new Date(Date.now() - 6 * 60_000 - 5_000).toISOString(), context: { used_percentage: 85 } }));
+  await rig.writeStatus(SESSION, statusOf({ updated_at: new Date(Date.now() - 6 * 60_000 - 5_000).toISOString(), context: { used_percentage: 85, window_size: 400000 } }));
   await rig.start();
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await serveLocal(page, worldFrom(rig));
   await signIn(page, urlOf());
   await expect(bar(page)).toContainText("6 分前の値");
+  // token の量を送らない古い nd ランタイムの値でも、逆算した量が出る
+  await expect(bar(page)).toContainText("コンテキスト 340k");
+  expect(await fits(page)).toBe(true);
   await expect(bar(page)).toHaveAttribute("data-stale", "true");
   await expect(bar(page).locator('[data-level="note"]')).toHaveCount(0);
   await expect(page.locator('[data-fact="connection"]')).toHaveCount(1);

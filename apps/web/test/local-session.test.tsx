@@ -260,7 +260,7 @@ describe("LocalSession", () => {
 
   it("見出しに名前・状態・ブランチを出し、モデルと使用率は入力欄のすぐ下だけに出す。ブランチが届いていなければ会話ログから取る", async () => {
     const line = JSON.stringify({ ...JSON.parse(human(1)), gitBranch: "feature/log" });
-    const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 } };
+    const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_tokens: 252000, used_percentage: 63 } };
     const session = sessionRow({ status, state: { kind: "working", at: new Date().toISOString() } });
     const world = worldOf({ main: chunks([line], 1), session });
     const { host } = await open(world);
@@ -270,7 +270,7 @@ describe("LocalSession", () => {
     const bars = host.querySelectorAll(".nd-status");
     expect(bars).toHaveLength(1);
     expect(bars[0]?.previousElementSibling?.className).toBe("nd-composer-box");
-    expect(text(bars[0] as HTMLElement)).toContain("コンテキスト 42%");
+    expect(text(bars[0] as HTMLElement)).toContain("コンテキスト 252k");
     world.session = { ...session, status: { ...status, workspace: { repository: "web", branch: "run/7" } } };
     await advance(2000);
     expect(text(head)).toContain("web・run/7");

@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { type LocalSessionStatus, parseLocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
+import { contextUsage, type LocalSessionStatus, parseLocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
@@ -22,6 +22,12 @@ function at(value: unknown, ...keys: readonly string[]): unknown {
   return keys.reduce<unknown>((found, key) => (typeof found === "object" && found !== null ? (found as Record<string, unknown>)[key] : undefined), value);
 }
 
+/** 使っているコンテキストの token の量。`ndf relay` と同じく、直近の応答の入力と cache の和にする。どれかが無ければ undefined */
+function usedTokens(input: unknown): number | undefined {
+  const counts = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map((key) => at(input, "context_window", "current_usage", key));
+  return counts.every((count) => typeof count === "number") ? counts.reduce((sum, count) => sum + count, 0) : undefined;
+}
+
 /** Claude Code が渡した値から、契約の形の状態を作る。形に外れた項目と知らない項目は落とす */
 function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspace; accountLabel: string | null }): LocalSessionStatus | null {
   return parseLocalSessionStatus({
@@ -29,7 +35,11 @@ function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspac
     updated_at: more.updatedAt,
     model: { id: at(input, "model", "id"), display_name: at(input, "model", "display_name") },
     effort: at(input, "effort", "level"),
-    context: { used_percentage: at(input, "context_window", "used_percentage"), window_size: at(input, "context_window", "context_window_size") },
+    context: {
+      used_tokens: usedTokens(input),
+      used_percentage: at(input, "context_window", "used_percentage"),
+      window_size: at(input, "context_window", "context_window_size"),
+    },
     cost_usd: at(input, "cost", "total_cost_usd"),
     rate_limits: {
       five_hour_used_percentage: at(input, "rate_limits", "five_hour", "used_percentage"),
@@ -49,10 +59,11 @@ export function statusLineText(status: LocalSessionStatus): string {
     const used = usageLevel(value);
     return used === null ? null : `${label} ${used.percent}%${LEVEL_TEXT[used.level]}`;
   };
+  const context = contextUsage(status.context);
   return [
     status.model?.display_name,
     status.effort ? `effort ${status.effort}` : null,
-    usage("コンテキスト", status.context?.used_percentage),
+    context === null ? null : `コンテキスト ${context.text}${LEVEL_TEXT[context.level]}`,
     status.cost_usd === undefined ? null : `$${status.cost_usd.toFixed(2)}`,
     usage("5 時間", status.rate_limits?.five_hour_used_percentage),
     usage("7 日", status.rate_limits?.seven_day_used_percentage),

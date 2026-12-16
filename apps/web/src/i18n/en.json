@@ -2357,7 +2357,7 @@
     "status": {
       "label": "Session status",
       "effort": "effort {{effort}}",
-      "context": "Context {{used}}%",
+      "context": "Context {{used}}",
       "limit5h": "5 hours {{used}}%",
       "limit7d": "7 days {{used}}%",
       "note": " (caution)",
