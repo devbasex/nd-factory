@@ -1320,6 +1320,14 @@ main > [data-part="signout"] {
   text-align: start;
   vertical-align: top;
 }
+.nd-ndf-edit {
+  margin-block-start: var(--space-4);
+}
+.nd-ndf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 /* 項目の中身を入れ替えて開く欄の、見出し（「‹ 一覧 / 開いているもの」）と、下に並べる確定・キャンセル */
 .nd-pane-heading {
   display: flex;

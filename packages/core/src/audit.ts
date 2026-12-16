@@ -3,7 +3,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditRow, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -49,6 +49,8 @@ export type AuditEntry = {
   readonly result: AuditResult;
   // 要素の番号。要約の行は null
   readonly itemIndex: number | null;
+  // ndf設定の変更の要素だけが持つ
+  readonly setting?: AuditSetting;
 };
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
@@ -131,6 +133,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     target_ids: targetIdsOf(entry, op),
     ...(entry.projectId === null ? {} : { project_id: entry.projectId }),
     ...(entry.itemIndex === null ? {} : { item_index: entry.itemIndex }),
+    ...(entry.setting === undefined ? {} : { setting: entry.setting }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,
