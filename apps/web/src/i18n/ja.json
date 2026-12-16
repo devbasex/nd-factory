@@ -58,6 +58,7 @@
       "title": "アカウント",
       "settings": "設定",
       "machines": "所有PC",
+      "ndf": "ndf設定",
       "teams": "所属チーム",
       "teamCount_one": "{{count}} チームに所属",
       "teamCount_other": "{{count}} チームに所属"
@@ -189,6 +190,9 @@
     },
     "theme": {
       "title": "テーマ"
+    },
+    "ndfSettings": {
+      "title": "ndf設定"
     }
   },
   "state": {
@@ -2600,7 +2604,8 @@
       "label": "設定の区分",
       "me": "自分",
       "machines": "所有PC",
-      "team": "チーム"
+      "team": "チーム",
+      "ndf": "ndf設定"
     },
     "states": {
       "done": "設定済み",
@@ -2823,6 +2828,83 @@
       "none": "API キーや接続情報を登録できます",
       "count_one": "{{count}} 件登録済み",
       "count_other": "{{count}} 件登録済み"
+    },
+    "ndf": {
+      "lead": "NDF の設定のうち、選んだ場所で今効いている値と、その値を決めたスコープです。この画面では表示だけができます。変更は、その場所のターミナルで ndf settings set を実行してください。",
+      "place": "表示する場所",
+      "pcOnly": "PC だけ",
+      "sessionPlace": "セッション: {{name}}",
+      "devPlace": "開発コンテナ: {{name}}",
+      "scope": "スコープ",
+      "scopes": {
+        "default": "既定",
+        "user": "ユーザー",
+        "pc": "所有PC",
+        "container": "コンテナ",
+        "repo": "リポジトリ",
+        "local": "個人設定",
+        "launch": "起動ごとの値"
+      },
+      "search": "設定を検索",
+      "onlyScope": "{{scope}}に値がある設定だけ",
+      "noMatch": "当てはまる設定はありません",
+      "group": "{{group}} の設定",
+      "decided": "{{scope}}で決定",
+      "here": "{{scope}}: {{value}}",
+      "on": "オン",
+      "off": "オフ",
+      "none": "なし",
+      "withUnit": "{{value}} {{unit}}",
+      "hidden": "設定あり（値は表示しません）",
+      "tooLarge": "設定あり（大きいため表示しません）",
+      "table": {
+        "caption": "スコープごとの値",
+        "scope": "スコープ",
+        "value": "値",
+        "note": "状態",
+        "effective": "今効いている値",
+        "merged": "重ねて 1 つの値にしています: {{scopes}}",
+        "unset": "値なし",
+        "notAllowed": "このスコープには置けません"
+      },
+      "reasons": {
+        "overridden": "ほかのスコープの値を優先",
+        "larger": "小さい方の値を使うため不使用",
+        "smaller": "大きい方の値を使うため不使用",
+        "scope_not_allowed": "このスコープには置けないため不使用",
+        "invalid": "値の形が違うため不使用",
+        "removed": "今は使えない環境変数のため不使用",
+        "other": "不使用（{{reason}}）"
+      },
+      "classes": {
+        "command": "実行するコマンドを決める設定なので、値は PC の外へ送りません。値は、状態の欄のファイルで確認してください。"
+      },
+      "pending": "NDF はまだこの設定を使いません。書いても動作は変わりません。",
+      "unknown": {
+        "title": "この NDF が使わないキー",
+        "lead": "設定のファイルに書かれていますが、この場所の NDF は使いません。",
+        "row": "{{scope}} ・ {{path}}"
+      },
+      "version": "NDF {{version}}",
+      "readAt": "読み取り",
+      "reloading": "PC から読み直しています",
+      "old": "PC がオフラインか、コンテナが停止しているため、最後に届いた値を表示しています。",
+      "noMachine": {
+        "title": "PC を登録すると、NDF の設定を表示できます",
+        "body": "設定の一覧は、PC の NDF から読み取ります。",
+        "act": "PC を登録"
+      },
+      "missing": {
+        "waiting": "PC から読み取っています。1 分ほどかかることがあります。",
+        "none": "この場所の値は、まだ届いていません。",
+        "help": "PC がオンラインで、nd ランタイムが 0.10.0 以降かを確認してください。「PC だけ」は、セッションのイメージの用意が終わると表示できます。"
+      },
+      "problems": {
+        "unsupported": "この NDF では設定を表示できません。セッションを停止して再開するか、新しいセッションを始めると、新しい NDF になります。",
+        "format_unknown": "この NDF の設定の形を、PC の nd ランタイムが読めません。nd ランタイムを更新してください。",
+        "ndf_missing": "このコンテナで ndf コマンドが見つかりません。",
+        "unreadable": "NDF が設定のファイルを読めません。ファイルを直すと表示できます。"
+      }
     }
   },
   "copy": {

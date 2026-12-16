@@ -58,6 +58,7 @@
       "title": "Account",
       "settings": "Settings",
       "machines": "Machines",
+      "ndf": "NDF settings",
       "teams": "Your teams",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"
@@ -189,6 +190,9 @@
     },
     "theme": {
       "title": "Theme"
+    },
+    "ndfSettings": {
+      "title": "NDF settings"
     }
   },
   "state": {
@@ -2600,7 +2604,8 @@
       "label": "Settings sections",
       "me": "You",
       "machines": "Your machines",
-      "team": "Team"
+      "team": "Team",
+      "ndf": "NDF settings"
     },
     "states": {
       "done": "Set",
@@ -2823,6 +2828,83 @@
       "none": "Register API keys and connection details",
       "count_one": "{{count}} registered",
       "count_other": "{{count}} registered"
+    },
+    "ndf": {
+      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. This screen is view only. To change a value, run ndf settings set in a terminal at that place.",
+      "place": "Place",
+      "pcOnly": "Machine only",
+      "sessionPlace": "Session: {{name}}",
+      "devPlace": "Dev container: {{name}}",
+      "scope": "Scope",
+      "scopes": {
+        "default": "Default",
+        "user": "User",
+        "pc": "Machine",
+        "container": "Container",
+        "repo": "Repository",
+        "local": "Personal",
+        "launch": "This launch"
+      },
+      "search": "Search settings",
+      "onlyScope": "Only settings with a value in {{scope}}",
+      "noMatch": "No matching settings",
+      "group": "{{group}} settings",
+      "decided": "Set by {{scope}}",
+      "here": "{{scope}}: {{value}}",
+      "on": "On",
+      "off": "Off",
+      "none": "None",
+      "withUnit": "{{value}} {{unit}}",
+      "hidden": "Set (value not shown)",
+      "tooLarge": "Set (too large to show)",
+      "table": {
+        "caption": "Values by scope",
+        "scope": "Scope",
+        "value": "Value",
+        "note": "Status",
+        "effective": "In effect",
+        "merged": "Combined into one value: {{scopes}}",
+        "unset": "No value",
+        "notAllowed": "Cannot be set in this scope"
+      },
+      "reasons": {
+        "overridden": "Another scope takes priority",
+        "larger": "Not used: the smaller value wins",
+        "smaller": "Not used: the larger value wins",
+        "scope_not_allowed": "Not used: cannot be set in this scope",
+        "invalid": "Not used: wrong type of value",
+        "removed": "Not used: this environment variable is no longer supported",
+        "other": "Not used ({{reason}})"
+      },
+      "classes": {
+        "command": "This setting decides a command to run, so its value never leaves your machine. Check the file shown in the status column."
+      },
+      "pending": "NDF does not use this setting yet. Writing a value changes nothing.",
+      "unknown": {
+        "title": "Keys this NDF does not use",
+        "lead": "These keys are in the settings files, but NDF at this place ignores them.",
+        "row": "{{scope}} ・ {{path}}"
+      },
+      "version": "NDF {{version}}",
+      "readAt": "Read",
+      "reloading": "Reading again from your machine",
+      "old": "The machine is offline or the container is stopped, so the last received values are shown.",
+      "noMachine": {
+        "title": "Register a machine to see NDF settings",
+        "body": "The list of settings is read from NDF on your machine.",
+        "act": "Register a machine"
+      },
+      "missing": {
+        "waiting": "Reading from your machine. This can take about a minute.",
+        "none": "No values have arrived for this place yet.",
+        "help": "Check that the machine is online and its nd runtime is 0.10.0 or later. \"Machine only\" appears once the session image is ready."
+      },
+      "problems": {
+        "unsupported": "This version of NDF cannot show its settings. Stop and resume the session, or start a new one, to get a newer NDF.",
+        "format_unknown": "The nd runtime on the machine cannot read the settings format of this NDF. Update the nd runtime.",
+        "ndf_missing": "The ndf command was not found in this container.",
+        "unreadable": "NDF cannot read a settings file. Fix the file to see the settings."
+      }
     }
   },
   "copy": {

@@ -6,7 +6,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext } from "./attention.ts";
 
-// 設定の 3 つの区分（自分・自分のマシン・チーム）の共通の枠。区分のタブ・次にする対応・項目の行を出す（web-screens.md の「設定」）。
+// 設定の 4 つの区分（自分・自分のマシン・チーム・ndf設定）の共通の枠。区分のタブ・次にする対応・項目の行を出す（web-screens.md の「設定」）。
 // 項目の行は、状態（設定済み・未設定・要対応）と今の値を出し、押すとその場で開く。開いた項目は ?item= に載せ、
 // 「対応する」と通知からも同じ項目を開けるようにする
 
@@ -30,6 +30,7 @@ const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
   { tab: "me", key: "settings.tabs.me" },
   { tab: "machines", key: "settings.tabs.machines" },
   { tab: "team", key: "settings.tabs.team" },
+  { tab: "ndf", key: "settings.tabs.ndf" },
 ];
 
 // 要対応の項目を開く URL
@@ -50,9 +51,11 @@ export type SettingsFrameProps = {
   // 項目より上に出す知らせ（メンバーへの「変えられるのはオーナーだけ」など）
   notice?: ReactNode;
   items: readonly SettingsItem[];
+  // 項目の行にしない中身（ndf設定）
+  children?: ReactNode;
 };
 
-export function SettingsFrame({ tab, teamId: shown, selector, notice, items }: SettingsFrameProps) {
+export function SettingsFrame({ tab, teamId: shown, selector, notice, items, children }: SettingsFrameProps) {
   const { t } = useI18n();
   const place = useContext(SettingsPlaceContext);
   const { attention } = place;
@@ -73,7 +76,8 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items }: S
       },
       { replace: true },
     );
-  const tabPath = (target: SettingsTab) => (target === "me" ? routePath("R14") : target === "machines" ? routePath("R19") : teamId === null ? null : generatePath(routePath("R9"), { teamId }));
+  // チームの区分は、開くチームが無ければ null
+  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23") };
 
   return (
     <div className="nd-settings" data-settings={tab}>
@@ -104,7 +108,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items }: S
       <nav className="nd-settings-tabs" aria-label={t("settings.tabs.label")}>
         <ul>
           {TABS.map(({ tab: target, key }) => {
-            const to = tabPath(target);
+            const to = paths[target];
             const count = counts[target];
             const label = (
               <>
@@ -130,11 +134,14 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items }: S
       </nav>
       {selector}
       {notice}
-      <ul className="nd-settings-items">
-        {items.map((item) => (
-          <ItemRow key={item.id} item={item} open={open === item.id} onToggle={() => toggle(item.id)} />
-        ))}
-      </ul>
+      {items.length === 0 ? null : (
+        <ul className="nd-settings-items">
+          {items.map((item) => (
+            <ItemRow key={item.id} item={item} open={open === item.id} onToggle={() => toggle(item.id)} />
+          ))}
+        </ul>
+      )}
+      {children}
     </div>
   );
 }

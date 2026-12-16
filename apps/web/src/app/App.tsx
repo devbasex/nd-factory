@@ -4,6 +4,7 @@ import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts"
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { MachineRegisterScreen } from "../screens/me-machine-setup.tsx";
 import { MachinesScreen } from "../screens/me-machines.tsx";
+import { NdfSettingsScreen } from "../screens/ndf-settings.tsx";
 import { attentionOf, type HeaderTeam, SettingsPlaceContext } from "../screens/settings/attention.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
@@ -372,6 +373,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R19: routed("R19", MachinesScreen),
   R20: routed("R20", MachineRegisterScreen),
   R22: routed("R22", DocumentsScreen),
+  R23: routed("R23", NdfSettingsScreen),
   R24: routed("R24", ThemeScreen),
 };
 

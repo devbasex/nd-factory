@@ -30,6 +30,7 @@ const ROWS: Row[] = [
   ["R19", "/me/machines", "me", "machines", true],
   ["R20", "/me/machines/new", "me", "machineNew", false],
   ["R22", "/p/:projectId/docs", "project", "documents", false],
+  ["R23", "/me/ndf-settings", "me", "ndfSettings", true],
   ["R24", "/p/:projectId/themes/:themeId", "project", "theme", true],
 ];
 

@@ -10,7 +10,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | これから作るもの | [実装計画](plan.md) |
 | 自分の仕事から始まる画面（承認済みの設計。画面はまだ作っていない） | [ミッションモード](mission-mode.md) |
 | テーマ・仕事のリポジトリ・開発への渡し方 | [自分の仕事を進める場](mission-work.md) |
-| AI が作った文書を URL で渡す（承認待ちの設計。まだ作っていない） | [共有文書](shared-documents.md) |
+| AI が作った文書を URL で渡す（承認済みの設計。まだ作っていない） | [共有文書](shared-documents.md) |
 
 ## 機能の一覧
 
@@ -48,6 +48,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 28 | 文書ビューア | [detail/documents.md](detail/documents.md) |
 | 29 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | 30 | 仕事のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
+| 31 | ndf設定 | [detail/ndf-settings.md](detail/ndf-settings.md) |
 
 まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md)・[共有文書](shared-documents.md) は、まだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) のような詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 

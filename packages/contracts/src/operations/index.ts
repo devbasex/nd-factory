@@ -10,6 +10,7 @@ import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_REGISTRATION_OPERATIONS } from "./machine-registrations.ts";
 import { MACHINE_OPERATIONS } from "./machines.ts";
 import { NDF_AUTH_OPERATIONS } from "./ndf-auths.ts";
+import { NDF_SETTING_OPERATIONS } from "./ndf-settings.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
 
@@ -44,6 +45,7 @@ export const OPERATIONS = [
   ...SESSION_CONTAINER_OPERATIONS,
   ...NDF_AUTH_OPERATIONS,
   ...DEV_CONTAINER_OPERATIONS,
+  ...NDF_SETTING_OPERATIONS,
   ...SECRET_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,

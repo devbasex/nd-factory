@@ -680,6 +680,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/ndf_settings/list",
+    "operation": "ndf_settings.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/secrets/list",
     "operation": "secrets.list",
     "endpoint": "user"
@@ -976,6 +983,13 @@
     "method": "POST",
     "path": "/v1/machine/runtime_updates/create",
     "operation": "machine.runtime_updates.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/ndf_setting_reports/create",
+    "operation": "machine.ndf_setting_reports.create",
     "endpoint": "machine"
   },
 

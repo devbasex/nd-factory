@@ -100,6 +100,10 @@
     "owner": "#700"
   },
   {
+    "operation": "machine.ndf_setting_reports.create",
+    "owner": "#752"
+  },
+  {
     "operation": "machine.session_secrets.list",
     "owner": "#754"
   },

@@ -11,6 +11,8 @@ import {
   ndfAccountName,
   ndfAuthKind,
   ndfAuthStatus,
+  ndfDefinitions,
+  ndfSettingReading,
   sealedCode,
   sealedSecrets,
   BATCH_BODY_LIMIT,
@@ -67,6 +69,7 @@ const { self: selfContainer } = ownedBy("#617");
 const { self: selfRegistration } = ownedBy("#619");
 const { self: selfAuth } = ownedBy("#626");
 const { self: selfUpdate } = ownedBy("#700");
+const { self: selfSettings } = ownedBy("#752");
 const { self: selfSecret } = ownedBy("#754");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
@@ -84,6 +87,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfAuth("machine", "machine.auth_logins.list", "write"),
   selfAuth("machine", "machine.auth_reports.create", "write"),
   selfUpdate("machine", "machine.runtime_updates.create", "write"),
+  selfSettings("machine", "machine.ndf_setting_reports.create", "write"),
   // どのセッションへどのシークレットを渡したかを、操作の記録に残す
   selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
 ] as const;
@@ -472,6 +476,8 @@ export const heartbeatResponse = z.object({
   dev_containers_wanted: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
   has_runtime_update: z.literal(true).optional(),
+  // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
+  ndf_settings_viewed: containerId.optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
@@ -500,6 +506,15 @@ export const runtimeUpdateResponse = z.strictObject({
   request_interval_seconds: requestIntervalSeconds,
 });
 export type RuntimeUpdateResponse = z.infer<typeof runtimeUpdateResponse>;
+
+// ---- ndf設定（#752。detail/ndf-settings.md） ----
+
+// 見る場所 1 つの読み取り。定義は要約値だけを送り、応答が求めたときに、同じ読み取りへ本体を添えて送り直す
+export const ndfSettingReportRequest = z.strictObject({ reading: ndfSettingReading, definitions: ndfDefinitions.optional() });
+export type NdfSettingReportRequest = z.infer<typeof ndfSettingReportRequest>;
+// closed は、サーバーが知らない場所（削除したセッションなど）の読み取りで、何も残さない。definitions_wanted は、定義の本体を持っていないこと
+export const ndfSettingReportResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), definitions_wanted: z.boolean(), request_interval_seconds: requestIntervalSeconds });
+export type NdfSettingReportResponse = z.infer<typeof ndfSettingReportResponse>;
 
 // ---- NDF の認証のログイン（#626。machines.md の「画面からの認証」） ----
 
@@ -572,8 +587,8 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
-// update は持ち主が nd ランタイムの更新を求めたこと、wake は見ている人が来たことだけを知らせる
-export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update"]) });
+// update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定の画面で見る場所を開いたこと、wake は見ている人が来たことだけを知らせる
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update", "settings"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----
