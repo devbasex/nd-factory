@@ -55,6 +55,8 @@ export type MessageComposerProps = {
   stopped: boolean;
   // 画面から再開できるセッションか。止まっている間の文は、再開した後に渡る
   resumable: boolean;
+  // 同じセッションで動いている別の会話のパス。この会話は終わっているので、再開でなくそこへ案内する。無ければ null
+  runningPath?: string | null;
   // 今の時刻と、渡っていない文に出す理由
   now: number;
   delayReason: MessageKey;
@@ -77,7 +79,7 @@ export type MessageComposerProps = {
   statusLine?: ReactNode;
 };
 
-export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, now, delayReason, terminalWaiting, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, terminalWaiting, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -186,7 +188,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
               {!stopped && isDelayed(input, now) ? <p className="nd-note" data-part="delay">{t(delayReason)}</p> : null}
               {stopped && input.state === "pending" ? (
                 <>
-                  {resumable ? <p className="nd-note" data-part="resume-first">{t("local.message.resumeFirst")}</p> : null}
+                  {resumable && runningPath === null ? <p className="nd-note" data-part="resume-first">{t("local.message.resumeFirst")}</p> : null}
                   <p>
                     <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.withdrawn")}>
                       {t("local.message.withdraw")}
@@ -213,7 +215,13 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
       </div>
       {stopped ? (
         <>
-          <p className="nd-note">{t("local.message.stopped")}</p>
+          {runningPath === null ? (
+            <p className="nd-note">{t("local.message.stopped")}</p>
+          ) : (
+            <p className="nd-note">
+              {t("local.message.movedOn")} <Link to={runningPath}>{t("local.message.openRunning")}</Link>
+            </p>
+          )}
           {statusLine}
         </>
       ) : (

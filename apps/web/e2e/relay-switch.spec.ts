@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { humanLine, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
+import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 中継（ndf relay）が会話を切り替えても、1 本の会話の続きとして見える（#811）
@@ -25,6 +25,13 @@ function switchOver(world: LocalWorld, from: string, to: string, hour: number, l
   world.session = { ...world.session, ...(world.session?.["session_id"] === from ? ended : {}) };
   world.others = [...world.others.map((other) => (other["session_id"] === from ? { ...other, ...ended } : other)), sessionRow({ session_id: to, continues: from, started_at: at, last_chunk_at: at, title: null })];
 }
+
+/** 画面から始めたセッションのコンテナ */
+const container = (session_id: string, state: "running" | "stopped") => ({
+  ...{ machine_id: newWorld().machine["machine_id"], session_id, state, project_id: "prj_01935b4e-7c2a-7d10-8f3e-000000000a01", repository: "acme/web", branch: null, name: null },
+  ...{ repository_facts: null, continued_run: null, dismissed_runs: [], consultation: null, step: null, problem: null, unsaved: null },
+  ...{ created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z" },
+});
 
 async function open(page: Page, world: LocalWorld, url = urlOf()): Promise<void> {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -87,4 +94,37 @@ test("前の ID の URL でも、切り替わった後の ID の URL でも、�
     const order = ["発言 1", "1 回目の続き", "2 回目の続き", "3 回目の続き"].map((part) => text.indexOf(part));
     expect(order).toEqual([...order].sort((a, b) => a - b));
   }
+});
+
+test("つながりの分からない会話を開くと、停止中や再開と出さず、同じセッションで動いている会話へ移れる（#885）", async ({ page }) => {
+  const SES = "ses_01935b4e-7c2a-7d10-8f3e-000000000c01";
+  const world = started();
+  switchOver(world, "organizer-1", "next-1", 1, [handover(11), reply("a-1", "動いている会話の応答")]);
+  world.session = { ...world.session, container_id: SES };
+  world.others = world.others.map((other) => ({ ...other, container_id: SES, continues: null }));
+  const input = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001", question_id: null, answers: ["待っている文"], state: "pending", created_at: new Date().toISOString() };
+  world.replies["local_inputs.list"] = listOf([input]);
+  world.replies["session_containers.list"] = listOf([container(SES, "running")]);
+  await open(page, world, urlOf().replace("dev-0", SES));
+
+  const main = page.locator("main");
+  const composer = main.locator(".nd-composer");
+  const link = composer.getByRole("link", { name: "動いている会話を開く" });
+  await expect(link).toBeVisible(READ);
+  await expect(composer).toContainText("待っている文");
+  await expect(main.locator(".nd-local-head .nd-badge").first()).toContainText("会話は終了");
+  await expect(composer).not.toContainText("停止中");
+  await expect(composer).not.toContainText("再開");
+  await expect(main.getByRole("button", { name: "再開" })).toHaveCount(0);
+
+  await link.click();
+  await expect(page).toHaveURL(/\/sessions\/next-1$/);
+  await expect(flow(page)).toContainText("動いている会話の応答", READ);
+  await expect(composer.locator("textarea")).toBeEnabled();
+
+  // セッションごと止まっていれば、今までどおり再開を案内する
+  world.replies["session_containers.list"] = listOf([container(SES, "stopped")]);
+  await page.goto(urlOf().replace("dev-0", SES));
+  await expect(composer).toContainText("停止中のセッションです", READ);
+  await expect(link).toHaveCount(0);
 });

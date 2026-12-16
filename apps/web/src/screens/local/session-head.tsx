@@ -23,6 +23,7 @@ type SessionRow = ListRow<"local_sessions.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 type LocalClient = RouteClient<"R17">;
 
+const ENDED_BADGE = { tone: "neutral", labelKey: "local.list.ended" } as const;
 const NONE: ReadonlyMap<string, string> = new Map();
 const dataOfRow = (row: SessionRow): SessionData => dataOf(row, NONE, NONE);
 
@@ -130,6 +131,8 @@ type HeadProps = {
   branch: string | null;
   // 一覧と同じ決め方の状態
   state: ListState;
+  // 会話だけが終わり、同じセッションで別の会話が動いている。「停止中」と出さない
+  ended: boolean;
   // セッションのコンテナ。画面から始めたセッションでなければ null
   container: ContainerRow | null;
   // コンテナのプロジェクトのチーム。分からなければ null
@@ -171,7 +174,7 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, container, teamId, reload }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, teamId, reload }: HeadProps) {
   const { t } = useI18n();
   const now = useStatusNow(io.clock);
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
@@ -179,7 +182,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
-        <StatusBadge {...STATE_BADGES[state]} />
+        <StatusBadge {...(ended && state === "stopped" ? ENDED_BADGE : STATE_BADGES[state])} />
         <h1>
           <SessionName data={data} />
         </h1>
