@@ -176,7 +176,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const detailsChoice = (
     <>
       <p id={riskId}>{t("screens.me.targets.detailsRisk")}</p>
-      <label className="nd-choice">
+      <label>
         <input type="checkbox" checked={details} onChange={(event) => setDetails(event.target.checked)} aria-describedby={riskId} />
         <span>{t("screens.me.targets.showDetails")}</span>
       </label>

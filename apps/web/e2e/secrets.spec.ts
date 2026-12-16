@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
-import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { oddChoices, overflowingLabels, smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
 // シークレットの登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「画面」）。本番の配信の画面で、キーボードの操作・
@@ -114,6 +114,8 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   await section(page).getByLabel("名前", { exact: true }).fill(NAME);
   await section(page).getByLabel("値", { exact: true }).fill(VALUE);
   await section(page).getByRole("checkbox").first().check();
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await oddChoices(page)).toEqual([]);
   await section(page).getByRole("button", { name: "登録", exact: true }).click();
   await expect(row(page)).toBeVisible();
   expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "user", name: NAME, value: VALUE, project_ids: [PROJECT] })]);

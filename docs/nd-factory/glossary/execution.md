@@ -14,8 +14,10 @@
 | 実行の設定 | — | チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置く。ホステッドの実行とオーガナイザーは、始める時に実行の場所と推論の手段だけを写す。使う持ち込みのキーは写さず、ホステッドの `byok` の実行について、ランナーがそのときのチームの行から読む | — | — | `docs/nd-factory/detail/users-and-teams.md` |
 | 端末キー | — | nd ランタイムが初期化（`nd-runtime init`）か、コマンド 1 つの登録（`nd-runtime setup`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないときは状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 推論の中継 | — | claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。ホステッドのオーガナイザーの実行と、隔離した実行で使う | — | — | `docs/nd-factory/detail/machine-security.md` |
-| セッションのコンテナ | — | 画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
-| 開発コンテナ | — | 利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
+| セッションのコンテナ | — | 画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの。画面では、設定した開発コンテナと合わせて「ndfコンテナ」と出す | — | — | `docs/nd-factory/detail/machines.md` |
+| 開発コンテナ | — | 利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの。画面ではこの語を使わず、設定する前は「その他のコンテナ」、した後は「ndfコンテナ」と出す | — | — | `docs/nd-factory/detail/machines.md` |
+| ndfコンテナ | — | 画面の表記。nd-factory で会話を扱うコンテナで、「セッションのコンテナ」と、設定した（画面で「会話を表示する」を押したか、表示のラベルを付けた）「開発コンテナ」を合わせて指す | — | — | `docs/nd-factory/detail/machines.md` |
+| その他のコンテナ | — | 画面の表記。利用者が自分で作り、まだ設定していない「開発コンテナ」。設定すると「ndfコンテナ」になり、「表示を終了する」を押すと戻る | — | — | `docs/nd-factory/detail/machines.md` |
 | Docker のサイドカー | — | docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない | — | — | `docs/nd-factory/detail/machines.md` |
 | 認証ボリューム | — | Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする | — | — | `docs/nd-factory/detail/machines.md` |
 | シークレットの中継 | — | セッションのコンテナに偽の値だけを渡し、登録した宛先への要求にだけ本物のシークレットを差し込む、セッションごとの別のコンテナ。設計だけがあり、作っていない。NDF の会話の中継（`ndf relay`）とは別のもの | — | — | `docs/nd-factory/detail/secrets.md` |

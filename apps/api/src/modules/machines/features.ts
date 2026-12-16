@@ -6,7 +6,7 @@ import { compareVersions } from "./version.ts";
 // 下の表だけは、機能を知らせない 0.x の nd ランタイムのための判定で、それぞれを使える最初のバージョンを持つ。新しい機能は足さない。
 // サーバーが受ける最小のバージョンを 0.x より上げたら、表ごと消す
 
-const LEGACY_SINCE: Readonly<Record<RuntimeFeature, string>> = { runtime_update: "0.4.0", consultation: "0.8.0", continue_run: "0.12.0" };
+const LEGACY_SINCE: Readonly<Partial<Record<RuntimeFeature, string>>> = { runtime_update: "0.4.0", consultation: "0.8.0", continue_run: "0.12.0" };
 
 function legacyFeatures(version: string | undefined): string[] {
   const since = (than: string): boolean => (compareVersions(version ?? "", than) ?? -1) >= 0;

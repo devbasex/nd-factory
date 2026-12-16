@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { type LocalWorld, listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // セッションの停止・再開・削除（#667）。画面は指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
@@ -78,6 +79,8 @@ test("動いているセッションを停止し、停止中の会話から再�
   const resume = page.getByRole("dialog", { name: "セッションを再開しますか" });
   await expect(resume.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
   await resume.getByLabel("ACME_API_KEY").check();
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await oddChoices(page)).toEqual([]);
   await resume.getByRole("button", { name: "再開" }).click();
   await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
   expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "sec_01935b4e-7c2a-7d10-8f3e-00000000f402"] }]);

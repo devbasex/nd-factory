@@ -934,7 +934,7 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
       <fieldset className="nd-field" aria-describedby={errors["project_ids"] === undefined ? undefined : `${groupId}-error`}>
         <legend>{t("fields.delegations_create.project_ids.label")}</legend>
         {projects.map((p) => (
-          <label key={p} className="nd-check">
+          <label key={p}>
             <input type="checkbox" checked={chosen.has(p)} onChange={() => toggle(p)} />
             {projectNameOf(frame, p)}
           </label>

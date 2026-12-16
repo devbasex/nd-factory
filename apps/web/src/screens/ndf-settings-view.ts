@@ -101,20 +101,26 @@ export function valueText(t: Translator, { value, omitted }: ScopeValue, unit: s
 
 // ---- 変更 ----
 
-export const isWritableScope = (scope: Scope): scope is NdfWritableScope => scope === "user" || scope === "pc";
+export const isWritableScope = (scope: Scope): scope is NdfWritableScope => scope !== "repo";
+
+/** 見ている場所に関わる変更だけにする。ほかのコンテナの変更は、この場所の値に関わらない */
+export const changesAt = (all: Changes, container: string): Changes => ({ ...all, changes: all.changes.filter((c) => c.place === null || c.place === container) });
 
 /** このスコープの値を画面から変えられない理由。変えられれば null */
-export type Blocked = "later" | "unknown" | "notAllowed" | "managed" | "pending" | "runtime" | "class" | "form";
-export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope: Scope): Blocked | null {
+export type Blocked = "later" | "unknown" | "notAllowed" | "noContainer" | "managed" | "pending" | "runtime" | "runtimeContainer" | "class" | "form";
+/** `containerWritable` は、PC の nd ランタイムがコンテナの変更を受け取れる版か（まだ分からなければ undefined） */
+export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope: Scope, container: string, containerWritable: boolean | undefined): Blocked | null {
   if (definition === undefined) return "unknown";
   if (definition.managed !== undefined) return "managed";
   if (!definition.scopes.includes(scope)) return "notAllowed";
   if (!isWritableScope(scope)) return "later";
+  if (scope === "container" && container === NDF_PC_PLACE) return "noContainer";
   if (definition.pending) return "pending";
   // 書けるかを送らない、前の nd ランタイムが読んだ定義
   if (definition.settable === undefined) return "runtime";
   if (definition.class !== "normal") return "class";
-  return isNdfSettingWritable(definition, scope) ? null : "form";
+  if (!isNdfSettingWritable(definition, scope)) return "form";
+  return scope === "container" && containerWritable === false ? "runtimeContainer" : null;
 }
 
 /** 選んで決める値の、選択肢の JSON。書いて決める値なら null */
@@ -163,11 +169,11 @@ export function statusOf({ state, delivered, updated_at }: Change, receivedAt: s
 /** このスコープで、このキーの値を決めている変更。取り下げたものは除く（一覧は新しい順） */
 export const latestChange = ({ changes }: Changes, scope: Scope, key: string): Change | undefined => changes.find((c) => c.scope === scope && c.key === key && c.state !== "withdrawn");
 
-/** 変更を送るときに、見ていた値とする今の値。ユーザーは nd-factory、所有PC は PC のファイルが正本 */
+/** 変更を送るときに、見ていた値とする今の値。ユーザーは nd-factory、所有PC とコンテナは、それぞれのファイルが正本 */
 export function currentOf(row: SettingRow, scope: NdfWritableScope, changes: Changes, receivedAt: string): string | null {
   if (scope === "user") return changes.user_values.find((v) => v.key === row.key)?.value ?? null;
   const latest = latestChange(changes, scope, row.key);
-  // PC のファイルへは書いたが、この場所の値をまだ読み直していない
+  // ファイルへは書いたが、この場所の値をまだ読み直していない
   if (latest?.state === "applied" && statusOf(latest, receivedAt) === "waiting") return latest.value;
   return valueOfScope(row, scope)?.value ?? null;
 }

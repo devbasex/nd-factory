@@ -43,7 +43,7 @@ const USAGE = `使い方: nd-doc <コマンド>
   get <URL> <フォルダ>             最新のバージョンをフォルダに取得する
   list                             このプロジェクトの共有文書の更新日時・タイトル・URL を出す
   remove <URL>                     共有文書を削除する
-開発コンテナでは、現在のリポジトリの origin からプロジェクトを選ぶ。1 つに決まらないときは、どのコマンドにも --project <プロジェクトの ID> を付ける`;
+自分で作成したコンテナでは、現在のリポジトリの origin からプロジェクトを選ぶ。1 つに決まらないときは、どのコマンドにも --project <プロジェクトの ID> を付ける`;
 
 /** 画面の枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
 const NOT_RUNNING: readonly { readonly pattern: RegExp; readonly text: string }[] = [

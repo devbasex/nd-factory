@@ -38,7 +38,7 @@ export function ExternalLinkDialog({ href, onAllow, onClose }: ExternalLinkDialo
         <code className="nd-url">{href}</code>
       </p>
       {domain === null || onAllow === null ? null : (
-        <label className="nd-choice">
+        <label>
           <input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} />
           <span>{t("externalLink.always", { domain })}</span>
         </label>

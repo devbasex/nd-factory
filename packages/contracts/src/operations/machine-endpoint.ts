@@ -141,10 +141,11 @@ export const RUNTIME_MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
 // 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（machines.md の「使える機能の知らせ」）。
-// runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き。
+// runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き、
+// container_settings は ndf設定のコンテナの変更の受け取り（知らせない版は place を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -551,8 +552,8 @@ export type NdfSettingReportResponse = z.infer<typeof ndfSettingReportResponse>;
 // 1 回に渡す変更の数の上限。残りは次の回に渡す
 export const NDF_CHANGE_BATCH_MAX = 50;
 export const ndfSettingsRequest = z.strictObject({});
-// 所有PC の変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
-export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
+// 変更 1 つ。place があれば、そのコンテナのスコープ、無ければ所有PC のスコープの変更。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
+export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), place: containerId.optional(), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // user はユーザーの設定の全体と版。画面から 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({
@@ -562,7 +563,7 @@ export const ndfSettingsResponse = z.strictObject({
 });
 export type NdfSettingsResponse = z.infer<typeof ndfSettingsResponse>;
 
-// 変更ごとの結果と、ユーザーの設定を受け取った結果。current は conflict のときの PC の今の値（無ければ null）、text と problem は断った理由
+// 変更ごとの結果と、ユーザーの設定を受け取った結果。current は conflict のときの、変える先の今の値（無ければ null）、text と problem は断った理由
 export const ndfChangeResult = z.strictObject({
   change_id: idOf("nsc"),
   state: z.enum(["applied", "conflict", "failed"]),
