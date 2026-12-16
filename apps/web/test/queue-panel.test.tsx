@@ -79,6 +79,18 @@ describe("状態の種類ごとの表示", () => {
     expect(["waiting", "blocked"].map((group) => band.querySelector(`[data-group="${group}"]`)?.textContent)).toEqual([`${waiting} 1`, `${blocked} 1`]);
   });
 
+  it.each([
+    ["ja", "人の作業待ち", "着手の条件待ち"],
+    ["en", "Awaiting human work", "Waiting for start conditions"],
+  ] as const)("人の作業を待つ Issue は専用の組に、着手の条件を待つ Issue はそのほかの状態に、訳した語と理由で出す（%s。#912）", (locale, human, conditions) => {
+    const two = queueOf({ items: [item("#1", "human_work", { reason: "実機で確かめる" }), item("#2", "waiting_on", { reason: "acme/app#3 が閉じる" })] });
+    const { host } = render(<QueuePanelBody queue={two} receivedAt={null} stopped={false} search="" now={NOW} />, createI18n(locale, "UTC", () => NOW));
+    expect(host.querySelector('section[data-group="human_work"]')?.getAttribute("aria-label")).toBe(human);
+    expect([groupOf(host, "acme-app/#1"), groupOf(host, "acme-app/#2")]).toEqual(["human_work", "other"]);
+    for (const part of [human, "実機で確かめる"]) expect(textOf(host, "acme-app/#1")).toContain(part);
+    for (const part of [conditions, "acme/app#3 が閉じる"]) expect(textOf(host, "acme-app/#2")).toContain(part);
+  });
+
   it("知らない種類は NDF の文をそのまま出す", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} stopped={false} search="?panel=queue" now={NOW} />);
     expect(textOf(host, "acme-app/#9")).toContain("brand_new_state");
@@ -130,8 +142,16 @@ describe("同時実行の数と上限", () => {
     expect(host.querySelector('[data-part="queue-over"]')?.textContent).toContain("再開した Issue があるため");
   });
 
-  it("NDF が実行中の数を出す版では、その数を使う", () => {
-    expect(queueView(queueOf({ running: 4, items: [item("#1", "running")] })).slots).toEqual({ running: 4, limit: 2, over: true });
+  it.each<[string, Partial<SessionQueue>, number]>([
+    ["計画が 0 件で、ndf run が 1 件", { state: null, running: 0, runs: [run(9, "running")] }, 1],
+    ["計画にある実行と、計画の外の実行", { running: 1, items: [item("#1", "running"), item("#2", "queued")], runs: [run(1, "running"), run(9, "running")] }, 2],
+    ["中断した計画と、計画の外の実行", { state: "paused", running: 1, items: [item("#1", "running")], runs: [run(1, "running"), run(9, "running")] }, 1],
+  ])("%sでは、NDF の数でなく実行中の行を、二重に数えず漏れなく数える（#912）", (_name, over, running) => {
+    const queue = queueOf(over);
+    const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} stopped={false} search="" now={NOW} />);
+    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toBe(`同時実行 ${running} / 2`);
+    expect(host.querySelectorAll('section[data-group="running"] [data-entry]')).toHaveLength(running);
+    expect(queueCounts(queue)?.running).toBe(running);
   });
 
   it("中断したキューの実行中は中断に置き、同時実行に数えず、セッションの再開で続くと案内する", () => {

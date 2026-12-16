@@ -25,7 +25,7 @@ function Label({ label }: { label: StateLabel }) {
 }
 
 /** 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける */
-const TONES: Readonly<Record<QueueEntry["group"], Tone>> = { approval: "waiting", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueEntry["group"], Tone>> = { approval: "waiting", human_work: "waiting", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
