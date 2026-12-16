@@ -30,7 +30,7 @@ import {
   type SocketMessage,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, HOST_CONTAINER_ID, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, HOST_CONTAINER_ID, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -88,6 +88,7 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
+import { DEV_CONTAINERS_POLL_MS, type ProbeCache, readDevContainerChoices, scanDevContainers } from "./dev-containers.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
 import { readBrowserApproval } from "./browser-approval.ts";
 import { planMessages } from "./messages.ts";
@@ -299,7 +300,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let recordsChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()] }));
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -414,6 +415,43 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProblem: (reason) => log("approval_answer_not_done", { reason }),
   });
   let answersDue = false;
+  /** 最後に調べた開発コンテナの一覧（調べ終えるまでは null）と、最後に 2xx を受けた一覧（メモリ。起動の後に 1 回は送る） */
+  let devContainers: readonly DevContainer[] | null = null;
+  let sentDevContainers: string | null = null;
+  /** 一度でも一覧に出たコンテナ。止まっていても一覧に残すために、`state.json` に残す */
+  let seenDevContainers = [...(initial.dev_containers ?? [])];
+  const devProbes: ProbeCache = new Map();
+  let devRecheckedAt = 0;
+  let devPollAtMs = 0;
+  let devPolling = false;
+  const devContainersDue = (): boolean => !muted && !paused && devContainers !== null && JSON.stringify(devContainers) !== sentDevContainers;
+  /** 間隔が来ていれば、開発コンテナを調べ始める。終わりは待たず、会話の送信を止めない。一時停止の間と、会話を送らない設定では調べない */
+  const pollDevContainers = (at: number): void => {
+    if (muted || paused || devPolling || at < devPollAtMs) return;
+    devPollAtMs = at + DEV_CONTAINERS_POLL_MS;
+    devPolling = true;
+    void (async () => {
+      const { added, rechecked_at } = await readDevContainerChoices(dir);
+      if (rechecked_at !== devRecheckedAt) devProbes.clear();
+      devRecheckedAt = rechecked_at;
+      // 起動の後、収集コンテナをまだ読めていない間は、前に集めていたものを使う
+      const collected = containerScan?.containers.flatMap((c) => c.docker_container_id ?? []) ?? seenDevContainers.flatMap((c) => (c.shown ? [c.docker_container_id] : []));
+      const hints = { added: new Set(added), known: new Set(seenDevContainers.map((c) => c.docker_container_id)), collected: new Set(collected) };
+      const scan = await scanDevContainers({ docker: collector.docker, uid: io.uid, collectorName: collector.name, signal }, hints, devProbes);
+      if (scan === null) return;
+      devContainers = scan.listed;
+      // 中を一時的に見られなかったコンテナは、忘れずに残す
+      const unread = seenDevContainers.filter((c) => scan.excluded.some((e) => e.id === c.docker_container_id && e.reason === "unreadable"));
+      seenDevContainers = [...scan.listed.map((c) => ({ docker_container_id: c.docker_container_id, shown: hints.collected.has(c.docker_container_id) })), ...unread];
+      if (devContainersDue()) waker.wake();
+    })()
+      .catch(() => {
+        if (signal?.aborted !== true) log("dev_containers_not_read", { reason: "error" });
+      })
+      .finally(() => {
+        devPolling = false;
+      });
+  };
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -715,6 +753,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const connected = socket.handle?.connected() === true;
     const unreported =
       (!paused && changedQueues().length > 0) ||
+      devContainersDue() ||
       waitingNow() !== sentWaiting ||
       endedSessions().length > 0 ||
       reportedAll().some(isUnreported);
@@ -1047,7 +1086,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sessionContainers.refreshHooks(containers?.sessions ?? []);
     if (!muted) await checkWaits(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
-    const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }) };
+    const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -1080,6 +1119,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     markStatusesSent(pendingStatuses().slice(0, body.statuses?.length ?? 0));
     if (body.runs !== undefined) runsCleared = true;
     for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
+    if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
     await persist();
     await afterOk();
     return {};
@@ -1459,6 +1499,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       try {
         await checkPause();
         pollNdf(now());
+        pollDevContainers(now());
         if (!muted && !paused) await pollTitles();
         await saveSnapshot();
         if (!muted && !paused) await placeInputs();

@@ -2049,3 +2049,60 @@ describe("runCommand: 会話のタイトル", () => {
     expect(new Set(h.server.heartbeats.flatMap((b) => b.sessions.map((s) => s.title)).filter((t) => t !== undefined))).toEqual(new Set(["見せてよい要約"]));
   });
 });
+
+describe("runCommand: 開発コンテナの一覧（#792）", () => {
+  const [MINE, THEIRS] = ["a".repeat(64), "b".repeat(64)];
+  /** 自分で選んだ `mine` と、だれのものか分からない `secret-db` がある Docker。中でコマンドを動かしたコンテナの ID を `execs` に残す */
+  const prepare = async (state: Parameters<typeof createHarness>[0] = {}) => {
+    h = await createHarness(state);
+    const harness = h;
+    await writeFile(join(harness.dir, "dev-containers.json"), JSON.stringify({ added: [MINE], rechecked_at: 1 }));
+    const execs: string[] = [];
+    const world = { running: true };
+    const docker: CommandRunner = async (args, opts) => {
+      const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+      if (args[0] === "ps" && args.includes("--quiet")) return ok(`${MINE}\n${THEIRS}\n`);
+      if (args[0] === "container" && args[1] === "inspect") {
+        const line = (id: string, name: string, running: boolean) => JSON.stringify({ id, name: `/${name}`, running, paused: false, started_at: "t1", read_only: false, labels: {} });
+        return ok(`${line(MINE, "mine", world.running)}\n${line(THEIRS, "secret-db", true)}\n`);
+      }
+      const target = args.find((arg) => arg === MINE || arg === THEIRS);
+      if (args[0] !== "exec" || target === undefined) return await harness.docker.run(args, opts);
+      execs.push(target);
+      return ok("claude\nv24.1.0\nend\n");
+    };
+    const start = () => harness.start({ collector: createCollectorContext(docker, {}, join(harness.dir, "nd-runtime.mjs")) });
+    const lists = () => harness.server.heartbeats.flatMap((b) => (b.dev_containers === undefined ? [] : [b.dev_containers.map((c) => [c.name, c.state])]));
+    return { harness, execs, world, start, lists };
+  };
+
+  it("自分のものだけを、変わったときだけ送る。確かめられないものは名前も送らず、中でコマンドも動かさない。止まったものは一覧に残す", async () => {
+    const at = await prepare();
+    at.start();
+    await at.harness.runUntil(() => at.lists().length === 1);
+    expect(at.lists()).toEqual([[["mine", "not_installed"]]]);
+    await at.harness.runFor(180_000);
+    expect(at.lists()).toHaveLength(1);
+    at.world.running = false;
+    await at.harness.runUntil(() => at.lists().length === 2);
+    expect(at.lists()[1]).toEqual([["mine", "stopped"]]);
+    expect(at.execs).toEqual([MINE]);
+    expect(JSON.stringify(at.harness.server.heartbeats)).not.toContain("secret-db");
+    expect(JSON.stringify(at.harness.server.heartbeats)).not.toContain(THEIRS);
+  });
+
+  it("一時停止の間と、会話を送らない設定では、調べも送りもしない", async () => {
+    const at = await prepare();
+    await pauseCommand(at.harness.dir, at.harness.io.io, { nowMs: at.harness.clock.now });
+    at.start();
+    await at.harness.runFor(180_000);
+    expect(heartbeatCount(at.harness)).toBeGreaterThan(0);
+    expect([at.lists(), at.execs]).toEqual([[], []]);
+    await at.harness.cleanup();
+    const muted = await prepare({ state: { send_declined: true } });
+    muted.start();
+    await muted.harness.runFor(180_000);
+    expect(heartbeatCount(muted.harness)).toBeGreaterThan(0);
+    expect([muted.lists(), muted.execs]).toEqual([[], []]);
+  });
+});

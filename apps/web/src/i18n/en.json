@@ -2501,6 +2501,23 @@
       "containersNone": "Created automatically when you start a session",
       "containersCount_one": "{{count}} collected place",
       "containersCount_other": "{{count}} collected places",
+      "devContainers": {
+        "title": "Dev containers",
+        "summary": "{{shown}} showing conversations ・ {{notInstalled}} not set up",
+        "none": "No dev containers with Claude Code",
+        "notReported": "Not received from the machine yet",
+        "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to 0.5.0 or later to see it. Machines that are paused, or set not to send conversations, do not send the list.",
+        "lead": "Dev containers you created on this machine.",
+        "states": {
+          "not_installed": "Running ・ conversations are not shown",
+          "shown": "Running ・ conversations are shown",
+          "node_missing": "Running ・ install Node.js 24 or later in the container to show conversations, then run `nd-runtime dev-containers` on the machine",
+          "read_only": "Running ・ the container is read-only, so conversations cannot be shown. Recreate it as writable",
+          "stopped": "Stopped ・ start it to show conversations"
+        },
+        "missing": "If a container is not listed",
+        "missingHelp": "Containers without Claude Code, and containers that cannot be confirmed as yours, are not shown. Run `nd-runtime dev-containers` on the machine to see why."
+      },
       "limits": "Concurrency limit",
       "teams": "Teams to use",
       "teamsNone": "No teams in use",

@@ -638,6 +638,32 @@ export const authStatesRow = overwriteRow(1, {
 export type AuthStatesRow = z.infer<typeof authStatesRow>;
 export const authStatesKey = (row: Pick<AuthStatesRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "AUTHS" });
 
+// 利用者の開発コンテナ（docs/nd-factory/detail/machines.md の「開発コンテナの一覧」）。nd ランタイムが、自分のものと確かめ、中に Claude Code があるものだけを送る。
+// フォルダのパスと環境変数は持たない
+export const DEV_CONTAINERS_MAX = 64;
+export const DEV_CONTAINER_NAME_MAX = 128;
+// not_installed まだ会話を集めていない・shown 設置の手順を済ませ、会話を集めている・node_missing Node.js 24 以降が無い・read_only 中に書き込めない・stopped 止まっている
+export const devContainerState = z.enum(["not_installed", "shown", "node_missing", "read_only", "stopped"]);
+const devContainerName = z.string().min(1).max(DEV_CONTAINER_NAME_MAX);
+export const devContainer = z.strictObject({
+  // Docker のコンテナの ID
+  docker_container_id: sha256Hex,
+  name: devContainerName,
+  // 何から作ったか。compose はプロジェクトの名前、devcontainer はフォルダの名前（パスでない）。どちらでもなければ null
+  source: z.strictObject({ kind: z.enum(["compose", "devcontainer"]), name: devContainerName }).nullable(),
+  state: devContainerState,
+});
+export type DevContainer = z.infer<typeof devContainer>;
+
+// マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
+export const devContainersRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  items: z.array(devContainer).max(DEV_CONTAINERS_MAX),
+  reported_at: utcDateTime,
+});
+export type DevContainersRow = z.infer<typeof devContainersRow>;
+export const devContainersKey = (row: Pick<DevContainersRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "DEV_CONTAINERS" });
+
 // 削除待ちのフラグの値（スパースインデックス purge-pending のパーティションキー。フラグを消すとインデックスから外れる）
 export const PURGE_PENDING = "1";
 
@@ -685,6 +711,7 @@ export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: se
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
+export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });
