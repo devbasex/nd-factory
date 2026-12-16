@@ -1991,6 +1991,85 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  const SES_ID = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+  const DIALOG = "メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
+  /** セッションのコンテナ 1 つで動かす。`terminal.screen` が端末の画面 */
+  const sessionHarness = async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, SES_ID, { dockerId: "d9" });
+    const log = await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    const alive = (pid: number, started: string): void => void fake.processes.set("d9", [`${pid} (claude) S ${"0 ".repeat(18)}${started} 0`]);
+    alive(CLAUDE.pid, CLAUDE.started);
+    const terminal = { screen: "❯ " };
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${SES_ID} running`, stderr: "" };
+      return args.includes("capture-pane") ? { code: 0, stdout: terminal.screen, stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    return { harness: h, place, log, terminal, alive };
+  };
+  const isWaitingTerminal = (harness: Harness): boolean => (statesOf(harness).at(-1) as { terminal_waiting?: true } | undefined)?.terminal_waiting === true;
+
+  it("再開した会話が始まる前に選択画面で止まったら、終わった会話を、端末の答えを待っている会話として知らせ直す。解けると元の決まりに戻る（#903）", async () => {
+    const { harness, place, terminal, alive } = await sessionHarness();
+    await harness.runUntil(() => kind(harness) === "waiting");
+    const file = join(place.dir, "sessions", "w-org.json");
+    const notice = await readFile(file, "utf8");
+    await rm(file);
+    await harness.runUntil(() => kind(harness) === "ended");
+    await harness.runFor(200_000);
+    // ふつうに止まっている間は、知らせ直さない
+    expect(kind(harness)).toBe("ended");
+    terminal.screen = DIALOG;
+    await harness.runUntil(() => isWaitingTerminal(harness));
+    expect(kind(harness)).toBe("waiting");
+    const count = harness.server.heartbeats.length;
+    await harness.runFor(180_000);
+    // 変わらない間は、ふだんの間隔でだけ送る
+    expect(harness.server.heartbeats.length - count).toBeLessThanOrEqual(4);
+    expect(JSON.stringify(harness.server.heartbeats)).not.toContain("ops@example.com");
+    // 答えずに Claude Code を終えた
+    terminal.screen = "$ ";
+    await harness.runUntil(() => kind(harness) === "ended");
+    terminal.screen = DIALOG;
+    await harness.runUntil(() => isWaitingTerminal(harness));
+    // 答えて、会話が始まった
+    terminal.screen = "❯ ";
+    alive(CLAUDE.pid, CLAUDE.started);
+    await writeFile(file, notice);
+    await harness.runUntil(() => kind(harness) === "waiting" && !isWaitingTerminal(harness));
+    await harness.runFor(130_000);
+    expect(isWaitingTerminal(harness)).toBe(false);
+    expect(harness.server.invalid).toBe(0);
+  });
+
+  it("選択画面で止まっている間に送った文は、渡したとも渡せなかったともせずに待ち、会話ログに載ると、渡したと返す（#903）", async () => {
+    const { harness, place, log, terminal } = await sessionHarness();
+    const fileOf = (name: string): string => join(place.dir, "messages", `w-org.${name}`);
+    await mkdir(join(place.dir, "messages"));
+    await writeFile(fileOf("idle"), "1");
+    harness.server.inputs = [{ input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: SES_ID, session_id: "w-org", question_id: null, answers: ["続けて"], state: "pending" }];
+    await harness.runUntil(() => existsSync(fileOf("message")));
+    const { text } = JSON.parse(await readFile(fileOf("message"), "utf8")) as { text: string };
+    await rename(fileOf("message"), fileOf("handed"));
+    await rm(fileOf("idle"));
+    await writeFile(fileOf("busy"), "1");
+    // 文を受けた Claude Code が確認の画面を開き、文を queue-operation の行に書いた
+    terminal.screen = DIALOG;
+    await appendFile(log, `${JSON.stringify({ type: "queue-operation", operation: "enqueue", content: text })}\n`);
+    const states = (): string[] => harness.server.inputResults.map((r) => r.state);
+    await harness.runFor(400_000);
+    expect(states()).toEqual(["claimed"]);
+    expect(isWaitingTerminal(harness)).toBe(true);
+    terminal.screen = "❯ ";
+    await appendFile(log, `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`);
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    expect(states()).toEqual(["claimed", "delivered"]);
+  });
+
   it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、画面で見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";

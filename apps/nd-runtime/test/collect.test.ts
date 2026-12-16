@@ -183,6 +183,9 @@ describe("collectCommand", () => {
     await rename(fileOf("message"), fileOf("handed"));
     const landed = async () => (await runCollect({ op: "collect", cursors: [], max_bytes: 1 })).response.messages?.[0]?.landed;
     expect(await landed()).toBe(false);
+    // 確認の画面で止まっている間は、queue-operation の行だけが載る（#903）
+    await appendFile(log, `${JSON.stringify({ type: "queue-operation", operation: "enqueue", content: `Stop hook blocking error: ${text}` })}\n`);
+    expect(await landed()).toBe(false);
     await appendFile(log, row);
     expect(await landed()).toBe(true);
     const outside = join(tmp, "outside.jsonl");
