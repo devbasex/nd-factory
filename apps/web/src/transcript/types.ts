@@ -56,7 +56,7 @@ export type DisplayUnit =
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: SourceRef }
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: SourceRef }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: SourceRef }
-  // 裏の作業の知らせ。name は 1 行に出す作業の名前、summary は Claude Code が書いた要約の全文、body は開いて読む報告か途中の知らせ
+  // 裏の作業の行。name は 1 行に出す作業の名前、summary は Claude Code が書いた要約の全文、body は開いて読む報告か途中の知らせ
   | { kind: "task_notice"; key: string; at: string | null; status: TaskNoticeStatus; name: string; summary: string; body: string | null; source: SourceRef }
   | { kind: "internal"; key: string; count: number; types: readonly string[]; source: SourceRef }
   | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: SourceRef }

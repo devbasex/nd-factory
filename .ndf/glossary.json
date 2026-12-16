@@ -13,6 +13,7 @@
       "docs/nd-factory/detail/*.md",
       "docs/nd-factory/mock/README.md",
       "docs/nd-factory/mock/ui-v12/index.html",
+      "docs/nd-factory/mock/mission/index.html",
       "apps/web/src/**"
     ],
     "term_sections": [
@@ -92,7 +93,8 @@
       "paths": [
         "docs/nd-factory/glossary/*.md",
         "issues/*.md",
-        "docs/nd-factory/mock/ui-v12/index.html"
+        "docs/nd-factory/mock/ui-v12/index.html",
+        "docs/nd-factory/mock/mission/index.html"
       ],
       "exclude": [
         "docs/nd-factory/mock/project/**",

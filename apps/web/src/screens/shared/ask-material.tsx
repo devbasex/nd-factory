@@ -14,7 +14,7 @@ type Tab = "overview" | "compare" | "evidence";
 const TABS: readonly Tab[] = ["overview", "compare", "evidence"];
 
 /** 根拠を開く URL の後ろの値を作る。index は根拠の位置 */
-export type EvidenceHref = (index: number) => string;
+type EvidenceHref = (index: number) => string;
 
 /** 判断資料の中で根拠を開く URL の後ろの値。ほかの値（パネルの種類など）は残す */
 const evidenceSearch = (search: string, index: number): string => {
@@ -74,7 +74,7 @@ function Options({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
 }
 
 /** 質問のカードの中身。カードだけで選べるよう、何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨とその理由を出す */
-export function AskFacts({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
+function AskFacts({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
   const { t } = useI18n();
   return (
     <div data-part="ask-facts">

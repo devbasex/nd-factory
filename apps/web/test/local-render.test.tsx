@@ -197,14 +197,14 @@ describe("UnitView の種類ごとの描き方", () => {
     ["failed", "✕ バックグラウンドの作業が失敗しました: 見本の作業"],
     ["stopped", "■ バックグラウンドの作業が止まりました: 見本の作業"],
     ["progress", "○ バックグラウンドの作業の途中の知らせ: 見本の作業"],
-  ] as const)("裏の作業の知らせ（%s）は、印と文の 1 行で、中身が無ければ開く操作を出さない", (status, expected) => {
+  ] as const)("裏の作業の行（%s）は、印と文の 1 行で、中身が無ければ開く操作を出さない", (status, expected) => {
     const host = taskNotice({ status });
     expect(host.querySelector(".nd-unit-body")?.textContent).toBe(expected);
     expect(host.querySelector("button")).toBeNull();
     expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
   });
 
-  it("裏の作業の知らせの報告は畳み、押すと Markdown で出す。名前が無ければ文だけを出す", () => {
+  it("裏の作業の行の報告は畳み、押すと Markdown で出す。名前が無ければ文だけを出す", () => {
     const host = taskNotice({ name: "", body: "# 見本の報告\n\n**強い**" });
     expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ ✓ バックグラウンドの作業が終わりました");
     click(buttonNamed(host, "バックグラウンドの作業"));

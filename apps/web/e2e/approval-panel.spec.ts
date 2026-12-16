@@ -6,7 +6,7 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
 
-// 会話の承認カードと、承認資料のパネル（#623）。4 つの入口・資料が変わったとき・狭い幅での答え・つながらないとき
+// 会話の承認の行と、承認資料のパネル（#623）。4 つの入口・資料が変わったとき・狭い幅での答え・つながらないとき
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -52,18 +52,16 @@ const answered = (word: string, reason: string | null = null): Row => ({
   answer: { word, reason, option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
-test("会話のカード・キューの承認待ちの行・実行の詳細・通知の 4 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
+test("会話の行・キューの承認待ちの行・実行の詳細・通知の 4 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
   const world = worldOf();
   await open(page, world);
 
-  // 会話のカード
+  // 会話の行。材料は流さず、1 行とリンクだけを置く
   await expect(card(page)).toContainText("請求の API の本番へのマージ");
-  await expect(card(page)).toContainText("ファイル 6 個、+180 −60 行");
-  await expect(card(page)).toContainText("CI は成功しました");
-  await expect(card(page)).toContainText("2 件");
+  await expect(card(page).getByRole("link", { name: "一覧で回答する" })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
   expect(await smallTargets(page)).toEqual([]);
   // 狭い幅では、末尾へ送るとページごとスクロールし、会話の上の押せる要素が上に固定した見出しの下へ隠れる。隠れる量は文字の形で
-  // 変わるので、target-size は、上に固定した見出しと重ならないカードと承認待ちの帯で確かめる。大きさは smallTargets で全体を確かめている
+  // 変わるので、target-size は、上に固定した見出しと重ならない行と承認待ちの帯で確かめる。大きさは smallTargets で全体を確かめている
   const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
   expect((await new AxeBuilder({ page }).withTags(tags).disableRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   expect((await new AxeBuilder({ page }).include("[data-approval]").include(".nd-approval-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
@@ -77,14 +75,14 @@ test("会話のカード・キューの承認待ちの行・実行の詳細・�
   await close(page);
 
   // キューの承認待ちの行
-  await page.getByRole("link", { name: "承認待ち 1 件" }).click();
+  await page.locator(".nd-approval-band").getByRole("link", { name: "進捗を開く" }).click();
   const queue = page.getByRole("complementary", { name: "進捗" });
   await queue.locator('[data-section="waiting"]').getByRole("link").click();
   await same();
   await close(page);
 
   // 実行の詳細
-  await page.getByRole("link", { name: "承認待ち 1 件" }).click();
+  await page.locator(".nd-approval-band").getByRole("link", { name: "進捗を開く" }).click();
   await queue.getByRole("link", { name: "api #34" }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
   await same();
@@ -126,6 +124,7 @@ test("どの幅でも資料を読み、下端から承認できる。答えた�
   await expect(panel(page)).toContainText("1 万件でも 1 秒で返る");
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   world.replies["approvals.get"] = { ok: true, item: answered("approved") };
+  world.replies["approvals.list"] = listOf([]);
   await button(page, "承認").click();
   const result = panel(page).locator("[data-answered]");
   await expect(result).toContainText("承認");
@@ -133,9 +132,10 @@ test("どの幅でも資料を読み、下端から承認できる。答えた�
   await expect(result.locator("time")).toHaveAttribute("datetime", "2026-01-02T03:10:00.000Z");
   await expect(panel(page).locator("[data-material]")).toBeVisible();
   expect(answers(world)).toHaveLength(1);
-  // 会話のカードにも、同じ答えが出る
+  // 会話の行からは回答のリンクが消え、資料だけを読み返せる
   await close(page);
-  await expect(card(page).locator("[data-answered]")).toContainText("acme");
+  await expect(card(page)).toHaveAttribute("data-waiting", "false");
+  await expect(card(page).getByRole("link", { name: "一覧で回答する" })).toHaveCount(0);
 });
 
 test("どの幅でも、理由を書いて却下できる。理由が空なら送らない", async ({ page }) => {

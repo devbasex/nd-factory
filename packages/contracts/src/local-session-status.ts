@@ -1,15 +1,28 @@
 import { z } from "zod";
 import { utcDateTime } from "./values.ts";
 
-// セッションの状態の形（LocalSessionStatus）。NDF の statusline が書くファイル・nd ランタイム・サーバー・フロントエンドの 4 者が読む。
+// セッションの状態の形（LocalSessionStatus）。書くのは Claude Code の statusLine が呼ぶ nd ランタイムの
+// `statusline`（apps/nd-runtime/src/statusline.ts）で、送る側の nd ランタイム・サーバー・フロントエンドの 3 者が読む。
 // 項目はどれも省け、欠けた項目は画面に出さない（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
-// 会話の中身・フルパス・メールアドレスは入れない（書かないのは statusline の責務で、形では見分けない）
+// 会話の中身・フルパス・メールアドレスは入れない（書かないのは nd ランタイムの `statusline` の責務で、形では見分けない）
 
 // status のファイルの大きさの上限（バイト）。超えたファイルは nd ランタイムが読まない
 export const LOCAL_STATUS_MAX_BYTES = 4096;
 
 // updated_at からこの秒を過ぎた status を、画面で「古い」として出す
 export const LOCAL_STATUS_STALE_SECONDS = 300;
+
+// 使用率の注意と警告のしきい値（%）
+const NOTE_FROM = 80;
+const WARN_FROM = 95;
+
+export type UsageLevel = "plain" | "note" | "warn";
+
+// 使用率の見せ方。画面と端末の 1 行が同じ決まりで出す。無い値と範囲の外の値は null
+export function usageLevel(used: number | undefined): { percent: number; level: UsageLevel } | null {
+  if (used === undefined || !(used >= 0 && used <= 100)) return null;
+  return { percent: Math.floor(used), level: used >= WARN_FROM ? "warn" : used >= NOTE_FROM ? "note" : "plain" };
+}
 
 // 項目の定義（並びと上限は設計書の表のとおり）。読む側と返す側の形と公開の型は、どれもこの 1 か所から組み立てる。
 // 値は項目の形か、入れ物を持つ項目なら中の項目の定義

@@ -25,7 +25,7 @@ export type SendView = {
   wsConnected: boolean;
   /** 次につなぐ時刻。つながない（URL を受けていない）ときは null */
   wsRetryAtMs: number | null;
-  /** 送っていないバイト列か変わった status がある */
+  /** 送っていないバイト列がある（変わった status だけでは数えない） */
   hasPending: boolean;
   /** 前の要求がチャンクで、その回にたまった分がまだ残る */
   roundRemaining: boolean;

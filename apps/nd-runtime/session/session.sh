@@ -4,9 +4,15 @@
 set -euo pipefail
 
 work=${ND_WORK:-/work}
+relay=${ND_RELAY:-/nd-relay}
 fail() { echo "$2" >&2; exit "$1"; }
 clone_dir() { echo "$work/${1##*/}"; }
 wrapper=session
+# セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る
+guide='利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。
+- 利用者に「! で始まるコマンドを入力欄に打って」と頼まない。
+- ログインや権限の追加（gh auth refresh など）は自分でコマンドを起動し、利用者が開く URL と入力するコードを会話に出す。
+- 対話の入力が要って自分では進められないときだけ、会話の見出しの「ターミナル」から接続して打つコマンドを示す。'
 # このディレクトリを信頼するかの問いで止めない（始めたのは、持ち主が選んだリポジトリ）。.claude.json はほかのセッションと共有するので、
 # Claude Code と同じ排他（<実パス>.lock のディレクトリ）を取ってから書く
 trust() {
@@ -32,6 +38,12 @@ has_auth() {
   claude) [ -e "$accounts_dir/$2/account.json" ] || compgen -G "$accounts_dir/.removing/$2/*" > /dev/null ;;
   esac
 }
+# GitHub のログインに、CI の定義（.github/workflows/）を変える権限 workflow が無いか。権限の一覧を読めないときと、一覧の無い token では、無いとは言わない
+lacks_workflow() {
+  local scopes
+  scopes=$(timeout 30 gh api --hostname github.com --include user 2> /dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:' | cut -d: -f2- | tr -d ' ') || return 1
+  [ -n "$scopes" ] && [[ ",$scopes," != *,workflow,* ]]
+}
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
 accounts_dir="${HOME-}/.claude/ndf/accounts"
 
@@ -47,8 +59,8 @@ init | auth-init)
   }
   [ "$1" = init ] || exit 0
   id=$2
-  chmod 1777 /nd-relay
-  install -d -m 700 -o node -g node "/nd-relay/$id"
+  chmod 1777 "$relay"
+  install -d -m 700 -o node -g node "$relay/$id"
   ;;
 
 # Claude アカウントのログインの待ち（NDF が 1 段目で裏に残す claude auth login）を、2 段目まで生かしておくコンテナの本体。
@@ -59,7 +71,8 @@ hold) exec sleep "$2" ;;
 # URL とコードは出力へ出す。Claude アカウントの認証コードは標準入力の 1 行で受け、引数・環境変数・ファイルに置かない。CLI が無ければ 127
 login)
   case "$2" in
-  github) exec gh auth login --hostname github.com --git-protocol https --web ;;
+  # gh が初めから求める権限（repo・read:org・gist）に、CI の定義を変える Issue を push するための workflow を足す
+  github) exec gh auth login --hostname github.com --git-protocol https --web --scopes workflow ;;
   claude-url) exec ndf relay account add "$3" ;;
   claude-code) exec ndf relay account add "$3" --code - ;;
   codex) command -v codex > /dev/null || exit 127 && exec codex login --device-auth ;;
@@ -101,11 +114,14 @@ logout)
 status)
   state() { if has_auth "$1"; then if "${@:2}" > /dev/null 2>&1; then echo ready; else echo relogin; fi; else echo unset; fi; }
   accounts=$(ndf relay account list 2> /dev/null || echo '{"items":[]}')
-  jq -n --arg github "$(state github gh auth token --hostname github.com)" \
+  github=$(state github gh auth token --hostname github.com)
+  workflow_missing=false
+  if [ "$github" = ready ] && lacks_workflow; then workflow_missing=true; fi
+  jq -n --arg github "$github" --argjson workflow_missing "$workflow_missing" \
     --arg codex "$(state codex codex login status)" \
     --arg kiro "$(state kiro kiro-cli whoami)" \
     --argjson accounts "$accounts" \
-    '{github: $github, codex: $codex, kiro: $kiro, accounts: [$accounts.items[]? | select(.kind == "oauth") | {name, error: (.error != null), five_hour, seven_day, five_hour_resets_at, seven_day_resets_at}]}'
+    '{github: $github, github_workflow_missing: $workflow_missing, codex: $codex, kiro: $kiro, accounts: [$accounts.items[]? | select(.kind == "oauth") | {name, error: (.error != null), five_hour, seven_day, five_hour_resets_at, seven_day_resets_at}]}'
   ;;
 
 # 認証ボリュームだけをマウントした一時のコンテナで、GitHub のログインと、リポジトリへの書き込みの権限を確かめる
@@ -166,16 +182,16 @@ start)
     last=$(row '.session_id // empty')
     [ -n "$last" ] || last=$(cat "$work/.nd/conversation" 2> /dev/null || echo "${id#ses_}")
     if find -L "$HOME/.claude/projects" -maxdepth 2 -name "$last.jsonl" | grep -q .; then how=--resume; else how=--session-id; fi
-    rm -f "/nd-relay/$id/sessions/"*.json
+    rm -f "$relay/$id/sessions/"*.json
     trust "$dir"
-    ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
-      compgen -G "/nd-relay/$id/sessions/*.json" > /dev/null && break
+      compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
       [ "$(row .running)" = true ] || { sleep 2; [ "$(row .running)" = true ] || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"; }
       sleep 1
     done
-    compgen -G "/nd-relay/$id/sessions/*.json" > /dev/null || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"
+    compgen -G "$relay/$id/sessions/*.json" > /dev/null || fail 14 "$(tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null | tail -c 800)"
   fi
   # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
   if [ -e "$work/.nd/queue-paused" ] || ndf queue --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then

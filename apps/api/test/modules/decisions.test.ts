@@ -379,6 +379,14 @@ describe("ndf ask の質問（#629）", () => {
     expect(await w.waits([place([])])).toEqual({});
   });
 
+  // NOTE: 現状固定（#801 のリファクタリングの前に、答えた人の表示名が引けないときの回答の指示を固定する）。根拠は仕様でなく今の出力
+  it("答えた人の表示名を引けなければ、回答の指示の by は利用者の ID にする（現状固定）", async () => {
+    const { w, id } = await asked();
+    await answerTo(w, id, { answer: "reply", option: "足す" });
+    w.table.remove("users", { pk: `USER#${OWNER}`, sk: "USER" });
+    expect(await w.answers()).toEqual([expect.objectContaining({ kind: "ask", question_id: QUESTION, option: "足す", note: null, by: OWNER })]);
+  });
+
   it("取り下げられた質問は取り消し、回答を受けない", async () => {
     const { w, id } = await asked();
     await w.waits([place([])]);

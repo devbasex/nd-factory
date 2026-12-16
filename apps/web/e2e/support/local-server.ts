@@ -85,52 +85,34 @@ export function newWorld(over: Partial<LocalWorld> = {}): LocalWorld {
 export const humanLine = (n: number, pad = ""): string =>
   JSON.stringify({ type: "user", uuid: `u-${n}`, timestamp: "2026-01-02T00:00:00.000Z", message: { role: "user", content: `発言 ${n}${pad}` } });
 
+// 会話ログの ID の続きのオフセットと、続きの連番で、チャンクを 1 つ世界の末尾へ足す
+function pushChunk(world: LocalWorld, fileId: string, part: Pick<Chunk, "length" | "gap" | "gap_reason" | "body">): void {
+  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
+  world.chunks.push({
+    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
+    file_id: fileId,
+    offset: last === undefined ? 0 : last.offset + last.length,
+    length: part.length,
+    read_at: "2026-01-02T00:00:00.000Z",
+    gap: part.gap,
+    gap_reason: part.gap_reason,
+    body: part.body,
+  });
+}
+
 // 行の並びを、1 行 1 チャンクにして世界の末尾へ足す。連番は続け、オフセットは同じ会話ログの ID の続きにする
 export function pushLines(world: LocalWorld, lines: readonly string[], fileId = "0123456789abcdef-0"): void {
   const encoder = new TextEncoder();
-  for (const line of lines) {
-    const bytes = encoder.encode(`${line}\n`);
-    const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
-    world.chunks.push({
-      seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
-      file_id: fileId,
-      offset: last === undefined ? 0 : last.offset + last.length,
-      length: bytes.length,
-      read_at: "2026-01-02T00:00:00.000Z",
-      gap: false,
-      gap_reason: null,
-      body: Buffer.from(bytes).toString("base64"),
-    });
-  }
+  for (const line of lines) pushBytes(world, encoder.encode(`${line}\n`), fileId);
 }
 
 // 任意のバイト列を 1 つのチャンクとして足す（行を複数のチャンクに分ける試験に使う）
 export function pushBytes(world: LocalWorld, bytes: Uint8Array, fileId = "0123456789abcdef-0"): void {
-  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
-  world.chunks.push({
-    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
-    file_id: fileId,
-    offset: last === undefined ? 0 : last.offset + last.length,
-    length: bytes.length,
-    read_at: "2026-01-02T00:00:00.000Z",
-    gap: false,
-    gap_reason: null,
-    body: Buffer.from(bytes).toString("base64"),
-  });
+  pushChunk(world, fileId, { length: bytes.length, gap: false, gap_reason: null, body: Buffer.from(bytes).toString("base64") });
 }
 
 export function pushGap(world: LocalWorld, reason: "missing" | "paused", length = 100, fileId = "0123456789abcdef-0"): void {
-  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
-  world.chunks.push({
-    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
-    file_id: fileId,
-    offset: last === undefined ? 0 : last.offset + last.length,
-    length,
-    read_at: "2026-01-02T00:00:00.000Z",
-    gap: true,
-    gap_reason: reason,
-    body: null,
-  });
+  pushChunk(world, fileId, { length, gap: true, gap_reason: reason, body: null });
 }
 
 // 向きとカーソルに従い、50 チャンクか本文の合計 4 MB の早い方で切って返す
@@ -175,7 +157,7 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
       result =
         world.session === null
           ? { ok: false, status: 404, reason: "not_found" }
-          : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.session]);
+          : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.others.find((row) => row["session_id"] === item["session_id"]) ?? world.session]);
     } else if (name === "local_runs.list" || name === "local_inputs.list" || name === "session_containers.list") result = listOf([]);
     else {
       result = pageOf(world.chunks, item);
