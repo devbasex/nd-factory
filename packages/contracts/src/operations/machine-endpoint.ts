@@ -138,6 +138,9 @@ export const RUNTIME_UPDATE_MIN_VERSION = "0.4.0";
 // 相談のセッションを扱える最初の版
 export const CONSULTATION_MIN_VERSION = "0.8.0";
 
+// 止まった実行の続きを流せる最初の版
+export const CONTINUE_RUN_MIN_VERSION = "0.11.0";
+
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
 export const TAIL_BYTES = 4_096;
@@ -372,11 +375,12 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // teams は、使用するチームを判定できる nd ランタイムだけが付ける。付けない前の版には、使用するチームの外の start を返さず、team_id と enabled_team_ids も載せない
 // consultations は、相談のセッションを扱える nd ランタイムだけが付ける。付けない前の版は GitHub のログインを渡して始めるので、相談の start と push を返さず、consultation と commit も載せない
 // secrets は、シークレットを受け取れる nd ランタイムだけが付ける。付けない前の版には、渡すシークレットのある start を返さず、失敗にして更新を案内する
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional() });
+// runs は、止まった実行の続きを流せる nd ランタイムだけが付ける。付けない前の版には run を返さない
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
-// secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional() });
+// secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), issue: z.int().min(1).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -386,7 +390,7 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない
   z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional() }),
-  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted", "pushed"]) }),
+  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted", "pushed", "run_started"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
 ]);

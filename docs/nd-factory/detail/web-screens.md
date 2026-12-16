@@ -3,6 +3,7 @@ covers:
   - "apps/web/src/screens/approval-detail.tsx"
   - "apps/web/src/screens/approvals.tsx"
   - "apps/web/src/screens/waiting-detail.tsx"
+  - "apps/web/src/screens/waiting-run.tsx"
   - "apps/web/src/screens/audit.tsx"
   - "apps/web/src/screens/conversation.tsx"
   - "apps/web/src/screens/project-new.tsx"
@@ -29,7 +30,7 @@ covers:
 | まとまり | 場所（`screens/`） | 責務 |
 | --- | --- | --- |
 | 会話の枠 | `conversation.tsx` | 会話の項目の並べ方・最新へ送る動き・読んでいた位置の保ち方・下に固定する領域 |
-| 承認 | `approvals.tsx`・`waiting-detail.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx` | 待っているものの一覧、承認資料を読んで決める。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
+| 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx` | 待っているものの一覧、承認資料を読んで決める。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts` | 4 つの区分のタブ・次に必要な対応・項目の行・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
 | 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、動作環境（送信の一時停止・[nd ランタイムの更新](machines.md#画面からの更新)）・NDF の認証（状態・使用率・ログインのやり直し・外す）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除。登録の画面（R20）は [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) が受け持つ |
 | プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |

@@ -51,7 +51,8 @@
         "failure": "Failed",
         "login": "Log in again",
         "permission": "Permission",
-        "browser": "Browser approval"
+        "browser": "Browser approval",
+        "interrupted": "Interrupted"
       }
     },
     "account": {
@@ -334,7 +335,7 @@
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
-      "runtime_outdated": "The nd runtime on the machine is too old to receive secrets or run consultations. Update the nd runtime on the machine, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations or continuing runs). Update it on the machine, then try again",
       "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
       "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
       "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
@@ -358,7 +359,8 @@
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
-      "value_too_long": "The value is too long. Keep it within 4,096 bytes"
+      "value_too_long": "The value is too long. Keep it within 4,096 bytes",
+      "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again"
     }
   },
   "held": {
@@ -423,7 +425,9 @@
       },
       "actions": {
         "filter": "Filter by project",
-        "filterKind": "Filter by kind"
+        "filterKind": "Filter by kind",
+        "continueRun": "Continue the run",
+        "dismissRun": "Remove from list"
       },
       "items": {
         "waiting": "Waiting for you",
@@ -447,7 +451,8 @@
         "permission": "The terminal on your machine is waiting for a choice",
         "browser": "A command is waiting for approval in a browser",
         "failure": "Failed issue",
-        "login": "Log in again"
+        "login": "Log in again",
+        "interrupted": "Interrupted run"
       },
       "blocks": {
         "design": "Work on this issue does not start until you answer",
@@ -460,11 +465,14 @@
         "permission": "The conversation is stopped until you choose in the terminal",
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
-        "login": "The session cannot start until you log in again"
+        "login": "The session cannot start until you log in again",
+        "interrupted": "This issue does not continue until you act. The conversation can continue",
+        "elsewhere": "You cannot act on this from the list. Check the run details or the conversation"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
-        "sent": "Answer to \"{{title}}\" sent"
+        "sent": "Answer to \"{{title}}\" sent",
+        "dismissed": "Removed \"{{title}}\" from the list"
       },
       "detail": {
         "back": "Back to the list",
@@ -482,7 +490,19 @@
         "noReason": "No reason was received. Check the run details",
         "openRun": "Open the run details",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
-        "openLogin": "Open the preparation screen"
+        "openLogin": "Open the preparation screen",
+        "interrupted": {
+          "stop": "Interrupted because the session was stopped. You can continue from where it stopped",
+          "lost": "Interrupted because the process ended partway. You can continue from where it stopped"
+        },
+        "resumeFirst": "The session is stopped. Resume the session first to continue this run",
+        "continued": {
+          "starting": "Continuing the run on the machine",
+          "started": "The run is continuing. It leaves this list once it is reported as running",
+          "sent": "Asked the machine to continue the run"
+        },
+        "dismissNote": "Removing it does not change the run record, the issue or the pull request. It comes back if the run moves and stops again",
+        "dismissed": "Removed from the list"
       }
     },
     "decision": {
@@ -2430,7 +2450,7 @@
         "auth_stopped": "Stopped because sign-in expired",
         "verifying": "Awaiting verification",
         "done": "Done",
-        "lost": "Ended partway",
+        "lost": "Interrupted",
         "paused": "Paused",
         "skipped_closed": "Skipped because it was closed"
       },

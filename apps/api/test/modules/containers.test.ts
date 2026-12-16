@@ -27,7 +27,7 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
   const change = (kind: "stop" | "resume" | "delete", session_id: string, item: object = {}, principal = human(OWNER)) => w.call(principal, `session_containers.${kind}`, { machine_id: MCH, session_id, ...item }, false);
   const list = async (principal = human(OWNER)) => (await w.read(principal, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const handed = (withTeams = true, withSecrets = true) => sessionInstructions(w.db, machineRow(), { withTeams, withSecrets, withConsultations: true, nowMs: w.now.ms });
+  const handed = (withTeams = true, withSecrets = true) => sessionInstructions(w.db, machineRow(), { withTeams, withSecrets, withConsultations: true, withRuns: true, nowMs: w.now.ms });
   const instructions = async () => (await handed(false)).instructions;
   const use = (team_id: string, value: "on" | "off_keep" | "off_stop", principal = human(OWNER)) => w.call(principal, "machine_teams.update", { machine_id: MCH, team_id, use: value }, false);
   // 今の指示を受けた世代で知らせる
@@ -355,5 +355,91 @@ describe("セッションのキュー", () => {
     await at.change("delete", a);
     expect(await at.report(a, { kind: "deleted" })).toEqual(["recorded"]);
     expect((await read(at, a)).items).toEqual([]);
+  });
+});
+
+describe("止まった実行の対処（#865）", () => {
+  const AT = "2026-01-01T00:00:00.000Z";
+  const runOf = (over: Partial<HeartbeatQueue["queue"]["runs"][number]> = {}) => ({ repo: "-", issue: 567, result: "lost", step: "merge", reason: null, pr: 9, usd: 1, started_at: null, updated_at: AT, steps: null, ...over });
+  const stopped = async (options: { over?: Parameters<typeof runOf>[0]; version?: string } = {}) => {
+    const at = setup();
+    at.machine(MCH, OWNER, { containers: "ready", runtime_version: options.version ?? "0.11.0" });
+    const session = (await at.running()) as Id<"ses">;
+    const send = (over: Parameters<typeof runOf>[0] = {}) => queuesHeartbeat(at.db, MCH, [{ session_id: session, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [runOf(over)] } }], at.now.ms);
+    await send(options.over);
+    const act = (verb: "continue" | "dismiss", item: object = {}, principal = human(OWNER)) => at.call(principal, `session_runs.${verb}`, { machine_id: MCH, session_id: session, issue: 567, updated_at: AT, ...item }, false);
+    const row = async () => (await at.list())[0] as Record<string, unknown>;
+    return { ...at, session, send, act, row };
+  };
+
+  it("続きを流す指示を 1 つだけ残し、始まったことを一覧に返す。セッションは動いたままにする", async () => {
+    const at = await stopped();
+    expect(await at.act("continue")).toMatchObject({ ok: true, item: { state: "running" } });
+    expect(await at.act("continue")).toMatchObject({ ok: true });
+    expect(await at.instructions()).toEqual([{ session_id: at.session, generation: 2, kind: "run", repository: "acme/Web", branch: null, confirmed: null, issue: 567 }]);
+    expect(await at.row()).toMatchObject({ state: "running", continued_run: { issue: 567, run_updated_at: AT, state: "starting" } });
+    // 扱えない前の版の nd ランタイムには渡さない
+    expect((await sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: false, nowMs: at.now.ms })).instructions).toEqual([]);
+    expect(await at.report(at.session, { kind: "run_started" })).toEqual(["recorded"]);
+    expect(await at.row()).toMatchObject({ state: "running", step: null, continued_run: { state: "started", problem: null } });
+    expect(await at.instructions()).toEqual([]);
+  });
+
+  it("始められなければ理由を残し、セッションは動いたままで、やり直せる。途中で停止を指示しても失敗として残る", async () => {
+    const at = await stopped();
+    await at.act("continue");
+    await at.report(at.session, { kind: "failed", step: "run", problem: { code: "run_not_started", text: "tmux" } });
+    expect(await at.row()).toMatchObject({ state: "running", continued_run: { state: "failed", problem: { code: "run_not_started", text: "tmux" } } });
+    expect(await at.act("continue")).toMatchObject({ ok: true });
+    await at.change("stop", at.session);
+    expect(await at.row()).toMatchObject({ state: "stopping", continued_run: { state: "failed" } });
+  });
+
+  it.each([
+    ["画面が見た後に動いた実行", {}, { updated_at: "2026-01-01T00:00:01.000Z" }],
+    ["止まっていない実行", { result: "running" }, {}],
+    ["ほかのリポジトリの実行", { repo: "other" }, {}],
+    ["無い実行", {}, { issue: 1 }],
+  ])("%sは、続きを流さず、外しもしない", async (_name, over, item) => {
+    const at = await stopped({ over });
+    expect(await at.act("continue", item)).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.act("dismiss", item)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("止まっているセッションでは続きを流さない。外した時刻まで隠すので、止まる間に進んだ最終更新が後から届いても戻らない", async () => {
+    const at = await stopped({ over: { result: "running" } });
+    await at.change("stop", at.session);
+    await at.report(at.session, { kind: "stopped" });
+    expect(await at.act("continue")).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.act("dismiss")).toMatchObject({ ok: true });
+    expect(await at.row()).toMatchObject({ dismissed_runs: [{ issue: 567, until: new Date(at.now.ms).toISOString() }] });
+  });
+
+  it("古い版の nd ランタイムのマシンでは、更新を求める", async () => {
+    expect(await (await stopped({ version: "0.10.0" })).act("continue")).toEqual(refusal(409, "runtime_outdated"));
+  });
+
+  it("外した実行を持ち主の一覧に返し、キューの記録は変えない。もう一度止まって外すと、新しい最終更新に替わる", async () => {
+    const at = await stopped();
+    const queue = () => at.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: at.session });
+    const before = await queue();
+    expect(await at.act("dismiss")).toMatchObject({ ok: true });
+    expect(await at.act("dismiss")).toMatchObject({ ok: true });
+    expect(await at.row()).toMatchObject({ state: "running", dismissed_runs: [{ issue: 567, until: AT }] });
+    expect(await queue()).toEqual(before);
+    expect(await at.instructions()).toEqual([]);
+    const later = "2026-01-01T01:00:00.000Z";
+    await at.send({ updated_at: later });
+    await at.act("dismiss", { updated_at: later });
+    expect(await at.row()).toMatchObject({ dismissed_runs: [{ issue: 567, until: later }] });
+  });
+
+  it("続きを流す・外すは、持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {
+    const at = await stopped();
+    for (const verb of ["continue", "dismiss"] as const) {
+      expect(await at.act(verb, {}, human(MEMBER))).toEqual(NOT_FOUND);
+      expect(await at.act(verb, {}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    }
+    expect(await at.row()).toMatchObject({ continued_run: null, dismissed_runs: [] });
   });
 });

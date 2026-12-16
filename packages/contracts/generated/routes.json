@@ -617,6 +617,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_runs/continue",
+    "operation": "session_runs.continue",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_runs/dismiss",
+    "operation": "session_runs.dismiss",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/consultations/create",
     "operation": "consultations.create",
     "endpoint": "user"

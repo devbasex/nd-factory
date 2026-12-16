@@ -48,6 +48,8 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
   name: null,
   repository_facts: null,
   consultation: null,
+  continued_run: null,
+  dismissed_runs: [],
   state: "running",
   step: null,
   problem: null,

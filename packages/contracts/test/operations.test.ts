@@ -105,6 +105,8 @@ const SHAPED: readonly string[] = [
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.delete",
+  "session_runs.continue",
+  "session_runs.dismiss",
   "consultations.create",
   "consultations.push",
   "ndf_auths.get",
@@ -198,12 +200,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 117 と自分向けの 27 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(117);
+  it("利用者向けの 119 と自分向けの 27 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(119);
     expect(SELF_ROUTES).toHaveLength(27);
-    expect(userOps).toHaveLength(117);
+    expect(userOps).toHaveLength(119);
     expect(selfOps).toHaveLength(27);
-    expect(OPERATIONS).toHaveLength(144);
+    expect(OPERATIONS).toHaveLength(146);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -244,7 +246,7 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F39 は ndf設定を読む操作（#752）、F40 は開発コンテナの一覧を読む操作（#792）、F43 は仕事のリポジトリの登録とテーマを読む操作（#813）、F44 はシークレットの操作（#754）
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）と止まった実行の操作（#865）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F39 は ndf設定を読む操作（#752）、F40 は開発コンテナの一覧を読む操作（#792）、F43 は仕事のリポジトリの登録とテーマを読む操作（#813）、F44 はシークレットの操作（#754）
   it("やめた F9・F10・F13 を除く F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15, 16, 17, 18, 19, 20, 24, 25]) expect(features.has(`F${n}`)).toBe(true);
@@ -378,6 +380,8 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "session_containers.stop": ["session_id"],
   "session_containers.resume": ["session_id"],
   "session_containers.delete": ["session_id"],
+  "session_runs.continue": ["session_id", "issue"],
+  "session_runs.dismiss": ["session_id", "issue"],
   "consultations.create": "item",
   "consultations.push": ["session_id"],
   "ndf_auths.delete": "item",
@@ -450,9 +454,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 71 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 73 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(71);
+    expect(shapedWrites).toHaveLength(73);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });
