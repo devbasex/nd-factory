@@ -11,13 +11,16 @@ declare const __PRECACHE__: string[];
 declare const __VERSION__: string;
 
 type Waitable = { waitUntil(done: Promise<unknown>): void };
+// 対応しないブラウザーには無い
+type RouteAdder = { addRoutes?(rule: { condition: { requestMethod: string }; source: "network" }): Promise<void> };
 type Scope = {
   location: { origin: string };
   fetch: typeof fetch;
   skipWaiting(): Promise<void>;
   clients: { claim(): Promise<void>; openWindow(url: string): Promise<unknown> };
   registration: { showNotification(title: string, options: NotificationOptions): Promise<void> };
-  addEventListener(type: "install" | "activate", listener: (event: Waitable) => void): void;
+  addEventListener(type: "install", listener: (event: Waitable & RouteAdder) => void): void;
+  addEventListener(type: "activate", listener: (event: Waitable) => void): void;
   addEventListener(type: "fetch", listener: (event: { request: Request; respondWith(r: Promise<Response>): void }) => void): void;
   addEventListener(type: "push", listener: (event: Waitable & { data: { json(): unknown } | null }) => void): void;
   addEventListener(type: "notificationclick", listener: (event: Waitable & { notification: { data: unknown; close(): void } }) => void): void;
@@ -82,7 +85,12 @@ async function config(): Promise<Response> {
   return saved ?? read.response ?? Response.error();
 }
 
-sw.addEventListener("install", (event) => event.waitUntil(install()));
+sw.addEventListener("install", (event) => {
+  // API の要求（POST）を、この Service Worker に通さない。次の版の skipWaiting と fetch のイベントが重なると、
+  // Chrome は切り替えを止めたままにし、頼み直しても要求が途絶えても進まない。足せなくても、動きは変わらない
+  event.addRoutes?.({ condition: { requestMethod: "POST" }, source: "network" }).catch(() => {});
+  event.waitUntil(install());
+});
 sw.addEventListener("activate", (event) => event.waitUntil(activate()));
 
 sw.addEventListener("fetch", (event) => {
