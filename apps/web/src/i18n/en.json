@@ -2634,6 +2634,7 @@
       "slotsNoLimit": "Running at once {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
       "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Waiting",
+      "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",

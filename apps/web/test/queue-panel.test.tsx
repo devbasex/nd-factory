@@ -288,6 +288,19 @@ describe("行と帯の進み（#761）", () => {
     expect(band({ ...queue, command: "supervisor" })).toBe("待機中 0");
   });
 
+  it.each([
+    ["キュー", runOnly(run(9, "running"))],
+    ["実行", queueOf({ command: "supervisor" })],
+    ["キュー（動いている実行も無い）", runOnly()],
+  ])("%sの読み取りに失敗したら、更新も始め方も案内せず、待機中 0 と言い切らない（#905）", (_name, read) => {
+    const queue: SessionQueue = { ...read, unread: true };
+    const host = panel(queue);
+    expect(host.querySelector('[data-part="queue-unread"]')).not.toBeNull();
+    expect(host.querySelector('[data-part="queue-no-waiting"], [data-part="queue-empty"]')).toBeNull();
+    expect(host.textContent).not.toContain("12.4.0");
+    expect(render(<QueueBand queue={queue} search="" session={true} onOpen={() => {}} />).host.querySelector('[data-group="waiting"]')?.textContent).toBe("待機中 不明");
+  });
+
   it("止まった Issue を流し直してスロットの空きを待つ間は、待機中に置き、前の失敗の理由を出さない（#869）", () => {
     const queue = queueOf({ command: "supervisor", items: [item("#1", "stuck", { reason: "検査が落ちた" })], runs: [run(1, "queued", { position: 2, reason: "スロットの空きを待っています" })] });
     expect(queueView(queue).groups.waiting).toMatchObject([{ name: "#1", position: 2, reason: "スロットの空きを待っています" }]);

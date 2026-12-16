@@ -136,7 +136,7 @@ export function QueuePanelBody({ queue, receivedAt, stopped, search, now }: { qu
       </p>
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
       {view.paused || (stopped && queue.state !== null) ? <p className="nd-note" data-part="queue-paused">{stopped ? t("local.queue.pausedStopped") : t("local.queue.pausedRunning", { command })}</p> : null}
-      {ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
+      {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
       {GROUPS.map((group) =>
         view.groups[group].length === 0 ? null : (
           <section key={group} data-group={group} aria-label={t(`local.queue.group.${group}`)}>
