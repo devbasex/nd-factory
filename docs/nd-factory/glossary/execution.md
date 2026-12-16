@@ -14,7 +14,7 @@
 | 実行の設定 | — | チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置く。ホステッドの実行とオーガナイザーは、始める時に実行の場所と推論の手段だけを写す。使う持ち込みのキーは写さず、ホステッドの `byok` の実行について、ランナーがそのときのチームの行から読む | — | — | `docs/nd-factory/detail/users-and-teams.md` |
 | 端末キー | — | nd ランタイムが初期化（`nd-runtime init`）か、コマンド 1 つの登録（`nd-runtime setup`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないときは状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 推論の中継 | — | claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。ホステッドのオーガナイザーの実行と、隔離した実行で使う | — | — | `docs/nd-factory/detail/machine-security.md` |
-| セッションのコンテナ | — | 画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf queue・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
+| セッションのコンテナ | — | 画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 開発コンテナ | — | 利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | Docker のサイドカー | — | docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない | — | — | `docs/nd-factory/detail/machines.md` |
 | 認証ボリューム | — | Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする | — | — | `docs/nd-factory/detail/machines.md` |
@@ -22,10 +22,11 @@
 | ログインの待ちのコンテナ | — | 画面からの Claude アカウントの追加で、NDF が 1 段目で残す認証コードの待ちを 2 段目まで生かしておく、認証ボリュームだけをマウントしたコンテナ。ログイン 1 回に 1 つで、2 段とも `docker exec` で打つ。2 段目が済むか・取り消すか・10 分の期限で消え、nd ランタイムを起こし直した後の残りも消す | — | — | `docs/nd-factory/detail/machines.md` |
 | 登録コード | — | 手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 確認コード | — | マシンの登録で、見つかった端末が本人のものかを確認するために画面にだけ出す 6 桁の数字。ターミナルで打ってもらい、端末キーに結び付けて照合する | — | — | `docs/nd-factory/detail/machines.md` |
-| キュー | — | 1 つのコンテナの `ndf queue` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの | スプリント | — | `docs/nd-factory/detail/runner.md` |
+| キュー | — | 1 つのコンテナの `ndf supervisor` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの | スプリント | — | `docs/nd-factory/detail/runner.md` |
+| 中断 | — | Issue の実行が、工程の失敗でなく途中で終わったこと。セッションの停止で止めたものと、進めていたプロセスが消えたものを指す。人が止めたキューも「中断」と出す。止まった工程から続けられる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | Issue の実行 | — | キューか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す | レーン | — | `docs/nd-factory/detail/runner.md` |
 | 待機中 | — | キューの中の Issue が、空きかほかの Issue の完了を待っている状態 | — | — | `docs/nd-factory/detail/web-foundation.md` |
-| 再実行 | — | 失敗した Issue の実行を、止まった工程から続ける操作 | — | — | `docs/nd-factory/detail/web-foundation.md` |
+| 続きから実行 | — | 失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 同時実行の上限 | — | 同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない | — | — | `docs/nd-factory/detail/runner.md` |
 | 使用するチーム | — | 手元のマシンの持ち主が、そのマシンで開発してよいと決めたチーム。オンのチームのプロジェクトだけでセッションを始められる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 動作環境 | — | 手元のマシンでセッションを動かすために要るもの（Docker・Node.js・nd ランタイム・コンテナイメージ）と、その状態 | — | — | `docs/nd-factory/detail/web-routes.md` |

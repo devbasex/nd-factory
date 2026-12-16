@@ -159,7 +159,7 @@ describe("セッションへ渡すシークレット", () => {
     const plain = await w.started();
     await w.secret("team", "ACME_TOKEN", "team-value-1");
     const session = await w.started();
-    const handed = (withSecrets: boolean) => sessionInstructions(w.db, w.machineRow(), { withTeams: true, withSecrets, withConsultations: true, nowMs: w.now.ms });
+    const handed = (withSecrets: boolean) => sessionInstructions(w.db, w.machineRow(), { withTeams: true, withSecrets, withConsultations: true, withRuns: true, nowMs: w.now.ms });
     expect((await handed(true)).instructions).toMatchObject([{ session_id: plain }, { session_id: session, secrets: true }]);
     expect((await handed(false)).instructions.map((i) => i.session_id)).toEqual([plain]);
     expect((await w.read(ME, "session_containers.list", {})).items.find((s) => s["session_id"] === session)).toMatchObject({ state: "failed", step: "secrets", problem: { code: "runtime_outdated" } });

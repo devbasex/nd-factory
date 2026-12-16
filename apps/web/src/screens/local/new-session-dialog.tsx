@@ -4,6 +4,7 @@ import { generatePath, Link, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
@@ -11,8 +12,9 @@ import { readNdfAuths } from "../setup/setup-feed.ts";
 import { authsReady } from "../setup/setup-steps.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
-import { BLOCK_KEYS, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
+import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
+import { containerPath, useSessionName } from "./session-nav.tsx";
 import { useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
@@ -75,6 +77,9 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const [branch, setBranch] = useState("");
   const [name, setName] = useState("");
   const known = knownRepository(feed.containers, repo);
+  // 一覧に並ぶのは自分のセッションだけなので、ほかの人のものは当たらない
+  const existing = existingSession(feed.containers, repo);
+  const nameOf = useSessionName(feed);
   const authOf = useMachineAuths(client, feed.machines.map((m) => m.machine_id), online);
   const choices = machineChoices(feed.machines, project?.team_id ?? null, authOf);
   const [machineId, setMachineId] = useState("");
@@ -84,6 +89,12 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
   const secrets = useSecretChoice(client, project?.project_id, repo, online);
+
+  const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
+    onClose();
+    // 停止中なら、再開のボタンのある準備の画面へ移る
+    void navigate(kind === "interrupted" ? preparingPath(container.machine_id, container.session_id) : containerPath(feed, container));
+  };
 
   const start = () => {
     if (project === undefined || repo === "" || machine === undefined || !online || action.busy || secrets.reading) return;
@@ -122,6 +133,12 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
               </p>
             )}
           </>
+        )}
+        {existing === null ? null : (
+          <div className="nd-existing" role="status" data-part="existing-session" data-existing={existing.kind}>
+            <p>{t(`local.start.existing.${existing.kind}.note`, { name: nameOf(existing.container) })}</p>
+            <Button onClick={() => openExisting(existing)}>{t(`local.start.existing.${existing.kind}.action`)}</Button>
+          </div>
         )}
         {canCreate ? (
           <p>

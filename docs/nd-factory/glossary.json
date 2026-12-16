@@ -456,7 +456,7 @@
     {
       "term": "セッションのコンテナ",
       "context": "execution",
-      "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf queue・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの",
+      "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -670,7 +670,7 @@
     {
       "term": "開始の画面",
       "context": "local",
-      "meaning": "新しいセッションの準備が終わった会話の画面に出す、最初の作業の選び方。リポジトリの状態から次にすることを 1 つ勧め、ほかの作業と並べる。押すと指示の文が入力欄に入るだけで、送らない",
+      "meaning": "新しいセッションの準備が終わった会話の画面に出す、最初の作業の選び方。リポジトリの状態から次にすることを 1 つ勧め、ほかの作業と並べる。押すと指示の文が入力欄に入るだけで、送らない。ほかのセッションを開くか再開する勧めでは、そのセッションへ移り、今の空のセッションを片付ける",
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
@@ -682,7 +682,7 @@
     {
       "term": "要対応",
       "context": "local",
-      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ツールの許可・ブラウザーでの承認・失敗した実行があること。設定では、直さないと開発を始められない項目があること",
+      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ツールの許可・ブラウザーでの承認・失敗か中断した実行があること。設定では、直さないと開発を始められない項目があること",
       "deprecated": [
         "返事待ち"
       ],
@@ -715,11 +715,17 @@
     {
       "term": "キュー",
       "context": "execution",
-      "meaning": "1 つのコンテナの `ndf queue` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの",
+      "meaning": "1 つのコンテナの `ndf supervisor` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの",
       "deprecated": [
         "スプリント"
       ],
       "source": "docs/nd-factory/detail/runner.md"
+    },
+    {
+      "term": "中断",
+      "context": "execution",
+      "meaning": "Issue の実行が、工程の失敗でなく途中で終わったこと。セッションの停止で止めたものと、進めていたプロセスが消えたものを指す。人が止めたキューも「中断」と出す。止まった工程から続けられる",
+      "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
       "term": "Issue の実行",
@@ -737,9 +743,9 @@
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
-      "term": "再実行",
+      "term": "続きから実行",
       "context": "execution",
-      "meaning": "失敗した Issue の実行を、止まった工程から続ける操作",
+      "meaning": "失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う",
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
@@ -785,7 +791,7 @@
     {
       "term": "リリースの確認",
       "context": "judgment",
-      "meaning": "`ndf queue` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
+      "meaning": "`ndf supervisor` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {

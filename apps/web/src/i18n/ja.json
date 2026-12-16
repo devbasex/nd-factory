@@ -51,7 +51,8 @@
         "failure": "失敗",
         "login": "再ログイン",
         "permission": "ツールの許可",
-        "browser": "ブラウザーでの承認"
+        "browser": "ブラウザーでの承認",
+        "interrupted": "中断"
       }
     },
     "account": {
@@ -334,7 +335,7 @@
       "claude_failed": "Claude を起動できませんでした。出力を読んでから、再開してください",
       "stop_failed": "コンテナを停止できませんでした。PC の Docker を確認してから、もう一度停止してください",
       "delete_failed": "コンテナを削除できませんでした。PC の Docker を確認してから、もう一度削除してください",
-      "runtime_outdated": "PC の nd ランタイムが古いため、シークレットの受け取りか相談を扱えません。PC で nd ランタイムを更新してから、やり直してください",
+      "runtime_outdated": "PC の nd ランタイムが古いため、この操作（シークレットの受け取り・相談・実行の続き）を扱えません。PC で nd ランタイムを更新してから、やり直してください",
       "repo_not_private": "リポジトリが GitHub で非公開（private）と確認できないため、相談と push を止めました。リポジトリの公開範囲を確認してから、やり直してください",
       "push_changed": "差分を確認した後に作業が進んだため、push しませんでした。差分をもう一度確認してください",
       "push_conflict": "GitHub のブランチに、この相談に無いコミットがあるため、push しませんでした。相談で変更を取り込んでから、やり直してください",
@@ -359,6 +360,7 @@
       "name_not_allowed": "この名前は、セッションの動作かログインに影響するため使えません。別の名前にしてください",
       "cloud_key_not_allowed": "長期間使えるクラウドのキーは登録できません。セッションの中で SSO を使ってログインしてください",
       "value_too_long": "値が長すぎます。4,096 バイト以内にしてください",
+      "run_not_started": "続きを始められませんでした。出力を読み、原因を直してから、もう一度「続きから実行」を押してください",
       "repository_is_document_place": "このリポジトリは、共有文書の置き場です。ほかの用途には登録できません"
     }
   },
@@ -424,7 +426,9 @@
       },
       "actions": {
         "filter": "プロジェクトで絞る",
-        "filterKind": "種類で絞る"
+        "filterKind": "種類で絞る",
+        "continueRun": "続きから実行",
+        "dismissRun": "一覧から削除"
       },
       "items": {
         "waiting": "あなたの回答や対処を待っているもの",
@@ -448,7 +452,8 @@
         "permission": "PC のターミナルが選択を待っています",
         "browser": "コマンドがブラウザーでの承認を待っています",
         "failure": "失敗した Issue",
-        "login": "再ログインが必要です"
+        "login": "再ログインが必要です",
+        "interrupted": "中断した実行"
       },
       "blocks": {
         "design": "回答するまで、この Issue の実装が始まりません",
@@ -461,11 +466,14 @@
         "permission": "ターミナルで選択するまで、会話が止まります",
         "browser": "承認するか期限が切れるまで、コマンドと会話が止まります",
         "failure": "対処するまで、この Issue は進みません。会話は続けられます",
-        "login": "ログインし直すまで、セッションを開始できません"
+        "login": "ログインし直すまで、セッションを開始できません",
+        "interrupted": "対処するまで、この Issue は進みません。会話は続けられます",
+        "elsewhere": "この一覧からは操作できません。実行の詳細か会話で確認してください"
       },
       "notes": {
         "answered": "「{{title}}」は回答済みになりました",
-        "sent": "「{{title}}」への回答を送信しました"
+        "sent": "「{{title}}」への回答を送信しました",
+        "dismissed": "「{{title}}」を一覧から削除しました"
       },
       "detail": {
         "back": "一覧に戻る",
@@ -483,7 +491,19 @@
         "noReason": "失敗の理由は届いていません。実行の詳細を確認してください",
         "openRun": "実行の詳細を開く",
         "login": "Claude か GitHub のログインが切れています。準備の画面で手順を確認し、ログインし直してください",
-        "openLogin": "準備の画面を開く"
+        "openLogin": "準備の画面を開く",
+        "interrupted": {
+          "stop": "セッションの停止で中断しました。続きから再開できます",
+          "lost": "実行していたプロセスが途中で終わり、中断しました。続きから再開できます"
+        },
+        "resumeFirst": "セッションが停止しています。続きを実行するには、先にセッションを再開してください",
+        "continued": {
+          "starting": "PC で続きを始めています",
+          "started": "続きの実行を始めました。実行中になると、この一覧から消えます",
+          "sent": "続きを実行するよう PC に指示しました"
+        },
+        "dismissNote": "一覧から削除しても、実行の記録・Issue・PR は変わりません。もう一度動いて止まると、また表示します",
+        "dismissed": "一覧から削除しました"
       }
     },
     "decision": {
@@ -1453,7 +1473,148 @@
       "failed": "処理できませんでした",
       "nameTaken": "同じ名前のシークレットが既にあります。一覧から変更してください",
       "deleteTitle": "{{name}} を削除しますか",
-      "deleteBody": "削除すると元に戻せません。復元用のバックアップには最長 35 日残ります。漏れた値は、発行元のサービスでも無効にしてください"
+      "deleteBody": "削除すると元に戻せません。復元用のバックアップには最長 35 日残ります。漏れた値は、発行元のサービスでも無効にしてください",
+      "tools": {
+        "pickLead": "使うツールを選ぶと、発行の手順と入力の初期値が表示されます。",
+        "search": "ツールを検索",
+        "found": "{{count}} 件のツール",
+        "notFound": "当てはまるツールがありません。「その他」を選ぶと、自由に入力できます",
+        "other": "その他",
+        "otherNote": "名前・渡し方・渡すときを、自分で決めて入力します。",
+        "repick": "ツールを選び直す",
+        "addOf": "{{name}} のシークレットを登録",
+        "how": "発行の手順",
+        "scope": "おすすめの権限",
+        "reason": "登録できない理由",
+        "instead": "代わりの方法",
+        "openSite": "{{host}} を開く",
+        "loginNote": "{{name}} のログインは、シークレットではなく「NDF の認証」で登録します。すべてのセッションで使えます。",
+        "openLogin": "NDF の認証を開く",
+        "include": "この値も登録する",
+        "entryDone": "登録しました",
+        "partial": "登録できた値は、もう一度送信しません。残りの値を確認して「登録」を押してください",
+        "taken": "{{name}} は既に登録されています。値を更新するには、登録済みのシークレットを変更してください",
+        "size": "値の大きさ: {{bytes}} / {{max}} バイト",
+        "tooBig": "上限の {{max}} バイトを超えています。必要な項目だけ（AWS の設定ファイルなら、使う profile だけ）に減らしてください",
+        "groups": {
+          "cloud": "クラウド",
+          "ai": "AI",
+          "package": "パッケージ",
+          "work": "業務",
+          "connection": "接続",
+          "login": "「NDF の認証」でログインするもの",
+          "refused": "登録できないもの"
+        },
+        "items": {
+          "aws_sso": {
+            "name": "AWS（SSO の設定）",
+            "how": "PC で aws configure sso を実行し、できた設定ファイル（通常は ~/.aws/config）の中身を値に貼り付けます。使う前に、セッションの中で aws sso login --use-device-code --profile <プロファイル名> を実行します。AWS CLI が必要です。",
+            "scope": "読み取りだけの許可セットの profile を使ってください。必要な profile だけを残し、アクセスキーは含めないでください。"
+          },
+          "gcp_adc": {
+            "name": "Google Cloud（ユーザーの ADC）",
+            "how": "PC で gcloud auth application-default login を実行し、できた application_default_credentials.json の中身を値に貼り付けます。",
+            "scope": "必要なプロジェクトの閲覧者など、読み取りだけのロールを持つアカウントでログインしてください。使い終えたら gcloud auth application-default revoke で無効にします。"
+          },
+          "gcp_project": {
+            "name": "Google Cloud のプロジェクト・Vertex AI",
+            "how": "プロジェクト ID は Google Cloud コンソールで確認します。GOOGLE_CLOUD_LOCATION は使用するリージョンか global、GOOGLE_GENAI_USE_VERTEXAI は true にします。",
+            "scope": "どれも設定の値で、権限は含みません。認証には「Google Cloud（ユーザーの ADC）」も登録してください。"
+          },
+          "openai": {
+            "name": "OpenAI API",
+            "how": "API keys の画面で、このプロジェクト専用のキーを作成します。値が表示されるのは作成したときだけです。",
+            "scope": "権限は Restricted にして、使う API だけを許可してください。プロジェクトに利用額の上限も設定してください。"
+          },
+          "gemini": {
+            "name": "Gemini API",
+            "how": "Google AI Studio の API キーの画面で作成します。",
+            "scope": "キーを Gemini API だけに制限し、専用の Google Cloud プロジェクトで作成してください。"
+          },
+          "context7": {
+            "name": "Context7",
+            "how": "ダッシュボードの API Keys で作成します。",
+            "scope": "ライブラリの文書の検索に使います。用途ごとに別のキーを作成すると、個別に無効にできます。"
+          },
+          "devin": {
+            "name": "Devin",
+            "how": "Devin の設定で、サービスユーザーの API キーを発行します。組織の ID も同じ設定の画面で確認します。",
+            "scope": "個人のトークンではなく、必要な操作だけを許可したサービスユーザーのキーを使ってください。"
+          },
+          "npm": {
+            "name": "npm（トークン）",
+            "how": "npm の Access Tokens の画面で、Granular Access Token を作成します。プロジェクトの .npmrc から ${NPM_TOKEN} で参照します。",
+            "scope": "インストールだけなら Read-only にします。公開に使う場合は、対象のパッケージだけに絞り、短い有効期限を設定してください。"
+          },
+          "npmrc": {
+            "name": "npm（.npmrc のファイル）",
+            "how": "レジストリの URL とトークンを含む .npmrc の中身を、そのまま値に貼り付けます。npm がユーザーの設定ファイルとして読みます。",
+            "scope": "トークンは、インストールだけなら Read-only にします。使わないレジストリの行は削除してください。"
+          },
+          "pypi": {
+            "name": "PyPI",
+            "how": "PyPI の API token の画面で作成します。uv publish がこの名前を読みます。",
+            "scope": "Scope は、公開するプロジェクト 1 つだけに絞ってください。"
+          },
+          "packagist": {
+            "name": "Packagist",
+            "how": "Packagist のプロフィールの画面で API トークンを確認します。API を呼び出すときは、ユーザー名も必要です。",
+            "scope": "読み取りだけなら SAFE のトークンを使ってください。MAIN のトークンは、パッケージの管理に使う場合だけにします。"
+          },
+          "slack": {
+            "name": "Slack",
+            "how": "Slack App の OAuth & Permissions で必要な Bot Token Scopes を選び、ワークスペースにインストールして Bot User OAuth Token を取得します。チャンネルの ID はチャンネルの詳細で、チームの ID はブラウザーで開いた Slack の URL（T で始まる部分）で確認します。",
+            "scope": "投稿するだけなら chat:write だけを選びます。閲覧する場合だけ channels:read と channels:history を追加し、Bot は必要なチャンネルだけに招待してください。"
+          },
+          "redash": {
+            "name": "Redash",
+            "how": "Redash の URL と、クエリの画面かユーザーのプロフィールで確認した API キーを入力します。",
+            "scope": "1 つのクエリの結果だけを読むなら、Query API Key を使ってください。User API Key は、そのユーザーと同じ権限を持ちます。"
+          },
+          "redmine": {
+            "name": "Redmine",
+            "how": "Redmine の URL と、個人設定の画面（/my/account）に表示される API アクセスキーを入力します。管理者が REST API を有効にしている必要があります。",
+            "scope": "キーは、そのユーザーと同じ権限を持ちます。必要なプロジェクトの閲覧だけを許可したユーザーのキーを使ってください。"
+          },
+          "ssh": {
+            "name": "SSH の秘密鍵",
+            "how": "PC で ssh-keygen -t ed25519 を実行して専用の鍵を作成し、秘密鍵のファイルの中身を、最後の改行まで値に貼り付けます。ssh が自動で読む名前はないため、ssh -i \"$SSH_PRIVATE_KEY_FILE\" <ユーザー>@<ホスト> のように指定します。",
+            "scope": "普段使う鍵は登録せず、接続先ごとに専用の鍵にします。接続先の authorized_keys で、実行できるコマンドと接続元を制限してください。"
+          },
+          "kubernetes": {
+            "name": "Kubernetes",
+            "how": "PC で kubectl config view --minify --flatten を実行し、使う context だけの設定を値に貼り付けます。",
+            "scope": "クラスターの管理者ではなく、必要な namespace の閲覧だけを許可したアカウントの設定を使ってください。"
+          },
+          "database": {
+            "name": "データベース",
+            "how": "データベースの管理画面で接続用の URL を確認します。パスワードに記号が含まれる場合は、URL エンコードします。",
+            "scope": "本番ではなく開発用のデータベースに、必要なテーブルの読み取りだけを許可した専用のユーザーで接続してください。"
+          },
+          "github": {
+            "name": "GitHub"
+          },
+          "claude": {
+            "name": "Claude"
+          },
+          "codex": {
+            "name": "Codex"
+          },
+          "kiro": {
+            "name": "Kiro"
+          },
+          "aws_access_key": {
+            "name": "AWS のアクセスキー",
+            "reason": "アクセスキーには有効期限がなく、漏れても自動では止まらないため、登録できません。",
+            "how": "代わりに「AWS（SSO の設定）」を登録し、セッションの中で SSO にログインしてください。有効期限のある認証になります。"
+          },
+          "gcp_service_account_key": {
+            "name": "Google Cloud のサービスアカウントのキー",
+            "reason": "サービスアカウントのキーは長期間使え、漏れても自動では止まらないため、登録できません。",
+            "how": "代わりに「Google Cloud（ユーザーの ADC）」を登録してください。自動の処理には、キーを使わない Workload Identity 連携を、その処理を実行するサービスの側で設定します。"
+          }
+        }
+      }
     },
     "sharedDocuments": {
       "title": "共有文書の置き場",
@@ -2309,12 +2470,12 @@
         "interrupted": {
           "heading": "中断したキューがあります",
           "title": "停止中のセッションを再開する",
-          "note": "中断したところから続けます"
+          "note": "中断したところから続けます。再開した後に、この空のセッションは自動で削除します"
         },
         "runningElsewhere": {
           "heading": "別のセッションがキューを実行しています",
           "title": "そのセッションを開く",
-          "note": "進み具合の確認と、キューへの指示はそちらで行います"
+          "note": "進み具合の確認と、キューへの指示はそちらで行います。この空のセッションは自動で削除します"
         }
       },
       "other": {
@@ -2339,7 +2500,22 @@
       "nameNote": "空のままなら、作業フォルダの名前で表示します",
       "branchesUnknown": "このリポジトリのブランチの候補はまだ読めていません。名前を入力して始められます",
       "fixAuth": "NDF の認証を設定する",
-      "ndfMissing": "このリポジトリには NDF の設定がまだありません。セッションを始めて、最初に NDF のセットアップを依頼することをお勧めします"
+      "ndfMissing": "このリポジトリには NDF の設定がまだありません。セッションを始めて、最初に NDF のセットアップを依頼することをお勧めします",
+      "existing": {
+        "runningElsewhere": {
+          "note": "このリポジトリには、動いているセッション「{{name}}」があります。開けば、新しいセッションは作りません",
+          "action": "開く"
+        },
+        "interrupted": {
+          "note": "このリポジトリには、停止中のセッション「{{name}}」があります。再開すれば、新しいセッションは作りません",
+          "action": "再開へ進む"
+        }
+      },
+      "kept": {
+        "asked": "セッション「{{name}}」には発言があるため、削除せずに残しました",
+        "unsaved": "セッション「{{name}}」には未保存の変更があるため、削除せずに残しました",
+        "unchecked": "セッション「{{name}}」は、失う作業が無いことを確認できなかったため、残しました"
+      }
     },
     "machines": {
       "title": "所有PC",
@@ -2453,8 +2629,8 @@
       "slotsNoLimit": "同時実行 {{running}}",
       "over": "再開した Issue があるため、一時的に上限を超えています",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
-      "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf queue --resume を実行すると、中断したところから続きます",
-      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf queue --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
+      "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
+      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
@@ -2471,7 +2647,7 @@
         "auth_stopped": "認証切れで停止",
         "verifying": "確認待ち",
         "done": "完了",
-        "lost": "途中で終了",
+        "lost": "中断",
         "paused": "中断",
         "skipped_closed": "クローズ済みのためスキップ"
       },

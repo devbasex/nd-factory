@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
 import {
   QUEUE_ITEMS_MAX,
   QUEUE_OUTPUT_MAX,
@@ -15,13 +16,14 @@ import {
   type SessionQueue,
   sessionQueue,
 } from "@nd-factory/contracts/rows/local";
+import { NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import type { Mask } from "./session-secrets.ts";
 
-// セッションのコンテナの中のキュー（`ndf queue --status`）と実行（`ndf run --status`）を読み、送る形にする
+// セッションのコンテナの中のキュー（`ndf supervisor --status`）と実行（`ndf run --status`）を読み、送る形にする
 // （docs/nd-factory/detail/machines.md の「セッションのキュー」）。
 // 送るのは決めた項目だけで、パス（リポジトリはディレクトリの名前にする）・アカウント・判断の記録は載せない。人の読む文は伏せてから切る。
 // NDF の状態の語は訳さずに送る。項目を持たない前の NDF では、その項目を null にし、読めたものだけで出す
@@ -43,6 +45,18 @@ const IN_REPO = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && exec ndf --output-format
 const ISSUE_TITLE = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && exec gh issue view "$1" --json title';
 /** 1 回に題を読む Issue の数の上限。読めた題は覚えるので、残りは次の回に読む */
 const TITLES_MAX = 5;
+
+/** 止まった実行の Issue と PR の状態を 1 行ずつ出す。PR が無ければ Issue だけ */
+const RUN_STATES = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && gh issue view "$1" --json state --jq .state && { [ -z "$2" ] || gh pr view "$2" --json state --jq .state; }';
+/** 1 回に状態を読む実行の数の上限と、読み直すまでの長さ（ミリ秒）。GitHub の呼び出しの上限を使い切らないため */
+const STATES_MAX = 5;
+const STATES_EVERY_MS = 5 * 60_000;
+/** セッションの停止で止めた実行の記録（session.sh の stop が書く）の末尾 */
+const INTERRUPTED = "tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
+
+/** セッションごとに覚えておく、GitHub から読めた値。settled は、Issue が閉じたか PR がマージされたか */
+export type IssueFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean }> };
+export const newIssueFacts = (): IssueFacts => ({ titles: new Map(), states: new Map() });
 
 const looseText = z.string().nullish().catch(null);
 const looseInt = z.int().nullish().catch(null);
@@ -194,9 +208,15 @@ async function readJson(exec: Exec, args: readonly string[]): Promise<{ ok: true
   return { ok: true, json };
 }
 
-/** キューの部分。`ndf queue` を知らない版なら、計画の無いキュー。読めなければ null */
-async function readPlan(exec: Exec): Promise<Pick<SessionQueue, "status_version" | "state" | "concurrency" | "running" | "items"> | null> {
-  const read = await readJson(exec, ["--output-format=json", "queue", "--status"]);
+/** キューの部分。`ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー。読めなければ null */
+async function readPlan(exec: Exec): Promise<Pick<SessionQueue, "command" | "status_version" | "state" | "concurrency" | "running" | "items"> | null> {
+  const [name, before] = NDF_SUPERVISOR_NAMES;
+  let command: NdfSupervisorName = name;
+  let read = await readJson(exec, ["--output-format=json", command, "--status"]);
+  if (!read.ok && read.refused) {
+    command = before;
+    read = await readJson(exec, ["--output-format=json", command, "--status"]);
+  }
   if (!read.ok) return read.refused ? { status_version: "none", state: null, concurrency: null, running: null, items: [] } : null;
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return null;
@@ -204,6 +224,7 @@ async function readPlan(exec: Exec): Promise<Pick<SessionQueue, "status_version"
   const planned = items.flatMap((raw) => queueItemOf(raw) ?? []).slice(0, QUEUE_ITEMS_MAX);
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
+    command,
     status_version: cut(JSON.stringify(metrics.status_version ?? null), 64),
     state: empty || metrics.state == null ? null : word(metrics.state),
     concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,
@@ -248,11 +269,40 @@ async function readTitles(exec: Exec, issues: readonly number[], titles: Map<num
   );
 }
 
+/** 止まった実行の Issue が閉じたか PR がマージされたかを、間を空けて読み、`states` に覚える。読めなければ前の値のまま */
+async function readStates(exec: Exec, runs: readonly QueueRun[], states: IssueFacts["states"], nowMs: number): Promise<void> {
+  const due = runs.filter((run) => nowMs - (states.get(run.issue)?.at ?? Number.NEGATIVE_INFINITY) >= STATES_EVERY_MS).slice(0, STATES_MAX);
+  await Promise.all(
+    due.map(async ({ issue, pr }) => {
+      const result = await exec.run(["sh", "-c", RUN_STATES, "sh", String(issue), pr === null ? "" : String(pr)]);
+      const [issueState, prState] = result?.code === 0 ? result.stdout.trim().split("\n") : [];
+      const known = states.get(issue)?.settled ?? false;
+      states.set(issue, { at: nowMs, settled: issueState === undefined ? known : issueState === "CLOSED" || prState === "MERGED" });
+    }),
+  );
+}
+
+/** セッションの停止で止めた実行の鍵（`#<番号> <最終更新>`）。もう一度動けば最終更新が変わり、当たらなくなる */
+async function readInterrupted(exec: Exec): Promise<ReadonlySet<string>> {
+  const result = await exec.run(["sh", "-c", INTERRUPTED]);
+  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }) });
+  return new Set(
+    (result?.code === 0 ? result.stdout : "").split("\n").flatMap((text) => {
+      try {
+        const { name, updated_at } = line.parse(JSON.parse(text));
+        return [`${name} ${new Date(updated_at).toISOString()}`];
+      } catch {
+        return [];
+      }
+    }),
+  );
+}
+
 /**
- * 動いているセッションのコンテナの中のキューと実行を読む。`titles` は、このセッションで読めた題（呼ぶ側が持ち続ける）。キューも実行も読めなければ null（送らず、サーバーは前の値を保つ）。
+ * 動いているセッションのコンテナの中のキューと実行を読む。`facts` は、このセッションで GitHub から読めた値（呼ぶ側が持ち続ける）。キューも実行も読めなければ null（送らず、サーバーは前の値を保つ）。
  * `mask` は、このセッションに渡したシークレットの値を伏せる。止める合図のほかでは投げない
  */
-export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, titles: Map<number, string>, mask: Mask, signal?: AbortSignal): Promise<SessionQueue | null> {
+export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, { titles, states }: IssueFacts, mask: Mask, signal?: AbortSignal): Promise<SessionQueue | null> {
   const run = async (args: readonly string[]): Promise<CommandResult | null> => {
     // `ndf` と、題を読む `gh` のほかは打たない。リポジトリの中で打つものは、決まった 1 行のシェルに引数で渡す
     const command = args[0] === "sh" ? args : ["ndf", ...args];
@@ -273,12 +323,22 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   const titled = new Set((plan?.items ?? []).flatMap((item) => (item.title === null ? [] : [item.name])));
   const untitled = (found ?? []).map((run) => run.issue).filter((issue) => !titled.has(`#${issue}`));
   await readTitles(exec, untitled, titles);
+  const unfinished = (found ?? []).filter((run) => NDF_UNFINISHED_RESULTS.has(run.result));
+  await readStates(exec, unfinished, states, nowMs);
+  const interrupted = unfinished.some((run) => run.result === "stopped_by_user") ? await readInterrupted(exec) : new Set<string>();
   const runs: QueueRun[] = [];
   let detailed = 0;
   for (const run of found ?? []) {
     const wanted = detailed < DETAILS_MAX && DETAIL_RESULTS.has(run.result);
     if (wanted) detailed += 1;
-    runs.push({ ...run, repo: repoOf(run.issue), title: titles.get(run.issue) ?? null, steps: wanted ? await readSteps(exec, run.issue) : null });
+    runs.push({
+      ...run,
+      repo: repoOf(run.issue),
+      title: titles.get(run.issue) ?? null,
+      steps: wanted ? await readSteps(exec, run.issue) : null,
+      ...(run.result === "stopped_by_user" && interrupted.has(`#${run.issue} ${run.updated_at}`) ? { interrupted: true as const } : {}),
+      ...(unfinished.includes(run) && states.get(run.issue)?.settled === true ? { settled: true as const } : {}),
+    });
   }
   return sessionQueue.parse({ ...(plan ?? { status_version: "none", state: null, concurrency: null, running: null, items: [] }), runs });
 }

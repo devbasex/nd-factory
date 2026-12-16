@@ -85,7 +85,7 @@ describe("読み取りを残して返す", () => {
     const at = setup();
     const id = await at.session();
     const row = () => at.w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as never;
-    const done = async (kind: "running" | "deleted") => sessionReportsCreate(at.w.db, MCH, [{ session_id: id, generation: (await sessionInstructions(at.w.db, row(), { withTeams: false, withSecrets: true, withConsultations: true, nowMs: at.w.now.ms })).instructions[0]?.generation ?? 1, kind }], at.w.now.ms);
+    const done = async (kind: "running" | "deleted") => sessionReportsCreate(at.w.db, MCH, [{ session_id: id, generation: (await sessionInstructions(at.w.db, row(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: true, nowMs: at.w.now.ms })).instructions[0]?.generation ?? 1, kind }], at.w.now.ms);
     expect(await done("running")).toEqual(["recorded"]);
     await at.report({ reading: reading(id) });
     expect(await at.read(id)).toHaveLength(1);

@@ -21,6 +21,7 @@ import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { teamChoices } from "../screens/local/session-list.ts";
+import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { Bell } from "../screens/frame/bell.tsx";
@@ -471,6 +472,14 @@ function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppD
   return null;
 }
 
+// 空のセッションの片付け。画面を移っても続くよう、ログインの間に 1 つだけ置く
+function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; state: ReadyState; children: ReactNode }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  const cleanup = useSessionCleanup(client, io, useContext(SessionFeedContext));
+  return <SessionCleanupContext value={cleanup}>{children}</SessionCleanupContext>;
+}
+
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
@@ -564,7 +573,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       bar={<StatusLine online={online} facts={online ? feed.facts : null} />}
       banner={
         <>
-          {stale === null ? null : <UpdateNotice update={stale} />}
+          {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
+          {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
           <Banner online={online} />
         </>
       }
@@ -658,7 +668,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                 <FrameChoiceContext value={choice}>
                   <AllowedDomainsContext value={allowed.value}>
                     <AllowFailedContext value={allowed}>
-                      <RouterProvider router={router} />
+                      <SessionCleanupProvider deps={deps} state={state}>
+                        <RouterProvider router={router} />
+                      </SessionCleanupProvider>
                     </AllowFailedContext>
                   </AllowedDomainsContext>
                 </FrameChoiceContext>

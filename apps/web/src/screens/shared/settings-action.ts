@@ -50,7 +50,9 @@ export type SettingsActionOptions = {
 export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: SettingsActionOptions): SettingsAction {
   const { returnTo, routeProjectId = null, failed, reload, frame, rejectedKey = (_status, reason) => reasonKey(reason), changedIsDone = false } = options;
   const writer = useWriter(client, io, { returnTo, routeProjectId, ...(frame === undefined ? {} : { frame }) });
-  const [busy, setBusy] = useState(false);
+  // 送っている数。確定の後の処理が次を続けて送っても、前の送信の終わりで空いたことにしない
+  const [sending, setSending] = useState(0);
+  const busy = sending > 0;
   const [note, setNote] = useState<ActionNote | null>(null);
   const [rejected, setRejected] = useState<string | null>(null);
   const [left, setLeft] = useState<UnconfirmedWrite | null>(null);
@@ -110,14 +112,14 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   };
 
   const send = async (go: () => Promise<WriteOutcome>, done: MessageKey, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
-    setBusy(true);
+    setSending((count) => count + 1);
     setNote(null);
     try {
       settle(await go(), done, onConfirmed, pressed);
     } catch {
       setNote({ key: failed, alert: true });
     } finally {
-      setBusy(false);
+      setSending((count) => count - 1);
     }
   };
 

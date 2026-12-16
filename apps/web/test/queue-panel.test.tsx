@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
-import { isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
+import { failuresOf, isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
 import { render, unmountAll } from "./support/render.tsx";
 
 // 進捗の帯・パネル・実行の詳細（#625・#761）。値はどれも作り物
@@ -152,13 +152,21 @@ describe("新しい項目の無い古い NDF", () => {
     expect(host.querySelector('[data-part="run-no-steps"]')).not.toBeNull();
   });
 
-  it("ndf queue を持たない版でも、実行だけで出す。何も無ければ、始め方を案内する", () => {
+  it("案内するコマンドは、そのコンテナの NDF が受ける名前にする（#854）", () => {
+    const guides = (over: Partial<SessionQueue>) =>
+      [queueOf({ ...over, state: "paused", items: [item("#1", "queued")] }), queueOf({ ...over, state: null })].map((queue) => render(<QueuePanelBody queue={queue} receivedAt={null} stopped={false} search="" now={NOW} />).host.textContent);
+    for (const [over, name] of [[{}, "supervisor"], [{ command: "supervisor" }, "supervisor"], [{ command: "queue" }, "queue"]] as const) {
+      expect(guides(over)).toEqual([expect.stringContaining(`ndf ${name} --resume`), expect.stringContaining(`ndf ${name} --detach`)]);
+    }
+  });
+
+  it("ndf supervisor を持たない版でも、実行だけで出す。何も無ければ、始め方を案内する", () => {
     const runsOnly = queueOf({ status_version: "none", state: null, concurrency: null, runs: [run(9, "stopped")] });
     expect(queueCounts(runsOnly)).toEqual({ approval: 0, failed: 1, running: 0, waiting: 0 });
     const empty = queueOf({ status_version: "none", state: null });
     expect(queueCounts(empty)).toBeNull();
     const { host } = render(<QueuePanelBody queue={empty} receivedAt={null} stopped={false} search="" now={NOW} />);
-    expect(host.querySelector('[data-part="queue-empty"]')?.textContent).toContain("ndf queue --detach");
+    expect(host.querySelector('[data-part="queue-empty"]')?.textContent).toContain("ndf supervisor --detach");
     expect(render(<QueueBand queue={empty} search="" session={true} onOpen={() => {}} />).host.textContent).toContain("実行はありません");
     // 画面から始めたセッションのコンテナでなければ、帯を出さない
     expect(render(<QueueBand queue={null} search="" session={false} onOpen={() => {}} />).host.textContent).toBe("");
@@ -235,6 +243,12 @@ describe("行と帯の進み（#761）", () => {
     expect(textOf(host, "-/#4")).not.toContain("工程");
   });
 
+  it("同時実行の空きを待つ実行は、待機中に置き、理由を出す（#854）", () => {
+    const host = panel(runOnly(run(9, "queued", { step: null, started_at: null, reason: "同時に流す数のスロットが空くのを待っている（1 番目）" })));
+    expect(groupOf(host, "-/#9")).toBe("waiting");
+    for (const part of ["待機中", "1 番目"]) expect(textOf(host, "-/#9")).toContain(part);
+  });
+
   it("帯に、実行中の件数と今の工程を出す", () => {
     const { host } = render(<QueueBand queue={runOnly(run(9, "running", { step: "check", steps }))} search="" session={true} onOpen={() => {}} />);
     expect(host.textContent).toContain("実行中 1");
@@ -245,5 +259,32 @@ describe("行と帯の進み（#761）", () => {
     expect([run(1, "running"), run(1, "waiting"), run(1, "stopped"), run(1, "done")].map((r) => isQueueActive(runOnly(r)))).toEqual([true, true, false, false]);
     const waiting = [item("#1", "queued")];
     expect([queueOf({ items: waiting }), queueOf({ items: waiting, state: "paused" }), null].map(isQueueActive)).toEqual([true, false, false]);
+  });
+});
+
+describe("失敗と中断（#865）", () => {
+  const rowOf = (queue: SessionQueue) => ({ machine_id: "mch_1", session_id: "ses_1", queue, received_at: "2026-01-02T23:00:00.000Z" }) as unknown as Parameters<typeof failuresOf>[0];
+  const found = (queue: SessionQueue, stopped?: boolean) => failuresOf(rowOf(queue), stopped).map((f) => [f.name, f.interrupted]);
+
+  it("途中で消えた実行とセッションの停止で止めた実行を中断、工程で止まった実行を失敗とし、人が止めた実行は対処を待つものに数えない", () => {
+    const queue = queueOf({ runs: [run(1, "lost"), run(2, "stopped_by_user", { interrupted: true }), run(3, "stopped"), run(4, "stopped_by_user"), run(6, "running")] });
+    expect(found(queue)).toEqual([["#3", null], ["#1", "lost"], ["#2", "stop"]]);
+    const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} stopped={false} search="" now={NOW} />);
+    expect(textOf(host, "acme-app/#1")).toContain("中断");
+    expect(textOf(host, "acme-app/#1")).not.toContain("失敗");
+  });
+
+  it("セッションのコンテナが止まっていれば、最後に実行中と届いた実行も中断とする。キューの分は再開で続くので除く", () => {
+    expect(found(queueOf({ items: [item("#1", "running")], runs: [run(1, "running"), run(2, "running")] }), true)).toEqual([["#2", "stop"]]);
+  });
+
+  it("Issue が閉じたか PR がマージされた実行を除く", () => {
+    expect(found(queueOf({ runs: [run(1, "lost", { settled: true }), run(2, "stopped", { settled: true }), run(3, "lost")] }))).toEqual([["#3", "lost"]]);
+  });
+
+  it("キューの失敗した Issue も、続きの実行が始まれば実行中にする", () => {
+    const queue = queueOf({ items: [item("#1", "stuck")], runs: [run(1, "running")] });
+    expect(found(queue)).toEqual([]);
+    expect(queueCounts(queue)).toMatchObject({ failed: 0, running: 1 });
   });
 });
