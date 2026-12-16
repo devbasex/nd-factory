@@ -142,12 +142,22 @@ async function writeSettings(file: SettingsFile, value: Json): Promise<void> {
   await writeFileAtomic(file.path, next, mode);
 }
 
-/** hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽 */
-export async function prepareHook(written: string, io: Io): Promise<((call: string) => Promise<{ path: string; statusLine: boolean }>) | null> {
+/**
+ * 空いている間の自動要約を止める値。要約は利用者の指示と決定を落としうるので、引継ぎ文書に残す中継（ndf relay）の切り替えを先に起こす（#810）。
+ * 通常の自動要約は、中継が間に合わないときのために残す。既に値があれば変えない
+ */
+const withoutIdleCompaction = (settings: Json): Json => ({ idleCompaction: false, ...settings });
+
+/**
+ * hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽。
+ * `ownContainer` は nd ランタイムが作ったセッションのコンテナの設定か。利用者の開発コンテナでは、hook と statusLine のほかは足さない
+ */
+export async function prepareHook(written: string, ownContainer: boolean, io: Io): Promise<((call: string) => Promise<{ path: string; statusLine: boolean }>) | null> {
   const file = await readSettings(written, io);
   if (file === null) return null;
   return async (call) => {
-    await writeSettings(file, withHookAndStatusLine(file.value, call));
+    const settings = withHookAndStatusLine(file.value, call);
+    await writeSettings(file, ownContainer ? withoutIdleCompaction(settings) : settings);
     return { path: file.path, statusLine: !hasOtherStatusLine(file.value) };
   };
 }

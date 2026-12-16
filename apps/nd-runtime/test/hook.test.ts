@@ -494,6 +494,20 @@ describe("hook-install・hook-uninstall", () => {
     }
   });
 
+  it("セッションのコンテナでは、空いている間の自動要約を止める。利用者が書いた値は変えない（#810）", async () => {
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    await mkdir(join(relayRoot, id));
+    await writeFile(join(home, ".config", "nd-relay", "container-id"), `${id}\n`);
+    for (const [before, after] of [[{ model: "opus" }, false], [{ idleCompaction: true }, true], [{ idleCompaction: false }, false]] as const) {
+      await writeFile(settings, JSON.stringify(before));
+      expect((await run("hook-install", { script })).code).toBe(0);
+      const once = await read();
+      expect(JSON.parse(once)).toMatchObject({ ...before, idleCompaction: after });
+      expect((await run("hook-install", { script })).code).toBe(0);
+      expect(await read()).toBe(once);
+    }
+  });
+
   it("Homebrew の形ではリンクの側のパスを書き、古いパスの hook がある settings.json で打ち直すと hook が 1 つだけになる", async () => {
     const { cellarNode, bin, link } = await homebrewNode(home);
     expect((await run("hook-install", { script, execPath: cellarNode })).out.join("\n")).toContain("もう一度実行してください");
