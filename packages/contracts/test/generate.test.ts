@@ -118,6 +118,7 @@ const GENERATED = [
   `${DUMMY_DIR}/consultations.push.json`,
   `${DUMMY_DIR}/ndf_auths.get.json`,
   `${DUMMY_DIR}/ndf_auths.delete.json`,
+  `${DUMMY_DIR}/ndf_auths.update.json`,
   `${DUMMY_DIR}/ndf_auth_logins.create.json`,
   `${DUMMY_DIR}/ndf_auth_logins.code.json`,
   `${DUMMY_DIR}/ndf_auth_logins.cancel.json`,

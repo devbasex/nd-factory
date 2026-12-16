@@ -158,7 +158,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 
 ### 共有文書の置き場
 
-[共有文書](../shared-documents.md#置き場) を置く非公開リポジトリを、プロジェクトの設定で 1 つ決める（`shared_document_places.update`）。読む部分は [文書ビューア](documents.md#共有文書) にあり、文書を出す部分はまだ無い。
+[共有文書](../shared-documents.md#置き場) を置く非公開リポジトリを、プロジェクトの設定で 1 つ決める（`shared_document_places.update`）。読む部分は [文書ビューア](documents.md#共有文書)、文書を出す部分は [手元のマシン](machines.md#共有文書を出す) にある。
 
 | 決まり | 中身 |
 | --- | --- |

@@ -6,7 +6,7 @@ import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import type { ScreenReadView } from "../shared/read.ts";
-import { HtmlFrame } from "./html-frame.tsx";
+import { HtmlFrame, RunnableHtmlFrame } from "./html-frame.tsx";
 import { ID_PREFIX, type OpenDocument } from "./links.ts";
 import { type Heading, markdownTree } from "./markdown.ts";
 import { MarkdownView } from "./markdown-view.tsx";
@@ -62,13 +62,14 @@ export function ViewSwitch({ source, onChange }: { source: boolean; onChange: (s
 
 export type DocumentTo = (path: string, hash?: string, view?: "source") => string;
 
-type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo };
+type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo; runnable?: boolean };
 
-/** 読み終えた 1 つの文書の本文 */
-export function DocumentView({ text, format, title, source, open, documentTo }: ViewProps) {
+/** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか */
+export function DocumentView({ text, format, title, source, open, documentTo, runnable = false }: ViewProps) {
   const { t } = useI18n();
   const location = useLocation();
   const { path } = open;
+  const Frame = runnable ? RunnableHtmlFrame : HtmlFrame;
   const tree = useMemo(() => (format === "html" ? null : markdownTree(text, t("screens.documents.footnotes"))), [text, format, t]);
 
   // 見出しを指す URL ならその見出しへ、そうでなければ文書の先頭へ送る
@@ -91,7 +92,7 @@ export function DocumentView({ text, format, title, source, open, documentTo }: 
         {tree !== null ? (
           <MarkdownView tree={tree} open={open} documentTo={documentTo} />
         ) : format === "html" && !source ? (
-          <HtmlFrame key={`${open.commit} ${path}`} html={text} title={title} open={open} documentTo={documentTo} />
+          <Frame key={`${open.commit} ${path}`} html={text} title={title} open={open} documentTo={documentTo} />
         ) : (
           <p className="nd-plain">{text}</p>
         )}

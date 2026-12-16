@@ -945,7 +945,8 @@ describe("runCommand: セッションのコンテナの指示", () => {
     server.signer = null;
     server.sessionInstructions = [instruction({ generation: 2, kind: "stop" })];
     const before = server.paths.length;
-    await h.runFor(1_800_000);
+    // 間隔が上限の 60 秒に達した後も、何度も送り直すだけの長さ
+    await h.runFor(600_000);
     expect(server.paths.length).toBeGreaterThan(before);
     expect(server.paths.slice(before)).not.toContain("/v1/machine/session_instructions/list");
     expect(docker.containers.get(NAMES.container)?.running).toBe(true);
@@ -1115,6 +1116,76 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
   });
 });
 
+describe("共有文書の置き場（#862）", () => {
+  const place = (github_repo: string | null) => ({ web_origin: "https://nd.example.com", team_id: TEAM, project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo }) as const;
+  const RUNNING = [{ session_id: SES, state: "running" as const }];
+  const PLACE_FILE = "/opt/nd-session/nd-doc.json";
+  const calls = (docker: FakeDocker) => docker.calls.filter((c) => c.includes(PLACE_FILE));
+  const placed = (docker: FakeDocker) => docker.inputs.filter((c) => c.args.includes(PLACE_FILE)).map((c) => (c.input === "" ? null : (JSON.parse(c.input) as unknown)));
+
+  it("変わったときだけ置き直し、載らなくなれば消す。止まっているコンテナには触れない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    m.placeDocuments([{ session_id: SES, place: place(null) }], [{ session_id: SES, state: "stopped" }]);
+    expect(calls(docker)).toEqual([]);
+    for (const repository of [null, "acme/shared", "acme/shared"]) m.placeDocuments([{ session_id: SES, place: place(repository) }], RUNNING);
+    m.placeDocuments([], RUNNING);
+    expect(placed(docker)).toEqual([place(null), place("acme/shared"), null]);
+    expect(calls(docker).at(-1)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", PLACE_FILE, "/usr/local/bin/nd-doc"]);
+  });
+
+  it("置けなければ記録に残し、次に試し直す。始め直したコンテナにも置き直す", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    const runner: CommandRunner = async (args, opts) => {
+      const result = await docker.runner(args, opts);
+      return fail && args.includes(PLACE_FILE) ? bad(1, "") : result;
+    };
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    const given = [{ session_id: SES, place: place("acme/shared") }];
+    m.placeDocuments(given, RUNNING);
+    await vi.waitFor(() => expect(problems).toEqual(["session_documents_not_placed"]));
+    fail = false;
+    m.placeDocuments(given, RUNNING);
+    m.placeDocuments(given, RUNNING);
+    expect(calls(docker)).toHaveLength(2);
+    await process(m, instruction());
+    m.placeDocuments(given, RUNNING);
+    expect(calls(docker)).toHaveLength(3);
+  });
+
+  it("置く手順は、置き場のファイルと、nd ランタイムを呼ぶ nd-doc を書く", async () => {
+    const docker = fakeDocker();
+    manager(docker).placeDocuments([{ session_id: SES, place: place("acme/shared") }], RUNNING);
+    const call = calls(docker)[0]!;
+    const [file, entry] = [join(root, "nd-doc.json"), join(root, "nd-doc")];
+    const args = call.slice(call.indexOf("sh") + 1).map((arg) => (arg === PLACE_FILE ? file : arg === "/usr/local/bin/nd-doc" ? entry : arg));
+    const done = spawnSync("sh", args, { input: docker.inputs[0]!.input, encoding: "utf8" });
+    expect([done.status, done.stderr]).toEqual([0, ""]);
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual(place("acme/shared"));
+    expect((await stat(entry)).mode & 0o777).toBe(0o755);
+    expect(await readFile(entry, "utf8")).toBe('#!/bin/sh\nexec node "/work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs" nd-doc "$@"\n');
+  });
+
+  it("ハートビートの応答の置き場を、動いているセッションへ置く。相談のセッションは載らないので置かない", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction(), instruction({ session_id: SES2, repository: "acme/notes", consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false } })];
+    server.enabledTeams = [TEAM];
+    server.documentPlaces = [{ session_id: SES, place: place("acme/shared") }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.filter((r) => r.kind === "running").length === 2 && calls(docker).some((c) => c.includes(sessionNames(SES2, MACHINE_ID).container)));
+    const given = docker.inputs.filter((c) => c.args.includes(PLACE_FILE) && c.input !== "");
+    expect(given.length).toBeGreaterThan(0);
+    for (const { args, input } of given) expect([args.includes(NAMES.container), JSON.parse(input)]).toEqual([true, place("acme/shared")]);
+    expect(server.invalid).toBe(0);
+  });
+});
+
 /** 手元の tmux。無いマシンでは、設定を読ませるテストを飛ばす */
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 describe("tmux.conf（#844）", () => {
@@ -1279,7 +1350,7 @@ esac
     const at = args.indexOf("--append-system-prompt");
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
-    for (const part of [/画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
   it.each([
@@ -1302,7 +1373,7 @@ esac
     const { args } = await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
     const guide = args[args.indexOf("--append-system-prompt") + 1];
     for (const part of [/thm_01890a5d-ac96-774b-bcce-0000000000c1/, /push はできない/, /Web を使わない/, /「ターミナル」/]) expect(guide).toMatch(part);
-    expect(guide).not.toMatch(/検索の語/);
+    expect(guide).not.toMatch(/検索の語|nd-doc/);
   });
 
   it.each([

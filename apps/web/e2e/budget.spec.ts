@@ -82,7 +82,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
     // 必須の NDF の認証（GitHub と Claude）がそろったマシンだけを始める先に選べる
     const ready = (kind: string) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null });
-    world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: machine, statuses: ["github", "claude"].map(ready), reported_at: at, running_sessions: 0, logins: [] } };
+    world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: machine, statuses: ["github", "claude"].map(ready), reported_at: at, running_sessions: 0, unused: [], logins: [] } };
     world.replies["session_containers.create"] = { ok: true, item: { session_id: created, state: "preparing" } };
     Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf(world.calls.some((c) => c.name === "session_containers.create") ? [container] : []) });
     await stubNetwork(page, { loginReady: true, finishLogin: true });

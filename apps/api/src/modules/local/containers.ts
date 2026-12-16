@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type SessionDocumentPlace, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
@@ -371,6 +371,19 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
     await write(db, patched(row, actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual }, now));
   }
   return seatless.size > 0 || rows.some((row) => row.instruction !== null);
+}
+
+// 始めるか動いているセッションごとの、共有文書の置き場（shared-documents.md の「置き場をコンテナへ伝える」）。相談のセッションと、
+// 持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
+export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, webOrigin: string): Promise<SessionDocumentPlace[]> {
+  const rows = (await readContainers(db, machineId)).filter((row) => isActive(row) && row.consultation === undefined);
+  const seatless = await seatlessSessions(db, userId, rows);
+  const projects = new Map(await Promise.all([...new Set(rows.map((row) => row.project_id))].map(async (id) => [id, (await loadProject(db, id))?.row] as const)));
+  return rows.flatMap(({ session_id, team_id, project_id }) => {
+    const project = projects.get(project_id);
+    if (seatless.has(session_id) || project === undefined || project.current_team_id !== team_id) return [];
+    return [{ session_id, place: { web_origin: webOrigin, team_id, project_id, github_repo: project.shared_documents?.github_repo ?? null } }];
+  });
 }
 
 // 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる

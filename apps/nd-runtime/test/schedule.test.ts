@@ -13,6 +13,7 @@ function view(over: Partial<SendView> = {}): SendView {
     lastRequestKind: "heartbeat",
     lastHeartbeatAtMs: T0,
     blockedUntilMs: 0,
+    backoffs: new Map(),
     chunksBlockedUntilMs: 0,
     paused: false,
     wsConnected: true,
@@ -93,6 +94,21 @@ describe("nextSend", () => {
     expect(nextSend(view({ paused: true, runtimeUpdateDue: true }), T0 + sec(2)).kind).toBe("runtime_update");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false }), T0 + sec(2)).kind).toBe("auth_logins");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false, authLoginsDue: false }), T0 + sec(2)).kind).toBe("approval");
+  });
+
+  it("送れなかった種類だけを待たせ、ほかの種類・会話・ハートビートを先に送る。待ちが終われば元の順に戻る", () => {
+    const until = (kind: SendView["lastRequestKind"], second: number): SendView["backoffs"] => new Map([[kind, { untilMs: T0 + sec(second), delayMs: sec(second) }]]);
+    const all = { hasPending: true, lastRoundAtMs: T0 - sec(100), sessionReportsDue: true, settingsDue: true };
+    expect(nextSend(view({ ...all, backoffs: until("session_reports", 30) }), T0 + sec(2)).kind).toBe("settings");
+    const blocked = { ...all, sessionReportsDue: false, backoffs: until("settings", 30) };
+    expect(nextSend(view(blocked), T0 + sec(2)).kind).toBe("chunk");
+    expect(nextSend(view(blocked), T0 + sec(30)).kind).toBe("settings");
+    expect(nextSend(view({ settingsDue: true, backoffs: until("settings", 30) }), T0 + sec(2))).toEqual({ kind: "wait", atMs: T0 + sec(30) });
+    // ハートビートとチャンクが通らないときも、互いを止めない。待ちの終わりは、いつも今より後
+    expect(nextSend(view({ ...all, backoffs: until("heartbeat", 100) }), T0 + sec(80)).kind).toBe("session_reports");
+    expect(nextSend(view({ hasPending: true, backoffs: until("chunk", 100) }), T0 + sec(60)).kind).toBe("heartbeat");
+    expect(nextSend(view({ hasPending: true, unreported: true, backoffs: until("chunk", 100) }), T0 + sec(2)).kind).toBe("heartbeat");
+    expect(nextSend(view({ paused: true, backoffs: until("heartbeat", 100) }), T0 + sec(80))).toEqual({ kind: "wait", atMs: T0 + sec(100) });
   });
 
   it("前の要求から 2 秒たっていなければ、2 秒たつまで待つ", () => {

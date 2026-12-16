@@ -2,8 +2,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
-import { parentProcess, sameProcess, sessionProcess, type SessionProcess } from "./processes.ts";
-import { readJsonFile } from "./questions.ts";
+import { parentProcess, sameProcess, sessionProcess, startedWithEnv, type SessionProcess } from "./processes.ts";
+import { exists, readJsonFile } from "./questions.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // 中継（ndf relay）が、同じセッションの中で新しい会話へ切り替えたことを見分ける部分（local-conversation.md の「続きの会話」）。
@@ -12,6 +12,9 @@ import { writeFileAtomic } from "./state.ts";
 /** 中継が子の Claude Code に渡す、その子の会話の ID */
 const RELAY_SESSION_ENV = "NDF_RELAY_SESSION";
 const RELAYS_DIR = "relays";
+/** 止まった中継を利用者が打ち直すときに付ける環境変数（NDF の `relay/again.py`）。この値なら、中継は同じ会話を開いて自分の文を送る */
+const RELAY_AGAIN_ENV = "NDF_RELAY_AGAIN";
+const REOPENS = /^(?:first|resume:)/;
 /** 並びに持つ会話の数の上限。超えたら古い方から落とす */
 export const CHAIN_MAX = 50;
 
@@ -25,18 +28,39 @@ export async function continueChain(relayDir: string, session: { id: string; sou
   if ((env[RELAY_SESSION_ENV] ?? "") === "") return null;
   const relay = await parentProcess(claude.pid);
   if (relay === null) return null;
-  const path = join(relayDir, RELAYS_DIR, `${relay.pid}.json`);
-  const read = await readJsonFile(path, chainFile);
-  // プロセスの番号は使い回される
-  const known = read !== null && sameProcess(read.relay, relay) ? read.sessions : null;
+  const known = await knownChain(relayDir, relay);
   const launched = env[RELAY_SESSION_ENV] === session.id;
   // 会話の中のシェルから始めた Claude Code にも、中継の環境変数は渡る
   if (!launched && known === null) return null;
   const sessions = nextChain(known ?? [], session, launched);
   await mkdir(join(relayDir, RELAYS_DIR), { recursive: true, mode: 0o700 });
-  await writeFileAtomic(path, JSON.stringify({ relay, sessions }), 0o600);
+  await writeFileAtomic(chainPath(relayDir, relay), JSON.stringify({ relay, sessions }), 0o600);
   return sessions.slice(0, -1);
 }
+
+const chainPath = (relayDir: string, relay: SessionProcess): string => join(relayDir, RELAYS_DIR, `${relay.pid}.json`);
+
+/** この中継が起動した会話の並び。まだ無ければ null */
+async function knownChain(relayDir: string, relay: SessionProcess): Promise<readonly string[] | null> {
+  const read = await readJsonFile(chainPath(relayDir, relay), chainFile);
+  // プロセスの番号は使い回される
+  return read !== null && sameProcess(read.relay, relay) ? read.sessions : null;
+}
+
+/**
+ * 始まった会話へ次に届く文が、人でなく中継の書いた文か。`continueChain` が並びを書く前に呼ぶ。
+ * NDF は、文を送る起動の前にマーカーを置き、文が届くと消す。中継の最初の起動では利用者が打った文にもマーカーが付くので、打ち直しのほかは当てない
+ */
+export async function isRelayPrompt(relayDir: string, id: string, claude: SessionProcess, env: NodeJS.ProcessEnv, home: string): Promise<boolean> {
+  if (env[RELAY_SESSION_ENV] !== id || !(await exists(promptMarkerPath(id, env, home)))) return false;
+  const relay = await parentProcess(claude.pid);
+  if (relay === null) return false;
+  return (await knownChain(relayDir, relay)) !== null || REOPENS.test((await startedWithEnv(relay.pid, RELAY_AGAIN_ENV)) ?? "");
+}
+
+/** NDF の `relay/markers.py` が置くマーカー。置き場の根は NDF の `identity.py` と同じ順に決める */
+const promptMarkerPath = (id: string, env: NodeJS.ProcessEnv, home: string): string =>
+  join(env["NDF_STATE_HOME"] || env["XDG_STATE_HOME"] || join(home, ".local", "state"), "ndf", "relay", "markers", `${id}.json`);
 
 function nextChain(known: readonly string[], { id, source }: { id: string; source: string | undefined }, launched: boolean): readonly string[] {
   // 同じ会話の起動し直し（アカウントの切り替えなど）

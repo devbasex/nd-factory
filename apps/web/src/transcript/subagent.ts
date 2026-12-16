@@ -22,7 +22,7 @@ export function findSubagent(call: AgentCall, rows: readonly LocalSessionRow[]):
 }
 
 /** 打ったコマンドと引数を、打った形の 1 つの文にする。名前の無いコマンド（出力だけの行）は空 */
-export function commandText(unit: Extract<DisplayUnit, { kind: "command" }>): string {
+export function commandText(unit: Pick<Extract<DisplayUnit, { kind: "command" }>, "name" | "args">): string {
   return `${unit.name} ${unit.args}`.trim();
 }
 

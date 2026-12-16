@@ -1,4 +1,5 @@
 import { readHookNotice } from "@nd-factory/contracts/hook-notice";
+import { isRelayPromptMark } from "@nd-factory/contracts/relay-prompt";
 import type { AssistantBlock, ImageRef, LineEntry, SourceLine, TaskNoticeStatus, ToolResult, ToolResultPart, UserPart } from "./types.ts";
 
 // 1 行を写しの表（design-detail-frontend.md の「行の種類ごとの写しの表」）で 1 つの行の項目に分ける。前後の行を見ない。
@@ -223,6 +224,7 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
     }
     return { ...base, kind: "internal", type };
   }
+  if (type === "attachment" && isRelayPromptMark(obj["attachment"])) return { ...base, kind: "internal", type, relayPrompt: true };
   if (type !== null && (INTERNAL_TYPES.has(type) || type.startsWith(INTERNAL_TYPE_PREFIX))) return { ...base, kind: "internal", type };
   return { ...base, kind: "raw", reason: "unknown_type", type, text };
 }

@@ -593,6 +593,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "中継の指示",
+      "context": "local",
+      "meaning": "NDF の中継（`ndf relay`）が、同じ会話を起動し直したときに最初に送る文。引継ぎ文書を書かせる文や、アカウントを替えた後に続けさせる文が当たる。人の発言ではないので、画面では 1 行に畳む。利用者が中継の起動に添えた文は含まない",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "判断開始の値",
       "context": "local",
       "meaning": "NDF が、会話の文脈の量（トークン）がここまで来たら切り替えの切りどころを考え始める値。運用上限を超えない。`ndf relay context resolve` が運用上限と一緒に返す",
@@ -858,6 +864,12 @@
       "term": "続けて許可",
       "context": "execution",
       "meaning": "1 台の PC に足りない NDF の認証を、1 つの画面で 1 件ずつ順にログインする操作。1 件の許可が済むと、次のログインが始まる。許可の回数は減らさない",
+      "source": "docs/nd-factory/account-auth.md"
+    },
+    {
+      "term": "この PC では使わない",
+      "context": "execution",
+      "meaning": "足りない NDF の認証に数えないと、持ち主が PC ごとに決める印。Claude アカウント・Codex・Kiro に付けられ、いつでも「使う」に戻せる。設定した認証は外さない",
       "source": "docs/nd-factory/account-auth.md"
     },
     {
