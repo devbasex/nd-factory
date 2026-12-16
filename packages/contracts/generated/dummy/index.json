@@ -98,6 +98,8 @@
   "secrets.create": "secrets.create.json",
   "secrets.update": "secrets.update.json",
   "secrets.delete": "secrets.delete.json",
+  "session_secrets.list": "session_secrets.list.json",
+  "given_secrets.list": "given_secrets.list.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
@@ -135,5 +137,6 @@
   "machine.auth_logins.list": null,
   "machine.auth_reports.create": null,
   "machine.runtime_updates.create": null,
+  "machine.session_secrets.list": null,
   "machine.organizer_wipes.create": null
 }

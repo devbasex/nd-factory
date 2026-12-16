@@ -137,7 +137,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   let hasSessionInstructions = false;
   try {
-    hasSessionInstructions = await local.containersHeartbeat(deps.db, auth.machineId, request.containers?.sessions, nowMs);
+    hasSessionInstructions = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs);
   } catch (error) {
     context.log.error("セッションのコンテナの状態を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }

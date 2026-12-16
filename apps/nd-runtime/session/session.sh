@@ -5,6 +5,8 @@ set -euo pipefail
 
 work=${ND_WORK:-/work}
 relay=${ND_RELAY:-/nd-relay}
+# シークレットを置く、メモリの上の置き場（session-secrets.ts の SECRETS_TMPFS）。止めると消える
+secrets=${ND_SECRETS:-/run/nd-secrets}
 fail() { echo "$2" >&2; exit "$1"; }
 clone_dir() { echo "$work/${1##*/}"; }
 wrapper=session
@@ -45,6 +47,19 @@ lacks_workflow() {
   local scopes
   scopes=$(timeout 30 gh api --hostname github.com --include user 2> /dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:' | cut -d: -f2- | tr -d ' ') || return 1
   [ -n "$scopes" ] && [[ ",$scopes," != *,workflow,* ]]
+}
+# 渡されたシークレットを足した環境で、コマンドに置き換わる。値を引数・tmux のコマンド・ボリュームに出さない。
+# ファイルで渡す型は、環境変数にそのパスを入れる。渡されていなければ、そのまま動かす
+with_secrets() {
+  python3 -c '
+import json, os, sys
+root, command = sys.argv[1], sys.argv[2:]
+env = dict(os.environ)
+if os.path.exists(root + "/secrets.json"):
+    with open(root + "/secrets.json") as given:
+        for s in json.load(given):
+            env[s["name"]] = root + "/files/" + s["name"] if s["kind"] == "file" else s["value"]
+os.execvpe(command[0], command, env)' "$secrets" "$@"
 }
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
 accounts_dir="${HOME-}/.claude/ndf/accounts"
@@ -195,6 +210,24 @@ update-ndf)
   timeout 240 ndf --version
   ;;
 
+# このセッションに渡されたシークレットの一覧（JSON）を標準入力で受け、メモリの上の置き場に書く。前に渡された分は残さない
+secrets)
+  python3 -c '
+import json, os, shutil, sys
+root = sys.argv[1]
+os.umask(0o077)
+given = json.load(sys.stdin)
+shutil.rmtree(root + "/files", ignore_errors=True)
+os.mkdir(root + "/files")
+for s in given:
+    if s["kind"] == "file":
+        with open(root + "/files/" + s["name"], "w", newline="") as out:
+            out.write(s["value"])
+with open(root + "/secrets.json.new", "w") as out:
+    json.dump(given, out)
+os.replace(root + "/secrets.json.new", root + "/secrets.json")' "$secrets" || fail 1 "シークレットの置き場に書けません"
+  ;;
+
 # Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける
 start)
   id=$2 dir=$(clone_dir "$3")
@@ -217,7 +250,7 @@ start)
     limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
     lower=()
     [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$context_limit_max" ] || lower=("NDF_CONTEXT_LIMIT=$context_limit_max")
-    env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
@@ -228,7 +261,7 @@ start)
   fi
   # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
   if [ -e "$work/.nd/queue-paused" ] || ndf queue --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then
-    ndf queue --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
+    with_secrets ndf queue --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
     rm -f "$work/.nd/queue-paused"
   fi
   ;;

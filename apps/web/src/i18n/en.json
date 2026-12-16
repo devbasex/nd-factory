@@ -325,6 +325,9 @@
       "clone_failed": "The repository could not be cloned. Check the branch name and the network, then try again",
       "issue_authors_open": "This public repository is set to develop issues from anyone. Change queue.authors in .ndf/release.json from all to auto or write, then try again",
       "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
+      "secrets_unavailable": "The secrets could not be received. If trying again does not help, check that the secrets still exist and that you are still a member of the team",
+      "too_many_secrets": "Too many secrets. A session can receive up to 64",
+      "runtime_outdated": "The nd runtime on the machine is too old to receive secrets. Update the nd runtime on the machine, then try again",
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
@@ -954,7 +957,8 @@
         "created": "Created the project",
         "failed": "Could not process",
         "documentPlacesSaved": "Document location saved"
-      }
+      },
+      "lostSecrets": "These secrets registered in this project are not carried over and can no longer be used"
     },
     "projectNew": {
       "sections": {
@@ -1054,7 +1058,8 @@
       },
       "remove": {
         "title": "Remove this seat?",
-        "body": "{{name}} will no longer see this team's projects"
+        "body": "{{name}} will no longer see this team's projects",
+        "givenSecrets": "These secrets were passed to this member's sessions. Passed values cannot be taken back, so replace them with new values in the original service. Running sessions will stop"
       },
       "withdraw": {
         "title": "Withdraw this invitation?",
@@ -1401,10 +1406,11 @@
       "documentsOmitted": "There are {{omitted}} more documents"
     },
     "secrets": {
-      "notDelivered": "Delivery to sessions is not ready yet. You can register secrets now, but their values do not reach sessions.",
+      "nextStart": "Values are passed the next time a session starts or resumes. Values in running sessions do not change.",
       "risk": "Registered values cannot be shown on this screen. The AI and code in a session can read every value passed to it. Choose only the projects that need it, and use read-only credentials.",
       "empty": "No secrets yet",
       "unread": "Could not load",
+      "namesUnread": "The names of the related secrets could not be read.",
       "noValue": "No value registered",
       "projects": "Passed to: {{names}}",
       "noProjects": "No projects selected",
@@ -2211,10 +2217,25 @@
           "access": "Check access to the repository",
           "container": "Create the container",
           "repository": "Clone the repository",
+          "secrets": "Receive secrets",
           "claude": "Start Claude",
           "stop": "Stop",
           "delete": "Delete"
         }
+      },
+      "secrets": {
+        "title": "Secrets to pass",
+        "ask": "Choose what to pass. For a public repository, secrets set to \"Always pass\" are chosen here too",
+        "missing": "No value registered: {{names}}",
+        "risk": "The AI and the code in the session can read every value you pass.",
+        "unread": "The secrets to pass could not be read. If you continue, only the secrets set to \"Always pass\" are passed, and only for a private repository.",
+        "holders": {
+          "user": "Yours",
+          "project": "Project",
+          "team": "Team"
+        },
+        "resumeTitle": "Resume the session?",
+        "resumeBody": "These secrets are passed with their current values."
       },
       "unknown": "The state of the repository could not be determined. Write what you want in the input box and send it",
       "recommended": "Recommended",

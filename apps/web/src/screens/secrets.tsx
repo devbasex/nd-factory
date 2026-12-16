@@ -162,7 +162,7 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
 
   return (
     <div ref={box} data-part="secrets">
-      <p className="nd-note">{t("screens.secrets.notDelivered")}</p>
+      <p className="nd-note">{t("screens.secrets.nextStart")}</p>
       <p className="nd-note">{t("screens.secrets.risk")}</p>
       {body}
       <ConfirmDialog

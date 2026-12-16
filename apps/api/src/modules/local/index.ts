@@ -1,4 +1,5 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -6,12 +7,15 @@ import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionInstructions, sessionReportsCreate } from "./containers.ts";
+import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
+import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { buildDevContainersWrite, devContainersListHandler, devContainersUpdateHandler } from "./dev-containers.ts";
 import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsInterruptHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
 import { machineConcurrencyUpdateHandler } from "./machine-concurrency.ts";
 import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } from "./ndf-auths.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "./reads.ts";
+import { type DeliveredSecrets, deliverSecrets } from "./session-secrets.ts";
 import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
 import type { ConnectionApi } from "./wake.ts";
 
@@ -23,6 +27,10 @@ export type LocalDeps = {
   readonly log?: Logger;
   // WebSocket の接続への通知（wake）の送り手。無ければ起こさない
   readonly connections?: ConnectionApi;
+  // リポジトリが非公開か。無ければ公開とみなす
+  readonly isPrivateRepository?: PrivateRepositoryCheck;
+  // シークレットの値を復号する。無ければ渡さない
+  readonly decrypt?: SecretDecryptor;
 };
 
 // 手元のマシンのモジュール（エンドポイント machine）が、照合の後に呼ぶ手元の会話の部品。書き込みは返すだけで、自分では書かない
@@ -40,6 +48,8 @@ export type LocalMachineRoutes = {
   readonly queuesHeartbeat: typeof queuesHeartbeat;
   readonly sessionInstructions: typeof sessionInstructions;
   readonly sessionReportsCreate: typeof sessionReportsCreate;
+  // セッションに渡すシークレット（session-secrets.ts）。渡した記録の書き込みを返すだけで、自分では書かない
+  readonly deliverSecrets: (db: Db, machine: MachineRow, request: Parameters<typeof deliverSecrets>[2], nowMs: number) => Promise<DeliveredSecrets>;
   // NDF の認証のログイン（ndf-auths.ts）。知らせは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly hasAuthLogins: typeof hasAuthLogins;
   readonly authLoginsList: typeof authLoginsList;
@@ -48,8 +58,8 @@ export type LocalMachineRoutes = {
   readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
 };
 
-export function createLocalMachineRoutes(_deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, hasAuthLogins, authLoginsList, authReportsCreate, intervalFor: requestIntervalOf };
+export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
+  return { messagesCreate, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), hasAuthLogins, authLoginsList, authReportsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {

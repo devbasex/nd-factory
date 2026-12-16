@@ -100,6 +100,10 @@
     "owner": "#700"
   },
   {
+    "operation": "machine.session_secrets.list",
+    "owner": "#754"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

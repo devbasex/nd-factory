@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, repositoryFacts, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -116,14 +116,19 @@ const QUEUE: SessionQueue = {
   ],
 };
 
+// 渡すシークレット。指定すると、その通りに渡す（渡せないものを含めば state_mismatch）。省くと、非公開のリポジトリの「いつも渡す」だけを渡す
+const secretIds = z.array(idOf("sec")).max(SESSION_SECRETS_MAX);
+
 const CREATE_FIELDS = z.strictObject({
   machine_id: idOf("mch"),
   repository: githubRepo,
   // 省くと、リポジトリの既定のブランチ
   branch: branchName.optional(),
   name: sessionName.optional(),
+  secret_ids: secretIds.optional(),
 });
 const NO_FIELDS = z.strictObject({});
+const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional() });
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional() });
 
@@ -133,7 +138,7 @@ const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always
 // マシンで始めてよいかの照らし。再開のときも同じものを見る
 const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
 
-const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }] as const;
+const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
 const target = (n: number, state: SessionContainer["state"]) => one({ session_id: container(n, {}).session_id, state });
 
@@ -169,8 +174,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     examples: { normal: [target(1, "stopping")], edge: [] },
   }),
   human("session_containers.resume", ["F30"], "session_containers.list", {}, {
-    fields: NO_FIELDS,
-    item: itemWith(NO_FIELDS, TARGET),
+    fields: RESUME_FIELDS,
+    item: itemWith(RESUME_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
     reasons: START_REASONS,

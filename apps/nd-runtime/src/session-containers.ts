@@ -1,12 +1,13 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
-import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
+import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
 // 画面からの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）。
@@ -49,6 +50,9 @@ const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" h
 /** コンテナの中の手順を入れ替え、その手順で `ndf` の入口を置く */
 const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
 
+/** 渡したシークレットの一覧を読む。渡していなければ何も出さない */
+const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
+
 /** session.sh の終了コードが示す失敗の種類 */
 const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed", 15: "issue_authors_open" };
 
@@ -86,6 +90,8 @@ export type SessionManagerDeps = {
   now?: () => number;
   /** 空いているメモリ（バイト）。省くと OS の値。画面が新しいセッションのマシンを勧める順に使う */
   freeMemory?: () => number;
+  /** 始める途中のセッションに渡すシークレットを受け取る。受け取れなければ投げる */
+  receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
@@ -96,6 +102,8 @@ export type SessionManager = {
   state(): Promise<HeartbeatContainers>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
+  /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
+  maskOf(sessionId: string): Promise<Mask | null>;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -193,9 +201,10 @@ export function refuseUnsafeArgs(args: readonly string[]): void {
       (arg === "--env" && !ENV_ALLOWED.has(value.split("=")[0] ?? "")) ||
       (arg === "--env" && !value.includes("=")) ||
       (arg === "--mount" && !/^type=volume,src=[A-Za-z0-9][A-Za-z0-9_.-]*,dst=/.test(value)) ||
+      (arg === "--tmpfs" && value !== SECRETS_TMPFS) ||
       (arg === "--network" && value === "host") ||
       (arg === "--device" && value !== "/dev/net/tun") ||
-      /^--(?:env|mount|network|device)=/.test(arg);
+      /^--(?:env|mount|tmpfs|network|device)=/.test(arg);
     if (bad) throw new Error(`コンテナに渡せない引数: ${arg}`);
   }
 }
@@ -219,7 +228,8 @@ function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
 const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 && u.stashes === 0 && !u.unknown;
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
-type Inspected = { readonly running: boolean; readonly image: string };
+// secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない
+type Inspected = { readonly running: boolean; readonly image: string; readonly secrets: boolean };
 
 export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const { docker, machineId, signal } = deps;
@@ -237,6 +247,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   let teams: readonly string[] = [];
   /** hook を今の版に入れ替えたか、入れ替えているセッション */
   const refreshed = new Set<string>();
+  /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
+  const masks = new Map<string, Mask>();
 
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
@@ -294,7 +306,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
-    return found === null ? null : { running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? "") };
+    return found === null ? null : { running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]) };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -482,6 +494,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  /** 選ばれたシークレットを受け取り、標準入力でコンテナのメモリの上の置き場へ書く。値を引数に載せない */
+  const placeSecrets = async (i: SessionInstruction, container: string): Promise<void> => {
+    const secrets = i.secrets !== true ? [] : await deps.receiveSecrets({ session_id: i.session_id, generation: i.generation }).catch(() => null);
+    if (signal?.aborted === true) throw new Superseded();
+    if (secrets === null) throw new SessionFailure("secrets_unavailable", "");
+    masks.set(i.session_id, maskOf(secrets.map(({ value }) => value)));
+    const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    if (placed?.code !== 0) throw new SessionFailure("secrets_unavailable", placed === null ? "" : textOf(placed));
+  };
+
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
@@ -501,7 +523,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository])), "clone_failed");
 
     step("container");
-    const found = await inspectContainer(names.container, i.session_id);
+    let found = await inspectContainer(names.container, i.session_id);
+    if (i.secrets === true && found?.secrets === false) {
+      // 置き場は作るときにしか付けられない。作業も会話もボリュームにあるので、コンテナだけを作り直す
+      await halt(i);
+      if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
+      await must("container_failed", ["rm", "--force", names.container]);
+      found = null;
+    }
     if (found === null) {
       await ensureVolume(names.work, i.session_id);
       const made = await launch([
@@ -523,6 +552,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く
         "--env",
         "NDF_ASK_SCREEN=1",
+        "--tmpfs",
+        SECRETS_TMPFS,
         ...volume(names.work, WORK),
         ...authMounts(names.auth),
         ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
@@ -543,6 +574,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await shareWork(tag, names.work);
       await ensureSidecar(names, i.session_id);
     }
+
+    if (i.secrets === true) step("secrets");
+    // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない
+    if (i.secrets === true || (found?.running === true && found.secrets)) await placeSecrets(i, names.container);
 
     step("claude");
     await updateNdf(names.container);
@@ -630,13 +665,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       at = next;
       report({ ...ident, kind: "step", step: next });
     };
+    // 手順が落ちたときの出力には、渡した値が出ることがある
+    const mask = (text: string): string => masks.get(i.session_id)?.(text) ?? text;
     try {
       report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : remove(i, step)));
     } catch (error) {
       if (error instanceof Superseded || signal?.aborted === true) return;
       const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : "delete_failed";
       if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
-      report({ ...ident, kind: "failed", step: at, problem: error instanceof SessionFailure ? { code: error.code, text: error.text } : { code: otherwise, text: "" } });
+      report({ ...ident, kind: "failed", step: at, problem: error instanceof SessionFailure ? { code: error.code, text: mask(error.text) } : { code: otherwise, text: "" } });
     }
   };
 
@@ -644,6 +681,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     runnerOf: (sessionId, command) => (args, opts = {}) => {
       const { cwd, ...rest } = opts;
       return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
+    },
+    maskOf: async (sessionId) => {
+      const known = masks.get(sessionId);
+      if (known !== undefined) return known;
+      const result = await run(["exec", sessionNames(sessionId, machineId).container, "sh", "-c", READ_SECRETS]).catch(() => null);
+      if (result?.code !== 0) return null;
+      try {
+        masks.set(sessionId, maskOf(valuesIn(result.stdout)));
+      } catch {
+        return null;
+      }
+      return masks.get(sessionId) ?? null;
     },
     state: async () => {
       const state = await version();

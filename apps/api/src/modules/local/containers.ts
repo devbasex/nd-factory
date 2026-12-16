@@ -12,7 +12,7 @@ import {
   type SessionQueueRow,
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
-import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
+import { repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -24,6 +24,7 @@ import { load, loadAll, loadProject, projectPk } from "../projects/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
+import { chooseSecrets } from "./session-secrets.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -45,7 +46,7 @@ const readContainer = async (db: Db, machineId: string, sessionId: string): Prom
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -58,12 +59,12 @@ const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactI
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない
-function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id">, now: string): HandlerOutput {
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids">, now: string): HandlerOutput {
   const next = { problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
   return accepted({ ...row, ...next }, [patched(row, next, now)]);
 }
 
-type Startable = { readonly teamId: string; readonly repository: string; readonly checks: readonly TransactItem[] };
+type Startable = { readonly teamId: string; readonly repository: RepositoryRow; readonly checks: readonly TransactItem[] };
 
 // 始める・再開するときの照らし。使ってよいのは、持ち主が今席を持ち、このマシンで使用するチームの、プロジェクトに登録したリポジトリだけ。
 // 確定のときも同じであることを、トランザクションの条件にする
@@ -78,8 +79,7 @@ async function startable(ctx: HandlerContext, machine: MachineRow, projectId: st
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true || machine.containers !== "ready") return refuse(409, "containers_unavailable");
   return {
     teamId,
-    // GitHub の綴りにそろえる
-    repository: registered.row.github_repo,
+    repository: registered.row,
     checks: [
       // 版を上げて、プロジェクトを永久にアーカイブする操作と並んで通らないようにする（アーカイブする側は、動いているセッションを数えた後の版を条件にする）
       { table: "projects", op: "update", key: { pk: projectPk(projectId), sk: "PROJECT" }, update: [{ kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress")), onConflict: "rebuild" },
@@ -135,15 +135,17 @@ const queuesListHandler: Handler = async (raw, ctx) => {
   return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at }], next_cursor: null }, writes: [] };
 };
 
-type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string };
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[] };
 
-const createHandler: Handler = async (raw, ctx) => {
+const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as CreateItem;
   const machine = await ownMachine(ctx, item.machine_id);
   if (machine === null) return NOT_FOUND;
   const can = await startable(ctx, machine, item.project_id, item.repository);
   if ("result" in can) return can;
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId }, can.repository, item.secret_ids, deps.isPrivateRepository);
+  if (!secrets.ok) return refuse(409, secrets.reason);
   const now = ctx.clock.iso();
   const row: Omit<SessionContainerRow, "incarnation" | "schema_version"> = {
     version: 1,
@@ -151,9 +153,11 @@ const createHandler: Handler = async (raw, ctx) => {
     session_id: newId("ses", ctx.clock),
     project_id: item.project_id,
     team_id: can.teamId,
-    repository: can.repository,
+    // GitHub の綴りにそろえる
+    repository: can.repository.github_repo,
     branch: item.branch ?? null,
     ...(item.name === undefined ? {} : { name: item.name }),
+    ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }),
     state: "preparing",
     step: "image",
     problem: null,
@@ -167,13 +171,13 @@ const createHandler: Handler = async (raw, ctx) => {
   return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), ...can.checks]);
 };
 
-type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: { readonly confirmed?: UnsavedWork }) => HandlerOutput | Promise<HandlerOutput>;
+type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: { readonly confirmed?: UnsavedWork; readonly secret_ids?: readonly string[] }) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
 const changeHandler =
   (change: Change): Handler =>
   async (raw, ctx) => {
-    const item = raw as { readonly machine_id: string; readonly session_id: string; readonly confirmed?: UnsavedWork };
+    const item = raw as { readonly machine_id: string; readonly session_id: string; readonly confirmed?: UnsavedWork; readonly secret_ids?: readonly string[] };
     const machine = await ownMachine(ctx, item.machine_id);
     const sessionId = parseId("ses", item.session_id);
     const row = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
@@ -200,13 +204,15 @@ export async function stopTeamContainers(ctx: HandlerContext, machineId: string,
   return rows.flatMap((row) => stopWrites(row, ctx.clock.iso()));
 }
 
-const resume: Change = async (row, ctx, machine) => {
+const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   if (row.state === "deleting" || row.state === "stopping") return STATE_MISMATCH;
   if (row.state !== "stopped" && row.state !== "failed") return accepted(row);
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: can.teamId }, can.repository, item.secret_ids, deps.isPrivateRepository);
+  if (!secrets.ok) return refuse(409, secrets.reason);
   // 止めている間にプロジェクトのチームが移ることがある
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId }, ctx.clock.iso());
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: secrets.ids }, ctx.clock.iso());
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
@@ -220,9 +226,9 @@ const remove: Change = (row, ctx, _machine, item) => {
 export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_containers.list": listHandler(deps),
   "session_queues.list": queuesListHandler,
-  "session_containers.create": createHandler,
+  "session_containers.create": createHandler(deps),
   "session_containers.stop": changeHandler((row, ctx) => stop(row, ctx.clock.iso())),
-  "session_containers.resume": changeHandler(resume),
+  "session_containers.resume": changeHandler(resume(deps)),
   "session_containers.delete": changeHandler(remove),
 });
 
@@ -231,18 +237,28 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
 // ほかの書き込みと並んで外れたら false（次のハートビートか、送り直しで続ける）
 const write = async (db: Db, item: TransactItem): Promise<boolean> => (await writeAtomically(db, [item])).ok;
 
-// マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。sessions が無ければ（Docker に聞けなかった回）何も変えない。
-// 返す値は、マシンがまだ終えていない指示があるか
-export async function containersHeartbeat(db: Db, machineId: Id<"mch">, sessions: HeartbeatContainers["sessions"], nowMs: number): Promise<boolean> {
+// 持ち主の席が無くなったチームの、動いているか準備しているセッションの ID。渡したシークレットを使い続けさせないために止める（secrets.md の「消す・移す・外れる」）
+async function seatlessSessions(db: Db, userId: Id<"usr">, rows: readonly SessionContainerRow[]): Promise<ReadonlySet<string>> {
+  const active = rows.filter(isActive);
+  const teams = [...new Set(active.map((row) => row.team_id as Id<"team">))];
+  const seats = await Promise.all(teams.map((id) => seatOf(db, id, userId)));
+  return new Set(active.filter((row) => seats[teams.indexOf(row.team_id as Id<"team">)] === null).map((row) => row.session_id));
+}
+
+// 持ち主が席を失ったチームのセッションを止め、マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。
+// sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
+export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number): Promise<boolean> {
   const rows = await readContainers(db, machineId);
   const now = new Date(nowMs).toISOString();
+  const seatless = await seatlessSessions(db, userId, rows);
+  for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
   for (const row of sessions === undefined ? [] : rows) {
-    if (row.instruction !== null || (row.state !== "running" && row.state !== "stopped")) continue;
+    if (seatless.has(row.session_id) || row.instruction !== null || (row.state !== "running" && row.state !== "stopped")) continue;
     const actual = sessions?.find((s) => s.session_id === row.session_id)?.state;
     if (actual === row.state) continue;
     await write(db, patched(row, actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual }, now));
   }
-  return rows.some((row) => row.instruction !== null);
+  return seatless.size > 0 || rows.some((row) => row.instruction !== null);
 }
 
 // 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる
@@ -257,11 +273,17 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
   }
 }
 
+const startsWithSecrets = (row: SessionContainerRow): boolean => row.instruction === "start" && (row.secret_ids?.length ?? 0) > 0;
+
 // まだ終えていない指示を、作った順（セッションの ID の順）に返す。withTeams なら、使用するチームを添えて nd ランタイムに判定させ、
-// 判定できない前の版には、使用するチームの外（席を失ったか、オフにした）の start を渡さない
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, withTeams: boolean): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
-  const rows = await readContainers(db, machine.machine_id);
-  const open = rows.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id }]));
+// 判定できない前の版には、使用するチームの外（席を失ったか、オフにした）の start を渡さない。
+// シークレットを受け取れない前の版には、渡すシークレットのある start を渡さず、失敗にする（値の無いまま始めさせない）
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withTeams, withSecrets, nowMs }: { readonly withTeams: boolean; readonly withSecrets: boolean; readonly nowMs: number }): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+  const all = await readContainers(db, machine.machine_id);
+  const unable = withSecrets ? [] : all.filter(startsWithSecrets);
+  for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
+  const rows = all.filter((row) => !unable.includes(row));
+  const open = rows.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);
