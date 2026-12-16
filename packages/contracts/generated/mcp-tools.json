@@ -14137,6 +14137,7 @@
 
     "outputSchema": {
       "type": "array",
+
       "items": {
         "oneOf": [
           {
@@ -14236,6 +14237,39 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "unused": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex",
+                            "kiro"
+                          ]
+                        },
+                        "name": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    }
                   },
                   "running_sessions": {
                     "type": "integer",
@@ -14441,6 +14475,7 @@
                   "machine_id",
                   "statuses",
                   "reported_at",
+                  "unused",
                   "running_sessions",
                   "logins"
                 ],
@@ -14453,6 +14488,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {

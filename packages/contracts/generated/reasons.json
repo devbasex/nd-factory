@@ -2787,6 +2787,33 @@
       }
     ],
 
+    "ndf_auths.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "auth_name_required",
+        "status": 400
+      }
+    ],
+
     "ndf_auth_logins.create": [
       {
         "code": "item_invalid",

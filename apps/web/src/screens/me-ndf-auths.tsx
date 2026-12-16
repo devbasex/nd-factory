@@ -14,7 +14,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import type { ItemState } from "./settings/settings-frame.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
-import { useSettingsAction } from "./shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // R19 の「NDF の認証」の項目（#626。machines.md の「画面からの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直し、認証を 1 つずつ外す。
@@ -99,12 +99,27 @@ export function useNdfAuths(client: RouteClient<"R19">, io: ScreenIo, machineId:
   return { value, reload };
 }
 
+const sameAuth = (a: RowKey, b: RowKey): boolean => a.kind === b.kind && a.name === b.name;
+
+/** 「この PC では使わない」にした認証か（#896） */
+export const isUnused = (value: NdfAuths, target: RowKey): boolean => value.unused.some((auth) => sameAuth(auth, target));
+
+/** 「この PC では使わない」を選べるか。GitHub と、名前の決まっていない必須の Claude アカウントでは選べない */
+export const canStopUsing = ({ kind, name }: RowKey): boolean => kind !== "github" && (kind !== "claude" || name !== null);
+
+/** 「この PC では使わない」の印を付けるか外す */
+export const saveUnused = (action: SettingsAction, machineId: string, { kind, name }: RowKey, unused: boolean): void =>
+  action.run("ndf_auths.update", { kind, ...(name === null ? {} : { name }), unused }, { ids: { machine_id: machineId } }, unused ? "settings.machines.auth.unusedOn" : "settings.machines.auth.unusedOff");
+
 const ready = (value: NdfAuths, kind: Kind) => value.statuses.some((s) => s.kind === kind && s.state === "ready");
+
+// 再ログインの要る認証。「この PC では使わない」にしたものは求めない
+const expired = (value: NdfAuths): Status | undefined => value.statuses.find((s) => s.state === "relogin" && !isUnused(value, s));
 
 /** 項目の状態。再ログインが要るか、必須の認証が残っていれば要対応 */
 export function ndfAuthsState(value: NdfAuths | null): ItemState | null {
   if (value === null) return null;
-  if (value.statuses.some((s) => s.state === "relogin")) return "action";
+  if (expired(value) !== undefined) return "action";
   return REQUIRED.every((kind) => ready(value, kind)) ? "done" : "action";
 }
 
@@ -114,18 +129,18 @@ export function NdfAuthsSummary({ value }: { value: NdfAuths | null }) {
   if (value === null) return null;
   // ダイアログを閉じても準備は続くので、項目の行にも出す
   if (value.logins.some((login) => !login.removal && OPEN_STATES.has(login.state))) return <StatusBadge tone="running" labelKey="settings.machines.auth.preparingValue" />;
-  const relogin = value.statuses.find((s) => s.state === "relogin");
+  const relogin = expired(value);
   if (relogin !== undefined) return <>{t("settings.machines.auth.reloginValue", { name: relogin.name ?? t(KIND_KEYS[relogin.kind].title) })}</>;
   if (!REQUIRED.every((kind) => ready(value, kind))) return <>{t("settings.machines.auth.requiredLeft")}</>;
   return <>{t("settings.machines.auth.readyValue", { count: value.statuses.filter((s) => s.kind === "claude" && s.state === "ready").length })}</>;
 }
 
-type Props = { client: RouteClient<"R19">; io: ScreenIo; machineId: string; value: NdfAuths | null; reload: () => void };
+type Props = { client: RouteClient<"R19">; io: ScreenIo; machineId: string; value: NdfAuths | null; missing: readonly RowKey[]; reload: () => void };
 
 // 行の見た目をそろえる表の 1 行。kind と name（Claude アカウントだけ）で、どの認証かを決める
-type RowKey = { kind: Kind; name: string | null };
+export type RowKey = { kind: Kind; name: string | null };
 
-export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
+export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }: Props) {
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const online = io.online();
@@ -146,18 +161,22 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
       name={name}
       status={value.statuses.find((s) => s.kind === kind && s.name === name) ?? null}
       logins={value.logins.filter((login) => login.kind === kind && login.name === name)}
+      unused={isUnused(value, { kind, name })}
+      missing={missing.some((auth) => sameAuth(auth, { kind, name }))}
       busy={action.busy}
       online={online}
+      onUnused={(unused) => saveUnused(action, machineId, { kind, name }, unused)}
       onStart={() => start(kind, name ?? undefined)}
       onRemove={() => setRemoving({ kind, name })}
       open={{ client, io, machineId, returnTo: routePath("R19"), reload }}
     />
   );
-  // 登録したアカウントと、追加の途中のアカウントを 1 行ずつ並べる
+  // 登録したアカウント・追加の途中のアカウント・ほかの PC だけにあるアカウント・使わないにしたアカウントを 1 行ずつ並べる
   const accounts = [
     ...new Set([
       ...value.statuses.filter((s) => s.kind === "claude").map((s) => s.name ?? ""),
       ...value.logins.filter((login) => login.kind === "claude" && !login.removal && login.name !== null && OPEN_STATES.has(login.state)).map((login) => login.name ?? ""),
+      ...[...missing, ...value.unused].flatMap((auth) => (auth.kind === "claude" && auth.name !== null ? [auth.name] : [])),
     ]),
   ];
   return (
@@ -208,26 +227,35 @@ type RowProps = RowKey & {
   status: Status | null;
   /** この認証のログイン。新しいものが先 */
   logins: readonly Login[];
+  /** 「この PC では使わない」にしたか */
+  unused: boolean;
+  /** この PC に足りない認証か */
+  missing: boolean;
   busy: boolean;
   online: boolean;
+  onUnused: (unused: boolean) => void;
   onStart: () => void;
   onRemove: () => void;
   open: Omit<OpenLoginProps<"R19">, "login" | "onRetry">;
 };
 
 // 認証 1 つの行。状態・名前・補足・操作を同じ列に置き、進めている処理はその行の下に続けて出す（#712）
-function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, open }: RowProps) {
+function AuthRow({ kind, name, status, logins, unused, missing, busy, online, onUnused, onStart, onRemove, open }: RowProps) {
   const { t } = useI18n();
   const working = logins.find((login) => OPEN_STATES.has(login.state)) ?? null;
   const last = logins[0] ?? null;
   const state = status?.state ?? "unset";
+  // 設定済みの認証には印を出さない。使えているものは足りない認証に入らない
+  const off = unused && working === null && state !== "ready";
   // 足りなくてもセッションは始められるので、状態は設定済みのまま案内だけを出す（#781）
   const workflowMissing = working === null && state === "ready" && status?.workflow_missing === true;
   return (
-    <li className="nd-auth-row" data-part={kind === "claude" ? "ndf-auth-account" : `ndf-auth-${kind}`} data-name={name ?? undefined} data-state={working === null ? state : "working"}>
+    <li className="nd-auth-row" data-part={kind === "claude" ? "ndf-auth-account" : `ndf-auth-${kind}`} data-name={name ?? undefined} data-state={working !== null ? "working" : off ? "unused" : state}>
       <div className="nd-auth-line">
         <span className="nd-auth-state">
-          {working === null ? (
+          {off ? (
+            <StatusBadge tone="neutral" labelKey="settings.machines.auth.unused" />
+          ) : working === null ? (
             <StatusBadge tone={STATE_TONES[state]} labelKey={STATE_KEYS[state]} />
           ) : (
             <StatusBadge tone="running" labelKey={working.removal ? "settings.machines.auth.removingValue" : "settings.machines.auth.preparingValue"} />
@@ -239,10 +267,15 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
           {kind === "github" ? <p className="nd-note">{t("settings.machines.auth.workflowLead")}</p> : null}
           {workflowMissing ? <p data-part="ndf-auth-workflow-missing">{t("settings.machines.auth.workflowMissing")}</p> : null}
           {status?.usage_percent == null ? null : <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>}
-          {working === null && last !== null ? <LoginResult login={last} /> : null}
+          {off ? <p className="nd-note">{t("settings.machines.auth.unusedNote")}</p> : null}
+          {working === null && !off && last !== null ? <LoginResult login={last} /> : null}
         </div>
         <div className="nd-auth-actions">
-          {working !== null ? null : state === "unset" ? (
+          {working !== null ? null : off ? (
+            <Button needsConnection={!online} disabled={busy} onClick={() => onUnused(false)}>
+              {t("settings.machines.auth.use")}
+            </Button>
+          ) : state === "unset" ? (
             <Button needsConnection={!online} disabled={busy} onClick={onStart}>
               {t("settings.machines.auth.set")}
             </Button>
@@ -256,6 +289,11 @@ function AuthRow({ kind, name, status, logins, busy, online, onStart, onRemove, 
               </Button>
             </>
           )}
+          {working === null && missing && canStopUsing({ kind, name }) ? (
+            <Button needsConnection={!online} disabled={busy} onClick={() => onUnused(true)}>
+              {t("settings.machines.auth.stopUsing")}
+            </Button>
+          ) : null}
         </div>
       </div>
       {working === null ? null : working.removal ? (

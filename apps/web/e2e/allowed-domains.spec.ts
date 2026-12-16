@@ -81,6 +81,7 @@ async function serve(page: Page): Promise<LocalWorld> {
         statuses: [],
         reported_at: null,
         running_sessions: 0,
+        unused: [],
         logins: [{ login_id: "aul_01935b4e-7c2a-7d10-8f3e-00000000e801", kind: "github", name: null, removal: false, state: "waiting", url: href, user_code: "ABCD-1234", public_key: null, problem: null, phase: null, build_steps: null, image_started_at: null, phase_reported_at: null, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-03T00:10:00.000Z" }],
       },
     },

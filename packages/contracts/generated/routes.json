@@ -666,6 +666,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/ndf_auths/update",
+    "operation": "ndf_auths.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/ndf_auth_logins/create",
     "operation": "ndf_auth_logins.create",
     "endpoint": "user"

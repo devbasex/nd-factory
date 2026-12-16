@@ -15,7 +15,7 @@ import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support
 // サーバーは作り物で、PC ごとの状態とログインを持つ。PC の側の進み（許可が済んだ・失敗した）は、テストが settle で表す
 
 type Row = Record<string, unknown>;
-type Auths = { statuses: Row[]; logins: Row[] };
+type Auths = { statuses: Row[]; logins: Row[]; unused: Row[] };
 const HOME = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const WORK = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
@@ -39,22 +39,31 @@ const login = (id: string, kind: string, name: string | null, over: Row = {}): R
   expires_at: "2026-01-03T00:10:00.000Z",
   ...over,
 });
+const unused = (kind: string, name: string | null = null): Row => ({ kind, name });
 const ALL = [status("github"), status("claude", "main"), status("claude", "sub"), status("codex"), status("kiro")];
 
 function serverOf(machines: Record<string, Partial<Auths>>) {
-  const auths = new Map(Object.entries(machines).map(([id, a]) => [id, { statuses: a.statuses ?? [], logins: a.logins ?? [] }]));
+  const auths = new Map(Object.entries(machines).map(([id, a]) => [id, { statuses: a.statuses ?? [], logins: a.logins ?? [], unused: a.unused ?? [] }]));
   const created: string[] = [];
   const handle = (name: string, item: Row): unknown => {
     const own = auths.get(String(item["machine_id"]));
     switch (name) {
       case "ndf_auths.get":
-        return { ok: true, item: { machine_id: item["machine_id"], statuses: own!.statuses, reported_at: null, running_sessions: 0, logins: own!.logins } };
+        return { ok: true, item: { machine_id: item["machine_id"], statuses: own!.statuses, reported_at: null, running_sessions: 0, unused: own!.unused, logins: own!.logins } };
       case "ndf_auth_logins.create": {
         const id = `aul_${created.length + 1}`;
         const account = (item["name"] as string | undefined) ?? null;
         created.push(account === null ? String(item["kind"]) : `${String(item["kind"])}:${account}`);
         own!.logins = [login(id, String(item["kind"]), account), ...own!.logins];
         return { ok: true, item: { login_id: id, state: "requested" } };
+      }
+      case "ndf_auth_logins.cancel":
+        own!.logins = own!.logins.map((l) => (l["login_id"] === item["login_id"] ? { ...l, state: "failed", problem: "cancelled" } : l));
+        return { ok: true, item: { login_id: item["login_id"], state: "failed" } };
+      case "ndf_auths.update": {
+        const auth = { kind: item["kind"], name: item["name"] ?? null };
+        own!.unused = [...own!.unused.filter((a) => a["kind"] !== auth.kind || a["name"] !== auth.name), ...(item["unused"] === true ? [auth] : [])];
+        return { ok: true, item: { machine_id: item["machine_id"], unused: own!.unused } };
       }
       case "users.get":
         return { ok: true, item: (usersGetDoc as { normal: { item: Row }[] }).normal[0]!.item };
@@ -152,6 +161,14 @@ describe("足りない認証", () => {
     ["必須の GitHub と Claude アカウントは、比べる PC が無くても数える", {}, { [WORK]: {} }, "あと 2 件", ["GitHub", "Claude アカウント"]],
     ["再ログインの要る認証を数える", {}, { [WORK]: { statuses: [status("github", null, "relogin"), status("claude", "main"), status("kiro", null, "relogin")] } }, "あと 2 件", ["GitHub（再ログイン）", "Kiro（再ログイン）"]],
     ["本人のほかの PC だけにある認証を数える", { [HOME]: { statuses: ALL } }, { [WORK]: { statuses: [status("github"), status("claude", "main")] } }, "あと 3 件", ["Claude アカウント sub", "Codex", "Kiro"]],
+    [
+      "「使わない」にした認証は、再ログインの要るものも数えない",
+      { [HOME]: { statuses: ALL } },
+      { [WORK]: { statuses: [status("github"), status("claude", "main"), status("codex", null, "relogin")], unused: [unused("claude", "sub"), unused("codex")] } },
+      "あと 1 件",
+      ["Kiro"],
+    ],
+    ["Claude アカウントをすべて「使わない」にしても、必須の 1 件は求める", { [HOME]: { statuses: ALL } }, { [WORK]: { statuses: [status("github")], unused: [unused("claude", "main"), unused("claude", "sub"), unused("codex"), unused("kiro")] } }, "あと 1 件", ["Claude アカウント"]],
     ["ほかの PC で設定済みでない任意の認証は求めない", { [HOME]: { statuses: [status("github"), status("claude", "main"), status("codex", null, "relogin")] } }, { [WORK]: { statuses: [status("github"), status("claude", "main")] } }, "設定済み", []],
   ])("%s", async (_title, others, own, count, names) => {
     const machines = { ...others, ...own };
@@ -279,5 +296,54 @@ describe("続けて許可", () => {
     const host = panel(server, { states: { [HOME]: "online", [WORK]: "offline" } });
     await until(() => expect(buttonNamed(line(host, WORK)!, "5 件を続けて許可")?.disabled).toBe(true));
     expect(line(host, WORK)!.textContent).toContain("このPCは接続されていません");
+  });
+});
+
+describe("この PC では使わない（#896）", () => {
+  // 送る前に形を見る取り消しの操作に渡すので、本物の形の ID にする
+  const OPEN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
+  // 文言の出典: i18n/ja.json の settings.machines.auth.stopUsing・use
+  const item = (host: HTMLElement, name: string) => [...wizard(host)!.querySelectorAll<HTMLElement>("ol li")].find((li) => li.textContent!.startsWith(name))!;
+
+  it("選ぶと足りない件数から外れ、一覧から「使う」に戻すとまた数える。PC がつながっていなくても戻せる", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: ALL.slice(0, 4) } });
+    const states = { [HOME]: "online", [WORK]: "offline" };
+    const host = panel(server, { at: WIZARD, states });
+    await until(() => expect(item(host, "Kiro")).toBeDefined());
+    click(buttonNamed(item(host, "Kiro"), "このPCでは使わない"));
+    await until(() => expect(wizard(host)?.textContent).toContain("会社 の認証がそろいました"));
+    click(buttonNamed(wizard(host)!, "閉じる"));
+    await until(() => expect(line(host, WORK)?.querySelector(".nd-badge")?.textContent).toContain("設定済み"));
+    const list = line(host, WORK)!.querySelector<HTMLElement>('[data-part="auth-setup-unused"]')!;
+    expect(list.querySelector("li")?.textContent).toContain("Kiro");
+    click(buttonNamed(list, "使う"));
+    await until(() => expect(line(host, WORK)?.querySelector(".nd-badge")?.textContent).toContain("あと 1 件"));
+    expect(line(host, WORK)!.querySelector('[data-part="auth-setup-unused"] li')).toBeNull();
+  });
+
+  it("GitHub と、名前の決まっていない Claude アカウントには出さない", async () => {
+    const host = panel(serverOf({ [HOME]: { statuses: [status("codex")] }, [WORK]: {} }), { at: WIZARD });
+    await until(() => expect(item(host, "Codex")).toBeDefined());
+    expect(buttonNamed(item(host, "Codex"), "このPCでは使わない")).toBeDefined();
+    expect(item(host, "GitHub").querySelector("button")).toBeNull();
+    expect(item(host, "Claude アカウント").querySelector("button")).toBeNull();
+  });
+
+  it("ログインの途中で選ぶと、そのログインを取り消してから、次の認証へ進む", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: ALL.slice(0, 2), logins: [login(OPEN, "claude", "sub")] } });
+    const host = panel(server, { at: WIZARD });
+    await until(() => expect(code(host)).toBe(`CODE-${OPEN}`));
+    click(buttonNamed(item(host, "Claude アカウント sub"), "このPCでは使わない"));
+    await until(() => expect(server.created).toEqual(["codex"]));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+  });
+
+  it("ほかの PC の Claude アカウントを使わないにすると、取り消したログインでは止まらず、この PC で使う名前の入力へ進む", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL.slice(0, 2) }, [WORK]: { statuses: [status("github")], logins: [login(OPEN, "claude", "main")] } });
+    const host = panel(server, { at: WIZARD });
+    await until(() => expect(code(host)).toBe(`CODE-${OPEN}`));
+    click(buttonNamed(item(host, "Claude アカウント main"), "このPCでは使わない"));
+    await until(() => expect(wizard(host)?.getAttribute("data-step")).toBe("name"));
+    expect(server.created).toEqual([]);
   });
 });

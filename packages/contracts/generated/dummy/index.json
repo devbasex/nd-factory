@@ -94,6 +94,7 @@
   "consultations.push": "consultations.push.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",
+  "ndf_auths.update": "ndf_auths.update.json",
   "ndf_auth_logins.create": "ndf_auth_logins.create.json",
   "ndf_auth_logins.code": "ndf_auth_logins.code.json",
   "ndf_auth_logins.cancel": "ndf_auth_logins.cancel.json",

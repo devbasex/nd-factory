@@ -2061,6 +2061,13 @@ main > [data-part="signout"] {
 [data-part="auth-setup-wizard"] .nd-auth-progress {
   margin-inline-start: 0;
 }
+/* 認証の名前と、使う・使わないを替えるボタンの並び（#896） */
+.nd-auth-unused li {
+  padding-block: var(--space-1);
+}
+.nd-auth-unused li > .nd-button-box {
+  margin-inline-start: var(--space-2);
+}
 /* タブレットの幅では、補足を下の段に回す */
 @media (max-width: 1023px) {
   .nd-auth-line {

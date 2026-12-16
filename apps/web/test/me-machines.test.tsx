@@ -200,7 +200,7 @@ const machinesHandler =
       "machine_registrations.create": () => ({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: CONFIRM, commands: { macos: `macos-setup ${REG_CODE}`, linux: `linux-setup ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } }),
       "machine_registrations.confirm_code": () => ({ ok: true, item: { machine_id: MACHINE, confirm_code: RENEWED } }),
       "machine_registrations.get": () => ({ ok: true, item: registration({}) }),
-      "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [] } }),
+      "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [] } }),
       "dev_containers.list": () => list([]),
       ...over,
     };
@@ -835,7 +835,7 @@ describe("R19 の NDF の認証（#626）", () => {
   const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
   // 作り物の認証コード
   const PLAIN = "example-auth-code-0123456789#example-state";
-  const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [], ...over });
+  const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [], ...over });
   const login = (over: Row = {}): Row => ({ login_id: LOGIN, kind: "claude", name: "main", removal: false, state: "waiting", url: "https://claude.example.com/oauth/authorize", user_code: null, public_key: null, problem: null, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-03T00:10:00.000Z", ...over });
   const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="ndf-auths"]');
   const READY = [
@@ -850,6 +850,41 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(host.textContent).toContain("sub の再ログインが必要です");
     expect(host.textContent).toContain("要対応");
     expect(panel(host)!.textContent).toContain("使用率 42%");
+  });
+
+  it("ほかの PC だけにある認証を「使わない」にでき、「使う」に戻せる。GitHub には出さない（#896）", async () => {
+    const HOME = MACHINE.replace(/.$/, (last) => (last === "9" ? "8" : "9"));
+    const readyOf = (kind: string, name: string | null = null) => ({ kind, name, state: "ready", usage_percent: null, resets_at: null });
+    let unused: Row[] = [];
+    const { host, calls } = machinesScreen({
+      handler: machinesHandler([machineRow(), machineRow({ machine_id: HOME, name: "home" })], {
+        "ndf_auths.get": (item) => ({ ok: true, item: item["machine_id"] === HOME ? auths({ machine_id: HOME, statuses: [readyOf("github"), readyOf("claude", "sub")] }) : auths({ statuses: READY.slice(1), unused }) }),
+        "ndf_auths.update": (item) => {
+          unused = item["unused"] === true ? [{ kind: item["kind"], name: item["name"] ?? null }] : [];
+          return { ok: true, item: { machine_id: MACHINE, unused } };
+        },
+      }),
+      at: `/me/machines?item=auth&machine=${MACHINE}`,
+    });
+    const sub = () => panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-account"][data-name="sub"]')!;
+    await until(() => expect(sub()).not.toBeNull());
+    // GitHub は足りなくても出さず、ほかの PC で使っていない Codex にも出さない
+    expect(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-github"]')!, "このPCでは使わない")).toBeUndefined();
+    expect(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-codex"]')!, "このPCでは使わない")).toBeUndefined();
+    click(buttonNamed(sub(), "このPCでは使わない"));
+    await until(() => expect(sub().getAttribute("data-state")).toBe("unused"));
+    expect(calls.find((c) => c.name === "ndf_auths.update")?.item).toEqual({ machine_id: MACHINE, kind: "claude", name: "sub", unused: true });
+    expect([...sub().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["使う"]);
+    click(buttonNamed(sub(), "使う"));
+    await until(() => expect(sub().getAttribute("data-state")).toBe("unset"));
+  });
+
+  it("「使わない」にした認証の再ログインは求めない（#896）", async () => {
+    const statuses = [...READY, { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses, unused: [{ kind: "claude", name: "sub" }] }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-name="sub"]')?.getAttribute("data-state")).toBe("unused"));
+    expect(host.textContent).not.toContain("再ログイン");
+    expect(host.textContent).not.toContain("要対応");
   });
 
   it("PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えると伝え、両方でのログインを止めない（#701）", async () => {
@@ -1061,7 +1096,7 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(rows.map((row) => [row.querySelectorAll(".nd-badge").length, row.querySelector(".nd-badge")!.textContent!.slice(1), buttons(row)])).toEqual([
       [1, "設定済み", ["ログインし直す", "削除"]],
       [1, "設定済み", ["ログインし直す", "削除"]],
-      [1, "再ログインが必要", ["ログインし直す", "削除"]],
+      [1, "再ログインが必要", ["ログインし直す", "削除", "このPCでは使わない"]],
       [1, "未設定", ["設定する"]],
       [1, "未設定", ["設定する"]],
     ]);

@@ -171,6 +171,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "consultations.push",
   "ndf_auths.get",
   "ndf_auths.delete",
+  "ndf_auths.update",
   "ndf_auth_logins.create",
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",

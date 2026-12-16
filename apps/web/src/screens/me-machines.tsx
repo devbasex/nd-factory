@@ -1,5 +1,5 @@
 import { CONTAINER_CONCURRENCY_DEFAULT } from "@nd-factory/contracts/rows/local";
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
@@ -21,9 +21,11 @@ import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { DevContainersPanel, DevContainersSummary, useDevContainers } from "./me-dev-containers.tsx";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
-import { NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
+import { type MissingAuth, missingAuths } from "./me-ndf-auth-steps.ts";
+import { type NdfAuths, NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
 import { machineNeedsAction } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
@@ -61,6 +63,25 @@ const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
   no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
   compromised: "screens.me.machines.removalKinds.compromised",
 };
+
+/** 選んだ PC に足りない認証。本人のほかの PC の認証と比べる。ほかの PC を読めない間は、この PC だけから決める */
+function useMissingAuths(client: RouteClient<"R19">, io: ScreenIo, machines: readonly Machine[], own: NdfAuths | null): readonly MissingAuth[] {
+  const [auths, setAuths] = useState<ReadonlyMap<string, NdfAuths>>(new Map());
+  const key = machines.length < 2 ? "" : machines.map((m) => m.machine_id).join(",");
+  const online = io.online();
+  useEffect(() => {
+    if (!online || key === "") return;
+    let alive = true;
+    void readNdfAuths(client, key.split(",")).then(
+      (found) => alive && setAuths(found),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, online, key]);
+  return useMemo(() => (own === null ? [] : missingAuths(own, machines.flatMap((m) => (m.machine_id === own.machine_id ? [] : (auths.get(m.machine_id) ?? []))))), [own, machines, auths]);
+}
 
 export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const { t } = useI18n();
@@ -106,6 +127,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const chosen = search.get("machine");
   const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
   const auths = useNdfAuths(client, io, machine?.machine_id ?? null);
+  const missing = useMissingAuths(client, io, value?.machines ?? [], auths.value);
   const devContainers = useDevContainers(client, io, machine?.machine_id ?? null);
 
   const close = () => {
@@ -184,7 +206,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         title: "settings.machines.auth.title",
         state: ndfAuthsState(auths.value),
         value: <NdfAuthsSummary value={auths.value} />,
-        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} reload={auths.reload} />,
+        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} missing={missing} reload={auths.reload} />,
       },
       ...(usesTeams(machine, teams)
         ? [
