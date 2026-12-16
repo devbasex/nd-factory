@@ -16,7 +16,7 @@ const container = (over: Record<string, unknown>) => ({
   repository: "acme/web",
   branch: null,
   name: null,
-  repository_facts: null,
+  repository_facts: null, continued_run: null, dismissed_runs: [],
   consultation: null,
   state: "preparing",
   step: "image",
@@ -135,4 +135,85 @@ test("準備に失敗したら、段階と直し方とやり直すボタンを�
   await expect(page.locator('[data-part="prep-problem"]')).toContainText("PC の GitHub のログインが必要です");
   await page.getByRole("button", { name: "やり直す" }).click();
   await expect.poll(() => world.calls.some((c) => c.name === "session_containers.resume")).toBe(true);
+});
+
+// 元のセッションがあるのに作った、空のセッション（#868）
+const EMPTY = "ses_01935b4e-7c2a-7d10-8f3e-00000000e411";
+const empty = (over: Record<string, unknown> = {}) => container({ session_id: EMPTY, state: "running", step: null, ...over });
+const deleted = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_containers.delete").map((c) => c.item);
+
+test("同じリポジトリの停止中のセッションをダイアログで知らせ、新しく作らずに再開の画面へ移れる", async ({ page }) => {
+  const world = projectWorld();
+  world.replies["session_containers.list"] = listOf([container({ state: "stopped", step: null, name: "とても長い名前のセッション".repeat(4) })]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  const existing = dialog.locator('[data-part="existing-session"]');
+  await expect(existing).toContainText("停止中のセッション");
+  // 知らせは、上下の欄にもボタンにも重ならず、幅からはみ出さない
+  const layout = await existing.evaluate((el) => {
+    const inside = [...el.children].map((child) => child.getBoundingClientRect());
+    const own = el.getBoundingClientRect();
+    const around = [...el.parentElement!.children].filter((other) => other !== el).map((other) => other.getBoundingClientRect());
+    const body = el.closest("dialog")!;
+    return {
+      overlaps: around.filter((box) => box.height > 0 && box.top < own.bottom - 1 && box.bottom > own.top + 1).length,
+      inner: inside[0]!.right > inside[1]!.left + 1 && inside[0]!.bottom > inside[1]!.top + 1,
+      wide: body.scrollWidth > body.clientWidth || inside.some((box) => box.right > own.right),
+    };
+  });
+  expect(layout).toEqual({ overlaps: 0, inner: false, wide: false });
+  await existing.getByRole("button", { name: "再開へ進む" }).click();
+  await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/${SES}$`));
+  await expect(page.getByRole("button", { name: "再開", exact: true })).toBeVisible();
+  expect(world.calls.some((c) => c.name === "session_containers.create")).toBe(false);
+});
+
+async function openEmpty(page: Page): Promise<LocalWorld> {
+  const world = projectWorld();
+  world.replies["issue_candidates.list"] = listOf([]);
+  world.replies["session_queues.list"] = listOf([]);
+  world.session = sessionRow({ container_id: EMPTY, place: { name: "web" }, place_state: "running", session_id: "claude-2" });
+  world.others = [sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" })];
+  world.replies["session_containers.list"] = listOf([container({ state: "stopped", step: null, name: "元のセッション" }), empty()]);
+  world.replies["session_containers.resume"] = { ok: true, item: { session_id: SES, state: "resuming" } };
+  world.replies["session_containers.delete"] = { ok: true, item: { session_id: EMPTY, state: "deleting" } };
+  await serveLocal(page, world);
+  await signIn(page, `/m/${MACHINE}/c/${EMPTY}/sessions/claude-2`);
+  const suggestion = page.locator('[data-suggestion="interrupted"]');
+  await expect(suggestion).toContainText("空のセッションは自動で削除します");
+  await suggestion.click();
+  await page.getByRole("button", { name: "再開", exact: true }).click();
+  await expect.poll(() => world.calls.some((c) => c.name === "session_containers.resume")).toBe(true);
+  expect(deleted(world)).toEqual([]);
+  return world;
+}
+
+test("停止中のセッションの再開を選ぶと、動き始めた後に、空のセッションだけが消える", async ({ page }) => {
+  const world = await openEmpty(page);
+  world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, name: "元のセッション" }), empty()]);
+  await expect.poll(() => deleted(world), { timeout: 15_000 }).toEqual([{ machine_id: MACHINE, session_id: EMPTY }]);
+  world.others = [];
+  world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
+  world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, name: "元のセッション" })]);
+  await expect(page).toHaveURL(new RegExp(`/c/${SES}/sessions/claude-1$`), { timeout: 10_000 });
+  if ((page.viewportSize()?.width ?? 0) < 640) await page.locator(".nd-to-list").click();
+  await expect(page.locator(".nd-sessions [data-local-session]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.locator('[data-part="session-kept"]')).toHaveCount(0);
+});
+
+test("空のセッションに未保存の変更があれば消えず、残したことを移った先の画面で読める", async ({ page }) => {
+  const world = await openEmpty(page);
+  const running = container({ state: "running", step: null, name: "元のセッション" });
+  world.replies["session_containers.list"] = listOf([running, empty()]);
+  await expect.poll(() => deleted(world).length, { timeout: 15_000 }).toBe(1);
+  world.replies["session_containers.list"] = listOf([running, empty({ name: "空", unsaved: { changes: 0, commits: 1, stashes: 0, unknown: false }, updated_at: "2026-01-03T00:00:00.000Z" })]);
+  const notice = page.locator('[data-part="session-kept"]');
+  await expect(notice).toContainText("セッション「空」には未保存の変更があるため", { timeout: 10_000 });
+  await expect(notice).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await notice.getByRole("button", { name: "閉じる" }).click();
+  await expect(notice).toHaveCount(0);
+  expect(deleted(world)).toHaveLength(1);
 });

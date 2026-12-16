@@ -10,6 +10,12 @@ secrets=${ND_SECRETS:-/run/nd-secrets}
 fail() { echo "$2" >&2; exit "$1"; }
 clone_dir() { echo "$work/${1##*/}"; }
 wrapper=session
+# 入っている NDF が受ける `ndf supervisor` の名前。12.4.0 より前の版は queue だけを知り、知らない名前には何もせずに終了コード 2 を返す
+supervisor_name() {
+  local code=0
+  ndf supervisor --status > /dev/null 2>&1 || code=$?
+  if [ "$code" = 2 ]; then echo queue; else echo supervisor; fi
+}
 # 中継（ndf relay）の運用上限の、上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替えるよう、これより大きければ下げる
 context_limit_max=350000
 # セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る
@@ -23,7 +29,7 @@ consult_guide() {
 これは、仕事のリポジトリのテーマ $1 の相談である。ID の一致する theme.md を読んでから始める。無ければ、利用者とねらいを決めてから作る。
 - 1 回に問うのは 1 つにする。決まったことと理由を theme.md に書き、調べたことは同じフォルダの文書に書く。
 - 区切りごとに git commit する。push はできない（GitHub のログインを渡していない）。利用者が画面で差分を確かめてから push する。
-- Issue の作成・開発の工程・ndf queue は使わない。
+- Issue の作成・開発の工程・ndf supervisor は使わない。
 EOF
   if [ "$2" = yes ]; then
     echo '- 検索の語と開いた URL は外へ出る。人の名前・社内の名前・金額を入れない。'
@@ -383,10 +389,17 @@ $(consult_guide "$theme" "$5")"
   # 相談では、キューを使わない
   [ -z "$theme" ] || exit 0
   # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
-  if [ -e "$work/.nd/queue-paused" ] || ndf queue --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then
-    with_secrets ndf queue --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
+  supervisor=$(supervisor_name)
+  if [ -e "$work/.nd/queue-paused" ] || ndf "$supervisor" --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then
+    with_secrets ndf "$supervisor" --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
     rm -f "$work/.nd/queue-paused"
   fi
+  ;;
+
+# 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す
+run)
+  cd "$(clone_dir "$2")"
+  with_secrets ndf run "$3" --detach > "$work/.nd/run.log" 2>&1 || fail 1 "$(tail -c 800 "$work/.nd/run.log")"
   ;;
 
 # 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒
@@ -394,18 +407,24 @@ stop)
   dir=$(clone_dir "$2") within=$3
   [ -d "$dir" ] || exit 0
   cd "$dir"
-  state() { ndf queue --status | jq -r "$1"; }
+  supervisor=$(supervisor_name)
+  state() { ndf "$supervisor" --status | jq -r "$1"; }
   if [ "$(state '.metrics | (.repos | length) > 0 and .state != "paused"')" = true ]; then
     touch "$work/.nd/queue-paused"
-    ndf queue --pause --within "$within" > /dev/null || true
+    ndf "$supervisor" --pause --within "$within" > /dev/null || true
     for _ in $(seq $((within + 30))); do
       [ "$(state '.metrics.state')" = paused ] && break
       sleep 1
     done
   fi
-  # キューの外で流している ndf run
-  mapfile -t issues < <(ndf run --status | jq -r '.items[] | select(.result == "running") | .issue')
-  [ "${#issues[@]}" = 0 ] || timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+  # キューの外で流している ndf run。キューの分は再開で続くので、--stop で止めない（止めると、人が止めたものとして続かなくなる）
+  queued=$(ndf "$supervisor" --status | jq -c --arg dir "$dir" '[.items[]? | select(.kind == "issue" and .repo == $dir) | .name]' || true)
+  mapfile -t issues < <(ndf run --status | jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")')
+  if [ "${#issues[@]}" != 0 ]; then
+    timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+    # この停止で止めた実行を、最終更新と一緒に残す。画面が、人が止めたものと見分けて「中断」と出す（session-queues.ts）
+    ndf run --status | jq -c '.items[] | select(.result == "stopped_by_user" and (.name | ltrimstr("#") | IN($ARGS.positional[]))) | {name, updated_at}' --args "${issues[@]}" >> "$work/.nd/runs-interrupted" || true
+  fi
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
   [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
   ndf relay stop "$wrapper" > /dev/null || true

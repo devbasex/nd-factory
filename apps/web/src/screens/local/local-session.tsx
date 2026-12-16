@@ -24,7 +24,7 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals, WaitingBand } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
-import { lastBranchOf, toChunk } from "./chunks.ts";
+import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
@@ -719,7 +719,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }));
   const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   // 人がまだ何も頼んでいない会話には、開始の画面を出す
-  const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command" || unit.kind === "relay_switch");
+  const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !isAsked(units);
 
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>

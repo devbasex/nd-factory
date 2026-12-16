@@ -65,7 +65,7 @@ export function createHeldStore({ db, owner }: { db: DeviceDb; owner: Owner }): 
   };
 }
 
-// 自分の設定の操作は、常に見られる
+// アカウントの設定の操作は、常に見られる
 const OWN_SETTINGS = new Set(["users.update", "notices.mark_read"]);
 
 function targetOf(body: OutboxBody): Target | null {

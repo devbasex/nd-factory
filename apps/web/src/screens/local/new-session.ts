@@ -105,14 +105,20 @@ export function knownRepository(containers: readonly ContainerRow[], repository:
   return latest === undefined ? { ndf: null, branches: [] } : { ndf: known.some((f) => f.ndf), branches: latest.branches };
 }
 
+/** 同じリポジトリの、開くか再開できるセッション。動いているものを先に見て、無ければ停止中のものにする。どちらも最後に使った 1 つを返す */
+export function existingSession(containers: readonly ContainerRow[], repository: string): Extract<RepoSituation, { container: ContainerRow }> | null {
+  const same = containers.filter((c) => sameRepo(c.repository, repository)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  const running = same.find((c) => c.state === "running");
+  if (running !== undefined) return { kind: "runningElsewhere", container: running };
+  const stopped = same.find((c) => c.state === "stopped");
+  return stopped === undefined ? null : { kind: "interrupted", container: stopped };
+}
+
 /** 状態を、ほかのセッションの様子 → NDF の設定 → Issue の順に決める。決めるのに要る値が読めなければ unknown */
 export function repoSituation({ self, containers, ndf, openIssues }: SituationFacts): RepoSituation {
   if (containers === null) return { kind: "unknown" };
-  const others = containers.filter((c) => c.session_id !== self.session_id && sameRepo(c.repository, self.repository));
-  const running = others.find((c) => c.state === "running");
-  if (running !== undefined) return { kind: "runningElsewhere", container: running };
-  const stopped = others.find((c) => c.state === "stopped");
-  if (stopped !== undefined) return { kind: "interrupted", container: stopped };
+  const existing = existingSession(containers.filter((c) => c.session_id !== self.session_id), self.repository);
+  if (existing !== null) return existing;
   if (ndf === false) return { kind: "ndfMissing" };
   if (openIssues === null) return { kind: "unknown" };
   return openIssues === 0 ? { kind: "noIssues" } : { kind: "openIssues", count: openIssues };

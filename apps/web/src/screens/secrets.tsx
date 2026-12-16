@@ -1,7 +1,10 @@
+import { SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
+import { type RegisteredTool, SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { formatNumber } from "../i18n/format.ts";
+import { type MessageKey, reasonKey, secretToolKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { useUnsaved } from "../ui/draft.ts";
@@ -9,6 +12,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { ToolElsewhere, ToolGuide, ToolPicker } from "./secret-tools.tsx";
 import { useCancel, usePaneFocus } from "./settings/settings-pane.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
@@ -16,7 +20,7 @@ import { type ReadSpec, rowsOf as itemsOf, useScreenRead } from "./shared/read.t
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, errorsOf, ListState, rowsOf, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 
-// シークレットの一覧・登録・変更・削除（docs/nd-factory/detail/secrets.md の「画面」）。設定の「自分」「チーム」とプロジェクトの設定が、
+// シークレットの一覧・登録・変更・削除（docs/nd-factory/detail/secrets.md の「画面」）。設定の「アカウント」「チーム」とプロジェクトの設定が、
 // それぞれの置き場を渡して使う。値は書くだけで、読む操作が無い。書いた値は欄の状態にだけ持ち、端末に残さない
 
 type Secret = ListRow<"secrets.list">;
@@ -31,6 +35,11 @@ const DELIVERY_KEYS: Record<Secret["delivery"], MessageKey> = { always: "screens
 const rejectedKey = (_status: number, reason: string): MessageKey => (reason === "name_taken" ? "screens.secrets.nameTaken" : reasonKey(reason));
 
 type Send = SettingsAction["run"];
+type Values = Record<string, unknown>;
+// 送る 1 件。index は欄の中の何番目の値か
+type Sending = { index: number; values: Values };
+// onDone は、1 件が確定するたびに呼ぶ
+type CreateSecrets = (items: readonly Sending[], onDone: (index: number) => void) => void;
 
 type Props<R extends SecretRoute> = {
   client: RouteClient<R>;
@@ -95,18 +104,29 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
     setDeleting(null);
     press((send) => send("secrets.delete", undefined, { ids: { ...holder, secret_id }, check: { version } }, "screens.secrets.deleted", close));
   };
-  const save = (values: Record<string, unknown>) =>
-    press((send) =>
-      editing === undefined
-        ? send("secrets.create", values, { ids: holder }, "screens.secrets.created", close)
-        : send("secrets.update", values, { ids: { ...holder, secret_id: editing.secret_id }, check: { version: editing.version } }, "screens.secrets.updated", close),
-    );
+  // 1 件ずつ送り、確定したら次を送る。途中で止まったら、残りは欄に残る
+  const create: CreateSecrets = ([item, ...rest], onDone) => {
+    if (item === undefined) return close();
+    const confirmed = () => {
+      onDone(item.index);
+      create(rest, onDone);
+    };
+    press((send) => send("secrets.create", item.values, { ids: holder }, "screens.secrets.created", confirmed));
+  };
+  const update = (secret: Secret, values: Values) =>
+    press((send) => send("secrets.update", values, { ids: { ...holder, secret_id: secret.secret_id }, check: { version: secret.version } }, "screens.secrets.updated", close));
 
   const notes = last === null ? <ActionNotes action={action} online={online} /> : <WriteNotes action={action} online={online} onAnew={() => setAnew(true)} />;
   let body;
   if (open) {
-    // 先に変更されて版が進んだら欄を開き直し、読み直した内容から書かせる。ほかの人の変更を黙って消さないため
-    body = <SecretForm key={editing === undefined ? "new" : editing.version} secret={editing ?? null} {...{ holder, frame, online, notes }} busy={action.busy} onSave={save} onCancel={close} />;
+    const form = { holder, frame, online, notes, busy: action.busy, onCancel: close };
+    body =
+      editing === undefined ? (
+        <NewSecret {...form} registered={Array.isArray(rows) ? rows : []} onCreate={create} onEdit={openPane} />
+      ) : (
+        // 先に変更されて版が進んだら欄を開き直し、読み直した内容から書かせる。ほかの人の変更を黙って消さないため
+        <SecretForm key={editing.version} {...form} secret={editing} tool={null} registered={[]} onSave={([item]) => item !== undefined && update(editing, item.values)} />
+      );
   } else {
     body = (
       <>
@@ -179,84 +199,207 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
   );
 }
 
-type FormProps = {
-  // 変更するシークレット。登録なら null
-  secret: Secret | null;
+type PaneProps = {
   holder: SecretHolder;
   frame: FrameState;
   online: boolean;
   busy: boolean;
   notes: ReactNode;
-  onSave: (values: Record<string, unknown>) => void;
+  // 同じ置き場に登録済みのもの。変更の欄では使わない
+  registered: readonly Secret[];
   onCancel: () => void;
 };
 
-function SecretForm({ secret, holder, frame, online, busy, notes, onSave, onCancel }: FormProps) {
-  const { t } = useI18n();
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<Secret["kind"]>(secret?.kind ?? "env");
-  const [delivery, setDelivery] = useState<Secret["delivery"]>(secret?.delivery ?? "always");
-  const [value, setValue] = useState("");
+// プロジェクトの設定では、節の見出し（h2）の中に開く
+const headingOf = (holder: SecretHolder) => (holder.holder === "project" ? "h3" : "h2");
+
+// 登録。最初にツールを選び、登録するものなら欄を、しないものなら行き先を出す
+function NewSecret({ onCreate, onEdit, ...pane }: PaneProps & { onCreate: CreateSecrets; onEdit: (id: string) => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const box = usePaneFocus(picked);
+  const tool = SECRET_TOOLS.find(({ id }) => id === picked) ?? null;
+  const Heading = headingOf(pane.holder);
+  const repick = () => setPicked(null);
+  let body;
+  if (picked === null) body = <ToolPicker Heading={Heading} onPick={setPicked} onCancel={pane.onCancel} />;
+  else if (tool === null || "names" in tool) body = <SecretForm {...pane} secret={null} tool={tool} onSave={onCreate} onEdit={onEdit} onRepick={repick} />;
+  else body = <ToolElsewhere tool={tool} Heading={Heading} onRepick={repick} onCancel={pane.onCancel} />;
+  return <div ref={box}>{body}</div>;
+}
+
+type FormProps = PaneProps & {
+  // 変更するシークレット。登録なら null
+  secret: Secret | null;
+  // 登録で選んだツール。「その他」と変更なら null
+  tool: RegisteredTool | null;
+  onSave: CreateSecrets;
+  // 登録済みの名前の変更へ移る。変更の欄では渡さない
+  onEdit?: (id: string) => void;
+  // ツールの選び直しへ戻る。変更の欄では渡さない
+  onRepick?: () => void;
+};
+
+// 値 1 つの欄。include は登録するかで、まとめて登録するツールでだけ変えられる。done は、この欄から登録し終えたか
+type Entry = { name: string; value: string; include: boolean; done: boolean };
+
+const BLANK: Pick<RegisteredTool, "names" | "kind" | "delivery"> = { names: [""], kind: "env", delivery: "always" };
+const bytesOf = (value: string) => new TextEncoder().encode(value).length;
+
+function SecretForm({ secret, tool, holder, frame, online, busy, notes, registered, onSave, onEdit, onRepick, onCancel }: FormProps) {
+  const { t, locale } = useI18n();
+  const first = tool ?? { ...BLANK, ...(secret === null ? {} : { kind: secret.kind, delivery: secret.delivery }) };
+  const [entries, setEntries] = useState<readonly Entry[]>(() => first.names.map((name) => ({ name, value: "", include: true, done: false })));
+  const [kind, setKind] = useState<Secret["kind"]>(first.kind);
+  const [delivery, setDelivery] = useState<Secret["delivery"]>(first.delivery);
   const [description, setDescription] = useState(secret?.description ?? "");
   const saved = secret?.project_ids ?? [];
   const [chosen, setChosen] = useState<readonly string[]>(saved);
-  const [errors, setErrors] = useState<FieldErrors>({});
+  // 外れた欄の理由。値の欄ごとに持つ
+  const [errors, setErrors] = useState<ReadonlyMap<number, FieldErrors>>(new Map());
   const groupId = useId();
   const changed =
-    name !== "" ||
-    value !== "" ||
+    entries.some((entry, index) => !entry.done && (entry.name !== first.names[index] || entry.value !== "")) ||
     description !== (secret?.description ?? "") ||
-    kind !== (secret?.kind ?? "env") ||
-    delivery !== (secret?.delivery ?? "always") ||
+    kind !== first.kind ||
+    delivery !== first.delivery ||
     chosen.length !== saved.length ||
     chosen.some((id) => !saved.includes(id));
   useUnsaved(changed);
   const cancel = useCancel({ dirty: changed, busy, onCancel });
   // 渡す先に選べるプロジェクト。チームの置き場は、そのチームのものだけ
   const projects = [...(frame.projectTeams ?? [])].flatMap(([id, teamId]) => (holder.holder === "team" && teamId !== holder.team_id ? [] : [id]));
+  const takenBy = (entry: Entry) => registered.find((row) => row.name === entry.name.trim());
+  // まだ登録していない値。済んだものと登録済みの名前は送らない
+  const left = entries.flatMap((entry, index) => (entry.done || !entry.include || takenBy(entry) !== undefined ? [] : [{ entry, index }]));
 
+  const change = (index: number, next: Partial<Entry>) => setEntries((before) => before.map((entry, i) => (i === index ? { ...entry, ...next } : entry)));
   const save = () => {
-    const checked = errorsOf(secret === null ? "secrets.create" : "secrets.update", {
-      ...holder,
-      ...(secret === null ? { name: name.trim() } : {}),
-      kind,
-      delivery,
-      description: description.trim(),
-      value,
-      ...(holder.holder === "project" ? {} : { project_ids: [...chosen] }),
+    const invalid = new Map<number, FieldErrors>();
+    const items = left.map(({ entry, index }): Sending => {
+      const checked = errorsOf(secret === null ? "secrets.create" : "secrets.update", {
+        ...holder,
+        ...(secret === null ? { name: entry.name.trim() } : {}),
+        kind,
+        delivery,
+        description: description.trim(),
+        value: entry.value,
+        ...(holder.holder === "project" ? {} : { project_ids: [...chosen] }),
+      });
+      const tooBig: FieldErrors = bytesOf(entry.value) > SECRET_VALUE_MAX_BYTES ? { value: "fields.secrets_create.value.tooLong" } : {};
+      const found = { ...checked.errors, ...tooBig };
+      if (Object.keys(found).length > 0) invalid.set(index, found);
+      return { index, values: checked.values };
     });
-    setErrors(checked.errors ?? {});
-    if (checked.errors === null) onSave(checked.values);
+    setErrors(invalid);
+    // 確定した値は、ほかが残っていてもすぐに捨てる
+    if (invalid.size === 0) onSave(items, (index) => change(index, { value: "", done: true }));
   };
-  // プロジェクトの設定では、節の見出し（h2）の中に開く
-  const Heading = holder.holder === "project" ? "h3" : "h2";
+  // 値ごとでない欄の理由は、どの値でも同じ
+  const shared = [...errors.values()][0] ?? {};
+  const Heading = headingOf(holder);
   const toggle = (id: string, on: boolean) => setChosen((before) => (on ? [...before, id] : before.filter((other) => other !== id)));
+
+  const nameField = (entry: Entry, index: number) => <TextField label={t("fields.secrets_create.name.label")} value={entry.name} onChange={(name) => change(index, { name })} errorKey={errors.get(index)?.["name"]} />;
+  const kindField = (
+    <SelectField
+      label={t("fields.secrets_create.kind.label")}
+      value={kind}
+      options={(["env", "file"] as const).map((k) => ({ value: k, label: t(KIND_KEYS[k]) }))}
+      onChange={(next) => setKind(next as Secret["kind"])}
+    />
+  );
+  // 値の欄。登録済みの名前なら、値を書かせずに、その行の変更へ案内する
+  const valueField = (entry: Entry, index: number) => {
+    const taken = takenBy(entry);
+    if (taken !== undefined) {
+      return (
+        <div data-part="taken">
+          <p role="status">{t("screens.secrets.tools.taken", { name: taken.name })}</p>
+          <Button disabled={busy} onClick={() => cancel.leave(() => onEdit?.(taken.secret_id))}>
+            {t("screens.secrets.editOf", { name: taken.name })}
+          </Button>
+        </div>
+      );
+    }
+    const bytes = bytesOf(entry.value);
+    const max = formatNumber(SECRET_VALUE_MAX_BYTES, locale);
+    return (
+      <>
+        <TextField
+          label={t(secret === null ? "fields.secrets_create.value.label" : "fields.secrets_update.value.label")}
+          value={entry.value}
+          onChange={(value) => change(index, { value })}
+          errorKey={errors.get(index)?.["value"]}
+          secret
+          multiline={kind === "file"}
+        />
+        {kind === "file" && entry.value !== "" ? <p className="nd-note">{t("screens.secrets.tools.size", { bytes: formatNumber(bytes, locale), max })}</p> : null}
+        {bytes > SECRET_VALUE_MAX_BYTES ? (
+          <p className="nd-error" role="alert" data-part="too-big">
+            {t("screens.secrets.tools.tooBig", { max })}
+          </p>
+        ) : null}
+      </>
+    );
+  };
+  const only = entries.length === 1 ? entries[0] : undefined;
+  let title = t("screens.secrets.add");
+  if (secret !== null) title = t("screens.secrets.editOf", { name: secret.name });
+  else if (tool !== null) title = t("screens.secrets.tools.addOf", { name: t(secretToolKey(tool.id, "name")) });
 
   return (
     <div ref={cancel.box} data-part="secret-form">
       <Heading tabIndex={-1} data-pane-title="">
-        {secret === null ? t("screens.secrets.add") : t("screens.secrets.editOf", { name: secret.name })}
+        {title}
       </Heading>
-      {secret === null ? (
+      {onRepick === undefined ? null : (
+        <p>
+          <Button disabled={busy} onClick={() => cancel.leave(onRepick)}>
+            {t("screens.secrets.tools.repick")}
+          </Button>
+        </p>
+      )}
+      {tool === null ? null : <ToolGuide tool={tool} />}
+      {only !== undefined ? (
         <>
-          <TextField label={t("fields.secrets_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
-          <p className="nd-note">{t("screens.secrets.nameNote")}</p>
+          {secret === null ? (
+            <>
+              {nameField(only, 0)}
+              <p className="nd-note">{t("screens.secrets.nameNote")}</p>
+            </>
+          ) : null}
+          {kindField}
+          {valueField(only, 0)}
         </>
-      ) : null}
-      <SelectField
-        label={t("fields.secrets_create.kind.label")}
-        value={kind}
-        options={(["env", "file"] as const).map((k) => ({ value: k, label: t(KIND_KEYS[k]) }))}
-        onChange={(next) => setKind(next as Secret["kind"])}
-      />
-      <TextField
-        label={t(secret === null ? "fields.secrets_create.value.label" : "fields.secrets_update.value.label")}
-        value={value}
-        onChange={setValue}
-        errorKey={errors["value"]}
-        secret
-        multiline={kind === "file"}
-      />
+      ) : (
+        <>
+          {kindField}
+          <p className="nd-note">{t("screens.secrets.nameNote")}</p>
+          {entries.map((entry, index) => (
+            <fieldset key={first.names[index]} className="nd-secret-entry" data-entry={first.names[index]}>
+              <legend>
+                <code>{first.names[index]}</code>
+              </legend>
+              {entry.done ? (
+                <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />
+              ) : (
+                <>
+                  <label className="nd-choice">
+                    <input type="checkbox" checked={entry.include} onChange={(event) => change(index, { include: event.target.checked })} />
+                    <span>{t("screens.secrets.tools.include")}</span>
+                  </label>
+                  {entry.include ? (
+                    <>
+                      {nameField(entry, index)}
+                      {valueField(entry, index)}
+                    </>
+                  ) : null}
+                </>
+              )}
+            </fieldset>
+          ))}
+        </>
+      )}
       <p className="nd-note">{t(kind === "env" ? "screens.secrets.envNote" : "screens.secrets.fileNote")}</p>
       {secret !== null ? <p className="nd-note">{t(secret.has_value ? "screens.secrets.keepNote" : "screens.secrets.noValue")}</p> : holder.holder === "project" ? <p className="nd-note">{t("screens.secrets.emptyNote")}</p> : null}
       <SelectField
@@ -267,7 +410,7 @@ function SecretForm({ secret, holder, frame, online, busy, notes, onSave, onCanc
       />
       <p className="nd-note">{t("screens.secrets.deliveryNote")}</p>
       {holder.holder === "project" ? null : (
-        <fieldset className="nd-choices" aria-describedby={errors["project_ids"] === undefined ? undefined : `${groupId}-error`}>
+        <fieldset className="nd-choices" aria-describedby={shared["project_ids"] === undefined ? undefined : `${groupId}-error`}>
           <legend>{t("fields.secrets_create.project_ids.label")}</legend>
           {projects.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
           {projects.map((id) => (
@@ -276,17 +419,18 @@ function SecretForm({ secret, holder, frame, online, busy, notes, onSave, onCanc
               <span>{projectNameOf(frame, id)}</span>
             </label>
           ))}
-          {errors["project_ids"] === undefined ? null : (
+          {shared["project_ids"] === undefined ? null : (
             <span className="nd-error" id={`${groupId}-error`}>
-              {t(errors["project_ids"])}
+              {t(shared["project_ids"])}
             </span>
           )}
         </fieldset>
       )}
-      <TextField label={t("fields.secrets_create.description.label")} value={description} onChange={setDescription} errorKey={errors["description"]} saved={secret?.description ?? ""} />
+      <TextField label={t("fields.secrets_create.description.label")} value={description} onChange={setDescription} errorKey={shared["description"]} saved={secret?.description ?? ""} />
       {notes}
+      {!busy && left.length > 0 && entries.some((entry) => entry.done) ? <p className="nd-note">{t("screens.secrets.tools.partial")}</p> : null}
       <div className="nd-pane-actions">
-        <Button variant="primary" needsConnection={!online} disabled={busy} onClick={save}>
+        <Button variant="primary" needsConnection={!online} disabled={busy || left.length === 0} onClick={save}>
           {t(secret === null ? "screens.secrets.create" : "screens.secrets.save")}
         </Button>
         <Button disabled={busy} onClick={cancel.request}>

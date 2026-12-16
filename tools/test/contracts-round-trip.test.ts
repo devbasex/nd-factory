@@ -165,6 +165,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.delete",
+  "session_runs.continue",
+  "session_runs.dismiss",
   "consultations.create",
   "consultations.push",
   "ndf_auths.get",

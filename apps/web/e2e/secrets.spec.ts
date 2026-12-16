@@ -100,7 +100,7 @@ const leaked = (page: Page) =>
     return found;
   }, VALUE);
 
-test("設定の「自分」でシークレットを登録・変更・削除でき、値は画面にも端末にも残らない", async ({ page }) => {
+test("設定の「アカウント」でシークレットを登録・変更・削除でき、値は画面にも端末にも残らない", async ({ page }) => {
   const world = await serve(page);
   await signIn(page, "/me?item=secrets");
   await expect(section(page)).toContainText("シークレットはまだありません");
@@ -108,6 +108,8 @@ test("設定の「自分」でシークレットを登録・変更・削除で�
 
   // 登録。欄を開くと見出しへ、戻ると一覧のボタンへフォーカスが移る
   await section(page).getByRole("button", { name: "シークレットを登録" }).click();
+  await expect(section(page).getByRole("heading", { name: "シークレットを登録" })).toBeFocused();
+  await section(page).getByRole("button", { name: "その他", exact: true }).click();
   await expect(section(page).getByRole("heading", { name: "シークレットを登録" })).toBeFocused();
   await section(page).getByLabel("名前", { exact: true }).fill(NAME);
   await section(page).getByLabel("値", { exact: true }).fill(VALUE);
@@ -151,6 +153,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     const add = section(page).getByRole("button", { name: "シークレットを登録" });
     await add.focus();
     await page.keyboard.press("Enter");
+    await sound();
+    await section(page).getByRole("button", { name: "その他", exact: true }).click();
     await section(page).getByLabel("渡し方").selectOption("file");
     await expect(section(page).locator("textarea")).toBeVisible();
     await sound();
@@ -162,3 +166,44 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(add).toBeFocused();
   });
 }
+
+test("幅 360 px でも案内と欄が重ならず、キーボードだけでツールを選んで、まとめて登録できる", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const world = await serve(page);
+  await signIn(page, "/me?item=secrets");
+  const add = section(page).getByRole("button", { name: "シークレットを登録" });
+  await add.focus();
+  await page.keyboard.press("Enter");
+
+  // フォーカスが目当ての要素に来るまで Tab で進む
+  const tabTo = async (target: ReturnType<typeof section>) => {
+    for (let i = 0; i < 30 && !(await target.evaluate((element) => element === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(target).toBeFocused();
+  };
+  await tabTo(section(page).getByLabel("ツールを検索"));
+  await page.keyboard.type("redash");
+  await tabTo(section(page).getByRole("button", { name: "Redash", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(section(page).getByRole("heading", { name: "Redash のシークレットを登録" })).toBeFocused();
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="secrets"]').analyze()).violations).toEqual([]);
+  // 案内・枠・ボタンは、上から順に重ならずに並ぶ
+  const boxes = await section(page)
+    .locator('[data-part="tool-guide"], [data-entry], .nd-pane-actions')
+    .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
+  expect(boxes).toHaveLength(4);
+  for (const [i, box] of boxes.slice(1).entries()) expect(box.top).toBeGreaterThanOrEqual(boxes[i]!.bottom);
+
+  for (const name of ["REDASH_URL", "REDASH_API_KEY"]) {
+    await tabTo(section(page).getByRole("group", { name }).getByLabel("値", { exact: true }));
+    await page.keyboard.type(VALUE);
+  }
+  await tabTo(section(page).getByRole("button", { name: "登録", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(section(page).locator("[data-secret]")).toHaveCount(2);
+  expect(callsOf(world, "secrets.create").map((item) => [item["name"], item["delivery"]])).toEqual([["REDASH_URL", "always"], ["REDASH_API_KEY", "always"]]);
+  expect(await leaked(page)).toEqual([]);
+});

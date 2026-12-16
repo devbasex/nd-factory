@@ -21,6 +21,7 @@ import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { teamChoices } from "../screens/local/session-list.ts";
+import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { Bell } from "../screens/frame/bell.tsx";
@@ -110,7 +111,7 @@ export type AppDeps = {
   linkLoginOf?: (api: ApiSource, returned?: string) => LinkLogin;
   // ほかのタブがサインアウトを始めたら呼ぶ。返す関数で止める。無ければ（ダミー）見ない
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
-  // 自分の設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
+  // アカウントの設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
   saveLocale?: (locale: Locale) => void;
   // 新しい版への切り替え。本番の配信でだけ渡す
   appUpdate?: AppUpdate;
@@ -329,7 +330,7 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
-// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
+// アカウントの設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
 // 本番は、今のログインの連携の解除とサインアウトを、起動が渡したサインアウトの部品で行う
 function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
@@ -471,6 +472,14 @@ function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppD
   return null;
 }
 
+// 空のセッションの片付け。画面を移っても続くよう、ログインの間に 1 つだけ置く
+function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; state: ReadyState; children: ReactNode }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  const cleanup = useSessionCleanup(client, io, useContext(SessionFeedContext));
+  return <SessionCleanupContext value={cleanup}>{children}</SessionCleanupContext>;
+}
+
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
@@ -564,7 +573,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       bar={<StatusLine online={online} facts={online ? feed.facts : null} />}
       banner={
         <>
-          {stale === null ? null : <UpdateNotice update={stale} />}
+          {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
+          {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
           <Banner online={online} />
         </>
       }
@@ -658,7 +668,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                 <FrameChoiceContext value={choice}>
                   <AllowedDomainsContext value={allowed.value}>
                     <AllowFailedContext value={allowed}>
-                      <RouterProvider router={router} />
+                      <SessionCleanupProvider deps={deps} state={state}>
+                        <RouterProvider router={router} />
+                      </SessionCleanupProvider>
                     </AllowFailedContext>
                   </AllowedDomainsContext>
                 </FrameChoiceContext>
@@ -858,7 +870,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   }
 }
 
-// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（web-foundation.md の「国際化」）。
+// 画面の言語と時刻帯は、アカウントの設定を先にし、無ければブラウザーの値にする（web-foundation.md の「国際化」）。
 // ブラウザーが知らない時刻帯の名前は使わない
 function withSettings(base: I18n, locale: DisplaySettings["locale"] | undefined, timeZone: string | undefined): I18n {
   const known = (zone: string) => {
@@ -878,7 +890,7 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
     if (deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok") return deps.i18n;
     return withSettings(deps.i18n, state.self.user.locale, state.self.user.time_zone);
   });
-  // 自分の設定の言語が決まったら端末に残す（起動で読んだ設定と、R14 で保存した設定）。ブラウザーの言語は残さない
+  // アカウントの設定の言語が決まったら端末に残す（起動で読んだ設定と、R14 で保存した設定）。ブラウザーの言語は残さない
   const ownLocale = deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? undefined : state.self.user.locale;
   const { saveLocale } = deps;
   useEffect(() => {

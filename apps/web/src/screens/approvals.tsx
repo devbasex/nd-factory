@@ -88,6 +88,8 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   item,
 });
 
+const isRun = (about: BellItem["about"]) => about.type === "failure" || about.type === "interrupted";
+
 function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
@@ -98,10 +100,11 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   return {
     ...base,
     badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
-    blocks: `screens.approvals.blocks.${about.type}`,
+    // 一覧から操作できない実行は、どこで対処するかを言う
+    blocks: isRun(about) && about.run === null ? "screens.approvals.blocks.elsewhere" : `screens.approvals.blocks.${about.type}`,
     issues: [],
     projectId: containerProject(item.place?.container_id),
-    mark: about.type === "question" ? about.openQuestions.join() : "",
+    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? (item.since ?? "") : "",
     approval: null,
   };
 }
@@ -234,13 +237,13 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const items = feed.bell ?? [];
   const itemOf = new Map(items.map((item) => [item.key, item]));
   const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
-  // 答えた行。読み直すまでの間、承認は外し、標準の質問は送ったことを添える
+  // 答えた行。読み直すまでの間、承認と一覧から外した実行は出さず、標準の質問は送ったことを添える
   const [answered, setAnswered] = useState<ReadonlyMap<string, string>>(new Map());
   const isAnswered = (entry: Entry) => answered.get(entry.key) === entry.mark;
   const rows = (value ?? []).filter((r) => r.state === "waiting").map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
   const listed = new Set(rows.map((entry) => entry.key));
   const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
-    .filter((entry) => entry.approval === null || !isAnswered(entry))
+    .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnswered(entry))
     .sort(bySince);
   // 置き場は、PC を登録した本人にだけ返る。ほかの人の PC で待つ承認は、読めるが答えられないので、件数に数えず別の節に出す
   const owned = new Set((value ?? []).filter((r) => r.place !== null).map((r) => approvalKey(r.approval_id)));
@@ -408,7 +411,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
                     onSettled={() => advance(selected, "screens.approvals.notes.answered")}
                   />
                 ) : selected.item !== null ? (
-                  <ItemWaiting client={client} io={io} item={selected.item} asked={questions.get(selected.key) ?? []} onSent={() => advance(selected, "screens.approvals.notes.sent")} />
+                  <ItemWaiting client={client} io={io} item={selected.item} asked={questions.get(selected.key) ?? []} onSent={() => advance(selected, "screens.approvals.notes.sent")} onDismissed={() => advance(selected, "screens.approvals.notes.dismissed")} />
                 ) : null}
                 <ConversationLink place={selected.item?.place ?? null} />
               </div>

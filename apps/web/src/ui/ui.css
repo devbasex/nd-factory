@@ -437,6 +437,22 @@ textarea {
   background: var(--color-surface);
   color: var(--color-text);
 }
+.nd-existing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-existing > p {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .nd-dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -652,7 +668,7 @@ textarea {
 /* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧と画面を 1 つずつ出す */
 :root {
   --nd-top-space: var(--size-header);
-  /* 古い版の知らせの高さ。出ている間だけ、update-notice.tsx が測った値を入れる */
+  /* 古い版の知らせの高さ。出ている間だけ、notice-height.ts が測った値を入れる */
   --nd-update-height: 0px;
   /* 本文の列の中で上に留めるものの位置。左右のペインは、知らせに関わらず --nd-top-space にそろえる */
   --nd-column-top: calc(var(--nd-top-space) + var(--nd-update-height));
@@ -1785,6 +1801,19 @@ main > [data-part="signout"] {
   align-items: center;
   gap: var(--space-2);
   min-block-size: var(--size-target-min);
+}
+/* シークレットの登録で選ぶツールと、まとめて登録する値の 1 つずつの枠 */
+.nd-tool-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.nd-secret-entry {
+  min-inline-size: 0;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
 }
 /* 押せる範囲は決めた大きさのまま、見える印だけを文字に合わせた大きさにする */
 .nd-choice input {
