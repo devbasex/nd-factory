@@ -576,8 +576,7 @@
         "reviewed": "Rounds of review: {{rounds}}. Open findings: {{count}}",
         "documentDiff": "Design document diff",
         "pulls": "Pull requests included",
-        "head": "Head commit",
-        "into": "Merge target",
+        "intoBranch": "Into {{branch}}",
         "version": "Version",
         "onGithub": "What to do on GitHub",
         "deploysChecked": "Staging results",
@@ -649,14 +648,6 @@
         "answer_unavailable": "The answer was not handed over because NDF on the machine is too old or its version could not be read. With an older version, a restart could approve the next step too. Update NDF to 12.2.4 or later and answer again, or in a terminal on the machine, move to the repository and run this",
         "approval_changed": "The answer was not handed over because the request changed after you read it",
         "launch_failed": "The answer could not be handed over on the machine. You can answer again"
-      },
-      "decide": {
-        "design": "Decide whether coding can start with this design.",
-        "merge": "Decide whether this change can be merged to production.",
-        "other": "Decide whether this step can go ahead.",
-        "release": "Decide whether to release this version.",
-        "releasePull": "Decide whether this release pull request can be merged to production.",
-        "ask": "Answer the question to decide how the conversation continues."
       },
       "tabs": {
         "label": "Sections of the approval material",

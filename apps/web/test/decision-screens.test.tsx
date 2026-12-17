@@ -313,8 +313,9 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     const { merge } = RELEASE_PULL["material"] as { merge: { pulls: string[]; head: string; into: string; deploys_checked: string[]; risks: string[] } };
     const text = host.querySelector("[data-material]")!.textContent;
-    for (const part of ["2.4.0", "GitHub でマージする", merge.head, merge.into, ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(part);
+    for (const part of ["2.4.0", "GitHub でマージする", "main へ", ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(part);
     expect(host.querySelector('[data-material] a[href="https://github.com/acme/api/pull/40"]')).not.toBeNull();
+    expect(host.querySelector(`[data-part="merge-line"] a[href="https://github.com/acme/api/commit/${merge.head}"]`)?.textContent).toBe(merge.head.slice(0, 7));
     const unsupported = [...host.querySelectorAll('[data-told="unsupported"]')].map((item) => item.getAttribute("data-item"));
     expect(unsupported).toEqual(["user_impact", "level_reason", "rollback"]);
     click(buttonNamed(host, "含まれる Pull Request 1"));
@@ -322,7 +323,7 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector('[data-told="unsupported"]')).toBeNull();
   });
 
-  it("リリースの確認とリリースの PR の承認は、区分と判断することの文で見分けられる", async () => {
+  it("リリースの確認とリリースの PR の承認は区分で見分けられ、資料の先頭に承認の種類ごとの固定の文を出さない", async () => {
     const shown = async (row: Row) => {
       const { host } = screen({ rows: [row] });
       await ready(host);
@@ -330,11 +331,13 @@ describe("承認の詳細（R6）", () => {
     };
     const version = await shown(RELEASE);
     expect(version).toContain("リリースの確認");
-    expect(version).toContain("このバージョンを出してよいか");
     const pull = await shown(RELEASE_PULL);
     expect(pull).toContain("リリースの Pull Request のマージの承認");
-    expect(pull).toContain("本番へマージしてよいか");
     expect(pull).not.toContain("リリースの確認");
+    for (const row of [DESIGN, MERGE, RELEASE, RELEASE_PULL]) {
+      const text = await shown(row);
+      for (const fixed of ["を決めます。", "してよいかを決めます"]) expect(text).not.toContain(fixed);
+    }
   });
 
   it("レビューを省いた設計は理由を出し、「問題なし」とは書かない", async () => {
@@ -354,10 +357,16 @@ describe("承認の詳細（R6）", () => {
     const merge = (MERGE["material"] as Row)["merge"] as { pulls: string[]; head: string; into: string; deploys_checked: string[]; risks: string[] };
     const link = host.querySelector(`[data-material] a[href="${merge.pulls[0]!}"]`);
     expect(link).not.toBeNull();
+    // マージ先のブランチの名前と、7 字に縮めた先頭のコミットを 1 行に出す。枠は付けない
+    const line = host.querySelector('[data-part="merge-line"]')!;
+    expect(line.textContent).toBe(`main へ · ${merge.head.slice(0, 7)}`);
+    expect(line.querySelector("a")?.getAttribute("href")).toBe(`https://github.com/acme/api/commit/${merge.head}`);
+    expect(line.querySelector("a")?.getAttribute("title")).toBe(merge.head);
+    expect(host.querySelector(".nd-decide")).toBeNull();
     const overview = host.querySelector("[data-material]")!.textContent;
     click(buttonNamed(host, "確認結果"));
     const text = overview + host.querySelector("[data-material]")!.textContent;
-    for (const value of [...merge.pulls, merge.head, merge.into, ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(value);
+    for (const value of [...merge.pulls, ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(value);
     expect(text).toContain("変更したファイル 6 個、240 行。 CI は成功しました。");
     click(buttonNamed(host, "却下"));
     expect(host.querySelector("[data-answers]")?.textContent).toContain("却下すると、この Issue はそこで止まります");
