@@ -24,7 +24,6 @@ covers:
   - "apps/web/src/screens/team-create.tsx"
   - "apps/web/src/screens/me.tsx"
   - "apps/web/src/screens/me-allowed-domains.tsx"
-  - "apps/web/test/team-screen.test.tsx"
   - "packages/contracts/src/operations/allowed-domains.ts"
 ---
 # 利用者とチーム
