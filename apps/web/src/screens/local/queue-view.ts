@@ -29,6 +29,8 @@ export type QueueEntry = {
   repo: string;
   issue: number | null;
   name: string;
+  /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、画面では何の行かを添える */
+  release: boolean;
   title: string | null;
   group: QueueGroup;
   state: StateLabel;
@@ -115,6 +117,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     repo: item.repo,
     issue: item.kind === "issue" ? issueOf(item.name) : null,
     name: item.name,
+    release: item.kind === "release",
     title: item.title ?? run?.title ?? null,
     // 中断している計画の実行中は、中断として出す（同時実行に数えない）
     group: known === undefined ? "other" : running && paused ? "paused" : known.group,
@@ -136,6 +139,7 @@ function runEntry(run: QueueRun): QueueEntry {
     repo: run.repo,
     issue: run.issue,
     name: `#${run.issue}`,
+    release: false,
     title: run.title ?? null,
     group: known?.group ?? "other",
     state: known === undefined ? { text: run.result } : { key: known.key },
