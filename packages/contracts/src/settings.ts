@@ -28,7 +28,7 @@ function networkTail(length: number): string {
 }
 const VPC_CIDR_SHAPE = new RegExp(`^${OCTET}\\.${OCTET}\\.(?:${VPC_PREFIX_LENGTHS.map(networkTail).join("|")})$`);
 const MAX_OPS_EMAILS = 10;
-// GitHub のサインインの仲介の署名の鍵の枠の名前。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
+// 署名の鍵の枠の名前（GitHub のサインインの仲介とクラウドの 1 時間の証明）。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
 const SIGNING_KEY_SHAPE = /^[a-z0-9]{1,16}$/;
 
 const email = z.email("メールの形でない");
@@ -71,23 +71,34 @@ const localSettings = z.strictObject({
     .optional(),
 });
 
-// 署名の鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
+// 署名の鍵の枠（GitHub のサインインの仲介と、クラウドの 1 時間の証明で同じ規則）。
+// 鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
 // 枠の重なりと active_signing_key の所属は JSON Schema に出ず、parseSettings だけが照らす
+const signingKeySlots = {
+  signing_keys: z
+    .array(z.string().regex(SIGNING_KEY_SHAPE, "小文字の英数字で 1〜16 文字にする"))
+    .min(1, "1 個以上にする")
+    .max(2, "2 個までにする")
+    .refine((keys) => new Set(keys).size === keys.length, "枠の名前を重ねない"),
+  active_signing_key: z.string(),
+};
+
+function activeInSlots(g: { signing_keys: string[]; active_signing_key: string }): boolean {
+  return g.signing_keys.includes(g.active_signing_key);
+}
+const ACTIVE_IN_SLOTS = { path: ["active_signing_key"], message: "signing_keys のどれかにする" };
+
 const githubLogin = z
   .strictObject({
     // GitHub の OAuth App の client ID。人が秘密の器へ client secret を入れた後にだけ書く
     client_id: z.string().min(1, "空にできない").optional(),
-    signing_keys: z
-      .array(z.string().regex(SIGNING_KEY_SHAPE, "小文字の英数字で 1〜16 文字にする"))
-      .min(1, "1 個以上にする")
-      .max(2, "2 個までにする")
-      .refine((keys) => new Set(keys).size === keys.length, "枠の名前を重ねない"),
-    active_signing_key: z.string(),
+    ...signingKeySlots,
   })
-  .refine((g) => g.signing_keys.includes(g.active_signing_key), {
-    path: ["active_signing_key"],
-    message: "signing_keys のどれかにする",
-  });
+  .refine(activeInSlots, ACTIVE_IN_SLOTS);
+
+// 利用者のクラウドへ渡す 1 時間の証明（docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）の署名の鍵の枠。
+// 無ければ、署名の鍵・発行者の公開の端点の関数と経路を作らない
+const cloudFederation = z.strictObject(signingKeySlots).refine(activeInSlots, ACTIVE_IN_SLOTS);
 
 // リポジトリを読み書きする GitHub App（docs/operations/idp-and-apps.md の「GitHub App」）。
 // 空の {} で秘密の器だけを作り、人が器へ秘密の値を入れた後に app を書く。app が無い間は導入を結べない
@@ -140,6 +151,8 @@ export const settingsSchema = z.strictObject({
   web_push: webPush.optional(),
   // 無ければ画面を CloudFront の既定の名前で配る
   domain: webDomain.optional(),
+  // 無ければクラウドの 1 時間の証明（OIDC の連携）を使わない
+  cloud_federation: cloudFederation.optional(),
   pipeline: z
     .strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),
