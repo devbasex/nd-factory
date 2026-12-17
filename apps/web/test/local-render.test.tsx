@@ -287,6 +287,26 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.querySelector('.nd-code[data-error="true"]')).not.toBeNull();
   });
 
+  const group = (...results: readonly [string, ToolResult | null][]) =>
+    view({ kind: "tool_group", key: "T", at: null, units: results.map(([name, result], i) => ({ ...base, key: `k${i}`, kind: "assistant", lastAt: null, model: null, blocks: [toolUse(name, { command: `見本 ${i}`, file_path: `/見本/${i}` }, result)] })) }).host;
+
+  it("続いたツールの実行は、件数と種類ごとの数（多い順）の 1 行で出し、開くと 1 回ごとの行が出る（#1035）", () => {
+    const ok = textResult("見本: 結果");
+    const host = group(["Read", ok], ["Bash", ok], ["Bash", ok]);
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ ツールの実行 3 件（Bash 2・Read 1）");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "ツールの実行 3 件"));
+    expect([...host.querySelectorAll(".nd-unit .nd-unit button")].map((button) => button.textContent)).toEqual(["▸ Read: /見本/0", "▸ Bash: 見本 1", "▸ Bash: 見本 2"]);
+    click(buttonNamed(host, "Bash: 見本 1"));
+    expect(host.querySelector(".nd-tool-output")?.textContent).toBe("見本: 結果");
+  });
+
+  it("実行中と失敗を含むまとまりは、閉じたままでもそのことを出す（#1035）", () => {
+    const badges = (host: HTMLElement) => [...host.querySelectorAll(".nd-badge")].map((badge) => [badge.getAttribute("data-tone"), badge.textContent]);
+    expect(badges(group(["Bash", textResult("失敗した", true)], ["Bash", textResult("結果")], ["Read", null]))).toEqual([["running", "▶実行中"], ["failed", "✕失敗 1"]]);
+    expect(badges(group(["Bash", textResult("結果")]))).toEqual([]);
+  });
+
   it("Edit は変更前と変更後を 2 つの枠で出す", () => {
     const { host } = view(assistant(toolUse("Edit", { file_path: "/a.ts", old_string: "古い", new_string: "新しい" })));
     click(buttonNamed(host, "Edit"));

@@ -105,7 +105,10 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 
+  // 画面の外の発言は見積もりの高さで置かれ、中身が隣の発言に重なって見える。実際の高さで置いて測り、終わったら戻す
+  const real = await page.addStyleTag({ content: ".nd-chat-flow > li { content-visibility: visible !important; }" });
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  await real.evaluate((style) => (style as Element).remove());
 
   await closePanel(page);
   await expect(panel).toHaveCount(0);
@@ -159,7 +162,11 @@ test("離れて読んでいる間だけ下へ戻るボタンを出し、押す�
   await expect.poll(atEnd).toBe(true);
   await expect(down).toHaveCount(0);
 
-  const tool = flow(page).locator('[data-tool="Bash"]').last();
+  const group = flow(page).locator('[data-tool="group"]').last();
+  expect((await group.boundingBox())!.height).toBeLessThanOrEqual(48);
+  await expect(group).toContainText("実行中");
+  await group.getByRole("button", { name: "ツールの実行 1 件（Bash 1）" }).click();
+  const tool = group.locator('[data-tool="Bash"]');
   expect((await tool.boundingBox())!.height).toBeLessThanOrEqual(48);
   await tool.getByRole("button").first().click();
   await expect(tool.locator(".nd-code")).toContainText("long-argument-");
