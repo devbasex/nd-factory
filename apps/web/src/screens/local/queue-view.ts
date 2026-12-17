@@ -293,7 +293,7 @@ export type ApprovalEntry = { entry: QueueEntry; approval: ApprovalRow | null } 
 
 /** キューの承認待ちの行と承認の依頼が、同じ Issue かリリースのものか。置き場（コンテナ）は見ない */
 export const isSameApproval = (entry: Pick<QueueEntry, "issue" | "repo">, row: Pick<ApprovalRow, "gate" | "issues" | "place">): boolean =>
-  entry.issue === null ? row.gate === "release" && sameRepository(row.place?.repository, entry.repo) : isAboutIssue(row, entry.repo, entry.issue);
+  entry.issue === null ? (row.gate === "release" || row.gate === "release_pull") && sameRepository(row.place?.repository, entry.repo) : isAboutIssue(row, entry.repo, entry.issue);
 
 /** キューの承認待ちの行に、同じ Issue かリリースの承認の依頼を結ぶ。同じ依頼を 2 行にせず、キューに無い依頼は先に並べる */
 export function approvalEntries(entries: readonly QueueEntry[], waiting: readonly ApprovalRow[]): ApprovalEntry[] {

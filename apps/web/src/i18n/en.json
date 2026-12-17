@@ -428,6 +428,7 @@
         "other": "Approval",
         "issueRequest": "Issue request",
         "release": "Release confirmation",
+        "releasePull": "Release pull request merge approval",
         "ask": "Question"
       },
       "actions": {
@@ -467,6 +468,7 @@
         "design": "Work on this issue does not start until you answer",
         "merge": "This change is not merged until you answer",
         "release": "The release does not go out until you answer",
+        "releasePull": "The release pull request is not merged to production until you answer",
         "other": "The work behind this request does not continue until you answer",
         "issueRequest": "The issue is not created until you answer",
         "ask": "Only the work behind this question is stopped. The conversation can continue",
@@ -571,6 +573,8 @@
         "pulls": "Pull requests included",
         "head": "Head commit",
         "into": "Merge target",
+        "version": "Version",
+        "onGithub": "What to do on GitHub",
         "deploysChecked": "Staging results",
         "risks": "Unverified risks",
         "reask": "Why approval was requested again",
@@ -645,7 +649,8 @@
         "design": "Decide whether coding can start with this design.",
         "merge": "Decide whether this change can be merged to production.",
         "other": "Decide whether this step can go ahead.",
-        "release": "Decide whether to release with these contents.",
+        "release": "Decide whether to release this version.",
+        "releasePull": "Decide whether this release pull request can be merged to production.",
         "ask": "Answer the question to decide how the conversation continues."
       },
       "tabs": {

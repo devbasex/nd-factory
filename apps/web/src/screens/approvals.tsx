@@ -86,6 +86,7 @@ const BLOCK_KEYS = {
   design: "screens.approvals.blocks.design",
   merge: "screens.approvals.blocks.merge",
   release: "screens.approvals.blocks.release",
+  release_pull: "screens.approvals.blocks.releasePull",
   other: "screens.approvals.blocks.other",
   issue_request: "screens.approvals.blocks.issueRequest",
   ask: "screens.approvals.blocks.ask",

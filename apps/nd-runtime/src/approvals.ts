@@ -147,6 +147,8 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
   const deploys = list("deploys_checked", 100);
   const risks = list("risks", 200);
   const reask = read("reask", text, capped("reask", LINE_MAX));
+  const version = read("version", text.max(64), (value) => value);
+  const on_github = read("on_github", z.looseObject({ how: text }), ({ how }) => capped("on_github", LINE_MAX)(how));
   const isMerge = [pulls, head, into, deploys, risks, reask].some((value) => value !== null);
 
   const material = approvalMaterial.safeParse({
@@ -154,6 +156,8 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
     design_review,
     diff,
     merge: isMerge ? { pulls: pulls ?? [], head, into, deploys_checked: deploys ?? [], risks: risks ?? [], reask } : null,
+    ...(version === null ? {} : { version }),
+    ...(on_github === null ? {} : { on_github }),
     ...told,
     // 形の違う項目も、知らない項目と同じく名前だけを出す
     unknown_fields: [...Object.keys(fields).filter((name) => name !== "" && !known.has(name) && fields[name] !== null), ...broken].slice(0, 50).map((name) => cut(name, 100)),
@@ -162,14 +166,34 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
   return material.success ? { issue, step, what: cut(what, WHAT_MAX), digest: digestOf(issue, step, raw as object), material: material.data } : null;
 }
 
-/** リリースの確認の工程の名前 */
+/** リリースの確認（バージョンを出すか）と、リリースの PR のマージの承認の工程の名前 */
 const RELEASE_STEP = "release";
-/** `level` は、渡す答えの文に入れるバージョンの種類 */
-export type ReleaseApproval = Approval & { level: string };
+const RELEASE_PULL_STEP = "release_pull";
+/** `level` は、渡す答えの文に入れるバージョンの種類。`pr` はリリースの PR の番号で、リリースの確認では null */
+export type ReleaseApproval = Approval & { level: string; pr: number | null };
 const releaseSchema = z.looseObject({ name: text.min(1), reason: text.min(1), pulls: z.array(z.unknown()).nullish() });
 
-/** バージョンを出すかを人に聞いている項目（`ndf supervisor --status`）の資料。読めない形なら null */
+const releasePullSchema = z.looseObject({ name: text.min(1), approval: z.looseObject({ pr: text, version: text.optional() }) });
+
+/** リリースの承認を人に聞いている項目（`ndf supervisor --status`）の資料。資料は、リリースの PR の承認だけが `approval` の下に持つ。読めない形なら null */
 export function releaseOf(item: unknown): ReleaseApproval | null {
+  return z.looseObject({ approval: z.unknown().refine((value) => value !== undefined) }).safeParse(item).success ? releasePullOf(item) : versionOf(item);
+}
+
+/** リリースの PR を本番へマージするかの資料 */
+function releasePullOf(item: unknown): ReleaseApproval | null {
+  const read = releasePullSchema.safeParse(item).data;
+  if (read === undefined) return null;
+  const { name, approval: raw } = read;
+  const number = /\/pull\/([1-9]\d*)$/.exec(raw.pr)?.[1];
+  // 本番のブランチを戻す PR はバージョンを持たない。何のマージかは NDF の文で示す
+  const what = raw.version === undefined || number === undefined ? raw["what"] : `リリースの PR #${number}（バージョン ${raw.version}）を本番へマージするか`;
+  const approval = approvalOf(null, RELEASE_PULL_STEP, { ...raw, what });
+  return approval === null ? null : { ...approval, level: name, pr: number === undefined ? null : Number(number) };
+}
+
+/** バージョンを出すかの資料 */
+function versionOf(item: unknown): ReleaseApproval | null {
   const read = releaseSchema.safeParse(item).data;
   if (read === undefined) return null;
   const { name, reason, pulls, user_impact, level_reason, rollback } = read;
@@ -177,5 +201,5 @@ export function releaseOf(item: unknown): ReleaseApproval | null {
   const included_pulls = read["included_pulls"] ?? (pulls == null || pulls.length === 0 ? undefined : { state: "known", items: pulls });
   const told = Object.fromEntries(Object.entries({ user_impact, level_reason, included_pulls, rollback }).filter(([, value]) => value !== undefined));
   const approval = approvalOf(null, RELEASE_STEP, { what: reason, ...told });
-  return approval === null ? null : { ...approval, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), level: name };
+  return approval === null ? null : { ...approval, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), level: name, pr: null };
 }

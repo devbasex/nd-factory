@@ -72,7 +72,7 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
 }
 
 /**
- * 1 つのリポジトリで、`ndf supervisor` がバージョンを出すかを人に聞いているもの。無ければ空、読めなければ null。
+ * 1 つのリポジトリで、`ndf supervisor` がリリースの承認（バージョンを出すか・リリースの PR をマージするか）を人に聞いているもの。無ければ空、読めなければ null。
  * `ndf supervisor` の無い版と、計画の無いリポジトリは空にする。止める合図のほかでは投げない
  */
 export async function readReleases(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<ReleaseApproval[] | null> {
