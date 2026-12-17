@@ -3,9 +3,10 @@
 /* global URL, console, document, process */
 import { createRequire } from "node:module";
 
-const require = createRequire(new URL("../../../../apps/web/package.json", import.meta.url));
-const { chromium } = require("@playwright/test");
-const { AxeBuilder } = require("@axe-core/playwright");
+// 依存を宣言している apps/web から読む。名前を require にすると、knip がルートの依存として数えて落とす
+const requireFromWeb = createRequire(new URL("../../../../apps/web/package.json", import.meta.url));
+const { chromium } = requireFromWeb("@playwright/test");
+const { AxeBuilder } = requireFromWeb("@axe-core/playwright");
 const [, , base, shots] = process.argv;
 
 const browser = await chromium.launch();
