@@ -1,3 +1,4 @@
+import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import type { Logger } from "@nd-factory/core/log";
 import { commandText } from "./subagent.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef, LineEntry, RawReason, TaskNoticeStatus, ToolResult } from "./types.ts";
@@ -16,7 +17,7 @@ export function isAgentCall(block: AssistantBlock): boolean {
 
 // 組み立て中の単位。組み立ての間だけ中身を書き足し、返すときは読むだけの DisplayUnit として渡す
 type Building =
-  | { kind: "human"; key: string; at: string | null; text: string; images: ImageRef[]; fromScreen?: true; source: { lines: number[] } }
+  | { kind: "human"; key: string; at: string | null; text: string; images: ImageRef[]; fromScreen?: true; agent?: AgentSender; source: { lines: number[] } }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: { lines: number[] } }
   | { kind: "assistant"; key: string; at: string | null; lastAt: string | null; model: string | null; outputTokens?: number; blocks: AssistantBlock[]; source: { lines: number[] } }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: { lines: number[] } }
@@ -80,8 +81,17 @@ function takeRelayed(fold: Fold, entry: LineEntry, text: string): boolean {
 }
 
 function foldHuman(fold: Fold, entry: EntryOf<"human">): void {
-  if (!entry.fromScreen && takeRelayed(fold, entry, entry.text)) return;
-  fold.units.push({ kind: "human", key: keyOf(entry), at: entry.at, text: entry.text, images: [], ...(entry.fromScreen ? { fromScreen: true } : {}), source: sourceOf(entry) });
+  if (!entry.fromScreen && entry.agent === undefined && takeRelayed(fold, entry, entry.text)) return;
+  fold.units.push({
+    kind: "human",
+    key: keyOf(entry),
+    at: entry.at,
+    text: entry.text,
+    images: [],
+    ...(entry.fromScreen ? { fromScreen: true } : {}),
+    ...(entry.agent === undefined ? {} : { agent: entry.agent }),
+    source: sourceOf(entry),
+  });
 }
 
 function foldCommand(fold: Fold, entry: EntryOf<"command">): void {

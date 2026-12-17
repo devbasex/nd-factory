@@ -24892,6 +24892,12 @@
                     "type": "boolean",
                     "const": true
                   },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "ask_conversation"
+                    ]
+                  },
                   "state": {
                     "type": "string",
                     "enum": [
@@ -25056,6 +25062,12 @@
             "minLength": 1,
             "maxLength": 4000
           }
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "ask_conversation"
+          ]
         },
         "machine_id": {
           "type": "string",

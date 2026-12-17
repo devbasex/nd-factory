@@ -33,7 +33,9 @@ export function StoppedWaiting({ client, io, item, onDismissed }: StoppedProps) 
   // 会話へ送る依頼。何が止まり、なぜかを添える
   const why = about.type === "interrupted" ? [t(`screens.approvals.detail.interrupted.${about.cause}`), about.continueProblem ?? ""].filter((text) => text !== "").join("\n") : (about.reason ?? t("screens.approvals.detail.noReason"));
   const ids = { machine_id: place.machine_id, container_id: place.container_id, session_id: place.session_id };
-  const ask = () => action.run("local_inputs.create", { question_id: null, answers: [t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why })] }, { ids }, "screens.approvals.detail.asked");
+  // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）
+  const ask = () =>
+    action.run("local_inputs.create", { question_id: null, answers: [t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why })], origin: "ask_conversation" }, { ids }, "screens.approvals.detail.asked");
   return (
     <>
       {item.since === null ? null : (
