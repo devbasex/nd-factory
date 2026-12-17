@@ -13,7 +13,7 @@ import { useVisibleReload } from "../shared/visible-reload.ts";
 import { approvalKey, BELL_KINDS, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { KIND_KEYS } from "../frame/bell.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
-import { isAtSession, sameRepository } from "./session-place.ts";
+import { isAboutIssue, isAtSession } from "./session-place.ts";
 import { panelOfGate, withPanel } from "./side-panel.tsx";
 
 // 会話に残す承認と質問の行・人を待つものの帯と、補助パネルの承認資料・判断資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
@@ -166,19 +166,15 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
   );
 }
 
-/** 進捗のパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にする */
+/** 進捗のパネル。queue は画面から始めたセッションのキュー（#625）で、承認待ちの行も自分で並べる。ほかの会話では null にし、承認待ちの行だけを出す */
 export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]; queue: ReactNode | null }) {
   const { t } = useI18n();
+  if (queue !== null) return queue;
   return (
-    <>
-      {queue !== null && waiting.length === 0 ? null : (
-        <section data-section="waiting">
-          <h3>{t("local.approval.waiting")}</h3>
-          {waiting.length === 0 ? <p className="nd-note">{t("local.approval.empty")}</p> : <WaitingRows rows={waiting} />}
-        </section>
-      )}
-      {queue}
-    </>
+    <section data-section="waiting">
+      <h3>{t("local.approval.waiting")}</h3>
+      {waiting.length === 0 ? <p className="nd-note">{t("local.approval.empty")}</p> : <WaitingRows rows={waiting} />}
+    </section>
   );
 }
 
@@ -186,9 +182,8 @@ export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]
 export function RunPanel({ waiting, detail }: { waiting: readonly ApprovalRow[]; detail: ReactNode | null }) {
   const { t } = useI18n();
   const params = new URLSearchParams(useLocation().search);
-  const repository = params.get("repo") ?? "";
-  const issue = params.get("issue") ?? "";
-  const own = waiting.filter((row) => row.issues.some((ref) => ref.endsWith(`#${issue}`) && sameRepository(ref.split("#")[0], repository)));
+  const issue = params.get("issue");
+  const own = issue === null ? [] : waiting.filter((row) => isAboutIssue(row, params.get("repo"), Number(issue)));
   return (
     <>
       {own.length === 0 ? null : <WaitingRows rows={own} />}

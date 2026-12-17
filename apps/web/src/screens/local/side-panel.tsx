@@ -8,7 +8,7 @@ const KINDS = ["queue", "run", "approval", "question"] as const;
 export type PanelKind = (typeof KINDS)[number];
 
 // パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠
-const PARAMS = ["panel", "repo", "issue", "id", "notice", "tab", "ev"];
+const PARAMS = ["panel", "repo", "issue", "name", "id", "notice", "tab", "ev"];
 
 /** 依頼の区分が開くパネル。`ndf ask` の質問は判断資料、ほかは承認資料 */
 export const panelOfGate = (gate: string): PanelKind => (gate === "ask" ? "question" : "approval");

@@ -62,7 +62,7 @@ const answered = (word: string, reason: string | null = null): Row => ({
   answer: { word, reason, option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
-test("会話の行・キューの承認待ちの行・実行の詳細・通知の 4 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
+test("会話の行・キューの承認待ちの行から開く実行の詳細・通知の 3 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
   const world = worldOf();
   await open(page, world);
 
@@ -84,15 +84,11 @@ test("会話の行・キューの承認待ちの行・実行の詳細・通知�
   await same();
   await close(page);
 
-  // キューの承認待ちの行
+  // キューの承認待ちの行は、同じ依頼を 1 行にまとめ、答える所と、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await queue.locator('[data-section="waiting"]').getByRole("link").click();
-  await same();
-  await close(page);
-
-  // 実行の詳細
-  await page.locator('[data-part="queue-band"]').click();
+  await expect(queue.locator('section[data-group="approval"] [data-entry]')).toHaveCount(1);
+  await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
   await queue.getByRole("link", { name: /^#34/ }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
   await same();
