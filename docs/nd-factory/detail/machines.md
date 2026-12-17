@@ -42,6 +42,7 @@ covers:
 | 会話へ送る文 | `src/messages.ts`・`src/message-landing.ts`・`modules/local/inputs.ts` | 会話が止まっているかの見分けと、文の受け渡し。会話ログに載ったかの確かめ |
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](#セッションのコンテナ) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
+| 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡し、リポジトリの値は Pull Request にする |
@@ -252,7 +253,7 @@ hook はコンテナの中の Claude Code の設定にだけ入れ、PC の設�
 
 | 決まり | 理由 |
 | --- | --- |
-| 標準出力には、問いに画面の答えを渡すときと、[中継の指示の印](#中継の指示の印)を残すときのほかは何も出さない | Claude Code が会話に足してしまう |
+| 標準出力には、問いに画面の答えを渡すときと、[中継の指示の印](#中継の指示の印)を残すときと、[短いセッション ID](#短いセッション-id) を文脈として渡すときのほかは何も出さない | Claude Code が会話に足してしまう |
 | 文を待つ hook は、端末で対話する会話（環境変数 `CLAUDE_CODE_ENTRYPOINT` が `cli`）でだけ待つ | `claude -p` の会話は、待つ hook があると終わらない |
 | PC で呼ばれた hook は、何も書かず、待たず、終了コード 0 で終わる | 更新の前から開いている会話は、外す前の hook を呼び続ける。外せなかった設定もありうる |
 | PC での `hook-install` は、何も変えずに終了コード 1 で断る | 古い手順を見た人が、効かない hook を足さない |
@@ -862,6 +863,9 @@ flowchart LR
 | 番号の無い前からのセッションには、持ち主の PC のハートビートで、作った順に付ける。並んだ採番に外れたら、次のハートビートで付け直す | 番号を付ける前に作った行も、同じ呼び方で指せるようにする。行の移しでは持ち主ごとの順に数えられない |
 | `S` と数字で書き、`#` を使わない | Issue と Pull Request の `#12` と見分ける |
 | 短いセッション ID を書いて、別のセッションへ指示を送る操作は作らない | 誰の指示として扱うかと、誤送信を防ぐ確かめを決めてから作る |
+| セッションの中の AI に、自分の短いセッション ID と、指せるセッションの一覧を渡す。API がハートビートの応答の `session_numbers` で動いているセッションごとに渡し、nd ランタイムが root で `/opt/nd-session/session-numbers.json` に置く（変わったときだけ。置けなければ記録に `session_numbers_not_placed` を残し、次のハートビートで試し直す）。読めなければ応答から省き、前に置いたものを残す | 利用者が「S12 の件」と書いたとき、AI がどのセッションか分かる。コンテナの中の利用者が書き換えられない所に置く |
+| 一覧に載せるのは、持ち主のセッション（ほかのマシンの分も含む）のうち、同じチームのものだけにする。相談のセッションには相談のセッションだけを載せる。削除の途中のもの・番号の無いもの・持ち主の席が無いチームのものは載せない。新しい番号から 100 件までで、番号・人が付けた名前・リポジトリ・ブランチ・状態だけを持つ。自動の会話のタイトルは載せない | ほかのチームのプロジェクトの名前と中身を、別のチームのリポジトリで動く AI に見せない。会話のタイトルは会話の中身を含む（[会話のタイトル](#会話のタイトル)） |
+| hook は、会話の始まりと圧縮の後に、自分の番号と一覧を文脈（`additionalContext`）として渡す。人の発言に一覧にある `S<番号>` があれば、その発言の hook で、どのセッションかを渡す。一覧に無い番号には何も足さない。中継が起動し直した会話と、始めた直後で一覧がまだ置かれていない会話では、次の発言の hook で始まりの分を 1 回渡す（印 `sessions/<会話の ID>.numbers`） | 毎回の発言に一覧を足さない。`Amazon S3` のような別の語に、セッションの話を足さない。中継の印は 1 行のまま会話ログに残さないと見分けられない（[中継の指示の印](#中継の指示の印)） |
 
 ### 指示と知らせ
 

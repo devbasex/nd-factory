@@ -3,7 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
-import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, uuid, world } from "./world.ts";
@@ -414,11 +414,53 @@ describe("ハートビート", () => {
     expect(await sessionDocumentPlaces(at.db, OWNED, "https://nd.example.com")).toEqual([]);
   });
 
+  it("動いているセッションに、自分の短いセッション ID と、同じチームの持ち主のセッション（ほかのマシンの分も）を新しい番号から返す（#989）", async () => {
+    const at = setup();
+    const own = await at.running();
+    const renamed = await at.running();
+    await at.change("stop", renamed);
+    await at.report(renamed, { kind: "stopped" });
+    await at.call(human(OWNER), "session_containers.rename", { machine_id: MCH, session_id: renamed, name: "ログインの改善" }, false);
+    at.session({ session_id: `ses_${uuid(0x81)}` as Id<"ses">, machine_id: MCH2, short_id: 7, branch: "fix/login", state: "stopped" });
+    expect(await sessionNumberLists(at.db, OWNED)).toEqual([
+      {
+        session_id: own,
+        numbers: {
+          short_id: 1,
+          sessions: [
+            { short_id: 7, name: null, repository: "acme/Web", branch: "fix/login", state: "stopped" },
+            { short_id: 2, name: "ログインの改善", repository: "acme/Web", branch: null, state: "stopped" },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it.each<[string, (at: ReturnType<typeof setup>) => unknown]>([
+    ["ほかの人のセッション", (at) => at.session({ session_id: `ses_${uuid(0x82)}` as Id<"ses">, machine_id: MEMBER_MCH, short_id: 5 })],
+    ["ほかのチームのセッション", (at) => (at.seat(OTHER_TEAM, OWNER, "member"), at.session({ session_id: `ses_${uuid(0x83)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, state: "stopped", short_id: 5 }))],
+    ["相談のセッション", (at) => at.session({ session_id: `ses_${uuid(0x84)}` as Id<"ses">, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false } as never, state: "stopped", short_id: 5 })],
+    ["削除の途中のセッション", (at) => at.session({ session_id: `ses_${uuid(0x85)}` as Id<"ses">, state: "deleting", short_id: 5 })],
+  ])("短いセッション ID の一覧に載せない: %s（#989）", async (_name, seed) => {
+    const at = setup();
+    const own = await at.running();
+    seed(at);
+    expect(await sessionNumberLists(at.db, OWNED)).toEqual([{ session_id: own, numbers: { short_id: 1, sessions: [] } }]);
+  });
+
+  it("止まっているセッションと、持ち主の席が無いチームのセッションには、短いセッション ID の一覧を返さない（#989）", async () => {
+    const at = setup();
+    at.session({ state: "stopped", short_id: 1 });
+    at.session({ session_id: `ses_${uuid(0x86)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, short_id: 2 });
+    expect(await sessionNumberLists(at.db, OWNED)).toEqual([]);
+  });
+
   it("HTTP の経路で、マシンの状態を書き、指示を受け、知らせを返す", async () => {
     const e = await newEnv();
     const heartbeat = await send(e, { body: heartbeatBody({ containers: { state: "ready", sessions: [], free_memory_bytes: 4096 } }, e.key) });
     expect(heartbeat.statusCode).toBe(200);
     expect(bodyOf(heartbeat)["shared_document_places"]).toEqual([]);
+    expect(bodyOf(heartbeat)["session_numbers"]).toEqual([]);
     // 空いているメモリも残し、新しいセッションのマシンを勧める順に使う（#627）
     const row = e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
     expect(row).toMatchObject({ containers: "ready", free_memory_bytes: 4096 });
