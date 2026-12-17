@@ -7,7 +7,7 @@ import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
 import type { JWK } from "jose";
-import { isErrno, readState, updateState, writeFileAtomic, writeState, sleep, type RuntimeState } from "./state.ts";
+import { readTextOrNull, readState, updateState, writeFileAtomic, writeState, sleep, type RuntimeState } from "./state.ts";
 
 // 手元のマシンの要求を 1 本送る。DPoP の proof とヘッダ `ND-Runtime-Version` を付け、応答の値を状態へ書く。
 // token・proof・サーバーの nonce は、ログにも戻り値の理由にも出さない
@@ -32,7 +32,7 @@ export const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
 const PROOF_RETRY_LIMIT = 3;
 
-export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create";
+export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "cloud_tokens/list" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create";
 
 export type ClientContext = {
   /** 状態ディレクトリ */
@@ -248,16 +248,13 @@ async function commitSuccess(dir: string, before: RuntimeState, { headers, json 
  * 空のファイルは「まだ送っていない」（`register` が登録のコマンドで作る）。読めないほど壊れた行は捨てる
  */
 export async function readSendTimes(dir: string): Promise<number[] | null> {
-  try {
-    return (await readFile(join(dir, SEND_AT_FILE), "utf8"))
-      .split("\n")
-      .filter((line) => line.trim() !== "")
-      .map(Number)
-      .filter((value) => Number.isFinite(value));
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  const text = await readTextOrNull(join(dir, SEND_AT_FILE));
+  if (text === null) return null;
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map(Number)
+    .filter((value) => Number.isFinite(value));
 }
 
 /** `outdated.json` の `min_version`（版の食い違いの印。`run` の起動と `status` が読む）。無ければ null、読めなければ null */

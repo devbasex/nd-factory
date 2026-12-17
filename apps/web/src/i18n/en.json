@@ -974,7 +974,8 @@
       },
       "empty": {
         "candidates": "No repositories can be added",
-        "teams": "No team to move to"
+        "teams": "No team to move to",
+        "places": "Every repository left to add is a location for shared documents. Add another repository, or change the location for shared documents in the project settings"
       },
       "transferStates": {
         "stopping": "Stopping",
@@ -1041,7 +1042,9 @@
         "installations": "The GitHub App is not installed for this team",
         "unlinked": "“{{team}}” is not connected to the GitHub App yet",
         "repositories": "The GitHub App has no repositories available to “{{team}}”",
-        "primary": "Every repository available to “{{team}}” is already the primary of another project. Within a team, a repository can be the primary of only one project"
+        "primary": "Every repository available to “{{team}}” is already the primary of another project. Within a team, a repository can be the primary of only one project",
+        "places": "Every repository available to “{{team}}” is a location for shared documents and cannot be registered. Add another repository, or change the location for shared documents in the project settings",
+        "primaryOrPlaces": "Every repository available to “{{team}}” is already the primary of another project or a location for shared documents. Add another repository, or change the location for shared documents in the project settings"
       },
       "memberNote": "Ask a team owner to create the project",
       "actions": {
@@ -1717,6 +1720,12 @@
       "connect": "Connect the GitHub App and choose repositories",
       "connectMore": "Add a repository that is not listed",
       "new": "Create a private repository on GitHub"
+    },
+    "documentPlaces": {
+      "of": "Location for shared documents of {{project}}",
+      "refused": "“{{repository}}” cannot be registered because it is the location for shared documents of {{project}}. Choose another repository, or change the location for shared documents in the project settings",
+      "refusedUnknown": "The chosen repositories ({{repositories}}) include a location for shared documents, so they cannot be registered. Choose another repository, or change the location for shared documents in the project settings",
+      "open": "Open the settings of “{{project}}”"
     },
     "cloudFederation": {
       "title": "Cloud federation",
@@ -2713,9 +2722,9 @@
       "note": "Text here does not grant a permission or an approval.",
       "notApproval": "This does not approve anything.",
       "answer": "Answer",
-      "pending": "Waiting to be sent to the machine",
-      "claimed": "Waiting for Claude to receive it",
-      "delivered": "Delivered to your local Claude Code",
+      "pending": "Sending",
+      "claimed": "Sent",
+      "delivered": "Read by Claude",
       "failed": "The conversation could not receive the message, so it did not reach Claude",
       "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
       "failedShort": "Not sent",
@@ -2730,7 +2739,7 @@
       "sent": "Message sent",
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
-      "placeholderQueued": "Reply (sent after this work)",
+      "placeholderQueued": "Reply (read at a break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
@@ -2741,7 +2750,7 @@
         "paused": "Your machine is paused. The message is delivered when you resume it",
         "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer and the response ends",
         "terminal": "Claude Code is stopped at a confirmation screen, so the message has not reached it yet. Answer in the terminal and the message is delivered",
-        "working": "Claude is still responding. The message is delivered when it finishes",
+        "working": "Claude reads it at the next break between tools or when the response ends",
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"

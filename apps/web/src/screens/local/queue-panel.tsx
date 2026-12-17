@@ -163,7 +163,7 @@ function Row({ id, group, name, title, repo, badge, summary, to, answer }: { id:
         )}
       </Link>
       {answer === null ? null : (
-        <Link className="nd-link-block" to={answer} aria-label={`${t("local.queue.summary.answer")} ${head}`}>
+        <Link className="nd-link-block" data-part="answer" to={answer} aria-label={`${t("local.queue.summary.answer")} ${head}`}>
           {t("local.queue.summary.answer")}
         </Link>
       )}
@@ -228,6 +228,11 @@ function Group({ group, count, children }: { group: QueueGroup; count: number; c
   const { t } = useI18n();
   const label = t(`local.queue.group.${group}`);
   const note = GROUP_NOTES[group];
+  const head = (
+    <>
+      {label} <span className="nd-note">{count}</span>
+    </>
+  );
   const rows = (
     <>
       {note === undefined ? null : <p className="nd-note" data-part="group-note">{t(note)}</p>}
@@ -235,19 +240,15 @@ function Group({ group, count, children }: { group: QueueGroup; count: number; c
     </>
   );
   return (
-    <section data-group={group} data-tone={TONES[group]} aria-label={label}>
+    <section className="nd-queue-group" data-group={group} data-tone={TONES[group]} aria-label={label}>
       {FOLDED.has(group) ? (
         <details>
-          <summary>
-            {label} <span className="nd-note">{count}</span>
-          </summary>
+          <summary>{head}</summary>
           {rows}
         </details>
       ) : (
         <>
-          <h3>
-            {label} <span className="nd-note">{count}</span>
-          </h3>
+          <h3>{head}</h3>
           {rows}
         </>
       )}

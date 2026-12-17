@@ -42,7 +42,7 @@ const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.na
 async function openTalk(page: Page): Promise<LocalWorld> {
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
-  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["session_queues.list"] = listOf([]);
   world.replies["issue_candidates.list"] = listOf([]);
   become(world, {});
@@ -178,8 +178,8 @@ test("見出しの「名前」から名前を変えると見出しと一覧に�
   if ((page.viewportSize()?.width ?? 0) >= 768) {
     const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
     await expect(row.locator(".nd-session-name")).toHaveText("ログインの改善", { timeout: 10_000 });
-    // 止めたセッションは畳んだ停止中の中にある
-    await expect(row.locator(".nd-short-id")).toHaveText("S12");
+    // 止めたセッションは畳んだ停止中の中にある。一覧の行では、補足の行に文字だけで出す（#1083）
+    await expect(row.locator('.nd-session-meta > [data-part="short-id"]')).toHaveText("S12");
   }
 
   // 自動に戻す
@@ -195,4 +195,35 @@ test("見出しの「名前」から名前を変えると見出しと一覧に�
   await expect(page.getByRole("listbox", { name: "候補" }).getByRole("option", { selected: true })).toContainText("S12");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${TALK}$`));
+});
+
+test("一覧の行は、短いセッション ID が付いても高さと名前の幅が変わらず、コピーは行の「⋯」から行う（#1083）", async ({ page }) => {
+  // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧の画面にある
+  if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 390, height: 844 });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["session_queues.list"] = listOf([]);
+  // 名前の欄が行の幅いっぱいまで使う、長い名前
+  const name = "検索の速度の調査と、その後の見直しと、ログイン画面の改善";
+  become(world, { name });
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
+  await expect(row.locator(".nd-session-name")).toHaveText(name, { timeout: 10_000 });
+  // 短いセッション ID の無い行は、#989 の前の行と同じ形になる
+  const size = () => row.evaluate((li) => [li.getBoundingClientRect().height, li.querySelector(".nd-session-name")!.getBoundingClientRect().width]);
+  const before = await size();
+
+  become(world, { name, short_id: 12 });
+  await page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+  await expect(row.locator('.nd-session-meta > [data-part="short-id"]')).toHaveText("S12", { timeout: 10_000 });
+  expect(await row.locator(".nd-short-id").count()).toBe(0);
+  expect(await size()).toEqual(before);
+
+  await row.getByRole("button", { name: `${name} の操作` }).click();
+  await row.getByRole("button", { name: "短いセッション ID S12 をコピー" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("S12");
 });

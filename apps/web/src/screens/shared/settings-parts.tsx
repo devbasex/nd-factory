@@ -39,6 +39,16 @@ export function ListState({ rows, emptyKey, unreadKey, children }: ListStateProp
   return <ul className="nd-queue">{children}</ul>;
 }
 
+// 書き込みの結果の文言。拒まれた理由と失敗は、補足でなく誤りの見た目で出す。part は、文言の行を指す名前
+export function ActionNote({ action: { note }, part = "note" }: { action: SettingsAction; part?: string }) {
+  const { t } = useI18n();
+  return note === null ? null : (
+    <p className={note.alert ? "nd-error" : "nd-note"} role={note.alert ? "alert" : "status"} data-part={part}>
+      {t(note.key)}
+    </p>
+  );
+}
+
 // 設定の項目の中で読む一覧。読めた行が 1 件以上あるときだけ children で並べ、ほかは状態の文を出す
 export function ReadList<T>({ read, emptyKey, children }: { read: ScreenReadView<T[]>; emptyKey: MessageKey; children: (rows: T[]) => ReactNode }) {
   const { t } = useI18n();
@@ -53,16 +63,11 @@ export function ReadList<T>({ read, emptyKey, children }: { read: ScreenReadView
   );
 }
 
-// part は、文言の行を指す名前
-export function ActionNotes({ action, online, part = "note" }: { action: SettingsAction; online: boolean; part?: string }) {
+export function ActionNotes({ action, online, part }: { action: SettingsAction; online: boolean; part?: string }) {
   const { t } = useI18n();
   return (
     <>
-      {action.note === null ? null : (
-        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part={part}>
-          {t(action.note.key)}
-        </p>
-      )}
+      <ActionNote action={action} part={part} />
       {action.left === null ? null : (
         <p>
           <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>

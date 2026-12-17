@@ -15612,12 +15612,24 @@
                     "name": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "shared_document_repository": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
                     "project_id",
                     "team_id",
-                    "name"
+                    "name",
+                    "shared_document_repository"
                   ],
                   "additionalProperties": false
                 }
@@ -15754,6 +15766,17 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "shared_document_repository": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "version": {
                     "type": "integer",
                     "minimum": 1,
@@ -15809,17 +15832,6 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
-                  },
-                  "shared_document_repository": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "cloud_federation": {
                     "anyOf": [
@@ -15924,10 +15936,10 @@
                   "project_id",
                   "team_id",
                   "name",
+                  "shared_document_repository",
                   "version",
                   "transfer",
                   "running_sessions",
-                  "shared_document_repository",
                   "cloud_federation"
                 ],
                 "additionalProperties": false

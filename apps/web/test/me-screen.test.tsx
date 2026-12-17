@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
+import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ type Self = Row & { user_id: string; logins: Row[] };
 const NORMAL = (usersGetDoc as { normal: { item: Self }[] }).normal[0]!.item;
 const EDGE = (usersGetDoc as { edge: { item: Self }[] }).edge[0]!.item;
 const DELEGATIONS = (delegationsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
+const SECRETS = (secretsListDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items;
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
@@ -829,6 +831,30 @@ describe("R14 の所属チーム（#621）", () => {
     const { host } = meScreen({ teams: TEAMS, handler: handlerOf(NORMAL, { "seats.leave": () => ({ ok: false, status: 409, reason: "last_owner" }) }) });
     await leave(host, 0);
     await until(() => expect(host.textContent).toContain("チームのオーナーが 0 人になるため、操作できません"));
+  });
+});
+
+describe("項目の行の状態と今の値（現状固定。#1067）", () => {
+  const IDS = ["notifications", "domains", "secrets", "teams"];
+  const rowsOf = (host: HTMLElement) => IDS.map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
+  const unread = () => ({ ok: false, status: 503, reason: "unavailable" });
+  const every = (answer: () => unknown) => ({ "notification_targets.list": answer, "allowed_domains.list": answer, "secrets.list": answer });
+  it.each<[string, Partial<Record<string, () => unknown>>, FrameState["teams"], unknown[]]>([
+    ["0 件", every(() => list([])), [], [["unset", "画面を開いていないときも、承認の依頼などを受け取れます"], ["unset", "外部のリンクは、開く前に毎回行き先を確認します"], ["unset", "API キーや接続情報を登録できます"], ["unset", "チームの作成が必要です"]]],
+    ["読めない", every(unread), null, [["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null]]],
+    [
+      "1 件以上",
+      {
+        "notification_targets.list": () => list([{ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", show_details: false, created_at: "2026-01-01T00:00:00.000Z" }]),
+        "allowed_domains.list": () => list([{ domain: "example.com" }, { domain: "example.org" }]),
+        "secrets.list": () => list(SECRETS),
+      },
+      [{ team_id: "team_a", name: "acme", my_role: "owner" }, { team_id: "team_b", name: "acme-web", my_role: "member" }],
+      [["done", "通知先 1 件"], ["done", "2 件のドメインを確認せずに開きます"], ["done", "2 件登録済み"], ["done", "acme ・ acme-web"]],
+    ],
+  ])("%s", async (_name, over, teams, expected) => {
+    const { host } = meScreen({ handler: handlerOf(NORMAL, over), teams });
+    await until(() => expect(rowsOf(host)).toEqual(expected));
   });
 });
 

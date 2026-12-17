@@ -6,7 +6,7 @@ import { formatDateTime } from "../../i18n/format.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote, TimeText } from "../../ui/time-text.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { dataOf, placementLabel, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
 import { conversationsOf } from "./session-chain.ts";
@@ -94,11 +94,7 @@ function PastList({ client, online, machine, session, container, onPick }: PastP
             <span>
               <SessionName data={data} />
             </span>
-            {data.row.last_chunk_at === null ? null : (
-              <span className="nd-note">
-                <TimeText iso={data.row.last_chunk_at} mode="relative" />
-              </span>
-            )}
+            {data.row.last_chunk_at === null ? null : <TimeNote iso={data.row.last_chunk_at} />}
           </Link>
         </li>
       ))}

@@ -865,3 +865,44 @@ test("共有文書の置き場は、非公開のリポジトリだけを、GitHu
   await section.getByRole("button", { name: "設定を削除", exact: true }).click();
   await expect(section.locator('[data-part="place"]')).toHaveText("設定されていません");
 });
+
+// 長い名前でも横にはみ出さないことを確かめる（#1064）。幅は project の 360・768・1280 px
+test("共有文書の置き場は、作成とサブの追加で選べず、断られた理由も出す。はみ出さない（#1064）", async ({ page }) => {
+  const long = `acme/${"shared-documents-".repeat(4)}a`;
+  const placed = [long];
+  await stubNetwork(page, {
+    loginReady: true,
+    finishLogin: true,
+    samples: true,
+    answer: (op) => {
+      const reply = (result: unknown) => ({ status: 200, json: [result] });
+      if (op === "projects.list") return reply(listOf(placed.map((repo, i) => ({ project_id: i === 0 ? PROJECT_A : `${PROJECT_A.slice(0, -1)}9`, team_id: TEAM_A, name: `acme-web-${"long-".repeat(8)}${i}`, shared_document_repository: repo }))));
+      if (op === "github_installations.list") {
+        return reply(listOf([{ installation_id: 1001, team_id: TEAM_A, account: "acme", state: "active", repositories: ["acme/open", "acme/later", long], private_repositories: [], readers: null }]));
+      }
+      if (op !== "projects.create") return undefined;
+      placed.push("acme/later");
+      return reply({ ok: false, status: 409, reason: "repository_is_document_place" });
+    },
+  });
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await overflowingLabels(page)).toEqual([]);
+    expect(await smallTargets(page)).toEqual([]);
+  };
+  await signIn(page, `/t/${TEAM_A}?item=projects&new=1`);
+  const candidate = (repo: string) => main(page).locator(`[data-candidate="${repo}"]`);
+  await expect(candidate(long).getByRole("radio")).toBeDisabled();
+  await expect(candidate(long).getByRole("checkbox")).toBeDisabled();
+  await fits();
+  await main(page).getByRole("textbox", { name: "名前" }).fill("acme-new");
+  await candidate("acme/later").getByRole("radio").check();
+  await button(page, "作成").click();
+  const alert = main(page).getByRole("alert");
+  await expect(alert).toContainText("「acme/later」は acme-web-");
+  await fits();
+  await alert.getByRole("link").click();
+  const add = main(page).locator('[data-section="repositories"] [data-part="add"]');
+  await expect(add.locator(`option[value="${long}"]`)).toBeDisabled();
+  await fits();
+});

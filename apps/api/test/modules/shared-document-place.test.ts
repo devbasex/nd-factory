@@ -107,9 +107,16 @@ describe("共有文書の置き場（#860）", () => {
     expect(await w.call(human(OWNER), "projects.create", { team_id: TEAM, name: "acme", primary_repository: "acme/open", sub_repositories: [SHARED] })).toEqual(refusal(409, "repository_is_document_place"));
   });
 
+  it("プロジェクトの一覧は、見えるプロジェクトの置き場を返す（#1064）", async () => {
+    const w = setup();
+    await w.place(SHARED);
+    expect((await w.read(human(OWNER), "projects.list", {})).items).toMatchObject([{ project_id: PRJ, shared_document_repository: SHARED }]);
+  });
+
   it("見えないチームの置き場と同じリポジトリも登録でき、その有無を知らせない", async () => {
     const w = setup();
     w.project(OTHER_PRJ, OTHER_TEAM, { shared_documents: { github_repo: SHARED, installation_id: 1001 } });
+    expect((await w.read(human(OWNER), "projects.list", {})).items.map((p) => p["shared_document_repository"])).toEqual([null]);
     expect(await w.call(human(OWNER), "repositories.add", { project_id: PRJ, github_repo: SHARED })).toMatchObject({ ok: true });
   });
 });

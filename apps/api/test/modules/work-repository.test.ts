@@ -87,7 +87,7 @@ async function registered(over: Partial<Fake> = {}) {
 describe("仕事のリポジトリの登録", () => {
   it("1 人だけのチームへ、リポジトリの全部を文書の置き場にして登録する", async () => {
     const { w, me, team, project } = await registered();
-    expect((await w.read(me, "projects.list", {})).items).toContainEqual({ project_id: project, team_id: team, name: "Notes" });
+    expect((await w.read(me, "projects.list", {})).items).toContainEqual({ project_id: project, team_id: team, name: "Notes", shared_document_repository: null });
     expect((await w.read(me, "repositories.list", { project_id: project })).items).toMatchObject([{ github_repo: "acme/Notes", primary: true, doc_paths: ["."] }]);
     expect((await w.read(me, "teams.list", {})).items).toContainEqual({ team_id: team, name: "自分の仕事", my_role: "owner", solo: true });
   });

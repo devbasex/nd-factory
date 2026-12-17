@@ -13,7 +13,7 @@ import { CopyButton } from "../../ui/copy-button.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote, TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type DocumentRow, type DocumentSet, documentsOf, ListHead } from "./document-list.tsx";
@@ -154,11 +154,7 @@ function Rows({ documents, current, documentTo }: { documents: readonly Document
         <li key={path}>
           <Link to={documentTo(path)} className="nd-docs-match" aria-current={sharedDocumentIdOf(path) === current ? "page" : undefined}>
             {title}
-            {updated_at === undefined ? null : (
-              <span className="nd-note">
-                <TimeText iso={updated_at} mode="relative" />
-              </span>
-            )}
+            {updated_at === undefined ? null : <TimeNote iso={updated_at} />}
           </Link>
         </li>
       ))}

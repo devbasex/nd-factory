@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
 import { closePanel } from "./support/panel.ts";
 
 // 会話の画面の読み方と入力（#618）。Enter での送信・変換中の Enter・補助パネルの開閉と読んでいた位置・下へ戻るボタン
@@ -40,7 +40,7 @@ const sent = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_
 
 test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の変換中の Enter では送らない", async ({ page }) => {
   const world = await openChat(page, 1);
-  await expect(field(page)).toHaveAttribute("placeholder", /処理の後に届きます/);
+  await expect(field(page)).toHaveAttribute("placeholder", /区切りで読まれます/);
   const before = (await field(page).boundingBox())!.height;
   await field(page).focus();
   await page.keyboard.type("one");
@@ -66,7 +66,7 @@ test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の�
 
   await page.keyboard.press("Enter");
   await expect(field(page)).toHaveValue("");
-  expect(sent(world)).toEqual([["one\ntwo\n\n日本語"]]);
+  await expect.poll(() => sent(world)).toEqual([["one\ntwo\n\n日本語"]]);
 });
 
 test("補助パネルを開いても閉じても、会話の読んでいた位置が変わらない。ブラウザーの「戻る」でも閉じる", async ({ page }) => {
@@ -189,25 +189,36 @@ test("見出しの「過去の会話」と「ターミナル」が、どの幅�
   }
 });
 
-test("セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（#1071）", async ({ page }) => {
-  const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
-  await serveLocal(page, newWorld({ session: sessionRow({ container_id }) }));
-  await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
-  const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
-  await page.locator(".nd-local-actions").getByRole("button", { name: "ターミナル" }).click();
-  await expect(panel).toContainText("F8 を押すと");
-  const at = (await panel.boundingBox())!;
-  expect(at.x).toBeGreaterThanOrEqual(0);
-  expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-  expect(await fits(page)).toBe(true);
-  expect(await smallTargets(page)).toEqual([]);
-});
+for (const [locale, name, shown] of [
+  ["ja", "ターミナル", "F8 を押すと"],
+  ["en", "Terminal", "Press F8"],
+] as const) {
+  test(`セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（${locale}・#1071）`, async ({ page }) => {
+    const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const world = newWorld({ session: sessionRow({ container_id }) });
+    world.replies["users.get"] = { ok: true, item: { ...SELF, locale } };
+    await serveLocal(page, world);
+    await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
+    const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
+    await page.locator(".nd-local-actions").getByRole("button", { name }).click();
+    await expect(panel).toContainText(shown);
+    const at = (await panel.boundingBox())!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    // 説明文が、開いた枠の中からもはみ出さない
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await fits(page)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("terminal.png") });
+  });
+}
 
 test("届いていない文に理由が出て、端末が回答を待っていれば、送った文が無くても上の帯の回答待ちに出る（#764）", async ({ page }) => {
   const pending = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: ["現状は？"], state: "pending", created_at: new Date(Date.now() - 60_000).toISOString() };
   const world = await openChat(page, 1, [pending]);
-  const delay = page.locator('.nd-composer [data-part="delay"]');
-  await expect(delay).toContainText("Claude が応答中です");
+  // 理由は、会話の末尾の送った文の行に、小さな注記で出す（#1044）
+  const delay = page.locator('[data-part="sent-state"] .nd-note');
+  await expect(delay).toContainText("Claude が読むのは、次のツールの切れ目か応答の終わりです");
   world.session = sessionRow({ state: { kind: "waiting", at: new Date().toISOString(), terminal_waiting: true } });
   await expect(delay).toContainText("Claude Code が確認の画面で止まっているため、まだ届いていません");
   expect(await fits(page)).toBe(true);
@@ -220,30 +231,84 @@ test("届いていない文に理由が出て、端末が回答を待ってい�
   await expect(page.locator(".nd-queue-band")).toHaveText("回答待ち 1");
 });
 
-test("渡した文は、会話に載るまで末尾に出て、載ると消える。同じ文をもう一度送ると、それが載るまで出る（#830）", async ({ page }) => {
+// 画面から送った文が、会話ログに載った行（待つ hook が渡した形）
+const screenLine = (id: string, text: string, at: string) => {
+  const content = `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n${text}\n</system-reminder>`;
+  return JSON.stringify({ type: "user", uuid: `s-${id}`, timestamp: at, origin: { kind: "task-notification" }, message: { role: "user", content } });
+};
+// 送った文の行（流れの li）
+const sentRows = (page: Page) => flow(page).locator("li").filter({ has: page.locator('[data-part="sent-state"]') });
+
+test("押した直後に欄が空になり、末尾に送った文の行が出る。会話に渡った後も同じ行のまま状態だけ変わり、二重に出ない（#1044）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  const inputId = "inp_01935b4e-7c2a-7d10-8f3e-00000000e303";
+  // 作成の返事を止めて、押した直後の画面を見る
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/v1/local_inputs/create", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await field(page).fill("テストも足して");
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("");
+  await expect(sentRows(page)).toHaveCount(1);
+  await expect(flow(page).locator("li").last()).toContainText("テストも足して");
+  await expect(sentRows(page)).toContainText("送信中");
+  // 同じ要素のままかを、印を付けて見る
+  await sentRows(page).evaluate((el) => el.setAttribute("data-probe", "1"));
+  // 一覧は、作成を受けた後だけ文を返す
+  let state = "pending";
+  const createdAt = new Date().toISOString();
+  Object.defineProperty(world.replies, "local_inputs.list", {
+    enumerable: true,
+    get: () => listOf(sent(world).length === 0 ? [] : [{ input_id: inputId, question_id: null, answers: ["テストも足して"], state, created_at: createdAt }]),
+  });
+  release();
+  await expect.poll(() => sent(world)).toEqual([["テストも足して"]]);
+  await expect(sentRows(page)).toContainText("送信中");
+  // 送るたびの知らせは出さない
+  await expect(page.locator(".nd-composer")).not.toContainText("メッセージを送信しました");
+  state = "claimed";
+  await expect(sentRows(page)).toContainText("送りました");
+  state = "delivered";
+  await expect(sentRows(page)).toContainText("Claude が読みました");
+  pushLines(world, [screenLine("1", "テストも足して", new Date().toISOString())]);
+  await expect(flow(page).locator('.nd-unit[data-kind="human"]').filter({ hasText: "テストも足して" })).toHaveCount(1);
+  await expect(flow(page).locator("li").last()).toHaveAttribute("data-probe", "1");
+  await expect(sentRows(page)).toHaveCount(1);
+  await expect(sentRows(page)).toContainText("Claude が読みました");
+  await expect(flow(page).getByText("テストも足して", { exact: true })).toHaveCount(1);
+});
+
+test("送れなかったときは、欄に文が戻り、理由が出る（#1044）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  world.replies["local_inputs.create"] = { ok: false, status: 409, reason: "question_closed" };
+  await field(page).fill("届かない文");
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("届かない文");
+  await expect(page.locator('.nd-dock-line[data-part="note"][role="alert"]')).not.toBeEmpty();
+  await expect(sentRows(page)).toHaveCount(0);
+});
+
+test("読んだ文は、開き直しても会話の発言に印を付けて 1 つだけ出る。同じ文をもう一度送ると、それが載るまで末尾に出る（#830・#1044）", async ({ page }) => {
   const at = (second: number) => `2026-01-02T00:01:${String(second).padStart(2, "0")}.000Z`;
   const deliveredAt = (n: number, second: number) => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000e83${n}`, question_id: null, answers: ["続けて"], state: "delivered", created_at: at(second) });
-  // 待つ hook が渡した文の、会話ログの行
-  const screenLine = (n: number, second: number) => {
-    const content = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n続けて\n</system-reminder>';
-    return JSON.stringify({ type: "user", uuid: `s-${n}`, timestamp: at(second), origin: { kind: "task-notification" }, message: { role: "user", content } });
-  };
-  const tail = page.locator(".nd-sent-messages [data-message]");
   const inFlow = flow(page).getByText("続けて", { exact: true });
   const world = await openChat(page, 1, [deliveredAt(1, 1)]);
-  await expect(tail).toContainText("PC の Claude Code へ渡しました");
-  await expect(inFlow).toHaveCount(0);
-  pushLines(world, [screenLine(1, 2)]);
+  await expect(sentRows(page)).toContainText("Claude が読みました");
   await expect(inFlow).toHaveCount(1);
-  await expect(tail).toHaveCount(0);
+  pushLines(world, [screenLine("1", "続けて", at(2))]);
+  await expect(flow(page).locator('.nd-unit[data-kind="human"]').filter({ hasText: "続けて" })).toHaveCount(1);
+  await expect(inFlow).toHaveCount(1);
 
   world.replies["local_inputs.list"] = listOf([deliveredAt(1, 1), deliveredAt(2, 3)]);
   await page.reload();
-  await expect(inFlow).toHaveCount(1);
-  await expect(tail).toContainText("PC の Claude Code へ渡しました");
-  pushLines(world, [screenLine(2, 4)]);
   await expect(inFlow).toHaveCount(2);
-  await expect(tail).toHaveCount(0);
+  await expect(sentRows(page)).toHaveCount(2);
+  pushLines(world, [screenLine("2", "続けて", at(4))]);
+  await expect(flow(page).locator('.nd-unit[data-kind="human"]').filter({ hasText: "続けて" })).toHaveCount(2);
+  await expect(inFlow).toHaveCount(2);
 });
 
 // 欄のカーソルの位置（先頭からの文字数）
@@ -252,7 +317,7 @@ const caret = (page: Page) => field(page).evaluate((el: HTMLTextAreaElement) => 
 test("上下キーで送った文をたどり、書きかけの文へ戻る。読み直してもたどれる（#771）", async ({ page }) => {
   const queued = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e304", question_id: null, answers: ["一行目\n二行目"], state: "pending", created_at: new Date().toISOString() };
   const world = await openChat(page, 2, [queued]);
-  await expect(page.locator('.nd-dock-line[data-part="sent"]')).toBeVisible();
+  await expect(sentRows(page)).toBeVisible();
   for (let round = 0; round < 2; round += 1) {
     await field(page).fill("書きかけ");
     for (const shown of ["一行目\n二行目", "発言 1", "発言 0", "発言 0"]) {
@@ -274,14 +339,14 @@ test("上下キーで送った文をたどり、書きかけの文へ戻る。�
     await expect(field(page)).toHaveValue("発言 1");
     if (round === 0) {
       await page.reload();
-      await expect(page.locator('.nd-dock-line[data-part="sent"]')).toBeVisible();
+      await expect(sentRows(page)).toBeVisible();
       await expect(flow(page)).toContainText("発言 1");
     }
   }
   // 履歴の文を送ると、書きかけの文が戻る
   await page.keyboard.press("Enter");
   await expect(field(page)).toHaveValue("書きかけ");
-  expect(sent(world)).toEqual([["発言 1"]]);
+  await expect.poll(() => sent(world)).toEqual([["発言 1"]]);
 });
 
 test("複数行の文と折り返した文の途中・変換中・修飾キーつき・送信中の上下キーは、履歴を動かさない（#771）", async ({ page }) => {
@@ -332,12 +397,14 @@ test("複数行の文と折り返した文の途中・変換中・修飾キー�
     await route.fallback();
   });
   await page.keyboard.press("Enter");
-  await expect(field(page)).toHaveAttribute("readonly", "");
-  await page.keyboard.press("ArrowUp");
-  await expect(field(page)).toHaveValue("draft");
-  release();
+  // 押した時点で欄を空にし、送っている間も書ける。上下キーで履歴は動かさない（#1044）
   await expect(field(page)).toHaveValue("");
-  expect(sent(world)).toEqual([["draft"]]);
+  await expect(field(page)).not.toHaveAttribute("readonly");
+  await page.keyboard.press("ArrowUp");
+  await expect(field(page)).toHaveValue("");
+  release();
+  await expect.poll(() => sent(world)).toEqual([["draft"]]);
+  await expect(field(page)).toHaveValue("");
 });
 
 test("Alt+Enter でもカーソルの位置に改行が入り、元に戻せる（#771）", async ({ page }) => {
@@ -354,7 +421,7 @@ test("Alt+Enter でもカーソルの位置に改行が入り、元に戻せる�
   expect(sent(world)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(field(page)).toHaveValue("");
-  expect(sent(world)).toEqual([["one\ntwo"]]);
+  await expect.poll(() => sent(world)).toEqual([["one\ntwo"]]);
 });
 
 test("空の案内を出しても欄と案内が崩れず、自動で消える（#771）", async ({ page }) => {
@@ -396,5 +463,5 @@ test("! で始まる文にだけ、コマンドとして実行されないと欄
   await field(page).press("Enter");
   await expect(field(page)).toHaveValue("");
   await expect(note).toHaveCount(0);
-  expect(sent(world)).toEqual([["! git status"]]);
+  await expect.poll(() => sent(world)).toEqual([["! git status"]]);
 });
