@@ -589,6 +589,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/local_input_images/create",
+    "operation": "local_input_images.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/local_inputs/withdraw",
     "operation": "local_inputs.withdraw",
     "endpoint": "user"

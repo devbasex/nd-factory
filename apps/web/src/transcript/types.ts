@@ -54,7 +54,8 @@ export type AssistantUnit = { kind: "assistant"; key: string; at: string | null;
 
 export type DisplayUnit =
   // fromScreen は、端末で打ったのでなく nd-factory の画面から送った文
-  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; source: SourceRef }
+  // attached は、まだ会話に載っていない文に添えた画像の枚数。画面だけが付ける
+  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; attached?: number; source: SourceRef }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: SourceRef }
   | AssistantUnit
   // 続いたツールの実行を 1 行にまとめたもの。描くときに shownUnits だけが作り、units はツールの実行だけの応答

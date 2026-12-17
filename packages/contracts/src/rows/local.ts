@@ -450,17 +450,22 @@ export const inputQuestionId = questionId.nullable();
 
 // 会話の文に添える画像（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。種類と、1 枚・1 回の枚数・1 回の合計の上限。
 // 種類と 1 枚の上限は Claude の API が受ける範囲に合わせる
-const INPUT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
-const INPUT_IMAGE_BYTES_MAX = 5 * 1024 * 1024;
-const INPUT_IMAGES_MAX = 5;
-const INPUT_IMAGES_BYTES_MAX = 20 * 1024 * 1024;
+export const INPUT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export const INPUT_IMAGE_BYTES_MAX = 5 * 1024 * 1024;
+export const INPUT_IMAGES_MAX = 5;
+export const INPUT_IMAGES_BYTES_MAX = 20 * 1024 * 1024;
+// 縦横の上限（px）。画面だけが見る（サーバーは画像を開かない）
+export const INPUT_IMAGE_EDGE_MAX = 8_000;
 // 画像 1 枚。ID はサーバーが決め、利用者の付けたファイル名は持たない。sha256 は nd ランタイムが取った画像と照らす
-const inputImage = z.strictObject({ image_id: idOf("img"), type: z.enum(INPUT_IMAGE_TYPES), bytes: z.int().min(1).max(INPUT_IMAGE_BYTES_MAX), sha256: sha256Hex });
+export const inputImageFacts = { type: z.enum(INPUT_IMAGE_TYPES), bytes: z.int().min(1).max(INPUT_IMAGE_BYTES_MAX), sha256: sha256Hex };
+const inputImage = z.strictObject({ image_id: idOf("img"), ...inputImageFacts });
+export type InputImage = z.infer<typeof inputImage>;
+export const isWithinImagesTotal = (images: readonly { readonly bytes: number }[]): boolean => images.reduce((sum, image) => sum + image.bytes, 0) <= INPUT_IMAGES_BYTES_MAX;
 const inputImages = z
   .array(inputImage)
   .min(1)
   .max(INPUT_IMAGES_MAX)
-  .refine((images) => images.reduce((sum, image) => sum + image.bytes, 0) <= INPUT_IMAGES_BYTES_MAX, { message: "画像の合計が上限を超える" });
+  .refine(isWithinImagesTotal, { message: "画像の合計が上限を超える" });
 
 const localInputColumns = {
   machine_id: idOf("mch"),
@@ -481,7 +486,7 @@ const localInputColumns = {
 };
 const localInputRowV1 = overwriteRow(1, localInputColumns);
 // 版 2 は、会話の文にだけ添えた画像（images）を持つ。版 1 の行は images を持たない。
-// 行の版を上げる 2 回の反映の 1 回目で、読み手だけが版 2 を読み、書き手は版 1 のまま書く（database.md の「行の版を上げる」）
+// 画像を持つ行だけを版 2 で書き、ほかの行は版 1 のまま書く（下の localInputWithImagesCodec）
 export const localInputRow = overwriteRow(2, { ...localInputColumns, images: inputImages.optional() });
 export type LocalInputRow = z.infer<typeof localInputRow>;
 export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
@@ -1068,7 +1073,7 @@ export const localInputCodec = rowCodec({
     version: 1,
     schema: localInputRowV1,
     upgrade: (row) => ({ ...row, schema_version: 2 }),
-    // 画像を持つ行は版 1 で表せない。書き手が版 1 の間は、画像を持つ行を書かない（writeRow が value_lost で投げる）
+    // 画像を持つ行は版 1 で表せない。この書き手で書くと writeRow が value_lost で投げる
     downgrade: (row: LocalInputRow): z.infer<typeof localInputRowV1> => {
       const { images, ...previous } = row;
       void images;
@@ -1078,6 +1083,9 @@ export const localInputCodec = rowCodec({
   writeVersion: 1,
   keyOf: localInputKey,
 });
+// 画像を持つ行の書き手。画像を持つ行は、画像を受け取れる nd ランタイムがつながってからしかできない。そのバージョンは、版 2 を読める API と同じ反映で配るので、
+// 前の読み手が版 2 の行に当たることは無く、画像を持たない行は反映の途中でも、API を前に戻しても読める
+export const localInputWithImagesCodec = rowCodec({ latest: { version: 2, schema: localInputRow }, writeVersion: 2, keyOf: localInputKey });
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
 export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });

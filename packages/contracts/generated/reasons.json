@@ -2391,6 +2391,61 @@
       {
         "code": "repository_not_private",
         "status": 409
+      },
+      {
+        "code": "images_unsupported",
+        "status": 409
+      },
+      {
+        "code": "image_mismatch",
+        "status": 409
+      }
+    ],
+
+    "local_input_images.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "local_readonly",
+        "status": 403
+      },
+      {
+        "code": "local_machine_read_only",
+        "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "images_unsupported",
+        "status": 409
       }
     ],
 

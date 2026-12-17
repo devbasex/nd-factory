@@ -8,14 +8,14 @@ import type { LocalInput } from "./question-answer.tsx";
 // 会話の流れに出す、画面から送った文の行（docs/nd-factory/detail/local-conversation.md の「送った文の行」）。
 // 押した時点から会話に載った後まで、同じ鍵の 1 行のまま状態だけを移す。欄と時計に触れず、決まりだけを持つ
 
-/** 押してから、送ったことが確定して一覧に出るまでの文。key は押した時点で決める行の鍵、inputId は確定するまで null */
-export type Sending = { key: string; text: string; at: string; inputId: string | null };
+/** 押してから、送ったことが確定して一覧に出るまでの文。images は添えた画像の枚数、key は押した時点で決める行の鍵、inputId は確定するまで null */
+export type Sending = { key: string; text: string; images: number; at: string; inputId: string | null };
 
 /** 行に添える状態と、小さな注記（無ければ null） */
 export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 
 /** まだ会話に載っていない文の行。会話の末尾に並べる */
-type SentRow = { key: string; text: string; at: string; mark: SentMark };
+type SentRow = { key: string; text: string; images: number; at: string; mark: SentMark };
 
 export type SentPlacement = {
   /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表 */
@@ -50,9 +50,9 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
   const listed = messages.filter(
     (input, i): input is Listed => input.state !== "withdrawn" && !landed.has(input) && !(input.state === "delivered" && i < messages.length - 1),
   );
-  const rows = listed.map((input) => ({ key: keyOf(input.input_id), text: input.answers.join("\n"), at: input.created_at, input }));
+  const rows = listed.map((input) => ({ key: keyOf(input.input_id), text: input.answers.join("\n"), images: input.images?.length ?? 0, at: input.created_at, input }));
   // 確定するまでと、確定してから一覧に出るまでは、押した文をそのまま出す
-  const waiting = sending !== null && !inputs.some((input) => input.input_id === sending.inputId) ? [{ key: sending.key, text: sending.text, at: sending.at, input: null }] : [];
+  const waiting = sending !== null && !inputs.some((input) => input.input_id === sending.inputId) ? [{ key: sending.key, text: sending.text, images: sending.images, at: sending.at, input: null }] : [];
   const all = [...rows, ...waiting];
   // 注記は、最後の行がまだ読まれていないときだけ出す。前の行が目安の時間を過ぎていれば、その理由を先にする
   const noteOf = (input: Listed | null): MessageKey | null => {
@@ -62,6 +62,6 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
   };
   return {
     byUnit: new Map([...byUnit].map(([unitKey, input]) => [unitKey, { key: keyOf(input.input_id), mark: { badge: BADGES.delivered, note: null } }])),
-    tail: all.map(({ key, text, at, input }, i) => ({ key, text, at, mark: { badge: input === null ? SENDING : badgeOf(input), note: i === all.length - 1 ? noteOf(input) : null } })),
+    tail: all.map(({ key, text, images, at, input }, i) => ({ key, text, images, at, mark: { badge: input === null ? SENDING : badgeOf(input), note: i === all.length - 1 ? noteOf(input) : null } })),
   };
 }

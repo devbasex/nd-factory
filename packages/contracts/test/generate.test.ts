@@ -106,6 +106,7 @@ const GENERATED = [
   `${DUMMY_DIR}/local_messages.list.json`,
   `${DUMMY_DIR}/local_inputs.list.json`,
   `${DUMMY_DIR}/local_inputs.create.json`,
+  `${DUMMY_DIR}/local_input_images.create.json`,
   `${DUMMY_DIR}/local_inputs.withdraw.json`,
   `${DUMMY_DIR}/local_inputs.interrupt.json`,
   `${DUMMY_DIR}/session_containers.list.json`,

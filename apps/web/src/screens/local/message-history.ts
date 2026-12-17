@@ -1,9 +1,10 @@
+import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 
 // 入力の履歴（docs/nd-factory/detail/local-conversation.md の「入力の履歴」）と、渡した文が会話に載ったかの照合。欄と時計に触れず、決まりだけを持つ
 
-type SentInput = Pick<ListRow<"local_inputs.list">, "question_id" | "answers" | "interrupt" | "state" | "created_at">;
+type SentInput = Pick<ListRow<"local_inputs.list">, "question_id" | "answers" | "images" | "interrupt" | "state" | "created_at">;
 
 // 人が応答を止めたときに、Claude Code が人の発言の形で書く行。人が送った文ではない
 const INTERRUPTED = "[Request interrupted by user";
@@ -13,6 +14,12 @@ const CLOCK_SKEW_MS = 300_000;
 
 const textOf = (input: SentInput): string => input.answers.join("\n");
 
+// 会話に載った文と、後ろに添えた画像の枚数
+const sentOf = (content: string): { text: string; images: number } => {
+  const { text, paths } = splitImageLines(content);
+  return { text: text.trim(), images: paths.length };
+};
+
 /** 画面から送った文か（問いへの答えと、応答の停止を除く） */
 export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
 
@@ -21,7 +28,7 @@ export const isMessage = (input: SentInput): boolean => input.question_id === nu
  * shown は会話に見つかった文。landed は、それに、読み込んだ会話より前に載ったとみなす文を足したもの。byUnit は、見つかった発言の単位の鍵から、当てた文を引く表。hasOlder は、まだ読み込んでいない前の会話があるか
  */
 export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[], inputs: readonly T[], hasOlder: boolean): { shown: ReadonlySet<T>; landed: ReadonlySet<T>; byUnit: ReadonlyMap<string, T> } {
-  const lines = units.flatMap((unit) => (unit.kind === "human" && unit.fromScreen ? [{ key: unit.key, text: unit.text.trim(), at: unit.at }] : []));
+  const lines = units.flatMap((unit) => (unit.kind === "human" && unit.fromScreen ? [{ key: unit.key, ...sentOf(unit.text), at: unit.at }] : []));
   const first = hasOlder ? units.map((unit) => ("at" in unit ? unit.at : null)).find((at) => at !== null) : undefined;
   const isBefore = (input: T): boolean => first !== undefined && Date.parse(input.created_at) < Date.parse(first);
   const delivered = inputs.filter((input) => isMessage(input) && input.state === "delivered");
@@ -29,7 +36,7 @@ export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[
   const byUnit = new Map<string, T>();
   // 読み込んだ会話より前に送った文は後に回す。前に載った文が、後で送った同じ文の行を取らないようにする
   for (const input of [...delivered.filter((input) => !isBefore(input)), ...before]) {
-    const at = lines.findIndex((line) => line.text === textOf(input).trim() && (line.at === null || Date.parse(line.at) >= Date.parse(input.created_at) - CLOCK_SKEW_MS));
+    const at = lines.findIndex((line) => line.text === textOf(input).trim() && line.images === (input.images?.length ?? 0) && (line.at === null || Date.parse(line.at) >= Date.parse(input.created_at) - CLOCK_SKEW_MS));
     if (at === -1) continue;
     const [line] = lines.splice(at, 1);
     byUnit.set(line!.key, input);
@@ -38,20 +45,22 @@ export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[
   return { shown, landed: new Set([...shown, ...before]), byUnit };
 }
 
-/** この会話で人が送った文を、古い順に並べる。続けて同じ文は 1 つにまとめる */
+/** この会話で人が送った文を、古い順に並べる。画像だけの文は、呼び戻す文が無いので除く。続けて同じ文は 1 つにまとめる */
 export function sentTexts(units: readonly DisplayUnit[], inputs: readonly SentInput[], hasOlder: boolean): readonly string[] {
   const sent: { text: string; at: number }[] = [];
   const { shown } = matchDelivered(units, inputs, hasOlder);
   let at = 0;
   for (const unit of units) {
-    if (unit.kind !== "human" || unit.text.trim() === "" || unit.text.startsWith(INTERRUPTED)) continue;
+    if (unit.kind !== "human" || unit.text.startsWith(INTERRUPTED)) continue;
+    const text = unit.fromScreen ? splitImageLines(unit.text).text : unit.text;
+    if (text.trim() === "") continue;
     // 時刻の無い行は、前の行と同じ時刻とみなして並びを保つ
     at = unit.at === null ? at : Date.parse(unit.at);
-    sent.push({ text: unit.text, at });
+    sent.push({ text, at });
   }
   for (const input of inputs) {
     // 渡した文は会話ログにも出るので、読み込んだ会話にあれば足さない
-    if (!isMessage(input) || shown.has(input)) continue;
+    if (!isMessage(input) || shown.has(input) || input.answers.length === 0) continue;
     sent.push({ text: textOf(input), at: Date.parse(input.created_at) });
   }
   return sent

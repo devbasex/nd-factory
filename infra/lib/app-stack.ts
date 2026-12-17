@@ -474,7 +474,8 @@ export class AppStack extends Stack {
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
     grantTables(userFunction, [local]);
     key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
-    // 画像の一時置き場（バケットの名前は、読む処理を足すときに環境変数で渡す）: api-fn は送り先の署名（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
+    for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.inputImagesBucket, inputImages.bucketName);
+    // 画像の一時置き場: api-fn は送り先の署名（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
     // マシンの API の関数は取り出し先の署名（GetObject）と、渡した結果を記すときに消す（DeleteObject）。どちらもバケットの一覧は読めない
     userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));

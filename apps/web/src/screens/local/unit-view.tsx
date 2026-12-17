@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { splitImageLines } from "@nd-factory/contracts/image-lines";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
@@ -6,7 +7,7 @@ import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
 import { isQuestionCall } from "../../transcript/shown.ts";
-import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
+import type { AssistantBlock, DisplayUnit, ImageRef } from "../../transcript/types.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { LinkedText } from "./question-option.tsx";
@@ -94,19 +95,48 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
   );
 }
 
+/** Claude が Read で開いた画像を、パスから引く表。送った文の「画像 1」の印から開く */
+export const ReadImagesContext = createContext<ReadonlyMap<string, ImageRef>>(new Map());
+
+// 人の発言。画面から送った文の後ろのパスの行は「画像 1」の印に替え、Claude が開いた画像があれば、押すと出す
+function HumanMessage({ unit, images }: { unit: Extract<DisplayUnit, { kind: "human" }>; images: ImageLoader }) {
+  const { t } = useI18n();
+  const read = useContext(ReadImagesContext);
+  const { text, paths } = sentPartsOf(unit);
+  return (
+    <>
+      {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
+      {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" />}
+      {paths.map((path, i) => {
+        const name = t("local.message.image.name", { number: i + 1 });
+        const image = path === null ? undefined : read.get(path);
+        return image === undefined ? (
+          <p key={i} className="nd-note">
+            {name}
+          </p>
+        ) : (
+          <ImageView key={i} image={image} images={images} name={name} />
+        );
+      })}
+      {unit.images.map((image, i) => (
+        <ImageView key={i} image={image} images={images} />
+      ))}
+    </>
+  );
+}
+
+// 発言の文と、添えた画像のパス。まだ会話に載っていない画像のパスは null
+function sentPartsOf(unit: Extract<DisplayUnit, { kind: "human" }>): { text: string; paths: readonly (string | null)[] } {
+  if (unit.fromScreen !== true) return { text: unit.text, paths: [] };
+  if (unit.attached !== undefined) return { text: unit.text, paths: Array.from({ length: unit.attached }, () => null) };
+  return splitImageLines(unit.text);
+}
+
 function Body({ unit, images, subagents, sources }: Required<Omit<Props, "sources">> & { sources?: SourceLoader }): ReactNode {
   const { t } = useI18n();
   switch (unit.kind) {
     case "human":
-      return (
-        <>
-          {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
-          <FoldedText text={unit.text} limit={HUMAN_FOLD} variant="plain" />
-          {unit.images.map((image, i) => (
-            <ImageView key={i} image={image} images={images} />
-          ))}
-        </>
-      );
+      return <HumanMessage unit={unit} images={images} />;
     case "assistant": {
       const asks = unit.asks ?? unit.blocks.some(isQuestionCall);
       return unit.blocks.map((block, i) => <Block key={i} block={block} images={images} subagents={subagents} asks={asks} />);
@@ -214,7 +244,7 @@ function sourceOf(unit: DisplayUnit): SourceRef | null {
 // 発言のコピーで写す文。応答は書かれた Markdown のまま写し、思考とツールは写さない。文の無い単位は null
 function copyTextOf(unit: DisplayUnit): string | null {
   let text = "";
-  if (unit.kind === "human") text = unit.text;
+  if (unit.kind === "human") text = sentPartsOf(unit).text;
   else if (unit.kind === "command") text = commandText(unit);
   else if (unit.kind === "assistant") text = unit.blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n");
   return text.trim() === "" ? null : text;

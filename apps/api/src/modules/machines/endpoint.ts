@@ -1,6 +1,6 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
-import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
+import type { LocalInputRow, SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { isContentRejected } from "@nd-factory/core/retry";
@@ -14,7 +14,7 @@ import type { RatePatch } from "./limits.ts";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
-import { type RuntimeFacts, runtimeFacts } from "./features.ts";
+import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
 import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
 import { operationByRoute } from "@nd-factory/contracts/operations";
 
@@ -178,7 +178,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   if (operation === SESSION_SECRETS_OPERATION || operation === CLOUD_TOKENS_OPERATION) return sealedExchange(operation, auth, json, deps, local, { rate: rate.patch, auditOf: (more) => machineAuditItem(deps, { ...audited, ...more }), log, nowMs });
   const audit = machineAuditItem(deps, audited);
   if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
-  if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { runtime, rate: rate.patch, audit, log, nowMs });
   if (operation === APPROVALS_OPERATION || operation === ANSWERS_OPERATION || operation === ANSWER_RESULTS_OPERATION) return approvalsExchange(operation, auth, json, deps, local, approvals, { rate: rate.patch, audit, log, nowMs });
   if (operation === SESSION_INSTRUCTIONS_OPERATION || operation === SESSION_REPORTS_OPERATION) return sessionsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === AUTH_LOGINS_OPERATION || operation === AUTH_REPORTS_OPERATION) return authExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
@@ -215,12 +215,13 @@ async function chunksCreate(auth: MachineAuthOk, json: unknown, deps: MachineEnd
 }
 
 // 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
-async function inputsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+async function inputsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { runtime: RuntimeFacts; rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
   const { nowMs, log } = context;
   let body: Record<string, unknown>;
   let writes: readonly TransactItem[] = [];
+  let ended: readonly LocalInputRow[] = [];
   if (operation === INPUTS_OPERATION) {
-    const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs);
+    const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs, supportsFeature(context.runtime, "images"));
     if (listed === null) return problem(400, "body_invalid");
     body = listed;
   } else {
@@ -228,10 +229,13 @@ async function inputsExchange(operation: string, auth: MachineAuthOk, json: unkn
     if (recorded === null) return problem(400, "body_invalid");
     body = { results: recorded.results };
     writes = recorded.writes;
+    ended = recorded.ended;
   }
   const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [...writes, context.audit], log);
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
+  // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
+  await local.removeInputImages(ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

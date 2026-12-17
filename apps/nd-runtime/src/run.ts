@@ -1,5 +1,6 @@
 import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { imageLineOf } from "@nd-factory/contracts/image-lines";
 import {
   APPROVAL_ANSWERS_MAX,
   approvalAnswerResultsResponse,
@@ -56,6 +57,7 @@ import {
   createCollectorContext,
   createDockerRunner,
   dockerContainerStates,
+  imageOnce,
   messageOnce,
   sizeCursor,
   splitProbes,
@@ -99,6 +101,7 @@ import { DEV_CONTAINERS_POLL_MS, type DevContainerDeps, type ProbeCache, readDev
 import { createDevContainerRelay } from "./dev-container-relay.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
 import { readBrowserApproval } from "./browser-approval.ts";
+import { createMessageImages } from "./message-images.ts";
 import { planMessages } from "./messages.ts";
 import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
@@ -890,7 +893,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const known = inputs.filter(readNow);
     const answers = planAnswers(known, questions);
     const messages = planMessages(known, messageStates, { ...relayed.view(now()), lost: (inputId) => lostMessages.has(inputId) });
-    const results = [...answers.results, ...messages.results];
+    // 添えた画像を渡せないと決まった文は、文だけを渡さずに、届いていないと返す
+    const imageless = messages.place.filter(({ input_id }) => messageImages.failed(input_id));
+    const results = [...answers.results, ...messages.results, ...imageless.map(({ input_id }): InputResult => ({ input_id, state: "failed", failure: "not_delivered" }))];
     // 持ち主が PC で許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
     const isRefused = (input: MachineInput): boolean => !devInput && !isSessionContainer(input.container_id);
     const refused = inputs.flatMap((input): InputResult[] => {
@@ -901,7 +906,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     });
     const refusedIds = new Set(inputs.filter(isRefused).map((input) => input.input_id));
     const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);
-    return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter(allowed) };
+    return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter((input) => allowed(input) && !imageless.includes(input)) };
   };
   /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える。端末が選択画面で止まっている間は、答えると載るので数え直す */
   const noteHanded = async (): Promise<void> => {
@@ -925,13 +930,25 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     messageStates = [...messageStates.filter((known) => known.container_id !== container_id || known.session_id !== session_id), { container_id, ...state }];
     return true;
   };
+  /** 文に添えた画像の受け取り。取れなければ、入力を受け取り直して、新しい取り出し先で試す */
+  const messageImages = createMessageImages({
+    place: (input, image) => (devRelay.knows(input.container_id) ? devRelay.image(devAdded, input, image) : imageOnce(collector, input, image)),
+    onSettled: (result, { session_id }) => {
+      if (result === "retry") inputsDue = true;
+      if (result !== "ready") log("message_image_not_placed", { session_id, reason: result });
+      waker.wake();
+    },
+    signal,
+  });
   /** claimed を記した答えと文を、待っている hook へ渡す。渡せなければ、次の繰り返しでもう一度試す */
   const placeInputs = async (): Promise<void> => {
     const plan = inputPlan();
     for (const input of plan.messages) {
+      const paths = messageImages.pathsFor(input);
+      if (paths === null) continue;
       // この 1 行の形は、画面も会話ログから読み分ける（packages/contracts/src/hook-notice.ts の SCREEN_MARK）
       const from = `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
-      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
+      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers, ...paths.map((path, i) => imageLineOf(i + 1, path))].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
     }
     for (const input of plan.answers) {
       if (placedInputs.has(input.input_id)) continue;
@@ -1440,6 +1457,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (question_id === null) {
         if (lostMessages.delete(input.input_id)) log("message_not_landed", { session_id: input.session_id });
         handedSince.delete(input.input_id);
+        messageImages.forget(input.input_id);
         // 中継が切り替えた会話への文は、続きの会話へ渡している
         const holder = messageStates.find((s) => s.container_id === input.container_id && (s.handed === input.input_id || s.message === input.input_id));
         await putMessageAt({ ...input, session_id: holder?.session_id ?? input.session_id }, null);

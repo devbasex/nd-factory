@@ -1889,6 +1889,33 @@ main > [data-part="signout"] {
   border: 1px solid var(--color-border);
   border-radius: var(--space-4);
 }
+.nd-attached-images,
+.nd-image-problems {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  list-style: none;
+}
+.nd-image-problems {
+  font-size: var(--font-size-note);
+  overflow-wrap: anywhere;
+}
+/* 5 枚まで並ぶ。狭い幅では横に送り、会話の見える高さを減らさない */
+.nd-attached-images {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+.nd-attached-images > li {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+}
+.nd-attached-images img {
+  inline-size: calc(var(--space-6) * 2);
+  block-size: calc(var(--space-6) * 2);
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+}
 .nd-composer-box:focus-within {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
@@ -1955,6 +1982,8 @@ main > [data-part="signout"] {
 @media (max-width: 639px) {
   .nd-composer-box {
     --nd-box-space: var(--space-1);
+    /* 添えるボタンが入っても、薄い文を 1 行に収める。間は入力欄の余白で空く */
+    gap: 0;
   }
   /* 下は欄の枠の余白と線へはみ出す */
   .nd-activity {

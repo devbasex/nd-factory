@@ -1,14 +1,16 @@
 import { INPUT_BATCH_MAX, inputResultsRequest, inputsRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { acceptsScreenInput, localInputCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { acceptsScreenInput, type InputImage, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
+import { supportsFeature } from "../machines/features.ts";
 import { record } from "../machines/registry.ts";
 import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
+import { type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { isExpired, isPcConversation, readSession } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
@@ -91,30 +93,53 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map((row) => {
-      const { input_id, question_id, answers, interrupt, state, failure, created_at } = row;
-      return { input_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
+      const { input_id, question_id, answers, images, interrupt, state, failure, created_at } = row;
+      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
     });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
 
-type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt">;
+type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "images">;
+type Refused = { readonly ok: false; readonly result: HandlerOutput["result"] };
+type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: LocalSessionRow };
+const refuse = (status: number, reason: string): Refused => ({ ok: false, result: { ok: false, status, reason } });
 
-// 会話 1 つへの入力を作る。check が返した理由があれば作らない
-async function createInput(item: unknown, ctx: HandlerContext, input: SessionInput, check: (session: LocalSessionRow, machine: MachineRow) => Promise<HandlerOutput["result"] | null> = async () => null): Promise<HandlerOutput> {
+// 画面から書いてよい会話か。持ち主本人の、画面から送ることを PC で許している、読むだけでない会話
+async function openSession(item: unknown, ctx: HandlerContext): Promise<OpenSession | Refused> {
   const body = record(item);
   const machine = await ownMachine(ctx, body["machine_id"]);
-  if (machine === null) return { result: NOT_FOUND, writes: [] };
-  const nowMs = ctx.clock.epochMs();
+  if (machine === null) return { ok: false, result: NOT_FOUND };
   const session = await readSession(ctx.db, machine.machine_id as Id<"mch">, String(body["container_id"]), String(body["session_id"]), null);
-  if (session === null || isExpired(session.expire_at, nowMs)) return { result: NOT_FOUND, writes: [] };
-  if (session.role !== "organizer") return { result: { ok: false, status: 403, reason: "local_readonly" }, writes: [] };
+  if (session === null || isExpired(session.expire_at, ctx.clock.epochMs())) return { ok: false, result: NOT_FOUND };
+  if (session.role !== "organizer") return refuse(403, "local_readonly");
   // 開発コンテナは PC の Docker まで操作できることがあるので、持ち主が PC で許すまで受けない（machines.md の「開発コンテナの守り」）
-  if (!acceptsScreenInput(machine, session.container_id)) return { result: { ok: false, status: 409, reason: "local_machine_read_only" }, writes: [] };
-  const refused = await check(session, machine);
-  if (refused !== null) return { result: refused, writes: [] };
+  if (!acceptsScreenInput(machine, session.container_id)) return refuse(409, "local_machine_read_only");
+  return { ok: true, machine, session };
+}
+
+// 相談のセッションでは、仕事のリポジトリが private でなければ受けない（I38）
+async function refusesConsultation(deps: LocalDeps, ctx: HandlerContext, { machine, session }: OpenSession): Promise<boolean> {
+  const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
+  return container?.consultation !== undefined && !(await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id));
+}
+
+// 画像を受け取れるマシンの置き場。受け取れない版の nd ランタイムか、置き場の無い設置なら null
+const imageStoreOf = (deps: LocalDeps, machine: MachineRow): ImageStore | null => (supportsFeature(machine, "images") ? (deps.images ?? null) : null);
+
+/** 画像を添えた文を送れる会話か。送れれば、画像の置き場を添えて返す */
+export async function checkImageSession(deps: LocalDeps, item: unknown, ctx: HandlerContext): Promise<(OpenSession & { readonly store: ImageStore }) | Refused> {
+  const open = await openSession(item, ctx);
+  if (!open.ok) return open;
+  if (await refusesConsultation(deps, ctx, open)) return refuse(409, "repository_not_private");
+  const store = imageStoreOf(deps, open.machine);
+  return store === null ? refuse(409, "images_unsupported") : { ...open, store };
+}
+
+// 会話 1 つへの入力の行を作る
+async function createInput(ctx: HandlerContext, { machine, session }: OpenSession, input: SessionInput): Promise<HandlerOutput> {
   const inputId = newId("inp", ctx.clock);
-  const row = rowToCreate(localInputCodec, {
+  const row = rowToCreate(input.images === undefined ? localInputCodec : localInputWithImagesCodec, {
     version: 1,
     machine_id: machine.machine_id,
     input_id: inputId,
@@ -124,33 +149,49 @@ async function createInput(item: unknown, ctx: HandlerContext, input: SessionInp
     ...(input.question_id === null && input.interrupt !== true ? await ownerNameColumn(ctx.db, machine.user_id as Id<"usr">) : {}),
     state: "pending",
     created_at: ctx.clock.iso(),
-    expire_at: Math.floor(nowMs / 1000) + INPUT_TTL_SECONDS,
+    expire_at: Math.floor(ctx.clock.epochMs() / 1000) + INPUT_TTL_SECONDS,
   });
   return { result: { ok: true, item: { input_id: inputId } }, writes: [putIfAbsent({ table: "local", item: row, onConflict: "fail" })] };
 }
 
+// 文に添える画像を、置き場と、マシンのほかの入力と照らす
+async function inputImagesOf(deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, imageIds: readonly string[]): Promise<{ readonly ok: true; readonly images: InputImage[] } | Refused> {
+  const store = imageStoreOf(deps, machine);
+  if (store === null) return refuse(409, "images_unsupported");
+  const used = new Set((await readInputs(ctx.db, machine.machine_id, ctx.clock.epochMs())).flatMap((row) => (row.images ?? []).map(({ image_id }) => image_id as string)));
+  const images = await imagesForInput(store, machine.machine_id, imageIds, used);
+  return images === null ? refuse(409, "image_mismatch") : { ok: true, images };
+}
+
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
-// 相談のセッションでは、仕事のリポジトリが private でなければ受けない（I38）。応答の停止は、いつでも受ける
 export function localInputsCreateHandler(deps: LocalDeps): Handler {
-  return (item, ctx) => {
+  return async (item, ctx) => {
     const body = record(item);
     const questionId = body["question_id"] === null ? null : String(body["question_id"]);
-    return createInput(item, ctx, { question_id: questionId, answers: body["answers"] as string[] }, async (session, machine) => {
-      if (questionId !== null && session.open_questions?.includes(questionId) !== true) return { ok: false, status: 409, reason: "question_closed" };
-      const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
-      if (container?.consultation === undefined || (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id))) return null;
-      return { ok: false, status: 409, reason: "repository_not_private" };
-    });
+    const answers = body["answers"] as string[];
+    const imageIds = (body["images"] ?? []) as string[];
+    // 画像は会話の文にだけ添えられる。答えが空でよいのは、画像だけの文
+    if (questionId === null ? answers.length === 0 && imageIds.length === 0 : answers.length === 0 || imageIds.length > 0) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
+    const open = await openSession(item, ctx);
+    if (!open.ok) return { result: open.result, writes: [] };
+    if (questionId !== null && open.session.open_questions?.includes(questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
+    if (await refusesConsultation(deps, ctx, open)) return { result: { ok: false, status: 409, reason: "repository_not_private" }, writes: [] };
+    if (imageIds.length === 0) return await createInput(ctx, open, { question_id: questionId, answers });
+    const checked = await inputImagesOf(deps, ctx, open.machine, imageIds);
+    return checked.ok ? await createInput(ctx, open, { question_id: null, answers, images: checked.images }) : { result: checked.result, writes: [] };
   };
 }
 
-// 今の応答を止める入力を作る。応答がもう終わっていたかは、渡す時点で手元の側が確かめる
+// 今の応答を止める入力を作る。相談のセッションでも、いつでも受ける。応答がもう終わっていたかは、渡す時点で手元の側が確かめる
 export function localInputsInterruptHandler(): Handler {
-  return (item, ctx) => createInput(item, ctx, { question_id: null, answers: [], interrupt: true });
+  return async (item, ctx) => {
+    const open = await openSession(item, ctx);
+    return open.ok ? await createInput(ctx, open, { question_id: null, answers: [], interrupt: true }) : { result: open.result, writes: [] };
+  };
 }
 
 // 渡す前の入力を取り下げる。渡せなかった会話の文も、画面から消せるように同じ状態へ移す
-export function localInputsWithdrawHandler(): Handler {
+export function localInputsWithdrawHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const body = record(item);
     const machine = await ownMachine(ctx, body["machine_id"]);
@@ -159,7 +200,7 @@ export function localInputsWithdrawHandler(): Handler {
     if (row.state === "claimed" || row.state === "delivered") return { result: ALREADY_DELIVERED, writes: [] };
     const removable = row.state === "pending" || (row.state === "failed" && row.question_id === null);
     if (!removable || row.interrupt === true) return { result: { ok: false, status: 409, reason: "input_closed" }, writes: [] };
-    return { result: { ok: true, item: { input_id: row.input_id } }, writes: [moveTo(row, { state: "withdrawn" }, "state_mismatch")], conflicts: [{ result: ALREADY_DELIVERED }] };
+    return { result: { ok: true, item: { input_id: row.input_id } }, writes: [moveTo(row, { state: "withdrawn" }, "state_mismatch")], conflicts: [{ result: ALREADY_DELIVERED }], afterCommit: () => removeImages(deps.images, [row]) };
   };
 }
 
@@ -181,7 +222,8 @@ export async function hasInputs(db: Db, machineId: Id<"mch">, nowMs: number): Pr
 }
 
 // マシンへ渡す入力の一覧と、会話の文の頭に添える持ち主の呼び名。呼び名は 1 つだけ返せるので、最も新しい文のものにする。本文の形が違えば null
-export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly inputs: readonly MachineInput[]; readonly owner_name?: string } | null> {
+// 画像を添えた文は、画像を受け取れる（images）nd ランタイムにだけ返す。受け取れない版へは、文だけを渡さずに待たせる
+export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number, images: ImageStore | null = null): Promise<{ readonly inputs: readonly MachineInput[]; readonly owner_name?: string } | null> {
   const parsed = inputsRequest.safeParse(body);
   if (!parsed.success) return null;
   // 会話の文は 1 つずつ渡すので、次の文は前の文が確定してから返す（作業の終わりを待つ文で、問いへの答えの枠を埋めない）
@@ -193,11 +235,16 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);
-      return true;
+      return row.images === undefined || images !== null;
     })
     .slice(0, INPUT_BATCH_MAX);
   const ownerName = rows.findLast((row) => row.owner_name !== undefined)?.owner_name;
-  const inputs = rows.map(({ input_id, container_id, session_id, question_id, answers, interrupt, state }) => ({ input_id, container_id, session_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state }));
+  const inputs = await Promise.all(
+    rows.map(async (row) => {
+      const { input_id, container_id, session_id, question_id, answers, interrupt, state } = row;
+      return { input_id, container_id, session_id, question_id, answers, ...(row.images === undefined || images === null ? {} : { images: await imagesForMachine(images, row) }), ...(interrupt === undefined ? {} : { interrupt }), state };
+    }),
+  );
   return { inputs, ...(ownerName === undefined ? {} : { owner_name: ownerName }) };
 }
 
@@ -211,21 +258,23 @@ const FROM: Readonly<Record<InputResult["state"], readonly LocalInputRow["state"
 // 応答の停止は取り下げと競わないので、渡し始めを記さずに結果だけを受ける
 const INTERRUPT_FROM: typeof FROM = { claimed: [], delivered: ["pending"], failed: ["pending"], pending: [] };
 
-// マシンから受けた結果の書き込みと、結果ごとの扱い。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない
-export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly writes: readonly TransactItem[]; readonly results: readonly ("recorded" | "closed")[] } | null> {
+// マシンから受けた結果の書き込みと、結果ごとの扱いと、この書き込みで終わる入力。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない
+export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly writes: readonly TransactItem[]; readonly results: readonly ("recorded" | "closed")[]; readonly ended: readonly LocalInputRow[] } | null> {
   const parsed = inputResultsRequest.safeParse(body);
   if (!parsed.success) return null;
   const reported = parsed.data.results;
   if (new Set(reported.map((r) => r.input_id)).size !== reported.length) return null;
   const rows = await Promise.all(reported.map((r) => readInput(db, machineId, r.input_id, nowMs)));
   const writes: TransactItem[] = [];
+  const ended: LocalInputRow[] = [];
   const results = reported.map((result, index) => {
     const row = rows[index] ?? null;
     if (row === null) return "closed";
     if (row.state === result.state) return "recorded";
     if (!(row.interrupt === true ? INTERRUPT_FROM : FROM)[result.state].includes(row.state)) return "closed";
     writes.push(moveTo(row, result, "fail"));
+    if (result.state === "delivered" || result.state === "failed") ended.push(row);
     return "recorded";
   });
-  return { writes, results };
+  return { writes, results, ended };
 }

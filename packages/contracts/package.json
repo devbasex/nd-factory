@@ -17,6 +17,7 @@
     "./operations": "./src/operations/index.ts",
     "./machine-endpoint": "./src/operations/machine-endpoint.ts",
     "./hook-notice": "./src/hook-notice.ts",
+    "./image-lines": "./src/image-lines.ts",
     "./relay-prompt": "./src/relay-prompt.ts",
     "./local-question": "./src/local-question.ts",
     "./local-session-status": "./src/local-session-status.ts",

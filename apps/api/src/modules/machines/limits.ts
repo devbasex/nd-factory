@@ -3,6 +3,7 @@ import { ND_RUNTIME_MIN_VERSION, type Operation } from "@nd-factory/contracts/op
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
+import { supportsFeature } from "./features.ts";
 import { runtimeUpdateView } from "./runtime-updates.ts";
 import { compareVersions } from "./version.ts";
 
@@ -107,6 +108,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     container_concurrency: row.container_concurrency ?? null,
     machine_concurrency: row.machine_concurrency ?? null,
     dev_container_input: row.dev_container_input ?? false,
+    input_images: supportsFeature(row, "images"),
     response_unverified_at: row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null,
     runtime_update: runtimeUpdateView(row, release, nowMs),
   };

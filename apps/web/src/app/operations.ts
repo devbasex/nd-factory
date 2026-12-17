@@ -144,6 +144,8 @@ export type ScreenIo = {
   device: ScreenDevice | null;
   // 端末のデータを開いている途中（ほかのタブがサインインのロックを持つ間を含む）なら真。無ければ偽とする
   deviceWaiting?: () => boolean;
+  // API が出した期限付きの送り先へ、ファイルを直に送る。受け取られたら真。ダミーには無い
+  postForm?: (url: string, form: FormData) => Promise<boolean>;
   // 枠の一覧を読むクライアント。照合できない間の作る操作が、送る前に一覧を読み直す
   frame?: RouteClient<"frame">;
   auth: ScreenAuth;
@@ -155,6 +157,7 @@ export type ScreenIoDeps = {
   online: () => boolean;
   device: ScreenDevice | null;
   deviceWaiting?: () => boolean;
+  postForm?: ScreenIo["postForm"];
   auth: ScreenAuth;
   clock: Clock;
   // 送り方と同じ単調な時計
@@ -168,6 +171,7 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
     readTime: async () => (d.online() ? readApiTime(d.send, { perfNow: d.perfNow, wallNow: () => d.clock.epochMs() }) : null),
     device: d.device,
     ...(d.deviceWaiting === undefined ? {} : { deviceWaiting: d.deviceWaiting }),
+    ...(d.postForm === undefined ? {} : { postForm: d.postForm }),
     frame: frameClientOf(d.send),
     auth: d.auth,
     clock: d.clock,

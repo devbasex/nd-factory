@@ -26,7 +26,8 @@ const WAIT_LIMIT_MS = 86_340_000;
 /** 待つのをやめる時刻。hook の時間切れは、プロセスの始まりから数える */
 const waitUntilMs = (): number => performance.timeOrigin + WAIT_LIMIT_MS;
 
-const messagesDir = (relayDir: string): string => join(relayDir, MESSAGES_DIR);
+/** 会話ごとの受け渡しのファイルの置き場。hook が、会話の Claude Code の利用者で作る */
+export const messagesDir = (relayDir: string): string => join(relayDir, MESSAGES_DIR);
 const fileOf = (relayDir: string, sessionId: string, kind: FileKind): string => join(messagesDir(relayDir), `${sessionId}.${kind}`);
 const isDirectory = async (path: string): Promise<boolean> => (await lstat(path).catch(() => null))?.isDirectory() === true;
 

@@ -25,7 +25,7 @@ describe("placeSent", () => {
   });
 
   it("押してから一覧に出るまでの文は、押した時点の鍵で末尾に出し、一覧に出た後も同じ鍵を使う", () => {
-    const sending = { key: "sent:new-1", text: "文 1", at: AT, inputId: null };
+    const sending = { key: "sent:new-1", text: "文 1", images: 0, at: AT, inputId: null };
     expect(placeSent([], [], false, sending, context()).tail.map((row) => [row.key, row.mark.badge.labelKey])).toEqual([["sent:new-1", "local.message.pending"]]);
     const keys = new Map([["inp_1", "sent:new-1"]]);
     const listed = placeSent([], [input(1, "pending")], false, { ...sending, inputId: "inp_1" }, context({ keys }));
