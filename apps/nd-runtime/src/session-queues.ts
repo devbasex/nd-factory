@@ -19,7 +19,7 @@ import {
 import { NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
-import { cut } from "./approvals.ts";
+import { cut, inScreenWords } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import type { Mask } from "./session-secrets.ts";
 
@@ -152,7 +152,8 @@ function queueItemOf(raw: unknown): QueueItem | null {
     repo: repoName(repo),
     name: cut(name, 64),
     result: word(result),
-    reason: reason == null ? null : safeText(reason, QUEUE_REASON_MAX),
+    // NDF の質問の文の語を、画面の語にそろえる
+    reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
     position: position != null && position >= 1 ? position : null,
     waits:

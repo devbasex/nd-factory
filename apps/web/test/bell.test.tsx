@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
+import { askingOf, failuresOf, type QueueRow } from "../src/screens/local/queue-view.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
 import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
 import { render, unmountAll } from "./support/render.tsx";
@@ -65,6 +66,10 @@ const container = (id: string, over: Partial<ContainerRow> = {}) =>
     updated_at: "2026-01-02T09:00:00.000Z",
     ...over,
   }) as unknown as ContainerRow;
+
+/** NDF 12.4.4 のリリースが、本番のブランチを開発のブランチへ戻せずに止まったときの理由の形（src/ndf/domains/run/release.py の _sync_back）。値は作り物 */
+const NDF_RELEASE_REASON =
+  'リリースに失敗した: main を develop へ戻せない（https://github.com/acme/plugins/pull/10。直して同じコマンドを実行し直すと続きから進む）: PR をマージできない: gh: 405 merge conflicts (HTTP 405)\n{"message":"405 merge conflicts","documentation_url":"https://docs.github.com/rest/pulls/pulls#merge-a-pull-request","status":"405"}';
 
 const TEAMS = [{ team_id: "team_a" }];
 const PROJECTS = [
@@ -182,6 +187,21 @@ describe("ベルに並べるもの", () => {
     expect(items([release], done)).toEqual([]);
     const next = { ...release, reason: "検査が落ちた", item: { repo: "web", name: "patch", reason: "検査が落ちた" } };
     expect(items([next], done)).toHaveLength(1);
+  });
+
+  it("NDF 12.4.4 の、別のリポジトリのリリースの失敗を、届いたキューから並べ、送った項目で対処済みにするとベルから外れる。同じ名前の質問は残る（#1042）", () => {
+    const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
+    // `ndf supervisor --status` のリリースの質問（asking）と失敗したリリース（stuck）。どちらもリポジトリと版の種別の名前を持ち、Issue を持たない
+    const item = (result: string, reason: string) => ({ kind: "release", repo: "plugins", name: "patch", result, reason, title: null, position: null, waits: null, since: "2026-01-02T09:30:00.000Z" });
+    const queue = { status_version: "1", state: "running", concurrency: null, running: null, items: [item("asking", "patch を出すか"), item("stuck", NDF_RELEASE_REASON)], runs: [] };
+    const row = { machine_id: PC, session_id: "ses_1", queue, received_at: AT } as unknown as QueueRow;
+    const items = (dismissed: { repo: string; name: string; reason: string | null }[]) =>
+      bellItems(sourceOf([own], { failures: failuresOf(row), asking: askingOf(row), containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
+    const failure = items([]).find((found) => found.kind === "failure");
+    expect(failure).toMatchObject({ title: "pluginspatch", about: { type: "failure", reason: NDF_RELEASE_REASON, run: null, item: { repo: "plugins", name: "patch", reason: NDF_RELEASE_REASON } } });
+    // 対処済みにするが送る項目を、API はそのままコンテナの行に残す（apps/api の containers.test.ts の #1042）
+    const sent = (failure!.about as { item: { repo: string; name: string; reason: string | null } }).item;
+    expect(items([sent]).map((found) => found.kind)).toEqual(["approval"]);
   });
 
   it("止まったコンテナの中断した実行も並べるが、会話の一覧の行は停止中のままにする（#865）", () => {
