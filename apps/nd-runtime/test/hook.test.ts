@@ -500,6 +500,64 @@ describe("hook: 画面から会話へ送る文", () => {
   });
 });
 
+describe("hook: 短いセッション ID（#989）", () => {
+  const NUMBERS = { short_id: 12, sessions: [{ short_id: 3, name: "ログインの改善", repository: "acme/web", branch: "fix/login", state: "stopped" }] };
+  let numbersFile: string;
+  beforeEach(async () => {
+    numbersFile = join(home, "session-numbers.json");
+    await writeFile(numbersFile, JSON.stringify(NUMBERS));
+  });
+  /** hook を 1 回打ち、標準出力の JSON の文脈を返す。何も出さなければ null */
+  const contextOf = async (stdin: string, script?: string): Promise<{ event: string; text: string } | null> => {
+    const fake = fakeIo({ home, env: {}, stdin });
+    fake.io.scriptPath = script ?? join(state, "nd-runtime.mjs");
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile })).toBe(0);
+    expect(fake.err).toEqual([]);
+    if (fake.out.length === 0) return null;
+    const { hookSpecificOutput } = JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
+    return { event: hookSpecificOutput.hookEventName, text: hookSpecificOutput.additionalContext };
+  };
+  const prompt = (text: string): string => input({ hook_event_name: "UserPromptSubmit", source: undefined, prompt: text });
+
+  it("会話の始まりと圧縮の後に、自分の短いセッション ID と、ほかのセッションの一覧を文脈として渡す", async () => {
+    for (const source of ["startup", "compact"]) {
+      const given = await contextOf(input({ source }));
+      expect(given?.event).toBe("SessionStart");
+      expect(given?.text).toContain("このセッションの短いセッション ID は S12 です");
+      expect(given?.text).toContain("- S3: 「ログインの改善」 acme/web (fix/login) [stopped]");
+    }
+  });
+
+  it("利用者の発言の S<番号> が一覧にあれば、どのセッションかを文脈として渡す。無ければ何も出さない", async () => {
+    expect(await contextOf(prompt("S3 の件と s12 の続きを見て"))).toEqual({
+      event: "UserPromptSubmit",
+      text: "nd-factory: 発言の中の短いセッション ID:\n- S3: 「ログインの改善」 acme/web (fix/login) [stopped]\n- S12: このセッション自身",
+    });
+    for (const text of ["Amazon S4 の設定", "#S3 と ABS3", "S 3"]) expect(await contextOf(prompt(text))).toBeNull();
+  });
+
+  it("中継が起動し直した会話では、次の発言で始まりの分も 1 回だけ渡す", async () => {
+    // SessionStart の hook が中継の印を出したときに置くもの（中継の見分けは relay-chain.test.ts）
+    await mkdir(join(relayDir, "sessions"), { recursive: true });
+    await writeFile(join(relayDir, "sessions", `${SESSION}.numbers`), "");
+    expect((await contextOf(prompt("続けて")))?.text).toContain("このセッションの短いセッション ID は S12 です");
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+  });
+
+  it("始めた直後で一覧をまだ受け取っていなければ何も出さず、置かれた後の次の発言で 1 回渡す。開発コンテナでは何も出さない", async () => {
+    await rm(numbersFile);
+    expect(await contextOf(input())).toBeNull();
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+    await writeFile(numbersFile, JSON.stringify(NUMBERS));
+    expect((await contextOf(prompt("続けて")))?.text).toContain("このセッションの短いセッション ID は S12 です");
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+    const base = join(home, "opt-nd-runtime");
+    await mkdir(base);
+    await writeFile(join(base, "container-id"), "web-dev-1-a1b2c3\n");
+    expect(await contextOf(input(), join(base, "nd-runtime.mjs"))).toBeNull();
+  });
+});
+
 describe("hook-install・hook-uninstall", () => {
   let script: string;
   beforeEach(async () => {

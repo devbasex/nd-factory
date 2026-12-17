@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
-import { type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
@@ -9,6 +9,7 @@ import { type CommandResult, type CommandRunner, receiveFile } from "./command.t
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
+import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -185,6 +186,11 @@ export type SessionManager = {
    */
   placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
+   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/machines.md の「短いセッション ID」）。
+   * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
+   */
+  placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
    * 動いているサイドカーのメモリの上限を、止めずに今の値へ合わせ、メモリ不足の強制終了が増えていれば知らせる。
    * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
    */
@@ -306,6 +312,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const refreshed = new Set<string>();
   /** コンテナに置いた共有文書の置き場（JSON）。置かないと決めて消したら空の文字列 */
   const documentPlaces = new Map<string, string>();
+  /** コンテナに置いた短いセッション ID の一覧（JSON）。置かないと決めて消したら空の文字列 */
+  const numberLists = new Map<string, string>();
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
@@ -526,6 +534,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (signal?.aborted !== true) deps.onProblem("session_documents_not_placed");
   };
 
+  // ---- 短いセッション ID の一覧 ----
+
+  const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
+    numberLists.set(sessionId, text);
+    const { container } = sessionNames(sessionId, machineId);
+    const command = text === "" ? ["rm", "-f", SESSION_NUMBERS_FILE] : ["sh", "-c", receiveFile("644"), "sh", SESSION_NUMBERS_FILE, String(Buffer.byteLength(text))];
+    const done = await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+    if (done) return;
+    // 待つ間に新しい一覧を置き始めていれば、その結果に任せる
+    if (numberLists.get(sessionId) === text) numberLists.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_numbers_not_placed");
+  };
+
   // ---- コンテナの中の手順・tmux の設定・NDF ----
 
   /** root のファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
@@ -735,6 +756,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } finally {
       // 途中でコンテナを作り直していれば、置いたファイルも消えている。次のハートビートで置き直す
       documentPlaces.delete(i.session_id);
+      numberLists.delete(i.session_id);
     }
   };
 
@@ -1034,6 +1056,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const text = place === undefined ? "" : JSON.stringify(place);
         if (state !== "running") documentPlaces.delete(session_id);
         else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, text);
+      }
+    },
+    placeSessionNumbers: (lists, sessions) => {
+      for (const { session_id, state } of sessions) {
+        const numbers = lists.find((l) => l.session_id === session_id)?.numbers;
+        const text = numbers === undefined ? "" : JSON.stringify(numbers);
+        if (state !== "running") numberLists.delete(session_id);
+        else if (numberLists.get(session_id) !== text) void placeNumbers(session_id, text);
       }
     },
     checkSidecars: async () => {

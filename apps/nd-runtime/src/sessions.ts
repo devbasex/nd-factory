@@ -83,6 +83,9 @@ export const statusPath = (relayDir: string, sessionId: string): string => join(
 /** `ndf relay context resolve` で読んだ値の控え。statusline.ts が書く。中身は、読もうとした時刻と、読めた値 */
 export const thresholdsPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.thresholds`);
 
+/** 中継が起動し直した会話で、短いセッション ID をまだ伝えていない印（hook.ts）。`SessionStart` の hook が置き、次の `UserPromptSubmit` の hook が伝えて消す */
+export const numbersOwedPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.numbers`);
+
 const backgroundSchema = z.record(z.string(), epochMs);
 
 /** 裏の作業の印の中身。無い・読めない・形が違えば空 */
