@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "../src/command.ts";
-import { githubRepoOf, readReleases, readRunApprovals } from "../src/ndf-runs.ts";
+import { githubRepoOf, readReleases, readRunApprovals, runNdfCommand } from "../src/ndf-runs.ts";
 
 let root: string;
 let repo: string;
@@ -52,6 +52,24 @@ describe("githubRepoOf", () => {
     ["", null],
   ])("origin の %s を %s と読む", async (url, expected) => {
     expect(await githubRepoOf(returns(ok(`${url}\n`)), repo)).toBe(expected);
+  });
+});
+
+// 現状固定: 打てなかったときに、人へ見せる理由の文
+describe("runNdfCommand", () => {
+  const command = { kind: "approve", issue: 1 } as const;
+  const stopped = (code: number, stdout: string): CommandRunner => returns({ code, stdout, stderr: "" });
+
+  it.each([
+    ["打てた", returns(ok("")), { state: "ok", text: null }],
+    ["引数の誤り", stopped(2, TOO_OLD), { state: "unusable", text: "run の引数の誤り（使い方は標準エラーに出した）" }],
+    ["要約だけがある", stopped(1, JSON.stringify({ summary: "止めた" })), { state: "failed", text: "止めた" }],
+    ["理由が読めない", stopped(3, "壊れた出力"), { state: "failed", text: "ndf が終了コード 3 で終わった" }],
+    ["時間切れ", fails("ETIMEDOUT"), { state: "unknown", text: "ndf が時間内に戻らなかった" }],
+    ["ndf が無い", fails("ENOENT"), { state: "failed", text: "ndf が見つからない" }],
+    ["起動できない", fails("EACCES"), { state: "failed", text: "ndf を起動できなかった" }],
+  ])("%s", async (_name, ndf, expected) => {
+    expect(await runNdfCommand(ndf, repo, command)).toEqual(expected);
   });
 });
 
