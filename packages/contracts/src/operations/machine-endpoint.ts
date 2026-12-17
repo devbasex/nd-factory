@@ -2,6 +2,15 @@ import { z } from "zod";
 import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatus } from "../local-session-status.ts";
 import {
   agentId,
+  authLoginProblem,
+  authPublicKey,
+  authUrl,
+  authUserCode,
+  NDF_AUTHS_MAX,
+  ndfAccountName,
+  ndfAuthKind,
+  ndfAuthStatus,
+  sealedCode,
   BATCH_BODY_LIMIT,
   BATCH_MAX_CHUNKS,
   branchName,
@@ -27,12 +36,13 @@ import {
   SESSION_CONTAINERS_MAX,
   sessionInstructionKind,
   sessionProblem,
+  sessionQueue,
   sessionStep,
   unsavedWork,
   wrapperId,
 } from "../rows/local.ts";
 import { sha256Hex, uuid } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalMaterial, deliveryReason } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
 import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
 import { idOf } from "../ids.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
@@ -49,6 +59,7 @@ const { self: selfLocal } = ownedBy("#399");
 const { self: selfInput } = ownedBy("#400");
 const { self: selfContainer } = ownedBy("#617");
 const { self: selfRegistration } = ownedBy("#619");
+const { self: selfAuth } = ownedBy("#626");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -62,6 +73,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfContainer("machine", "machine.session_reports.create", "write"),
   selfRegistration("machine", "machine.registrations.create", "write"),
   selfRegistration("machine", "machine.registration_confirmations.create", "write"),
+  selfAuth("machine", "machine.auth_logins.list", "write"),
+  selfAuth("machine", "machine.auth_reports.create", "write"),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -330,22 +343,31 @@ export const laneRun = z.strictObject({ ...laneIdent, ...laneStatus });
 export type LaneRun = z.infer<typeof laneRun>;
 
 // 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する
-export const approvalRequest = z.strictObject({
-  ...laneIdent,
-  issue: z.int().min(1),
-  step: ISSUE_STEP,
-  what: z.string().min(1).max(200),
-  digest: sha256Hex,
-  material: approvalMaterial,
-});
-export type ApprovalRequest = z.infer<typeof approvalRequest>;
+const approvalBody = { step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial };
+const laneApprovalRequest = z.strictObject({ ...laneIdent, issue: z.int().min(1), ...approvalBody });
+export type ApprovalRequest = z.infer<typeof laneApprovalRequest>;
+// セッションのコンテナの中の実行の承認。会話のコンテナの ID は、セッションの ID と同じ。issue が null ならリリースの確認
+const sessionApprovalIdent = { container_id: idOf("ses"), repository: githubRepo, issue: z.int().min(1).nullable() };
+const sessionApprovalRequest = z.strictObject({ ...sessionApprovalIdent, pr: z.int().min(1).nullable(), ...approvalBody });
+export type SessionApprovalRequest = z.infer<typeof sessionApprovalRequest>;
+export const approvalRequest = z.union([laneApprovalRequest, sessionApprovalRequest]);
 // closed は、その承認をもう待っていないか、前の世代のレーンのもの。何も変えない
 export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
+// セッションのコンテナごとの、今待っている承認の要約値。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）
+export const WAITING_APPROVALS_MAX = 50;
+export const waitingPlace = z.strictObject({ container_id: idOf("ses"), repository: githubRepo, digests: z.array(sha256Hex).max(WAITING_APPROVALS_MAX) });
+export type WaitingPlace = z.infer<typeof waitingPlace>;
+// 依頼をまだ作っていない承認。nd ランタイムは machine.approvals.create で承認資料を送る
+const wantedApproval = z.object({ container_id: idOf("ses"), digest: sha256Hex });
+export type WantedApproval = z.infer<typeof wantedApproval>;
+
 export const laneInstructionsRequest = z.strictObject({});
 const answerIdent = { answer_id: uuid, issue: z.int().min(1) };
+const answerBody = { digest: sha256Hex, word: z.enum(["approved", "request_changes"]), reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable() };
+const sessionAnswerIdent = { answer_id: uuid, ...sessionApprovalIdent };
 // 自分のマシンへの指示を、結果を受けるまで同じ形で返す。issues は、そのレーンのまだ終わっていない番号だけ。
-// answer は、人が読んだ承認（digest）への答え。その承認を待たなくなるまで返す
+// answer と session_answer は、人が読んだ承認（digest）への答え。その承認を待たなくなるまで返す
 export const laneInstruction = z.discriminatedUnion("kind", [
   z.strictObject({ ...laneIdent, kind: z.enum(["start", "resume", "stop"]), repository: githubRepo, issues: issueNumbers }),
   z.strictObject({
@@ -353,9 +375,19 @@ export const laneInstruction = z.discriminatedUnion("kind", [
     ...answerIdent,
     kind: z.literal("answer"),
     repository: githubRepo,
+    ...answerBody,
+  }),
+  z.strictObject({ ...sessionAnswerIdent, kind: z.literal("session_answer"), ...answerBody }),
+  // `ndf ask` の質問への回答。コンテナの中で `ndf ask answer` を打つ。渡せなければ session_answer_failed（issue は null）を返す
+  z.strictObject({
+    ...sessionAnswerIdent,
+    kind: z.literal("ask_answer"),
     digest: sha256Hex,
-    word: z.enum(["approved", "request_changes"]),
-    reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
+    question_id: askMaterial.shape.question_id,
+    option: askOption.shape.label.nullable(),
+    note: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
+    // 回答した人の呼び名。NDF が回答に残す
+    by: z.string().min(1).max(100),
   }),
 ]);
 export type LaneInstruction = z.infer<typeof laneInstruction>;
@@ -367,6 +399,7 @@ export const laneInstructionResult = z.discriminatedUnion("state", [
   z.strictObject({ ...laneIdent, state: z.literal("failed"), reason: z.enum(["launch_failed", "ndf_unusable", "login_required", "account_limit"]), text: z.string().max(STOP_TEXT_MAX).nullable() }),
   z.strictObject({ ...laneIdent, state: z.literal("stopped"), ...laneStatus }),
   z.strictObject({ ...laneIdent, ...answerIdent, state: z.literal("answer_failed"), reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() }),
+  z.strictObject({ ...sessionAnswerIdent, state: z.literal("session_answer_failed"), digest: sha256Hex, reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() }),
 ]);
 export type LaneInstructionResult = z.infer<typeof laneInstructionResult>;
 export const laneInstructionResultsRequest = z.strictObject({ results: z.array(laneInstructionResult).min(1).max(LANES_MAX) });
@@ -401,8 +434,14 @@ export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum([
 export const heartbeatContainers = z.strictObject({
   state: containerHostState,
   sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]) })).max(SESSION_CONTAINERS_MAX).optional(),
+  // マシンの空いているメモリ（バイト）。この項目を知らない前の版は載せない
+  free_memory_bytes: z.int().min(0).optional(),
 });
 export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
+
+// ハートビートに載せるセッションのキュー。動いているコンテナのうち、読めて前に送った値から変わったものだけ
+export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
+export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 
 // 一時停止（paused）の間は sessions と statuses を空にし、places と runs を載せない（決定 26）。
 // ホストと全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
@@ -415,10 +454,14 @@ export const heartbeatRequest = z
     runs: z.array(runEntry).max(RUNS_MAX).optional(),
     // 前の応答の lanes が指すレーンの進み。レーンごとに、読めた一覧の全体を載せる
     lane_runs: z.array(laneRun).max(LANES_MAX).optional(),
+    // セッションのコンテナの実行が待っている承認。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の依頼を保つ）
+    approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),
     // レーンを流すための用意。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     lanes: laneReport.optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
     containers: heartbeatContainers.optional(),
+    // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
+    queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -430,8 +473,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.containers !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と containers を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と approvals_waiting と containers と queues を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -449,12 +492,46 @@ export const heartbeatResponse = z.object({
   has_inputs: z.literal(true).optional(),
   // 進みを知らせてほしい、このマシンの終わっていないレーン
   lanes: z.array(watchedLane).max(LANES_MAX).optional(),
+  // 依頼をまだ作っていない、セッションの承認
+  approvals_wanted: z.array(wantedApproval).max(WAITING_APPROVALS_MAX).optional(),
   // 受け取っていないか結果を受けていない指示がある。nd ランタイムは machine.lane_instructions.list を呼ぶ
   has_lane_instructions: z.literal(true).optional(),
   // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ
   has_session_instructions: z.literal(true).optional(),
+  // 始めるか暗号文を受け取るべき NDF の認証のログインがある。nd ランタイムは machine.auth_logins.list を呼ぶ
+  has_auth_logins: z.literal(true).optional(),
+  // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
+  // nd ランタイムはそれまで上限を割り振らない
+  concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
+
+// ---- NDF の認証のログイン（#626。machines.md の「画面からの認証」） ----
+
+export const authLoginsRequest = z.strictObject({});
+// requested は始めるログイン、sent は暗号文を受け取るログイン。暗号文は sent のときだけ載る
+export const machineAuthLogin = z.strictObject({
+  login_id: idOf("aul"),
+  kind: ndfAuthKind,
+  name: ndfAccountName.nullable(),
+  state: z.enum(["requested", "sent"]),
+  sealed: sealedCode.nullable(),
+});
+export type MachineAuthLogin = z.infer<typeof machineAuthLogin>;
+export const authLoginsResponse = z.strictObject({ logins: z.array(machineAuthLogin).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// waiting は URL を出したこと（デバイスの形はコード、暗号文を戻す種類は公開鍵を添える）、received は暗号文を受け取ったこと（サーバーは暗号文を消す）
+export const authReport = z.discriminatedUnion("kind", [
+  z.strictObject({ login_id: idOf("aul"), kind: z.literal("waiting"), url: authUrl, user_code: authUserCode.nullable(), public_key: authPublicKey.nullable() }),
+  z.strictObject({ login_id: idOf("aul"), kind: z.enum(["received", "succeeded"]) }),
+  z.strictObject({ login_id: idOf("aul"), kind: z.literal("failed"), problem: authLoginProblem }),
+]);
+export type AuthReport = z.infer<typeof authReport>;
+// statuses は、知らせる回のマシンの認証の状態のすべて。省くと前の値を保つ
+export const authReportsRequest = z
+  .strictObject({ reports: z.array(authReport).max(NDF_AUTHS_MAX), statuses: z.array(ndfAuthStatus).max(NDF_AUTHS_MAX).optional() })
+  .refine((v) => v.reports.length > 0 || v.statuses !== undefined, { message: "reports か statuses のどちらかを載せる" });
+export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // ---- 手元の入力（画面からの、問いへの答えと会話の文。#400・#401） ----
 
@@ -491,8 +568,9 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 // 結果ごとの扱い。closed は今の状態と合わない（取り下げた・期限で消えた）もので、nd ランタイムはその入力を渡さずに捨てる
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、wake は見ている人が来たことだけを知らせる
-export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session"]) });
+// WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
+// wake は見ている人が来たことだけを知らせる
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----

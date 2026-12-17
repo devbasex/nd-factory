@@ -22,11 +22,13 @@ export type CreateTeamProps = {
   defaultName: string;
   // 描いた時点でダイアログを開くか。R2 が、席を持つチームが 0 件のときに渡す（#4 の決定 10）
   openAtFirst?: boolean;
+  // 作った後に移る先を変える。セットアップ（R18）は、作ったチームの R9 へ移らずに次のステップを出す
+  onCreated?: (teamId: string) => void;
 };
 
 // チームを作るダイアログ。作った人は持ち主になる。作ったら枠の一覧を読み直し、作ったチームの R9 へ移る。
 // 設定の「自分」の所属チームと、席を持つチームが 0 件のときの R2 が使う
-export function CreateTeam({ frame, action, online, defaultName, openAtFirst = false }: CreateTeamProps) {
+export function CreateTeam({ frame, action, online, defaultName, openAtFirst = false, onCreated }: CreateTeamProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(openAtFirst);
@@ -40,7 +42,9 @@ export function CreateTeam({ frame, action, online, defaultName, openAtFirst = f
     action.run("teams.create", checked.values, { ids: {} }, "screens.team.states.created", (item) => {
       setName(defaultName);
       frame.reloadPlaces?.();
-      if (typeof item["team_id"] === "string") void navigate(teamPath(item["team_id"]));
+      if (typeof item["team_id"] !== "string") return;
+      if (onCreated === undefined) void navigate(teamPath(item["team_id"]));
+      else onCreated(item["team_id"]);
     });
   };
   return (

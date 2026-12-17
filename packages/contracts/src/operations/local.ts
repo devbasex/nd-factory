@@ -7,7 +7,7 @@ import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
-import { list, one, uuid } from "./samples.ts";
+import { list, MACHINE, one, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
 // 手元の会話を読めるのは持ち主の利用者と、範囲に自分の手元のマシンを選んだ委任だけ（machines.md の決定 218・I30）
@@ -23,7 +23,6 @@ export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "l
 // local_messages.list の 1 ページの上限（チャンクの数）
 export const LOCAL_MESSAGES_PAGE_MAX = 50;
 
-const MACHINE = `mch_${uuid(0xe201)}`;
 
 // 置き場の表示。ホストは名前を持たない。コンテナは container.json の名前（無ければ null）
 const place = z.discriminatedUnion("kind", [

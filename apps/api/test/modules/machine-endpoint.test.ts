@@ -95,6 +95,18 @@ describe("レーンを流すための用意", () => {
   });
 });
 
+describe("同時実行の上限（#628）", () => {
+  it("ハートビートの応答で、持ち主が決めた 2 段の上限を渡す。決めていない段は null", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    expect(bodyOf(first.response)["concurrency"]).toEqual({ container: null, machine: null });
+    e.table.seed("local", { ...(e.table.row("local", machineKeyOf()) as Record<string, unknown>), container_concurrency: 3, machine_concurrency: 12 });
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({}) });
+    expect(second.statusCode).toBe(200);
+    expect(bodyOf(second)["concurrency"]).toEqual({ container: 3, machine: 12 });
+  });
+});
+
 describe("token と proof の照合（拒んだ要求は何も書かない）", () => {
   it("token が無ければ 401 unauthorized", async () => {
     const e = await newEnv();

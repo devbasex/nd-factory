@@ -21,6 +21,8 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   runtime_version: "0.1.0",
   clock_skew_seconds: 0,
   response_unverified_at: null,
+  container_concurrency: null,
+  machine_concurrency: null,
   paused: false,
   runtime_outdated: false,
   min_runtime_version: "0.1.0",
@@ -29,6 +31,8 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   max_stored_bytes: 1,
   lanes: null,
   enabled_team_ids: null,
+  containers: "ready",
+  free_memory_bytes: null,
   places: [],
   ...over,
 });

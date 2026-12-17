@@ -6,6 +6,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
+import { LinkedText } from "./question-option.tsx";
 import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolOutput } from "./tool-view.tsx";
 
 // 表示単位 1 つの描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
@@ -48,11 +49,12 @@ function SourceView({ source, sources }: { source: SourceRef; sources: SourceLoa
   );
 }
 
-function Block({ block, images, subagents }: { block: AssistantBlock; images: ImageLoader; subagents: SubagentSource }) {
+// asks は、同じ発言に問い（AskUserQuestion）があること。問いの直前の本文は、カードと同じくリポジトリへのリンクを付ける（#624）
+function Block({ block, images, subagents, asks }: { block: AssistantBlock; images: ImageLoader; subagents: SubagentSource; asks: boolean }) {
   const { t } = useI18n();
   switch (block.type) {
     case "text":
-      return <DocumentBody markdown={block.text} links="app-or-https-confirm" copyCode />;
+      return asks ? <LinkedText markdown={block.text} copyCode /> : <DocumentBody markdown={block.text} links="app-or-https-confirm" copyCode />;
     case "thinking":
       // 本文が空なら、開く操作を出さず 1 行だけにする
       return block.text.length === 0 ? (
@@ -87,8 +89,10 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
           ))}
         </>
       );
-    case "assistant":
-      return unit.blocks.map((block, i) => <Block key={i} block={block} images={images} subagents={subagents} />);
+    case "assistant": {
+      const asks = unit.blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
+      return unit.blocks.map((block, i) => <Block key={i} block={block} images={images} subagents={subagents} asks={asks} />);
+    }
     case "tool_result":
       return <ToolOutput result={unit.result} images={images} />;
     case "command":

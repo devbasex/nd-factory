@@ -15,6 +15,7 @@ import { PendingBadge } from "../ui/pending-badge.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { minorDigitsOf } from "./shared/currency.ts";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
 import { ErrorBoundary } from "./shared/error-boundary.tsx";
@@ -22,8 +23,6 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./shared/read.ts";
 import { readStateBody } from "./shared/read-state.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
-import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
@@ -80,13 +79,6 @@ const EVENT_KINDS: Record<ProgressEvent["kind"], MessageKey> = {
   done: "screens.sprintDetail.eventKinds.done",
   partial: "screens.sprintDetail.eventKinds.partial",
   unreadable: "screens.sprintDetail.eventKinds.unreadable",
-};
-
-const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
-  design: "screens.approvals.kinds.design",
-  merge: "screens.approvals.kinds.merge",
-  other: "screens.approvals.kinds.other",
-  issue_request: "screens.approvals.kinds.issueRequest",
 };
 
 // 同じレーンと連番の事象は 1 つだけ出す（読み足したページが前のページと重なっても 2 度出さない）
@@ -438,20 +430,13 @@ function IssueItem({ issue }: { issue: LaneIssue }) {
   );
 }
 
-function LanesSection({ lanes, resume, online }: { lanes: readonly Lane[]; resume: SettingsAction; online: boolean }) {
+// 続きから流すのはやめたので（#632 の段 2）、止まったレーンには新しいセッションで流すよう案内する
+function LanesSection({ lanes }: { lanes: readonly Lane[] }) {
   const { t } = useI18n();
   const repoOf = new Map(lanes.map((l) => [l.lane_id, l.repository]));
-  const press = (lane: Lane) =>
-    resume.run(
-      "lanes.resume",
-      {},
-      { ids: { project_id: lane.project_id, sprint_id: lane.sprint_id, lane_id: lane.lane_id }, check: { version: lane.version } },
-      "screens.sprintDetail.states.resumed",
-    );
   return (
     <section aria-label={t("screens.sprintDetail.sections.lanes")} data-section="lanes">
       <h2>{t("screens.sprintDetail.sections.lanes")}</h2>
-      <ActionNotes action={resume} online={online} />
       {lanes.length === 0 ? (
         <p>{t("screens.sprintDetail.empty.lanes")}</p>
       ) : (
@@ -481,12 +466,10 @@ function LanesSection({ lanes, resume, online }: { lanes: readonly Lane[]; resum
                   <IssueItem key={i.issue} issue={i} />
                 ))}
               </ul>
-              {lane.can_resume ? (
-                <Button needsConnection={!online} disabled={resume.busy || resume.left !== null} onClick={() => press(lane)}>
-                  {t("screens.sprintDetail.actions.resume")}
-                </Button>
-              ) : lane.state === "stopped" && !lane.canceling ? (
-                <span className="nd-note">{t("screens.sprintDetail.items.resumeByOwner")}</span>
+              {lane.state === "stopped" && !lane.canceling ? (
+                <span className="nd-note" data-resume-in-session="">
+                  {t("screens.sprintDetail.items.resumeInSession")}
+                </span>
               ) : null}
             </li>
           ))}
@@ -618,8 +601,6 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   }, [read.reload, waitingRead.reload]);
   const cancel = useCancel(client, io, sprintId, projectId, returnTo, reloadAll);
 
-  const resume = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.sprintDetail.states.resumeFailed", reload: reloadAll });
-
   const detail = read.kind === "rows" || read.kind === "offline" ? read.value : null;
   const sprint = detail?.sprint ?? null;
   const waiting = valueOf(waitingRead);
@@ -654,7 +635,7 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
         <WaitingSection approvals={waiting} sprintId={sprintId} unread={waitingRead.kind === "error" || waitingRead.kind === "notFound"} now={io.clock.epochMs()} />
       </Part>
       <Part values={[detail.lanes]} reload={read.reload}>
-        <LanesSection lanes={detail.lanes} resume={resume} online={io.online()} />
+        <LanesSection lanes={detail.lanes} />
       </Part>
       <Part values={[detail.events, detail.lanes]} reload={read.reload}>
         <EventsSection events={detail.events} lanes={detail.lanes} loadMore={read.loadMore} />
@@ -666,7 +647,6 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
       <TopBar title={t("routes.sprintDetail.title")} />
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       {body}
-      <BlindDialog action={resume} />
     </>
   );
 }

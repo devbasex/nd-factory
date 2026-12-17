@@ -125,6 +125,9 @@
 | `answer` = `"drop"` | `answer` | 定数 `"drop"` | 必須 | — |
 | `answer` = `"rejected"` | `answer` | 定数 `"rejected"` | 必須 | — |
 | `answer` = `"rejected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
+| `answer` = `"reply"` | `answer` | 定数 `"reply"` | 必須 | — |
+| `answer` = `"reply"` | `option` | 文字列 | 任意 | 1〜200 字 |
+| `answer` = `"reply"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
 
 ## `notification_targets.create`
 
@@ -200,6 +203,13 @@
 | --- | --- | --- | --- | --- |
 | — | `use` | 列挙（`"on"`・`"off_keep"`・`"off_stop"`） | 必須 | — |
 
+## `machine_concurrency.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `container` | 整数 | 必須 | 1〜64 |
+| — | `machine` | 整数 か null | 必須 | 1〜64 |
+
 ## `machine_registrations.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
@@ -240,6 +250,24 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `confirmed` | オブジェクト | 任意 | — |
+
+## `ndf_auth_logins.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `kind` | 列挙（`"github"`・`"claude"`・`"codex"`・`"kiro"`） | 必須 | — |
+| — | `name` | 文字列（形の決まり） | 任意 | — |
+
+## `ndf_auth_logins.code`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `sealed` | オブジェクト | 必須 | — |
+
+## `ndf_auth_logins.cancel`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
 
 ## `spend_caps.update`
 

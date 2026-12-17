@@ -123,6 +123,8 @@ const machineRow = (over: Row = {}): Row => ({
   runtime_version: "0.1.0",
   clock_skew_seconds: 0,
   response_unverified_at: null,
+  container_concurrency: null,
+  machine_concurrency: null,
   paused: false,
   runtime_outdated: false,
   min_runtime_version: "0.1.0",
@@ -162,6 +164,7 @@ const machinesHandler =
       "machines.delete": () => ({ ok: true, item: { machine_id: MACHINE } }),
       "machine_registrations.create": () => ({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: "123456", commands: { macos: `macos-setup ${REG_CODE}`, linux: `linux-setup ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } }),
       "machine_registrations.get": () => ({ ok: true, item: registration({}) }),
+      "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, logins: [] } }),
       ...over,
     };
     return (replies[name] ?? (() => ({ ok: true, item: {} })))(item);
@@ -452,6 +455,44 @@ describe("R19 の使用するチーム（#620）", () => {
   });
 });
 
+describe("R19 の同時実行の上限（#628）", () => {
+  const part = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="machine-concurrency"]');
+  const fields = (host: HTMLElement) => [...part(host)!.querySelectorAll<HTMLInputElement>("input")];
+
+  it("決めていなければ既定を出し、2 段を保存する。マシン全体を空にすると既定に戻す", async () => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
+    await until(() => expect(part(host)).not.toBeNull());
+    expect(host.textContent).toContain("コンテナごと 5 件 ・ マシン全体 自動");
+    expect(fields(host).map((f) => f.value)).toEqual(["5", ""]);
+    typeInto(fields(host)[0], "3");
+    typeInto(fields(host)[1], "12");
+    click(buttonNamed(part(host)!, "保存"));
+    await until(() => expect(calls.find((c) => c.name === "machine_concurrency.update")?.item).toEqual({ machine_id: MACHINE, container: 3, machine: 12 }));
+    unmountAll();
+
+    const set = machinesScreen({ handler: machinesHandler([machineRow({ container_concurrency: 3, machine_concurrency: 12 })]) });
+    await until(() => expect(part(set.host)).not.toBeNull());
+    expect(set.host.textContent).toContain("コンテナごと 3 件 ・ マシン全体 12 件");
+    typeInto(fields(set.host)[1], "");
+    click(buttonNamed(part(set.host)!, "保存"));
+    await until(() => expect(set.calls.find((c) => c.name === "machine_concurrency.update")?.item).toEqual({ machine_id: MACHINE, container: 3, machine: null }));
+  });
+
+  it("1 より小さい数と整数でない数は送らず、欄に理由を出す", async () => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
+    await until(() => expect(part(host)).not.toBeNull());
+    typeInto(fields(host)[0], "0");
+    typeInto(fields(host)[1], "2.5");
+    click(buttonNamed(part(host)!, "保存"));
+    await until(() => expect(part(host)!.textContent).toContain("1 から 64 までの整数を書いてください"));
+    expect(part(host)!.textContent).toContain("1 から 64 までの整数を書くか、空にしてください");
+    typeInto(fields(host)[0], "");
+    click(buttonNamed(part(host)!, "保存"));
+    await until(() => expect(part(host)!.textContent).toContain("コンテナごとの上限を書いてください"));
+    expect(calls.some((c) => c.name === "machine_concurrency.update")).toBe(false);
+  });
+});
+
 describe("R19 のコマンド 1 つの登録（#619）", () => {
   function setupDialog(handler: Handler) {
     const { client, calls } = clientOf(handler);
@@ -583,3 +624,60 @@ function typeSelect(field: HTMLSelectElement, value: string): void {
   });
 }
 
+
+describe("R19 の NDF の認証（#626）", () => {
+  const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
+  // 作り物の認証コード
+  const PLAIN = "example-auth-code-0123456789#example-state";
+  const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, logins: [], ...over });
+  const login = (over: Row = {}): Row => ({ login_id: LOGIN, kind: "claude", name: "main", state: "waiting", url: "https://claude.example.com/oauth/authorize", user_code: null, public_key: null, problem: null, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-03T00:10:00.000Z", ...over });
+  const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="ndf-auths"]');
+  const READY = [
+    { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
+    { kind: "claude", name: "main", state: "ready", usage_percent: 42, resets_at: "2026-01-03T05:00:00.000Z" },
+  ];
+
+  it("状態と使用率を出し、再ログインが要るアカウントがあれば要対応にする", async () => {
+    const statuses = [...READY, { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelectorAll('[data-part="ndf-auth-account"]')).toHaveLength(2));
+    expect(host.textContent).toContain("sub の再ログインが必要です");
+    expect(host.textContent).toContain("要対応");
+    expect(panel(host)!.textContent).toContain("使用率 42%");
+    expect(panel(host)!.textContent).toContain("claude auth login");
+  });
+
+  it("必須の認証がそろえば設定済みになり、Claude アカウントを名前を付けて足せる", async () => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY }) }), "ndf_auth_logins.create": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(host.textContent).toContain("GitHub ・ Claude アカウント 1 件"));
+    typeInto(panel(host)!.querySelector('[data-part="ndf-auth-add"] input'), "sub");
+    click(buttonNamed(panel(host)!, "アカウントを追加"));
+    await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "sub" }));
+  });
+
+  it("認証コードはマシンの公開鍵でブラウザーの中で暗号化して送り、平文を送らない", async () => {
+    const { createOpeningKey } = await import("@nd-factory/core/sealed-code");
+    const key = await createOpeningKey();
+    const { host, calls } = machinesScreen({
+      handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ logins: [login({ public_key: key.publicKey })] }) }), "ndf_auth_logins.code": () => ({ ok: true, item: { login_id: LOGIN, state: "sent" } }) }),
+      at: "/me/machines?item=auth",
+    });
+    await until(() => expect(host.querySelector('[data-part="ndf-auth-login"] input')).not.toBeNull());
+    typeInto(host.querySelector('[data-part="ndf-auth-login"] input'), PLAIN);
+    click(buttonNamed(host.querySelector<HTMLElement>('[data-part="ndf-auth-login"]')!, "登録"));
+    await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.code")).toBeDefined());
+    const sent = calls.find((c) => c.name === "ndf_auth_logins.code")!.item;
+    expect(sent).toMatchObject({ machine_id: MACHINE, login_id: LOGIN });
+    expect(JSON.stringify(calls)).not.toContain(PLAIN);
+    expect(await key.open(sent["sealed"] as never)).toBe(PLAIN);
+  });
+
+  it("デバイスの形のログインはコードと許可の画面を出し、失敗したログインは理由とやり直しを出す", async () => {
+    const logins = [login({ kind: "github", name: null, user_code: "ABCD-1234", url: "https://github.com/login/device" }), login({ login_id: `aul_01935b4e-7c2a-7d10-8f3e-00000000e802`, state: "failed", problem: "rejected", url: null })];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: [{ kind: "claude", name: "main", state: "relogin", usage_percent: null, resets_at: null }], logins }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(host.querySelector('[data-part="ndf-auth-user-code"]')?.textContent).toBe("ABCD-1234"));
+    expect(buttonNamed(host, "許可の画面を開く")).toBeDefined();
+    expect(panel(host)!.textContent).toContain("認証コードが違うか、期限が切れています");
+    expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "再ログイン")).toBeDefined();
+  });
+});

@@ -16,10 +16,12 @@ import { ApprovalsScreen } from "../screens/approvals.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
+import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { teamChoices } from "../screens/local/session-list.ts";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
+import { Bell } from "../screens/frame/bell.tsx";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
@@ -32,8 +34,10 @@ import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
 import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
+import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
+import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
 import type { CATALOG } from "../ui/catalog.ts";
-import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
+import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -157,29 +161,6 @@ function Banner({ online }: { online: boolean }) {
   );
 }
 
-// バッジの数を waiting_counts.get から読む。読み終わるまでと読めないときは null。
-// つながっていないときは送らず、つながりが戻ったら読み直す。つながりが変わる前に始めた読み取りの結果は捨てる
-function useFrameCounts(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameCounts | null {
-  const [counts, setCounts] = useState<FrameCounts | null>(null);
-  useEffect(() => {
-    if (skip || !online) return;
-    let live = true;
-    void client.call("waiting_counts.get", [{}]).then(
-      (reply) => {
-        if (!live || reply.kind !== "response" || !reply.result.ok) return;
-        const [first] = reply.result.results;
-        if (first?.ok) setCounts(first.item);
-      },
-      // 読めなければバッジを出さない
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [client, skip, online]);
-  return counts;
-}
-
 type TeamRows = ListRow<"teams.list">[];
 type ProjectRows = ListRow<"projects.list">[];
 
@@ -219,17 +200,16 @@ function useFrameLists(
 }
 
 /** @internal */
-export type FrameSource = { counts: FrameCounts | null; teams: TeamRows | null; projects: ProjectRows | null; reloadPlaces?: () => void };
+export type FrameSource = { teams: TeamRows | null; projects: ProjectRows | null; reloadPlaces?: () => void };
 
-const NO_FRAME_SOURCE: FrameSource = { counts: null, teams: null, projects: null };
+const NO_FRAME_SOURCE: FrameSource = { teams: null, projects: null };
 
-// 枠の操作の読み出し（件数と場所の一覧の元）。ルートごとの画面は移るたびに作り直されるので、ログインの間に 1 度だけ置く Ready が呼ぶ。
+// 枠の操作の読み出し（場所の一覧の元）。ルートごとの画面は移るたびに作り直されるので、ログインの間に 1 度だけ置く Ready が呼ぶ。
 // skip はサインイン画面を開いているあいだ真にする
 /** @internal */
 export function useFrameData(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameSource {
-  const counts = useFrameCounts(client, skip, online);
   const { teams, projects, reload } = useFrameLists(client, skip, online);
-  return useMemo(() => ({ counts, teams, projects, reloadPlaces: reload }), [counts, teams, projects, reload]);
+  return useMemo(() => ({ teams, projects, reloadPlaces: reload }), [teams, projects, reload]);
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -312,6 +292,12 @@ function HomeRoute({ deps, state, frame, io, online }: ScreenProps) {
   return <HomeScreen teamClient={teamClient} io={io} frame={frame} online={online} />;
 }
 
+// サインイン直後のセットアップ（R18）。ステップの状態は Ready が読み、文脈で受ける
+function SetupRoute({ deps, state, frame, io, online }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R18", deps.sender(state.api)));
+  return <SetupScreen client={client} io={io} frame={frame} online={online} />;
+}
+
 // チーム。招待の受け入れの確定を、本人の所属だけを返す枠の操作（teams.list）で確かめる口も渡す
 function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
@@ -363,6 +349,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R14: (p) => <MeRoute {...p} />,
   R16: (p) => <ApprovalsRoute {...p} />,
   R17: routed("R17", LocalSessionScreen),
+  R18: (p) => <SetupRoute {...p} />,
   R19: routed("R19", MachinesScreen),
 };
 
@@ -448,6 +435,7 @@ function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppD
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
+  const { search } = useLocation();
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
@@ -455,6 +443,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const deviceOpening = useContext(DeviceOpeningContext);
   const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
+  // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
+  const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
   // 席を失ったチームを選んだままなら「すべてのチーム」にする
@@ -465,6 +456,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const settingsTeam = teamId ?? source.teams?.[0]?.team_id ?? null;
   return (
     <SettingsPlaceContext value={{ attention, teamId: settingsTeam }}>
+    <NewSessionWriterContext value={writer}>
     <AppFrame
       view={route.id === "R2" ? "list" : "main"}
       teams={
@@ -487,8 +479,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           }}
         />
       }
-      waiting={source.counts?.waiting ?? null}
-      atWaiting={route.id === "R16"}
+      // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
+      bell={<Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />}
       side={
         <SessionNav
           feed={feed}
@@ -496,6 +488,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           onAllTeams={() => choice.setTeam(null)}
           mode={choice.mode}
           onMode={choice.setMode}
+          owned={owned}
+          setup={<SetupEntry />}
           account={
             <AccountMenu
               name={(state.self.kind === "ok" && state.self.user.display_name) || null}
@@ -517,6 +511,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         )}
       </GuardedScreen>
     </AppFrame>
+    </NewSessionWriterContext>
     </SettingsPlaceContext>
   );
 }
@@ -530,6 +525,10 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const routeId = useSyncExternalStore(
     (listener) => router.subscribe(listener),
     () => router.state.matches.at(-1)?.route.id,
+  );
+  const location = useSyncExternalStore(
+    (listener) => router.subscribe(listener),
+    () => router.state.location.key,
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
   const [device, setDevice] = useState<DeviceView>();
@@ -561,6 +560,17 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
       stop?.();
     };
   }, [offlineData, state.api]);
+  const [setupClient] = useState(() => routeClientOf("R18", deps.sender(state.api)));
+  const setup = useSetupState({
+    client: setupClient,
+    device: device?.screen ?? null,
+    deviceOpening,
+    online,
+    feed,
+    teams: frameSource.teams,
+    onSetup: routeId === "R18",
+    location,
+  });
   return (
     <DeviceContext value={device}>
       <DeviceOpeningContext value={deviceOpening}>
@@ -568,9 +578,11 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
           <LinkContext value={linkLogin}>
             {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} onFeed={setFeed} />}
             <SessionFeedContext value={feed}>
-              <FrameChoiceContext value={choice}>
-                <RouterProvider router={router} />
-              </FrameChoiceContext>
+              <SetupContext value={setup}>
+                <FrameChoiceContext value={choice}>
+                  <RouterProvider router={router} />
+                </FrameChoiceContext>
+              </SetupContext>
             </SessionFeedContext>
           </LinkContext>
         </FrameSourceContext>

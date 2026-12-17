@@ -140,12 +140,13 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-/** #399・#400・#402・#617・#619 が api-fn へつなぐ受け口 user の操作（手元のマシンと手元の会話・セッションのコンテナ・コマンド 1 つの登録）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
+/** #399・#400・#402・#617・#619・#625・#626 が api-fn へつなぐ受け口 user の操作（手元のマシンと手元の会話・セッションのコンテナとキュー・コマンド 1 つの登録・NDF の認証）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
 const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
   "machines.delete",
   "machine_teams.update",
+  "machine_concurrency.update",
   "machine_downloads.list",
   "machine_registrations.create",
   "machine_registrations.get",
@@ -156,10 +157,15 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.create",
   "local_inputs.withdraw",
   "session_containers.list",
+  "session_queues.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.delete",
+  "ndf_auths.get",
+  "ndf_auth_logins.create",
+  "ndf_auth_logins.code",
+  "ndf_auth_logins.cancel",
 ];
 
 /** #5 と #285 が api-fn へつなぐ受け口 user の 16 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */

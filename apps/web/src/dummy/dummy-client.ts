@@ -37,8 +37,13 @@ import localSessionsList from "@nd-factory/contracts/generated/dummy/local_sessi
 import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_downloads.list.json";
 import machineRegistrationsCreate from "@nd-factory/contracts/generated/dummy/machine_registrations.create.json";
 import machineRegistrationsGet from "@nd-factory/contracts/generated/dummy/machine_registrations.get.json";
+import ndfAuthLoginsCancel from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.cancel.json";
+import ndfAuthLoginsCode from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.code.json";
+import ndfAuthLoginsCreate from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.create.json";
+import ndfAuthsGet from "@nd-factory/contracts/generated/dummy/ndf_auths.get.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
+import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
 import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
 import machinesList from "@nd-factory/contracts/generated/dummy/machines.list.json";
 import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.create.json";
@@ -72,6 +77,9 @@ import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.updat
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
+import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
+import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
+import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
 import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
@@ -194,12 +202,20 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
   "local_runs.list": localRunsList as DummyDoc,
+  "session_containers.list": sessionContainersList as DummyDoc,
+  "session_containers.create": sessionContainersCreate as DummyDoc,
+  "session_containers.resume": sessionContainersResume as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
   "machine_teams.update": machineTeamsUpdate as DummyDoc,
+  "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
   "machine_registrations.get": machineRegistrationsGet as DummyDoc,
+  "ndf_auths.get": ndfAuthsGet as DummyDoc,
+  "ndf_auth_logins.create": ndfAuthLoginsCreate as DummyDoc,
+  "ndf_auth_logins.code": ndfAuthLoginsCode as DummyDoc,
+  "ndf_auth_logins.cancel": ndfAuthLoginsCancel as DummyDoc,
   "spend_caps.update": spendCapsUpdate as DummyDoc,
   "audit_records.list": auditRecordsList as DummyDoc,
   "sprints.create": sprintsCreate as DummyDoc,

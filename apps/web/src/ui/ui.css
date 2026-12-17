@@ -701,6 +701,40 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
+/* ヘッダーのベルと、自分の対応を待つものの一覧 */
+.nd-bell {
+  flex: none;
+}
+.nd-bell > .nd-menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.nd-bell > .nd-menu-panel {
+  position: fixed;
+  inset-block-start: var(--size-header);
+  inset-inline-end: var(--space-2);
+}
+.nd-bell-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-body);
+}
+.nd-bell .nd-menu-panel li > a {
+  padding-block: var(--space-1);
+}
+.nd-bell-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 
 /* 左の列 */
 .nd-side {
@@ -1133,14 +1167,13 @@ textarea {
   gap: var(--space-2);
   padding-block: var(--space-2);
 }
-/* スマートフォンの幅では、上の帯の主操作も下端の固定の帯に出す。
-   下の固定の帯の高さを送りの余白に入れ、フォーカスした要素を帯の下に隠さない（WCAG 2.4.11） */
+/* スマートフォンの幅では、下の固定の帯の高さを送りの余白に入れ、フォーカスした要素を帯の下に隠さない（WCAG 2.4.11） */
 @media (max-width: 639px) {
   :root {
     --nd-bar-space: 0px;
     scroll-padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-2));
   }
-  :root:has(.nd-top-action, .nd-chat-dock) {
+  :root:has(.nd-chat-dock) {
     --nd-bar-space: calc(var(--size-target-min) + var(--space-8));
   }
   /* 答えの 3 つのボタンは狭い幅で 2 段に折り返すので、2 段分を空ける */
@@ -1155,31 +1188,15 @@ textarea {
     inset-block-end: var(--nd-bar-height);
     background: var(--color-ground);
   }
-  .nd-top-action {
-    position: fixed;
-    inset-block-end: var(--nd-bar-height);
-    inset-inline: 0;
-    padding: var(--space-2) var(--space-4);
-    background: var(--color-ground);
-    border-block-start: 1px solid var(--color-border);
-  }
-  .nd-body > main:has(.nd-top-action) {
-    padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-4));
-  }
 }
 /* 横にしたスマートフォン。下端の固定の帯を本文の流れに戻して、本文の高さを残す */
 @media (max-width: 639px) and (max-height: 499px) {
-  :root:has(.nd-top-action, .nd-answer-bar, .nd-chat-dock, .nd-composer) {
+  :root:has(.nd-answer-bar, .nd-chat-dock, .nd-composer) {
     --nd-bar-space: 0px;
   }
   .nd-answer-bar,
-  .nd-body .nd-chat-dock,
-  .nd-top-action {
+  .nd-body .nd-chat-dock {
     position: static;
-  }
-  .nd-top-action {
-    padding: 0;
-    border-block-start: none;
   }
 }
 .nd-choices {
@@ -1237,6 +1254,10 @@ textarea {
 .nd-choice .nd-note {
   display: block;
 }
+/* 選択肢の説明と見本（#624）。選択肢の名前の頭にそろえる */
+.nd-choice-item .nd-option-details {
+  margin-inline-start: calc(var(--size-target-min) + var(--space-2));
+}
 
 .nd-local-rows {
   display: grid;
@@ -1266,6 +1287,36 @@ textarea {
   margin: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+/* 会話の見出しの下のキューの件数の帯。全体が 1 つのボタンでパネルを開く */
+.nd-queue-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-block-size: var(--size-target-min);
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  color: var(--color-text);
+  text-decoration: none;
+}
+.nd-queue-band:hover {
+  background: var(--color-hover);
+}
+.nd-queue-band > [data-group="approval"] {
+  color: var(--color-tone-waiting-text);
+}
+.nd-queue-band > [data-group="failed"] {
+  color: var(--color-tone-failed-text);
+}
+.nd-run-output {
+  margin: 0;
+  padding: var(--space-2);
+  overflow-x: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .nd-machine-item {
   padding-block: var(--space-2);
@@ -1411,6 +1462,73 @@ textarea {
     inline-size: var(--size-panel);
     border-inline-start: 1px solid var(--color-border);
   }
+  /* 資料は読むものなので、会話 2・資料 3 の幅にする */
+  :root:has(.nd-panel[data-panel="approval"]) {
+    --size-panel: calc((100vw - var(--size-side)) * 0.6);
+  }
+}
+/* 承認カードと、承認資料。資料の下端に、質問・却下・承認を留める */
+.nd-approval-card,
+.nd-decide {
+  margin-block: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-approval-card h3,
+.nd-decide h3 {
+  margin-block-start: 0;
+}
+.nd-approval-band {
+  margin-block: var(--space-1);
+}
+.nd-approval-band > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-tabs {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.nd-tabs > button:not(:first-child, :last-child) {
+  border-inline-start: 0;
+  border-radius: 0;
+}
+/* 判断資料。比べる表は横に流し、開いた根拠に印を付ける */
+.nd-ask-compare {
+  overflow-x: auto;
+}
+[data-part="ask-evidence"] > li[aria-current="true"] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.nd-checks {
+  padding: 0;
+  list-style: none;
+}
+.nd-checks > li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: start;
+  margin-block: var(--space-2);
+}
+.nd-panel [data-material],
+.nd-approval-card {
+  overflow-wrap: anywhere;
+}
+.nd-panel .nd-approval-foot {
+  position: sticky;
+  inset-block-end: 0;
+  max-block-size: 60%;
+  overflow-y: auto;
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-ground);
+}
+.nd-panel .nd-answer-bar,
+.nd-approval-card .nd-answer-bar {
+  position: static;
 }
 /* 手元の会話の status。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
 .nd-status {
@@ -1484,4 +1602,74 @@ textarea {
 }
 :root:root:has(.nd-local-head :focus) {
   scroll-padding-block-start: 0;
+}
+/* サインイン直後のセットアップ（R18）。ステップを番号付きで縦に並べ、進められるステップだけ中身を開く */
+.nd-setup-steps {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.nd-setup-steps > li {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3);
+}
+.nd-setup-steps > li[data-step-state="open"] {
+  border-color: var(--color-focus);
+}
+.nd-setup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-setup-no {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.75em;
+  block-size: 1.75em;
+  border-radius: 50%;
+  background: var(--color-tone-neutral-bg);
+}
+li[data-step-state="done"] .nd-setup-no {
+  background: var(--color-tone-done-bg);
+  color: var(--color-tone-done-text);
+}
+.nd-setup-later {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.nd-setup-later > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+/* 左の列の「セットアップ」。残りのステップの数と進みの点を出す */
+.nd-setup-entry {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-end: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  color: inherit;
+  text-decoration: none;
+}
+.nd-setup-dots {
+  display: flex;
+  gap: var(--space-1);
+}
+.nd-setup-dots > i {
+  flex: 1;
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--color-tone-neutral-bg);
+}
+.nd-setup-dots > i[data-done="true"] {
+  background: var(--color-tone-done-text);
 }

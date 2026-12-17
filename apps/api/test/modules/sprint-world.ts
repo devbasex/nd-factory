@@ -1,4 +1,4 @@
-import type { ApprovalRequest, LaneInstructionResult, LaneRun, LaneRunItem } from "@nd-factory/contracts/machine-endpoint";
+import type { ApprovalRequest, LaneInstructionResult, LaneRun, LaneRunItem, SessionApprovalRequest, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type LaneReport, machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -22,6 +22,7 @@ import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import { createSprintHandlers, laneMachineRoutes, stopTransferSprints } from "../../src/modules/sprints/index.ts";
+import { lanesResumeHandler, sprintsCreateHandler } from "../../src/modules/sprints/writes.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -61,11 +62,11 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi } = {}) {
+export function world(options: { retired?: boolean; plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
-  const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {});
+  const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, options.logSink ?? (() => {}));
   const KEYS: Record<string, string> = { "machine-lanes": "open_machine_id", "team-lanes": "open_team_id", "user-seats": "user_id", "team-projects": "current_team_id", transfers: "transfer_pending", waiting: "project_id" };
   const db: Db = {
     ...table.db,
@@ -105,6 +106,8 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
     handlers: {
       ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", stopSprints: stopTransferSprints, log }),
       ...createSprintHandlers(modules),
+      // 始めると続けるは本番では断る（#632 の段 2）。残した読む・取り消す・マシンとのやりとりを確かめるため、前の行は前のハンドラーで作る
+      ...(options.retired === true ? {} : { "sprints.create": sprintsCreateHandler(modules), "lanes.resume": lanesResumeHandler(modules) }),
       ...createDecisionHandlers(modules),
       ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
@@ -139,6 +142,9 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
   // マシンのハートビート 1 回（要求の照合が済んだ後の部分）
   const heartbeat = (runs: readonly LaneRun[] = [], machineId: Id<"mch"> = MCH, owner: Id<"usr"> = OWNER) =>
     laneMachineRoutes.heartbeat(db, { machine: table.row("local", { pk: `USER#${owner}`, sk: `MACHINE#${machineId}` }) as unknown as MachineRow, runs, paused: false, nowMs: now.ms, log });
+  // セッションのコンテナの実行が待つ承認を載せたハートビート。sessions は、Docker にあるコンテナ
+  const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id)) =>
+    laneMachineRoutes.heartbeat(db, { machine: table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow, runs: [], waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), paused: false, nowMs: now.ms, log });
   const instructions = (machineId: Id<"mch"> = MCH) => laneMachineRoutes.instructions(db, machineId, now.ms, log);
   const report = (results: readonly LaneInstructionResult[], machineId: Id<"mch"> = MCH) => laneMachineRoutes.results(db, { machine_id: machineId }, results, now.ms, log);
   const run = (laneId: string, items: readonly (Partial<LaneRunItem> & Pick<LaneRunItem, "issue" | "result">)[], over: Partial<LaneRun> = {}): LaneRun => ({
@@ -152,14 +158,14 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
   const launch = async (sprintId: string, repository = "acme/Web"): Promise<string> => {
     await heartbeat();
     const { lane_id } = await lane(sprintId, repository);
-    const instruction = (await instructions()).find((i) => i.lane_id === lane_id);
+    const instruction = (await instructions()).find((i) => "lane_id" in i && i.lane_id === lane_id);
     expect(instruction).toBeDefined();
-    expect(await report([{ lane_id: lane_id as Id<"lane">, generation: instruction?.generation ?? 0, state: "launched" }])).toEqual(["recorded"]);
+    expect(await report([{ lane_id: lane_id as Id<"lane">, generation: instruction !== undefined && "generation" in instruction ? instruction.generation : 0, state: "launched" }])).toEqual(["recorded"]);
     return lane_id;
   };
   // 承認資料を送る 1 回
-  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH) => laneMachineRoutes.approval(db, machineId, request, clock, log);
-  return { requestApproval, table, db, log, now, call, read, start, started, lanes, lane, sprint, events, slots, openSprints, heartbeat, instructions, report, run, launch, machine, project, seat };
+  const requestApproval = (request: ApprovalRequest | SessionApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => laneMachineRoutes.approval(db, { machine_id: machineId, user_id }, request, clock, log);
+  return { waits, requestApproval, table, db, log, now, call, read, start, started, lanes, lane, sprint, events, slots, openSprints, heartbeat, instructions, report, run, launch, machine, project, seat };
 }
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });

@@ -1,0 +1,121 @@
+import { z } from "zod";
+import { idOf } from "../ids.ts";
+import { AFTER_ROWS, itemWith, okItem } from "../operation.ts";
+import { uuid as uuidValue } from "../rows/common.ts";
+import { authLoginProblem, authLoginState, authPublicKey, authUrl, authUserCode, ndfAccountName, ndfAuthKind, ndfAuthStatus, NDF_AUTHS_MAX, sealedCode } from "../rows/local.ts";
+import { at } from "./fields.ts";
+import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { one, uuid } from "./samples.ts";
+
+// F34: NDF の認証を、画面からマシンに設定する（#626。machines.md の「画面からの認証」）。始めるのも読むのも、マシンの持ち主本人のログインだけ。
+// どれも指示を残すだけで、ログインはマシンの nd ランタイムが CLI で行う。認証コードはブラウザーで暗号化した暗号文だけを受け、平文を受けない
+const { read, human } = ownedBy("#626");
+
+const MACHINE = `mch_${uuid(0xe701)}`;
+const LOGIN = (n: number): string => `aul_${uuid(0xe800 + n)}`;
+const PUBLIC_KEY = `B${"A".repeat(86)}`;
+
+// 画面に出すログイン 1 回。暗号文は返さない
+const login = z.strictObject({
+  login_id: idOf("aul"),
+  kind: ndfAuthKind,
+  name: ndfAccountName.nullable(),
+  state: authLoginState,
+  url: authUrl.nullable(),
+  user_code: authUserCode.nullable(),
+  // 画面が認証コードを暗号化する公開鍵。claude で、マシンが出した後だけ
+  public_key: authPublicKey.nullable(),
+  problem: authLoginProblem.nullable(),
+  created_at: at,
+  expires_at: at,
+});
+type Login = z.infer<typeof login>;
+
+const auths = z.strictObject({
+  machine_id: idOf("mch"),
+  // マシンが最後に知らせた状態。まだ知らせていなければ空
+  statuses: z.array(ndfAuthStatus).max(NDF_AUTHS_MAX),
+  reported_at: at.nullable(),
+  // 期限の内のログイン（新しい順）
+  logins: z.array(login).max(NDF_AUTHS_MAX),
+});
+
+const loginOf = (n: number, over: Partial<Login>): Login => ({
+  login_id: LOGIN(n),
+  kind: "github",
+  name: null,
+  state: "requested",
+  url: null,
+  user_code: null,
+  public_key: null,
+  problem: null,
+  created_at: "2026-01-03T00:00:00.000Z",
+  expires_at: "2026-01-03T00:10:00.000Z",
+  ...over,
+});
+
+const STATUSES: z.infer<typeof ndfAuthStatus>[] = [
+  { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
+  { kind: "claude", name: "main", state: "ready", usage_percent: 42, resets_at: "2026-01-03T05:00:00.000Z" },
+  { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null },
+];
+
+const CREATE_FIELDS = z.strictObject({
+  kind: ndfAuthKind,
+  // Claude アカウントで要る名前。ほかの種類では省く
+  name: ndfAccountName.optional(),
+});
+const CODE_FIELDS = z.strictObject({ sealed: sealedCode });
+const NO_FIELDS = z.strictObject({});
+const TARGET = { machine_id: idOf("mch"), login_id: idOf("aul") };
+const result = okItem(z.strictObject({ login_id: idOf("aul"), state: authLoginState }));
+const target = (n: number, state: Login["state"]) => one({ login_id: LOGIN(n), state });
+
+export const NDF_AUTH_OPERATIONS = [
+  read("ndf_auths.get", ["F34"], {
+    item: z.strictObject({ machine_id: idOf("mch") }),
+    result: okItem(auths),
+    examples: {
+      normal: [
+        one({
+          machine_id: MACHINE,
+          statuses: STATUSES,
+          reported_at: "2026-01-03T00:00:00.000Z",
+          logins: [loginOf(1, { kind: "claude", name: "sub", state: "waiting", url: "https://claude.example.com/oauth/authorize?code=true", public_key: PUBLIC_KEY })],
+        }),
+        one({ machine_id: MACHINE, statuses: STATUSES.slice(0, 1), reported_at: "2026-01-03T00:00:00.000Z", logins: [loginOf(2, { state: "waiting", url: "https://github.com/login/device", user_code: "ABCD-1234" })] }),
+      ],
+      edge: [one({ machine_id: MACHINE, statuses: [], reported_at: null, logins: [loginOf(3, { kind: "claude", name: "main", state: "failed", problem: "rejected" })] })],
+    },
+  }),
+  // 新しいログインを始める。同じ相手の閉じていないログインがあれば 409。期限切れ・取り消し・失敗の後は、新しく始め直す
+  human("ndf_auth_logins.create", ["F34"], "ndf_auths.get", IDEMPOTENT, {
+    fields: CREATE_FIELDS,
+    item: itemWith(CREATE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result,
+    reasons: [
+      { code: "login_in_progress", status: 409, when: "always" },
+      { code: "auth_name_required", status: 400, when: "always" },
+    ],
+    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => target(0x10 + k, "requested")), edge: [] },
+  }),
+  // ブラウザーで暗号化した認証コードを渡す。マシンが受け取るか、期限の 10 分を過ぎると消える
+  human("ndf_auth_logins.code", ["F34"], "ndf_auths.get", { secretInput: true }, {
+    fields: CODE_FIELDS,
+    item: itemWith(CODE_FIELDS, TARGET),
+    sameTarget: ["login_id"],
+    result,
+    reasons: [{ code: "login_not_waiting", status: 409, when: "always" }],
+    examples: { normal: [target(1, "sent")], edge: [] },
+  }),
+  // 閉じていないログインを取り消す。置いた暗号文も消す
+  human("ndf_auth_logins.cancel", ["F34"], "ndf_auths.get", {}, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, TARGET),
+    sameTarget: ["login_id"],
+    result,
+    reasons: [{ code: "login_closed", status: 409, when: "always" }],
+    examples: { normal: [target(1, "failed")], edge: [] },
+  }),
+] as const;

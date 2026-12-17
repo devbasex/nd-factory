@@ -19,7 +19,9 @@ Claude セッション・手元のオーガナイザー・手元の会話・会�
 | チャンクのメタデータ | — | nd ランタイムがチャンクに付ける外側の情報。ラッパーの ID・役割・会話ログの ID と世代・開始オフセット・長さ・読んだ時刻・SHA-256・直前の 4 KB の SHA-256（`prev_tail_sha256`）。サーバーが見るのはメタデータと認可だけである | — | — | `docs/nd-factory/detail/machines.md` |
 | Claude セッション | — | 人が画面で見て、指示し、承認と質問に答える単位。1 つのコンテナの中の Claude Code の会話と、そのコンテナのキューをまとめて指す。nd ランタイムが作っていないコンテナと手元の端末の会話は、会話 1 本を 1 つと数える。紛れない所では「セッション」と略す。サインインのセッション（`sessions.create`）とは別のもの | 手元のオーガナイザー | — | `docs/nd-factory/design.md` |
 | 新しいセッション | — | プロジェクトとマシンを選び、専用のコンテナを用意して Claude セッションを始める操作。画面では「コンテナを起動」と書かない | — | — | `docs/nd-factory/design.md` |
+| 開始の画面 | — | 新しいセッションの準備が終わった会話の画面に出す、最初の作業の選び方。リポジトリの状態から次にすることを 1 つ勧め、ほかの作業と並べる。押すと指示の文が入力欄に入るだけで、送らない | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 再開 | — | 停止中の Claude セッションのコンテナをもう一度動かし、会話と中断中のキューを続ける操作 | — | — | `docs/nd-factory/design.md` |
 | 要対応 | — | 人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・失敗した実行があること。設定では、直さないと開発を始められない項目があること | 返事待ち | — | `docs/nd-factory/detail/local-conversation.md` |
 | アイドル | — | Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 停止中 | — | Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |

@@ -89,7 +89,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -113,7 +113,7 @@ describe("始める・停止・再開・削除", () => {
     const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
     expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["clone", "acme/web", "feature/login"], ["start", SES, "acme/web"]]);
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
-    expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+    expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }], free_memory_bytes: 4096 });
   });
 
   it("コンテナの名前・ホスト名・NDF_MACHINE を、セッションごとに固定する", async () => {
@@ -204,7 +204,7 @@ describe("始める・停止・再開・削除", () => {
     docker.version = "25.0.3";
     expect(await process(manager(docker), instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_too_old" } }]);
     const none = manager(docker, { docker: async () => Promise.reject(Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" })) });
-    expect(await none.state()).toEqual({ state: "docker_unavailable" });
+    expect(await none.state()).toEqual({ state: "docker_unavailable", free_memory_bytes: 4096 });
     expect(await process(none, instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_unavailable" } }]);
   });
 
@@ -320,7 +320,7 @@ describe("コンテナに渡すもの（I29）", () => {
       expect(text).not.toContain(root);
       expect(text).not.toContain("/var/run/docker.sock");
       const values = (name: string) => args.flatMap((arg, i) => (arg === name ? [args[i + 1]] : []));
-      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web)$/);
+      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web|NDF_ASK_SCREEN=1)$/);
       for (const mount of values("--mount")) expect(mount).toMatch(/^type=volume,src=nd-[A-Za-z0-9_-]+,dst=\//);
       for (const flag of ["-v", "--volume", "--privileged", "-p", "--publish", "--env-file"]) expect(args).not.toContain(flag);
     }
@@ -364,8 +364,99 @@ describe("runCommand: セッションのコンテナの指示", () => {
     await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
     h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
     await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running") && server.heartbeats.at(-1)?.containers?.sessions?.length === 1);
-    expect(server.heartbeats[0]?.containers).toEqual({ state: "ready", sessions: [] });
-    expect(server.heartbeats.at(-1)?.containers).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+    expect(server.heartbeats[0]?.containers).toMatchObject({ state: "ready", sessions: [] });
+    expect(server.heartbeats.at(-1)?.containers).toMatchObject({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+    expect(server.heartbeats[0]?.containers?.free_memory_bytes).toBeGreaterThanOrEqual(0);
+    expect(server.invalid).toBe(0);
+  });
+
+  it("コンテナの中の実行が待つ承認を、要約値で知らせ、求められた資料を 1 回送り、答えをコンテナの中で打つ", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    const container = sessionNames(SES, MACHINE_ID).container;
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const waiting = { name: "#12", result: "waiting", step: "approve_merge", reason: null, pr: 80, usd: 0, updated_at: "2026-12-13T14:00:00+00:00", approval: { what: "本番へのマージ" } };
+    const ran: string[][] = [];
+    const runner: CommandRunner = async (args, opts) => {
+      const command = args[0] === "exec" ? args.slice(args.indexOf(container) + 1) : [];
+      if (command[0] === "sh") return ok("web");
+      if (command[0] === "git") return ok("https://github.com/acme/web.git\n");
+      if (command[0] !== "ndf") return docker.runner(args, opts);
+      if (command.includes("--version")) return ok("ndf 12.2.10\n");
+      if (command.includes("--status")) return ok(JSON.stringify({ items: command.includes("queue") ? [] : [waiting], metrics: { status_version: 1 } }));
+      if (command.includes("ask") && command.includes("list")) return ok(JSON.stringify({ items: [], metrics: { ask_version: 1 } }));
+      ran.push([args[2] ?? "", ...command]);
+      return ok("{}");
+    };
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const place = () => server.heartbeats.at(-1)?.approvals_waiting?.[0];
+    await h.runUntil(() => place() !== undefined);
+    const digest = place()?.digests[0] as string;
+    expect(place()).toEqual({ container_id: SES, repository: "acme/web", digests: [digest] });
+    expect(server.approvals).toEqual([]);
+    server.wantedApprovals = [{ container_id: SES, digest }];
+    await h.runUntil(() => server.approvals.length > 0);
+    await h.runFor(130_000);
+    expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: 12, pr: 80, step: "approve_merge", digest })]);
+    server.instructions = [{ kind: "session_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest, word: "approved", reason: null }];
+    await h.runUntil(() => ran.length > 0);
+    expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "run", "12", "--approve", "--detach"]);
+    expect(server.invalid).toBe(0);
+  });
+
+  it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、画面の回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    const container = sessionNames(SES, MACHINE_ID).container;
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const question = {
+      version: 1,
+      id: "0123456789abcdef0123456789abcdef",
+      source: "ndf-ask:environment",
+      question: "有料の検証環境を足すか",
+      blocked: "e2e の場所が決まらない",
+      findings: ["環境は 1 つ"],
+      evidence: [{ kind: "file", ref: "src/env.ts:10", excerpt: "const ENVIRONMENTS = 1;", clipped: false, redacted: false }],
+      options: [
+        { label: "足す", changes: "費用が増える" },
+        { label: "足さない", changes: "待つ" },
+      ],
+      recommendation: { option: "足さない", reason: "待ちは 1 日" },
+      repo: "/work/web",
+      session: "0c1d2e3f-0000-4000-8000-000000000001",
+      asked_at: "2026-12-13T14:00:00+00:00",
+      state: "waiting",
+      answer: null,
+      retracted: null,
+      delivered_at: null,
+    };
+    const ran: string[][] = [];
+    const runner: CommandRunner = async (args, opts) => {
+      const command = args[0] === "exec" ? args.slice(args.indexOf(container) + 1) : [];
+      if (command[0] === "sh") return ok("web");
+      if (command[0] === "git") return ok("https://github.com/acme/web.git\n");
+      if (command[0] !== "ndf") return docker.runner(args, opts);
+      if (command.includes("--status")) return ok(JSON.stringify({ items: [], metrics: { status_version: 1 } }));
+      if (command.includes("ask") && command.includes("list")) return ok(JSON.stringify({ items: [question], metrics: { ask_version: 1 } }));
+      ran.push([args[2] ?? "", ...command]);
+      return ok("{}");
+    };
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const place = () => server.heartbeats.at(-1)?.approvals_waiting?.[0];
+    await h.runUntil(() => place() !== undefined);
+    const digest = place()?.digests[0] as string;
+    server.wantedApprovals = [{ container_id: SES, digest }];
+    await h.runUntil(() => server.approvals.length > 0);
+    expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: null, pr: null, step: "ask", what: question.question, digest })]);
+    expect(server.approvals[0]).not.toHaveProperty("asker");
+    expect(server.approvals[0]?.material.ask).toMatchObject({ question_id: question.id, options: [{ label: "足す" }, { label: "足さない" }], recommendation: question.recommendation, asked_at: "2026-12-13T14:00:00.000Z" });
+    server.instructions = [{ kind: "ask_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: null, digest, question_id: question.id, option: "足さない", note: null, by: "acme-dev" }];
+    await h.runUntil(() => ran.length > 0);
+    expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "ask", "answer", question.id, "--option=足さない", "--by=acme-dev"]);
     expect(server.invalid).toBe(0);
   });
 

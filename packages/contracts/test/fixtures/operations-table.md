@@ -75,6 +75,7 @@
 | `machines.create` | `/v1/machines/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_teams.update` | `/v1/machine_teams/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
 | `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_downloads.list` | `/v1/machine_downloads/list` | F18 | ツール | — | 読む（read） |
@@ -85,10 +86,15 @@
 | `local_inputs.create` | `/v1/local_inputs/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `local_inputs.withdraw` | `/v1/local_inputs/withdraw` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `session_containers.list` | `/v1/session_containers/list` | F30 | ツール | — | 読む（read） |
+| `session_queues.list` | `/v1/session_queues/list` | F31 | ツール | — | 読む（read） |
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
+| `ndf_auth_logins.create` | `/v1/ndf_auth_logins/create` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
+| `ndf_auth_logins.code` | `/v1/ndf_auth_logins/code` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
+| `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F9・F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -128,6 +134,8 @@
 | `/v1/machine/session_reports/create` |
 | `/v1/machine/registrations/create` |
 | `/v1/machine/registration_confirmations/create` |
+| `/v1/machine/auth_logins/list` |
+| `/v1/machine/auth_reports/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -144,8 +152,11 @@
 | F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
 | F30（`session_containers.*`）とセッションのコンテナの指示を受け渡す 2 つのルート（`/v1/machine/session_instructions/list`・`/v1/machine/session_reports/create`） | #617 |
 | F33（`machine_registrations.*`）と、マシンが登録コードで登録する 2 つのルート（`/v1/machine/registrations/create`・`/v1/machine/registration_confirmations/create`） | #619 |
+| F34（`ndf_auths.*`・`ndf_auth_logins.*`）と、NDF の認証のログインを受け渡す 2 つのルート（`/v1/machine/auth_logins/list`・`/v1/machine/auth_reports/create`） | #626 |
 | F35 の使用するチーム（`machine_teams.*`） | #620 |
+| F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
+| F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F11〜F13（`approvals.*`・`stopped_issues.list`）と、承認資料を送るルート `/v1/machine/approvals/create` | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

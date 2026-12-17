@@ -1,0 +1,93 @@
+{
+  "operation": "ndf_auth_logins.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e810",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e811",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e812",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e813",
+        "state": "requested"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e814",
+        "state": "requested"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "login_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "auth_name_required"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

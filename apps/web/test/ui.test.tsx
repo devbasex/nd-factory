@@ -45,7 +45,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} waiting={0} atWaiting={false} side={<p>一覧</p>} bar={<p>帯</p>} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} bell={<p>ベル</p>} side={<p>一覧</p>} bar={<p>帯</p>} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -57,20 +57,9 @@ describe("枠", () => {
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
       ["list", "/"],
       ["home", "/"],
-      ["approvals", "/approvals"],
     ]);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
-  });
-
-  it("ベルの件数は 0 と読めないときは出さず、99 を超えると 99+ にし、読み上げは説明に出す", () => {
-    const bell = (waiting: number | null) => render(frame({ waiting })).host.querySelector('[data-nav="approvals"]')!;
-    expect(bell(0).querySelector("[data-count]")).toBeNull();
-    expect(bell(null).querySelector("[data-count]")).toBeNull();
-    expect(bell(100).querySelector("[data-count]")?.textContent).toBe("99+");
-    const three = bell(3);
-    expect(three.querySelector(".nd-visually-hidden")?.textContent).toBe("承認待ちの一覧");
-    expect(document.getElementById(three.getAttribute("aria-describedby") ?? "")?.textContent).toBe("待っているもの 3 件");
   });
 });
 
@@ -100,11 +89,10 @@ describe("押すと開く面", () => {
 });
 
 describe("状態を出す部品", () => {
-  it("上の帯は h1 と説明と主操作を出す", () => {
-    const { host } = render(<TopBar title="題" description="説明" action={<button type="button">主</button>} />);
+  it("上の帯は h1 と説明を出す", () => {
+    const { host } = render(<TopBar title="題" description="説明" />);
     expect(host.querySelector("h1")?.textContent).toBe("題");
     expect(host.textContent).toContain("説明");
-    expect(buttonNamed(host, "主")).toBeDefined();
   });
 
   it("ボタンは、つながりが要るのにオフラインだと押せず、理由を出す", () => {

@@ -36,7 +36,7 @@ async function cacheApprovals(page: Page, ids: readonly string[]) {
   for (const [n, id] of ids.entries()) {
     await waitingRow(page, id).getByRole("link").click();
     await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals/${id}$`));
-    await expect(button(page, "承認する"), `${n + 1} 件目の依頼`).toBeVisible();
+    await expect(button(page, "承認"), `${n + 1} 件目の依頼`).toBeVisible();
     // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれるまで待つ
     await expect.poll(() => snapshotCount(page, "approval")).toBe(n + 1);
     await page.goBack();
@@ -44,11 +44,11 @@ async function cacheApprovals(page: Page, ids: readonly string[]) {
   }
 }
 
-// 開いた承認の詳細で、理由を書いて差し戻す
+// 開いた承認の詳細で、理由を書いて却下
 async function requestChanges(page: Page) {
-  await button(page, "差し戻す").click();
+  await button(page, "却下").click();
   await main(page).getByRole("textbox").first().fill("作り物の理由");
-  await button(page, "差し戻しを確定する").click();
+  await button(page, "却下を確定する").click();
 }
 
 test("確定待ちは、つながっていない間は確定せず、つながった後に今の状態と合うものだけ確定する", async ({ page, context }) => {
@@ -74,7 +74,7 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 
   // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる
   await waitingRow(page, OPEN).getByRole("link").click();
-  await expect(main(page).locator("[data-answered]")).toContainText("差し戻す");
+  await expect(main(page).locator("[data-answered]")).toContainText("却下");
   await page.goBack();
   await waitingRow(page, CLOSED).getByRole("link").click();
   await expect(main(page)).toContainText("この依頼はもう答えを待っていません");
@@ -82,7 +82,7 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await page.goBack();
   await waitingRow(page, CHANGED).getByRole("link").click();
   await expect(main(page)).toContainText("承認資料が変わりました");
-  await expect(button(page, "承認する")).toBeEnabled();
+  await expect(button(page, "承認")).toBeEnabled();
 
   // 拒まれた件は、再読み込みの後も入力した文を読め、確認の後に破棄できる
   await page.reload();
@@ -97,7 +97,13 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 });
 
 test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めた順に送る", async ({ page, context }) => {
-  const bell = page.locator('[data-nav="approvals"]');
+  // 承認待ちの一覧（R16）へは、ベルの一覧の下のリンクから画面を読み直さずに移る
+  const bell = {
+    click: async () => {
+      await page.locator('[data-nav="notices"]').click();
+      await page.locator('.nd-bell [data-nav="approvals"]').click();
+    },
+  };
   const unread = (id: string) => waitingRow(page, id).locator("[data-unread]");
   // つながってから押す操作は、会話（R17）の文の欄の「送る」で確かめる
   await page.goto(`${DUMMY}${SESSION}`);
@@ -139,7 +145,7 @@ test("connection=pending は確定待ちが 1 件ある状態で、取り下げ�
   await expect(main(page)).toContainText("つながってから確定");
   await button(page, "取り下げる").click();
   await expect(page.getByText("確定待ち 1 件")).toHaveCount(0);
-  await expect(button(page, "承認する")).toBeVisible();
+  await expect(button(page, "承認")).toBeVisible();
 });
 
 test("connection=offline で押した確定待ちは、開き直しても残る", async ({ page }) => {

@@ -15,11 +15,16 @@ import { buildChange, readSprint, runningSprints } from "./rows.ts";
 import { hostRefusal, usageRefusal } from "./rules.ts";
 import { canceling, hasCycle, isCanceling, numberOf, resumed } from "./state.ts";
 
-// sprints.create・sprints.cancel・lanes.resume。割り当ては、マシンのハートビートを受けたときに行う（machine.ts）
+// sprints.create・sprints.cancel・lanes.resume。割り当ては、マシンのハートビートを受けたときに行う（machine.ts）。
+// 始めると続けるはやめ、操作の表には retiredHandler を当てる（#632 の段 2）。sprintsCreateHandler と lanesResumeHandler は、
+// 残したスプリントを読む・取り消す・マシンとやりとりするテストが前の行を作るためだけに残し、廃止の最後の段で消す
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
 const IN_PROGRESS = failed(409, "issue_in_progress");
+
+// 開発はセッションのキュー（ndf queue）が流す。画面は理由から新しいセッションへ案内する
+export const retiredHandler: Handler = async () => refuse(409, "sprints_retired");
 
 type CreateItem = {
   readonly project_id: string;

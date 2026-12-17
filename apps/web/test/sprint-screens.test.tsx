@@ -158,7 +158,7 @@ describe("スプリントの一覧（R3）", () => {
   const handler: Handler = (name) =>
     name === "projects.get" ? { ok: true, item: { project_id: PROJECT, team_id: "team_x", name: "acme-web", version: 1 } } : list(SPRINTS);
 
-  it("このプロジェクトのスプリントの行に、題・状態のバッジ・時刻を出し、行は詳細へ、「始める」は開始の画面へ移る", async () => {
+  it("このプロジェクトのスプリントの行に、題・状態のバッジ・時刻を出し、行は詳細へ移る。「始める」の代わりに新しいセッションへ案内する", async () => {
     const { host, calls } = sprintsScreen(handler);
     await rowsReady(host);
     const rows = [...host.querySelectorAll<HTMLElement>("[data-row]")];
@@ -169,15 +169,17 @@ describe("スプリントの一覧（R3）", () => {
     expect(first.querySelector(".nd-badge")?.textContent).toContain("動いている");
     expect(first.querySelector("time")?.getAttribute("datetime")).toBe(own[0]!["started_at"]);
     expect(first.querySelector("a")?.getAttribute("href")).toBe(`/p/${PROJECT}/sprints/${own[0]!["sprint_id"]}`);
-    expect(host.querySelector("[data-start]")?.getAttribute("href")).toBe(`/p/${PROJECT}/start`);
+    expect(host.querySelector("[data-start]")).toBeNull();
+    expect(host.querySelector("[data-retired]")?.textContent).toContain("スプリントは始められなくなりました");
+    expect(host.querySelector("[data-retired] a")?.getAttribute("href")).toBe("/");
     expect(host.querySelector("header")?.textContent).toContain("acme-web");
     expect(calls.find((c) => c.name === "sprints.list")?.item).toEqual({ project_ids: [PROJECT] });
   });
 
-  it("スプリントが 0 件なら、空の状態と「始める」へのリンクを出す", async () => {
+  it("スプリントが 0 件なら、空の状態を出し、「始める」へのリンクは出さない", async () => {
     const { host } = sprintsScreen((name) => (name === "projects.get" ? handler(name, {}) : list([])));
     await until(() => expect(host.querySelector('[data-state="empty"]')).not.toBeNull());
-    expect(host.querySelector('[data-state="empty"] a')?.getAttribute("href")).toBe(`/p/${PROJECT}/start`);
+    expect(host.querySelector('[data-state="empty"] a')).toBeNull();
   });
 
   it("プロジェクトが見つからなければ、一覧を出さずに「見つからないか、見る権限がありません」を出す", async () => {
@@ -241,20 +243,13 @@ describe("スプリントの詳細（R5）", () => {
     expect(lane.textContent).toContain("paused_by_moon");
   });
 
-  it("止まったレーンの「続きから流す」は、レーンの版を添えて 1 回送る。持ち主でなければ出さない", async () => {
+  it("止まったレーンには「続きから流す」を出さず、新しいセッションで流すよう案内する（#632 の段 2）", async () => {
     const stopped = LANES.find((l) => l["state"] === "stopped")!;
-    const { host, calls } = detailScreen(detailHandler({ "lanes.resume": () => ({ ok: true, item: { lane_id: stopped["lane_id"], state: "waiting", version: 2 } }) }), deviceFor());
+    const { host, calls } = detailScreen(detailHandler({ "lanes.list": () => list([{ ...stopped, can_resume: true }]) }), deviceFor());
     await rowsReady(host);
-    click(buttonNamed(host, "続きから流す"));
-    await until(() => expect(host.textContent).toContain("続きから流します"));
-    const sent = calls.filter((c) => c.name === "lanes.resume");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.item).toMatchObject({ project_id: PROJECT, sprint_id: SPRINT_ID, lane_id: stopped["lane_id"], version: stopped["version"] });
-    unmountAll();
-    const other = detailScreen(detailHandler({ "lanes.list": () => list([{ ...stopped, can_resume: false }]) }));
-    await rowsReady(other.host);
-    expect(buttonNamed(other.host, "続きから流す")).toBeUndefined();
-    expect(other.host.textContent).toContain("マシンの持ち主が、続きから流せます");
+    expect(buttonNamed(host, "続きから流す")).toBeUndefined();
+    expect(host.querySelector(`[data-lane="${stopped["lane_id"] as string}"] [data-resume-in-session]`)?.textContent).toBe("続きは、新しいセッションで流してください");
+    expect(calls.filter((c) => c.name === "lanes.resume")).toEqual([]);
   });
 
   it("進捗の事象は新しい順の 50 件を出し、「古い事象を読む」で続きを末尾に足す", async () => {
@@ -607,10 +602,9 @@ describe("スプリントの詳細（R5）と、端末に残った写しの形",
   });
 });
 
-describe("スプリントの一覧（R3）の本文の出し分けと「始める」のリンク", () => {
+describe("スプリントの一覧（R3）の本文の出し分けと、新しいセッションへの案内", () => {
   const PROJECT_ITEM = { project_id: PROJECT, team_id: "team_x", name: "acme-web", version: 1 };
   const NOT_FOUND = { ok: false, status: 404, reason: "not_found" };
-  const START = `/p/${PROJECT}/start`;
   const handlerOf =
     (sprints: () => unknown = () => list(SPRINTS), project: () => unknown = () => ({ ok: true, item: PROJECT_ITEM })): Handler =>
     (name) =>
@@ -638,13 +632,14 @@ describe("スプリントの一覧（R3）の本文の出し分けと「始め�
   }
 
   const stateOf = (host: HTMLElement, state: string) => host.querySelector<HTMLElement>(`[data-state="${state}"]`);
-  // 本文は 1 つの状態だけで、見出しの「始める」はどの状態でも出る
+  // 本文は 1 つの状態だけで、新しいセッションへの案内はどの状態でも出る
   const expectOnly = (host: HTMLElement, state: string) => {
     expect([...host.querySelectorAll<HTMLElement>("[data-state]")].map((e) => e.dataset["state"])).toEqual([state]);
-    const start = host.querySelector<HTMLAnchorElement>("header a[data-start]")!;
-    expect(start.getAttribute("href")).toBe(START);
-    expect(start.className).toBe("nd-link-block");
-    expect(start.textContent).toBe("スプリントを始める");
+    const open = host.querySelector<HTMLAnchorElement>("[data-retired] a")!;
+    expect(open.getAttribute("href")).toBe("/");
+    expect(open.className).toBe("nd-link-block");
+    expect(open.textContent).toBe("セッションの一覧を開く");
+    expect(host.querySelector("[data-start]")).toBeNull();
   };
   const shows = async (host: HTMLElement, state: string) => {
     await until(() => expect(stateOf(host, state)).not.toBeNull());
@@ -657,19 +652,14 @@ describe("スプリントの一覧（R3）の本文の出し分けと「始め�
     await shows(host, "rows");
   });
 
-  it("0 件なら、説明の文と「始める」のリンクを出し、本文のリンクには data-start を付けない", async () => {
+  it("0 件なら、説明の文だけを出す", async () => {
     const { host } = screen(handlerOf(() => list([])));
     await shows(host, "empty");
     const empty = stateOf(host, "empty")!;
     expect(empty.tagName).toBe("SECTION");
     expect(empty.className).toBe("nd-empty");
     expect(empty.querySelector("p")?.textContent).toBe("このプロジェクトのスプリントはまだありません");
-    const link = empty.querySelector("a")!;
-    expect(link.getAttribute("href")).toBe(START);
-    expect(link.className).toBe("nd-link-block");
-    expect(link.textContent).toBe("スプリントを始める");
-    expect(link.hasAttribute("data-start")).toBe(false);
-    expect(host.querySelectorAll("[data-start]")).toHaveLength(1);
+    expect(empty.querySelector("a")).toBeNull();
   });
 
   it("一覧を読めなければ理由 unavailable のエラーを出し、再試行で読み直す", async () => {

@@ -21,18 +21,18 @@ function dummySender(): ApiSender {
 }
 
 describe("frameClientOf", () => {
-  it("枠の 3 つの操作は送信の口へ渡す", async () => {
+  it("枠の 2 つの操作は送信の口へ渡す", async () => {
     const send = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
     const client = frameClientOf(send);
-    for (const name of ["waiting_counts.get", "teams.list", "projects.list"] as const) {
+    for (const name of ["teams.list", "projects.list"] as const) {
       // 形の未定の操作の要素は型が never なので、ここでは名前の受け渡しだけを見る
       await client.call(name, [{} as never]);
     }
-    expect(send.mock.calls.map(([call]) => call.name)).toEqual(["waiting_counts.get", "teams.list", "projects.list"]);
+    expect(send.mock.calls.map(([call]) => call.name)).toEqual(["teams.list", "projects.list"]);
   });
 
   it("waiting_counts.get を送信の口へ渡し、生成したサンプルの件数を型つきで返す", async () => {
-    const reply = await frameClientOf(dummySender()).call("waiting_counts.get", [{}]);
+    const reply = await routeClientOf("R16", dummySender()).call("waiting_counts.get", [{}]);
     expect(reply.kind).toBe("response");
     if (reply.kind !== "response" || !reply.result.ok) throw new Error("サンプルを受けていない");
     const [first] = reply.result.results;
@@ -146,7 +146,7 @@ describe("roleFor", () => {
   });
 
   it("ほかのルートは役割で出し分けず unknown", () => {
-    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R14", "R16", "R17", "R19"] as const) {
+    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R14", "R16", "R17", "R18", "R19"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
   });

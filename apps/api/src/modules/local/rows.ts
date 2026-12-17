@@ -115,7 +115,7 @@ const RETENTION_SECONDS = 30 * 86_400;
 const RETENTION_MS = RETENTION_SECONDS * 1000;
 
 // 値の有無によらず通る条件（状態の行の上書きと消す書き込みに使う）
-const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
+export const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 // ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分では書かない。
 // 行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き、会話ログの ID ごとの位置（files）・連番・TTL は変えない。

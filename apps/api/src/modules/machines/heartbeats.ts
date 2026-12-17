@@ -97,6 +97,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
     if (request.lanes !== undefined) set["lanes"] = request.lanes;
     if (request.containers !== undefined) set["containers"] = request.containers.state;
+    if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
     also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
     const statuses = request.statuses ?? [];
     if (statuses.length > 0) {
@@ -123,7 +124,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
   let laneReply: LaneHeartbeat = {};
   try {
-    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], paused: request.paused, nowMs, log: context.log });
+    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], waiting: request.approvals_waiting, containers: request.containers?.sessions, paused: request.paused, nowMs, log: context.log });
   } catch (error) {
     context.log.error("レーンの進みを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
@@ -134,9 +135,15 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   } catch (error) {
     context.log.error("セッションのコンテナの状態を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
+  // 一時停止の間は載らない（要求の形が断る）
+  try {
+    await local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs);
+  } catch (error) {
+    context.log.error("セッションのキューを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
 
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
-  const [interval, hasInputs] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs)]);
+  const [interval, hasInputs, hasAuthLogins] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs), local.hasAuthLogins(deps.db, auth.machineId, nowMs)]);
   return {
     kind: "ok",
     body: {
@@ -147,6 +154,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasInputs ? { has_inputs: true } : {}),
       ...laneReply,
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
+      ...(hasAuthLogins ? { has_auth_logins: true } : {}),
+      concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
     },
   };
 }

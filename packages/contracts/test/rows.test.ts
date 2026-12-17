@@ -41,11 +41,11 @@ const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container"];
+const LOCAL_ROWS = ["machine_count", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "auth_login", "auth_states"];
 // 手元のマシンでスプリントを動かす（#6）ために足した行（枠・進めている課題の印・スプリントの ID の引き当て）
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
-const DECISION_ROWS = ["approval_ref", "approval_material"];
+const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -383,7 +383,7 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(idp.options).toEqual(["google", "github"]);
     expect(destinationKind.options).toEqual(["web_push", "slack"]);
     expect(usageKind.options).toEqual(["compute", "inference", "byok_inference", "machine_time"]);
-    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached"]);
+    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question"]);
     const lane = ROW_CASES["lane"];
     expect(lane?.schema.safeParse({ ...lane.sample, state: "動いている" }).success).toBe(false);
   });
@@ -447,7 +447,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "read_mark", "registration", "runs", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "read_mark", "registration", "runs", "session_queue", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

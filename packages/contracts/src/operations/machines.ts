@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, keyStorage, LANE_REPOS_MAX, laneReport } from "../rows/local.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, LANE_REPOS_MAX, laneReport, MACHINE_CONCURRENCY_MAX } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -15,6 +15,7 @@ import { list, uuid } from "./samples.ts";
 // machines.list は人のログインと委任から呼べる（human_only にしない）。machines.create と machines.delete は人だけ
 const { read, human } = ownedBy("#7");
 const { human: humanTeams } = ownedBy("#620");
+const { human: humanConcurrency } = ownedBy("#628");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開する・続けるときの理由
 export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
@@ -62,6 +63,13 @@ const machineRow = z.strictObject({
   lanes: laneRow.nullable(),
   // 使用するチーム。まだ選んでいなければ null（所属するすべてのチーム）
   enabled_team_ids: z.array(idOf("team")).nullable(),
+  // セッションのコンテナを動かせるか（最後のハートビートの値）。まだ知らせていなければ null
+  containers: containerHostState.nullable(),
+  // 最後のハートビートで測った、空いているメモリ（バイト）。まだ知らせていなければ null。新しいセッションのマシンを勧める順に使う
+  free_memory_bytes: z.int().min(0).nullable(),
+  // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
+  container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
+  machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
 });
@@ -86,12 +94,16 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   places: [{ container_id: "dev-1-a1b2c3", container_name: "dev-1", state: "running", last_seen_at: "2026-01-02T23:58:00.000Z", removed_at: null }],
   lanes: { repos: [], max_lanes: 2, problems: [] },
   enabled_team_ids: null,
+  containers: "ready",
+  free_memory_bytes: 8_589_934_592,
+  container_concurrency: null,
+  machine_concurrency: null,
   response_unverified_at: null,
   ...over,
 });
 
 const MACHINES: MachineRow[] = [
-  machine(1, { lanes: { repos: [{ repo: "acme/web", concurrency: 2 }, { repo: "acme/api", concurrency: null }], max_lanes: 2, problems: [] } }),
+  machine(1, { container_concurrency: 3, machine_concurrency: 12, lanes: { repos: [{ repo: "acme/web", concurrency: 2 }, { repo: "acme/api", concurrency: null }], max_lanes: 2, problems: [] } }),
   machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [], lanes: { repos: [{ repo: "acme/web", concurrency: 1 }], max_lanes: 2, problems: ["tmux_missing", "ndf_missing"] } }),
   machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];
@@ -109,6 +121,12 @@ const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "
 
 // 使用するチームを 1 つずつ変える。オフにするときは、動いているセッションを続ける（off_keep）か止める（off_stop）かを必ず選ぶ（既定の値を持たない）
 const TEAM_FIELDS = z.strictObject({ use: z.enum(["on", "off_keep", "off_stop"]) });
+
+// 同時実行の上限を変える。コンテナごとは必ず決める。マシン全体を空（null）にすると、メモリから決める既定に戻す
+const CONCURRENCY_FIELDS = z.strictObject({
+  container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX),
+  machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
+});
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
@@ -157,5 +175,13 @@ export const MACHINE_OPERATIONS = [
     sameTarget: ["machine_id", "team_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled_team_ids: z.array(idOf("team")) })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled_team_ids: [] } }], edge: [] },
+  }),
+  // 反映先を持たない。画面は確定の後に読み直す。nd ランタイムは次のハートビートの応答で受け、動いているものを止めずに効かせる
+  humanConcurrency("machine_concurrency.update", ["F35"], "machines.list", {}, {
+    fields: CONCURRENCY_FIELDS,
+    item: itemWith(CONCURRENCY_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), container_concurrency: z.int().min(1), machine_concurrency: z.int().min(1).nullable() })),
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, container_concurrency: 3, machine_concurrency: 12 } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, container_concurrency: 1, machine_concurrency: null } }] },
   }),
 ] as const;

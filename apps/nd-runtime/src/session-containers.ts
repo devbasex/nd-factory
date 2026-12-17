@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { freemem } from "node:os";
 import { join } from "node:path";
 import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
@@ -45,6 +46,8 @@ export type SessionManagerDeps = {
   files?: SessionFiles;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
+  /** 空いているメモリ（バイト）。省くと OS の値。画面が新しいセッションのマシンを勧める順に使う */
+  freeMemory?: () => number;
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
@@ -53,6 +56,8 @@ export type SessionManagerDeps = {
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
   state(): Promise<HeartbeatContainers>;
+  /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
+  runnerOf(sessionId: string, command: string): CommandRunner;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -63,6 +68,11 @@ export type SessionManager = {
   sent(reports: readonly SessionReport[]): void;
   /** 受け取った指示をすべて処理し終えるまで待つ */
   idle(): Promise<void>;
+  /**
+   * NDF の認証の CLI を、認証ボリュームだけをマウントした一時のコンテナで打つ `docker` の引数（session.sh の `command`）。
+   * 認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null（組み立てない）。`name` はコンテナの名前（止めるときに使う）
+   */
+  authArgs(command: readonly string[], build: boolean, name?: string): Promise<string[] | null>;
 };
 
 class SessionFailure extends Error {
@@ -103,8 +113,8 @@ const AUTH_MOUNTS = [
 const volume = (src: string, dst: string, more = ""): string[] => ["--mount", `type=volume,src=${src},dst=${dst}${more}`];
 const authMounts = (auth: string): string[] => AUTH_MOUNTS.flatMap(([sub, dst]) => volume(auth, dst, `,volume-subpath=${sub}`));
 
-/** コンテナに渡してよい環境変数。値はどれもセッションの ID とリポジトリの名前から決まる */
-const ENV_ALLOWED = new Set(["NDF_MACHINE", "ND_RELAY_CONTAINER_NAME"]);
+/** コンテナに渡してよい環境変数。値はどれもセッションの ID とリポジトリの名前から決まるか、固定の印（NDF_ASK_SCREEN） */
+const ENV_ALLOWED = new Set(["NDF_MACHINE", "ND_RELAY_CONTAINER_NAME", "NDF_ASK_SCREEN"]);
 
 /**
  * コンテナを作る引数の最後の守り。渡してよい環境変数は決まった名前と値の組だけで、ホストのファイルとソケットをマウントせず、特権もポートの公開も使わない。
@@ -331,6 +341,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         `NDF_MACHINE=${names.host}`,
         "--env",
         `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
+        // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く
+        "--env",
+        "NDF_ASK_SCREEN=1",
         ...volume(names.work, WORK),
         ...authMounts(names.auth),
         ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
@@ -442,16 +455,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   return {
+    runnerOf: (sessionId, command) => (args, opts = {}) => {
+      const { cwd, ...rest } = opts;
+      return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
+    },
     state: async () => {
       const state = await version();
+      const free = Math.max(0, Math.floor((deps.freeMemory ?? freemem)()));
       const format = `{{.Label "${LABEL}.session"}} {{.State}}`;
       const result = state === "docker_unavailable" ? null : await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--format", format]).catch(() => null);
-      if (result === null || result.code !== 0) return { state };
+      if (result === null || result.code !== 0) return { state, free_memory_bytes: free };
       const sessions = result.stdout.split("\n").flatMap((line) => {
         const [session_id, status] = line.trim().split(" ");
         return session_id === undefined || session_id === "" ? [] : [{ session_id, state: status === "running" ? ("running" as const) : ("stopped" as const) }];
       });
-      return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX) };
+      return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), free_memory_bytes: free };
     },
     accept: (instructions, enabledTeams) => {
       teams = enabledTeams;
@@ -473,6 +491,20 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
     idle: async () => {
       await Promise.all(tails.values());
+    },
+    authArgs: async (command, build, name) => {
+      if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
+      if (!build) {
+        const tags = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+        if ((await run(["image", "inspect", tags.session])).code !== 0) return null;
+      }
+      const tag = await ensureImage();
+      const auth = sessionNames("", machineId).auth;
+      if ((await inspect("volume", auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), auth]);
+      await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(auth, "/auth")], ["auth-init"])), "container_failed");
+      const args = oneOff(tag, [...(name === undefined ? [] : ["--name", name]), "--interactive", "--cap-drop", "ALL", ...authMounts(auth)], command);
+      refuseUnsafeArgs(args);
+      return args;
     },
   };
 }

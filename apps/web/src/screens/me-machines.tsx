@@ -1,3 +1,4 @@
+import { CONTAINER_CONCURRENCY_DEFAULT } from "@nd-factory/contracts/rows/local";
 import collectorCompose from "@nd-factory/contracts/data/nd-relay-collector.compose.yaml?raw";
 import collectorRun from "@nd-factory/contracts/data/nd-relay-collector-run.sh?raw";
 import setupScript from "@nd-factory/contracts/data/nd-relay-container-setup.sh?raw";
@@ -27,6 +28,7 @@ import { machineNotices } from "./local/machine-notices.ts";
 import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { Command, SetupMachineDialog } from "./me-machine-setup.tsx";
+import { NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
 import { machineNeedsAction } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
@@ -36,8 +38,8 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
-// 登録はダイアログで行う（コマンド 1 つの登録と、前の手順の登録）。NDF の認証（#626）・コンテナの操作（#617）・上限の変更（#628）は、
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
+// 登録はダイアログで行う（コマンド 1 つの登録と、前の手順の登録）。コンテナの操作（#617）・上限の変更（#628）は、
 // それぞれの課題がこの枠に項目を足す（web-screens.md の「設定」）。一覧はつながっているときだけ読む。登録の後に状態が変わるので、間隔ごとに読み直す
 
 type Machine = ListRow<"machines.list">;
@@ -143,6 +145,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   // 設定するマシンは ?machine= で指す。無いか一覧に無ければ先頭のマシン
   const chosen = search.get("machine");
   const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
+  const auths = useNdfAuths(client, io, machine?.machine_id ?? null);
 
   const close = () => {
     setRemoving(null);
@@ -214,6 +217,13 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
         body: <Environment machine={machine} online={online} onUpdate={() => setDialog("update")} />,
       },
+      {
+        id: "auth",
+        title: "settings.machines.auth.title",
+        state: ndfAuthsState(auths.value),
+        value: <NdfAuthsSummary value={auths.value} />,
+        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} reload={auths.reload} />,
+      },
       ...(usesTeams(machine, frame)
         ? [
             {
@@ -244,9 +254,14 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       {
         id: "limits",
         title: "settings.machines.limits",
-        state: machine.lanes ? "done" : null,
-        value: machine.lanes ? t("screens.me.machines.maxLanes", { count: machine.lanes.max_lanes }) : null,
-        body: machine.lanes ? <LaneRepos lanes={machine.lanes} /> : <p className="nd-note">{t("settings.machines.limitsUnknown")}</p>,
+        state: "done",
+        value: concurrencyValue(machine, t),
+        body: (
+          <>
+            <MachineConcurrency key={`${machine.machine_id}:${machine.container_concurrency}:${machine.machine_concurrency}`} machine={machine} reload={read.reload} client={client} io={io} />
+            {machine.lanes ? <LaneRepos lanes={machine.lanes} /> : null}
+          </>
+        ),
       },
       {
         id: "removal",
@@ -463,6 +478,51 @@ function MachineTeams({ machine, client, io, frame, reload }: { machine: Machine
           </p>
         )}
       </ConfirmDialog>
+      <BlindDialog action={action} />
+    </div>
+  );
+}
+
+const CONCURRENCY_UPDATE = "machine_concurrency.update";
+
+// 項目の要約。持ち主が決めていない段は既定（マシン全体はメモリから決めるので「自動」）
+function concurrencyValue(machine: Machine, t: ReturnType<typeof useI18n>["t"]): string {
+  const container = machine.container_concurrency ?? CONTAINER_CONCURRENCY_DEFAULT;
+  const whole = machine.machine_concurrency ?? null;
+  return whole === null ? t("screens.me.machines.concurrency.valueAuto", { container }) : t("screens.me.machines.concurrency.value", { container, machine: whole });
+}
+
+// 入れた数。空は undefined（マシン全体では既定に戻す）、整数でなければ NaN にして、操作の入力欄の形に断らせる
+const countOf = (text: string): number | undefined => (text.trim() === "" ? undefined : /^\d+$/.test(text.trim()) ? Number(text.trim()) : Number.NaN);
+
+// 同時実行の上限（#628）。コンテナごととマシン全体の 2 段。マシン全体を空にすると、メモリから決める既定に戻す。
+// 保存すると nd ランタイムが次のハートビートで受け、動いているものを止めずに効かせる
+function MachineConcurrency({ machine, client, io, reload }: { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void }) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
+  const online = io.online();
+  const [container, setContainer] = useState(String(machine.container_concurrency ?? CONTAINER_CONCURRENCY_DEFAULT));
+  const [whole, setWhole] = useState(String(machine.machine_concurrency ?? ""));
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const save = () => {
+    const values = { ...(countOf(container) === undefined ? {} : { container: countOf(container) }), machine: countOf(whole) ?? null };
+    const invalid = fieldErrorsOf(checkFields(CONCURRENCY_UPDATE, values));
+    setErrors(invalid ?? {});
+    if (invalid === null) action.run(CONCURRENCY_UPDATE, values, { ids: { machine_id: machine.machine_id } }, "screens.me.machines.concurrency.saved");
+  };
+  return (
+    <div data-part="machine-concurrency">
+      <p>{t("screens.me.machines.concurrency.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <TextField label={t("fields.machine_concurrency_update.container.label")} value={container} onChange={setContainer} errorKey={errors["container"]} />
+      <TextField label={t("fields.machine_concurrency_update.machine.label")} value={whole} onChange={setWhole} errorKey={errors["machine"]} />
+      <p className="nd-note">{t("screens.me.machines.concurrency.machineHelp")}</p>
+      <p className="nd-note">{t("screens.me.machines.concurrency.keepRunning")}</p>
+      <p>
+        <Button needsConnection={!online} disabled={action.busy} onClick={save}>
+          {t("screens.me.machines.concurrency.save")}
+        </Button>
+      </p>
       <BlindDialog action={action} />
     </div>
   );

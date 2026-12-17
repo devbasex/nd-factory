@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import type { ListRow } from "../src/app/operations.ts";
+import { machineChoices, repoSituation, suggestionFor, unregisteredRepos } from "../src/screens/local/new-session.ts";
+
+// 新しいセッションの判定（#627）。選べないマシンの理由・勧める作業・プロジェクトの候補
+
+type MachineRow = ListRow<"machines.list">;
+type ContainerRow = ListRow<"session_containers.list">;
+
+const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const OTHER_TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+const GB = 1024 ** 3;
+
+const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
+  machine_id: `mch_01935b4e-7c2a-7d10-8f3e-00000000e20${n}` as MachineRow["machine_id"],
+  name: `acme-pc-${n}`,
+  state: "online",
+  last_heartbeat_at: "2026-01-02T23:59:00.000Z",
+  key_storage: "secure_enclave",
+  collector_state: "running",
+  suspended_reason: null,
+  runtime_version: "0.1.0",
+  clock_skew_seconds: 0,
+  response_unverified_at: null,
+  container_concurrency: null,
+  machine_concurrency: null,
+  paused: false,
+  runtime_outdated: false,
+  min_runtime_version: "0.1.0",
+  quota_state: "none",
+  stored_bytes_30d: 0,
+  max_stored_bytes: 1,
+  lanes: null,
+  enabled_team_ids: null,
+  containers: "ready",
+  free_memory_bytes: 4 * GB,
+  places: [],
+  ...over,
+});
+
+const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow => ({
+  machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201" as ContainerRow["machine_id"],
+  session_id: `ses_01935b4e-7c2a-7d10-8f3e-00000000e40${n}` as ContainerRow["session_id"],
+  project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a101" as ContainerRow["project_id"],
+  repository: "acme/web",
+  branch: null,
+  state: "running",
+  step: null,
+  problem: null,
+  unsaved: null,
+  created_at: "2026-01-02T23:00:00.000Z",
+  updated_at: "2026-01-02T23:59:00.000Z",
+  ...over,
+});
+
+describe("選べるマシン", () => {
+  it("選べないマシンは理由を添え、選べるマシンの後に並べる", () => {
+    const machines = [
+      machine(1, { state: "offline" }),
+      machine(2, { state: "pending" }),
+      machine(3, { state: "suspended" }),
+      machine(4, { paused: true }),
+      machine(5, { runtime_outdated: true }),
+      machine(6, { containers: null }),
+      machine(7, { containers: "docker_unavailable" }),
+      machine(8, { containers: "docker_too_old" }),
+      machine(9, { enabled_team_ids: [OTHER_TEAM] }),
+    ];
+    const blocks = Object.fromEntries(machineChoices(machines, TEAM).map((c) => [c.machine.name, c.block]));
+    expect(blocks).toEqual({
+      "acme-pc-1": "offline",
+      "acme-pc-2": "pending",
+      "acme-pc-3": "suspended",
+      "acme-pc-4": "paused",
+      "acme-pc-5": "outdated",
+      "acme-pc-6": "dockerUnknown",
+      "acme-pc-7": "dockerUnavailable",
+      "acme-pc-8": "dockerTooOld",
+      "acme-pc-9": "teamOff",
+    });
+  });
+
+  it("チームでの使用がオンで、動作環境がそろったマシンを、メモリの空きが多い順に勧める", () => {
+    const machines = [machine(1, { free_memory_bytes: 2 * GB }), machine(2, { free_memory_bytes: null }), machine(3, { state: "offline", free_memory_bytes: 64 * GB }), machine(4, { free_memory_bytes: 16 * GB, enabled_team_ids: [TEAM] })];
+    const choices = machineChoices(machines, TEAM);
+    expect(choices.map((c) => [c.machine.name, c.block])).toEqual([
+      ["acme-pc-4", null],
+      ["acme-pc-1", null],
+      ["acme-pc-2", null],
+      ["acme-pc-3", "offline"],
+    ]);
+  });
+});
+
+describe("リポジトリの状態と勧める作業", () => {
+  const self = container(0, { state: "running" });
+  const facts = { self, containers: [self], ndf: true, openIssues: 3 };
+
+  it("5 つの状態のそれぞれで、勧める作業が変わる", () => {
+    const cases = [
+      repoSituation({ ...facts, ndf: false }),
+      repoSituation({ ...facts, openIssues: 0 }),
+      repoSituation(facts),
+      repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" })] }),
+      repoSituation({ ...facts, containers: [self, container(2, { state: "running" })] }),
+    ];
+    expect(cases.map((c) => c.kind)).toEqual(["ndfMissing", "noIssues", "openIssues", "interrupted", "runningElsewhere"]);
+    const found = cases.map((c) => suggestionFor(c));
+    expect(found.map((f) => f?.suggestion.title)).toEqual([
+      "local.start.suggest.ndfMissing.title",
+      "local.start.suggest.noIssues.title",
+      "local.start.suggest.openIssues.title",
+      "local.start.suggest.interrupted.title",
+      "local.start.suggest.runningElsewhere.title",
+    ]);
+    // 文を入れるのは 3 つ。残りはほかのセッションへ移る
+    expect(found.map((f) => Object.keys(f?.suggestion.action ?? {})[0])).toEqual(["prompt", "prompt", "prompt", "resume", "open"]);
+  });
+
+  it("別のリポジトリのセッションは数えない。実行中は中断より先に勧める", () => {
+    expect(repoSituation({ ...facts, containers: [self, container(1, { repository: "acme/api", state: "running" })] }).kind).toBe("openIssues");
+    expect(repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" }), container(2, { state: "running" })] }).kind).toBe("runningElsewhere");
+  });
+
+  it("判定できないときは、分からないとして勧めない", () => {
+    expect(repoSituation({ ...facts, containers: null }).kind).toBe("unknown");
+    expect(repoSituation({ ...facts, openIssues: null }).kind).toBe("unknown");
+    expect(suggestionFor({ kind: "unknown" })).toBeNull();
+    // NDF の設定の有無が分からなくても、Issue からは決める
+    expect(repoSituation({ ...facts, ndf: null, openIssues: 0 }).kind).toBe("noIssues");
+  });
+});
+
+describe("プロジェクトの候補", () => {
+  it("作成済みのリポジトリを、もう一度候補に出さない", () => {
+    expect(unregisteredRepos(["acme/web", "acme/api", "acme/docs"], ["Acme/Web", "acme/docs"])).toEqual(["acme/api"]);
+  });
+});

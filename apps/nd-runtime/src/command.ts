@@ -54,3 +54,38 @@ export function createCommandRunner(command: string, killSignal: NodeJS.Signals 
       else opts.signal?.addEventListener("abort", onAbort, { once: true });
     });
 }
+
+/** 出力を読みながら、後から標準入力へ書ける子プロセス（NDF の認証のデバイスの形のログイン） */
+export type StreamProcess = {
+  /** 標準出力と標準エラーのかたまりを受ける */
+  onOutput(listener: (text: string) => void): void;
+  write(text: string): void;
+  kill(): void;
+  /** 終了コード。起動できなければ投げる（コマンドが無ければ `code: "ENOENT"`） */
+  readonly exited: Promise<number>;
+};
+export type StreamRunner = (args: readonly string[]) => StreamProcess;
+
+/** 本物の実行器 */
+export function createStreamRunner(command: string): StreamRunner {
+  return (args) => {
+    const child = spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"] });
+    const listeners: ((text: string) => void)[] = [];
+    const emit = (chunk: Buffer): void => {
+      for (const listener of listeners) listener(chunk.toString("utf8"));
+    };
+    child.stdout.on("data", emit);
+    child.stderr.on("data", emit);
+    child.stdin.on("error", () => undefined);
+    const exited = new Promise<number>((resolve, reject) => {
+      child.on("error", reject);
+      child.on("close", (code) => resolve(code ?? 1));
+    });
+    return {
+      onOutput: (listener) => listeners.push(listener),
+      write: (text) => child.stdin.write(text),
+      kill: () => child.kill("SIGKILL"),
+      exited,
+    };
+  };
+}

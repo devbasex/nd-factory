@@ -146,7 +146,7 @@ const laneListRow = z.strictObject({
   offline_since: at.nullable(),
   // 取り消しを求めて、マシンで止まるのを待っている
   canceling: z.boolean(),
-  // 呼んだ人が続きから流せるか（止まったレーンの、マシンの持ち主本人のログイン）
+  // 呼んだ人が続きから流せるか。続ける操作をやめたので（#632 の段 2）、いつも偽を返す。前の画面が読むので、廃止の最後の段まで項目を残す
   can_resume: z.boolean(),
   updated_at: at,
   version,
@@ -215,6 +215,10 @@ const RUN_REASONS = [
   { code: "ndf_unusable", status: 409, when: "always" },
 ] as const;
 
+// 始めると続けるのをやめた（#632 の段 2）。開発はセッションのキュー（`ndf queue`）が流すので、画面は新しいセッションへ案内する。
+// 入力と結果の形は、廃止の最後の段で操作ごと消すまで残す（docs/nd-factory/detail/sprints.md の「段取り」）
+const SPRINTS_RETIRED = { code: "sprints_retired", status: 409, when: "always" } as const;
+
 // 始めるの入力欄。machine_id はレーンを流す自分のマシン、title はスプリントの題（省けば課題の番号から作る）、issues は選んだ課題（1〜20 件）、lanes はレーンの間の順（after は前に終わっているべきレーンのリポジトリ）。
 // lanes を省くか after を空にしたレーンは並列に動く。輪になる順は API が 400 item_invalid で拒む
 const START_FIELDS = z.strictObject({
@@ -265,7 +269,7 @@ export const SPRINT_OPERATIONS = [
       edge: [list([{ ...CANDIDATES[0]!, title: "t".repeat(256), rank: null }])],
     },
   }),
-  // 始められるのはマシンの持ち主本人のログインだけで、委任のアイテムは 403 human_only にする
+  // 始められるのはマシンの持ち主本人のログインだけで、委任のアイテムは 403 human_only にする。今は持ち主にも sprints_retired を返す
   write("sprints.create", ["F8"], "run", { ...IDEMPOTENT, humanOnly: "per_item" }, {
     fields: START_FIELDS,
     item: itemWith(START_FIELDS, { project_id: idOf("prj"), idempotency_key: uuidValue }),
@@ -277,7 +281,7 @@ export const SPRINT_OPERATIONS = [
     ],
     // 使える量の判定の理由は権限の喪失を示さない（docs/nd-factory/detail/contracts.md の「エラーの形」）。
     // 割り当ての移しと資格情報の差し替えの間は 409（I20）。issue_in_progress は同じ課題の終わっていないレーンがある（I7）
-    reasons: [...RUN_REASONS, { code: "inference_not_allowed", status: 403, when: "always", keepsAccess: true }, REPO_NOT_IN_PROJECT, { code: "issue_in_progress", status: 409, when: "always" }],
+    reasons: [...RUN_REASONS, { code: "inference_not_allowed", status: 403, when: "always", keepsAccess: true }, REPO_NOT_IN_PROJECT, { code: "issue_in_progress", status: 409, when: "always" }, SPRINTS_RETIRED],
     examples: {
       normal: CREATED_SPRINTS.map((s) => one({ sprint_id: s.sprint_id, project_id: s.project_id })),
       edge: [],
@@ -345,13 +349,13 @@ export const SPRINT_OPERATIONS = [
       edge: [list([{ ...PROGRESS_EVENTS[0]!, step: "s".repeat(64) }])],
     },
   }),
-  // 止まったレーンの、終わっていない課題だけを続きから流す。新しいスプリントを作らず、マシンの持ち主本人のログインだけが押せる
+  // 止まったレーンの、終わっていない課題だけを続きから流す。新しいスプリントを作らず、マシンの持ち主本人のログインだけが押せる。今は sprints_retired を返す
   human("lanes.resume", ["F13"], "lanes.list", IDEMPOTENT, {
     item: z.strictObject({ project_id: idOf("prj"), sprint_id: idOf("spr"), lane_id: idOf("lane"), version, idempotency_key: uuidValue }),
     sameTarget: ["lane_id"],
     result: okItem(z.strictObject({ lane_id: idOf("lane"), state: laneState, version })),
     after: [{ read: "lanes.list", target: "item.sprint_id" }],
-    reasons: [...RUN_REASONS],
+    reasons: [...RUN_REASONS, SPRINTS_RETIRED],
     examples: {
       normal: [one({ lane_id: RESUMED_LANE.lane_id, state: RESUMED_LANE.state, version: RESUMED_LANE.version })],
       edge: [],

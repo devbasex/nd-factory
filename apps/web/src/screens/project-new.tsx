@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { generatePath, useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -11,6 +11,8 @@ import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
+import { unregisteredRepos } from "./local/new-session.ts";
+import { SessionFeedContext } from "./local/session-feed.ts";
 import { INSTALLATION_STATES } from "./project-new-github.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -54,8 +56,12 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const installations = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  // 登録の候補は、使える導入の対象のリポジトリ
-  const candidates = installations === null ? [] : [...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))];
+  // このチームのプロジェクトに登録済みのリポジトリ（枠が読んだもの）
+  const feed = useContext(SessionFeedContext);
+  const teamProjects = new Set(feed.projects.filter((p) => p.team_id === teamId).map((p) => p.project_id));
+  const registered = feed.repositories.filter((r) => teamProjects.has(r.project_id)).map((r) => r.github_repo);
+  // 登録の候補は、使える導入の対象のリポジトリのうち、まだプロジェクトに無いもの
+  const candidates = installations === null ? [] : unregisteredRepos([...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))], registered);
   const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
 
   const choosePrimary = (repo: string) => {

@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
 import { auditKey, auditRow } from "../../src/rows/audit.ts";
-import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow } from "../../src/rows/decisions.ts";
+import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow, openApprovalKey, openApprovalRow } from "../../src/rows/decisions.ts";
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
@@ -9,6 +9,10 @@ import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInsta
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
+  authLoginKey,
+  authLoginRow,
+  authStatesKey,
+  authStatesRow,
   chunkKey,
   chunkRow,
   connectionKey,
@@ -17,6 +21,8 @@ import {
   localInputRow,
   sessionContainerKey,
   sessionContainerRow,
+  sessionQueueKey,
+  sessionQueueRow,
   localSessionKey,
   localSessionRow,
   machineCountKey,
@@ -368,6 +374,57 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       updated_at: AT,
     },
   },
+  session_queue: {
+    schema: sessionQueueRow,
+    keyOf: sessionQueueKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      session_id: id("ses", 1),
+      queue: { status_version: "1", state: "running", concurrency: 5, running: 1, items: [], runs: [] },
+      received_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  auth_login: {
+    schema: authLoginRow,
+    keyOf: authLoginKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      login_id: id("aul", 1),
+      kind: "claude",
+      name: "main",
+      state: "sent",
+      url: "https://claude.example.com/oauth/authorize",
+      user_code: null,
+      public_key: `B${"A".repeat(86)}`,
+      sealed: { epk: `B${"A".repeat(86)}`, iv: "A".repeat(16), data: "A".repeat(40) },
+      problem: null,
+      created_at: AT,
+      updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  auth_states: {
+    schema: authStatesRow,
+    keyOf: authStatesKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      items: [{ kind: "claude", name: "main", state: "ready", usage_percent: 10, resets_at: AT }],
+      reported_at: AT,
+    },
+  },
   usage_month: {
     schema: usageMonthRow,
     keyOf: usageMonthKey,
@@ -497,6 +554,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: approvalRefKey,
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, approval_id: APR, project_id: PRJ },
+  },
+  open_approval: {
+    schema: openApprovalRow,
+    keyOf: openApprovalKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: id("ses", 9), digest: SHA, approval_id: APR, project_id: PRJ },
   },
   approval_material: {
     schema: materialPartRow,

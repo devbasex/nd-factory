@@ -22,10 +22,12 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { handleAuthReply, type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useWriter } from "./shared/use-writer.ts";
+import { SprintsRetired } from "./sprints.tsx";
 import type { SubmitContext, UnconfirmedWrite, WriteOutcome, Writer } from "./shared/write.ts";
 
 // R4 スプリントを始める。課題の候補から 20 件までを選び、レーンを流す自分のマシン・レーンの計画・使える量を見て始める
-// （web-screens.md の「決めたことと理由」）。始めるはつながってから押す操作で、確定すると R5 へ移る
+// （web-screens.md の「決めたことと理由」）。始めるはつながってから押す操作で、確定すると R5 へ移る。
+// 始めるのはやめたので（#632 の段 2）、API は sprints_retired で断る。画面は、新しいセッションへの案内を上に出す
 
 type Candidate = ListRow<"issue_candidates.list">;
 type UsageOp = Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>;
@@ -658,6 +660,7 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   return (
     <>
       <TopBar title={t("routes.sprintStart.title")} description={projectNameOf(frame, projectId)} />
+      <SprintsRetired />
       {teamOfProject === null ? null : <TeamReads key={teamOfProject} teamId={teamOfProject} client={client} io={io} returnTo={returnTo} onChange={onTeam} />}
       {body}
       <ConfirmDialog

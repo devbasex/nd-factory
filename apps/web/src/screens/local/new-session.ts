@@ -1,0 +1,116 @@
+import type { ListRow } from "../../app/operations.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+
+// 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、画面を持たない判定。
+// 選べるマシンと選べない理由・リポジトリの状態・勧める作業を決める
+
+type MachineRow = ListRow<"machines.list">;
+type ContainerRow = ListRow<"session_containers.list">;
+
+/** マシンを選べない理由。null は選べる */
+export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "teamOff";
+
+export type MachineChoice = { machine: MachineRow; block: MachineBlock | null };
+
+// 理由は、直す順（つながる → 動作環境 → 使用するチーム）の最初の 1 つだけを出す
+function blockOf(machine: MachineRow, teamId: string | null): MachineBlock | null {
+  if (machine.state === "pending" || machine.state === "suspended") return machine.state;
+  if (machine.state !== "online") return "offline";
+  if (machine.paused) return "paused";
+  if (machine.runtime_outdated) return "outdated";
+  // containers と enabled_team_ids は、この項目ができる前に端末へ置いた写しには無い
+  const containers = machine.containers ?? null;
+  if (containers === null) return "dockerUnknown";
+  if (containers === "docker_unavailable") return "dockerUnavailable";
+  if (containers === "docker_too_old") return "dockerTooOld";
+  const enabled = machine.enabled_team_ids ?? null;
+  if (teamId !== null && enabled !== null && !enabled.includes(teamId)) return "teamOff";
+  return null;
+}
+
+/** 選べるマシンを、空いているメモリの多い順に先に並べ、選べないマシンを理由と後に並べる。teamId はプロジェクトのチーム */
+export function machineChoices(machines: readonly MachineRow[], teamId: string | null): MachineChoice[] {
+  const free = (m: MachineRow) => m.free_memory_bytes ?? -1;
+  return machines
+    .map((machine) => ({ machine, block: blockOf(machine, teamId) }))
+    .sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || free(b.machine) - free(a.machine) || a.machine.name.localeCompare(b.machine.name));
+}
+
+/** 理由の文言のキー */
+export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
+  offline: "local.start.block.offline",
+  pending: "local.start.block.pending",
+  suspended: "local.start.block.suspended",
+  paused: "local.start.block.paused",
+  outdated: "local.start.block.outdated",
+  dockerUnknown: "local.start.block.dockerUnknown",
+  dockerUnavailable: "local.start.block.dockerUnavailable",
+  dockerTooOld: "local.start.block.dockerTooOld",
+  teamOff: "local.start.block.teamOff",
+};
+
+/** 空いているメモリを GB で出す（小数 1 桁）。知らせていなければ null */
+export const freeGb = (machine: MachineRow): string | null => (machine.free_memory_bytes == null ? null : (machine.free_memory_bytes / 1024 ** 3).toFixed(1));
+
+/** プロジェクトの作成の候補。もうプロジェクトに登録したリポジトリは出さない（大文字と小文字は区別しない） */
+export function unregisteredRepos(candidates: readonly string[], registered: readonly string[]): string[] {
+  const taken = new Set(registered.map((name) => name.toLowerCase()));
+  return candidates.filter((name) => !taken.has(name.toLowerCase()));
+}
+
+// ---- 開始の画面 ----
+
+/** リポジトリの状態。unknown は判定できない */
+export type RepoSituation =
+  | { kind: "ndfMissing" }
+  | { kind: "noIssues" }
+  | { kind: "openIssues"; count: number }
+  | { kind: "interrupted"; container: ContainerRow }
+  | { kind: "runningElsewhere"; container: ContainerRow }
+  | { kind: "unknown" };
+
+export type SituationFacts = {
+  // 開いているセッションのコンテナ
+  self: Pick<ContainerRow, "session_id" | "repository">;
+  // 自分のすべてのマシンのセッションのコンテナ。読めていなければ null
+  containers: readonly ContainerRow[] | null;
+  // NDF の設定がリポジトリにあるか。読めなければ null
+  ndf: boolean | null;
+  // 開いている Issue の数。読めなければ null
+  openIssues: number | null;
+};
+
+const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** 状態を、ほかのセッションの様子 → NDF の設定 → Issue の順に決める。決めるのに要る値が読めなければ unknown */
+export function repoSituation({ self, containers, ndf, openIssues }: SituationFacts): RepoSituation {
+  if (containers === null) return { kind: "unknown" };
+  const others = containers.filter((c) => c.session_id !== self.session_id && sameRepo(c.repository, self.repository));
+  const running = others.find((c) => c.state === "running");
+  if (running !== undefined) return { kind: "runningElsewhere", container: running };
+  const stopped = others.find((c) => c.state === "stopped");
+  if (stopped !== undefined) return { kind: "interrupted", container: stopped };
+  if (ndf === false) return { kind: "ndfMissing" };
+  if (openIssues === null) return { kind: "unknown" };
+  return openIssues === 0 ? { kind: "noIssues" } : { kind: "openIssues", count: openIssues };
+}
+
+/** 勧める作業。prompt は入力欄に入れる文、open はほかのセッションへ移ること、resume は止めたセッションを再開すること */
+export type Suggestion = { title: MessageKey; note: MessageKey; action: { prompt: MessageKey } | { open: ContainerRow } | { resume: ContainerRow } };
+
+type Known = Exclude<RepoSituation["kind"], "unknown">;
+const keysOf = <K extends Known>(kind: K) => ({ heading: `local.start.suggest.${kind}.heading`, title: `local.start.suggest.${kind}.title`, note: `local.start.suggest.${kind}.note` }) as const;
+
+/** 状態ごとの、見出しと勧める作業 1 つ。unknown では勧めない */
+export function suggestionFor(situation: RepoSituation): { heading: MessageKey; suggestion: Suggestion } | null {
+  if (situation.kind === "unknown") return null;
+  const { heading, title, note } = keysOf(situation.kind);
+  let action: Suggestion["action"];
+  if (situation.kind === "interrupted") action = { resume: situation.container };
+  else if (situation.kind === "runningElsewhere") action = { open: situation.container };
+  else action = { prompt: `local.start.suggest.${situation.kind}.prompt` };
+  return { heading, suggestion: { title, note, action } };
+}
+
+/** ほかの作業（1 件だけ実装・調査・相談・質問）。押すと文を入力欄に入れる */
+export const OTHER_WORK = ["one", "investigate", "consult", "question"] as const;

@@ -1,0 +1,180 @@
+import { useContext, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { useI18n } from "../../i18n/context.ts";
+import { reasonKey } from "../../i18n/translate.ts";
+import { Button } from "../../ui/button.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
+import { TopBar } from "../../ui/top-bar.tsx";
+import { useForegroundPolling } from "../shared/foreground-polling.ts";
+import { useSettingsAction } from "../shared/settings-action.ts";
+import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { preparingPath } from "./new-session-dialog.tsx";
+import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
+import { SessionFeedContext } from "./session-feed.ts";
+import { sessionPath } from "./session-nav.tsx";
+
+// 新しいセッションの準備の段階（R17 の会話の場所）と、準備が終わった後の開始の画面
+// （docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）
+
+type LocalClient = RouteClient<"R17">;
+type ContainerRow = ListRow<"session_containers.list">;
+type SessionRow = ListRow<"local_sessions.list">;
+
+const POLL_MS = 2000;
+// 始めるときと再開するときに順に進む段階
+const START_STEPS = ["image", "access", "container", "repository", "claude"] as const;
+
+const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readonly T[] | null => {
+  if (reply.kind !== "response" || !reply.result.ok) return null;
+  const first = reply.result.results[0] as { ok: boolean; items?: readonly T[] } | undefined;
+  return first?.ok === true ? (first.items ?? []) : null;
+};
+
+type PrepareProps = { client: LocalClient; io: ScreenIo; machineId: string; sessionId: string };
+
+/** 準備の段階。動き始めたら、そのコンテナの会話へ移る */
+export function SessionPreparing({ client, io, machineId, sessionId }: PrepareProps) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [row, setRow] = useState<ContainerRow | null | "loading">("loading");
+  const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, sessionId), failed: "local.answer.actionFailed", reload: () => {} });
+  const online = io.online();
+
+  useForegroundPolling(async () => {
+    const rows = firstItems<ContainerRow>(await client.call("session_containers.list", [{ machine_id: machineId as never }]));
+    if (rows === null) throw new Error("read");
+    const found = rows.find((r) => r.session_id === sessionId) ?? null;
+    setRow(found);
+    if (found?.state !== "running") return;
+    // 会話の置き場の ID は、セッションのコンテナの ID にそろえてある
+    const sessions = firstItems<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never }]));
+    const session = sessions?.find((s) => s.container_id === sessionId && s.agent_id === null && s.role === "organizer");
+    if (session !== undefined) void navigate(sessionPath(session), { replace: true });
+  }, POLL_MS);
+
+  const resume = () => action.run("session_containers.resume", {}, { ids: { machine_id: machineId, session_id: sessionId } }, "local.start.started");
+  const head = <TopBar title={t("local.start.title")} />;
+  if (row === "loading") return head;
+  if (row === null) {
+    return (
+      <>
+        {head}
+        <p className="nd-note" data-part="prep-not-found">
+          {t("local.start.prep.notFound")}
+        </p>
+      </>
+    );
+  }
+  const failed = row.state === "failed";
+  const at = row.step === null ? -1 : START_STEPS.indexOf(row.step as (typeof START_STEPS)[number]);
+  return (
+    <div className="nd-local-session" data-state="preparing" data-container-state={row.state}>
+      {head}
+      <section className="nd-wl" aria-live="polite">
+        <h2>{t(failed ? "local.start.prep.failed" : row.state === "stopped" ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
+        {failed || row.state === "stopped" ? null : <p className="nd-note">{t("local.start.prep.lead")}</p>}
+        <ol className="nd-prep-steps">
+          {START_STEPS.map((step, i) => {
+            const done = row.state === "running" || i < at;
+            const current = i === at && !done;
+            const tone = done ? "done" : current ? (failed ? "failed" : "running") : "pending";
+            const label = done ? "local.start.prep.done" : current && failed ? "local.start.prep.failed" : current ? "local.start.prep.current" : "local.start.prep.waiting";
+            return (
+              <li key={step} data-step={step} data-step-state={tone}>
+                <StatusBadge tone={tone} labelKey={label} /> {t(`local.start.prep.step.${step}`)}
+              </li>
+            );
+          })}
+        </ol>
+        {failed && row.problem !== null ? (
+          <div role="alert" data-part="prep-problem" data-problem={row.problem.code}>
+            <p>{t(reasonKey(row.problem.code))}</p>
+            {row.problem.text === "" ? null : (
+              <details>
+                <summary>{t("local.start.prep.output")}</summary>
+                <pre className="nd-plain">{row.problem.text}</pre>
+              </details>
+            )}
+          </div>
+        ) : null}
+        {failed || row.state === "stopped" ? (
+          <p>
+            <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={resume}>
+              {t(failed ? "local.start.prep.retry" : "local.start.prep.resume")}
+            </Button>
+          </p>
+        ) : null}
+        <ActionNotes action={action} online={online} />
+        <BlindDialog action={action} />
+      </section>
+    </div>
+  );
+}
+
+type StartProps = { client: LocalClient; machineId: string; containerId: string; onFill: (text: string) => void };
+
+/** 開始の画面。会話にまだ人の発言が無い、画面から始めたセッションで出す。押すと文を入力欄に入れるだけで、送らない */
+export function SessionStartPanel({ client, machineId, containerId, onFill }: StartProps) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const feed = useContext(SessionFeedContext);
+  const self = feed.containers.find((c) => c.machine_id === machineId && c.session_id === containerId);
+  const [openIssues, setOpenIssues] = useState<number | null>(null);
+  const projectId = self?.project_id;
+  const repository = self?.repository;
+  useEffect(() => {
+    if (projectId === undefined || repository === undefined) return;
+    let alive = true;
+    void client.call("issue_candidates.list", [{ project_id: projectId as never, repository }]).then(
+      (reply) => {
+        const items = firstItems<unknown>(reply);
+        if (alive && items !== null) setOpenIssues(items.length);
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, projectId, repository]);
+
+  // 画面から始めたセッションでなければ出さない
+  if (self === undefined) return null;
+  // NDF の設定の有無を読む口はまだ無い（null は分からない）
+  const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, ndf: null, openIssues });
+  const found = suggestionFor(situation);
+  if (found === null) {
+    return (
+      <section className="nd-wl" data-part="start" data-situation="unknown">
+        <p className="nd-note">{t("local.start.unknown")}</p>
+      </section>
+    );
+  }
+  const { heading, suggestion } = found;
+  const press = (action: Suggestion["action"]) => {
+    if ("prompt" in action) onFill(t(action.prompt));
+    else {
+      const target = "open" in action ? action.open : action.resume;
+      const row = feed.rows.find((r) => r.row.machine_id === target.machine_id && r.row.container_id === target.session_id && r.row.agent_id === null);
+      void navigate(row !== undefined && "open" in action ? sessionPath(row.row) : preparingPath(target.machine_id, target.session_id));
+    }
+  };
+  return (
+    <section className="nd-wl" data-part="start" data-situation={situation.kind}>
+      <h2>{t(heading, situation.kind === "openIssues" ? { n: String(situation.count) } : {})}</h2>
+      <button type="button" className="nd-recommend" data-suggestion={situation.kind} onClick={() => press(suggestion.action)}>
+        <span className="nd-tag">{t("local.start.recommended")}</span>
+        <b>{t(suggestion.title)}</b>
+        <small>{t(suggestion.note)}</small>
+      </button>
+      <h3>{t("local.start.others")}</h3>
+      <div className="nd-other-work">
+        {OTHER_WORK.map((work) => (
+          <Button key={work} data-other={work} onClick={() => onFill(t(`local.start.other.${work}.prompt`))}>
+            {t(`local.start.other.${work}.title`)}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+}

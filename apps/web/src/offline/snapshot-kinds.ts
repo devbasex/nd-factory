@@ -33,6 +33,8 @@ const SNAPSHOT_KINDS = {
   "selected-team": { operations: [] },
   "team-places": { operations: [] },
   section: { operations: [] },
+  // セットアップを一度終えたこと（自分のセッションを一度でも読めた）。ステップが済んだかには使わない
+  "setup-done": { operations: [] },
 } satisfies Record<string, KindDef>;
 
 export type SnapshotKind = keyof typeof SNAPSHOT_KINDS;

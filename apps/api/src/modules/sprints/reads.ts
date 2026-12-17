@@ -5,6 +5,7 @@ import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { waitingApprovals } from "../decisions/waiting.ts";
 import { wakeMachines } from "../local/wake.ts";
 import { ONLINE_WINDOW_MS } from "../machines/limits.ts";
 import { readMachine } from "../machines/rows.ts";
@@ -118,7 +119,8 @@ function laneView(row: LaneRow, mine: boolean, offlineSince: string | null) {
     status_unreadable: row.status_unreadable,
     offline_since: offlineSince,
     canceling: isCanceling(row),
-    can_resume: mine && row.state === "stopped" && !isCanceling(row),
+    // 続ける操作はやめた（#632 の段 2）
+    can_resume: false,
     updated_at: row.updated_at,
     version: row.version,
   };
@@ -192,6 +194,9 @@ export async function visibleOpenLanes(deps: Pick<SprintModuleDeps, "visibleProj
 export const waitingCountsGetHandler =
   (deps: SprintModuleDeps): Handler =>
   async (_raw, ctx) => {
-    const waiting = (await visibleOpenLanes(deps, ctx)).reduce((sum, r) => sum + Number(r["waiting_issues"] ?? 0), 0);
+    const inLanes = (await visibleOpenLanes(deps, ctx)).reduce((sum, r) => sum + Number(r["waiting_issues"] ?? 0), 0);
+    // セッションの承認はレーンを持たないので、依頼の行から数える
+    const approvals = await Promise.all((await deps.visibleProjects(ctx.principal)).map((id) => waitingApprovals(ctx.db, id)));
+    const waiting = inLanes + approvals.flat().filter((row) => row.origin !== undefined).length;
     return { result: { ok: true, item: { waiting, stopped: 0 } }, writes: [] };
   };

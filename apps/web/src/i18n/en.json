@@ -14,9 +14,7 @@
   "nav": {
     "list": "Session list",
     "waitingList": "Waiting for approval",
-    "team": "Manage team {{name}}",
-    "waiting_one": "{{count}} item waiting",
-    "waiting_other": "{{count}} items waiting"
+    "team": "Manage team {{name}}"
   },
   "frame": {
     "teams": {
@@ -27,6 +25,22 @@
       "attention_other": "{{count}} need attention",
       "unread": "Teams are not loaded",
       "createProject": "Create a project in {{team}}"
+    },
+    "bell": {
+      "name": "Notifications",
+      "title": "Waiting for you",
+      "waiting_one": "{{count}} item waiting for you",
+      "waiting_other": "{{count}} items waiting for you",
+      "unread": "Not loaded",
+      "unreadList": "Items waiting for you are not loaded. They load once you are connected",
+      "empty": "Nothing is waiting for you",
+      "where": "{{session}} · {{machine}}",
+      "kinds": {
+        "approval": "Approval",
+        "question": "Question",
+        "failure": "Failed",
+        "login": "Log in again"
+      }
     },
     "account": {
       "title": "Account",
@@ -155,6 +169,9 @@
     },
     "machines": {
       "title": "Your machines"
+    },
+    "setup": {
+      "title": "Setup"
     }
   },
   "state": {
@@ -264,6 +281,7 @@
       "issues_unreadable": "The GitHub App cannot read issues in this repository. Approve its issue read permission on GitHub and include the repository",
       "issue_not_open": "No open issue was found. Check the number",
       "issue_in_progress": "Another sprint is already working on the same issue. Wait for it to finish or cancel it",
+      "sprints_retired": "Sprints can no longer be started or resumed. Start a new session from the session list",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
@@ -296,7 +314,11 @@
       "relaunch_limit": "ndf run kept ending unexpectedly and reached the relaunch limit. Fix the cause and then resume",
       "machine_lost": "The machine was removed, so the lane cannot continue",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
-      "unknown": "Something went wrong"
+      "unknown": "Something went wrong",
+      "login_in_progress": "A sign-in for the same target is in progress. Finish or cancel it first.",
+      "auth_name_required": "Enter an account name.",
+      "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
+      "login_closed": "This sign-in has already ended."
     }
   },
   "held": {
@@ -356,7 +378,9 @@
         "design": "Design approval",
         "merge": "Production merge approval",
         "other": "Approval",
-        "issueRequest": "Issue request"
+        "issueRequest": "Issue request",
+        "release": "Release confirmation",
+        "ask": "Question"
       },
       "actions": {
         "filter": "Filter by project"
@@ -437,16 +461,49 @@
         "githubUnread": "The size of the change and the CI result could not be read from GitHub.",
         "unknownFields": "Fields this screen does not know: {{names}}",
         "truncated": "Fields cut because they are long: {{names}}",
-        "ownerOnly": "Only the owner of the machine that runs this lane can answer."
+        "ownerOnly": "Only the owner of the machine running this can answer.",
+        "decide": "What to decide",
+        "behaviorChange": "Behavior change",
+        "before": "Before",
+        "after": "After",
+        "impact": "Affected areas",
+        "unverified": "Not verified",
+        "unverifiedImpact": "If it goes wrong: {{impact}}",
+        "rollback": "How to roll back",
+        "rollbackMinutes": "Takes about {{minutes}} min.",
+        "dataChanged": "Data is changed.",
+        "dataUnchanged": "No data is changed.",
+        "related": "Related material",
+        "userImpact": "Impact on users",
+        "features": "New features",
+        "fixes": "Fixes",
+        "compatibility": "Compatibility",
+        "levelReason": "Reason for the version",
+        "changes": "Size of the change",
+        "changeSize": "{{files}} files, +{{additions}} −{{deletions}} lines",
+        "codeDiff": "Open the code diff on GitHub",
+        "criteria": "Acceptance criteria",
+        "met": "Met",
+        "unmet": "Not met",
+        "ci": "CI",
+        "ciAt": "When approval was requested ({{head}}), {{passed}} passed.",
+        "ciFailed": "Failed: {{names}}",
+        "ciRunning": "Running: {{names}}",
+        "githubNow": "GitHub now:",
+        "review": "Review findings",
+        "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
+        "count_one": "{{count}}",
+        "count_other": "{{count}}"
       },
       "words": {
         "approved": "Approve",
-        "request_changes": "Request changes",
+        "request_changes": "Reject",
         "drop": "Drop this issue",
-        "rejected": "Reject"
+        "rejected": "Reject",
+        "reply": "Reply"
       },
       "actions": {
-        "confirmRequestChanges": "Confirm the request for changes",
+        "confirmRequestChanges": "Confirm rejection",
         "createIssue": "Create the issue",
         "skipIssue": "Do not create the issue"
       },
@@ -469,12 +526,42 @@
         "answer_unavailable": "The answer was not handed over because NDF on the machine is too old or its version could not be read. With an older version, a restart could approve the next step too. Update NDF to 12.2.4 or later and answer again, or in a terminal on the machine, move to the repository and run this",
         "approval_changed": "The answer was not handed over because the request changed after you read it",
         "launch_failed": "The answer could not be handed over on the machine. You can answer again"
+      },
+      "decide": {
+        "design": "Decide whether coding can start with this design.",
+        "merge": "Decide whether this change can be merged to production.",
+        "other": "Decide whether this step can go ahead.",
+        "release": "Decide whether to release with these contents.",
+        "ask": "Answer the question to decide how the conversation continues."
+      },
+      "tabs": {
+        "label": "Sections of the approval material",
+        "overview": "Overview",
+        "diff": "Diff",
+        "checks": "Checks",
+        "pulls": "Included PRs"
+      },
+      "told": {
+        "none": "None: {{detail}}",
+        "unavailable": "Could not be obtained: {{reason}}",
+        "unsupported": "This NDF does not report it",
+        "noneShort": "None",
+        "unavailableShort": "Could not be obtained"
+      },
+      "impact": {
+        "api": "API",
+        "data": "Data",
+        "config": "Configuration",
+        "changed": "Changes",
+        "unchanged": "No change",
+        "unchecked": "Not checked"
       }
     },
     "sprints": {
       "actions": {
-        "start": "Start a sprint"
+        "openSessions": "Open the session list"
       },
+      "retired": "Sprints can no longer be started. Development now runs in the queue of a new session",
       "empty": "This project has no sprints yet",
       "states": {
         "running": "Running",
@@ -506,7 +593,7 @@
         "statusUnreadable": "The progress format of NDF on the machine is newer than this service. Showing the last known state",
         "unmet": "Remaining acceptance criteria",
         "offlineSince": "The machine is not connected. Last seen",
-        "resumeByOwner": "The owner of the machine can resume this lane",
+        "resumeInSession": "Continue this work in a new session",
         "attach": "Command to attach to the running screen from a terminal on the machine",
         "configDir": "Claude config directory in use",
         "resetsAt": "Resets at",
@@ -547,8 +634,7 @@
       },
       "actions": {
         "cancel": "Cancel",
-        "older": "Load older events",
-        "resume": "Resume"
+        "older": "Load older events"
       },
       "cancel": {
         "title": "Cancel the sprint",
@@ -561,9 +647,7 @@
         "ended": "This sprint has already ended. The current state was reloaded",
         "changed": "The sprint has changed. The current state was reloaded",
         "failed": "Could not cancel",
-        "started": "Sprint started",
-        "resumed": "Resuming. The lane starts when the machine connects",
-        "resumeFailed": "Could not resume the lane"
+        "started": "Sprint started"
       },
       "eventKinds": {
         "assigned": "Assigned to the machine",
@@ -783,6 +867,15 @@
           "offBody": "New development for projects of {{team}} can no longer start on {{machine}}. In sprints, running lanes continue until they finish and waiting lanes do not start. To stop them, cancel the sprint on its screen",
           "offKeep": "Continue until they finish",
           "offStop": "Stop (conversations and work are kept)"
+        },
+        "concurrency": {
+          "help": "The number of issues run at the same time. Issues waiting for approval and failed ones are not counted.",
+          "machineHelp": "The limit for the whole machine prevents running out of memory. Usually adjust only the limit per container. Leave it empty to use the default (20, or \"memory available to Docker (GB) − 4\" on machines with little memory).",
+          "keepRunning": "Lowering it does not stop running issues. Issues resumed by an approval, an answer or a check keep running over the limit, and no new ones start meanwhile.",
+          "save": "Save",
+          "saved": "Saved the concurrency limit",
+          "value": "Per container {{container}} ・ whole machine {{machine}}",
+          "valueAuto": "Per container {{container}} ・ whole machine automatic"
         },
         "laneRepos": "Repositories allowed to be developed from the screen",
         "laneConcurrency": "Issues at a time: {{count}}",
@@ -1168,6 +1261,73 @@
       "actions": {
         "older": "Read older records"
       }
+    },
+    "setup": {
+      "welcome": "Welcome to nd-factory",
+      "joinedTitle": "You joined {{team}}",
+      "doneTitle": "Setup is complete",
+      "lead_one": "{{count}} step left before you can start developing. You can close this page and pick up where you left off.",
+      "lead_other": "{{count}} steps left before you can start developing. You can close this page and pick up where you left off.",
+      "doneLead": "Start developing at any time from \"New session\" on the left.",
+      "progress": "{{done}} of {{total}} steps done",
+      "blocked": "Available after \"{{step}}\"",
+      "separator": ", ",
+      "states": {
+        "done": "Done",
+        "open": "Ready",
+        "blocked": "Waiting"
+      },
+      "steps": {
+        "team": {
+          "title": "Create a team",
+          "lead": "Projects, members and spending are managed per team. Create one even if you work alone.",
+          "invited": "If you were invited, do not create a team. Open the invitation link you received from the owner."
+        },
+        "join": {
+          "title": "Join a team",
+          "value": "Teams you joined: {{teams}}"
+        },
+        "github": {
+          "title": "Connect GitHub",
+          "lead": "Install the GitHub App and choose the repositories to develop in. You do this in \"GitHub connection\" in the settings, then come back with \"Setup\" on the left.",
+          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait.",
+          "action": "Connect GitHub"
+        },
+        "machine": {
+          "title": "Register a machine",
+          "lead": "Claude sessions run in containers on your machine. Register one computer or a server you can reach over SSH.",
+          "terminal": "This is the only time you use a terminal: you run one command.",
+          "action": "Register a machine",
+          "fix": "Fix the environment"
+        },
+        "auth": {
+          "title": "Set up NDF authentication",
+          "lead": "NDF needs these to run on your machine. GitHub and a Claude account are required, and you only approve them in the browser.",
+          "action": "Set up authentication"
+        },
+        "session": {
+          "title": "Start your first session",
+          "lead": "Choose a repository and start a session. After it starts, it suggests what to do first based on the repository.",
+          "action": "Start a session"
+        }
+      },
+      "later": {
+        "title": "You can set these up later",
+        "open": "Settings",
+        "notifications": "Get notifications",
+        "notificationsLead": "Be notified of approval requests, failures and completions",
+        "members": "Invite members",
+        "membersLead": "Create an invitation link and share it",
+        "spendCap": "Set a monthly cap",
+        "spendCapLead": "New runs stop when the cap is reached",
+        "logins": "Add a sign-in method",
+        "loginsLead": "Sign in with either Google or GitHub"
+      },
+      "entry": {
+        "title": "Setup",
+        "left_one": "{{count}} step left",
+        "left_other": "{{count}} steps left"
+      }
     }
   },
   "fields": {
@@ -1225,6 +1385,12 @@
         "required": "Write why you request changes",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
+      },
+      "option": {
+        "label": "Chosen option",
+        "required": "Choose an option or write a reply",
+        "tooLong": "The option name is too long",
+        "invalid": "Choose the option again"
       }
     },
     "sprints_cancel": {
@@ -1489,6 +1655,17 @@
         "invalid": "Choose again what to do with running sessions"
       }
     },
+    "machine_concurrency_update": {
+      "container": {
+        "label": "Per container",
+        "required": "Enter the limit per container",
+        "invalid": "Enter a whole number from 1 to 64"
+      },
+      "machine": {
+        "label": "Whole machine",
+        "invalid": "Enter a whole number from 1 to 64, or leave it empty"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "Monthly cap",
@@ -1642,7 +1819,9 @@
       "failed": "Not delivered. The question was answered in the terminal first or has closed",
       "sent": "Answer sent",
       "withdrawn": "Answer withdrawn",
-      "actionFailed": "Could not send"
+      "actionFailed": "Could not send",
+      "ask": "Ask about it",
+      "askDraft": "A question about \"{{question}}\": "
     },
     "session": {
       "flow": "Local conversation",
@@ -1708,9 +1887,7 @@
         "machine": "By machine"
       },
       "new": {
-        "action": "New session",
-        "body": "Start Claude Code on a registered machine and the session appears in the list. Starting one from this screen is coming soon",
-        "machines": "Open machines"
+        "action": "New session"
       },
       "empty": "No sessions",
       "emptyTeam": "No sessions for this team",
@@ -1729,6 +1906,110 @@
       "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
       "unassigned_other": "{{count}} sessions with no known team are listed under \"All teams\"",
       "showAll": "Show all teams"
+    },
+    "start": {
+      "title": "New session",
+      "project": "Project",
+      "repository": "Repository",
+      "branch": "Branch",
+      "branchNote": "Leave empty to start on the repository's default branch",
+      "machine": "Machine",
+      "free": "{{gb}} GB memory free",
+      "freeUnknown": "Free memory unknown",
+      "lead": "A dedicated container is created on the selected machine and a Claude session starts in it",
+      "publicNote": "In public repositories, only issues created by people with write access to the repository are developed",
+      "createProject": "Create project",
+      "noProjects": "This team has no projects. Choose a repository and create a project",
+      "noMachines": "No machine can be selected. Fix the reasons in the machine settings",
+      "machines": "Open machines",
+      "start": "Start",
+      "started": "Preparation started",
+      "block": {
+        "offline": "Not connected",
+        "pending": "Registration is not finished",
+        "suspended": "Suspended",
+        "paused": "Paused",
+        "outdated": "nd runtime is outdated",
+        "dockerUnknown": "Environment unknown. Update the nd runtime",
+        "dockerUnavailable": "Docker is not available",
+        "dockerTooOld": "Docker is too old (26 or later is required)",
+        "teamOff": "Use for this team is turned off"
+      },
+      "prep": {
+        "heading": "Preparing the session",
+        "lead": "The first time, getting the image takes a few minutes. Preparation continues even if you close this screen",
+        "failed": "Preparation failed",
+        "stopped": "This session is stopped",
+        "retry": "Retry",
+        "resume": "Resume",
+        "output": "End of the output",
+        "done": "Done",
+        "current": "In progress",
+        "waiting": "Waiting",
+        "notFound": "The preparation of this session was not found",
+        "opening": "Preparation finished. Opening the conversation",
+        "step": {
+          "image": "Prepare the image",
+          "access": "Check access to the repository",
+          "container": "Create the container",
+          "repository": "Clone the repository",
+          "claude": "Start Claude",
+          "stop": "Stop",
+          "delete": "Delete"
+        }
+      },
+      "unknown": "The state of the repository could not be determined. Write what you want in the input box and send it",
+      "recommended": "Recommended",
+      "others": "Start other work",
+      "filled": "The instruction was put in the input box. Edit it, then send it",
+      "suggest": {
+        "ndfMissing": {
+          "heading": "This repository has no NDF settings yet",
+          "title": "Set up NDF",
+          "note": "Review the proposed settings, then a PR is created",
+          "prompt": "Set up NDF in this repository. Show me the proposed settings, and create a PR after I confirm them."
+        },
+        "noIssues": {
+          "heading": "There are no issues to develop yet",
+          "title": "Discuss what you want to build",
+          "note": "Sort out requirements → create issues → start development",
+          "prompt": "I have something new to build. Ask me questions to sort out the requirements, then split it into issues and create them."
+        },
+        "openIssues": {
+          "heading": "There are issues not started yet ({{n}})",
+          "title": "Start developing the issues",
+          "note": "A proposed order is made, and development starts after you confirm it",
+          "prompt": "Sort out the issues not started yet and show me a proposed order. Start development after I confirm it."
+        },
+        "interrupted": {
+          "heading": "There is an interrupted queue",
+          "title": "Resume the stopped session",
+          "note": "Continue from where it was interrupted"
+        },
+        "runningElsewhere": {
+          "heading": "Another session is running the queue",
+          "title": "Open that session",
+          "note": "Check progress and give instructions to the queue there"
+        }
+      },
+      "other": {
+        "one": {
+          "title": "Implement one specific issue",
+          "prompt": "Implement issue #."
+        },
+        "investigate": {
+          "title": "Investigate a bug",
+          "prompt": "Investigate the cause of the following bug."
+        },
+        "consult": {
+          "title": "Discuss a new feature",
+          "prompt": "I want to add a new feature. Sort out the requirements."
+        },
+        "question": {
+          "title": "Ask about the code",
+          "prompt": "Explain the structure of this repository."
+        }
+      }
     },
     "machines": {
       "title": "Local machines",
@@ -1775,7 +2056,7 @@
       "label": "Message to your local Claude Code",
       "send": "Send",
       "withdraw": "Withdraw",
-      "note": "You cannot grant permission or approval here. Answer on the question card or in your terminal",
+      "note": "Writing here does not grant permission or approval. Answer on the question or approval card, or in your terminal",
       "pending": "Waiting",
       "claimed": "Delivering to your machine",
       "delivered": "Delivered to your local Claude Code",
@@ -1793,8 +2074,131 @@
       "queue": "Queue",
       "run": "Run details",
       "approval": "Approval material",
-      "question": "Decision material",
-      "soon": "This content is not ready yet"
+      "question": "Decision material"
+    },
+    "approval": {
+      "card": "Approval card: {{title}}",
+      "read": "Read the approval material",
+      "ask": "Ask a question",
+      "askDraft": "I have a question about the approval material for \"{{title}}\".",
+      "band_one": "{{count}} waiting for approval",
+      "band_other": "{{count}} waiting for approval",
+      "waiting": "Waiting for approval",
+      "empty": "No approval is waiting in this conversation.",
+      "noRun": "This run was not found"
+    },
+    "queue": {
+      "band": {
+        "open": "Open the queue",
+        "approval": "Awaiting approval {{count}}",
+        "failed": "Failed {{count}}",
+        "running": "Running {{count}}",
+        "waiting": "Waiting {{count}}",
+        "none": "No queue"
+      },
+      "group": {
+        "approval": "Awaiting approval",
+        "failed": "Failed",
+        "running": "Running",
+        "paused": "Paused",
+        "waiting": "Waiting",
+        "other": "Other states",
+        "done": "Done"
+      },
+      "slots": "Running at once {{running}} / {{limit}}",
+      "slotsNoLimit": "Running at once {{running}}",
+      "over": "Over the limit for now because resumed Issues are running",
+      "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
+      "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf queue --resume in the terminal, to continue from where it paused",
+      "empty": "This session has no queue. Ask in the conversation to develop Issues, or run ndf queue --detach in the terminal, to start one. Running and waiting Issues appear here",
+      "position": "No. {{n}}",
+      "received": "Last read",
+      "reason": "Reason: {{reason}}",
+      "result": {
+        "running": "Running",
+        "queued": "Waiting",
+        "blocked": "Waiting for other Issues",
+        "locked": "Running on another machine",
+        "answered": "Answer not yet passed on",
+        "asking": "Awaiting approval",
+        "release": "Awaiting a release decision",
+        "stuck": "Failed",
+        "repeated": "Stopped after the same failure repeated",
+        "auth_stopped": "Stopped because sign-in expired",
+        "verifying": "Awaiting verification",
+        "done": "Done",
+        "lost": "Ended partway",
+        "paused": "Paused",
+        "skipped_closed": "Skipped because it was closed"
+      },
+      "wait": {
+        "slot": "Waiting for a free slot",
+        "blocked_by": "Waiting for {{issues}} to finish",
+        "account_limit": "Waiting for account limits",
+        "auth": "Waiting for sign-in to be fixed",
+        "paused": "Paused",
+        "other_machine": "Running on another machine"
+      },
+      "run": {
+        "back": "Back to the queue",
+        "cost": "Cost",
+        "started": "Started",
+        "updated": "Last change",
+        "step": "Current step: {{step}}",
+        "steps": "Steps",
+        "noSteps": "This NDF version does not report progress per step. Only the current step and state are shown",
+        "output": "End of the failed step's output",
+        "truncated": "Earlier output was cut",
+        "retries": "Retried {{count}} times",
+        "duration": "{{m}} min {{s}} s",
+        "pr": "PR #{{pr}}",
+        "notFound": "This run is not in the session's queue"
+      },
+      "step": {
+        "done": "Done",
+        "running": "Running",
+        "failed": "Failed",
+        "waiting": "Awaiting approval",
+        "pending": "Not started",
+        "skipped": "Skipped"
+      }
+    },
+    "ask": {
+      "card": "Question card: {{title}}",
+      "read": "Read the decision material",
+      "decide": "What to decide",
+      "blocked": "Why this is asked",
+      "findings": "What was found",
+      "options": "Options and what each changes",
+      "recommended": "Recommended",
+      "recommendation": "Recommended: {{option}}",
+      "reason": "Why it is recommended",
+      "changesIf": "When the recommendation would change",
+      "reversible": "Can it be changed later",
+      "notTold": "Not given",
+      "compare": "Aspect",
+      "changes": "What changes",
+      "sample": "Example",
+      "evidenceKinds": {
+        "file": "File",
+        "issue": "Issue or PR",
+        "output": "Command output"
+      },
+      "command": "Command: {{command}}",
+      "clipped": "The excerpt was cut at the size limit",
+      "redacted": "Values that look like secrets were hidden",
+      "openGithub": "Open on GitHub",
+      "tabs": {
+        "label": "Decision material sections",
+        "overview": "Overview",
+        "compare": "Compare options",
+        "evidence": "Evidence"
+      },
+      "answer": "Reply",
+      "noOption": "No option (reply in text only)",
+      "note": "Reply text (optional)",
+      "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval card",
+      "answeredOption": "Chosen option"
     }
   },
   "externalLink": {
@@ -1857,12 +2261,65 @@
       "registerLead": "Register your own computer, or a server you can reach over SSH.",
       "environment": "Environment",
       "suspended": "Sending is suspended",
+      "auth": {
+        "title": "NDF sign-ins",
+        "lead": "Sign-ins that NDF uses on the machine. You only approve in your browser; no terminal steps are needed. Credentials stay on the machine and are not stored on the nd-factory server.",
+        "required": "Required",
+        "optional": "Optional",
+        "perProject": "Per-project sign-ins",
+        "perProjectLead": "Cloud sign-ins such as AWS are requested in the session of the project that needs them.",
+        "kinds": {
+          "github": "GitHub",
+          "claude": "Claude accounts",
+          "codex": "Codex",
+          "kiro": "Kiro"
+        },
+        "leads": {
+          "github": "Used to read issues, push, and create and merge pull requests.",
+          "claude": "Used to run Claude sessions and ndf run.",
+          "codex": "Used as a reviewer in cross reviews.",
+          "kiro": "Used as a reviewer in cross reviews."
+        },
+        "relogin": "Sign in again",
+        "set": "Set up",
+        "retry": "Retry",
+        "reloginValue": "{{name}} needs to sign in again",
+        "requiredLeft": "Required sign-ins remain",
+        "readyValue_one": "GitHub · {{count}} Claude account",
+        "readyValue_other": "GitHub · {{count}} Claude accounts",
+        "usage": "Usage {{percent}}%",
+        "noAccounts": "No accounts yet.",
+        "accountName": "Account name (lowercase letters, digits, - and _, up to 32)",
+        "addAccount": "Add account",
+        "twoAccounts": "With two or more accounts, work continues on another account when one reaches its usage limit. NDF picks the account each time it starts.",
+        "noDirectLogin": "Do not sign in to the same Claude account both here and with claude auth login. One of the sign-ins will expire.",
+        "started": "Sign-in started. Waiting for the machine.",
+        "preparing": "The machine is preparing the sign-in.",
+        "enterCode": "Enter this code on the provider's page and approve.",
+        "openSite": "Open the approval page",
+        "waitingDevice": "After you approve, this turns to set up automatically.",
+        "pasteLead": "Paste the authorization code shown after you approve.",
+        "code": "Authorization code",
+        "sendCode": "Register",
+        "sealedNote": "The code is encrypted in this browser and only the machine can read it. It stops working after 10 minutes.",
+        "codeSent": "Code sent. The machine is checking it.",
+        "checking": "The machine is checking.",
+        "cancelled": "Sign-in cancelled.",
+        "succeeded": "Signed in.",
+        "problems": {
+          "expired": "The sign-in ended after 10 minutes. Please retry.",
+          "cancelled": "Sign-in cancelled.",
+          "rejected": "The code is wrong or expired. Please retry.",
+          "account_in_use": "A running session uses this account, so it cannot be registered again.",
+          "cli_missing": "The machine's image does not have this CLI.",
+          "cli_failed": "The machine could not proceed with the sign-in. Please retry."
+        }
+      },
       "containers": "Containers",
       "containersNone": "Created automatically when you start a session",
       "containersCount_one": "{{count}} collected place",
       "containersCount_other": "{{count}} collected places",
       "limits": "Concurrency limit",
-      "limitsUnknown": "The machine has not reported it yet",
       "teams": "Teams to use",
       "teamsNone": "No teams in use",
       "removal": "Remove registration",

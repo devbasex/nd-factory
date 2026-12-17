@@ -100,6 +100,13 @@ export const tokenDigests = z.object({
   retired: z.array(sha256Hex).max(5),
 });
 
+// 同時実行の上限（#628。runner.md の「同時実行の上限」）。コンテナごとの既定は NDF の工程の定義の値と同じ 5、マシン全体の既定は 20 で、
+// メモリの少ないマシンでは「Docker が使えるメモリ（GB） − 4」まで下げる。持ち主が決められる値の上限は、1 台のマシンに作れるコンテナの数に合わせる
+export const CONTAINER_CONCURRENCY_DEFAULT = 5;
+export const MACHINE_CONCURRENCY_DEFAULT = 20;
+export const CONTAINER_CONCURRENCY_MAX = 64;
+export const MACHINE_CONCURRENCY_MAX = 64;
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
@@ -128,8 +135,13 @@ export const machineRow = overwriteRow(1, {
   lanes: laneReport.optional(),
   // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
   containers: containerHostState.optional(),
+  // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）
+  free_memory_bytes: z.int().min(0).optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
+  // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
+  container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).optional(),
+  machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -420,6 +432,156 @@ export const sessionContainerRow = overwriteRow(1, {
 export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
 export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
 
+// セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf queue --status` と
+// `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
+export const QUEUE_ITEMS_MAX = 60;
+export const QUEUE_RUNS_MAX = 30;
+export const QUEUE_STEPS_MAX = 30;
+// 理由・題・工程の出力の末尾の長さ（字）の上限
+export const QUEUE_REASON_MAX = 500;
+export const QUEUE_TITLE_MAX = 256;
+export const QUEUE_OUTPUT_MAX = 4_000;
+// NDF の状態と種類の語
+const queueWord = z.string().min(1).max(32);
+// リポジトリのディレクトリの名前（パスでない）
+const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
+// 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
+export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10) });
+// キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
+export const queueItem = z.strictObject({
+  kind: queueWord,
+  repo: queueRepo,
+  // Issue なら #<番号>、バージョンを出す判断なら種別、切れた認証なら種類
+  name: z.string().min(1).max(64),
+  result: queueWord,
+  reason: z.string().max(QUEUE_REASON_MAX).nullable(),
+  title: z.string().max(QUEUE_TITLE_MAX).nullable(),
+  position: z.int().min(1).nullable(),
+  waits: z.array(queueWait).max(8).nullable(),
+});
+export type QueueItem = z.infer<typeof queueItem>;
+// 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）
+export const queueStep = z.strictObject({
+  id: z.string().min(1).max(64),
+  label: z.string().max(128),
+  state: queueWord,
+  seconds: z.int().min(0).nullable(),
+  retries: z.int().min(0),
+  output: z.strictObject({ text: z.string().max(QUEUE_OUTPUT_MAX), truncated: z.boolean() }).nullable(),
+});
+export type QueueStep = z.infer<typeof queueStep>;
+// 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
+export const queueRun = z.strictObject({
+  repo: queueRepo,
+  issue: z.int().min(1),
+  result: queueWord,
+  step: z.string().min(1).max(64).nullable(),
+  reason: z.string().max(QUEUE_REASON_MAX).nullable(),
+  pr: z.int().min(1).nullable(),
+  usd: z.number().min(0),
+  started_at: utcDateTime.nullable(),
+  updated_at: utcDateTime,
+  steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
+});
+export type QueueRun = z.infer<typeof queueRun>;
+// state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
+// どちらも項目を持たない前の NDF では null
+export const sessionQueue = z.strictObject({
+  status_version: z.string().min(1).max(64),
+  state: queueWord.nullable(),
+  concurrency: z.int().min(1).nullable(),
+  running: z.int().min(0).nullable(),
+  items: z.array(queueItem).max(QUEUE_ITEMS_MAX),
+  runs: z.array(queueRun).max(QUEUE_RUNS_MAX),
+});
+export type SessionQueue = z.infer<typeof sessionQueue>;
+
+// セッションのキューの行（MACHINE#<マシン> / QUEUE#<セッションの ID>）。nd ランタイムが送った最新の値で丸ごと上書きし、セッションを削除すると消す
+export const sessionQueueRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  queue: sessionQueue,
+  received_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
+export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
+
+// ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
+
+// 認証の種類。github・codex・kiro はデバイスの形で、画面に URL とコードを出すだけ。claude は、画面から認証コードの暗号文を戻す
+export const ndfAuthKind = z.enum(["github", "claude", "codex", "kiro"]);
+export type NdfAuthKind = z.infer<typeof ndfAuthKind>;
+// 画面から暗号文を戻す種類
+export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];
+// 利用者が付けた Claude アカウントの名前。NDF の決まり（英小文字・数字・- と _ の 32 字まで）に合わせ、引数に渡すので - で始まるものを断つ
+export const ndfAccountName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
+// 状態: 未設定 unset・設定済み ready・再ログインが必要 relogin
+export const ndfAuthState = z.enum(["unset", "ready", "relogin"]);
+export type NdfAuthState = z.infer<typeof ndfAuthState>;
+// マシンが知らせる認証 1 つの状態。名前は Claude アカウントだけが持つ。メールアドレス・組織の名前・token は持たない（runner.md の決定 226）
+export const ndfAuthStatus = z.strictObject({
+  kind: ndfAuthKind,
+  name: ndfAccountName.nullable(),
+  state: ndfAuthState,
+  // 使用率（%）と戻る時刻。分からなければ null
+  usage_percent: z.int().min(0).max(100).nullable(),
+  resets_at: utcDateTime.nullable(),
+});
+export type NdfAuthStatus = z.infer<typeof ndfAuthStatus>;
+export const NDF_AUTHS_MAX = 32;
+
+// P-256 の公開鍵（非圧縮の 65 バイト）と、暗号文の各部の base64url
+const base64url = (min: number, max: number) => z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${String(min)},${String(max)}}$`));
+export const authPublicKey = base64url(87, 87);
+// 復号した認証コードの上限（バイト）
+export const SEALED_PLAIN_MAX = 4_096;
+// ブラウザーで暗号化した認証コード。epk は使い捨ての公開鍵、iv は 12 バイト、data は AES-256-GCM の暗号文とタグ
+export const sealedCode = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: base64url(22, Math.ceil(((SEALED_PLAIN_MAX + 16) * 4) / 3)) });
+export type SealedCode = z.infer<typeof sealedCode>;
+
+// ログイン 1 回の進み。requested 画面が始めた → waiting マシンが URL を出した → sent 暗号文を置いた → received マシンが受け取った（暗号文を消した）→ succeeded・failed
+export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
+export type AuthLoginState = z.infer<typeof authLoginState>;
+// 失敗の種類。expired 10 分を過ぎた・cancelled 画面で取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せない・
+// cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった
+export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed"]);
+export type AuthLoginProblem = z.infer<typeof authLoginProblem>;
+// ログインの期限（秒）。ログインのプロセスも 10 分で終わる
+export const AUTH_LOGIN_TTL_SECONDS = 600;
+export const authUrl = z.string().max(2_000).regex(/^https:\/\/\S+$/);
+export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
+
+// ログイン 1 回（MACHINE#<マシン> / AUTH#<ログインの ID>）。上書き。10 分で TTL で消え、読み手も期限を過ぎた行の暗号文を渡さない
+export const authLoginRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  login_id: idOf("aul"),
+  kind: ndfAuthKind,
+  name: ndfAccountName.nullable(),
+  state: authLoginState,
+  // マシンが出した認可の URL・デバイスのコード・このログインだけの公開鍵。出す前は null
+  url: authUrl.nullable(),
+  user_code: authUserCode.nullable(),
+  public_key: authPublicKey.nullable(),
+  // 画面が置いた暗号文。マシンが受け取るか、閉じたら null にする
+  sealed: sealedCode.nullable(),
+  problem: authLoginProblem.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type AuthLoginRow = z.infer<typeof authLoginRow>;
+export const authLoginKey = (row: Pick<AuthLoginRow, "machine_id" | "login_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `AUTH#${row.login_id}` });
+
+// マシンが最後に知らせた認証の状態（MACHINE#<マシン> / AUTHS）。上書き
+export const authStatesRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  items: z.array(ndfAuthStatus).max(NDF_AUTHS_MAX),
+  reported_at: utcDateTime,
+});
+export type AuthStatesRow = z.infer<typeof authStatesRow>;
+export const authStatesKey = (row: Pick<AuthStatesRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "AUTHS" });
+
 // 削除待ちのフラグの値（スパースインデックス purge-pending のパーティションキー。フラグを消すとインデックスから外れる）
 export const PURGE_PENDING = "1";
 
@@ -464,6 +626,9 @@ export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow },
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
 export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
+export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
+export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
+export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

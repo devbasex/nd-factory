@@ -14,9 +14,7 @@
   "nav": {
     "list": "セッションの一覧",
     "waitingList": "承認待ちの一覧",
-    "team": "チーム {{name}} の管理",
-    "waiting_one": "待っているもの {{count}} 件",
-    "waiting_other": "待っているもの {{count}} 件"
+    "team": "チーム {{name}} の管理"
   },
   "frame": {
     "teams": {
@@ -27,6 +25,22 @@
       "attention_other": "要対応 {{count}} 件",
       "unread": "チームを読み込めていません",
       "createProject": "{{team}} にプロジェクトを作成"
+    },
+    "bell": {
+      "name": "通知",
+      "title": "対応を待つもの",
+      "waiting_one": "対応を待つもの {{count}} 件",
+      "waiting_other": "対応を待つもの {{count}} 件",
+      "unread": "読み込めていません",
+      "unreadList": "対応を待つものを読み込めていません。つながると読めます",
+      "empty": "対応を待つものはありません",
+      "where": "{{session}} ・ {{machine}}",
+      "kinds": {
+        "approval": "承認",
+        "question": "質問",
+        "failure": "失敗",
+        "login": "再ログイン"
+      }
     },
     "account": {
       "title": "アカウント",
@@ -155,6 +169,9 @@
     },
     "machines": {
       "title": "自分のマシン"
+    },
+    "setup": {
+      "title": "セットアップ"
     }
   },
   "state": {
@@ -264,6 +281,7 @@
       "issues_unreadable": "GitHub App がこのリポジトリの課題を読めません。GitHub で App の課題の読み取りの権限を承認し、対象のリポジトリに入れてください",
       "issue_not_open": "開いている課題が見つかりません。番号を確かめてください",
       "issue_in_progress": "同じ課題を進めているスプリントがあります。終わるのを待つか、そのスプリントを取り消してください",
+      "sprints_retired": "スプリントは始めることも続けることもできなくなりました。一覧の「新しいセッション」から始めてください",
       "not_machine_owner": "自分のマシンでないか、登録を解除したマシンです。自分のマシンを選んでください",
       "repo_not_allowed": "選んだマシンは、このリポジトリを流すことを許していません。マシンでリポジトリを許してください",
       "team_not_enabled": "選んだマシンでは、このプロジェクトのチームがオフです。自分の設定の手元のマシンの「使用するチーム」でオンにしてください",
@@ -296,7 +314,11 @@
       "relaunch_limit": "ndf run が途中で落ち続け、起動し直しの回数の上限に達しました。理由を直してから、続きから流してください",
       "machine_lost": "マシンの登録が解除されたため、続けられません",
       "machine_key_retired": "このキーは止めたキーなので登録できません。手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、新しいフィンガープリントを入れてください",
-      "unknown": "処理できませんでした"
+      "unknown": "処理できませんでした",
+      "login_in_progress": "同じ相手のログインを進めています。終えるか取り消してから始めてください。",
+      "auth_name_required": "アカウント名を入れてください。",
+      "login_not_waiting": "このログインは、もう認証コードを受け付けていません。やり直してください。",
+      "login_closed": "このログインは、もう終わっています。"
     }
   },
   "held": {
@@ -356,7 +378,9 @@
         "design": "設計の承認",
         "merge": "本番へのマージの承認",
         "other": "承認",
-        "issueRequest": "起票の依頼"
+        "issueRequest": "起票の依頼",
+        "release": "リリースの確認",
+        "ask": "質問"
       },
       "actions": {
         "filter": "プロジェクトで絞る"
@@ -437,22 +461,55 @@
         "githubUnread": "変更の量と CI の結果は、GitHub から読めませんでした。",
         "unknownFields": "この画面が知らない項目: {{names}}",
         "truncated": "長いため途中で切った項目: {{names}}",
-        "ownerOnly": "答えられるのは、このレーンを動かしているマシンの持ち主だけです。"
+        "ownerOnly": "答えられるのは、この実行を動かしているマシンの持ち主だけです。",
+        "decide": "判断すること",
+        "behaviorChange": "変わる動作",
+        "before": "変更前",
+        "after": "変更後",
+        "impact": "影響する範囲",
+        "unverified": "未確認のこと",
+        "unverifiedImpact": "問題が起きたときの影響: {{impact}}",
+        "rollback": "元に戻す方法",
+        "rollbackMinutes": "目安は {{minutes}} 分です。",
+        "dataChanged": "データの変更があります。",
+        "dataUnchanged": "データの変更はありません。",
+        "related": "関連する資料",
+        "userImpact": "利用者への影響",
+        "features": "新機能",
+        "fixes": "修正",
+        "compatibility": "互換性",
+        "levelReason": "バージョンの理由",
+        "changes": "変更の量",
+        "changeSize": "ファイル {{files}} 個、+{{additions}} −{{deletions}} 行",
+        "codeDiff": "コードの差分を GitHub で開く",
+        "criteria": "受け入れ条件",
+        "met": "満たした",
+        "unmet": "満たしていない",
+        "ci": "CI",
+        "ciAt": "承認を求めた時点（{{head}}）で、成功 {{passed}} 件。",
+        "ciFailed": "失敗: {{names}}",
+        "ciRunning": "実行中: {{names}}",
+        "githubNow": "今の GitHub:",
+        "review": "レビューの指摘",
+        "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
+        "count_one": "{{count}} 件",
+        "count_other": "{{count}} 件"
       },
       "words": {
-        "approved": "承認する",
-        "request_changes": "差し戻す",
+        "approved": "承認",
+        "request_changes": "却下",
         "drop": "この課題を外す",
-        "rejected": "承認しない"
+        "rejected": "承認しない",
+        "reply": "回答"
       },
       "actions": {
-        "confirmRequestChanges": "差し戻しを確定する",
+        "confirmRequestChanges": "却下を確定する",
         "createIssue": "起票する",
         "skipIssue": "起票しない"
       },
       "effects": {
         "drop": "この課題だけを取り消し、ほかの課題は続けます。Pull Request と作業場所は残ります。",
-        "mergeRequestChanges": "本番へのマージの承認を差し戻すと、この課題はそこで止まります。"
+        "mergeRequestChanges": "本番へのマージの承認を却下すると、この課題はそこで止まります。"
       },
       "ci": {
         "success": "CI は成功しました。",
@@ -469,12 +526,42 @@
         "answer_unavailable": "マシンの NDF が古いか、版を確かめられないため、画面からの答えを渡せませんでした。古い版は、起動し直したときに次の承認まで通すおそれがあります。NDF を 12.2.4 以降にしてからもう一度答えるか、マシンの端末で、リポジトリへ移って次を打ってください",
         "approval_changed": "読んだ後に承認の中身が変わったため、答えを渡しませんでした",
         "launch_failed": "マシンで答えを渡せませんでした。もう一度答えられます"
+      },
+      "decide": {
+        "design": "この設計で、コードを書き始めてよいかを決めます。",
+        "merge": "この変更を、本番へマージしてよいかを決めます。",
+        "other": "この工程を、先へ進めてよいかを決めます。",
+        "release": "この内容で、リリースしてよいかを決めます。",
+        "ask": "質問に答えて、会話の続きを決めます。"
+      },
+      "tabs": {
+        "label": "承認資料の見出し",
+        "overview": "概要",
+        "diff": "差分",
+        "checks": "確認結果",
+        "pulls": "含まれる PR"
+      },
+      "told": {
+        "none": "無し: {{detail}}",
+        "unavailable": "取れませんでした: {{reason}}",
+        "unsupported": "この NDF は知らせません",
+        "noneShort": "無し",
+        "unavailableShort": "取れませんでした"
+      },
+      "impact": {
+        "api": "API",
+        "data": "データ",
+        "config": "設定",
+        "changed": "変わる",
+        "unchanged": "変わらない",
+        "unchecked": "確かめていない"
       }
     },
     "sprints": {
       "actions": {
-        "start": "スプリントを始める"
+        "openSessions": "セッションの一覧を開く"
       },
+      "retired": "スプリントは始められなくなりました。開発は、新しいセッションのキューで流します",
       "empty": "このプロジェクトのスプリントはまだありません",
       "states": {
         "running": "動いている",
@@ -506,7 +593,7 @@
         "statusUnreadable": "マシンの NDF の進みの形が新しく、読めません。最後に読めた状態を出しています",
         "unmet": "残った受け入れ条件",
         "offlineSince": "マシンとつながりません。最後に届いた時刻",
-        "resumeByOwner": "マシンの持ち主が、続きから流せます",
+        "resumeInSession": "続きは、新しいセッションで流してください",
         "attach": "動いている画面へ、マシンの端末からつなぐコマンド",
         "configDir": "見ているディレクトリ",
         "resetsAt": "戻る時刻",
@@ -547,8 +634,7 @@
       },
       "actions": {
         "cancel": "取り消す",
-        "older": "古い事象を読む",
-        "resume": "続きから流す"
+        "older": "古い事象を読む"
       },
       "cancel": {
         "title": "スプリントを取り消す",
@@ -561,9 +647,7 @@
         "ended": "このスプリントはもう終わっています。今の状態を読み直しました",
         "changed": "スプリントが変わりました。今の状態を読み直しました",
         "failed": "取り消せませんでした",
-        "started": "始めました",
-        "resumed": "続きから流します。マシンとつながると動き始めます",
-        "resumeFailed": "続きから流せませんでした"
+        "started": "始めました"
       },
       "eventKinds": {
         "assigned": "マシンに割り当てた",
@@ -784,6 +868,15 @@
           "offKeep": "終わるまで続ける",
           "offStop": "停止する（会話と作業内容は残ります）"
         },
+        "concurrency": {
+          "help": "同時に実行する Issue の数です。承認待ちと失敗は数えません。",
+          "machineHelp": "マシン全体の上限は、メモリ不足などを防ぐための値です。通常は、コンテナごとの上限だけを調整してください。空にすると、既定（20 件。メモリの少ないマシンでは「Docker が使えるメモリ（GB）− 4」件）に戻します。",
+          "keepRunning": "下げても、実行中のものは止めません。承認・回答・見回りで再開したものは、上限を超えても実行し、その間は新しく始めません。",
+          "save": "保存",
+          "saved": "同時実行の上限を保存しました",
+          "value": "コンテナごと {{container}} 件 ・ マシン全体 {{machine}} 件",
+          "valueAuto": "コンテナごと {{container}} 件 ・ マシン全体 自動"
+        },
         "laneRepos": "画面から開発を流すことを許したリポジトリ",
         "laneConcurrency": "同時に進める課題 {{count}} 件",
         "laneConcurrencyUnset": "同時に進める課題の数は NDF の設定のまま",
@@ -913,8 +1006,8 @@
       },
       "close": {
         "title": "プロジェクトを閉じますか",
-        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{count}} 件）",
-        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{count}} 件）"
+        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{n}} 件）",
+        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{n}} 件）"
       },
       "states": {
         "renamed": "名前を変えました",
@@ -1168,6 +1261,73 @@
       "actions": {
         "older": "古い記録を読む"
       }
+    },
+    "setup": {
+      "welcome": "nd-factory へようこそ",
+      "joinedTitle": "{{team}} に参加しました",
+      "doneTitle": "セットアップが完了しました",
+      "lead_one": "あと {{count}} ステップで開発を始められます。途中で閉じても、続きから再開できます。",
+      "lead_other": "あと {{count}} ステップで開発を始められます。途中で閉じても、続きから再開できます。",
+      "doneLead": "左の「新しいセッション」から、いつでも開発を始められます。",
+      "progress": "{{total}} ステップ中 {{done}} ステップ完了",
+      "blocked": "「{{step}}」を済ませると進められます",
+      "separator": "、",
+      "states": {
+        "done": "完了",
+        "open": "進められます",
+        "blocked": "待ち"
+      },
+      "steps": {
+        "team": {
+          "title": "チームを作成",
+          "lead": "プロジェクト・メンバー・利用額は、チームごとに管理します。1 人で使う場合も作成します。",
+          "invited": "招待を受けている場合は、チームを作成せずに、オーナーから受け取った招待リンクを開いてください。"
+        },
+        "join": {
+          "title": "チームに参加",
+          "value": "参加するチーム: {{teams}}"
+        },
+        "github": {
+          "title": "GitHub と接続",
+          "lead": "GitHub App をインストールして、開発に使うリポジトリを選びます。設定の「GitHub との接続」で行い、終わったら左の「セットアップ」から戻ります。",
+          "approval": "組織にインストールできるのは管理者です。管理者でない場合は承認の依頼が送られ、承認を待つ間も、マシンの登録と NDF の認証へ進めます。",
+          "action": "GitHub と接続する"
+        },
+        "machine": {
+          "title": "マシンを登録",
+          "lead": "Claude セッションは、あなたのマシンのコンテナで動きます。手元の PC か、SSH で接続できるサーバーを 1 台登録してください。",
+          "terminal": "ターミナルを使うのは、ここでコマンドを 1 つ実行するときだけです。",
+          "action": "マシンを登録する",
+          "fix": "動作環境を直す"
+        },
+        "auth": {
+          "title": "NDF の認証を設定",
+          "lead": "マシンの中で NDF が動くための認証です。必須は GitHub と Claude アカウントで、ブラウザーで許可するだけで設定できます。",
+          "action": "認証を設定する"
+        },
+        "session": {
+          "title": "最初のセッションを開始",
+          "lead": "リポジトリを選んで、セッションを開始します。開始後は、リポジトリの状態に合わせて、最初にすることを提案します。",
+          "action": "セッションを開始"
+        }
+      },
+      "later": {
+        "title": "あとで設定できること",
+        "open": "設定",
+        "notifications": "通知を受け取る",
+        "notificationsLead": "承認依頼・失敗・完了を、ブラウザーなどに通知します",
+        "members": "メンバーを招待",
+        "membersLead": "招待リンクを作成して渡します",
+        "spendCap": "月間上限額を設定",
+        "spendCapLead": "上限に達すると新しい実行を止めます",
+        "logins": "サインイン方法を追加",
+        "loginsLead": "Google と GitHub のどちらからでも入れるようにします"
+      },
+      "entry": {
+        "title": "セットアップ",
+        "left_one": "あと {{count}} ステップ",
+        "left_other": "あと {{count}} ステップ"
+      }
     }
   },
   "fields": {
@@ -1222,9 +1382,15 @@
       },
       "reason": {
         "label": "理由",
-        "required": "差し戻す理由を書いてください",
+        "required": "却下する理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
+      },
+      "option": {
+        "label": "選んだ選択肢",
+        "required": "選択肢を選ぶか、回答の文を書いてください",
+        "tooLong": "選択肢の名前が長すぎます",
+        "invalid": "選択肢を選び直してください"
       }
     },
     "sprints_cancel": {
@@ -1489,6 +1655,17 @@
         "invalid": "動いているセッションをどうするかを選び直してください"
       }
     },
+    "machine_concurrency_update": {
+      "container": {
+        "label": "コンテナごと",
+        "required": "コンテナごとの上限を書いてください",
+        "invalid": "1 から 64 までの整数を書いてください"
+      },
+      "machine": {
+        "label": "マシン全体",
+        "invalid": "1 から 64 までの整数を書くか、空にしてください"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "月間上限額",
@@ -1642,7 +1819,9 @@
       "failed": "渡せませんでした。手元の端末で先に答えたか、問いが閉じています",
       "sent": "答えを送りました",
       "withdrawn": "答えを取り下げました",
-      "actionFailed": "送れませんでした"
+      "actionFailed": "送れませんでした",
+      "ask": "質問する",
+      "askDraft": "「{{question}}」について質問です。"
     },
     "session": {
       "flow": "手元の会話",
@@ -1708,9 +1887,7 @@
         "machine": "マシン別"
       },
       "new": {
-        "action": "新しいセッション",
-        "body": "登録したマシンで Claude Code を始めると、そのセッションが一覧に出ます。画面から始める操作は準備中です",
-        "machines": "マシンを開く"
+        "action": "新しいセッション"
       },
       "empty": "セッションがありません",
       "emptyTeam": "このチームのセッションはありません",
@@ -1729,6 +1906,110 @@
       "unassigned_one": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
       "unassigned_other": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
       "showAll": "すべてのチームを出す"
+    },
+    "start": {
+      "title": "新しいセッション",
+      "project": "プロジェクト",
+      "repository": "リポジトリ",
+      "branch": "ブランチ",
+      "branchNote": "空のままなら、リポジトリの既定のブランチで始めます",
+      "machine": "マシン",
+      "free": "メモリ空き {{gb}} GB",
+      "freeUnknown": "メモリの空きは不明",
+      "lead": "選んだマシンに専用のコンテナを作成し、Claude セッションを開始します",
+      "publicNote": "公開リポジトリでは、リポジトリに書き込み権限のある人が作成した Issue だけを開発します",
+      "createProject": "プロジェクトを作成",
+      "noProjects": "このチームにはプロジェクトがありません。リポジトリを選んでプロジェクトを作成してください",
+      "noMachines": "選べるマシンがありません。マシンの設定で理由を直してください",
+      "machines": "マシンを開く",
+      "start": "開始",
+      "started": "準備を始めました",
+      "block": {
+        "offline": "つながっていません",
+        "pending": "登録が終わっていません",
+        "suspended": "止めています",
+        "paused": "一時停止しています",
+        "outdated": "nd ランタイムが古いです",
+        "dockerUnknown": "動作環境が分かりません。nd ランタイムを新しくしてください",
+        "dockerUnavailable": "Docker を使えません",
+        "dockerTooOld": "Docker が古いです（26 以降が要ります）",
+        "teamOff": "このチームでの使用がオフです"
+      },
+      "prep": {
+        "heading": "セッションを準備しています",
+        "lead": "初回はイメージの取得に数分かかります。画面を閉じても準備は続きます",
+        "failed": "準備に失敗しました",
+        "stopped": "このセッションは停止しています",
+        "retry": "やり直す",
+        "resume": "再開",
+        "output": "出力の末尾",
+        "done": "完了",
+        "current": "実行中",
+        "waiting": "待機中",
+        "notFound": "このセッションの準備が見つかりません",
+        "opening": "準備が終わりました。会話を開いています",
+        "step": {
+          "image": "イメージを用意",
+          "access": "リポジトリへの権限を確認",
+          "container": "コンテナを作成",
+          "repository": "リポジトリをクローン",
+          "claude": "Claude を起動",
+          "stop": "停止",
+          "delete": "削除"
+        }
+      },
+      "unknown": "リポジトリの状態を判定できませんでした。入力欄に頼みたいことを書いて送ってください",
+      "recommended": "おすすめ",
+      "others": "ほかの作業を始める",
+      "filled": "指示の文を入力欄に入れました。直してから送ってください",
+      "suggest": {
+        "ndfMissing": {
+          "heading": "このリポジトリは NDF の設定がまだありません",
+          "title": "NDF をセットアップする",
+          "note": "設定案を確認してから PR を作成します",
+          "prompt": "このリポジトリに NDF をセットアップしてください。設定案を見せて、確認後に PR を作成してください。"
+        },
+        "noIssues": {
+          "heading": "開発する Issue がまだありません",
+          "title": "作りたいものを相談する",
+          "note": "要件の整理 → Issue の作成 → 開発の開始",
+          "prompt": "新しく作りたいものがあります。要件を整理するために質問し、Issue に分けて作成してください。"
+        },
+        "openIssues": {
+          "heading": "未着手の Issue があります（{{n}} 件）",
+          "title": "Issue の開発を始める",
+          "note": "実行する順番の案を作り、確認してから開始します",
+          "prompt": "未着手の Issue を整理して、実行する順番の案を見せてください。確認後に開発を始めてください。"
+        },
+        "interrupted": {
+          "heading": "中断したキューがあります",
+          "title": "停止中のセッションを再開する",
+          "note": "中断したところから続けます"
+        },
+        "runningElsewhere": {
+          "heading": "別のセッションがキューを実行しています",
+          "title": "そのセッションを開く",
+          "note": "進み具合の確認と、キューへの指示はそちらで行います"
+        }
+      },
+      "other": {
+        "one": {
+          "title": "特定の Issue を 1 件だけ実装する",
+          "prompt": "Issue # を実装してください。"
+        },
+        "investigate": {
+          "title": "バグを調査する",
+          "prompt": "次の不具合の原因を調査してください。"
+        },
+        "consult": {
+          "title": "新機能を相談する",
+          "prompt": "新機能を追加したいです。要件を整理してください。"
+        },
+        "question": {
+          "title": "コードについて質問する",
+          "prompt": "このリポジトリの構成を説明してください。"
+        }
+      }
     },
     "machines": {
       "title": "手元のマシン",
@@ -1775,7 +2056,7 @@
       "label": "手元の Claude Code へ送る文",
       "send": "送る",
       "withdraw": "取り下げる",
-      "note": "ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
+      "note": "ここに書いても許可や承認にはなりません。問いか承認のカード、または手元の端末で答えてください",
       "pending": "待っています",
       "claimed": "手元へ渡しています",
       "delivered": "手元の Claude Code へ渡しました",
@@ -1793,8 +2074,131 @@
       "queue": "キュー",
       "run": "実行の詳細",
       "approval": "承認資料",
-      "question": "判断資料",
-      "soon": "この内容は準備中です"
+      "question": "判断資料"
+    },
+    "approval": {
+      "card": "承認カード: {{title}}",
+      "read": "承認資料を読む",
+      "ask": "質問する",
+      "askDraft": "「{{title}}」の承認資料について質問です。",
+      "band_one": "承認待ち {{count}} 件",
+      "band_other": "承認待ち {{count}} 件",
+      "waiting": "承認待ち",
+      "empty": "この会話で待っている承認はありません。",
+      "noRun": "この実行は見つかりません"
+    },
+    "queue": {
+      "band": {
+        "open": "キューを開く",
+        "approval": "承認待ち {{count}}",
+        "failed": "失敗 {{count}}",
+        "running": "実行中 {{count}}",
+        "waiting": "待機中 {{count}}",
+        "none": "キューはありません"
+      },
+      "group": {
+        "approval": "承認待ち",
+        "failed": "失敗",
+        "running": "実行中",
+        "paused": "中断",
+        "waiting": "待機中",
+        "other": "そのほかの状態",
+        "done": "完了"
+      },
+      "slots": "同時実行 {{running}} / {{limit}}",
+      "slotsNoLimit": "同時実行 {{running}}",
+      "over": "再開した Issue があるため、一時的に上限を超えています",
+      "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
+      "pausedRunning": "キューは中断しています。会話で再開を頼むか、端末で ndf queue --resume を打つと、中断したところから続きます",
+      "empty": "このセッションにはキューがありません。会話で Issue の開発を頼むか、端末で ndf queue --detach を打つと、キューが始まります。実行中と待機中の Issue がここに出ます",
+      "position": "{{n}} 番目",
+      "received": "最後に読んだ時刻",
+      "reason": "理由: {{reason}}",
+      "result": {
+        "running": "実行中",
+        "queued": "待機中",
+        "blocked": "完了待ち",
+        "locked": "ほかのマシンが実行中",
+        "answered": "回答を渡す前",
+        "asking": "承認待ち",
+        "release": "リリースの判断待ち",
+        "stuck": "失敗",
+        "repeated": "同じ失敗が続いたので止めた",
+        "auth_stopped": "認証が切れて止まった",
+        "verifying": "確かめ待ち",
+        "done": "完了",
+        "lost": "途中で終わった",
+        "paused": "中断",
+        "skipped_closed": "閉じていたので流さなかった"
+      },
+      "wait": {
+        "slot": "空き待ち",
+        "blocked_by": "{{issues}} の完了待ち",
+        "account_limit": "アカウントの上限待ち",
+        "auth": "認証の直し待ち",
+        "paused": "中断中",
+        "other_machine": "ほかのマシンが実行中"
+      },
+      "run": {
+        "back": "キューへ戻る",
+        "cost": "費用",
+        "started": "始めた時刻",
+        "updated": "最後の変化",
+        "step": "今の工程: {{step}}",
+        "steps": "工程",
+        "noSteps": "この版の NDF は工程ごとの経過を返しません。今の工程と状態だけを出しています",
+        "output": "失敗した工程の出力の末尾",
+        "truncated": "前の方は切ってあります",
+        "retries": "やり直し {{count}} 回",
+        "duration": "{{m}} 分 {{s}} 秒",
+        "pr": "PR #{{pr}}",
+        "notFound": "この実行は、セッションのキューにありません"
+      },
+      "step": {
+        "done": "済み",
+        "running": "実行中",
+        "failed": "失敗",
+        "waiting": "承認待ち",
+        "pending": "未着手",
+        "skipped": "省いた"
+      }
+    },
+    "ask": {
+      "card": "質問のカード: {{title}}",
+      "read": "判断資料を読む",
+      "decide": "決めること",
+      "blocked": "なぜ聞いているか",
+      "findings": "分かったこと",
+      "options": "選択肢と、選ぶと変わること",
+      "recommended": "推奨",
+      "recommendation": "推奨: {{option}}",
+      "reason": "推奨の理由",
+      "changesIf": "推奨が変わる場合",
+      "reversible": "後から変更できるか",
+      "notTold": "書かれていません",
+      "compare": "比べる観点",
+      "changes": "選ぶと変わること",
+      "sample": "見本",
+      "evidenceKinds": {
+        "file": "ファイル",
+        "issue": "Issue・PR",
+        "output": "コマンドの出力"
+      },
+      "command": "打ったコマンド: {{command}}",
+      "clipped": "上限を超えたので、抜粋を切りました",
+      "redacted": "秘密らしい値を伏せました",
+      "openGithub": "GitHub で開く",
+      "tabs": {
+        "label": "判断資料の見出し",
+        "overview": "概要",
+        "compare": "選択肢の比較",
+        "evidence": "根拠"
+      },
+      "answer": "回答する",
+      "noOption": "選ばない（文だけで答える）",
+      "note": "回答の文（任意）",
+      "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認カードで答えてください",
+      "answeredOption": "選んだ選択肢"
     }
   },
   "externalLink": {
@@ -1857,12 +2261,65 @@
       "registerLead": "手元の PC か、SSH で接続できるサーバーを登録してください。",
       "environment": "動作環境",
       "suspended": "送信を一時停止しています",
+      "auth": {
+        "title": "NDF の認証",
+        "lead": "マシンの中で NDF が使うログインです。ブラウザーで許可するだけで、ターミナルの操作は要りません。認証情報はマシンの中だけに保存し、nd-factory のサーバーには保存しません。",
+        "required": "必須",
+        "optional": "任意",
+        "perProject": "プロジェクトごとの認証",
+        "perProjectLead": "AWS などのクラウドの認証は、要るプロジェクトのセッションで案内します。",
+        "kinds": {
+          "github": "GitHub",
+          "claude": "Claude アカウント",
+          "codex": "Codex",
+          "kiro": "Kiro"
+        },
+        "leads": {
+          "github": "Issue の読み取り、push、PR の作成とマージに使います。",
+          "claude": "Claude セッションと ndf run の実行に使います。",
+          "codex": "クロスレビューのレビュー担当に使います。",
+          "kiro": "クロスレビューのレビュー担当に使います。"
+        },
+        "relogin": "再ログイン",
+        "set": "設定",
+        "retry": "やり直す",
+        "reloginValue": "{{name}} の再ログインが必要です",
+        "requiredLeft": "必須の認証が残っています",
+        "readyValue_one": "GitHub ・ Claude アカウント {{count}} 件",
+        "readyValue_other": "GitHub ・ Claude アカウント {{count}} 件",
+        "usage": "使用率 {{percent}}%",
+        "noAccounts": "まだ登録していません。",
+        "accountName": "アカウント名（英小文字・数字・- と _ の 32 字まで）",
+        "addAccount": "アカウントを追加",
+        "twoAccounts": "2 つ以上登録すると、利用上限に達しても別のアカウントで続けます。使うアカウントは、起動のたびに NDF が選びます。",
+        "noDirectLogin": "同じ Claude アカウントを、ここでの登録と claude auth login の両方でログインしないでください。片方のログインが切れます。",
+        "started": "ログインを始めました。マシンの用意を待っています。",
+        "preparing": "マシンがログインを用意しています。",
+        "enterCode": "相手の画面で次のコードを入力し、許可してください。",
+        "openSite": "許可の画面を開く",
+        "waitingDevice": "許可すると、自動で設定済みになります。",
+        "pasteLead": "許可すると表示される認証コードを、ここに貼り付けてください。",
+        "code": "認証コード",
+        "sendCode": "登録",
+        "sealedNote": "認証コードはこのブラウザーで暗号化して送り、マシンだけが読めます。10 分で使えなくなります。",
+        "codeSent": "認証コードを送りました。マシンが確かめています。",
+        "checking": "マシンが確かめています。",
+        "cancelled": "ログインを取り消しました。",
+        "succeeded": "ログインしました。",
+        "problems": {
+          "expired": "10 分を過ぎたため、ログインを終えました。やり直してください。",
+          "cancelled": "ログインを取り消しました。",
+          "rejected": "認証コードが違うか、期限が切れています。やり直してください。",
+          "account_in_use": "このアカウントを使うセッションが動いているため、登録し直せません。",
+          "cli_missing": "マシンのイメージに、この CLI がありません。",
+          "cli_failed": "マシンでログインを進められませんでした。やり直してください。"
+        }
+      },
       "containers": "コンテナ",
       "containersNone": "セッションを開始すると、自動で作成されます",
       "containersCount_one": "集めている置き場 {{count}} 件",
       "containersCount_other": "集めている置き場 {{count}} 件",
       "limits": "同時実行の上限",
-      "limitsUnknown": "マシンがまだ知らせていません",
       "teams": "使用するチーム",
       "teamsNone": "使うチームがありません",
       "removal": "登録の解除",

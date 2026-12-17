@@ -69,6 +69,10 @@ export function machineRow(over: Row = {}): Row {
     places: [],
     lanes: null,
     enabled_team_ids: null,
+    containers: "ready",
+    free_memory_bytes: null,
+    container_concurrency: null,
+    machine_concurrency: null,
     ...over,
   };
 }
@@ -148,7 +152,7 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
   return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
 }
 
-const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list"];
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "session_containers.list"];
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
@@ -171,7 +175,7 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
         world.session === null
           ? { ok: false, status: 404, reason: "not_found" }
           : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.session]);
-    } else if (name === "local_runs.list" || name === "local_inputs.list") result = listOf([]);
+    } else if (name === "local_runs.list" || name === "local_inputs.list" || name === "session_containers.list") result = listOf([]);
     else {
       result = pageOf(world.chunks, item);
       world.repliedAt.push(Date.now());
@@ -179,7 +183,8 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
     return route.fulfill({
       status: 200,
       headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
-      json: [result],
+      // 結果は、入力の件数だけ並べる
+      json: items.map(() => result),
     });
   });
 }

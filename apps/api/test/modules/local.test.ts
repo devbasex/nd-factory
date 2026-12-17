@@ -756,12 +756,12 @@ describe("localRunsListHandler", () => {
 });
 
 describe("localTargetOf", () => {
-  it("手元の会話・ndf run の進み具合・手元の入力・セッションのコンテナ・使用するチームの操作の対象を none にし、ほかの操作は null", () => {
+  it("手元の会話・ndf run の進み具合・手元の入力・セッションのコンテナとキュー・使用するチーム・同時実行の上限の操作の対象を none にし、ほかの操作は null", () => {
     const targets = OPERATIONS.flatMap((op) => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "ndf_auths.get", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel"].map((name) => [name, { kind: "none" }]));
   });
 });
 

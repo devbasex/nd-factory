@@ -110,7 +110,7 @@ function Probe({ client, device, teams, projects }: { client: unknown; device: S
   return (
     <>
       <TeamSwitch teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)} selected={teamId} onSelect={setTeam} owned={[]} createTeam={null} />
-      <SessionNav feed={feed} teamId={teamId} onAllTeams={() => setTeam(null)} mode={mode} onMode={setMode} account={null} />
+      <SessionNav feed={feed} teamId={teamId} onAllTeams={() => setTeam(null)} mode={mode} onMode={setMode} owned={[]} account={null} />
     </>
   );
 }

@@ -1,13 +1,14 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
-import { cleanMarkdown, cleanText } from "./urls.ts";
+import { cleanMarkdown, cleanText, isAllowedUrl } from "./urls.ts";
 
 // 承認資料の掃除と、表への置き方（docs/nd-factory/detail/decisions.md の「承認資料」）
 
 const FINDING_MAX = 4_000;
+type Finding = NonNullable<ApprovalMaterial["design_review"]>["findings"][number];
 
 // 掃除は文を長くしうる（替えた文字と、Markdown の逃がしの記号）。上限に収まるまで元の文を切って掃除し直す
 export function fitted(text: string, max: number, clean: (text: string) => string): { readonly text: string; readonly cut: boolean } {
@@ -20,13 +21,55 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
   return { text: out, cut: size < text.length };
 }
 
+/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す */
+function cleanAsk(raw: AskMaterial): AskMaterial {
+  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const orNull = (text: string | null): string | null => (text === null ? null : line(text));
+  const ask = redact(raw) as AskMaterial;
+  return {
+    ...ask,
+    source: fitted(ask.source, 100, cleanText).text,
+    question: line(ask.question),
+    blocked: line(ask.blocked),
+    findings: ask.findings.map(line),
+    evidence: ask.evidence.map((e, i) => {
+      const before = raw.evidence[i]?.excerpt;
+      const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
+      return {
+        ...e,
+        ref: fitted(e.ref, 500, cleanText).text,
+        command: orNull(e.command),
+        note: orNull(e.note),
+        url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
+        excerpt,
+        clipped: e.clipped || clipped,
+        redacted: e.redacted || e.excerpt !== before,
+      };
+    }),
+    options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100, cleanText).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000, cleanText).text })),
+    recommendation: { ...ask.recommendation, reason: line(ask.recommendation.reason) },
+    changes_if: orNull(ask.changes_if),
+    reversible: orNull(ask.reversible),
+  };
+}
+
 /** 伏せ字をもう一度通し、条件を外れた URL を替える。要約と指摘は Markdown、ほかは平文として扱う */
 export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const material = redact(raw) as ApprovalMaterial;
   const plain = (text: string, max: number): string => fitted(text, max, cleanText).text;
   const line = (text: string): string => plain(text, 2_000);
   const orNull = (text: string | null): string | null => (text === null ? null : line(text));
-  const { design_review: review, merge } = material;
+  const { design_review: review, merge, behavior_change, impact, criteria, ci, review: diffReview, unverified, rollback, change_size, user_impact, included_pulls, level_reason } = material;
+  // 無い項目は無いまま残す（画面は「この NDF は知らせない」と出す）。無し・取れなかったは、その文だけを掃除する
+  const told = <K extends string, T extends { readonly state: "known" | "none" | "unavailable" }>(name: K, value: T | undefined, known: (value: Extract<T, { state: "known" }>) => Extract<T, { state: "known" }>): Partial<Record<K, T>> => {
+    if (value === undefined) return {};
+    const explained = value as { readonly detail?: string; readonly reason?: string };
+    const cleaned = value.state === "known" ? known(value as Extract<T, { state: "known" }>) : { ...value, ...(explained.detail === undefined ? {} : { detail: line(explained.detail) }), ...(explained.reason === undefined ? {} : { reason: line(explained.reason) }) };
+    return { [name]: cleaned } as Partial<Record<K, T>>;
+  };
+  const area = <A extends { readonly detail: string }>(value: A): A => ({ ...value, detail: line(value.detail) });
+  const unverifiedItems = (items: readonly { what: string; impact: string }[]) => items.map((i) => ({ what: line(i.what), impact: line(i.impact) }));
+  const finding = (f: Finding): Finding => ({ severity: plain(f.severity, 32), aspect: plain(f.aspect, 64), path: plain(f.path, 500), line: f.line, body: fitted(f.body, FINDING_MAX, cleanMarkdown).text });
   const summary = material.summary === null ? null : fitted(material.summary, MATERIAL_SUMMARY_MAX, cleanMarkdown);
   return {
     summary: summary?.text ?? null,
@@ -36,7 +79,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
         : {
             ...review,
             skipped: orNull(review.skipped),
-            findings: review.findings.map((f) => ({ severity: plain(f.severity, 32), aspect: plain(f.aspect, 64), path: plain(f.path, 500), line: f.line, body: fitted(f.body, FINDING_MAX, cleanMarkdown).text })),
+            findings: review.findings.map(finding),
           },
     diff: material.diff === null ? null : cleanText(material.diff),
     merge:
@@ -50,6 +93,19 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
             risks: merge.risks.map(line),
             reask: orNull(merge.reask),
           },
+    ...told("behavior_change", behavior_change, (v) => ({ ...v, before: line(v.before), after: line(v.after) })),
+    ...told("impact", impact, (v) => ({ ...v, changed: v.changed.map(line), api: area(v.api), data: area(v.data), config: area(v.config) })),
+    ...told("criteria", criteria, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, criterion: line(i.criterion), test: line(i.test) })) })),
+    ...told("ci", ci, (v) => ({ ...v, head: plain(v.head, 64), failed: v.failed.map(line), running: v.running.map(line) })),
+    ...told("review", diffReview, (v) => ({ ...v, findings: v.findings.map((f) => ({ ...f, ...finding(f) })) })),
+    // 取れなかったときも、NDF が見つけたものは残っている
+    ...told("unverified", unverified?.state === "unavailable" ? { ...unverified, items: unverifiedItems(unverified.items) } : unverified, (v) => ({ ...v, items: unverifiedItems(v.items) })),
+    ...told("rollback", rollback, (v) => ({ ...v, steps: plain(v.steps, FINDING_MAX) })),
+    ...told("change_size", change_size, (v) => v),
+    ...told("user_impact", user_impact, (v) => ({ ...v, features: v.features.map(line), fixes: v.fixes.map(line), compatibility: line(v.compatibility) })),
+    ...told("included_pulls", included_pulls, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, title: line(i.title) })) })),
+    ...told("level_reason", level_reason, (v) => ({ ...v, text: line(v.text) })),
+    ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask) }),
     unknown_fields: material.unknown_fields.map((name) => plain(name, 100)),
     truncated: summary?.cut && !material.truncated.includes("summary") ? [...material.truncated, "summary"] : material.truncated,
   };

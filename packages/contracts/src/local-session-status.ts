@@ -15,6 +15,8 @@ export const LOCAL_STATUS_STALE_SECONDS = 300;
 // 値は項目の形か、入れ物を持つ項目なら中の項目の定義
 const str = (max: number) => z.string().max(max);
 const pct = z.number().min(0);
+// コミットの 16 進の ID（短い形も受ける）。画面がファイルのリンクに使う（#624）
+const commit = z.string().regex(/^[0-9a-f]{7,40}$/);
 
 const fields = {
   updated_at: utcDateTime,
@@ -24,7 +26,7 @@ const fields = {
   cost_usd: pct,
   rate_limits: { five_hour_used_percentage: pct, seven_day_used_percentage: pct },
   claude_code_version: str(32),
-  workspace: { repository: str(128), branch: str(256) },
+  workspace: { repository: str(128), branch: str(256), commit },
   account_label: str(64),
 };
 

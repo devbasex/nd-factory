@@ -144,6 +144,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "ベルの一覧",
+      "context": "notice",
+      "meaning": "ヘッダーのベルから開く、自分の対応を待つもの（承認・質問・失敗・再ログイン）の一覧。セッションの一覧の要対応と同じ値から決め、選ぶとその承認資料・質問のカード・実行の詳細・準備の画面を開く。終わったことの通知は並べない",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
       "term": "詳しい内容",
       "identifier": "show_details",
       "context": "notice",
@@ -526,6 +532,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "開始の画面",
+      "context": "local",
+      "meaning": "新しいセッションの準備が終わった会話の画面に出す、最初の作業の選び方。リポジトリの状態から次にすることを 1 つ勧め、ほかの作業と並べる。押すと指示の文が入力欄に入るだけで、送らない",
+      "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
       "term": "再開",
       "context": "local",
       "meaning": "停止中の Claude セッションのコンテナをもう一度動かし、会話と中断中のキューを続ける操作",
@@ -607,6 +619,12 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "認証コード",
+      "context": "execution",
+      "meaning": "Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "却下",
       "context": "judgment",
       "meaning": "承認の依頼に、理由を添えて承認しないと答えること。API の値は `request_changes` のまま変えない",
@@ -614,6 +632,12 @@
         "差し戻し",
         "差し戻す"
       ],
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "リリースの確認",
+      "context": "judgment",
+      "meaning": "`ndf queue` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -629,10 +653,34 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "質問のカード",
+      "context": "judgment",
+      "meaning": "会話の中に出す `ndf ask` の質問。何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨とその理由を出し、文中の根拠の場所から判断資料の根拠を開く",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "回答",
+      "context": "judgment",
+      "meaning": "`ndf ask` の質問への答え。選択肢の名前か文（どちらかは要る）で、答えの語は `reply`。マージとリリースの承認の代わりにはならない",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "補助パネル",
       "context": "platform",
       "meaning": "Claude セッションの会話の横に開く欄。キュー・実行の詳細・承認資料・判断資料のどれか 1 つを出す",
       "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "実行の詳細",
+      "context": "platform",
+      "meaning": "補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用を出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "キューの帯",
+      "context": "platform",
+      "meaning": "Claude セッションの会話の見出しの下に出す、キューの承認待ち・失敗・実行中・待機中の件数。押すとキューの補助パネルを開く。キューの無いセッションでは、無いことを出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "検索・コマンド",
@@ -645,6 +693,12 @@
       "context": "platform",
       "meaning": "サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める",
       "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "標準の質問",
+      "context": "local",
+      "meaning": "Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     }
   ]
 }
