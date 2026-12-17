@@ -101,6 +101,40 @@ test("会話の行・キューの承認待ちの行から開く実行の詳細�
   await expect.poll(() => world.calls.some((c) => c.name === "notices.mark_read" && c.item["notice_id"] === notice)).toBe(true);
 });
 
+test("見出しのタブで、承認資料から進捗へ移り、同じ資料へ戻れる。実行の詳細でも同じ（#1149）", async ({ page }) => {
+  const world = worldOf();
+  await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
+  const tabs = page.locator(".nd-panel-head").getByRole("tablist");
+  const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
+  await expect(tabs.getByRole("tab")).toHaveText(["進捗", "承認資料"]);
+  await expect(tab("承認資料")).toHaveAttribute("aria-selected", "true");
+
+  await tab("進捗").click();
+  await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
+  const queue = page.getByRole("complementary", { name: "進捗" });
+  await expect(queue.getByRole("link", { name: /^#34/ })).toBeVisible();
+  await expect(tab("進捗")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("進捗")).toBeFocused();
+
+  await tab("承認資料").click();
+  await expect(page).toHaveURL(PANEL_URL);
+  await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
+
+  // ブラウザーの「戻る」は、前のタブへ戻す
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
+
+  // 実行の詳細を開くと、資料のタブは実行の詳細に替わる
+  await queue.getByRole("link", { name: /^#34/ }).click();
+  const runUrl = page.url();
+  await expect(tabs.getByRole("tab")).toHaveText(["進捗", "実行の詳細"]);
+  await tab("進捗").click();
+  await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
+  await tab("実行の詳細").click();
+  await expect(page).toHaveURL(runUrl);
+  await expect(page.getByRole("complementary", { name: "実行の詳細" })).toBeVisible();
+});
+
 test("読んだ資料と今の資料が違えば、答えを受けずに新しい資料を出し、新しい資料で答え直せる", async ({ page }) => {
   const world = worldOf();
   await open(page, world, `${SESSION}?panel=approval&id=${ID}`);

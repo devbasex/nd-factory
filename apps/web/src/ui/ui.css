@@ -3211,3 +3211,16 @@ li[data-step-state="done"] .nd-setup-no {
     overflow-y: auto;
   }
 }
+/* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
+.nd-panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.nd-panel-tabs > [role="tab"] {
+  background: none;
+}
+.nd-panel-tabs > [role="tab"][aria-selected="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}

@@ -1401,7 +1401,7 @@ describe("R17: セッションのキュー（#625）", () => {
     const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-panel="queue"]');
     expect(panel(first.host)).not.toBeNull();
     expect(document.activeElement).not.toBe(panel(first.host));
-    await act(async () => panel(first.host)!.querySelector("button")!.click());
+    await act(async () => buttonNamed(panel(first.host)!, "閉じる")!.click());
     expect(panel(first.host)).toBeNull();
 
     const second = await openSession(rows);
