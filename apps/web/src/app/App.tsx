@@ -512,6 +512,15 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     setPicked((before) => ({ teamId: next, count: (before?.count ?? 0) + 1 }));
   };
   const header: HeaderTeam = { selected: teamId, picked, select: choice.setTeam };
+  const account = (
+    <AccountMenu
+      name={(state.self.kind === "ok" && state.self.user.display_name) || null}
+      teams={feed.teams}
+      attention={attention.length}
+      signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
+      place={paned ? "side" : "header"}
+    />
+  );
   return (
     <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
     <NewSessionWriterContext value={writer}>
@@ -551,6 +560,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           <Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />
         </>
       }
+      // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
+      account={paned ? null : account}
       side={
         route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
@@ -560,14 +571,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           onMode={choice.setMode}
           owned={owned}
           setup={<SetupEntry />}
-          account={
-            <AccountMenu
-              name={(state.self.kind === "ok" && state.self.user.display_name) || null}
-              teams={feed.teams}
-              attention={attention.length}
-              signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
-            />
-          }
+          account={paned ? account : null}
         />
       }
       bar={<StatusLine online={online} facts={online ? feed.facts : null} />}

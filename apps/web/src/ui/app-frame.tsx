@@ -14,6 +14,8 @@ export type AppFrameProps = {
   search: ReactNode;
   // ヘッダーのベル（自分の対応を待つものの一覧）
   bell: ReactNode;
+  // ヘッダーのアカウント欄。スマートフォンの幅だけで渡す（横に並べる幅では左ペインの下に置く）
+  account?: ReactNode;
   // 左ペイン（セッションの一覧とアカウント欄）
   side: ReactNode;
   // 左ペインの開閉と幅（px）。スマートフォンの幅では CSS が使わない
@@ -35,7 +37,7 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, bell, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, bell, account, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
@@ -57,6 +59,7 @@ export function AppFrame({ view, teams, search, bell, side, sidePane, sideContro
         {teams}
         {search}
         {bell}
+        {account}
         {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
         {onList ? null : (
           <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">

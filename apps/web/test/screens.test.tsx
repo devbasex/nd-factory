@@ -270,6 +270,26 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("アカウント欄は 1 か所だけに出す。左ペインを並べない幅ではヘッダーに、並べる幅では左ペインの下に置く（#995）", async () => {
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-side") === null ? "other" : "side") : "header"));
+    const narrow = await draw(ready);
+    expect(placesOf(narrow.host)).toEqual(["header"]);
+    narrow.done();
+
+    // jsdom は matchMedia を持たないので、横に並べる幅に当たるものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    try {
+      const wide = await draw(ready);
+      expect(placesOf(wide.host)).toEqual(["side"]);
+      expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
+      wide.done();
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
   it("言語を替えると、画面の文言が翻訳のファイルの文に変わる", async () => {
     const view = await draw({ kind: "login_waiting" }, { i18n: createI18n("en", "UTC", () => 0) });
     expect(view.host.textContent).toContain("Waiting for sign-in");
