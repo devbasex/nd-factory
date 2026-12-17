@@ -189,6 +189,20 @@ test("見出しの「過去の会話」と「ターミナル」が、どの幅�
   }
 });
 
+test("セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（#1071）", async ({ page }) => {
+  const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+  await serveLocal(page, newWorld({ session: sessionRow({ container_id }) }));
+  await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
+  const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
+  await page.locator(".nd-local-actions").getByRole("button", { name: "ターミナル" }).click();
+  await expect(panel).toContainText("F8 を押すと");
+  const at = (await panel.boundingBox())!;
+  expect(at.x).toBeGreaterThanOrEqual(0);
+  expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
 test("届いていない文に理由が出て、端末が回答を待っていれば、送った文が無くても上の帯の回答待ちに出る（#764）", async ({ page }) => {
   const pending = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: ["現状は？"], state: "pending", created_at: new Date(Date.now() - 60_000).toISOString() };
   const world = await openChat(page, 1, [pending]);
