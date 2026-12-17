@@ -138,7 +138,8 @@ const CASES: readonly Case[] = [
   { name: "質問待ち", gates: ["ask"], idle: true, answers: 1, line: undefined },
   { name: "承認待ち", gates: ["merge"], idle: true, answers: 1, line: undefined },
   { name: "質問と承認の両方を待ち、裏で作業中", gates: ["merge", "ask"], answers: 2, line: "background" },
-  { name: "処理中の送信待ち", state: working, inputs: [input("pending")], answers: 0, line: "sent" },
+  // 送信待ちの文は会話の末尾の行に出すので、欄の上は動いていることのまま（#1044）
+  { name: "処理中の送信待ち", state: working, inputs: [input("pending")], answers: 0, line: "thinking" },
   { name: "送信の失敗", inputs: [input("failed", { failure: "not_delivered" }), input("failed", { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e305" })], gates: ["merge"], answers: 1, line: "sent" },
   { name: "コンテキストの上限", context: full, answers: 0, line: "context-limit" },
 ];
@@ -175,6 +176,59 @@ test("上の帯の「回答待ち」を 1 回押すと、待っている承認�
   await page.getByRole("link", { name: "回答待ち 1" }).click();
   await expect(page).toHaveURL(/\/approvals\?item=approval/);
   await expect(page.locator('main [data-part="detail"]').getByRole("button", { name: "承認", exact: true })).toBeVisible();
+});
+
+test.describe("進捗の帯と見出しが一緒に上に留まる画面（#1069）", () => {
+  test.beforeEach(async ({ page }) => {
+    test.skip(page.viewportSize()!.width < 640, "見出しも留める幅だけ");
+    const wide = page.viewportSize()!.width >= 1024;
+    if (wide) await page.setViewportSize({ width: 1440, height: 950 });
+    await open(page);
+    // 横に並ぶ幅では、実行があると進捗のパネルが初めから開いている
+    if (wide) {
+      await expect(page.locator(".nd-panel")).toBeVisible();
+      await closePanel(page);
+    }
+    await expect(page.locator(".nd-panel")).toHaveCount(0);
+  });
+
+  for (const name of ["過去の会話", "ターミナル", "操作", "表示"]) {
+    test(`見出しの「${name}」をマウスで押すとメニューが開き、進捗のパネルは開かない`, async ({ page }) => {
+      await page.locator(".nd-local-actions").getByRole("button", { name, exact: true }).click();
+      const menu = page.locator(".nd-local-actions .nd-menu-panel:visible");
+      await expect(menu).toHaveCount(1);
+      // 下の帯に隠れない
+      expect(await menu.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+      await page.screenshot({ path: test.info().outputPath("menu.png") });
+      await expect(page.locator(".nd-panel")).toHaveCount(0);
+    });
+  }
+
+  test("「進捗を開く」のリンクの範囲は帯と同じで、帯を押すと進捗のパネルが開く", async ({ page }) => {
+    const band = page.locator(".nd-queue-band");
+    expect(await page.locator(".nd-queue-open").boundingBox()).toEqual(await band.boundingBox());
+    await band.click();
+    await expect(page).toHaveURL(/panel=queue/);
+    await expect(page.getByRole("complementary", { name: "進捗" })).toBeVisible();
+  });
+
+  test("会話の末尾でも途中でも、見出しがヘッダーのすぐ下に、帯が見出しのすぐ下に留まる", async ({ page }) => {
+    const edges = () =>
+      page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        return [box(".nd-local-top").top - box(".nd-header").bottom, box(".nd-queue-band").top - box(".nd-local-head").bottom, box(".nd-queue-band").bottom - box(".nd-local-top").bottom].map(Math.round);
+      });
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500);
+    expect(await edges()).toEqual([0, 0, 0]);
+    await page.evaluate(() => scrollTo(0, 300));
+    // 行の高さが決まるとブラウザーが位置を少し直すので、途中にいることだけを見る
+    await expect.poll(() => page.evaluate(() => scrollY > 200 && scrollY < 500)).toBe(true);
+    expect(await edges()).toEqual([0, 0, 0]);
+    await page.screenshot({ path: test.info().outputPath("sticky.png") });
+  });
 });
 
 test("承認を待つ会話で書き始めると、承認にならないことを 1 行で出し、そこから答える所へ進める。消すと出ない（#951）", async ({ page }) => {
@@ -216,7 +270,7 @@ test.describe("幅の狭い画面", () => {
     const world = await open(page);
     world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
     await field(page).focus();
-    await expect(field(page)).toHaveAttribute("placeholder", /処理の後に届きます/);
+    await expect(field(page)).toHaveAttribute("placeholder", /区切りで読まれます/);
     // 幅 360 でも切れない
     await page.setViewportSize({ width: 360, height: 500 });
     const cut = await field(page).evaluate((el: HTMLTextAreaElement) => {

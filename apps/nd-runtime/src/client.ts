@@ -7,7 +7,7 @@ import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
 import type { JWK } from "jose";
-import { isErrno, readState, updateState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
+import { isErrno, readState, updateState, writeFileAtomic, writeState, sleep, type RuntimeState } from "./state.ts";
 
 // 手元のマシンの要求を 1 本送る。DPoP の proof とヘッダ `ND-Runtime-Version` を付け、応答の値を状態へ書く。
 // token・proof・サーバーの nonce は、ログにも戻り値の理由にも出さない
@@ -66,17 +66,112 @@ export function normalizeInterval(value: unknown): number {
 // 時計・乱数は横断の部品から取る（決定 91）
 const systemClock = createClock();
 
+/** 受けた応答。本文は JSON でなければ null */
+type Received = { readonly url: string; readonly requestNonce: string; readonly status: number; readonly bytes: Uint8Array<ArrayBuffer>; readonly json: unknown; readonly headers: Headers };
+/** 送る間の、送り直した回数と、サーバーが最後に渡した nonce */
+type Retries = { nonce: number; proof: number; given: { nonce?: string } };
+
+/** 1 回送り、応答を読み切る。つながらなければ null */
+async function exchange(doFetch: typeof fetch, url: string, signed: Readonly<Record<string, string>>, body: Uint8Array<ArrayBuffer>): Promise<Received | null> {
+  let response: Response;
+  try {
+    response = await doFetch(url, { method: "POST", redirect: "manual", headers: { ...signed, "content-type": "application/json" }, body });
+  } catch {
+    return null;
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
+  return { url, requestNonce: signed[REQUEST_NONCE_HEADER] ?? "", status: response.status, bytes, json: parseJson(bytes), headers: response.headers };
+}
+
+/** 応答の署名を確かめ、信じる配布キーを進める。受けられなければ、その扱いを返す */
+async function unverified(ctx: ClientContext, state: RuntimeState, got: Received, nowMs: number): Promise<SendResult | null> {
+  const { status } = got;
+  const trust = state.response_trust ?? null;
+  const verdict = await verifyResponse({ url: got.url, requestNonce: got.requestNonce, status, body: got.bytes, header: (name) => got.headers.get(name) }, trust, nowMs);
+  if (verdict.ok) {
+    if (verdict.trust !== trust) await updateState(ctx.dir, (current) => ({ ...current, response_trust: verdict.trust }));
+    return null;
+  }
+  if (trust === null && verdict.reason === "unsigned") return null;
+  // 手元の時計がずれていると、正しい応答も時刻の検査を通らない。利用者が直せるので、時計のずれとして止める
+  if (verdict.reason === "clock" && status === 401 && isClockSkew(got.json)) return { kind: "stopped", exitCode: 1, status, reason: "clock_skew" };
+  // 5xx と 429 は、API の手前（API Gateway）が署名なしで返すことがあるので、報告しない
+  if (status >= 500 || status === 429) return { kind: "retry", reason: String(status) };
+  if (verdict.reason !== "previous_key") await updateState(ctx.dir, (current) => ({ ...current, response_unverified: true }));
+  return { kind: "retry", reason: "response_unverified" };
+}
+
+/** 426。求められた最小の版を残す */
+async function outdated(ctx: ClientContext, got: Received, nowMs: number): Promise<SendResult> {
+  const parsed = machineProblem.safeParse(got.json);
+  const minVersion = parsed.success && parsed.data.status === 426 ? parsed.data.min_version : (got.headers.get(MIN_VERSION_HEADER) ?? "unknown");
+  await writeFileAtomic(
+    join(ctx.dir, OUTDATED_FILE),
+    JSON.stringify({ min_version: minVersion, received_at: new Date(nowMs).toISOString(), version: ctx.version }) + "\n",
+    0o600,
+  );
+  return { kind: "outdated", outdated: minVersion };
+}
+
+/** 401 のほかの応答の扱い */
+async function settled(ctx: ClientContext, state: RuntimeState, got: Received, nowMs: number): Promise<SendResult> {
+  const { status } = got;
+  if (status >= 200 && status < 300) {
+    await commitSuccess(ctx.dir, state, got);
+    return { kind: "ok", status, body: got.json };
+  }
+  if (status === 426) return await outdated(ctx, got, nowMs);
+  if (status === 429) {
+    const parsed = machineProblem.safeParse(got.json);
+    const limited = parsed.success && parsed.data.status === 429 ? parsed.data.reason : "request_limit";
+    return { kind: "limited", limited, retryAfterSeconds: parseRetryAfter(got.headers.get("retry-after")) };
+  }
+  return status === 409 || status >= 500 ? { kind: "retry", reason: String(status) } : { kind: "rejected", status, reason: reasonOf(got.json) };
+}
+
+/** 登録し直しが要る 401 の理由と、状態に残すマシンの状態（null は送る前の値のまま） */
+const REREGISTER_REASONS: ReadonlyMap<string, "suspended" | "deleted" | null> = new Map([
+  ["machine_suspended", "suspended"],
+  ["machine_deleted", "deleted"],
+  ["unauthorized", null],
+]);
+
+/** 401。止めるなら結果を、proof を作り直して送り直すなら null を返す */
+async function unauthorized(ctx: ClientContext, state: RuntimeState, got: Received, retries: Retries, nowMs: number): Promise<SendResult | null> {
+  const { status } = got;
+  const reason = reasonOf(got.json);
+  if (reason === "use_dpop_nonce") {
+    const nonce = got.headers.get(SERVER_NONCE_HEADER);
+    retries.nonce += 1;
+    if (nonce === null || retries.nonce >= NONCE_RETRY_LIMIT) return { kind: "retry", reason };
+    retries.given = { nonce };
+    return null;
+  }
+  const reregister = async (): Promise<SendResult> => {
+    await writeFileAtomic(join(ctx.dir, REREGISTER_FLAG_FILE), `${new Date(nowMs).toISOString()}\n`, 0o600);
+    return { kind: "stopped", exitCode: 3, status, reason };
+  };
+  const reported = REREGISTER_REASONS.get(reason);
+  if (reported !== undefined) {
+    const machineState = reported ?? state.machine_state;
+    await updateState(ctx.dir, (current) => ({ ...current, ...(machineState === undefined ? {} : { machine_state: machineState }) }));
+    return await reregister();
+  }
+  if (reason === "dpop_invalid" && isClockSkew(got.json)) return { kind: "stopped", exitCode: 1, status, reason: "clock_skew" };
+  // dpop_invalid（ほか）・dpop_replayed: 新しい jti で作り直す。同じ 401 が続けば止める
+  retries.proof += 1;
+  return retries.proof >= PROOF_RETRY_LIMIT ? await reregister() : null;
+}
+
 export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext): Promise<SendResult> {
   // 署名つきの要求は転送に従わず、状態ごとに結果を分けて返す（401・426・429 の本文を読む）。横断の部品の `callHttp` は https だけで 429・5xx を自動で繰り返すので通さない
   // eslint-disable-next-line no-restricted-globals -- nd ランタイムの署名つきの要求は自分で再送の方針を持つ
   const doFetch = ctx.fetch ?? fetch;
   const now = ctx.nowMs ?? systemClock.epochMs;
-  const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const pause = ctx.sleep ?? sleep;
   const bytes = new TextEncoder().encode(JSON.stringify(body));
 
-  let nonceOverride: string | undefined;
-  let nonceRetries = 0;
-  let proofRetries = 0;
+  const retries: Retries = { nonce: 0, proof: 0, given: {} };
   for (;;) {
     const state = await readState(ctx.dir);
     if (state?.api === undefined || state.token === undefined || state.key_jwk === undefined) {
@@ -84,86 +179,16 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
     }
     const url = `${state.api}/v1/machine/${route}`;
     const sentAt = now();
-    const signed = await signedHeaders(ctx, state, { method: "POST", url, body: bytes, sentAt, ...(nonceOverride === undefined ? {} : { nonce: nonceOverride }) });
+    const signed = await signedHeaders(ctx, state, { method: "POST", url, body: bytes, sentAt, ...retries.given });
 
-    let response: Response;
-    try {
-      response = await doFetch(url, {
-        method: "POST",
-        redirect: "manual",
-        headers: { ...signed, "content-type": "application/json" },
-        body: bytes as Uint8Array<ArrayBuffer>,
-      });
-    } catch {
-      return { kind: "retry", reason: "network" };
-    }
-    const status = response.status;
-    const received = new Uint8Array(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
-    const json = parseJson(received);
+    const got = await exchange(doFetch, url, signed, bytes);
+    if (got === null) return { kind: "retry", reason: "network" };
 
-    const trust = state.response_trust ?? null;
-    const verdict = await verifyResponse({ url, requestNonce: signed[REQUEST_NONCE_HEADER] ?? "", status, body: received, header: (name) => response.headers.get(name) }, trust, now());
-    if (verdict.ok) {
-      if (verdict.trust !== trust) await updateState(ctx.dir, (current) => ({ ...current, response_trust: verdict.trust }));
-    } else if (trust !== null || verdict.reason !== "unsigned") {
-      // 手元の時計がずれていると、正しい応答も時刻の検査を通らない。利用者が直せるので、時計のずれとして止める
-      if (verdict.reason === "clock" && status === 401 && isClockSkew(json)) return { kind: "stopped", exitCode: 1, status, reason: "clock_skew" };
-      // 5xx と 429 は、API の手前（API Gateway）が署名なしで返すことがあるので、報告しない
-      if (status >= 500 || status === 429) return { kind: "retry", reason: String(status) };
-      if (verdict.reason !== "previous_key") await updateState(ctx.dir, (current) => ({ ...current, response_unverified: true }));
-      return { kind: "retry", reason: "response_unverified" };
-    }
-
-    if (status >= 200 && status < 300) {
-      await commitSuccess(ctx.dir, state, response, json);
-      return { kind: "ok", status, body: json };
-    }
-    if (status === 426) {
-      const parsed = machineProblem.safeParse(json);
-      const minVersion =
-        parsed.success && parsed.data.status === 426 ? parsed.data.min_version : (response.headers.get(MIN_VERSION_HEADER) ?? "unknown");
-      await writeFileAtomic(
-        join(ctx.dir, OUTDATED_FILE),
-        JSON.stringify({ min_version: minVersion, received_at: new Date(now()).toISOString(), version: ctx.version }) + "\n",
-        0o600,
-      );
-      return { kind: "outdated", outdated: minVersion };
-    }
-    if (status === 429) {
-      const parsed = machineProblem.safeParse(json);
-      const limited = parsed.success && parsed.data.status === 429 ? parsed.data.reason : "request_limit";
-      return { kind: "limited", limited, retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")) };
-    }
-    if (status === 401) {
-      const reason = reasonOf(json);
-      if (reason === "use_dpop_nonce") {
-        const next = response.headers.get(SERVER_NONCE_HEADER);
-        nonceRetries += 1;
-        if (next === null || nonceRetries >= NONCE_RETRY_LIMIT) return { kind: "retry", reason: "use_dpop_nonce" };
-        nonceOverride = next;
-        await sleep(Math.max(REQUEST_SPACING_MS - (now() - sentAt), 0));
-        continue;
-      }
-      if (reason === "machine_suspended" || reason === "machine_deleted" || reason === "unauthorized") {
-        const machineState = reason === "machine_suspended" ? "suspended" : reason === "machine_deleted" ? "deleted" : state.machine_state;
-        await updateState(ctx.dir, (current) => ({ ...current, ...(machineState === undefined ? {} : { machine_state: machineState }) }));
-        await writeFileAtomic(join(ctx.dir, REREGISTER_FLAG_FILE), `${new Date(now()).toISOString()}\n`, 0o600);
-        return { kind: "stopped", exitCode: 3, status, reason };
-      }
-      if (reason === "dpop_invalid" && isClockSkew(json)) {
-        return { kind: "stopped", exitCode: 1, status, reason: "clock_skew" };
-      }
-      // dpop_invalid（ほか）・dpop_replayed: 新しい jti で作り直す。同じ 401 が続けば止める
-      proofRetries += 1;
-      if (proofRetries >= PROOF_RETRY_LIMIT) {
-        await writeFileAtomic(join(ctx.dir, REREGISTER_FLAG_FILE), `${new Date(now()).toISOString()}\n`, 0o600);
-        return { kind: "stopped", exitCode: 3, status, reason };
-      }
-      await sleep(Math.max(REQUEST_SPACING_MS - (now() - sentAt), 0));
-      continue;
-    }
-    if (status === 409 || status >= 500) return { kind: "retry", reason: String(status) };
-    return { kind: "rejected", status, reason: reasonOf(json) };
+    const refused = await unverified(ctx, state, got, now());
+    if (refused !== null) return refused;
+    const result = got.status === 401 ? await unauthorized(ctx, state, got, retries, now()) : await settled(ctx, state, got, now());
+    if (result !== null) return result;
+    await pause(Math.max(REQUEST_SPACING_MS - (now() - sentAt), 0));
   }
 }
 
@@ -203,11 +228,11 @@ export async function signedHeaders(
 }
 
 /** 応答の nonce・token・間隔・WebSocket の URL を状態へ書く。2xx の後だけ呼ぶ */
-async function commitSuccess(dir: string, before: RuntimeState, response: Response, json: unknown): Promise<void> {
+async function commitSuccess(dir: string, before: RuntimeState, { headers, json }: Received): Promise<void> {
   // 送っている間に別のコマンドが書いた値を落とさないよう、書く直前に読み直す
   const current = (await readState(dir)) ?? before;
   const next: RuntimeState = { ...current, machine_state: "online" };
-  const nonce = response.headers.get(SERVER_NONCE_HEADER);
+  const nonce = headers.get(SERVER_NONCE_HEADER);
   if (nonce !== null && nonce !== "") next.server_nonce = nonce;
   const record = typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
   // 差し替えた token は応答の本文の `token` に載る（契約の heartbeatResponse.token）。形の違う値は取り込まない

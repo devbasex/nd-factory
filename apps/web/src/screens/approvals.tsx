@@ -22,6 +22,7 @@ import { isInputRefused } from "./shared/dev-container-input.tsx";
 import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { ApprovalWaiting, ConversationLink, ItemWaiting, useAskedQuestions } from "./waiting-detail.tsx";
@@ -168,18 +169,10 @@ function useStoredNames(device: ApprovalsScreenProps["io"]["device"], rows: stri
   const [names, setNames] = useState<Names>(NO_NAMES);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("places", "places").then(
-      (found) => {
-        if (!alive) return;
-        const listed = found.kind === "value" ? (found.value as PlacesSnapshot).projects : [];
-        setNames(new Map(listed.flatMap((p) => (p.name === undefined ? [] : [[p.project_id, p.name] as const]))));
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.readSnapshot("places", "places"), (found) => {
+      const listed = found.kind === "value" ? (found.value as PlacesSnapshot).projects : [];
+      setNames(new Map(listed.flatMap((p) => (p.name === undefined ? [] : [[p.project_id, p.name] as const]))));
+    });
   }, [device, rows]);
   return names;
 }
@@ -189,16 +182,7 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
   const [targets, setTargets] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.pending().then(
-      (found) => {
-        if (alive) setTargets(new Set(found));
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.pending(), (found) => setTargets(new Set(found)));
   }, [device, rows]);
   return targets;
 }

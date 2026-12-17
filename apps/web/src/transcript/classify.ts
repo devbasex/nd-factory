@@ -171,59 +171,70 @@ function assistantBlocks(content: readonly unknown[]): AssistantBlock[] {
 
 type Base = Pick<LineEntry, "line" | "seq" | "fileId" | "generation" | "opens" | "uuid" | "at">;
 
+// 中身が文だけの user の行。スラッシュコマンドとその出力・hook の知らせ・背景の処理の知らせ・人の発言に分ける
+function classifyUserText(content: string, obj: Json, base: Base): LineEntry {
+  const command = COMMAND_LINE.exec(content);
+  if (command !== null) return { ...base, kind: "command", name: command[1] ?? "", args: command[2] ?? "" };
+  if (content.startsWith(`<${COMMAND_STDOUT}>`)) return { ...base, kind: "command_output", text: tagBody(content, COMMAND_STDOUT) ?? "" };
+  const origin = isObject(obj["origin"]) ? str(obj["origin"]["kind"]) : null;
+  // 人が打った行は、通知や hook の知らせを貼り付けた文でも、そのまま人の発言にする
+  const hook = origin === null || origin === TASK_NOTICE ? hookNotice(content, base) : null;
+  if (hook !== null) return hook;
+  return isTaskNotice(content, origin) ? taskNotice(content, base) : { ...base, kind: "human", text: content };
+}
+
+// classifyUser と classifyAssistant は、知らない形の行なら null を返す
+function classifyUser(obj: Json, base: Base): LineEntry | null {
+  const message = obj["message"];
+  if (!isObject(message)) return null;
+  const content = message["content"];
+  if (obj["isCompactSummary"] === true) {
+    return typeof content === "string" ? { ...base, kind: "compact_summary", text: content } : null;
+  }
+  if (obj["isMeta"] === true) return { ...base, kind: "internal", type: "user" };
+  if (typeof content === "string") return classifyUserText(content, obj, base);
+  if (!Array.isArray(content)) return null;
+  const result = obj["toolUseResult"];
+  const resultAgentId = isObject(result) ? str(result["agentId"]) : null;
+  return { ...base, kind: "user_blocks", parts: userParts(content, base.line), resultAgentId };
+}
+
+function classifyAssistant(obj: Json, base: Base): LineEntry | null {
+  const message = obj["message"];
+  if (!isObject(message) || !Array.isArray(message["content"])) return null;
+  const blocks = assistantBlocks(message["content"]);
+  if (obj["isApiErrorMessage"] === true) {
+    const texts = blocks.flatMap((block) => (block.type === "text" ? [block.text] : []));
+    return { ...base, kind: "system", level: "error", text: texts.join("\n") };
+  }
+  const messageId = str(message["id"]);
+  if (messageId === null) return null;
+  const usage = message["usage"];
+  const tokens = isObject(usage) ? usage["output_tokens"] : undefined;
+  return { ...base, kind: "assistant_part", messageId, model: str(message["model"]), ...(typeof tokens === "number" ? { outputTokens: tokens } : {}), blocks };
+}
+
+function classifySystem(obj: Json, base: Base): LineEntry {
+  if (obj["subtype"] === "compact_boundary") {
+    const meta = obj["compactMetadata"];
+    const preTokens = isObject(meta) && typeof meta["preTokens"] === "number" ? meta["preTokens"] : null;
+    return { ...base, kind: "compact_boundary", preTokens };
+  }
+  const level = obj["level"];
+  if (level === "error" || level === "warning") {
+    const content = obj["content"];
+    return { ...base, kind: "system", level, text: typeof content === "string" ? content : rawJson(content ?? null) };
+  }
+  return { ...base, kind: "internal", type: "system" };
+}
+
 // 行の type ごとの分け方。isSidechain を見ない（サブエージェントの行の中身もこの分け方で分ける）
 function classifyObject(obj: Json, text: string, base: Base): LineEntry {
   const type = str(obj["type"]);
-  const unknown = (): LineEntry => ({ ...base, kind: "raw", reason: "unknown_shape", type, text });
-  const message = obj["message"];
-  if (type === "user") {
-    if (!isObject(message)) return unknown();
-    const content = message["content"];
-    if (obj["isCompactSummary"] === true) {
-      return typeof content === "string" ? { ...base, kind: "compact_summary", text: content } : unknown();
-    }
-    if (obj["isMeta"] === true) return { ...base, kind: "internal", type };
-    if (typeof content === "string") {
-      const command = COMMAND_LINE.exec(content);
-      if (command !== null) return { ...base, kind: "command", name: command[1] ?? "", args: command[2] ?? "" };
-      if (content.startsWith(`<${COMMAND_STDOUT}>`)) return { ...base, kind: "command_output", text: tagBody(content, COMMAND_STDOUT) ?? "" };
-      const origin = isObject(obj["origin"]) ? str(obj["origin"]["kind"]) : null;
-      // 人が打った行は、通知や hook の知らせを貼り付けた文でも、そのまま人の発言にする
-      const hook = origin === null || origin === TASK_NOTICE ? hookNotice(content, base) : null;
-      if (hook !== null) return hook;
-      return isTaskNotice(content, origin) ? taskNotice(content, base) : { ...base, kind: "human", text: content };
-    }
-    if (!Array.isArray(content)) return unknown();
-    const result = obj["toolUseResult"];
-    const resultAgentId = isObject(result) ? str(result["agentId"]) : null;
-    return { ...base, kind: "user_blocks", parts: userParts(content, base.line), resultAgentId };
-  }
-  if (type === "assistant") {
-    if (!isObject(message) || !Array.isArray(message["content"])) return unknown();
-    const blocks = assistantBlocks(message["content"]);
-    if (obj["isApiErrorMessage"] === true) {
-      const texts = blocks.flatMap((block) => (block.type === "text" ? [block.text] : []));
-      return { ...base, kind: "system", level: "error", text: texts.join("\n") };
-    }
-    const messageId = str(message["id"]);
-    if (messageId === null) return unknown();
-    const usage = message["usage"];
-    const tokens = isObject(usage) ? usage["output_tokens"] : undefined;
-    return { ...base, kind: "assistant_part", messageId, model: str(message["model"]), ...(typeof tokens === "number" ? { outputTokens: tokens } : {}), blocks };
-  }
-  if (type === "system") {
-    if (obj["subtype"] === "compact_boundary") {
-      const meta = obj["compactMetadata"];
-      const preTokens = isObject(meta) && typeof meta["preTokens"] === "number" ? meta["preTokens"] : null;
-      return { ...base, kind: "compact_boundary", preTokens };
-    }
-    const level = obj["level"];
-    if (level === "error" || level === "warning") {
-      const content = obj["content"];
-      return { ...base, kind: "system", level, text: typeof content === "string" ? content : rawJson(content ?? null) };
-    }
-    return { ...base, kind: "internal", type };
-  }
+  const unknown: LineEntry = { ...base, kind: "raw", reason: "unknown_shape", type, text };
+  if (type === "user") return classifyUser(obj, base) ?? unknown;
+  if (type === "assistant") return classifyAssistant(obj, base) ?? unknown;
+  if (type === "system") return classifySystem(obj, base);
   if (type === "attachment" && isRelayPromptMark(obj["attachment"])) return { ...base, kind: "internal", type, relayPrompt: true };
   if (type !== null && (INTERNAL_TYPES.has(type) || type.startsWith(INTERNAL_TYPE_PREFIX))) return { ...base, kind: "internal", type };
   return { ...base, kind: "raw", reason: "unknown_type", type, text };

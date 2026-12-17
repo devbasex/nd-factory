@@ -14,4 +14,5 @@ export const ROUTE_OPERATIONS = {
   R22: ["repositories.list", "documents.list", "documents.get", "documents.search", "documents.history"],
   R23: ["ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create"],
   R24: ["themes.get"],
+  R25: ["session_containers.list", "session_containers.delete"],
 } as const;

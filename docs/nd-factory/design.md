@@ -319,6 +319,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
 | ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
+| 会話の文に画像を添える（設計。持ち主の承認を待つ） | [detail/machines.md](detail/machines.md#会話の文に画像を添える) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
@@ -357,7 +358,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F27 | 手元のマシンのコンテナの中の Claude Code の会話を読む | 持ち主本人と、範囲を選んだ委任 | S2 | 本人はできる |
 | F28 | 手元の Claude Code の問いに答える | 持ち主本人 | S4 | できる |
 | F29 | 手元の Claude セッションへ送る・取り下げる・応答を止める | 持ち主本人 | S15 | できる |
-| F30 | セッションをコンテナで始める・停止する・再開する・削除する | 持ち主本人 | S1・S16 | セッションの一覧と会話からできる。自分のマシンのコンテナの項目はこれから |
+| F30 | セッションをコンテナで始める・停止する・再開する・削除する | 持ち主本人 | S1・S16 | セッションの一覧と会話からできる。まとめて削除するのは [過去のセッション](detail/local-conversation.md#過去のセッション) から行う。自分のマシンのコンテナの項目はこれから |
 | F31 | セッションのキューと、実行の詳細を読む。止まった実行を続きから実行し、一覧から外す。実行の無い止まった項目を対処済みにする | 読むのは F27 と同じ。続きから実行・一覧から外す・対処済みにすることは、持ち主本人だけ | S2 | できる（[進捗と実行の詳細](detail/local-conversation.md#進捗と実行の詳細)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | できる（[質問を会話の中で受ける](detail/decisions.md#質問を会話の中で受ける)）。セッションのコンテナの会話だけ |
 | F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R20 で、途中で読み直しても続きが出る。コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |

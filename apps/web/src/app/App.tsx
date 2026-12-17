@@ -21,6 +21,8 @@ import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { teamChoices } from "../screens/local/session-list.ts";
+import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
+import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
@@ -316,6 +318,14 @@ function HomeRoute({ deps, state, frame, io, online }: ScreenProps) {
   return <HomeScreen teamClient={teamClient} io={io} frame={frame} online={online} />;
 }
 
+// 過去のセッション（R25）。一覧は枠が読み、左の列と同じチームで絞る
+function PastSessionsRoute({ deps, state, io }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R25", deps.sender(state.api)));
+  const feed = useContext(SessionFeedContext);
+  const { teamId } = useContext(FrameChoiceContext);
+  return <PastSessionsScreen client={client} io={io} teamId={seatedTeam(feed, teamId)} />;
+}
+
 // サインイン直後のセットアップ（R18）。ステップの状態は Ready が読み、文脈で受ける
 function SetupRoute({ deps, state, frame, io, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R18", deps.sender(state.api)));
@@ -376,6 +386,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R22: routed("R22", DocumentsScreen),
   R23: routed("R23", NdfSettingsScreen),
   R24: routed("R24", ThemeScreen),
+  R25: (p) => <PastSessionsRoute {...p} />,
 };
 
 // 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。
@@ -463,6 +474,9 @@ const PANED = "(min-width: 640px)";
 type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void; side: SidePane };
 const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, toggle: () => {}, setWidth: () => {} } });
 
+// 席を失ったチームを選んだままなら「すべてのチーム」にする
+const seatedTeam = (feed: SessionFeed, teamId: string | null): string | null => (feed.teams?.some((team) => team.team_id === teamId) === true ? teamId : null);
+
 // 枠の一覧と帯の読み出し。サインイン画面を開いている間は置かず、読まない
 function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; onFeed: (feed: SessionFeed) => void }) {
   const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
@@ -502,8 +516,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
   const Body = SCREENS[route.id];
-  // 席を失ったチームを選んだままなら「すべてのチーム」にする
-  const teamId = feed.teams?.some((team) => team.team_id === choice.teamId) === true ? choice.teamId : null;
+  const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
   const attention = attentionOf({ teams: source.teams, machines: feed.kind === "ready" ? feed.machines : null });
@@ -616,6 +629,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [feed, setFeed] = useState(NO_FEED);
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
+  const marks = useSessionMarks(device?.screen ?? null);
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
@@ -669,7 +683,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                   <AllowedDomainsContext value={allowed.value}>
                     <AllowFailedContext value={allowed}>
                       <SessionCleanupProvider deps={deps} state={state}>
-                        <RouterProvider router={router} />
+                        <SessionMarksContext value={marks}>
+                          <RouterProvider router={router} />
+                        </SessionMarksContext>
                       </SessionCleanupProvider>
                     </AllowFailedContext>
                   </AllowedDomainsContext>

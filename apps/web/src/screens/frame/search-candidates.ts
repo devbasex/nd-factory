@@ -137,6 +137,7 @@ export function candidatesOf({ feed, teamId, owned, sideOpen, search }: Candidat
         }),
       ),
     { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },
+    { id: "action:past-sessions", kind: "action", label: t(titleKeyOf("R25")), detail: "", go: { to: routePath("R25") } },
     ...(sideOpen === null ? [] : [{ id: "action:toggle-side", kind: "action", label: t(sideOpen ? "frame.side.close" : "frame.side.open"), detail: "", go: { toggle: "side" } } satisfies Candidate]),
   ];
 }
@@ -147,6 +148,11 @@ export const MAX_PER_KIND = 8;
 // 全角と半角、大文字と小文字を分けない
 const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
 
+const wordsOf = (query: string): readonly string[] => fold(query).split(/\s+/).filter((word) => word !== "");
+
+/** 空白で区切った語を、すべて含むか */
+export const includesWords = (text: string, query: string): boolean => wordsOf(query).every((word) => fold(text).includes(word));
+
 export type Found = { groups: readonly { kind: CandidateKind; items: readonly Candidate[] }[]; total: number; truncated: boolean };
 
 /**
@@ -154,11 +160,10 @@ export type Found = { groups: readonly { kind: CandidateKind; items: readonly Ca
  * 次に、名前に当たるものを、添えた値だけに当たるものより先に出す
  */
 export function findCandidates(candidates: readonly Candidate[], query: string): Found {
-  const words = fold(query).split(/\s+/).filter((word) => word !== "");
   const shortId = parseShortSessionId(fold(query));
   const exact = (candidate: Candidate) => shortId !== null && candidate.shortId === shortId;
-  const inLabel = (candidate: Candidate) => words.every((word) => fold(candidate.label).includes(word));
-  const hits = candidates.filter((candidate) => words.every((word) => fold(`${candidate.label}\n${candidate.detail}`).includes(word)));
+  const inLabel = (candidate: Candidate) => includesWords(candidate.label, query);
+  const hits = candidates.filter((candidate) => includesWords(`${candidate.label}\n${candidate.detail}`, query));
   const rest = hits.filter((hit) => !exact(hit));
   const ordered = [...hits.filter(exact), ...rest.filter(inLabel), ...rest.filter((hit) => !inLabel(hit))];
   const all = KINDS.map((kind) => ({ kind, items: ordered.filter((hit) => hit.kind === kind) })).filter(({ items }) => items.length > 0);

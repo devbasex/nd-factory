@@ -41,6 +41,8 @@ import { keptDrafts } from "./kept-draft.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
+import { placeSent, type Sending, type SentMark } from "./sent-rows.ts";
+import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { DockLine } from "./dock-line.tsx";
@@ -615,6 +617,34 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept]);
   const hasOlder = transcript.hasOlder || s.olderMore;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
+  // 押してから一覧に出るまでの、送った文。確定しなかったら、入力欄が渡した戻し方で欄へ戻す
+  const [sending, setSending] = useState<Sending | null>(null);
+  const restore = useRef<(() => void) | null>(null);
+  // 送った文の ID から、押した時点で決めた行の鍵を引く表と、鍵の通し番号
+  const [sentKeys, setSentKeys] = useState<ReadonlyMap<string, string>>(new Map());
+  const sentCount = useRef(0);
+  const sendingListed = sending !== null && s.inputs.some((input) => input.input_id === sending.inputId);
+  useEffect(() => {
+    if (sending === null || action.busy) return;
+    if (sending.inputId === null) {
+      restore.current?.();
+      restore.current = null;
+      setSending(null);
+    } else if (sendingListed) setSending(null);
+  }, [sending, sendingListed, action.busy]);
+  const sendMessage = (text: string, onFailed: () => void) => {
+    restore.current = onFailed;
+    sentCount.current += 1;
+    const key = `sent:new-${sentCount.current}`;
+    setSending({ key, text, at: new Date(io.clock.epochMs()).toISOString(), inputId: null });
+    action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", (item) => {
+      // 送ったことは行の状態で分かるので、知らせない
+      action.setNote(null);
+      const inputId = String(item["input_id"]);
+      setSentKeys((last) => new Map([...last, [inputId, key]]));
+      setSending((last) => (last === null ? null : { ...last, inputId }));
+    });
+  };
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
@@ -758,7 +788,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       history={() => sentTexts(transcript.units, s.inputs, hasOlder)}
       online={online}
       busy={action.busy}
-      send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", onSent)}
+      send={sendMessage}
       withdraw={(inputId, done, onWithdrawn) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, done, onWithdrawn)}
       approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
       stop={canStop ? stopResponse : null}
@@ -771,22 +801,33 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     />
   );
   const notices = machine === null ? [] : machineNotices(machine);
-  const items = shown.map((unit) => ({
-    key: unit.key,
-    mark: () => markOf(unit),
-    node: (
-      <li>
-        <article
-          aria-label={t("local.session.unitAria", {
-            kind: t(`local.session.unit.${unitLabelKey(unit)}`),
-            at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
-          })}
-        >
-          <UnitView unit={unit} images={transcript.images} sources={transcript.sources} subagents={subagents} />
-        </article>
-      </li>
-    ),
-  }));
+  // 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない
+  const placed = placeSent(transcript.units, s.inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session.state?.kind === "working" || session.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
+  const rowOf = (unit: DisplayUnit, sent: SentMark | null, listed: boolean) => (
+    <li>
+      <article
+        aria-label={t("local.session.unitAria", {
+          kind: t(`local.session.unit.${unitLabelKey(unit)}`),
+          at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
+        })}
+      >
+        <UnitView unit={unit} images={transcript.images} {...(listed ? { sources: transcript.sources } : {})} subagents={subagents} />
+        {sent === null ? null : <SentState mark={sent} />}
+      </article>
+    </li>
+  );
+  const items = [
+    ...shown.map((unit) => {
+      const sent = placed.byUnit.get(unit.key);
+      return { key: sent?.key ?? unit.key, mark: () => markOf(unit), node: rowOf(unit, sent?.mark ?? null, true) };
+    }),
+    ...placed.tail.map((row) => ({
+      key: row.key,
+      mark: () => row.key,
+      node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], fromScreen: true, source: { lines: [] } }, row.mark, false),
+    })),
+  ];
+  const tailKeys = placed.tail.map((row) => row.key).join(" ");
   const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   // 人がまだ何も頼んでいない会話には、開始の画面を出す
   const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !isAsked(units);
@@ -851,7 +892,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 label={t("local.session.flow")}
                 olderLabel={t("local.session.older")}
                 dataState="messages"
-                followKey={followKeyOf(shown)}
+                followKey={tailKeys === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys}`}
                 onLoadOlder={hasOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}

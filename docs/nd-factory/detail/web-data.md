@@ -29,6 +29,7 @@ covers:
   - "apps/web/src/screens/held-list.tsx"
   - "apps/web/src/screens/shared/foreground-polling.ts"
   - "apps/web/src/screens/shared/read.ts"
+  - "apps/web/src/screens/shared/until-cleanup.ts"
   - "apps/web/src/screens/shared/use-writer.ts"
   - "apps/web/src/screens/shared/visible-reload.ts"
   - "apps/web/src/screens/shared/write.ts"
@@ -47,7 +48,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 通信 | `offline/api-transport.ts`・`send.ts` | ログインを付けて送る。やり直せる失敗を見分ける |
-| 読み直し | `screens/shared/` の一部 | 画面が前にある間だけ読み直す。書く操作と失敗の表示 |
+| 読み直し | `screens/shared/` の一部 | 画面が前にある間だけ読み直し、読む対象が変わったときも読み直す。画面を離れた後に届いた値は捨てる（`until-cleanup.ts`）。書く操作と失敗の表示 |
 | 暗号と保存 | `offline/crypto.ts`・`db.ts`・`cache-store.ts` | 取り出せない鍵で暗号化し、IndexedDB に置く |
 | 送る列 | `offline/outbox.ts`・`held-store.ts` ほか | 貯める・順に送る・確かめ直す |
 | 権限と消去 | `offline/authz.ts`・`revocation.ts`・`erase.ts` ほか | 見えなくなったものを端末からも消す |
@@ -66,6 +67,7 @@ covers:
 | [ndf設定](ndf-settings.md) | 開いた見る場所ごとに、最後に読んだ値と時刻 |
 | 仕事のリポジトリのテーマの一覧と、開いたテーマ | 最後に読んだもの。テーマのほかの文書は置かない（[仕事のリポジトリとテーマ](work-repository.md#つながらないとき)） |
 | 最後に開いたセッション・選んだチーム・見えるチーム・プロジェクトの名前とリポジトリの対応 | 1 つずつ。つながらないときも、同じ会話とチームの絞り込みで開け、[検索・コマンド](web-foundation.md#検索コマンド) でプロジェクトを探せるようにする |
+| 左ペインに固定したセッションと、外したセッション | 1 つ。アプリを開くたびに書き直すので、使い続ける間は下の 14 日で消えない。サインアウトすると消える |
 | セットアップを一度終えたこと | 1 つ。自分のセッションを一度でも読めたら置く。後から要件が欠けたとき、セットアップへ戻さず設定の要対応で出すかを決めるのに使い、ステップが済んだかには使わない（[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ)） |
 | 送れていない操作・保留・隔離 | 全部 |
 
