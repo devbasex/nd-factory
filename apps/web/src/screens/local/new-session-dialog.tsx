@@ -108,6 +108,8 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const [machineId, setMachineId] = useState("");
   // 選んだマシンが選べなくなったら、空きの多いマシンへ戻す
   const machine = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null);
+  // 選べるマシンがまだ無く、NDF の認証を読んでいる途中のマシンがあれば、読み終えるまで「開始」を押せなくする（押しても何も起きないため）
+  const authsReading = machine === undefined && choices.some((c) => c.block === "authReading");
   const createTeam = teamId ?? owned[0]?.team_id ?? null;
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
@@ -132,7 +134,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   };
 
   return (
-    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading} onConfirm={start} onClose={onClose}>
+    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading || authsReading} onConfirm={start} onClose={onClose}>
       <div data-part="new-session">
         {projects.length === 0 ? (
           <p className="nd-note" data-part="no-projects">
