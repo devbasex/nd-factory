@@ -172,7 +172,7 @@ const QUESTION_STEP = "supervisor_ask";
 const ON_GITHUB = "on_github";
 
 /** スーパーバイザーへ `ndf supervisor --ask` で渡す回答の文。却下の文の後には理由を続ける */
-export type SupervisorReply = { approved: string; rejected: string };
+type SupervisorReply = { approved: string; rejected: string };
 /** スーパーバイザーが人の承認か回答を待つもの 1 件の資料と、回答の渡し方 */
 export type SupervisorApproval = Approval & { pr: number | null; reply: SupervisorReply };
 
@@ -182,7 +182,7 @@ export const inScreenWords = (value: string): string => value.replaceAll("版上
 const releaseSchema = z.looseObject({ name: text.min(1), reason: text.min(1), pulls: z.array(z.unknown()).nullish() });
 
 /** バージョンを出すかを人に聞いている項目（`ndf supervisor --status`）の資料。読めない形なら null */
-export function releaseOf(item: unknown): SupervisorApproval | null {
+function releaseOf(item: unknown): SupervisorApproval | null {
   const read = releaseSchema.safeParse(item).data;
   if (read === undefined) return null;
   const { name, reason, pulls, user_impact, level_reason, rollback } = read;
