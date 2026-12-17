@@ -15,7 +15,7 @@ export type Sending = { key: string; text: string; at: string; inputId: string |
 export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 
 /** まだ会話に載っていない文の行。会話の末尾に並べる */
-export type SentRow = { key: string; text: string; at: string; mark: SentMark };
+type SentRow = { key: string; text: string; at: string; mark: SentMark };
 
 export type SentPlacement = {
   /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表 */
