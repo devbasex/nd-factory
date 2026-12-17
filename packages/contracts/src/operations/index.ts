@@ -61,6 +61,29 @@ export const OPERATIONS = [
 export type Operation = (typeof OPERATIONS)[number];
 export type OperationName = Operation["name"];
 
+// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。画面はこれを呼ぶ項目と入口を出さない（#958）。
+// 受けるコードを作ったら、ここから外す。過不足は apps/api/test/api-fn.test.ts が、実際のハンドラーの表と照らして落とす
+export const UNSERVED_OPERATIONS = [
+  "delegations.list",
+  "delegations.create",
+  "delegations.revoke",
+  "model_keys.list",
+  "model_keys.create",
+  "model_keys.delete",
+  "usage.get",
+  "usage_records.list",
+  "spend_caps.update",
+  "organizers.list",
+  "organizers.get",
+  "organizers.create",
+  "organizers.close",
+  "organizers.resume",
+  "organizer_messages.list",
+  "organizer_messages.create",
+  "organizer_messages.withdraw",
+  "issue_requests.create",
+] as const satisfies readonly OperationName[];
+
 export type OperationIndex = {
   readonly byName: ReadonlyMap<string, OperationDef>;
   readonly byRoute: ReadonlyMap<string, OperationDef>;

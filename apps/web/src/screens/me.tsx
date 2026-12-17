@@ -31,7 +31,7 @@ import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任・所属チーム・自分の仕事を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（画面の名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・自分の仕事を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -738,7 +738,8 @@ type Issued = { kind: "token"; token: string } | { kind: "lost" };
 // onCount は、有効な委任の数を設定の項目の行へ返す。読めていなければ null
 type DelegationsProps = Pick<MeProps, "client" | "io" | "frame"> & { returnTo: string; onCount?: (count: number | null) => void };
 
-function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps) {
+/** サーバーの側（#11）ができるまで設定に出ないので、テストが直に描く @internal */
+export function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps) {
   const { t } = useI18n();
   const writer = useWriter(client, io, { returnTo });
   const spec = useMemo(
@@ -853,6 +854,7 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
   return (
     <section data-part="delegations">
       <h2>{t("screens.me.delegations.title")}</h2>
+      <p className="nd-note">{t("screens.me.delegations.lead")}</p>
       {note === null ? null : (
         <p className="nd-note" role="status">
           {t(note)}

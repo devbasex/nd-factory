@@ -10,7 +10,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
-import { IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
+import { Delegations, IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
@@ -669,10 +669,35 @@ describe("設定の変更が画面全体に反映される", () => {
   });
 });
 
-describe("委任", () => {
+describe("委任（画面の名前は Personal Access Token）", () => {
+  // サーバーの側（#11）ができるまで設定に出ないので、節を直に描く
+  function delegations(o: Pick<Options, "handler" | "device" | "isCurrent" | "locale"> = {}) {
+    const { client, calls } = clientOf(o.handler ?? handlerOf());
+    const view = render(<Delegations client={client as RouteClient<"R14">} io={ioOf(o)} frame={FRAME} returnTo="/me" />, createI18n(o.locale ?? "ja", "UTC", () => NOW));
+    return { ...view, calls };
+  }
+
+  it("サーバーの側ができるまで、設定の「アカウント」に節も件数も出さず、操作も呼ばない。?item= で直に開いても出ない（#958）", async () => {
+    window.history.replaceState(null, "", "/me?item=delegations");
+    const { host, calls } = meScreen();
+    await until(() => expect(host.querySelector('[data-item="profile"]')).not.toBeNull());
+    expect(host.querySelector('[data-item="delegations"], [data-part="delegations"]')).toBeNull();
+    expect(host.textContent).not.toMatch(/委任|Personal Access Token/);
+    expect(calls.filter((c) => c.name.startsWith("delegations."))).toEqual([]);
+  });
+
+  it.each([
+    ["ja", "Personal Access Token", "AI などの外部のツールが、あなたの代わりに nd-factory を操作するためのものです"],
+    ["en", "Personal access tokens", "Lets external tools such as AI agents operate nd-factory on your behalf"],
+  ] as const)("節は %s で Personal Access Token の名前と、何のためのものかを出す", (locale, title, lead) => {
+    const { host } = delegations({ locale });
+    expect(host.querySelector("h2")!.textContent).toBe(title);
+    expect(host.textContent).toContain(lead);
+  });
+
   async function issue(host: HTMLElement) {
-    await until(() => expect(buttonNamed(host, "委任を発行する")).toBeDefined());
-    click(buttonNamed(host, "委任を発行する"));
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    click(buttonNamed(host, "Personal Access Token を発行"));
     const name = dialog()!.querySelector<HTMLInputElement>("input:not([type])");
     await act(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -685,7 +710,7 @@ describe("委任", () => {
   }
 
   it("発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async () => {
-    const { host, calls } = meScreen();
+    const { host, calls } = delegations();
     await issue(host);
     await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));
     expect(calls.find((c) => c.name === "delegations.create")!.item).toMatchObject({ client_name: "acme-ci", project_ids: [PROJECT] });
@@ -701,20 +726,20 @@ describe("委任", () => {
         return { ok: true, item: { delegation_id: "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010", token: "example-delegation-token-1" } };
       },
     });
-    const { host, calls } = meScreen({ handler, isCurrent: async () => current });
+    const { host, calls } = delegations({ handler, isCurrent: async () => current });
     await issue(host);
     await until(() => expect(calls.some((c) => c.name === "delegations.create")).toBe(true));
     // 応答の後の処理が終わると、発行のボタンが押せる状態へ戻る
-    await until(() => expect((buttonNamed(host, "委任を発行する") as HTMLButtonElement).disabled).toBe(false));
+    await until(() => expect((buttonNamed(host, "Personal Access Token を発行") as HTMLButtonElement).disabled).toBe(false));
     expect(document.body.textContent).not.toContain("example-delegation-token-1");
     expect(dialog()).toBeNull();
   });
 
   // 委任の発行は確かめる方法が無いので、照合できない間は何が 2 回起きるかを書いて聞く（#688）
   it("端末のデータを使えないときは、同じ委任が 2 つできることを示して聞き、送るを押すと発行する", async () => {
-    const { host, calls } = meScreen({ device: null });
+    const { host, calls } = delegations({ device: null });
     await issue(host);
-    await until(() => expect(dialog()?.textContent).toContain("前に押していると、同じ委任が 2 つできます"));
+    await until(() => expect(dialog()?.textContent).toContain("前に押していると、同じ Personal Access Token が 2 つできます"));
     expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
     expect(host.textContent).not.toContain("操作できませんでした");
     click(dialogButton("送る"));
@@ -723,9 +748,9 @@ describe("委任", () => {
   });
 
   it("クライアントの名前が空なら確定せず、その項目の文言を出す", async () => {
-    const { host, calls } = meScreen();
-    await until(() => expect(buttonNamed(host, "委任を発行する")).toBeDefined());
-    click(buttonNamed(host, "委任を発行する"));
+    const { host, calls } = delegations();
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    click(buttonNamed(host, "Personal Access Token を発行"));
     click(dialogButton("発行する"));
     await until(() => expect(dialog()?.textContent).toContain("クライアント名を入力してください"));
     expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
@@ -733,7 +758,7 @@ describe("委任", () => {
 
   it("送り直しの成功で token が無ければ、token を表示できないことと、取り消してから発行し直す案内を出す", () => {
     const { host } = render(<IssuedDialog issued={{ kind: "lost" }} onClose={() => {}} />);
-    expect(document.body.textContent).toContain("発行は済みましたが、トークンを表示できません");
+    expect(document.body.textContent).toContain("発行は済みましたが、値を表示できません");
     expect(document.body.textContent).toContain("取り消してから");
     expect(host.textContent).not.toContain("example-delegation-token");
   });
@@ -741,15 +766,15 @@ describe("委任", () => {
   it("token を受け取れなかった委任を取り消すまで、発行し直しのボタンを出さない", async () => {
     const lostId = DELEGATIONS[0]!["delegation_id"] as string;
     const handler = handlerOf(NORMAL, { "delegations.create": () => ({ ok: true, item: { delegation_id: lostId, token: null } }) });
-    const { host } = meScreen({ handler });
+    const { host } = delegations({ handler });
     await issue(host);
-    await until(() => expect(document.body.textContent).toContain("トークンを表示できません"));
+    await until(() => expect(document.body.textContent).toContain("値を表示できません"));
     click(dialogButton("閉じる"));
-    await until(() => expect(buttonNamed(host, "委任を発行する")).toBeUndefined());
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeUndefined());
   });
 
   it("取り消すは確認のダイアログの後に delegations.revoke を送る", async () => {
-    const { host, calls } = meScreen();
+    const { host, calls } = delegations();
     const id = DELEGATIONS[0]!["delegation_id"] as string;
     await until(() => expect(host.querySelector(`[data-delegation="${id}"]`)).not.toBeNull());
     click(buttonNamed(host.querySelector(`[data-delegation="${id}"]`)!, "取り消す"));
@@ -759,7 +784,7 @@ describe("委任", () => {
   });
 
   it("取り消す理由が長すぎると、欄に文言を出して送らない", async () => {
-    const { host, calls } = meScreen();
+    const { host, calls } = delegations();
     const id = DELEGATIONS[0]!["delegation_id"] as string;
     await until(() => expect(host.querySelector(`[data-delegation="${id}"]`)).not.toBeNull());
     click(buttonNamed(host.querySelector(`[data-delegation="${id}"]`)!, "取り消す"));

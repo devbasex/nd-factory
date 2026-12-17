@@ -76,14 +76,13 @@ describe("候補", () => {
     const rows = all({ teamId: "team_b" });
     expect([ids(rows, "session:"), ids(rows, "project:")]).toEqual([["session:mch_1/dev-0/site-1"], ["project:prj_b"]]);
     expect(ids(rows, "setting:/t/team_a")).toEqual([]);
-    // アカウントの設定は、チームによらず出す
+    // アカウントの設定は、チームによらず出す。サーバーの側の無い項目（委任・利用量と上限）は出さない（#958）
     expect(ids(rows, "setting:/me")).toEqual([
       "setting:/me",
       "setting:/me?item=profile",
       "setting:/me?item=logins",
       "setting:/me?item=notifications",
       "setting:/me?item=secrets",
-      "setting:/me?item=delegations",
       "setting:/me?item=teams",
       "setting:/me?item=work",
       "setting:/me/machines",
@@ -92,7 +91,7 @@ describe("候補", () => {
   });
 
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
-    const items = ["name", "members", "github", "projects", "secrets", "usage", "audit"];
+    const items = ["name", "members", "github", "projects", "secrets", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);
     expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
     expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);

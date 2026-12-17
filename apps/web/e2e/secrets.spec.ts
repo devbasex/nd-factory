@@ -47,7 +47,6 @@ async function serve(page: Page): Promise<LocalWorld> {
     },
     "notification_targets.list": listOf([]),
     "allowed_domains.list": listOf([]),
-    "delegations.list": listOf([]),
     get "secrets.list"() {
       return listOf(serverSecrets(world));
     },
