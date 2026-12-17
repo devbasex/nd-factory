@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
@@ -1418,6 +1418,27 @@ describe("共有文書の置き場（#862）", () => {
 
 /** 手元の tmux。無いマシンでは、設定を読ませるテストを飛ばす */
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
+/** 端末（pty）から attach して F8 を押し、出たシェルの場所と、tmux の外かを書く。tmux の中のままなら、sleep が動いているので何も返らず 1 で終わる */
+const F8_SCRIPT = String.raw`
+import os, pty, re, select, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("tmux", ["tmux", "-L", "ndf-lanes", "attach", "-t", "session"])
+os.read(fd, 65536)
+seen = b""
+for key in [b"\x1b[19~"] + [b'echo "<$PWD $(test -z "$TMUX" && echo outside)>"\n'] * 10:
+    os.write(fd, key)
+    while select.select([fd], [], [], 1)[0]:
+        try:
+            seen += os.read(fd, 65536)
+        except OSError:
+            sys.exit(1)
+        found = re.search(rb"<([^<>$]+)>", seen)
+        if found:
+            print(found.group(1).decode())
+            sys.exit(0)
+sys.exit(1)
+`;
 describe("tmux.conf（#844）", () => {
   it.skipIf(!hasTmux)("tmux がエラーなく読み、マウス操作が有効で、ドラッグの後も選択を残して Ctrl+C でコピーする", () => {
     const conf = fileURLToPath(new URL("../session/tmux.conf", import.meta.url));
@@ -1437,6 +1458,24 @@ describe("tmux.conf（#844）", () => {
         expect(keys).toMatch(/ C-c +send-keys -X copy-selection-and-cancel/);
         expect(keys).not.toContain("MouseDragEnd1Pane");
       }
+    } finally {
+      tmux("kill-server");
+    }
+  });
+
+  it.skipIf(!hasTmux || spawnSync("python3", ["-V"]).status !== 0)("F8 を押すと、つないだ端末が会話の作業フォルダーのシェルになり、会話のセッションは残る（#1071）", async () => {
+    const conf = fileURLToPath(new URL("../session/tmux.conf", import.meta.url));
+    const work = join(root, "web");
+    await mkdir(work, { recursive: true });
+    const opts = { encoding: "utf8", env: { PATH: env["PATH"] ?? "", LANG: "C.UTF-8", TERM: "xterm-256color", HOME: root, TMUX_TMPDIR: root } } as const;
+    const tmux = (...args: string[]) => spawnSync("tmux", ["-L", "ndf-lanes", ...args], opts);
+    expect(tmux("-f", conf, "new-session", "-d", "-s", "session", "-c", work, "sleep 60").status).toBe(0);
+    try {
+      // 端末（pty）から attach して F8 を送り、シェルに変わった同じ端末でコマンドを打つ
+      const out = spawnSync("python3", ["-c", F8_SCRIPT], { ...opts, cwd: root, timeout: 20_000 });
+      expect([out.status, out.stderr]).toEqual([0, ""]);
+      expect(out.stdout.trim()).toBe(`${await realpath(work)} outside`);
+      expect(tmux("list-sessions", "-F", "#{session_name} #{session_attached}").stdout.trim()).toBe("session 0");
     } finally {
       tmux("kill-server");
     }

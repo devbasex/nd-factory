@@ -30,6 +30,7 @@ const SHAPED: readonly string[] = [
   "projects.create",
   "projects.update",
   "shared_document_places.update",
+  "cloud_federations.update",
   "github_installations.list",
   "github_installations.start",
   "github_installations.verify",
@@ -210,12 +211,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 129 と自分向けの 29 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(129);
-    expect(SELF_ROUTES).toHaveLength(29);
-    expect(userOps).toHaveLength(129);
-    expect(selfOps).toHaveLength(29);
-    expect(OPERATIONS).toHaveLength(158);
+  it("利用者向けの 130 と自分向けの 30 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(130);
+    expect(SELF_ROUTES).toHaveLength(30);
+    expect(userOps).toHaveLength(130);
+    expect(selfOps).toHaveLength(30);
+    expect(OPERATIONS).toHaveLength(160);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -331,6 +332,7 @@ describe("OPERATIONS", () => {
       "projects.create",
       "projects.update",
       "shared_document_places.update",
+      "cloud_federations.update",
       "github_installations.start",
       "github_installations.verify",
       "github_installations.link",
@@ -423,6 +425,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "projects.archive": ["project_id"],
   "projects.update": ["project_id"],
   "shared_document_places.update": ["project_id"],
+  "cloud_federations.update": ["project_id"],
   "project_transfers.create": ["project_id"],
   "project_transfers.accept": ["transfer_id"],
   "project_transfers.delete": ["transfer_id"],
@@ -472,9 +475,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 80 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 81 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(80);
+    expect(shapedWrites).toHaveLength(81);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

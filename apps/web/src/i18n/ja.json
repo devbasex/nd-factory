@@ -303,6 +303,7 @@
       "repository_already_added": "このリポジトリは既に登録されています",
       "organizers_not_ended": "終わっていないオーガナイザーがあるため、アーカイブできません。先に終えてください",
       "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用担当者に依頼してください",
+      "cloud_federation_unconfigured": "このサービスには、クラウドの連携の設定がありません。運用担当者に依頼してください",
       "github_flow_invalid": "GitHub App 連携の操作が無効になりました。始め直してください",
       "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
       "github_installation_not_visible": "あなたの GitHub アカウントで使えるインストールが見つかりません。GitHub App をインストールしてから始め直してください",
@@ -1716,6 +1717,27 @@
       "connect": "GitHub App を接続して、リポジトリを選ぶ",
       "connectMore": "一覧に無いリポジトリを追加する",
       "new": "非公開のリポジトリを GitHub で作成する"
+    },
+    "cloudFederation": {
+      "title": "クラウドの連携",
+      "lead": "保管するキーを使わずに、セッションから自分の AWS や Google Cloud を使えるようにします。渡すのは期限 1 時間の証明だけです。変更は、次にセッションを開始するか再開したときから反映されます",
+      "risk": "セッションの中の AI とコードは、ここで指定したロールの権限をすべて使えます。読み取りだけの権限から始めてください",
+      "none": "設定されていません",
+      "clouds": {
+        "aws": "AWS",
+        "gcp": "Google Cloud"
+      },
+      "guide": "クラウド側の準備の手順",
+      "guides": {
+        "aws": "AWS のアカウントで、次のコマンドを上から順に実行します。<…> は自分の値に置き換えてください。2 つ目のコマンドが出す ARN を、下の欄に入力します",
+        "gcp": "Google Cloud で、次のコマンドを上から順に実行します。<…> は自分の値に置き換えてください。最後のコマンドが出す名前を、下の欄に入力します"
+      },
+      "save": "保存",
+      "remove": "設定を削除",
+      "saved": "クラウドの連携を保存しました",
+      "removed": "クラウドの連携の設定を削除しました",
+      "removeNote": "設定を削除しても、クラウド側のロールと信頼の設定は残ります。不要なら、クラウド側でも削除してください",
+      "transferNote": "クラウドの連携の設定は引き継がれません。クラウド側のロールと信頼の設定は残ります"
     }
   },
   "fields": {
@@ -2217,6 +2239,30 @@
         "required": "リポジトリを選んでください",
         "invalid": "リポジトリを選び直してください"
       }
+    },
+    "cloud_federations_update": {
+      "role_arn": {
+        "label": "ロールの ARN",
+        "required": "ロールの ARN を入力してください",
+        "tooLong": "ロールの ARN が長すぎます",
+        "invalid": "arn:aws:iam:: で始まるロールの ARN を入力してください"
+      },
+      "provider": {
+        "label": "プロバイダの名前",
+        "required": "プロバイダの名前を入力してください",
+        "tooLong": "プロバイダの名前が長すぎます",
+        "invalid": "//iam.googleapis.com/projects/ で始まる名前を、プロジェクトの番号で入力してください"
+      },
+      "service_account": {
+        "label": "サービスアカウント（任意）",
+        "tooLong": "サービスアカウントが長すぎます",
+        "invalid": "サービスアカウントのメールアドレスを入力してください"
+      },
+      "delivery": {
+        "label": "渡すとき",
+        "required": "渡すときを選んでください",
+        "invalid": "渡すときを選び直してください"
+      }
     }
   },
   "write": {
@@ -2290,6 +2336,10 @@
       "toolOk": "成功",
       "toolError": "エラー",
       "toolWaiting": "結果を待っています",
+      "toolGroup": "ツールの実行 {{count}} 件（{{tools}}）",
+      "toolGroupSeparator": "・",
+      "toolGroupRunning": "実行中",
+      "toolGroupFailed": "失敗 {{count}}",
       "toolInput": "入力",
       "toolResult": "結果",
       "editBefore": "変更前",
@@ -2383,7 +2433,8 @@
       "pastEmpty": "同じ場所の終わった会話はありません",
       "pastFailed": "過去の会話を読み込めませんでした",
       "terminal": "ターミナル",
-      "terminalAttach": "PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します。抜けるときは Ctrl+B の後に D を押します",
+      "terminalAttach": "PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します",
+      "terminalShell": "F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで {{command}} を実行します。Ctrl+B の後に D を押すと、接続を切ります",
       "terminalSelect": "文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします",
       "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。PC のターミナルで動いている間は、実行せずにそのターミナルを使ってください",
       "stopped": "停止中"

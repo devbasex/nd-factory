@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
@@ -574,6 +575,8 @@ export const sessionContainerRow = overwriteRow(1, {
   short_id: sessionNumber.optional(),
   // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
+  // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。書くのは、証明を受け取る nd ランタイムを作る #1020
+  clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い
   repository_facts: repositoryFacts.optional(),
   // 相談のセッションだけ

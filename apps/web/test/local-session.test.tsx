@@ -1275,6 +1275,14 @@ describe("R17: セッションのキュー（#625）", () => {
     received_at: "2026-01-02T00:00:00.000Z",
   });
 
+  it("「ターミナル」は、端末へつなぐコマンドに、F8 でのシェルへの出方と、会話への戻り方を添える（#1071）", async () => {
+    const { host } = await openSession([]);
+    click(buttonNamed(host, "ターミナル"));
+    const menu = text(host.querySelector(".nd-local-actions")!);
+    expect(menu).toMatch(/F8 を押すと、会話を動かしたまま.*会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します/);
+    expect(menu).toContain("Ctrl+B の後に D を押すと、接続を切ります");
+  });
+
   it("「ターミナル」は、端末へつなぐコマンドに、文字の選択のしかたを添える（#844）", async () => {
     const { host } = await openSession([]);
     click(buttonNamed(host, "ターミナル"));

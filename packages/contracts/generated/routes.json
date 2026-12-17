@@ -190,6 +190,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/cloud_federations/update",
+    "operation": "cloud_federations.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/github_installations/list",
     "operation": "github_installations.list",
     "endpoint": "user"
@@ -1095,6 +1102,13 @@
     "method": "POST",
     "path": "/v1/machine/session_secrets/list",
     "operation": "machine.session_secrets.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/cloud_tokens/list",
+    "operation": "machine.cloud_tokens.list",
     "endpoint": "machine"
   },
 

@@ -10,6 +10,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { isSolo, readTeam } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
+import { withoutCloudFederation } from "./cloud-federation.ts";
 import { primaryClaim } from "./primary-repository.ts";
 import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
 
@@ -45,15 +46,15 @@ function withoutTransfer(row: ProjectRow): ProjectRow {
   return rest;
 }
 
-// 受け入れた後の行。前のチームの共有文書を新しいチームに黙って見せないよう、置き場も外す
+// 受け入れた後の行。前のチームの共有文書を新しいチームに黙って見せず、前のチームのクラウドを使わせないよう、置き場とクラウドの連携も外す
 function accepted(row: ProjectRow, teamId: Id<"team">, assignId: string): ProjectRow {
-  const { shared_documents: _place, ...rest } = withoutTransfer(row);
+  const { shared_documents: _place, ...rest } = withoutCloudFederation(withoutTransfer(row));
   return { ...rest, current_team_id: teamId, current_assign_id: assignId };
 }
 
-// 割り当てを外した行
+// 割り当てを外した行。クラウドの連携も外す
 function unassigned(row: ProjectRow): ProjectRow {
-  const { current_team_id: _team, current_assign_id: _assign, ...rest } = row;
+  const { current_team_id: _team, current_assign_id: _assign, ...rest } = withoutCloudFederation(row);
   return rest;
 }
 
