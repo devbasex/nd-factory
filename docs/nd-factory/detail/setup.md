@@ -16,7 +16,7 @@ covers:
 | --- | --- | --- |
 | コマンド | `setup/nd-setup.ts` | 引数・順・終了コード |
 | 引数の読み方 | `lib/command-options.ts` | 知らない引数と値の無い引数を断る。アプリ専用の bootstrap の準備と、シークレットを控えから戻すコマンドも使う |
-| 失敗の種類の名前 | `lib/error-name.ts` | 例外の文を出さずに、名前だけを知らせる。上の 2 つのコマンドも使う |
+| 失敗の種類の名前 | `lib/error-name.ts` | 例外の文は環境の値を含みうるので出さず、種類の名前だけを知らせる。「引数の読み方」の行の 2 つのコマンドも使う |
 | AWS を読む | `setup/aws-reader.ts` | アカウント・リージョン・bootstrap の版・今の設定。書かない |
 | 足りない設定 | `setup/missing-settings.ts` | 設定していないために使えない機能の一覧 |
 | 設定のファイル | `lib/settings-file.ts`・`settings.example.json` | リポジトリの外のファイルを読み、形を確かめる |
