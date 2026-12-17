@@ -486,7 +486,8 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
       [stuck("#4", [{ kind: "blocked_by", issues: [{ repo: "acme/plugins", number: 6389 }] }]), stuck("#5", [{ kind: "other_machine", issues: [] }])],
       [run(1, "pr", { settled: true }), run(2, "claim"), run(3, "build")],
     );
-    expect(failuresOf(row).map((failure) => failure.name)).toEqual(["#4", "#5", "#1", "#2", "#3"]);
+    // 進捗も同じ判定で、手を打てない失敗を失敗の組から外す（#1103）
+    expect(failuresOf(row).map((failure) => failure.name)).toEqual(["#3"]);
     const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row) }))!;
     expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#3"]]);
   });

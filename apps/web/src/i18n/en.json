@@ -2832,7 +2832,8 @@
         "done": "Done",
         "lost": "Interrupted",
         "paused": "Paused",
-        "skipped_closed": "Skipped because it was closed"
+        "skipped_closed": "Skipped because it was closed",
+        "closed": "The issue is closed"
       },
       "wait": {
         "slot": "Waiting for a free slot",
@@ -2847,7 +2848,8 @@
         "blockedBy": "Waiting for {{issues}} to finish",
         "conditions_one": "{{count}} thing to check",
         "conditions_other": "{{count}} things to check",
-        "answer": "Answer"
+        "answer": "Answer",
+        "handle": "Handle"
       },
       "run": {
         "back": "Back to progress",
@@ -2867,7 +2869,8 @@
         "notFound": "This run is not in this session",
         "place": "{{at}} / {{total}}",
         "conditions": "To check",
-        "conditionsDone": "After checking, mark the line \"- [x]\" in the issue body, or write the result under \"進行\" (progress) in the body, to finish it"
+        "conditionsDone": "After checking, mark the line \"- [x]\" in the issue body, or write the result under \"進行\" (progress) in the body, to finish it",
+        "open": "Open details"
       },
       "step": {
         "done": "Done",
@@ -2876,6 +2879,15 @@
         "waiting": "Awaiting approval",
         "pending": "Not started",
         "skipped": "Skipped"
+      },
+      "card": {
+        "yours": "Your turn",
+        "moving": "In progress",
+        "later": "Waiting and done"
+      },
+      "cardEmpty": {
+        "yours": "Nothing is waiting for you",
+        "moving": "Nothing is running"
       }
     },
     "ask": {

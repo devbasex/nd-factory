@@ -1043,6 +1043,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "進捗のカード",
+      "context": "platform",
+      "meaning": "進捗のパネルの 3 つの区切り。「あなたの番」は答えられる承認待ちと止まった実行、「進行中」は実行中と待機中、「待ち・済み」はほかのすべて（閉じて始まり、見出しに種類ごとの件数を出す）。どれに入れるかは、答えられるかの判定だけで決める",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "回答待ち",
       "context": "platform",
       "meaning": "1 つの会話で、人の答えを待っている承認・質問・ツールの許可・ブラウザーでの承認の合計。進捗の帯に件数を出す。失敗と中断は含めない",
