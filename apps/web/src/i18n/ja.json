@@ -2358,6 +2358,11 @@
       "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
       "subagentMissing": "サブエージェントの会話は PC に見つかりません",
       "fromScreen": "画面から送信したメッセージ",
+      "fromAgent": {
+        "plain": "nd-factory からの依頼（人が書いた文ではありません）",
+        "origin": "nd-factory からの依頼: 「{{origin}}」から送った決まった文（人が書いた文ではありません）",
+        "by": "{{from}}・{{by}} の操作で送りました"
+      },
       "command": "コマンド {{name}} {{args}}",
       "commandOutput": "出力",
       "compact": "ここまでの会話を要約しました",
@@ -2428,6 +2433,7 @@
       "reloading": "読み込んでいます",
       "unit": {
         "human": "人の発言",
+        "agent": "nd-factory からの依頼",
         "assistant": "AI の応答",
         "tool": "ツールの結果",
         "system": "システム",

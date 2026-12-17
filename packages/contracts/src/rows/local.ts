@@ -447,6 +447,11 @@ export const localInputState = z.enum(["pending", "claimed", "delivered", "faile
 export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
 // 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
+// 会話の文の出所。無ければ人が書いた文（入力欄に打った文）。あれば、人でなく nd-factory の仕組み（エージェント）が組んだ文で、
+// 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文
+export const INPUT_ORIGINS = ["ask_conversation"] as const;
+export const inputOrigin = z.enum(INPUT_ORIGINS);
+export type InputOrigin = z.infer<typeof inputOrigin>;
 export const localInputRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   input_id: idOf("inp"),
@@ -456,6 +461,8 @@ export const localInputRow = overwriteRow(1, {
   answers: inputAnswers,
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // エージェントが組んだ会話の文にだけ付く
+  origin: inputOrigin.optional(),
   // 会話の文にだけ付く、送った時点の持ち主の呼び名
   owner_name: ownerName,
   state: localInputState,

@@ -1,5 +1,6 @@
 // 会話ログのパーサーの型（設計は docs/nd-factory/detail/local-conversation.md）。
 // Claude Code の会話ログの形式を読むのは apps/web/src/transcript/ だけにし、画面の部品は表示単位（DisplayUnit）だけを読む
+import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 
 // 欠落範囲の理由。missing は手元に残っていない範囲、paused は送るのを止めていた範囲
 export type GapReason = "missing" | "paused";
@@ -53,8 +54,8 @@ export type TaskNoticeStatus = "done" | "failed" | "stopped" | "progress";
 export type AssistantUnit = { kind: "assistant"; key: string; at: string | null; asks?: true; lastAt: string | null; model: string | null; outputTokens?: number; blocks: readonly AssistantBlock[]; source: SourceRef };
 
 export type DisplayUnit =
-  // fromScreen は、端末で打ったのでなく nd-factory の画面から送った文
-  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; source: SourceRef }
+  // fromScreen は、端末で打ったのでなく nd-factory の画面から人が送った文。agent は、人でなく nd-factory の仕組み（エージェント）が組んで送った文で、fromScreen とは同時に付かない
+  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; agent?: AgentSender; source: SourceRef }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: SourceRef }
   | AssistantUnit
   // 続いたツールの実行を 1 行にまとめたもの。描くときに shownUnits だけが作り、units はツールの実行だけの応答
@@ -94,7 +95,7 @@ export type LineEntry = EntryBase &
     | { kind: "internal"; type: string; relayPrompt?: true }
     | { kind: "command"; name: string; args: string }
     | { kind: "command_output"; text: string }
-    | { kind: "human"; text: string; fromScreen?: true }
+    | { kind: "human"; text: string; fromScreen?: true; agent?: AgentSender }
     | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
     | { kind: "system"; level: "error" | "warning"; text: string }
     | { kind: "task_notice"; status: TaskNoticeStatus; name: string; summary: string; body: string | null }

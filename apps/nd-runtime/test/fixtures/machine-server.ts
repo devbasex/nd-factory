@@ -187,9 +187,12 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       return reply(res, 200, { results: reports.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_inputs/list")) {
-      if (!inputsRequest.safeParse(json).success) server.invalid += 1;
-      const owner = server.inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
-      return reply(res, 200, { inputs: server.inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
+      const request = inputsRequest.safeParse(json);
+      if (!request.success) server.invalid += 1;
+      // API と同じく、出所を読めると知らせない版には、出所の付いた文を返さない
+      const inputs = server.inputs.filter((i) => i.origin === undefined || request.data?.origins === true);
+      const owner = inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
+      return reply(res, 200, { inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_input_results/create")) {
       const results = inputResultsRequest.parse(json).results.map((result) => {

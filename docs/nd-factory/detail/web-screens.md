@@ -4,6 +4,7 @@ covers:
   - "apps/web/src/screens/approvals.tsx"
   - "apps/web/src/screens/waiting-detail.tsx"
   - "apps/web/src/screens/waiting-run.tsx"
+  - "apps/web/test/waiting-run.test.tsx"
   - "apps/web/src/screens/audit.tsx"
   - "apps/web/src/screens/conversation.tsx"
   - "apps/web/src/screens/project-new.tsx"
@@ -48,6 +49,8 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）・非公開リポ
 4. 確定のときに、読んだ材料の版を一緒に送る。材料が変わっていれば確定せず、読み直させる
 
 一覧と答えの欄は、[承認待ち・問い合わせ](web-routes.md#承認待ち問い合わせ) の 1 つの画面に並べる。会話に流れた依頼を読み落としても、ここで見つかり、会話へ移らずに答えられる。答えが確定すると次の行へ進む。
+
+止まった行から [会話に対処を頼む](web-routes.md#止まった実行の対処) と、行の題と理由を添えた決まった文に [入力の出所](machines.md#画面から会話へ文を送る) を付けて送る。ボタン 1 つで組んだ文なので、会話でも Claude にも、利用者が書いた依頼でなく nd-factory からの依頼として届く。
 
 確認のダイアログは、画面に出ていない影響がある操作だけに置く（決定 23）。
 

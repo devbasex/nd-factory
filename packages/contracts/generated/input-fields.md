@@ -252,6 +252,7 @@
 | --- | --- | --- | --- | --- |
 | — | `question_id` | 文字列（形の決まり） か null | 必須 | — |
 | — | `answers` | 配列（文字列） | 必須 | 1〜4 件 |
+| — | `origin` | 列挙（`"ask_conversation"`） | 任意 | — |
 
 ## `local_inputs.withdraw`
 

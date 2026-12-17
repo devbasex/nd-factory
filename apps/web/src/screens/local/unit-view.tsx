@@ -1,5 +1,8 @@
+import type { AgentSender } from "@nd-factory/contracts/hook-notice";
+import type { InputOrigin } from "@nd-factory/contracts/rows/local";
 import { type ReactNode, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
@@ -94,6 +97,15 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
   );
 }
 
+// 出所ごとの、見出しに出す操作の名前（画面のボタンの名前と同じ文言）
+const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation" } as const satisfies Record<InputOrigin, MessageKey>;
+
+/** nd-factory の仕組み（エージェント）が組んだ文の見出し。人の見出しと分け、出所と、押した人がいればその呼び名を添える */
+function agentHeading(t: ReturnType<typeof useI18n>["t"], { origin, by }: AgentSender): string {
+  const from = origin === null ? t("local.render.fromAgent.plain") : t("local.render.fromAgent.origin", { origin: t(ORIGIN_LABELS[origin]) });
+  return by === null ? from : t("local.render.fromAgent.by", { from, by });
+}
+
 function Body({ unit, images, subagents, sources }: Required<Omit<Props, "sources">> & { sources?: SourceLoader }): ReactNode {
   const { t } = useI18n();
   switch (unit.kind) {
@@ -101,6 +113,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
       return (
         <>
           {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
+          {unit.agent === undefined ? null : <p className="nd-note">{agentHeading(t, unit.agent)}</p>}
           <FoldedText text={unit.text} limit={HUMAN_FOLD} variant="plain" />
           {unit.images.map((image, i) => (
             <ImageView key={i} image={image} images={images} />
