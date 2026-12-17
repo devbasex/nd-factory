@@ -52,7 +52,7 @@ const PULL_PROBLEMS: Readonly<Record<NonNullable<Pull["problem"]>, MessageKey>> 
   setting_refused: "settings.ndf.pulls.problems.setting_refused",
   pull_request_failed: "settings.ndf.pulls.problems.pull_request_failed",
 };
-const BLOCKED_KEYS: Readonly<Record<Blocked, MessageKey>> = {
+export const BLOCKED_KEYS: Readonly<Record<Blocked, MessageKey>> = {
   unknown: "settings.ndf.edit.blocked.unknown",
   notAllowed: "settings.ndf.edit.blocked.notAllowed",
   noContainer: "settings.ndf.edit.blocked.noContainer",

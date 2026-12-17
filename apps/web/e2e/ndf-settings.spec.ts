@@ -89,6 +89,10 @@ test("各行に今効いている値と決めたスコープを出し、開く�
   await expect(setting(page, TURNS)).toContainText("リポジトリで決定");
   await expect(setting(page, TURNS)).toContainText("ユーザー: 3 回");
   await expect(setting(page, LONG)).toContainText("既定で決定");
+  // コマンドのキーは、初めは隠れている
+  await expect(setting(page, "test.command")).toHaveCount(0);
+  await expect(page.locator('[data-part="ndf-count"]')).toContainText("2 件 ・ ほかに設定できない項目 1 件");
+  await page.getByLabel("ユーザーで設定可能な項目だけ").uncheck();
   await expect(effective(page, "test.command")).toHaveText("設定あり（値は表示しません）");
   await expect(page.locator('[data-part="ndf-unknown"]')).toContainText("old.key");
 
@@ -100,8 +104,13 @@ test("各行に今効いている値と決めたスコープを出し、開く�
 
   // スコープの絞り込みと検索
   await page.getByRole("button", { name: "リポジトリ", exact: true }).click();
-  await page.getByLabel("リポジトリに値がある設定だけ").check();
+  await expect(page.locator("[data-ndf-key]")).toHaveCount(3);
+  await page.getByLabel("リポジトリで設定可能な項目だけ").check();
   await expect(page.locator("[data-ndf-key]")).toHaveCount(2);
+  await page.getByLabel("設定を検索").fill("test.command");
+  await page.getByRole("button", { name: "設定できない項目に 1 件あります" }).click();
+  await expect(setting(page, "test.command")).toBeVisible();
+  await page.getByLabel("リポジトリで設定可能な項目だけ").check();
   await page.getByLabel("設定を検索").fill("回数");
   await expect(page.locator("[data-ndf-key]")).toHaveCount(1);
 });
@@ -270,6 +279,8 @@ test("コンテナの値は、「PC だけ」を見ているときと nd ラン�
   await signIn(page, `/me/ndf-settings?scope=container&key=${TURNS}`);
   await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "runtimeContainer");
   await page.getByLabel("表示する場所").selectOption(`${MACHINE}/pc`);
+  await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("「PC だけ」にはコンテナがありません");
+  await page.getByLabel("コンテナで設定可能な項目だけ").uncheck();
   await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "noContainer");
 });
 
@@ -285,6 +296,7 @@ test("行き違いは 2 つの値を見せて選び直せ、待っている変�
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.create")?.item).toMatchObject({ value: "8", expected: "6" });
   await edit.getByRole("button", { name: "変更を取り下げる" }).click();
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.withdraw")?.item).toEqual({ machine_id: MACHINE, change_id: CHANGE });
+  await page.getByLabel("所有PCで設定可能な項目だけ").uncheck();
   await setting(page, "test.command").getByRole("button").click();
   await expect(setting(page, "test.command").locator("[data-blocked]")).toHaveAttribute("data-blocked", "notAllowed");
 });
@@ -347,6 +359,8 @@ test("リポジトリの値の行き違いは今の値から選び直せ、作�
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.withdraw")?.item).toEqual({ machine_id: MACHINE, change_id: CHANGE.replace("f001", "f002") });
   // セッションでない場所には、変えるリポジトリが無い
   await page.getByLabel("表示する場所").selectOption(`${MACHINE}/pc`);
+  await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("相談でないセッションを選択してください");
+  await page.getByLabel("リポジトリで設定可能な項目だけ").uncheck();
   await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "noRepository");
 });
 
