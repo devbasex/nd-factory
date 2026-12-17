@@ -244,7 +244,7 @@ describe("defaultApiDeps", () => {
   // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
   it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
     const routed = new Set([...readFileSync(new URL("../../../infra/lib/api-operations.ts", import.meta.url), "utf8").matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]));
-    const missing = Object.keys(defaultApiDeps(env, new FakeStore().asClient()).handlers).filter((name) => !routed.has(name) && !SIGNIN_TEAM_OPERATIONS.includes(name));
+    const missing = Object.keys(defaultApiDeps(env, new FakeStore().asClient()).handlers).filter((name) => !routed.has(name) && !SIGNIN_TEAM_OPERATIONS.some((op) => op === name));
     expect(missing).toEqual(["audit_records.list"]);
   });
 
