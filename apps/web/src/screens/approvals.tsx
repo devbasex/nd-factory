@@ -101,8 +101,7 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   return {
     ...base,
     badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
-    // 一覧から操作できない実行は、どこで対処するかを言う
-    blocks: isRun(about) && about.run === null ? "screens.approvals.blocks.elsewhere" : `screens.approvals.blocks.${about.type}`,
+    blocks: `screens.approvals.blocks.${about.type}`,
     issues: [],
     projectId: containerProject(item.place?.container_id),
     mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? (item.since ?? "") : "",

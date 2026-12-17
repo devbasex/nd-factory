@@ -34,6 +34,7 @@
 | 人の作業待ち | — | キューの Issue が、本文の着手の条件に残る人の作業を待つ状態。人が作業して結果を書くまで流さない。「承認待ち」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 着手の条件待ち | — | キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 続きから実行 | — | 失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う | — | — | `docs/nd-factory/detail/web-foundation.md` |
+| 対処済みにする | — | 続けられる実行の無い止まったキューの項目（リリースの失敗など）を、「承認待ち・問い合わせ」から外す操作。理由の違う失敗は、また出る。実行のある行を外すのは「一覧から削除」 | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 同時実行の上限 | — | 同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない | — | — | `docs/nd-factory/detail/runner.md` |
 | 使用するチーム | — | 手元のマシンの持ち主が、そのマシンで開発してよいと決めたチーム。オンのチームのプロジェクトだけでセッションを始められる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 動作環境 | — | 手元のマシンでセッションを動かすために要るもの（Docker・Node.js・nd ランタイム・コンテナイメージ）と、その状態 | — | — | `docs/nd-factory/detail/web-routes.md` |

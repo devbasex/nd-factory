@@ -500,11 +500,28 @@ export type Consultation = z.infer<typeof consultation>;
 // 最後に指示した push。problem は失敗の種類で、失敗していなければ null
 export const consultationPush = z.strictObject({ commit: commitSha, state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
 
-// 最後に指示した、止まった実行の続き。run_updated_at は、指示したときの実行の最終更新（同じ止まりへの指示かを見分ける）、at は state が変わった時刻
-export const continuedRun = z.strictObject({ issue: z.int().min(1), run_updated_at: utcDateTime, state: z.enum(["starting", "started", "failed"]), problem: sessionProblem.nullable(), at: utcDateTime });
+// キューの理由（停止の理由など）の長さ（字）の上限
+export const QUEUE_REASON_MAX = 500;
+// キューの項目のリポジトリのディレクトリの名前（パスでない）と、項目の名前
+const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
+const queueItemName = z.string().min(1).max(64);
+
+// 最後に指示した、止まった実行の続き。run_updated_at は、指示したときの実行の最終更新（同じ止まりへの指示かを見分ける）、at は state が変わった時刻。
+// run_step と run_reason は、指示したときに止まっていた工程（ID）と理由で、続きがまた止まったときに同じ所で止まったかを見分ける。#974 より前に指示したものには無い
+export const continuedRun = z.strictObject({
+  issue: z.int().min(1),
+  run_updated_at: utcDateTime,
+  run_step: z.string().min(1).max(64).nullable().optional(),
+  run_reason: z.string().max(QUEUE_REASON_MAX).nullable().optional(),
+  state: z.enum(["starting", "started", "failed"]),
+  problem: sessionProblem.nullable(),
+  at: utcDateTime,
+});
 // 「承認待ち・問い合わせ」から外した実行。最終更新が until より後になったら（もう一度動いたら）、また出す
 export const DISMISSED_RUNS_MAX = 30;
 export const dismissedRun = z.strictObject({ issue: z.int().min(1), until: utcDateTime });
+// 「承認待ち・問い合わせ」で対処済みにした、実行の無いキューの項目（リリースの失敗など）。理由が違えば新しい失敗として、また出す
+export const dismissedItem = z.strictObject({ repo: queueRepo, name: queueItemName, reason: z.string().max(QUEUE_REASON_MAX).nullable() });
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
@@ -541,6 +558,7 @@ export const sessionContainerRow = overwriteRow(1, {
   push: consultationPush.optional(),
   continued_run: continuedRun.optional(),
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
+  dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
   state: sessionContainerState,
@@ -579,14 +597,11 @@ export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" |
 export const QUEUE_ITEMS_MAX = 60;
 export const QUEUE_RUNS_MAX = 30;
 export const QUEUE_STEPS_MAX = 30;
-// 理由・題・工程の出力の末尾の長さ（字）の上限
-export const QUEUE_REASON_MAX = 500;
+// 題・工程の出力の末尾の長さ（字）の上限。理由の上限（QUEUE_REASON_MAX）は、コンテナの行が使うので上に置く
 export const QUEUE_TITLE_MAX = 256;
 export const QUEUE_OUTPUT_MAX = 4_000;
 // NDF の状態と種類の語
 const queueWord = z.string().min(1).max(32);
-// リポジトリのディレクトリの名前（パスでない）
-const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
 // 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
 export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10) });
 // キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
@@ -594,12 +609,14 @@ export const queueItem = z.strictObject({
   kind: queueWord,
   repo: queueRepo,
   // Issue なら #<番号>、バージョンを出す判断なら種別、切れた認証なら種類
-  name: z.string().min(1).max(64),
+  name: queueItemName,
   result: queueWord,
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),
   title: z.string().max(QUEUE_TITLE_MAX).nullable(),
   position: z.int().min(1).nullable(),
   waits: z.array(queueWait).max(8).nullable(),
+  // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
+  since: utcDateTime.optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;
 // 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）

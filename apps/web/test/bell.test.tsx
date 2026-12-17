@@ -149,7 +149,7 @@ describe("ベルに並べるもの", () => {
 
   it("キューで失敗した Issue を、そのセッションの会話に結び付けて並べる（#763）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", interrupted: null, step: null, since: AT } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", interrupted: null, step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: "テストが落ちた" }, item: null } as BellSource["failures"][number];
     const [item, ...rest] = bellItems(sourceOf([own], { failures: [failure], containers: [container("ses_1", { state: "running", problem: null })] }))!;
     expect(rest).toEqual([]);
     expect(item).toMatchObject({ kind: "failure", session: "web", about: { type: "failure", reason: "テストが落ちた" } });
@@ -158,19 +158,35 @@ describe("ベルに並べるもの", () => {
 
   it("一覧から削除した実行を並べず、もう一度動いて止まる（最終更新が進む）とまた並べる。ほかのリポジトリの実行は操作できない（#865）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, continueProblem: "tmux" } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, run: { updatedAt: AT, stepId: "check", reason: null }, item: null, continueProblem: "tmux" } as BellSource["failures"][number];
     const items = (failures: BellSource["failures"], until: string | null) =>
       bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_runs: until === null ? [] : [{ issue: 7, until }] })] }))!.map((item) => item.about);
-    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査" } }]);
+    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査", stepId: "check", reason: null }, item: null }]);
     expect(items([failure], AT)).toEqual([]);
     expect(items([{ ...failure, issue: 8, name: "#8" }], AT)).toHaveLength(1);
-    expect(items([{ ...failure, since: "2026-01-02T12:30:00.000Z" }], AT)).toHaveLength(1);
+    expect(items([{ ...failure, run: { ...failure.run!, updatedAt: "2026-01-02T12:30:00.000Z" } }], AT)).toHaveLength(1);
     expect(items([{ ...failure, repo: "other" }], AT)).toMatchObject([{ run: null }]);
+  });
+
+  it("実行の無いリリースの失敗は、失敗した時刻を持ち、対処済みにするとベルから外れる。理由の違う新しい失敗は、また並ぶ（#974）", () => {
+    const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
+    const failed = "2026-01-02T09:30:00.000Z";
+    const release = {
+      machine_id: PC, session_id: "ses_1", repo: "web", name: "patch", title: null, issue: null, reason: "本番のブランチを戻す PR が衝突した", interrupted: null, step: null, since: failed, run: null,
+      item: { repo: "web", name: "patch", reason: "本番のブランチを戻す PR が衝突した" }, continueProblem: null,
+    } as BellSource["failures"][number];
+    const items = (failures: BellSource["failures"], dismissed: { repo: string; name: string; reason: string | null }[]) =>
+      bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
+    expect(items([release], [])).toMatchObject([{ kind: "failure", since: failed, about: { type: "failure", run: null, item: { repo: "web", name: "patch" } } }]);
+    const done = [{ repo: "web", name: "patch", reason: "本番のブランチを戻す PR が衝突した" }];
+    expect(items([release], done)).toEqual([]);
+    const next = { ...release, reason: "検査が落ちた", item: { repo: "web", name: "patch", reason: "検査が落ちた" } };
+    expect(items([next], done)).toHaveLength(1);
   });
 
   it("止まったコンテナの中断した実行も並べるが、会話の一覧の行は停止中のままにする（#865）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" }, place_state: "stopped" } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "stop", step: null, since: AT } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "stop", step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: null }, item: null } as BellSource["failures"][number];
     const source = sourceOf([own], { failures: [failure], containers: [container("ses_1", { repository: "acme/web", state: "stopped", problem: null })] });
     const items = bellItems(source)!;
     expect(items).toMatchObject([{ kind: "interrupted", session: "web" }]);
@@ -201,7 +217,7 @@ describe("ベルに並べるもの", () => {
 // NOTE: 現状固定（#801 のリファクタリングの前に、ベルの行の鍵と結び付く一覧の行、重ねて読んだ承認、結び付かない失敗と再ログインを固定する）。根拠は仕様でなく今の出力
 describe("ベルの行の鍵と結び付け（現状固定）", () => {
   const failure = (over: Partial<BellSource["failures"][number]> = {}) =>
-    ({ machine_id: PC, session_id: "dev-0", repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: "2026-01-02T11:00:00.000Z", ...over }) as BellSource["failures"][number];
+    ({ machine_id: PC, session_id: "dev-0", repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: "2026-01-02T11:00:00.000Z", run: { updatedAt: "2026-01-02T11:00:00.000Z", stepId: null, reason: "落ちた" }, item: null, ...over }) as BellSource["failures"][number];
 
   it("重ねて読んだ承認は 1 つにし、会話の無い失敗とほかの人のマシンの再ログインは並べない。鍵と結び付く一覧の行を持つ", () => {
     const items = bellItems(

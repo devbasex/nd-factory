@@ -437,7 +437,9 @@
         "filter": "Filter by project",
         "filterKind": "Filter by kind",
         "continueRun": "Continue the run",
-        "dismissRun": "Remove from list"
+        "dismissRun": "Remove from list",
+        "askConversation": "Ask the conversation to fix it",
+        "markDone": "Mark as handled"
       },
       "items": {
         "waiting": "Waiting for you",
@@ -476,8 +478,7 @@
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
-        "interrupted": "This issue does not continue until you act. The conversation can continue",
-        "elsewhere": "You cannot act on this from the list. Check the run details or the conversation"
+        "interrupted": "This issue does not continue until you act. The conversation can continue"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
@@ -513,7 +514,16 @@
           "sent": "Asked the machine to continue the run"
         },
         "dismissNote": "Removing it does not change the run record, the issue or the pull request. It comes back if the run moves and stops again",
-        "dismissed": "Removed from the list"
+        "dismissed": "Removed from the list",
+        "stoppedAt": "Stopped at:",
+        "askText": "\"{{title}}\" has stopped.\nReason: {{reason}}\nFind the cause and fix it.",
+        "asked": "Asked the conversation to fix it",
+        "markedDone": "Marked as handled",
+        "markDoneNote": "Marking it as handled does not change the issue, the pull request or the NDF record. It comes back if it fails again for a different reason",
+        "again": {
+          "stopped": "You continued the run, but it stopped again. Stopped at:",
+          "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
+        }
       }
     },
     "decision": {

@@ -115,25 +115,27 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
 
 // 止まった実行の対処（#865）。API の代わりに、操作の結果をコンテナの行に残す
 const STOPPED_AT = "2026-01-02T06:00:00.000Z";
-function haltedWorld(runs: Row[], over: Row = {}): { world: LocalWorld; container: Row; runs: Row[] } {
+function haltedWorld(runs: Row[], over: Row = {}, items: Row[] = []): { world: LocalWorld; container: Row; runs: Row[]; items: Row[] } {
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([], { first: first({ state: { kind: "waiting", at } }), second: second({ container_id: STARTED, state: { kind: "waiting", at }, ...(over["state"] === "stopped" ? { place_state: "stopped" } : {}) }) });
   world.chunks = [];
-  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], created_at: at, updated_at: at, ...over };
+  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([container]) });
-  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs }, received_at: at }]) });
-  for (const name of ["session_runs.continue", "session_runs.dismiss", "session_containers.resume"])
+  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at }]) });
+  for (const name of ["session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_containers.resume"])
     Object.defineProperty(world.replies, name, {
       enumerable: true,
       get: () => {
         const sent = world.calls.findLast((c) => c.name === name)!.item;
-        if (name === "session_runs.continue") container["continued_run"] = { issue: sent["issue"], run_updated_at: sent["updated_at"], state: "starting", problem: null, at: new Date().toISOString() };
+        const shown = runs.find((run) => run["issue"] === sent["issue"]);
+        if (name === "session_runs.continue") container["continued_run"] = { issue: sent["issue"], run_updated_at: sent["updated_at"], run_step: shown?.["step"] ?? null, run_reason: shown?.["reason"] ?? null, state: "starting", problem: null, at: new Date().toISOString() };
+        if (name === "session_queue_items.dismiss") container["dismissed_items"] = [...(container["dismissed_items"] as Row[]), { repo: sent["repo"], name: sent["name"], reason: sent["reason"] }];
         if (name === "session_runs.dismiss") container["dismissed_runs"] = [...(container["dismissed_runs"] as Row[]), { issue: sent["issue"], until: sent["updated_at"] }];
         if (name === "session_containers.resume") container["state"] = "resuming";
         return { ok: true, item: container };
       },
     });
-  return { world, container, runs };
+  return { world, container, runs, items };
 }
 const halted = (issue: number, over: Row = {}): Row => ({ repo: "-", issue, title: `作業 ${issue}`, result: "lost", step: "merge", reason: null, pr: 9, usd: 0.4, started_at: STOPPED_AT, updated_at: STOPPED_AT, steps: null, ...over });
 const fits = async (page: Page) => {
@@ -199,6 +201,49 @@ test("一覧から削除すると、一覧・ベル・会話の要対応の全�
   await expect(bell).toHaveText("1");
   await expect(second.locator(".nd-local-top")).toContainText("要対応", { timeout: 15_000 });
   await other.close();
+});
+
+test("続きから実行した後にまた止まった実行には、そのことと時刻を出し、同じ工程・同じ理由なら会話に対処を頼むを主のボタンにする（#974）", async ({ page }) => {
+  // 10 秒ごとの受信を待つ
+  test.setTimeout(60_000);
+  const { world, container, runs } = haltedWorld([halted(12, { result: "stopped", step: "check", reason: "gitleaks が無い" })]);
+  await open(page, world, "/approvals");
+  await row(page, "#12").getByRole("link").click();
+  await detail(page).getByRole("button", { name: "続きから実行" }).click();
+  await expect(detail(page)).toContainText("PC で続きを始めています");
+  // 続きが動いてから、同じ所でまた止まった
+  Object.assign(container["continued_run"] as Row, { state: "started" });
+  Object.assign(runs[0]!, { updated_at: "2026-01-02T07:00:00.000Z" });
+  const again = detail(page).locator('[data-part="stopped-again"]');
+  await expect(again).toContainText("続きから実行しましたが、また止まりました", { timeout: 15_000 });
+  await expect(again.locator("time")).toHaveAttribute("datetime", "2026-01-02T07:00:00.000Z");
+  await expect(again).toContainText("原因が残っています");
+  await expect(detail(page).getByRole("button", { name: "会話に対処を頼む" })).toHaveAttribute("data-variant", "primary");
+  await expect(detail(page).getByRole("button", { name: "続きから実行" })).toBeEnabled();
+  await fits(page);
+});
+
+test("リリースの失敗は、止まった時刻と、会話に対処を頼む・対処済みにするを出す。対処済みにすると一覧とベルから消え、理由の違う失敗はまた出る（#974）", async ({ page }) => {
+  const reason = "本番のブランチを戻す PR が衝突した";
+  const release: Row = { kind: "release", repo: "web", name: "patch", result: "stuck", reason, title: null, position: null, waits: null, since: "2026-01-01T09:30:00.000Z" };
+  const { world, items } = haltedWorld([], {}, [release]);
+  await open(page, world, "/approvals");
+  const bell = page.locator('[data-nav="notices"] [data-count]');
+  await expect(bell).toHaveText("1");
+  await expect(row(page, "patch")).not.toContainText("この一覧からは操作できません");
+  await row(page, "patch").getByRole("link").click();
+  await expect(detail(page).locator('[data-part="stopped-at"] time')).toHaveAttribute("datetime", "2026-01-01T09:30:00.000Z");
+  await fits(page);
+  await detail(page).getByRole("button", { name: "会話に対処を頼む" }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => String((c.item["answers"] as string[])[0]))).toEqual([expect.stringContaining(reason)]);
+  await detail(page).getByRole("button", { name: "対処済みにする" }).click();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(bell).toHaveCount(0, { timeout: 15_000 });
+  expect(world.calls.filter((c) => c.name === "session_queue_items.dismiss").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED, repo: "web", name: "patch", reason }]);
+
+  Object.assign(items[0]!, { reason: "検査が落ちた" });
+  await expect(row(page, "patch")).toHaveCount(1, { timeout: 15_000 });
+  await expect(bell).toHaveText("1");
 });
 
 test("セッションが停止中の実行には、続きから実行の代わりに再開を出す（#865）", async ({ page }) => {
