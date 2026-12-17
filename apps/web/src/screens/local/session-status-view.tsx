@@ -1,6 +1,6 @@
 import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { Clock } from "@nd-factory/core/clock";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { formatRelative } from "../../i18n/format.ts";
 import type { Translator } from "../../i18n/translate.ts";
@@ -29,8 +29,9 @@ export function useStatusTick(): number {
   return tick;
 }
 
-function usageText(t: Translator, id: StatusCell["id"], used: string): string {
-  if (id === "context") return t("local.status.context", { used });
+function usageText(t: Translator, id: StatusCell["id"], used: string): ReactNode {
+  // 狭い幅では、項目の名前を読み上げだけに残す
+  if (id === "context") return <><span className="nd-status-name">{t("local.status.context")}</span> {used}</>;
   return t(id === "limit_5h" ? "local.status.limit5h" : "local.status.limit7d", { used });
 }
 
@@ -78,7 +79,7 @@ function BarCell({ cell, now, stale }: { cell: StatusCell; now: number; stale: b
   }
 }
 
-/** 「詳しく」を押すまで隠す項目。利用上限は注意か警告のとき、更新の時刻は古い値の印のときだけ、いつも出す */
+/** モデルとコンテキストの行を押して「詳しく」を開くまで隠す項目。利用上限は注意か警告のとき、更新の時刻は古い値の印のときだけ、いつも出す */
 const DETAILS: ReadonlySet<StatusCell["id"]> = new Set(["effort", "cost", "limit_5h", "limit_7d", "updated", "version", "account"]);
 const isFolded = ({ id, tone }: StatusCell, stale: boolean): boolean => DETAILS.has(id) && tone === "plain" && !(stale && id === "updated");
 
@@ -89,19 +90,32 @@ export function SessionStatusBar({ status, now }: { status: LocalSessionStatus |
   const { cells: all, stale } = statusCells(status, now);
   const cells = all.filter((cell) => cell.id !== "workspace").map((cell) => ({ cell, folded: isFolded(cell, stale) }));
   if (cells.length === 0) return null;
-  return (
-    <div className="nd-status" role="group" aria-label={t("local.status.label")} data-stale={stale} data-open={open}>
-      {cells.map(({ cell, folded }) => (
+  const items = (want: boolean) =>
+    cells
+      .filter(({ folded }) => folded === want)
+      .map(({ cell, folded }) => (
         <span key={cell.id} className="nd-status-item" data-folded={folded}>
           <BarCell cell={cell} now={now} stale={stale} />
         </span>
-      ))}
+      ));
+  const [shown, details] = [items(false), items(true)];
+  const line = (
+    <>
+      {shown}
       {stale && !cells.some(({ cell }) => cell.id === "updated") ? <span className="nd-status-item nd-note">{t("local.status.stale")}</span> : null}
-      {cells.some(({ folded }) => folded) ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {t("local.status.details")}
+    </>
+  );
+  return (
+    <div className="nd-status" role="group" aria-label={t("local.status.label")} data-stale={stale} data-open={open}>
+      {details.length === 0 ? (
+        <div className="nd-status-line">{line}</div>
+      ) : (
+        <button type="button" className="nd-status-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {line}
+          <span className={shown.length === 0 ? undefined : "nd-visually-hidden"}>{t("local.status.details")}</span>
         </button>
-      ) : null}
+      )}
+      <div className="nd-status-details">{details}</div>
     </div>
   );
 }

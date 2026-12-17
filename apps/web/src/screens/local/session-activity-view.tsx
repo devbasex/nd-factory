@@ -37,24 +37,25 @@ export type SessionActivityProps = {
   // 進捗のパネルを開く URL の後ろの値
   queueSearch: string;
   onOpenQueue: () => void;
-  // 答える所へ移る
-  onAnswer: () => void;
 };
 
-export function SessionActivity({ source, clock, queueSearch, onOpenQueue, onAnswer }: SessionActivityProps) {
-  const { t } = useI18n();
+/** 人の答えを待っていることは、上の進捗の帯が出す。ここには、待つ間も裏で動いているものだけを出す */
+export function SessionActivity({ source, clock, queueSearch, onOpenQueue }: SessionActivityProps) {
   const now = useNow(clock);
-  const activity = activityOf(source, now);
-  return (
-    <>
-      {activity === null ? null : (
-        <div className="nd-activity" data-activity={activity.kind}>
-          <Line activity={activity} now={now} queueSearch={queueSearch} onOpenQueue={onOpenQueue} onAnswer={onAnswer} />
-        </div>
-      )}
-      <Announce say={activity === null ? null : SAY[activity.kind]} text={(say) => t(say === "asking" ? "local.activity.asking" : `local.activity.say.${say}`)} />
-    </>
+  const found = activityOf(source, now);
+  const activity = found?.kind === "asking" ? found.background : found;
+  return activity === null ? null : (
+    <div className="nd-activity" data-activity={activity.kind}>
+      <Line activity={activity} now={now} queueSearch={queueSearch} onOpenQueue={onOpenQueue} />
+    </div>
   );
+}
+
+/** 上の 1 行の読み上げ。ほかの行が代わりに出ている間も、状態の変わりを知らせる */
+export function SessionActivitySpoken({ source, clock }: Pick<SessionActivityProps, "source" | "clock">) {
+  const { t } = useI18n();
+  const activity = activityOf(source, useNow(clock));
+  return <Announce say={activity === null ? null : SAY[activity.kind]} text={(say) => t(say === "asking" ? "local.activity.asking" : `local.activity.say.${say}`)} />;
 }
 
 type Say = (typeof SAY)[keyof typeof SAY];
@@ -73,15 +74,8 @@ function Announce({ say, text }: { say: Say | null; text: (say: Say | "done") =>
   );
 }
 
-function Line({ activity, now, queueSearch, onOpenQueue, onAnswer }: { activity: Activity; now: number } & Pick<SessionActivityProps, "queueSearch" | "onOpenQueue" | "onAnswer">) {
+function Line({ activity, now, queueSearch, onOpenQueue }: { activity: Exclude<Activity, { kind: "asking" }>; now: number } & Pick<SessionActivityProps, "queueSearch" | "onOpenQueue">) {
   const { t, locale, timeZone } = useI18n();
-  if (activity.kind === "asking") {
-    return (
-      <button type="button" onClick={onAnswer}>
-        {t("local.activity.asking")}
-      </button>
-    );
-  }
   if (activity.kind === "disconnected") {
     // 端末の時計が遅れていても「〜後」と出さない
     const at = formatRelative(new Date(Math.min(activity.at, now - 1)).toISOString(), now, { locale, timeZone });
@@ -112,7 +106,7 @@ function Line({ activity, now, queueSearch, onOpenQueue, onAnswer }: { activity:
   );
 }
 
-function Doing({ activity }: { activity: Extract<Activity, { since: number | null }> }) {
+function Doing({ activity }: { activity: Exclude<Activity, { kind: "asking" | "disconnected" }> }) {
   const { t } = useI18n();
   if (activity.kind === "thinking") return t("local.activity.thinking");
   if (activity.kind === "tool") return t("local.activity.tool", { name: activity.name });

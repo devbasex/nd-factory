@@ -72,7 +72,7 @@ describe("状態の種類ごとの表示", () => {
     };
     expect(shown("waiting")).toEqual([waiting, slot]);
     expect(shown("blocked")).toEqual([blocked, by]);
-    const band = render(<QueueBand halted={false} queue={two} search="" session={true} onOpen={() => {}} />, i18n).host;
+    const band = render(<QueueBand answers={null} halted={false} queue={two} search="" session={true} onOpen={() => {}} />, i18n).host;
     expect(["waiting", "blocked"].map((group) => band.querySelector(`[data-group="${group}"]`)?.textContent)).toEqual([`${waiting} 1`, `${blocked} 1`]);
   });
 
@@ -104,15 +104,21 @@ describe("状態の種類ごとの表示", () => {
     expect(order).toEqual(["approval", "failed", "running", "waiting", "blocked", "other", "done"]);
   });
 
-  it("帯は承認待ち・失敗・実行中・前工程待ち・待機中の件数を出し、押すと進捗のパネルを開く", () => {
-    const { host } = render(<QueueBand halted={false} queue={queue} search="?x=1" session={true} onOpen={() => {}} />);
+  it("帯は回答待ち・失敗・実行中・前工程待ち・待機中の件数を出す。回答待ちは答える所へ、ほかの所は進捗のパネルへ進む", () => {
+    const { host } = render(<QueueBand halted={false} queue={queue} search="?x=1" session={true} onOpen={() => {}} answers={{ count: 2, path: "/approvals?item=a" }} />);
     const band = host.querySelector('[data-part="queue-band"]');
-    expect(band?.textContent).toContain("承認待ち 2");
-    expect(band?.textContent).toContain("失敗 1");
-    expect(band?.textContent).toContain("実行中 1");
-    expect(band?.textContent).toContain("待機中 3");
-    expect(band?.textContent).toContain("前工程待ち 1");
-    expect(band?.getAttribute("href")).toBe("/?x=1&panel=queue");
+    for (const part of ["回答待ち 2", "失敗 1", "実行中 1", "待機中 3", "前工程待ち 1"]) expect(band?.textContent).toContain(part);
+    expect(band?.textContent).not.toContain("承認待ち");
+    expect([...band!.querySelectorAll("a")].map((a) => [a.getAttribute("aria-label") ?? a.textContent, a.getAttribute("href")])).toEqual([
+      ["進捗を開く", "/?x=1&panel=queue"],
+      ["回答待ち 2", "/approvals?item=a"],
+    ]);
+  });
+
+  it("実行を読めない会話では、回答待ちがあるときに、回答待ちだけを帯に出す（#951）", () => {
+    const { host } = render(<QueueBand halted={false} queue={null} search="" session={false} onOpen={() => {}} answers={{ count: 1, path: "/approvals?item=a" }} />);
+    expect(host.textContent).toBe("回答待ち 1");
+    expect(host.querySelectorAll("a")).toHaveLength(1);
   });
 
   it("Issue の行を押すと、実行の詳細を開く", () => {
@@ -160,7 +166,7 @@ describe("同時実行の数と上限", () => {
     expect(view.groups.paused.map((e) => e.name)).toEqual(["#1"]);
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={true} search="" now={NOW} />);
     expect(host.querySelector('[data-part="queue-paused"]')?.textContent).toContain("セッションを再開すると");
-    expect(queueCounts(queue)).toEqual({ approval: 0, failed: 0, running: 0, paused: 1, blocked: 0, waiting: 1 });
+    expect(queueCounts(queue)).toEqual({ failed: 0, running: 0, paused: 1, blocked: 0, waiting: 1 });
   });
 });
 
@@ -201,14 +207,14 @@ describe("新しい項目の無い古い NDF", () => {
 
   it("ndf supervisor を持たない版でも、実行だけで出す。何も無ければ、始め方を案内する", () => {
     const runsOnly = queueOf({ status_version: "none", state: null, concurrency: null, runs: [run(9, "stopped")] });
-    expect(queueCounts(runsOnly)).toEqual({ approval: 0, failed: 1, running: 0, paused: 0, blocked: 0, waiting: null });
+    expect(queueCounts(runsOnly)).toEqual({ failed: 1, running: 0, paused: 0, blocked: 0, waiting: null });
     const empty = queueOf({ status_version: "none", state: null });
     expect(queueCounts(empty)).toBeNull();
     const { host } = render(<QueuePanelBody queue={empty} receivedAt={null} halted={false} search="" now={NOW} />);
     expect(host.querySelector('[data-part="queue-empty"]')?.textContent).toContain("ndf supervisor --detach");
-    expect(render(<QueueBand halted={false} queue={empty} search="" session={true} onOpen={() => {}} />).host.textContent).toContain("実行はありません");
+    expect(render(<QueueBand answers={null} halted={false} queue={empty} search="" session={true} onOpen={() => {}} />).host.textContent).toContain("実行はありません");
     // 画面から始めたセッションのコンテナでなければ、帯を出さない
-    expect(render(<QueueBand halted={false} queue={null} search="" session={false} onOpen={() => {}} />).host.textContent).toBe("");
+    expect(render(<QueueBand answers={null} halted={false} queue={null} search="" session={false} onOpen={() => {}} />).host.textContent).toBe("");
   });
 });
 
@@ -300,12 +306,12 @@ describe("行と帯の進み（#761）", () => {
     expect([...host.querySelectorAll('section[data-group="waiting"] [data-entry]')].map((e) => e.getAttribute("data-entry"))).toEqual(["-/#539", "-/#529", "-/#86"]);
     for (const part of ["#529", "題 529", "2 番目"]) expect(textOf(host, "-/#529")).toContain(part);
     expect(host.querySelector('[data-part="queue-no-waiting"]')).toBeNull();
-    expect(queueCounts(queue)).toEqual({ approval: 0, failed: 0, running: 3, paused: 0, blocked: 0, waiting: 3 });
+    expect(queueCounts(queue)).toEqual({ failed: 0, running: 3, paused: 0, blocked: 0, waiting: 3 });
   });
 
   it.each([["queue"], [undefined]] as const)("待機を返さない版（ndf の名前が %s）では、待機中を 0 と言い切らず、読めないことと更新を案内する（#869）", (command) => {
     const queue: SessionQueue = { ...runOnly(run(9, "running")), ...(command === undefined ? {} : { command }) };
-    const band = (q: SessionQueue) => render(<QueueBand halted={false} queue={q} search="" session={true} onOpen={() => {}} />).host.querySelector('[data-group="waiting"]')?.textContent;
+    const band = (q: SessionQueue) => render(<QueueBand answers={null} halted={false} queue={q} search="" session={true} onOpen={() => {}} />).host.querySelector('[data-group="waiting"]')?.textContent;
     expect(band(queue)).toBe("待機中 不明");
     expect(panel(queue).querySelector('[data-part="queue-no-waiting"]')?.textContent).toContain("12.4.0");
     // 待機を返す版では、0 は本当に無いこと
@@ -322,7 +328,7 @@ describe("行と帯の進み（#761）", () => {
     expect(host.querySelector('[data-part="queue-unread"]')).not.toBeNull();
     expect(host.querySelector('[data-part="queue-no-waiting"], [data-part="queue-empty"]')).toBeNull();
     expect(host.textContent).not.toContain("12.4.0");
-    expect(render(<QueueBand queue={queue} halted={false} search="" session={true} onOpen={() => {}} />).host.querySelector('[data-group="waiting"]')?.textContent).toBe("待機中 不明");
+    expect(render(<QueueBand answers={null} queue={queue} halted={false} search="" session={true} onOpen={() => {}} />).host.querySelector('[data-group="waiting"]')?.textContent).toBe("待機中 不明");
   });
 
   it("止まった Issue を流し直してスロットの空きを待つ間は、待機中に置き、前の失敗の理由を出さない（#869）", () => {
@@ -332,7 +338,7 @@ describe("行と帯の進み（#761）", () => {
   });
 
   it("帯に、実行中の件数と今の工程を出す", () => {
-    const { host } = render(<QueueBand halted={false} queue={runOnly(run(9, "running", { step: "check", steps }))} search="" session={true} onOpen={() => {}} />);
+    const { host } = render(<QueueBand answers={null} halted={false} queue={runOnly(run(9, "running", { step: "check", steps }))} search="" session={true} onOpen={() => {}} />);
     expect(host.textContent).toContain("実行中 1");
     expect(host.querySelector('[data-part="band-step"]')?.textContent).toBe("#9 検査する 2 / 3");
   });
@@ -371,7 +377,7 @@ describe("失敗と中断（#865）", () => {
 
   // 帯・パネル・一覧が、同じ値から出すもの
   const places = (queue: SessionQueue, halted: boolean) => {
-    const band = render(<QueueBand queue={queue} halted={halted} search="" session={true} onOpen={() => {}} />).host;
+    const band = render(<QueueBand answers={null} queue={queue} halted={halted} search="" session={true} onOpen={() => {}} />).host;
     const panel = render(<QueuePanelBody queue={queue} receivedAt={null} halted={halted} search="" now={NOW} />).host;
     const list = failuresOf(rowOf(queue), halted).map((f) => [f.name, f.interrupted]);
     return { band, panel, list };

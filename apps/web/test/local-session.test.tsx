@@ -6,6 +6,7 @@ import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
+import type { BellItem } from "../src/screens/frame/bell-items.ts";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { connectCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
@@ -237,7 +238,7 @@ describe("LocalSession", () => {
     expect(lines[0]!.querySelector("dl, textarea")).toBeNull();
     const toList = `/approvals?item=${encodeURIComponent(`approval:${(own as Row)["approval_id"] as string}`)}`;
     expect([...lines[0]!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain(toList);
-    expect(host.querySelector(".nd-approval-band a")?.getAttribute("href")).toBe(toList);
+    expect(host.querySelector('.nd-queue-band [data-group="answer"]')?.getAttribute("href")).toBe(toList);
     click([...lines[0]!.querySelectorAll("a")].find((a) => a.textContent === "承認資料を読む"));
     for (let i = 0; i < 4; i++) await advance(0);
     expect(host.querySelector('[data-panel="approval"] [data-material]')?.textContent).toContain("判断すること");
@@ -941,17 +942,17 @@ describe("会話の文", () => {
     expect(textarea(host)?.value).toBe("文 1");
   });
 
-  it("処理の途中では、送った文がいつ渡るかを欄の下に出し、停止中は欄を出さずに再開を案内する", async () => {
+  it("処理の途中では、送った文がいつ渡るかを欄の中の薄い文に出し、停止中は欄を出さずに再開を案内する", async () => {
     const at = "2026-01-02T00:00:00.000Z";
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
     // ふだんは案内を出さず、送信のキーはボタンの説明で読める
-    expect(host.querySelector(".nd-composer > p")).toBeNull();
+    expect(host.querySelector(".nd-dock-line, .nd-dock-text")).toBeNull();
     expect(textarea(host)?.getAttribute("aria-describedby")).toBeNull();
     expect(buttonNamed(host, "送る")?.title).toBe("Enter で送信・Shift+Enter で改行");
     world.session = sessionRow({ state: { kind: "working", at } });
     await advance(2000);
-    expect(host.querySelector(".nd-composer")?.textContent).toContain("処理が終わると渡されます");
+    expect(textarea(host)?.placeholder).toContain("処理の後に届きます");
     for (const over of [{ state: { kind: "ended", at } }, { place_state: "stopped" }]) {
       world.session = sessionRow(over);
       await advance(2000);
@@ -986,18 +987,61 @@ describe("会話の文", () => {
     expect(reasons()).toEqual([]);
   });
 
-  it("確認の画面で止まった会話には、止まっていることと直し方を 1 か所に出し、渡している途中の文は受け取り待ちと出す。ふつうの会話には出さない（#903）", async () => {
-    const at = "2026-01-02T00:00:00.000Z";
-    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "claimed")] });
-    world.session = sessionRow({ state: { kind: "waiting", at } });
-    const { host } = await openWith(world);
-    const guides = () => [...host.querySelectorAll('.nd-composer > [role="status"]')].map((p) => p.textContent);
-    expect(guides()).toEqual([]);
-    world.session = sessionRow({ state: { kind: "waiting", at, terminal_waiting: true } });
-    await advance(2000);
-    expect(guides()).toEqual([expect.stringMatching(/Claude Code が確認の画面で止まっています。.*「ターミナル」のコマンドで接続して回答/)]);
+  // 枠の一覧が、この会話の回答待ちを持っているとき
+  const openWaiting = async (world: World, kinds: readonly BellItem["kind"][]) => {
+    const item = (kind: BellItem["kind"]) =>
+      ({ kind, key: `${kind}:1`, title: null, session: null, machine: "acme-pc", since: null, to: "/", sessionKey: null, place: { machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" }, about: { type: kind } }) as unknown as BellItem;
+    const view = render(
+      <SessionFeedContext value={{ ...NO_FEED, bell: kinds.map(item) }}>
+        <LocalSession client={clientOf(world)} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+      </SessionFeedContext>,
+    );
+    await advance(0);
+    await advance(0);
+    return view;
+  };
+  const answerLink = (host: HTMLElement) => host.querySelector('.nd-queue-band [data-group="answer"]');
+  const dockLines = (host: HTMLElement) => [...host.querySelectorAll(".nd-activity, .nd-dock-line, .nd-dock-text")].map((line) => line.getAttribute("data-part") ?? line.getAttribute("data-activity"));
+
+  it("確認の画面で止まった会話は、上の帯の回答待ちで知らせ、入力欄の上には出さない。渡している途中の文は受け取り待ちと出す（#903・#951）", async () => {
+    const state = { kind: "waiting", at: new Date().toISOString(), terminal_waiting: true };
+    const { host } = await openWaiting(worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ state }), inputs: [inputOf(1, "claimed")] }), ["permission"]);
+    expect(answerLink(host)?.textContent).toBe("回答待ち 1");
+    expect(answerLink(host)?.getAttribute("href")).toBe("/approvals?item=permission%3A1");
+    expect(dockLines(host)).toEqual(["sent"]);
     expect(host.querySelector(".nd-sent-messages")?.textContent).toContain("Claude の受け取りを待っています");
     expect(host.textContent).not.toContain("PC の Claude Code へ渡しました");
+  });
+
+  it("実行を読めない会話でも、質問と承認の件数を上の帯に足して出し、失敗は数えない。画面から返信できない会話には出さない（#951）", async () => {
+    const session = sessionRow({ state: { kind: "asking", at: new Date().toISOString() } });
+    const { host } = await openWaiting(worldOf({ main: chunks([human(1)], 1), session }), ["question", "browser", "failure"]);
+    expect(answerLink(host)?.textContent).toBe("回答待ち 2");
+    expect(dockLines(host)).toEqual([]);
+    // 枠の一覧をまだ読めていなくても、会話の状態から出す
+    const early = await open(worldOf({ main: chunks([human(1)], 1), session }));
+    expect(answerLink(early.host)?.getAttribute("href")).toBe("/approvals");
+    const refused = await openWaiting(worldOf({ main: chunks([human(1)], 1), session, machine: machineRow({ dev_container_input: false }) }), ["question"]);
+    expect(answerLink(refused.host)).toBeNull();
+  });
+
+  it("入力欄の上の行は同時に 1 つだけで、送信の失敗・書いている間の知らせ・送信待ち・動いていることの順に出す（#951）", async () => {
+    const state = { kind: "working", at: new Date().toISOString() };
+    const world = worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ state }), inputs: [inputOf(1, "failed"), inputOf(2, "pending")] });
+    const { host } = await openWaiting(world, ["permission"]);
+    expect(dockLines(host)).toEqual(["sent"]);
+    expect(host.querySelector(".nd-dock-line summary")?.textContent).toContain("文 1");
+    typeInto(textarea(host), "!続けて");
+    expect(dockLines(host)).toEqual(["sent"]);
+    world.inputs = [inputOf(2, "pending")];
+    await advance(2000);
+    expect(dockLines(host)).toEqual(["not-approval"]);
+    expect(host.querySelector('[data-part="not-approval"] a')?.getAttribute("href")).toBe("/approvals?item=permission%3A1");
+    typeInto(textarea(host), "");
+    expect(dockLines(host)).toEqual(["sent"]);
+    world.inputs = [];
+    await advance(2000);
+    expect(host.querySelector(".nd-sent-messages")).toBeNull();
   });
 
   it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
@@ -1195,7 +1239,7 @@ describe("R17: セッションのキュー（#625）", () => {
 
     const second = await openSession(rows);
     expect(panel(second.host)).toBeNull();
-    await act(async () => second.host.querySelector<HTMLElement>('[data-part="queue-band"]')!.click());
+    await act(async () => second.host.querySelector<HTMLElement>('[data-part="queue-band"] a')!.click());
     expect(panel(second.host)).not.toBeNull();
     expect(panel((await openSession(rows)).host)).not.toBeNull();
   });

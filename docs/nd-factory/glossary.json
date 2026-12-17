@@ -961,9 +961,15 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "回答待ち",
+      "context": "platform",
+      "meaning": "1 つの会話で、人の答えを待っている承認・質問・ツールの許可・ブラウザーでの承認の合計。進捗の帯に件数を出す。失敗と中断は含めない",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "進捗の帯",
       "context": "platform",
-      "meaning": "Claude セッションの会話の見出しの下に留める、実行中・承認待ち・失敗・前工程待ち・待機中の件数と今の工程。押すと進捗のパネルを開く。実行の無いセッションでは、無いことを出す",
+      "meaning": "Claude セッションの会話の見出しの下に留める、実行中・回答待ち・失敗・前工程待ち・待機中の件数と今の工程。押すと進捗のパネルを、回答待ちを押すと答える所を開く。実行の無いセッションでは、無いことを出す",
       "deprecated": [
         "キューの帯"
       ],

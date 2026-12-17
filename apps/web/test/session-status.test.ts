@@ -102,10 +102,10 @@ describe("SessionStatusBar", () => {
     const host = bar(full({ context: { used_tokens: 1_250_000, used_percentage: 96 } }));
     expect([...host.querySelectorAll("[data-cell]")].map((e) => e.textContent)).toEqual([
       "Opus 5.5",
-      "effort high",
       "▲コンテキスト 1.2M（警告）",
-      "$1.84",
       "▲5 時間 86%（注意）",
+      "effort high",
+      "$1.84",
       "7 日 41%",
       "1 分前に更新",
       "Claude Code 2.1.0",

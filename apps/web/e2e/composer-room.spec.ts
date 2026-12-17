@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { goOffline, signIn, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 
 // 会話の入力欄のまわりの情報と、本文を読める高さ（#883）。裏で ndf run を 3 件流している会話で測る
 
@@ -29,12 +32,26 @@ const status = () => ({
   account_label: "acme-dev",
 });
 
-async function open(page: Page, state: object = {}, inputs: readonly object[] = [], context: object = {}) {
+type Row = Record<string, unknown>;
+const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
+const APPROVALS = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items;
+const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map(({ item }) => item);
+const waitingOf = (gate: string): Row => {
+  const detail = DETAILS.find((item) => item["gate"] === gate)!;
+  const row = APPROVALS.find((item) => item["approval_id"] === detail["approval_id"])!;
+  return { ...row, state: "waiting", place: { ...(row["place"] as Row), machine_id: MACHINE, container_id: SES } };
+};
+
+// gates は待っている依頼の種類、idle は裏の作業が無いこと
+async function open(page: Page, state: object = {}, inputs: readonly object[] = [], context: object = {}, { gates = [], idle = false }: { gates?: readonly string[]; idle?: boolean } = {}) {
   const world = newWorld({
     session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", last_chunk_at: ago(540), status: { ...status(), context: { ...status().context, ...context } }, state: { kind: "waiting", at: ago(0), ...state } }),
     replies: {
       "session_containers.list": listOf([container]),
-      "session_queues.list": listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(540), queue }]),
+      "session_queues.list": listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(540), queue: idle ? { ...queue, runs: [] } : queue }]),
+      "projects.list": (sampleOf("projects.list") as { normal: unknown[] }).normal[0],
+      "approvals.list": listOf(gates.map(waitingOf)),
+      "approvals.get": { ok: true, item: DETAILS.find((item) => item["gate"] === "merge") },
       "local_inputs.list": listOf(inputs),
       "local_inputs.create": { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303" } },
     },
@@ -44,7 +61,7 @@ async function open(page: Page, state: object = {}, inputs: readonly object[] = 
   await serveLocal(page, world);
   await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1`);
   await expect(page.locator("main .nd-chat-flow")).toContainText("発言 39");
-  await expect(page.locator(".nd-activity")).toContainText("（3 件・1 時間 24 分）");
+  if (!idle) await expect(page.locator(".nd-queue-band")).toContainText("実行中 3");
   return world;
 }
 
@@ -69,7 +86,7 @@ test("いつもの入力欄のまわりは、裏の作業の 1 行・入力欄�
   // 送信のキーは、ボタンのツールチップと読み上げの説明で分かる
   await expect(page.getByRole("button", { name: "送る" })).toHaveAccessibleDescription("Enter で送信・Shift+Enter で改行");
   await page.getByRole("button", { name: "詳しく" }).click();
-  await expect(page.locator(".nd-status [data-cell]").filter({ visible: true })).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k","5 時間 30%", "7 日 36%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  await expect(page.locator(".nd-status [data-cell]").filter({ visible: true })).toHaveText(["Opus 5.5", "コンテキスト 252k", "effort high", "5 時間 30%", "7 日 36%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   await page.screenshot({ path: test.info().outputPath("rows.png") });
 });
 
@@ -106,18 +123,77 @@ test("長い文を書いても、入力欄は見えている高さの 3 分の 1
   }
 });
 
-test.describe("幅の狭い画面", () => {
-  test.beforeEach(({ page }) => test.skip(page.viewportSize()!.width >= 640, "狭い幅だけの形"));
+// 入力欄の上の 1 行に出ているもの。2 つ以上なら、決まりに反する
+const lines = (page: Page) =>
+  page.locator(".nd-activity, .nd-dock-line, .nd-dock-text").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => (e as HTMLElement).dataset["part"] ?? (e as HTMLElement).dataset["activity"]));
+const input = (state: string, over: object = {}) => ({ input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e304", question_id: null, answers: ["届いていない、長い文です。".repeat(8)], state, created_at: ago(60), ...over });
+const working = { kind: "working", at: ago(0), since: ago(80) };
+const full = { used_tokens: 362000, used_percentage: 36, window_size: 1000000, decide_from: 300000, limit: 350000 };
 
-  test("幅 360・高さ 640 で、下に固定される分が 170 px 以下になり、押せる大きさと会話の末尾が見えることを保つ", async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 640 });
-    await open(page);
-    await expect(page.locator('[data-nav="list"]')).toBeVisible();
-    expect(await fixedHeight(page)).toBeLessThanOrEqual(170);
+type Case = { name: string; state?: object; gates?: readonly string[]; inputs?: readonly object[]; context?: object; idle?: boolean; answers: number; line: string | undefined };
+const CASES: readonly Case[] = [
+  { name: "いつも", idle: true, answers: 0, line: undefined },
+  { name: "考えている", state: working, answers: 0, line: "thinking" },
+  { name: "裏で作業中", answers: 0, line: "background" },
+  { name: "質問待ち", gates: ["ask"], idle: true, answers: 1, line: undefined },
+  { name: "承認待ち", gates: ["merge"], idle: true, answers: 1, line: undefined },
+  { name: "質問と承認の両方を待ち、裏で作業中", gates: ["merge", "ask"], answers: 2, line: "background" },
+  { name: "処理中の送信待ち", state: working, inputs: [input("pending")], answers: 0, line: "sent" },
+  { name: "送信の失敗", inputs: [input("failed", { failure: "not_delivered" }), input("failed", { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e305" })], gates: ["merge"], answers: 1, line: "sent" },
+  { name: "コンテキストの上限", context: full, answers: 0, line: "context-limit" },
+];
+
+for (const { name, state, gates, inputs, context, idle, answers, line } of CASES) {
+  test(`${name}: 入力欄の上は 1 行までで、スマートフォンの幅では下に固定される分が 170 px 以下、触れている間は 100 px 以下になる（#951）`, async ({ page }) => {
+    const narrow = page.viewportSize()!.width < 640;
+    if (narrow) await page.setViewportSize({ width: 360, height: 640 });
+    await open(page, state, inputs, context, { gates: gates ?? [], idle: idle ?? false });
+    const answer = page.locator('.nd-queue-band [data-group="answer"]');
+    await expect(answer).toHaveText(answers === 0 ? [] : [`回答待ち ${answers}`]);
+    await expect.poll(() => lines(page)).toEqual(line === undefined ? [] : [line]);
+    await expect(page.locator(".nd-chat-dock")).not.toContainText("回答や対処を待っているもの");
     expect(await smallTargets(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect.poll(() => endShown(page)).toBe(true);
     await page.screenshot({ path: test.info().outputPath("idle.png") });
+    if (narrow) await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(170);
+    await field(page).focus();
+    if (narrow) await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
+    // 書き始めても 1 行のまま
+    await field(page).fill("続けて");
+    expect((await lines(page)).length).toBeLessThanOrEqual(1);
+    if (narrow) await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
+    await page.screenshot({ path: test.info().outputPath("typing.png") });
   });
+}
+
+test("上の帯の「回答待ち」を 1 回押すと、待っている承認に答える所が開く。帯のほかの所は進捗を開く（#951）", async ({ page }) => {
+  await open(page, {}, [], {}, { gates: ["merge"], idle: false });
+  await page.locator('.nd-queue-band [data-group="running"]').click({ force: true });
+  await expect(page).toHaveURL(/panel=queue/);
+  await closePanel(page);
+  await page.getByRole("link", { name: "回答待ち 1" }).click();
+  await expect(page).toHaveURL(/\/approvals\?item=approval/);
+  await expect(page.locator('main [data-part="detail"]').getByRole("button", { name: "承認", exact: true })).toBeVisible();
+});
+
+test("承認を待つ会話で書き始めると、承認にならないことを 1 行で出し、そこから答える所へ進める。消すと出ない（#951）", async ({ page }) => {
+  await open(page, {}, [], {}, { gates: ["merge"], idle: true });
+  const note = page.locator('[data-part="not-approval"]');
+  await expect(note).toHaveCount(0);
+  await expect(field(page)).toHaveAccessibleDescription("ここに入力しても許可や承認にはなりません。");
+  await field(page).fill("承認します");
+  await expect(note).toContainText("ここでは承認になりません");
+  expect((await new AxeBuilder({ page }).include(".nd-chat-dock").include(".nd-queue-band").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  await field(page).fill("");
+  await expect(note).toHaveCount(0);
+  await field(page).fill("承認します");
+  await note.getByRole("link", { name: "回答する" }).click();
+  await expect(page).toHaveURL(/\/approvals\?item=approval/);
+});
+
+test.describe("幅の狭い画面", () => {
+  test.beforeEach(({ page }) => test.skip(page.viewportSize()!.width >= 640, "狭い幅だけの形"));
 
   test("幅 390・高さ 500 で入力欄に触れている間は、欄とボタンだけを残して 80 px 以下になり、離れると戻る", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 500 });
@@ -126,7 +202,7 @@ test.describe("幅の狭い画面", () => {
     for (const part of hidden) await expect(part).toBeVisible();
     await field(page).focus();
     for (const part of hidden) await expect(part).toBeHidden();
-    expect(await fixedHeight(page)).toBeLessThanOrEqual(80);
+    await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(80);
     expect(await rows(page)).toEqual(["nd-composer-box"]);
     await expect.poll(() => endShown(page)).toBe(true);
     await page.screenshot({ path: test.info().outputPath("focused.png") });
@@ -135,14 +211,36 @@ test.describe("幅の狭い画面", () => {
     await expect.poll(() => endShown(page)).toBe(true);
   });
 
-  test("応答の途中に触れても、渡る時の案内を残して 80 px 以下になる", async ({ page }) => {
+  test("応答の途中に触れても、渡る時は欄の中の薄い文で 1 行に出て、80 px 以下になる", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 500 });
     const world = await open(page);
     world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
     await field(page).focus();
-    await expect(page.locator(".nd-composer > p")).toHaveText("処理が終わると渡されます");
-    expect(await fixedHeight(page)).toBeLessThanOrEqual(80);
+    await expect(field(page)).toHaveAttribute("placeholder", /処理の後に届きます/);
+    // 幅 360 でも切れない
+    await page.setViewportSize({ width: 360, height: 500 });
+    const cut = await field(page).evaluate((el: HTMLTextAreaElement) => {
+      const style = getComputedStyle(el);
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.font = `${style.fontSize} ${style.fontFamily}`;
+      return context.measureText(el.placeholder).width - (el.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight));
+    });
+    expect(cut).toBeLessThanOrEqual(0);
+    await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(80);
     await page.screenshot({ path: test.info().outputPath("queued.png") });
+  });
+
+  test("送信に失敗した文を残したままつながらなくなっても、上限と 1 行を守る（#951）", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await open(page, {}, [input("failed", { failure: "unconfirmed" })]);
+    await goOffline(page);
+    const resend = page.getByRole("button", { name: "もう一度送る" });
+    await expect(resend).toBeDisabled();
+    await expect(resend).toHaveAccessibleDescription("オンラインになると使えます");
+    expect(await lines(page)).toEqual(["sent"]);
+    await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(170);
+    await field(page).focus();
+    await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
   });
 
   test("入力欄に触れたまま、送るボタンと渡せなかった文のボタンを 1 回で押せる。渡せなかった文は隠れない", async ({ page }) => {

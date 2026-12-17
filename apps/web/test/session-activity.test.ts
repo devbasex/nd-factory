@@ -58,9 +58,10 @@ describe("状態ごとに出すもの", () => {
   });
 
   it("人の答えを待つのは、問い・端末の選択画面・待っている承認。承認を待っていても、ほかの実行が動いていれば動いている", () => {
-    expect(of({ session: session({ kind: "asking" }), queue: queue([run(1)]) })).toEqual({ kind: "asking" });
-    expect(of({ session: session({ kind: "working", terminal_waiting: true }) })).toEqual({ kind: "asking" });
-    expect(of({ approvalsWaiting: true })).toEqual({ kind: "asking" });
+    expect(of({ session: session({ kind: "asking" }), queue: queue([run(1)]) })).toMatchObject({ kind: "asking" });
+    expect(of({ session: session({ kind: "working", terminal_waiting: true }) })).toMatchObject({ kind: "asking" });
+    expect(of({ session: session({ kind: "asking" }), queue: queue([run(1)]) })).toMatchObject({ background: { kind: "background", count: 1 } });
+    expect(of({ approvalsWaiting: true })).toMatchObject({ kind: "asking" });
     expect(of({ approvalsWaiting: true, queue: queue([run(1)]) })).toMatchObject({ kind: "background" });
   });
 
@@ -68,13 +69,15 @@ describe("状態ごとに出すもの", () => {
     const refused = machine({ dev_container_input: false });
     expect(of({ machine: refused, session: session({ kind: "asking" }) })).toBeNull();
     expect(of({ machine: refused, session: session({ terminal_waiting: true, background: { count: 1, since: ago(30) } }) })).toMatchObject({ kind: "background" });
-    expect(of({ machine: refused, session: session({ kind: "asking" }, { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e952" }) })).toEqual({ kind: "asking" });
+    const browser_approval = { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at: ago(-60) };
+    expect(of({ machine: refused, session: session({ browser_approval, background: { count: 1, since: ago(30) } }) })).toMatchObject({ kind: "background" });
+    expect(of({ machine: refused, session: session({ kind: "asking" }, { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e952" }) })).toMatchObject({ kind: "asking" });
   });
 
   it("裏のコマンドがブラウザーでの承認を待つ間は、裏の作業でなく、人の答えを待っていると出す。期限が切れたら数えない", () => {
     const waiting = (expires_at: string) =>
       of({ session: session({ background: { count: 1, since: ago(30) }, browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at } }) });
-    expect(waiting(ago(-60))).toEqual({ kind: "asking" });
+    expect(waiting(ago(-60))).toMatchObject({ kind: "asking" });
     expect(waiting(ago(1))).toMatchObject({ kind: "background" });
   });
 

@@ -109,14 +109,13 @@ test("背景のコマンドだけが残っている間も、裏で作業して�
   await expect(activity(page)).toHaveCount(0, READ);
 });
 
-test("人の答えを待っている間は、動かさずに知らせ、押すと答える所へ移る", async ({ page }) => {
+test("人の答えを待っている間は、上の帯だけで知らせ、押すと答える所へ進む", async ({ page }) => {
   const question = { questions: [{ question: "進めますか", header: "確認", multiSelect: false, options: [{ label: "はい", description: "進める" }] }] };
   await open(page, { kind: "asking" }, [reply({ at: 5, tool: { type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: question } })]);
-  await expect(activity(page)).toHaveText("回答を待っています");
-  await expect(mark(page)).toHaveCount(0);
-  await activity(page).getByRole("button").click();
-  await expect(page.locator(".nd-question-card")).toBeFocused();
-  await expect(page.locator(".nd-question-card")).toBeInViewport();
+  await expect(activity(page)).toHaveCount(0);
+  await expect(spoken(page)).toHaveText("回答を待っています");
+  await page.getByRole("link", { name: "回答待ち 1" }).click();
+  await expect(page).toHaveURL(/\/approvals/);
 });
 
 test("PC からの知らせが途切れると、3 分で動きを止め、接続が切れたと出す", async ({ page }) => {

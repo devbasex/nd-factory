@@ -17,6 +17,7 @@
   },
   "nav": {
     "list": "Session list",
+    "listShort": "List",
     "waitingList": "Waiting for you",
     "team": "Manage team {{name}}"
   },
@@ -2592,7 +2593,7 @@
     "status": {
       "label": "Session status",
       "effort": "effort {{effort}}",
-      "context": "Context {{used}}",
+      "context": "Context",
       "limit5h": "5 hours {{used}}%",
       "limit7d": "7 days {{used}}%",
       "note": " (caution)",
@@ -2606,7 +2607,7 @@
       "account": "Account {{account}}"
     },
     "contextLimit": {
-      "title": "This conversation has reached its size limit ({{used}}). This is not a malfunction.",
+      "title": "At the size limit. Not a malfunction ({{used}})",
       "relayed": "Waiting to switch to a new conversation. It switches automatically once the handover is done, and you can continue on this screen. Until then, Claude may be unable to do anything else.",
       "other": "You can continue in a new conversation. If it runs under \"ndf relay\", it switches automatically once the handover is done. Otherwise, paste the handover block that Claude shows last into a new conversation.",
       "waiting_one": "Waiting for {{count}} background task to finish.",
@@ -2624,11 +2625,15 @@
       "responseEnded": "The response had already ended",
       "notStopped": "The response could not be stopped. Check the connection and the nd runtime version on your machine, or press Esc in its terminal",
       "note": "Text here does not grant a permission or an approval.",
+      "notApproval": "This does not approve anything.",
+      "answer": "Answer",
       "pending": "Waiting to be sent to the machine",
       "claimed": "Waiting for Claude to receive it",
       "delivered": "Delivered to your local Claude Code",
       "failed": "The conversation could not receive the message, so it did not reach Claude",
       "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
+      "failedShort": "Not sent",
+      "unconfirmedShort": "Delivery unknown",
       "resend": "Send again",
       "remove": "Remove",
       "returned": "The message is back in the input field. Check it, then send it",
@@ -2639,13 +2644,12 @@
       "sent": "Message sent",
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
+      "placeholderQueued": "Reply (sent after this work)",
       "keys": "Enter to send, Shift+Enter for a new line",
-      "queued": "Delivered when the current work ends",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "movedOn": "This conversation has ended. Another conversation is running in the same session.",
       "openRunning": "Open the running conversation",
-      "terminalWaiting": "Claude Code is stopped at a confirmation screen. Connect with the command under \"Terminal\" in the header and answer it. The conversation does not continue until you do",
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",
         "paused": "Your machine is paused. The message is delivered when you resume it",
@@ -2674,19 +2678,16 @@
       "read": "Read the approval material",
       "ask": "Ask a question",
       "askDraft": "I have a question about the approval material for \"{{title}}\".",
-      "band_one": "{{count}} waiting for you ({{kinds}})",
-      "band_other": "{{count}} waiting for you ({{kinds}})",
       "waiting": "Waiting for approval",
       "empty": "No approval is waiting in this conversation.",
       "noRun": "This run was not found",
       "openList": "Answer in the list",
-      "settled": "No longer waiting for an answer",
-      "bandStopped": "This conversation is stopped until you answer"
+      "settled": "No longer waiting for an answer"
     },
     "queue": {
       "band": {
         "open": "Open progress",
-        "approval": "Awaiting approval {{count}}",
+        "answer": "Needs answer {{count}}",
         "failed": "Failed {{count}}",
         "running": "Running {{count}}",
         "paused": "Paused {{count}}",

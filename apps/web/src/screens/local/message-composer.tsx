@@ -9,11 +9,12 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
+import { DockLine } from "./dock-line.tsx";
 import { isDelayed } from "./message-delay.ts";
 import { draftOf, isMessage, moveRecall, type Recall, startRecall } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
-// 手元の会話へ文を送る欄（#401）。送った文は、終わっていないものと渡せなかったものを、状態を添えて並べる。渡した文は、最後の 1 つだけを、会話に載るまで並べる
+// 手元の会話へ文を送る欄（#401）と、欄の上の 1 行（#951）。送った文は、終わっていないものと渡せなかったものを、状態を添えて並べる。渡した文は、最後の 1 つだけを、会話に載るまで並べる
 
 const STATES = {
   pending: { tone: "pending", labelKey: "local.message.pending" },
@@ -25,6 +26,10 @@ const STATES = {
 /** 渡せなかった文は、届いていないと確かなときだけ、そう言い切る */
 const stateOf = (input: LocalInput & { state: keyof typeof STATES }) =>
   input.state === "failed" && input.failure === "not_delivered" ? ({ tone: "failed", labelKey: "local.message.failed" } as const) : STATES[input.state];
+
+/** 1 行に出す、短い状態 */
+const shortStateOf = (input: LocalInput & { state: keyof typeof STATES }) =>
+  input.state === "failed" ? ({ tone: "failed", labelKey: input.failure === "not_delivered" ? "local.message.failedShort" : "local.message.unconfirmedShort" } as const) : STATES[input.state];
 
 /** 書きかけの文を消さずに、その後ろへ足す */
 const appendTo = (draft: string, text: string): string => (draft.trim() === "" ? text : `${draft}\n${text}`);
@@ -61,8 +66,6 @@ export type MessageComposerProps = {
   // 今の時刻と、渡っていない文に出す理由
   now: number;
   delayReason: MessageKey;
-  // 端末が選択画面の答えを待っている。画面からは答えられない
-  terminalWaiting: boolean;
   preset?: ComposerPreset | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
@@ -78,9 +81,13 @@ export type MessageComposerProps = {
   covered?: boolean;
   // 欄のすぐ下に出す、セッションの状態の 1 行
   statusLine?: ReactNode;
+  // 欄の上の 1 行に、何よりも先に出すもの（操作のエラーなど）。無ければ null
+  alert?: ReactNode;
+  // 欄の上の 1 行に、ほかに出すものが無いときだけ出すもの（動いていることなど）
+  activity?: ReactNode;
 };
 
-export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, terminalWaiting, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
@@ -155,12 +162,10 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
     if (event.altKey) document.execCommand("insertText", false, "\n");
     else if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
-  // 欄に触れたままボタンを押したときは、フォーカスを欄に残す。離れると、狭い幅で隠した行が戻ってボタンが動き、押したことにならない
+  // 欄に触れたままボタンやリンクを押したときは、フォーカスを欄に残す。離れると、狭い幅で隠した行が戻ってボタンが動き、押したことにならない
   const keepFocus = (event: MouseEvent) => {
-    if (document.activeElement === box.current && event.target instanceof Element && event.target.closest("button") !== null) event.preventDefault();
+    if (document.activeElement === box.current && event.target instanceof Element && event.target.closest("button, a, summary") !== null) event.preventDefault();
   };
-  // 欄の下の案内。当たるときだけ出す
-  const note = error ?? (working ? "local.message.queued" : null);
   const messages = inputs.filter(isMessage);
   const waiting = messages.findLast((input) => input.state === "pending");
   const stopping = stopState === "stopping";
@@ -182,45 +187,98 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
           ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
           : null;
   const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
+  const sent = messages.filter((input, i): input is LocalInput & { state: keyof typeof STATES } => input.state !== "withdrawn" && !(input.state === "delivered" && (i < messages.length - 1 || landed.has(input))));
+  const failed = sent.find((input) => input.state === "failed");
+  const reasonOf = (input: LocalInput): { part: string; key: MessageKey } | null => {
+    if (stopped) return input.state === "pending" && resumable && runningPath === null ? { part: "resume-first", key: "local.message.resumeFirst" } : null;
+    return isDelayed(input, now) ? { part: "delay", key: delayReason } : null;
+  };
+  const actionsOf = (input: LocalInput): ReactNode => {
+    if (input.state === "failed") {
+      return (
+        <div className="nd-sent-actions">
+          {/* 停止中は、戻す欄が無い */}
+          {stopped ? null : (
+            <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.returned")}>
+              {t("local.message.resend")}
+            </Button>
+          )}
+          <Button needsConnection={!online} disabled={busy} onClick={() => withdraw(input.input_id, "local.message.removed")}>
+            {t("local.message.remove")}
+          </Button>
+        </div>
+      );
+    }
+    return stopped && input.state === "pending" ? (
+      <div className="nd-sent-actions">
+        <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.withdrawn")}>
+          {t("local.message.withdraw")}
+        </Button>
+      </div>
+    ) : null;
+  };
+  // 1 行には 1 つの文の状態だけを出し、開くと、どの文も全文と理由を添えて並べる
+  const sentLine = (input: (typeof sent)[number]) => {
+    const reason = reasonOf(input);
+    return (
+      <DockLine
+        part="sent"
+        actions={actionsOf(input)}
+        more={
+          <div className="nd-sent-messages">
+            {sent.map((each) => {
+              const why = reasonOf(each);
+              return (
+                <div key={each.input_id} data-message={each.state}>
+                  <p className="nd-plain">{each.answers.join("\n")}</p>
+                  <p>
+                    <StatusBadge {...stateOf(each)} />
+                  </p>
+                  {why === null ? null : <p className="nd-note" data-part={why.part}>{t(why.key)}</p>}
+                  {actionsOf(each)}
+                </div>
+              );
+            })}
+          </div>
+        }
+      >
+        <StatusBadge {...(reason === null ? shortStateOf(input) : { tone: STATES[input.state].tone, labelKey: reason.key })} /> {input.answers.join(" ")}
+      </DockLine>
+    );
+  };
+  // 書いている間だけ出す知らせ
+  const typing = (): ReactNode => {
+    if (text.trim() === "") return null;
+    if (approvalPath !== null) {
+      return (
+        <p className="nd-dock-text" role="status" data-part="not-approval">
+          {t("local.message.notApproval")} <Link to={approvalPath}>{t("local.message.answer")}</Link>
+        </p>
+      );
+    }
+    // 端末で打つときの ! と違うので知らせる。送ることは止めない
+    return text.startsWith("!") ? <DockLine part="not-command" role="status">{t("local.message.notCommand")}</DockLine> : null;
+  };
+  // 欄の上に出すのは、当たるもののうち先に並ぶ 1 つだけ。送れなかったこととエラーを先にする
+  const own = (): ReactNode => {
+    if (!stopped && error !== null) {
+      return (
+        <p key={error} className="nd-dock-text nd-error" id={`${id}-error`} role="alert">
+          {t(error)}
+        </p>
+      );
+    }
+    if (failed !== undefined) return sentLine(failed);
+    if (stopped) return null;
+    return typing() ?? (progress === null ? null : <DockLine part="stop" role="status">{t(progress)}</DockLine>);
+  };
+  const last = sent.at(-1);
+  const line = alert ?? own() ?? (last === undefined ? activity : sentLine(last));
+  // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
+  const described = [...(error === "local.message.tooLong" ? [`${id}-error`] : []), ...(approvalPath === null ? [] : [`${id}-note`])];
   return (
     <form className="nd-composer" onSubmit={submit} onMouseDown={keepFocus} noValidate>
-      <div className="nd-sent-messages">
-        {messages.map((input, i) => {
-          if (input.state === "withdrawn" || (input.state === "delivered" && (i < messages.length - 1 || landed.has(input)))) return null;
-          return (
-            <div key={input.input_id} data-message={input.state}>
-              <p className="nd-plain">{input.answers.join("\n")}</p>
-              <p>
-                <StatusBadge {...stateOf({ ...input, state: input.state })} />
-              </p>
-              {!stopped && isDelayed(input, now) ? <p className="nd-note" data-part="delay">{t(delayReason)}</p> : null}
-              {stopped && input.state === "pending" ? (
-                <>
-                  {resumable && runningPath === null ? <p className="nd-note" data-part="resume-first">{t("local.message.resumeFirst")}</p> : null}
-                  <p>
-                    <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.withdrawn")}>
-                      {t("local.message.withdraw")}
-                    </Button>
-                  </p>
-                </>
-              ) : null}
-              {input.state === "failed" ? (
-                <p className="nd-sent-actions">
-                  {/* 停止中は、戻す欄が無い */}
-                  {stopped ? null : (
-                    <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.returned")}>
-                      {t("local.message.resend")}
-                    </Button>
-                  )}
-                  <Button needsConnection={!online} disabled={busy} onClick={() => withdraw(input.input_id, "local.message.removed")}>
-                    {t("local.message.remove")}
-                  </Button>
-                </p>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
+      {line}
       {stopped ? (
         <>
           {runningPath === null ? (
@@ -234,8 +292,6 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
         </>
       ) : (
         <>
-          {terminalWaiting ? <p className="nd-note" role="status">{t("local.message.terminalWaiting")}</p> : null}
-          {progress === null ? null : <p className="nd-note" role="status" data-part="stop">{t(progress)}</p>}
           <div className="nd-composer-box">
             <label className="nd-visually-hidden" htmlFor={id}>
               {t("local.message.label")}
@@ -247,12 +303,11 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
               rows={2}
               value={text}
               readOnly={busy}
-              placeholder={t("local.message.placeholder")}
+              placeholder={t(working ? "local.message.placeholderQueued" : "local.message.placeholder")}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={onKeyDown}
               aria-invalid={error !== null}
-              // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
-              aria-describedby={note === null || error === "local.message.required" ? undefined : `${id}-note`}
+              aria-describedby={described.length === 0 ? undefined : described.join(" ")}
             />
             {halt === null ? (
               <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} title={t("local.message.keys")}>
@@ -282,19 +337,12 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
               </Button>
             )}
           </div>
-          {/* 端末で打つときの ! と違うので知らせる。送ることは止めない */}
-          {text.startsWith("!") ? <p className="nd-note" role="status" data-part="not-command">{t("local.message.notCommand")}</p> : null}
-          {statusLine}
-          {note === null ? null : (
-            <p key={note} className={error === null ? "nd-note" : "nd-error"} id={`${id}-note`} role={error === null ? undefined : "alert"}>
-              {t(note)}
-            </p>
-          )}
           {approvalPath === null ? null : (
-            <p className="nd-note" data-part="not-approval">
-              {t("local.message.note")} <Link to={approvalPath}>{t("nav.waitingList")}</Link>
+            <p className="nd-visually-hidden" id={`${id}-note`}>
+              {t("local.message.note")}
             </p>
           )}
+          {statusLine}
         </>
       )}
     </form>
