@@ -598,6 +598,19 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     expect(named("projects.create")).toHaveLength(0);
   });
 
+  it("サブを選びすぎて「作る」を押すと、多すぎることを出し、確定しない（現状固定。#1101）", async () => {
+    const subs = Array.from({ length: 11 }, (_, i) => `acme/sub-${i}`);
+    const { host, named } = newScreen(handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories: ["acme/web", ...subs] }]) }));
+    await until(() => expect(radio(host, "acme/web")).not.toBeNull());
+    typeName(host, "acme-new");
+    click(radio(host, "acme/web"));
+    for (const repo of subs) click(sub(host, repo));
+    click(buttonNamed(host, "作成"));
+    const error = host.querySelector('[data-field-error="sub_repositories"]');
+    expect([error?.textContent, error?.className, error?.getAttribute("role")]).toEqual(["サブリポジトリが多すぎます", "nd-error", "alert"]);
+    expect(named("projects.create")).toHaveLength(0);
+  });
+
   it("名前・主・サブとチームを送り、作ったプロジェクトの設定へ移って「作りました」を出す。主に選んだものはサブにできない", async () => {
     const { host, named } = newScreen(handlerOf());
     await rowsReady(host);

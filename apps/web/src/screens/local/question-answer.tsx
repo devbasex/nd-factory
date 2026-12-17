@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { TextField } from "../../ui/text-field.tsx";
+import { FieldAlert, TextField } from "../../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "../shared/form.ts";
 import type { KeptDrafts } from "./kept-draft.ts";
 import { OptionDetails } from "./question-option.tsx";
@@ -144,11 +144,7 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
           </fieldset>
         );
       })}
-      {error === undefined ? null : (
-        <p className="nd-error" role="alert">
-          {t(error)}
-        </p>
-      )}
+      <FieldAlert errorKey={error} />
       <p>
         <Button variant="primary" needsConnection={!answers.online} disabled={answers.busy} onClick={submit}>
           {t("local.answer.send")}

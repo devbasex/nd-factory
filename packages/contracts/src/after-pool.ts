@@ -55,7 +55,7 @@ function isChange(value: unknown): value is AfterChange {
 
 // 書き込みのアイテムの判別値（反映先が判別の鍵を持たなければ undefined）
 // 値の型は変えない（数の 1 と文字列の "1" は別の見本を引く）。オブジェクトなど判別の鍵が取りえない値は文字列にする（どの見本の名前にも当たらない）
-function discriminatorOf(item: unknown, key: string | undefined): DiscriminatorValue | undefined {
+export function discriminatorOf(item: unknown, key: string | undefined): DiscriminatorValue | undefined {
   if (key === undefined || !isRow(item)) return undefined;
   const value = item[key];
   if (value === undefined) return undefined;

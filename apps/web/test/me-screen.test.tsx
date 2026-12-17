@@ -230,6 +230,15 @@ describe("サインイン方法", () => {
     expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
   });
 
+  it("入口が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    const { host } = meScreen({ unlinkCurrent: vi.fn<UnlinkCurrent>().mockRejectedValue(new Error("切れた")) });
+    await until(() => expect(loginRow(host, "google")).not.toBeNull());
+    click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(loginRow(host, "google")!, "連携を解除")?.disabled).toBe(false);
+  });
+
   it("今のログインの「外す」は、入口が無ければ出さず、端末のデータを使えないときとつながっていないときは押せない", async () => {
     const none = meScreen();
     await until(() => expect(loginRow(none.host, "google")).not.toBeNull());
@@ -351,6 +360,16 @@ describe("サインイン方法を連携する", () => {
     meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf({ ...READY, accountLabel: "" }) });
     await until(() => expect(document.body.textContent).toContain("メールアドレス"));
     expect(dialogButton("連携する")).toBeUndefined();
+  });
+
+  it("入口の start が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    const link = linkOf(null);
+    link.start.mockRejectedValue(new Error("切れた"));
+    const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(buttonNamed(host, "GitHub と連携する")).toBeDefined());
+    click(buttonNamed(host, "GitHub と連携する"));
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(host, "GitHub と連携する")?.disabled).toBe(false);
   });
 
   it("「つなぐ」は入口の start を呼び、一般の送信で送らない。入口が無ければ出さず、つながっていなければ押せない", async () => {
@@ -747,6 +766,33 @@ describe("委任（画面の名前は Personal Access Token）", () => {
     click(dialogButton("送る"));
     await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));
     expect(calls.filter((c) => c.name === "delegations.create")).toHaveLength(1);
+  });
+
+  it("セッションを照合できずに投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    let broken = false;
+    const { host } = delegations({
+      isCurrent: async () => {
+        if (broken) throw new Error("読めない");
+        return true;
+      },
+    });
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    broken = true;
+    await issue(host);
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(host, "Personal Access Token を発行")?.disabled).toBe(false);
+  });
+
+  it("プロジェクトを選ばなければ確定せず、選ぶ枠と結んだ文を出す（現状固定。#1101）", async () => {
+    const { host, calls } = delegations();
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    click(buttonNamed(host, "Personal Access Token を発行"));
+    click(dialogButton("発行する"));
+    const group = dialog()!.querySelector("fieldset")!;
+    const error = group.querySelector("span.nd-error")!;
+    expect(error.textContent).not.toBe("");
+    expect(group.getAttribute("aria-describedby")).toBe(error.id);
+    expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
   });
 
   it("クライアントの名前が空なら確定せず、その項目の文言を出す", async () => {

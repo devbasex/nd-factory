@@ -1,4 +1,4 @@
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { useI18n } from "../i18n/context.ts";
 
 export type ButtonProps = ComponentProps<"button"> & {
@@ -29,5 +29,14 @@ export function Button({ variant = "normal", needsConnection = false, disabled, 
         </span>
       ) : null}
     </span>
+  );
+}
+
+/** ボタンと入口の線の絵。意味は隣の文か aria-label で伝えるので、読み上げに出さない */
+export function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+      {children}
+    </svg>
   );
 }

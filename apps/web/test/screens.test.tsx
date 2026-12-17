@@ -2,6 +2,7 @@ import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
+import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -767,6 +768,48 @@ describe("承認待ちの一覧（R16）", () => {
     expect(detail.textContent).toContain("本番へのマージを承認するか");
     expect(detail.querySelector(`a[href="${queued.to}"]`)).not.toBeNull();
     expect(detail.querySelector('[data-part="conversation"]')).not.toBeNull();
+  });
+
+  it("会話に結び付かない止まった項目は、行に PC の名前だけを出し、開くと題と止まることを出す。対処済みにすると一覧から外して知らせを出す（現状固定。#1101）", async () => {
+    const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
+    const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [stopped], answers: { "session_queue_items.dismiss": () => ({ ok: true, item: {} }) } });
+    await until(() => expect(rowIdsIn(host, "waiting")).toEqual([stopped.key]));
+    const link = host.querySelector(`[data-row="${stopped.key}"] a`)!;
+    expect([...link.querySelectorAll(".nd-note")].map((e) => e.textContent)).toContain(stopped.machine);
+    click(link);
+    const detail = host.querySelector('[data-part="detail"]')!;
+    expect(detail.querySelector("h2")?.textContent).toBe("0.0.2 のリリース");
+    expect(detail.querySelector("h2 + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
+    click(buttonNamed(host, "対処済み"));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「0.0.2 のリリース」を一覧から削除しました閉じる"));
+    expect(rowIdsIn(host, "waiting")).toEqual([]);
+  });
+
+  it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {
+    const input = { questions: [{ question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A" }, { label: "案 B" }] }] };
+    const openId = `${localQuestionDigest(localQuestionsOf(input))}-1767000000000`;
+    const line = Buffer.from(`${JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input }] } })}\n`);
+    const chunk = { seq: 1, file_id: "0123456789abcdef-0", offset: 0, length: line.length, read_at: "2026-01-02T00:00:00.000Z", gap: false, gap_reason: null, body: line.toString("base64") };
+    const question = waitingItem({ kind: "question", key: "question:s", title: null, about: { type: "question", openQuestions: [openId] } });
+    const { host } = approvalsScreen({
+      empty: ["approvals.list"],
+      bell: [question],
+      at: `/approvals?item=${encodeURIComponent(question.key)}`,
+      answers: {
+        "local_messages.list": () => ({ ok: true, items: [chunk], next_cursor: null }),
+        "local_inputs.list": () => ({ ok: true, items: [], next_cursor: null }),
+        "local_inputs.create": () => ({ ok: true, item: {} }),
+      },
+    });
+    await until(() => expect(host.querySelector(`[data-row="${question.key}"] [data-part="question"]`)?.textContent).toBe("どちらにしますか"));
+    expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).toBeNull();
+    click(host.querySelector(".nd-question-card input"));
+    click(buttonNamed(host, "回答を送信"));
+    // 端末のデータを使えない作り物なので、送るかを聞く
+    await until(() => expect(host.querySelector("dialog")).not.toBeNull());
+    click(buttonNamed(host.querySelector("dialog")!, "送る"));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「どちらにしますか」への回答を送信しました閉じる"));
+    expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).not.toBeNull();
   });
 
   it("待ち始めた時刻の無い会話の行は、時間を出さずに最後に並べ、ある行は待ち始めてからの時間を出す（#829）", async () => {

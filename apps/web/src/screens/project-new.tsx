@@ -11,7 +11,7 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { availableRepositories, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import { useBackToList, useCancel, useFromList } from "./settings/settings-pane.tsx";
@@ -189,16 +189,8 @@ export function ProjectNewScreen({ client, io, role, frame, params, onChanged }:
               </div>
             ))}
           </fieldset>
-          {primaryError === undefined ? null : (
-            <p className="nd-error" role="alert" data-field-error="primary_repository">
-              {t(primaryError)}
-            </p>
-          )}
-          {subsError === undefined ? null : (
-            <p className="nd-error" role="alert" data-field-error="sub_repositories">
-              {t(subsError)}
-            </p>
-          )}
+          <FieldAlert field="primary_repository" errorKey={primaryError} />
+          <FieldAlert field="sub_repositories" errorKey={subsError} />
         </section>
         {places.refused ? <PlaceRefusal repositories={sent} places={places} /> : <ActionNote action={action} />}
       </div>

@@ -17,7 +17,7 @@ import { Loading } from "../ui/loading.tsx";
 import { PendingBadge } from "../ui/pending-badge.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
 import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
 import { CloudFederationSection } from "./cloud-federation.tsx";
@@ -245,11 +245,7 @@ function AddRepository({
         options={[{ value: "", label: "—" }, ...candidates.map((c) => (isPlace(c) ? { value: c, label: `${c} ・ ${t("screens.documentPlaces.of", { project: projectNames(places.projectsOf(c)) })}`, disabled: true } : { value: c, label: c }))]}
         onChange={setRepo}
       />
-      {errors["github_repo"] === undefined ? null : (
-        <p className="nd-error" role="alert" data-field-error="github_repo">
-          {t(errors["github_repo"])}
-        </p>
-      )}
+      <FieldAlert field="github_repo" errorKey={errors["github_repo"]} />
       <p>
         <Button needsConnection={!online} disabled={action.busy} onClick={add}>
           {t("screens.projectSettings.actions.add")}
@@ -406,11 +402,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
             options={[{ value: "", label: "—" }, ...destinations.map((team) => ({ value: team.team_id, label: team.name }))]}
             onChange={setTo}
           />
-          {errors["to_team_id"] === undefined ? null : (
-            <p className="nd-error" role="alert" data-field-error="to_team_id">
-              {t(errors["to_team_id"])}
-            </p>
-          )}
+          <FieldAlert field="to_team_id" errorKey={errors["to_team_id"]} />
           <p>
             <Button disabled={locked} onClick={ask}>
               {t("screens.projectSettings.actions.transfer")}

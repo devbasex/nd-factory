@@ -2,6 +2,7 @@ import { useId } from "react";
 import { Link, useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
+import { Icon } from "../../ui/button.tsx";
 import { type BellItem, waitingPath } from "./bell-items.ts";
 
 // 「承認待ち・問い合わせ」を開く、いつも見える入口。待つ件数を添える。横に並べる幅では左ペインの上、スマートフォンではヘッダーに置き、
@@ -20,9 +21,9 @@ export function WaitingLink({ items, place }: { items: readonly BellItem[] | nul
       aria-current={current ? "page" : undefined}
       data-nav="waiting"
     >
-      <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <Icon>
         <path d="M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" />
-      </svg>
+      </Icon>
       <span className="nd-waiting-name">{t("nav.waitingList")}</span>
       {count > 0 ? (
         <span data-count aria-hidden="true" className="nd-count">
