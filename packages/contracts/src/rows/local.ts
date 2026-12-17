@@ -145,10 +145,16 @@ export const unusableAuthKind = ndfAuthKind.exclude(["github"]);
 export const unusedAuth = z.strictObject({ kind: unusableAuthKind, name: ndfAccountName.nullable() });
 export type UnusedAuth = z.infer<typeof unusedAuth>;
 
+// 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
+// 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
+const ownerName = z.string().min(1).max(32).optional();
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
   machine_id: idOf("mch"),
+  // 登録した時点の、持ち主の呼び名。最初のハートビートの応答に載せる
+  owner_name: ownerName,
   name: z.string().min(1).max(64),
   fingerprint: z.string().min(1).max(128),
   key_storage: keyStorage.optional(),
@@ -227,6 +233,8 @@ export const registrationRow = overwriteRow(1, {
   code_sha256: sha256Hex,
   confirm_sha256: sha256Hex,
   state: registrationState,
+  // 登録コードを作った時点の、持ち主の呼び名
+  owner_name: ownerName,
   // 見つかった後の値。端末キーのフィンガープリント・マシンの名前・OS
   fingerprint: z.string().min(1).max(128).optional(),
   name: z.string().min(1).max(64).optional(),
@@ -424,6 +432,8 @@ export const localInputRow = overwriteRow(1, {
   answers: inputAnswers,
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // 会話の文にだけ付く、送った時点の持ち主の呼び名
+  owner_name: ownerName,
   state: localInputState,
   // 渡せなかった会話の文にだけ付く。0.10.1 までの nd ランタイムが返した結果には無い
   failure: inputFailure.optional(),
