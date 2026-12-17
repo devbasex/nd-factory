@@ -121,8 +121,14 @@
     {
       "term": "委任",
       "context": "identity",
-      "meaning": "利用者が AI のエージェントか連携するシステムへ、範囲と期限を決めて自分の操作を任せること。承認の確定は含まない",
+      "meaning": "利用者が AI のエージェントか連携するシステムへ、範囲と期限を決めて自分の操作を任せること。承認の確定は含まない。画面では「Personal Access Token」と出す",
       "source": "docs/nd-factory/design.md"
+    },
+    {
+      "term": "Personal Access Token",
+      "context": "identity",
+      "meaning": "委任の画面での名前。AI などの外部のツールが、発行した人の代わりに nd-factory を操作するためのもので、範囲と期限を選んで発行し、値は 1 度だけ表示する。日本語の画面でも訳さず、このつづりで出す。コードの識別子と API の名前は `delegations` のまま",
+      "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
       "term": "実行の場所",

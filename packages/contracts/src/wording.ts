@@ -36,6 +36,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /足[すしせさ]/u, use: "追加" },
   { pattern: /立てた人/u, use: "作成者" },
   // サインイン・通知・委任
+  { pattern: /委任/u, use: "Personal Access Token" },
   { pattern: /手段/u, use: "サインイン方法・モデルの利用方法" },
   { pattern: /つな/u, use: "連携・接続・オンライン・オフライン" },
   { pattern: /写[すしさ]/u, use: "コピー" },

@@ -10,7 +10,8 @@
 | 席 | — | 利用者がチームに属すること。役割（オーナー・メンバー。設計の文書の「持ち主」はオーナー）を持つ。画面では「メンバー」と出し、席を外すことは「メンバーを削除」と出す | — | — | `docs/nd-factory/design.md` |
 | 最後のオーナー | — | チームのオーナーの席のうち、削除する・メンバーにする・本人が抜けるとオーナーの席が 0 になる席。ほかにオーナーの席が無いオーナーの席である。その操作は 409 `last_owner` で拒む。設計の文書では「最後の持ち主」とも書く | — | — | `docs/nd-factory/detail/users-and-teams.md` |
 | アカウント | — | 設定の 4 つの区分（アカウント・所有PC・チーム・ndf設定）の 1 つで、本人に 1 回設定すれば、どの PC からも使えるもの（一般・サインイン方法・通知・シークレットなど）を置く所（R14 `/me`）。Claude や GitHub のアカウントとは別のもので、そちらは「Claude アカウント」「GitHub のアカウント」と書く | — | — | `docs/nd-factory/detail/web-screens.md` |
-| 委任 | — | 利用者が AI のエージェントか連携するシステムへ、範囲と期限を決めて自分の操作を任せること。承認の確定は含まない | — | — | `docs/nd-factory/design.md` |
+| 委任 | — | 利用者が AI のエージェントか連携するシステムへ、範囲と期限を決めて自分の操作を任せること。承認の確定は含まない。画面では「Personal Access Token」と出す | — | — | `docs/nd-factory/design.md` |
+| Personal Access Token | — | 委任の画面での名前。AI などの外部のツールが、発行した人の代わりに nd-factory を操作するためのもので、範囲と期限を選んで発行し、値は 1 度だけ表示する。日本語の画面でも訳さず、このつづりで出す。コードの識別子と API の名前は `delegations` のまま | — | — | `docs/nd-factory/detail/web-routes.md` |
 | 連携ログイン | — | アカウントに登録した IdP のサインイン手段。解除には `logins.delete` を使う。端末のログインのキャッシュを消すこととは別の操作 | — | — | `docs/nd-factory/detail/signin.md` |
 | 招待 | — | チームの持ち主が、ある人をチームの席へ招く申し出。受けると席になる。受けた・取り下げた・期限を過ぎた招待からは席を作らない | — | — | `docs/nd-factory/detail/users-and-teams.md` |
 | GitHub のサインインの仲介 | — | GitHub の OAuth を OIDC の IdP の形に包み、利用者プールへ GitHub のサインインを渡す API の側の関数。GitHub の認可コードと access token を通し、ID token への署名と属性の組み立てだけを足す | — | — | `docs/nd-factory/detail/signin.md` |

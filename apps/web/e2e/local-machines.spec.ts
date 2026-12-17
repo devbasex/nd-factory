@@ -116,7 +116,6 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
       "teams.list": listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner", version: 1 }]),
       "users.get": { ok: true, item: USER },
       "notification_targets.list": listOf([]),
-      "delegations.list": listOf([]),
       "machine_downloads.list": listOf([{ url: "https://example.com/downloads/nd-runtime.mjs", sha256: "a".repeat(64), api_endpoint: "https://api.example.com" }]),
     },
   });

@@ -6,8 +6,8 @@ import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.j
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
-import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usersDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Route, Routes, useLocation, useParams } from "react-router";
@@ -103,7 +103,6 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 
 const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
   projectNames: new Map(),
-  // 利用量と上限の項目が、チームのプロジェクトの費用の記録を読む
   projectTeams: new Map(),
   teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
   // R9 はルートの teamId で役割を決める
@@ -125,10 +124,8 @@ const DEFAULT_REPLIES: Replies = {
   "project_transfers.list": () => list(TRANSFERS),
   "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
   "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
-  // 同じ画面の項目（GitHub との接続・利用量と上限・監査ログ）が読む分
+  // 同じ画面の項目（GitHub との接続・監査ログ）が読む分
   "github_installations.list": () => list(normalItems(installationsDoc)),
-  "usage.get": () => ({ ok: true, item: normalItem(usageDoc) }),
-  "usage_records.list": () => list([]),
   "audit_records.list": () => list([]),
 };
 const FALLBACK_REPLY = () => ({ ok: true, item: {} });
@@ -229,6 +226,16 @@ beforeEach(() => {
 });
 afterEach(() => {
   unmountAll();
+});
+
+describe("サーバーの側の無い操作（#958）", () => {
+  it.each(["owner", "member"] as const)("%s に、利用量と上限の項目を出さず、その操作も呼ばない。?item= で直に開いても出ない", async (role) => {
+    const { host, calls } = screen(handlerOf(), { role, at: `/t/${TEAM_ID}?item=usage` });
+    await rowsReady(host);
+    expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit"]);
+    const unserved: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
+    expect(calls.filter((c) => unserved.has(c.name))).toEqual([]);
+  });
 });
 
 describe("チーム（R9）の招待のリンク", () => {
@@ -806,7 +813,6 @@ describe("アプリに組み込んだチーム（R9）", () => {
         saved = true;
         return { ok: true, item: { version: 2 } };
       },
-      "delegations.list": () => list([]),
       "seats.update": () => LAST_OWNER_UPDATE,
       "invitations.accept": () => ({ ok: false, status: 409, reason: "invitation_expired" }),
     }, (locale) => kept.push(locale));

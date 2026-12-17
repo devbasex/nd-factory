@@ -1,3 +1,4 @@
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { listOf } from "./support/local-server.ts";
@@ -13,6 +14,9 @@ const DUMMY = "http://localhost:4174";
 
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
+
+// サーバーの側ができるまで、画面に出さない項目（settings/served-items.ts）。一覧から外れると、中身の確かめも流れる
+const unserved = (name: string) => UNSERVED_OPERATIONS.some((op) => op === name);
 
 test.beforeEach(async ({ page }) => {
   await resetDevice(page);
@@ -124,9 +128,10 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
 });
 
 test("R14 の委任の発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
+  test.skip(unserved("delegations.list"), "サーバーの側ができるまで出さない（#11）");
   await page.goto(`${DUMMY}/me?item=delegations`);
   await expect(main(page).locator("[data-delegation]").first()).toBeVisible();
-  await button(page, "委任を発行する").click();
+  await button(page, "Personal Access Token を発行").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("クライアント名").fill("acme-ci");
   await dialog.getByRole("checkbox").first().check();
@@ -561,6 +566,7 @@ const usageUrl = `${DUMMY}/t/${TEAM_A}?item=usage`;
 const auditUrl = `${DUMMY}/t/${TEAM_A}?item=audit`;
 
 test("利用量と上限で月間上限額を今月の使った額より小さくして保存しようとすると、確認のダイアログを出してから保存する", async ({ page }) => {
+  test.skip(unserved("usage.get"), "サーバーの側ができるまで出さない（#29）");
   await page.goto(usageUrl);
   await expect(teamSection(page, "usage")).toContainText("$123.45");
   await main(page).getByLabel("月間上限額", { exact: true }).fill("100");
@@ -580,6 +586,7 @@ test("利用量と上限で月間上限額を今月の使った額より小さ�
 });
 
 test("利用量と上限で使った額以上の上限額は、確認のダイアログなしで保存する", async ({ page }) => {
+  test.skip(unserved("usage.get"), "サーバーの側ができるまで出さない（#29）");
   await page.goto(usageUrl);
   await main(page).getByLabel("月間上限額", { exact: true }).fill("200");
   await button(page, "上限額を保存する").click();
@@ -587,13 +594,22 @@ test("利用量と上限で使った額以上の上限額は、確認のダイ�
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("利用量と上限のメンバーには変える操作を出さず、読む項目は出す。実行の場所の項目は出さない", async ({ page }) => {
+test("利用量と上限のメンバーには変える操作を出さず、読む項目は出す", async ({ page }) => {
+  test.skip(unserved("usage.get"), "サーバーの側ができるまで出さない（#29）");
   await page.goto(`${usageUrl}&role=member`);
   await expect(teamSection(page, "usage")).toContainText("$123.45");
   await expect(button(page, "上限額を保存する")).toHaveCount(0);
   await expect(main(page).getByLabel("月間上限額", { exact: true })).toHaveCount(0);
+});
+
+test("設定に、実行の場所の項目と、サーバーの側の無い項目（委任・利用量と上限）を出さない（#958）", async ({ page }) => {
+  await page.goto(`${DUMMY}/me?item=delegations`);
+  await expect(main(page).locator('[data-item="profile"]')).toBeVisible();
+  await expect(main(page).locator('[data-item="delegations"]')).toHaveCount(0);
+  await page.goto(usageUrl);
   // 選べる実行の場所が自分のマシンだけの間は、項目を出さない（web-routes.md の「やめるルート」）
-  await expect(main(page).locator("[data-item]")).toHaveCount(7);
+  await expect(main(page).locator("[data-item]")).toHaveCount(6);
+  await expect(main(page).locator('[data-item="usage"]')).toHaveCount(0);
   await expect(main(page).locator('[data-item="execution"]')).toHaveCount(0);
 });
 
@@ -788,7 +804,7 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
 
   await stubUpdateWaiting(page);
   // この版では読めない応答を返す
-  await page.route("https://api.example.com/v1/delegations/list", (route) =>
+  await page.route("https://api.example.com/v1/allowed_domains/list", (route) =>
     route.request().method() === "OPTIONS" ? route.fallback() : route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: [{ unexpected: true }] }),
   );
   await page.reload();
