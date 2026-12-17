@@ -1,7 +1,7 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { Approval } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
-import { githubRepoOf, readRunApprovals, readReleases } from "./ndf-runs.ts";
+import { githubRepoOf, readRunApprovals, readSupervisorApprovals } from "./ndf-runs.ts";
 import { readAsks } from "./session-asks.ts";
 
 // セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
@@ -30,12 +30,14 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     const clone = await cloneOf(place, signal);
     if (clone === null) continue;
     const runs = await readRunApprovals(place.run("ndf"), clone.path, signal);
-    const releases = runs === null ? null : await readReleases(place.run("ndf"), clone.path, signal);
-    const asks = releases === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
-    if (runs === null || releases === null || asks === null) continue;
-    // リリースの確認と質問は Issue を持たないので、PR も無い
-    const others = [...releases.map(({ level: _level, ...release }) => release), ...asks].map((approval) => ({ ...approval, pr: null }));
-    out.push({ container_id: place.container_id, repository: clone.repository, approvals: [...runs, ...others] });
+    const supervised = runs === null ? null : await readSupervisorApprovals(place.run("ndf"), clone.path, signal);
+    const asks = supervised === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
+    if (runs === null || supervised === null || asks === null) continue;
+    // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
+    const waiting = new Set(runs.map(({ issue }) => issue));
+    const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue)).map(({ reply: _reply, ...approval }) => approval);
+    // 質問は Issue を持たないので、PR も無い
+    out.push({ container_id: place.container_id, repository: clone.repository, approvals: [...runs, ...others, ...asks.map((ask) => ({ ...ask, pr: null }))] });
   }
   return out;
 }
