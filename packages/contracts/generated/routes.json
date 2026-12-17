@@ -638,6 +638,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_containers/rename",
+    "operation": "session_containers.rename",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/delete",
     "operation": "session_containers.delete",
     "endpoint": "user"

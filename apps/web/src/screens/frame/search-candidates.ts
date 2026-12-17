@@ -1,4 +1,5 @@
 import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
+import { parseShortSessionId, shortSessionId } from "@nd-factory/contracts/rows/local";
 import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
@@ -23,6 +24,8 @@ export type Candidate = {
   label: string;
   // 見分けるために添える値（状態・マシン・チームなど）
   detail: string;
+  // セッションの短いセッション ID の番号。付いていないセッションとほかの候補には無い
+  shortId?: number;
   // 移る先の URL か、その場で開くもの・切り替えるもの。teamList は、そのチームのセッションの一覧
   go: { to: string } | { open: "newSession" } | { teamList: string } | { toggle: "side" };
 };
@@ -79,15 +82,17 @@ export function candidatesOf({ feed, teamId, owned, sideOpen, search }: Candidat
     .flatMap(({ project_id, team_id, name }) => (name !== undefined && teamNames.has(team_id) ? [{ project_id, team_id, name }] : []))
     .sort(byNameOrder);
 
-  const sessions = inTeam(feed.rows, teamId).map(
-    (session): Candidate => ({
+  const sessions = inTeam(feed.rows, teamId).map((session): Candidate => {
+    const shortId = session.container?.short_id ?? null;
+    return {
       id: `session:${session.key}`,
       kind: "session",
       label: session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name,
-      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.folder, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
+      detail: join([shortId === null ? null : shortSessionId(shortId), t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.folder, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
+      ...(shortId === null ? {} : { shortId }),
       go: { to: `${sessionPath(session.row)}${search}` },
-    }),
-  );
+    };
+  });
 
   const me = routePath("R14");
   const meTitle = t(titleKeyOf("R14"));
@@ -144,12 +149,18 @@ const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
 
 export type Found = { groups: readonly { kind: CandidateKind; items: readonly Candidate[] }[]; total: number; truncated: boolean };
 
-/** 空白で区切った語をすべて含む候補。名前に当たるものを、添えた値だけに当たるものより先に出す */
+/**
+ * 空白で区切った語をすべて含む候補。短いセッション ID（S12）だけを入れたら、そのセッションを先頭に出す。
+ * 次に、名前に当たるものを、添えた値だけに当たるものより先に出す
+ */
 export function findCandidates(candidates: readonly Candidate[], query: string): Found {
   const words = fold(query).split(/\s+/).filter((word) => word !== "");
+  const shortId = parseShortSessionId(fold(query));
+  const exact = (candidate: Candidate) => shortId !== null && candidate.shortId === shortId;
   const inLabel = (candidate: Candidate) => words.every((word) => fold(candidate.label).includes(word));
   const hits = candidates.filter((candidate) => words.every((word) => fold(`${candidate.label}\n${candidate.detail}`).includes(word)));
-  const ordered = [...hits.filter(inLabel), ...hits.filter((hit) => !inLabel(hit))];
+  const rest = hits.filter((hit) => !exact(hit));
+  const ordered = [...hits.filter(exact), ...rest.filter(inLabel), ...rest.filter((hit) => !inLabel(hit))];
   const all = KINDS.map((kind) => ({ kind, items: ordered.filter((hit) => hit.kind === kind) })).filter(({ items }) => items.length > 0);
   return {
     groups: all.map(({ kind, items }) => ({ kind, items: items.slice(0, MAX_PER_KIND) })),

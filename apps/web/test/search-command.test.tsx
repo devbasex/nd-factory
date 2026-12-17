@@ -3,7 +3,7 @@ import { act } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "../src/i18n/context.ts";
-import { candidatesOf, findCandidates, MAX_PER_KIND } from "../src/screens/frame/search-candidates.ts";
+import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "../src/screens/frame/search-candidates.ts";
 import { SearchCommand } from "../src/screens/frame/search-command.tsx";
 import { NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
@@ -119,6 +119,36 @@ describe("絞り込み", () => {
     expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/dev-0/site-1", "project:prj_b", "documents:prj_b", "shared-documents:prj_b"]);
     expect(found("通知")).toEqual(["setting:/me?item=notifications"]);
     expect(found("無い名前")).toEqual([]);
+  });
+
+  describe("短いセッション ID（#989）", () => {
+    const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const started = { ...session("work-1", "acme/app"), container_id: SES };
+    const container = (short_id: number | null) => ({ machine_id: "mch_1", session_id: SES, project_id: "prj_a", state: "running", short_id, name: "ログインの改善" });
+    const feedWith = (short_id: number | null): SessionFeed => ({
+      ...FEED,
+      rows: listSessions({ machines: [MACHINE] as never, sessions: [started, session("app-1", "acme/app")] as never, containers: [container(short_id)] as never, teamOf, now: NOW }),
+    });
+    const foundIn = (feed: SessionFeed, query: string) => findCandidates(all({ feed }), query).groups.flatMap((group) => ids(group.items));
+    const path = `/m/mch_1/c/${SES}/sessions/work-1`;
+
+    it("S12 と入れると、そのセッションを先頭に出して移れる。小文字と全角でも当たる", () => {
+      const feed = feedWith(12);
+      for (const query of ["S12", "s12", "Ｓ１２"]) expect(foundIn(feed, query)[0]).toBe(`session:mch_1/${SES}/work-1`);
+      expect(toOf(`session:mch_1/${SES}/work-1`, all({ feed }))).toBe(path);
+      // S120 のように頭が同じものより、番号が同じものを先に出す
+      const many: Candidate[] = [
+        { id: "a", kind: "session", label: "a", detail: "S120", shortId: 120, go: { to: "/" } },
+        { id: "b", kind: "session", label: "b", detail: "S12", shortId: 12, go: { to: "/" } },
+      ];
+      expect(findCandidates(many, "S12").groups[0]!.items.map((item) => item.id)).toEqual(["b", "a"]);
+    });
+
+    it("見られるセッションに無い番号は、無い番号と同じに何も出さない", () => {
+      // 見る権限の無いセッションは一覧に届かないので、候補の元に無い
+      expect(foundIn(feedWith(12), "S13")).toEqual([]);
+      expect(foundIn(feedWith(null), "S12")).toEqual([]);
+    });
   });
 
   it("名前に当たるものを先に出し、種類ごとに上限で切って、切ったことを知らせる", () => {

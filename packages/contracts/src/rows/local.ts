@@ -219,6 +219,27 @@ export const machineCountRow = overwriteRow(1, {
 export type MachineCountRow = z.infer<typeof machineCountRow>;
 export const machineCountKey = (row: MachineCountRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MACHINE_COUNT" });
 
+// 短いセッション ID（machines.md の「短いセッション ID」）。持ち主ごとの連番で、画面と会話では S<番号> と書く。
+// 一度付けたら変えず、削除したセッションの番号も使い回さない
+export const SESSION_NUMBER_MAX = 999_999_999;
+export const sessionNumber = z.int().min(1).max(SESSION_NUMBER_MAX);
+export const SHORT_SESSION_ID_PATTERN = /^[Ss]([1-9]\d{0,8})$/;
+/** 短いセッション ID の書き方（S12） */
+export const shortSessionId = (n: number): string => `S${n}`;
+/** 書かれた文字が短いセッション ID なら番号、違えば null。小文字の s も受ける */
+export function parseShortSessionId(text: string): number | null {
+  const found = SHORT_SESSION_ID_PATTERN.exec(text.trim());
+  return found === null ? null : Number(found[1]);
+}
+
+// 短いセッション ID の採番（USER#<持ち主> / SESSION_NUMBER）。last は最後に付けた番号。減らさないので、削除したセッションの番号を使い回さない。上書き
+export const sessionNumberRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  last: z.int().min(0).max(SESSION_NUMBER_MAX),
+});
+export type SessionNumberRow = z.infer<typeof sessionNumberRow>;
+export const sessionNumberKey = (row: Pick<SessionNumberRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "SESSION_NUMBER" });
+
 // コマンド 1 つの登録（USER#<持ち主> / REGISTRATION#<マシン>）。上書き。画面が作り、期限の後に TTL で消える（machines.md の「コマンド 1 つの登録」）。
 // マシンの ID は作るときに決め、登録が終わればその ID でマシンの行を作る（更新では今のマシンの ID を existing_machine_id に持つ）。
 // 状態: 待っている waiting → 見つかった found → 登録した confirmed・更新した updated。断った declined・確認コードを 3 回違えた failed で閉じる。
@@ -548,8 +569,10 @@ export const sessionContainerRow = overwriteRow(1, {
   repository: z.string().min(1).max(141),
   // 始めるブランチ。決めていなければ null（リポジトリの既定のブランチ）
   branch: branchName.nullable(),
-  // 決めていなければ無い
+  // 人が決めた名前。決めていなければ無く、nd ランタイムが決めた会話のタイトルを出す
   name: sessionName.optional(),
+  // 短いセッション ID の番号。付ける前に作った行には、持ち主のマシンの次のハートビートまで無い
+  short_id: sessionNumber.optional(),
   // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。書くのは、証明を受け取る nd ランタイムを作る #1020
@@ -1012,6 +1035,7 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
 export const registrationCodec = rowCodec({ latest: { version: 1, schema: registrationRow }, writeVersion: 1, keyOf: registrationKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
+export const sessionNumberCodec = rowCodec({ latest: { version: 1, schema: sessionNumberRow }, writeVersion: 1, keyOf: sessionNumberKey });
 export const retiredKeyCodec = rowCodec({ latest: { version: 1, schema: retiredKeyRow }, writeVersion: 1, keyOf: retiredKeyKey });
 export const connectionCodec = rowCodec({ latest: { version: 1, schema: connectionRow }, writeVersion: 1, keyOf: connectionKey });
 export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localSessionRow }, writeVersion: 1, keyOf: localSessionKey });
