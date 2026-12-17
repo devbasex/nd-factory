@@ -20,7 +20,7 @@ import { installCommand } from "./install.ts";
 import type { Io } from "./io.ts";
 import { initCommand, machineIdOf, type KeysDeps } from "./keys.ts";
 import { KEY_FILES, loadSigner } from "./keystore.ts";
-import { parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
+import { acceptsDistributionKey, parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
 
 // `setup`: 画面に出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える（machines.md の「コマンド 1 つの登録」）。
@@ -65,10 +65,7 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     io.err("登録コードの形が違います（--code）。画面のコマンドをそのままコピーしてください");
     return 2;
   }
-  if (opts.distributionKey !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(opts.distributionKey)) {
-    io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください");
-    return 2;
-  }
+  if (!acceptsDistributionKey(opts.distributionKey, io)) return 2;
   const missing = missingPrerequisites(io, deps);
   if (missing.length > 0) {
     for (const line of missing) io.err(line);
