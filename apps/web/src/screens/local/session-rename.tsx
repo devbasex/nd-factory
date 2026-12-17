@@ -16,11 +16,14 @@ type ContainerRow = ListRow<"session_containers.list">;
 /** 名前を変えられるか。削除の途中は変えない */
 export const canRename = (container: ContainerRow): boolean => container.state !== "deleting";
 
-/** 短いセッション ID のボタン。押すと S12 の形の文字をコピーする。まだ付いていなければ何も出さない */
-export function ShortIdCopy({ container }: { container: Pick<ContainerRow, "short_id"> | null }) {
+/**
+ * 短いセッション ID のボタン。押すと S12 の形の文字をコピーする。まだ付いていなければ何も出さない。
+ * 見出しは S12 だけを出す。inMenu なら一覧の行の「⋯」の中に置くので、何をコピーするかを文字で出す
+ */
+export function ShortIdCopy({ container, inMenu = false }: { container: Pick<ContainerRow, "short_id"> | null; inMenu?: boolean }) {
   if (container === null || container.short_id === null) return null;
   const id = shortSessionId(container.short_id);
-  return <CopyButton text={id} shown={id} labelKey="local.rename.copyShortId" values={{ id }} className="nd-short-id" />;
+  return inMenu ? <CopyButton text={id} named labelKey="local.rename.copyShortId" values={{ id }} /> : <CopyButton text={id} shown={id} labelKey="local.rename.copyShortId" values={{ id }} className="nd-short-id" />;
 }
 
 type RenameProps<R extends "R2" | "R17"> = {

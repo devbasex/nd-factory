@@ -1,3 +1,4 @@
+import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import { memo, type ReactNode, useContext, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
@@ -224,7 +225,6 @@ export function SessionRow({ session, feed, team, badge, lead }: { session: List
     <li data-local-session={row.session_id} data-state={state}>
       {lead}
       <SessionLink session={session} team={team} badge={badge} pinned={isPinned(session)} lastAgo={ago(row.last_chunk_at)} asOfAgo={ago(asOf)} />
-      <ShortIdCopy container={container} />
       <Menu className="nd-session-menu" label="⋯" name={i18n.t("local.control.menuOf", { name: nameOf(session, i18n) })}>
         {(close) => (
           <>
@@ -251,6 +251,8 @@ function MarkButtons({ session, close }: { session: ListedSession; close: () => 
     <div className="nd-control-buttons">
       <Button onClick={press(pinned ? marks.unpin : marks.pin)}>{t(pinned ? "local.list.unpin" : "local.list.pin")}</Button>
       {session.state === "stopped" && unsavedOf(session) === null && marks.isListed(session, now()) ? <Button onClick={press(marks.remove)}>{t("local.list.remove")}</Button> : null}
+      {/* 押した結果を見せるので、閉じない */}
+      <ShortIdCopy container={session.container} inMenu />
     </div>
   );
 }
@@ -276,6 +278,7 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
   const { pathname, search } = useLocation();
   const { row, earlier, state, machine, asOf, lastHuman, container } = session;
   const note = container === null ? undefined : CONTAINER_NOTES[container.state];
+  const shortId = container?.short_id ?? null;
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
   const place = placementLabel(row.container_id, row.place?.name ?? null);
@@ -302,6 +305,8 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
             <StatusBadge {...STATE_BADGES[state]} />
           </span>
         ) : null}
+        {/* 短いセッション ID は文字だけを出し、名前の幅を削らない。コピーは行の「⋯」から */}
+        {shortId === null ? null : <span data-part="short-id">{shortSessionId(shortId)}</span>}
         {pinned ? <span data-part="pinned">{t("local.list.pinned")}</span> : null}
         <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
         {session.folder === null ? null : <span data-part="folder">{session.folder}</span>}

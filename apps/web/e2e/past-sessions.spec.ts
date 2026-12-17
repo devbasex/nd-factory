@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
@@ -35,9 +35,10 @@ test("古いものは過去のセッションにだけ並び、固定すると�
   await expect(main.locator("[data-local-session]")).toHaveCount(3);
   await expect(side).toHaveCount(2);
   expect(await smallTargets(page)).toEqual([]);
-  // 選ぶ欄・短いセッション ID・「⋯」は、同じ行に並ぶ
-  const topOf = async (name: string) => (await row("old").getByRole("button", { name }).boundingBox())?.y;
-  expect(await topOf("old の操作")).toBe(await topOf("短いセッション ID S2 をコピー"));
+  // 選ぶ欄と「⋯」は、同じ行に並ぶ。短いセッション ID は補足の行に文字で出す（#1083）
+  const topOf = async (target: Locator) => (await target.boundingBox())?.y;
+  expect(await topOf(row("old").getByRole("button", { name: "old の操作" }))).toBe(await topOf(row("old").locator(".nd-past-check")));
+  await expect(row("old").locator('.nd-session-meta > [data-part="short-id"]')).toHaveText("S2");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await row("old").getByRole("button", { name: "old の操作" }).click();
