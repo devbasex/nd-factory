@@ -35,12 +35,6 @@ covers:
   - "apps/web/src/screens/shared/press-check.ts"
   - "apps/web/src/app/device-problem.tsx"
   - "apps/web/src/screens/shared/reload-failed.tsx"
-  - "apps/web/e2e/held-sending.spec.ts"
-  - "apps/web/e2e/support/device-db.ts"
-  - "apps/web/test/device-screens.test.tsx"
-  - "apps/web/test/held-list.test.tsx"
-  - "apps/web/test/offline/device-view.test.ts"
-  - "apps/web/test/offline/held-store.test.ts"
 ---
 # 画面のオフラインとデータ
 
