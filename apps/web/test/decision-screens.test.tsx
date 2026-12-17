@@ -581,3 +581,17 @@ describe("通知から開いた承認の詳細（S5-2）", () => {
     expect(marked()).toEqual([]);
   });
 });
+
+describe("質問（ask）の回答の欄（現状固定。#1101）", () => {
+  it("選択肢も文も無いまま押すと、選ぶ枠と結んだ文を出して送らない", async () => {
+    const asked = samplesOf(approvalsGetDoc).find((row) => row["gate"] === "ask")!;
+    const { host, answers } = screen({ rows: [{ ...asked, state: "waiting", answer: null }] });
+    await until(() => expect(host.querySelector("[data-answers] fieldset")).not.toBeNull());
+    click(host.querySelector('[data-answers] .nd-answer-bar button[data-variant="primary"]'));
+    const group = host.querySelector("[data-answers] fieldset")!;
+    const error = group.querySelector("span.nd-error")!;
+    expect(error.textContent).toBe("選択肢を選ぶか、回答の文を入力してください");
+    expect(group.getAttribute("aria-describedby")).toBe(error.id);
+    expect(answers()).toEqual([]);
+  });
+});
