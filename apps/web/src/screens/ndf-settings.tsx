@@ -5,6 +5,7 @@ import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/op
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
+import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -14,8 +15,8 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { scopeName } from "./ndf-settings-scope.ts";
-import { ChangeBadge, type Editing, RecentChanges, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
-import { defaultPlace, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
+import { BLOCKED_KEYS, ChangeBadge, type Editing, RecentChanges, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
+import { defaultPlace, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
@@ -77,6 +78,8 @@ export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">
   const feed = useContext(SessionFeedContext);
   const last = useLastPlace(io, frame.deviceOpening === true);
   const [search, setSearch] = useSearchParams();
+  // 設定可能な項目だけに絞るか。場所を切り替えると下の部品は作り直すので、ここで持つ
+  const [only, setOnly] = useState(true);
   const places = useMemo(() => placesOf(feed), [feed]);
   const place = places.find((p) => p.id === search.get("place")) ?? (last === undefined ? null : defaultPlace(places, last));
   const choose = (id: string) =>
@@ -112,7 +115,7 @@ export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">
       <>
         <p className="nd-note">{t("settings.ndf.lead")}</p>
         <SelectField label={t("settings.ndf.place")} value={place.id} options={places.map((p) => ({ value: p.id, label: label(p) }))} onChange={choose} />
-        <PlaceSettings key={place.id} place={place} client={client} io={io} />
+        <PlaceSettings key={place.id} place={place} client={client} io={io} filter={{ only, setOnly }} />
       </>
     );
   }
@@ -123,7 +126,9 @@ export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">
   );
 }
 
-function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteClient<"R23">; io: ScreenIo }) {
+type Filter = { readonly only: boolean; readonly setOnly: (only: boolean) => void };
+
+function PlaceSettings({ place, client, io, filter }: { place: NdfPlace; client: RouteClient<"R23">; io: ScreenIo; filter: Filter }) {
   const { t } = useI18n();
   const { machineId, container } = place;
   const spec = useMemo(
@@ -190,7 +195,7 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
         </p>
       ))}
       {value.problem === null ? (
-        <Settings value={value} editing={{ client, io, machineId, container, receivedAt: value.received_at, changes, reload: reloadAll }} />
+        <Settings value={value} filter={filter} editing={{ client, io, machineId, container, receivedAt: value.received_at, changes, reload: reloadAll }} />
       ) : (
         <div data-part="ndf-problem" data-problem={value.problem.code}>
           <p>{t(PROBLEM_KEYS[value.problem.code])}</p>
@@ -201,11 +206,10 @@ function PlaceSettings({ place, client, io }: { place: NdfPlace; client: RouteCl
   );
 }
 
-function Settings({ value, editing }: { value: Reading; editing: Editing }) {
+function Settings({ value, filter: { only, setOnly }, editing }: { value: Reading; filter: Filter; editing: Editing }) {
   const { t, locale } = useI18n();
   const [search, setSearch] = useSearchParams();
   const [query, setQuery] = useState("");
-  const [only, setOnly] = useState(false);
   const chosen = search.get("scope");
   const scope: Scope = SCOPES.find((s) => s === chosen) ?? "user";
   const open = search.get("key");
@@ -220,7 +224,10 @@ function Settings({ value, editing }: { value: Reading; editing: Editing }) {
       { replace: true },
     );
   const all = useMemo(() => rowsOfReading(value, locale), [value, locale]);
-  const rows = all.filter((row) => matchesQuery(row, query) && (!only || valueOfScope(row, scope) !== null));
+  const { settable, placeReason } = useMemo(() => settableRows(all, scope, editing.container), [all, scope, editing.container]);
+  const matched = all.filter((row) => matchesQuery(row, query));
+  const rows = only ? matched.filter((row) => settable.includes(row)) : matched;
+  const hidden = matched.length - rows.length;
   return (
     <>
       <p id="ndf-scope-label">{t("settings.ndf.scope")}</p>
@@ -233,9 +240,19 @@ function Settings({ value, editing }: { value: Reading; editing: Editing }) {
       </div>
       <TextField label={t("settings.ndf.search")} value={query} onChange={setQuery} saved={query} />
       <label>
-        <input type="checkbox" checked={only} onChange={(event) => setOnly(event.target.checked)} /> {t("settings.ndf.onlyScope", { scope: scopeName(t, scope) })}
+        <input type="checkbox" checked={only} onChange={(event) => setOnly(event.target.checked)} /> {t("settings.ndf.onlySettable", { scope: scopeName(t, scope) })}
       </label>
-      {rows.length === 0 ? <p role="status">{t("settings.ndf.noMatch")}</p> : null}
+      <div role="status" data-part="ndf-count">
+        {matched.length === 0 ? <p>{t("settings.ndf.noMatch")}</p> : null}
+        {only && all.length > 0 && settable.length === 0 ? <p data-part="ndf-none-settable">{t(placeReason === null ? "settings.ndf.noneSettable" : BLOCKED_KEYS[placeReason], { scope: scopeName(t, scope) })}</p> : null}
+        {only && rows.length > 0 ? (
+          <p className="nd-note">
+            {t("settings.ndf.shown", { count: rows.length })}
+            {hidden === 0 ? null : ` ・ ${t("settings.ndf.hiddenMore", { count: hidden })}`}
+          </p>
+        ) : null}
+        {rows.length === 0 && hidden > 0 ? <Button onClick={() => setOnly(false)}>{t("settings.ndf.hiddenOnly", { count: hidden })}</Button> : null}
+      </div>
       {groupsOf(rows).map(({ group, rows: members }) => (
         <section key={group} aria-label={t("settings.ndf.group", { group })} data-ndf-group={group}>
           <h2>{group}</h2>

@@ -113,14 +113,42 @@ export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope:
   if (definition === undefined) return "unknown";
   if (definition.managed !== undefined) return "managed";
   if (!definition.scopes.includes(scope)) return "notAllowed";
-  if (!isWritableScope(scope)) return "later";
   if (scope === "container" && container === NDF_PC_PLACE) return "noContainer";
   if (definition.pending) return "pending";
+  // キーの性質の理由を、今だけの理由より先に返す。版を上げても変えられないキーに、更新を案内しない
+  if (definition.class !== "normal") return "class";
   // 書けるかを送らない、前の nd ランタイムが読んだ定義
   if (definition.settable === undefined) return "runtime";
-  if (definition.class !== "normal") return "class";
   if (!isNdfSettingWritable(definition, scope)) return "form";
+  if (!isWritableScope(scope)) return "later";
   return scope === "container" && containerWritable === false ? "runtimeContainer" : null;
+}
+
+/**
+ * 変えられない理由の種類。now は今だけの理由（版が古いなど）、place は見る場所を替えれば変えられる理由、key はキーの性質。
+ * 「設定可能な項目だけ」の絞り込みは、now のキーを残す。外すと一覧が空になり、何を設定できるのか分からなくなる
+ */
+const BLOCKED_KINDS: Readonly<Record<Blocked, "now" | "place" | "key">> = {
+  later: "now",
+  runtime: "now",
+  runtimeContainer: "now",
+  noContainer: "place",
+  unknown: "key",
+  notAllowed: "key",
+  managed: "key",
+  pending: "key",
+  class: "key",
+  form: "key",
+};
+
+/** 選んだスコープで設定可能な行と、設定可能な行が 1 つも無いときの、見る場所の理由。どのキーにも定義がまだ届いていなければ、見分けられないので全部残す */
+export function settableRows(rows: readonly SettingRow[], scope: Scope, container: string): { readonly settable: readonly SettingRow[]; readonly placeReason: Blocked | null } {
+  if (rows.every((row) => row.definition === undefined)) return { settable: rows, placeReason: null };
+  const judged = rows.map((row) => ({ row, blocked: blockedOf(row, scope, container, undefined) }));
+  return {
+    settable: judged.filter(({ blocked }) => blocked === null || BLOCKED_KINDS[blocked] === "now").map(({ row }) => row),
+    placeReason: judged.find(({ blocked }) => blocked !== null && BLOCKED_KINDS[blocked] === "place")?.blocked ?? null,
+  };
 }
 
 /** 選んで決める値の、選択肢の JSON。書いて決める値なら null */

@@ -102,6 +102,8 @@ describe("変更できるか", () => {
     expect(blocked({ pending: true })).toBe("pending");
     expect(blocked({ settable: undefined })).toBe("runtime");
     expect(blocked({ class: "guard" })).toBe("class");
+    // 版が古くても、キーの性質の理由を先に返す
+    expect([blocked({ class: "command", settable: undefined }), blocked({ class: "guard" }, "repo")]).toEqual(["class", "class"]);
     expect(blocked({ class: "brand_new" })).toBe("class");
     expect(blocked({ settable: false })).toBe("form");
     expect(blocked({ rule: undefined })).toBe("form");

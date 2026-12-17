@@ -29,7 +29,7 @@ const STATUS: Readonly<Record<ChangeStatus, { tone: Tone; key: MessageKey }>> = 
   withdrawn: { tone: "neutral", key: "settings.ndf.changes.status.withdrawn" },
   expired: { tone: "stopped", key: "settings.ndf.changes.status.expired" },
 };
-const BLOCKED_KEYS: Readonly<Record<Blocked, MessageKey>> = {
+export const BLOCKED_KEYS: Readonly<Record<Blocked, MessageKey>> = {
   later: "settings.ndf.edit.blocked.later",
   unknown: "settings.ndf.edit.blocked.unknown",
   notAllowed: "settings.ndf.edit.blocked.notAllowed",
