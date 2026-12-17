@@ -275,6 +275,30 @@ const RELEASE: ApprovalDetail = {
   },
 };
 
+// リリースの PR のマージの承認。NDF は利用者への影響・バージョンの理由・元に戻す方法を知らせない
+const RELEASE_PULL: ApprovalDetail = {
+  ...RELEASE,
+  approval_id: `apr_${uuid(0xd082)}`,
+  gate: "release_pull",
+  title: "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+  material: {
+    ...MATERIAL,
+    summary: null,
+    design_review: null,
+    diff: null,
+    version: "2.4.0",
+    merge: {
+      pulls: ["https://github.com/acme/api/pull/36"],
+      head: HEAD,
+      into: "承認すると main へマージし、本番へ反映され得る",
+      deploys_checked: ["検証環境で確かめた結果は無い（理由は risks）"],
+      risks: ["#36: 検証環境のデプロイの記録が無い"],
+      reask: null,
+    },
+  },
+  pull_request: { url: "https://github.com/acme/api/pull/40", github: { head_sha: HEAD, changed_files: 3, changed_lines: 12, ci: "success" } },
+};
+
 // `ndf ask` の質問。判断資料（material.ask）だけを持つ
 const ASK_ID = `apr_${uuid(0xd072)}`;
 const ASK: ApprovalDetail = {
@@ -314,7 +338,7 @@ const ASK: ApprovalDetail = {
 
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
-const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, OTHER];
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, OTHER];
 
 type AnswerWord = z.infer<typeof APPROVAL_FIELDS>["answer"];
 const ANSWER_WORDS: readonly AnswerWord[] = ["approved", "request_changes", "rejected", "reply"];
@@ -364,7 +388,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },
