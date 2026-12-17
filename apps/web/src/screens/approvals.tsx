@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -15,6 +15,7 @@ import { PaneDivider } from "../ui/side-divider.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince } from "./frame/bell-items.ts";
+import type { AskedQuestion } from "./local/chunks.ts";
 import { usePanelWidth } from "./local/panel-width.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
@@ -131,22 +132,6 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
 
 type Names = ReadonlyMap<string, string>;
 
-function ProjectName({ names, id }: { names: Names; id: string }) {
-  const name = names.get(id);
-  return name === undefined ? null : <span className="nd-note">{name}</span>;
-}
-
-// 行の全体をリンクにする。行のどこを押しても、右に材料と答えの欄を開く
-function Row({ id, to, current, onOpen, children }: { id: string; to: string; current: boolean; onOpen: () => void; children: ReactNode }) {
-  return (
-    <li data-row={id}>
-      <Link className="nd-queue-row" to={{ search: to }} onClick={onOpen} aria-current={current ? "true" : undefined}>
-        {children}
-      </Link>
-    </li>
-  );
-}
-
 // 見られるプロジェクトを読み、名前を覚える。読めるまで names は null。404（denied）は「見つからない」を出すために覚える
 function useProjects(projects: ProjectsSource) {
   const [names, setNames] = useState<Names | null>(null);
@@ -188,7 +173,7 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
 }
 
 export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreenProps) {
-  const { t, locale, timeZone } = useI18n();
+  const { t } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
   const [only, setOnly] = useKeptState("approvals-filter", "");
   const [onlyKind, setOnlyKind] = useKeptState("approvals-kind", "");
@@ -308,43 +293,22 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   }, [opened]);
 
   const rowOf = (entry: Entry) => (
-    <Row
+    <WaitingRow
       key={entry.key}
-      id={entry.approval?.id ?? entry.key}
+      entry={entry}
+      text={textOf(entry)}
+      names={names}
+      unread={entry.approval !== null && unread.has(entry.approval.id)}
+      pending={entry.approval !== null && pending.has(entry.approval.id)}
+      answered={isAnswered(entry)}
+      nowMs={io.clock.epochMs()}
       to={hrefOf(entry.key)}
       current={entry.key === selectedKey}
       onOpen={() => {
         setNotice(null);
         if (entry.approval !== null) open(entry.approval.id);
       }}
-    >
-      {entry.approval !== null && unread.has(entry.approval.id) ? (
-        <span className="nd-unread" data-unread="">
-          <span aria-hidden="true">●</span>
-          {t("screens.approvals.items.unread")}
-        </span>
-      ) : null}
-      <StatusBadge {...entry.badge} />
-      <span data-part="question">{textOf(entry)}</span>
-      {entry.item === null ? null : (
-        <span className="nd-note">{entry.item.session === null ? entry.item.machine : t("frame.bell.where", { session: entry.item.session, machine: entry.item.machine })}</span>
-      )}
-      {entry.projectId === null ? null : <ProjectName names={names} id={entry.projectId} />}
-      {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
-      {entry.since === null ? null : (
-        <span className="nd-note">
-          <time dateTime={entry.since}>
-            {t("screens.approvals.items.waitingFor", { time: formatElapsed(entry.since, io.clock.epochMs(), { locale, timeZone }) })}
-          </time>
-        </span>
-      )}
-      {entry.approval !== null && pending.has(entry.approval.id) ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
-      {isAnswered(entry) ? <StatusBadge tone="pending" labelKey="screens.approvals.items.sent" /> : null}
-      {entry.organizer === null ? null : <span className="nd-note">{t("screens.approvals.items.organizer", { title: entry.organizer })}</span>}
-      <span className="nd-note nd-waiting-blocks" data-part="blocks">
-        {t(entry.blocks)}
-      </span>
-    </Row>
+    />
   );
 
   let body;
@@ -408,22 +372,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
               <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
             ) : (
               <div key={selected.key}>
-                {/* 承認の依頼は、資料が自分の題を見出しに出す */}
-                {selected.approval === null ? <h2>{textOf(selected)}</h2> : null}
-                <p className="nd-note">{t(selected.blocks)}</p>
-                {selected.approval !== null ? (
-                  <ApprovalWaiting
-                    client={client}
-                    io={io}
-                    frame={frame}
-                    approvalId={selected.approval.id}
-                    projectId={selected.approval.projectId}
-                    onSettled={() => advance(selected, "screens.approvals.notes.answered")}
-                  />
-                ) : selected.item !== null ? (
-                  <ItemWaiting client={client} io={io} item={selected.item} asked={questions.get(selected.key) ?? []} onSent={() => advance(selected, "screens.approvals.notes.sent")} onDismissed={() => advance(selected, "screens.approvals.notes.dismissed")} />
-                ) : null}
-                <ConversationLink place={selected.item?.place ?? null} />
+                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => advance(selected, message)} />
               </div>
             )}
           </section>
@@ -448,6 +397,63 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
         </p>
       )}
       {body}
+    </>
+  );
+}
+
+type WaitingRowProps = { entry: Entry; text: string; names: Names; unread: boolean; pending: boolean; answered: boolean; nowMs: number; to: string; current: boolean; onOpen: () => void };
+
+// 行の全体をリンクにする。行のどこを押しても、右に材料と答えの欄を開く
+function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, current, onOpen }: WaitingRowProps) {
+  const { t, locale, timeZone } = useI18n();
+  const { item } = entry;
+  const projectName = entry.projectId === null ? undefined : names.get(entry.projectId);
+  return (
+    <li data-row={entry.approval?.id ?? entry.key}>
+      <Link className="nd-queue-row" to={{ search: to }} onClick={onOpen} aria-current={current ? "true" : undefined}>
+        {unread ? (
+          <span className="nd-unread" data-unread="">
+            <span aria-hidden="true">●</span>
+            {t("screens.approvals.items.unread")}
+          </span>
+        ) : null}
+        <StatusBadge {...entry.badge} />
+        <span data-part="question">{text}</span>
+        {item === null ? null : <span className="nd-note">{item.session === null ? item.machine : t("frame.bell.where", { session: item.session, machine: item.machine })}</span>}
+        {projectName === undefined ? null : <span className="nd-note">{projectName}</span>}
+        {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
+        {entry.since === null ? null : (
+          <span className="nd-note">
+            <time dateTime={entry.since}>{t("screens.approvals.items.waitingFor", { time: formatElapsed(entry.since, nowMs, { locale, timeZone }) })}</time>
+          </span>
+        )}
+        {pending ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
+        {answered ? <StatusBadge tone="pending" labelKey="screens.approvals.items.sent" /> : null}
+        {entry.organizer === null ? null : <span className="nd-note">{t("screens.approvals.items.organizer", { title: entry.organizer })}</span>}
+        <span className="nd-note nd-waiting-blocks" data-part="blocks">
+          {t(entry.blocks)}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void };
+
+// 選んだ行の材料と答えの欄
+function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered }: WaitingDetailProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      {/* 承認の依頼は、資料が自分の題を見出しに出す */}
+      {entry.approval === null ? <h2>{text}</h2> : null}
+      <p className="nd-note">{t(entry.blocks)}</p>
+      {entry.approval !== null ? (
+        <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} />
+      ) : entry.item !== null ? (
+        <ItemWaiting client={client} io={io} item={entry.item} asked={asked} onSent={() => onAnswered("screens.approvals.notes.sent")} onDismissed={() => onAnswered("screens.approvals.notes.dismissed")} />
+      ) : null}
+      <ConversationLink place={entry.item?.place ?? null} />
     </>
   );
 }
