@@ -15,7 +15,7 @@ import { Loading } from "../ui/loading.tsx";
 import { openModal } from "../ui/open-modal.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldError, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
@@ -920,11 +920,7 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
             {projectNameOf(frame, p)}
           </label>
         ))}
-        {errors["project_ids"] === undefined ? null : (
-          <span className="nd-error" id={`${groupId}-error`}>
-            {t(errors["project_ids"])}
-          </span>
-        )}
+        <FieldError id={`${groupId}-error`} errorKey={errors["project_ids"]} />
       </fieldset>
       <SelectField
         label={t("fields.delegations_create.expires_at.label")}

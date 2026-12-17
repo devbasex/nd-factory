@@ -10,7 +10,7 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldError, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { ToolElsewhere, ToolGuide, ToolPicker } from "./secret-tools.tsx";
 import { useCancel, usePaneFocus } from "./settings/settings-pane.tsx";
@@ -419,11 +419,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
               <span>{projectNameOf(frame, id)}</span>
             </label>
           ))}
-          {shared["project_ids"] === undefined ? null : (
-            <span className="nd-error" id={`${groupId}-error`}>
-              {t(shared["project_ids"])}
-            </span>
-          )}
+          <FieldError id={`${groupId}-error`} errorKey={shared["project_ids"]} />
         </fieldset>
       )}
       <TextField label={t("fields.secrets_create.description.label")} value={description} onChange={setDescription} errorKey={shared["description"]} saved={secret?.description ?? ""} />

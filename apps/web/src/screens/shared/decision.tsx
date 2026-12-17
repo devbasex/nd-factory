@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { PendingBadge } from "../../ui/pending-badge.tsx";
+import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
 import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
@@ -272,7 +273,6 @@ export function Waiting({ since, now }: { since: string | null; now: number }) {
 type ReasonFieldProps = { id: string; label: string; value: string; onChange: (value: string) => void; errorKey: MessageKey | undefined };
 
 export function ReasonField({ id, label, value, onChange, errorKey }: ReasonFieldProps) {
-  const { t } = useI18n();
   useDraft(value);
   return (
     <div className="nd-field">
@@ -284,11 +284,7 @@ export function ReasonField({ id, label, value, onChange, errorKey }: ReasonFiel
         aria-invalid={errorKey !== undefined}
         aria-describedby={errorKey === undefined ? undefined : `${id}-error`}
       />
-      {errorKey === undefined ? null : (
-        <span className="nd-error" id={`${id}-error`}>
-          {t(errorKey)}
-        </span>
-      )}
+      <FieldError id={`${id}-error`} errorKey={errorKey} />
     </div>
   );
 }
