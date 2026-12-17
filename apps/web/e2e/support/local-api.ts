@@ -19,7 +19,7 @@ type Writes = readonly unknown[];
 type Db = { transactWrite(items: Writes): Promise<unknown> };
 type Table = { db: Db; seed(table: string, row: unknown): void };
 type Routes = {
-  inputsList(db: Db, machineId: string, body: unknown, nowMs: number): Promise<MachineInput[] | null>;
+  inputsList(db: Db, machineId: string, body: unknown, nowMs: number): Promise<{ inputs: MachineInput[] } | null>;
   inputResultsCreate(db: Db, machineId: string, body: unknown, nowMs: number): Promise<{ writes: Writes } | null>;
 };
 type Dispatch = (call: unknown, deps: unknown) => Promise<{ kind: string; items?: unknown[] }>;
@@ -99,7 +99,7 @@ export async function serveLocalApi(page: Page): Promise<LocalApi> {
       put<ChunkRow>(chunkCodec, { schema_version: 1, incarnation: INCARNATION, machine_id, container_id, session_id, seq: Date.now(), file_id: FILE_ID, offset: 0, length: body.length, sha256: "b".repeat(64), read_at: at, received_at: at, gap: false, body, expire_at: alive() });
     },
     async deliver(machineId) {
-      const inputs = (await routes.inputsList(table.db, machineId, { messages: true }, Date.now())) ?? [];
+      const inputs = (await routes.inputsList(table.db, machineId, { messages: true }, Date.now()))?.inputs ?? [];
       for (const state of ["claimed", "delivered"] as const) {
         const recorded = await routes.inputResultsCreate(table.db, machineId, { results: inputs.map(({ input_id }) => ({ input_id, state })) }, Date.now());
         if (inputs.length > 0 && recorded === null) throw new Error("入力の結果の形が違う");
