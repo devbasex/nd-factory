@@ -2491,8 +2491,10 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
     inset-block-start: var(--nd-top-space);
     z-index: 1;
   }
+  /* 帯は見出しの中で動かさない。帯の全体に重ねたリンクが見出しまで広がらないよう、位置の基準は帯に残す */
   :root:not(:has(.nd-update)) .nd-queue-band[data-empty="false"] {
-    position: static;
+    position: relative;
+    inset-block-start: auto;
   }
   :root:has(.nd-local-head) {
     scroll-padding-block-start: calc(var(--nd-column-top) + 7rem);
