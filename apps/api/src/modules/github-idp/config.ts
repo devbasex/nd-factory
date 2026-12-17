@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SigningKeySlot } from "./ports.ts";
+import type { SigningKeySlot } from "../oidc-signing/ports.ts";
 
 // 仲介の設定。環境変数はアプリのスタックだけが書き、ここだけが読む（docs/nd-factory/detail/signin.md の「GitHub の仲介の端点」）
 

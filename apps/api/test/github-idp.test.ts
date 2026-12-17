@@ -13,13 +13,14 @@ import { codeDigestOf, createCodeMarks } from "../src/modules/github-idp/code-ma
 import { readGithubIdpConfig, type GithubIdpConfig } from "../src/modules/github-idp/config.ts";
 import { createGithubClient } from "../src/modules/github-idp/github-client.ts";
 import { jsonResponse, readParams, redirectResponse } from "../src/modules/github-idp/http.ts";
-import { signIdToken, type IdTokenClaims } from "../src/modules/github-idp/id-token.ts";
 import { createGithubIdpHandler, discoveryDocument } from "../src/modules/github-idp/index.ts";
-import { publicJwkOf } from "../src/modules/github-idp/keys.ts";
-import { createKmsSigner } from "../src/modules/github-idp/kms-signer.ts";
-import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult, SignerPort } from "../src/modules/github-idp/ports.ts";
+import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult } from "../src/modules/github-idp/ports.ts";
 import { tokenErrorOf } from "../src/modules/github-idp/token.ts";
 import { bearerTokenOf } from "../src/modules/github-idp/userinfo.ts";
+import { signIdToken, type IdTokenClaims } from "../src/modules/oidc-signing/id-token.ts";
+import { publicJwkOf } from "../src/modules/oidc-signing/keys.ts";
+import { createKmsSigner } from "../src/modules/oidc-signing/kms-signer.ts";
+import type { SignerPort } from "../src/modules/oidc-signing/ports.ts";
 
 // GitHub・KMS の署名・印の行には触れない（ポートを差し替える）。値はすべて作り物
 
