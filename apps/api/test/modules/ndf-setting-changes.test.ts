@@ -111,6 +111,21 @@ describe("ユーザーの変更", () => {
     expect(await s.due(MCH2)).toBe(false);
   });
 
+  // #967
+  it("PC が同じ版を知らせ直しても、反映した時刻は最初に知らせた時刻のまま。新しい版を受けたら、その時刻に進む", async () => {
+    const s = await setup();
+    await s.change({ scope: "user" });
+    await s.report([], { version: 1, problem: null });
+    const first = new Date(s.w.now.ms).toISOString();
+    s.w.now.ms += 4 * 3_600_000;
+    await s.report([], { version: 1, problem: null });
+    expect((await s.get()).changes).toMatchObject([{ delivered: { done: 1, here_at: first } }]);
+    await s.change({ scope: "user", value: "4", expected: "3" });
+    s.w.now.ms += 60_000;
+    await s.report([], { version: 2, problem: null });
+    expect((await s.get()).changes[0]).toMatchObject({ value: "4", delivered: { done: 1, here_at: new Date(s.w.now.ms).toISOString() } });
+  });
+
   it("編集と削除ができる。画面で見ていた値と違えば変えない", async () => {
     const s = await setup();
     await s.change({ scope: "user" });

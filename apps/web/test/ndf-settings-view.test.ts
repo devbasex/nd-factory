@@ -148,6 +148,8 @@ describe("変更の様子", () => {
     // ユーザーの変更は、この PC が受け取った時刻で見る
     expect(statusOf(change({ scope: "user", delivered: { done: 1, total: 2, here_at: null } }), READ)).toBe("waiting");
     expect(statusOf(change({ scope: "user", delivered: { done: 2, total: 2, here_at: "2026-01-02T00:06:00.000Z" } }), READ)).toBe("done");
+    // 新しい変更は、その値を読み直すまで反映前（#967）
+    expect(statusOf(change({ scope: "user", delivered: { done: 2, total: 2, here_at: "2026-01-02T00:11:00.000Z" } }), READ)).toBe("waiting");
   });
 
   it("見ていた値は、ユーザーは nd-factory の値、所有PC は届いた値か、書き終えてまだ届いていない値にする", () => {
