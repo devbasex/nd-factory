@@ -35,6 +35,8 @@ const SNAPSHOT_KINDS = {
   // ヘッダーで選んだチームと、会話をチームに結び付けるのに使うチーム・プロジェクト・リポジトリ
   "selected-team": { operations: [] },
   "team-places": { operations: [] },
+  // 左ペインに固定したセッションと、外したセッション
+  "session-marks": { operations: [] },
   section: { operations: [] },
   // セットアップを一度終えたこと（自分のセッションを一度でも読めた）。ステップが済んだかには使わない
   "setup-done": { operations: [] },

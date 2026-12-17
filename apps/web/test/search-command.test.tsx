@@ -96,7 +96,7 @@ describe("候補", () => {
     expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
     expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);
     expect(toOf("documents:prj_a")).toBe("/p/prj_a/docs");
-    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals"]);
+    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals", "action:past-sessions"]);
     expect(toOf("action:create-project/team_a")).toBe("/t/team_a?item=projects&new=1");
     // やめたルート（R8・R10〜R13）と、URL の # の節へは移さない
     const targets = ids(all(), "setting:").map((id) => toOf(id));

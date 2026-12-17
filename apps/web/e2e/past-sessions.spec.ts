@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test";
+import { listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { smallTargets } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+
+// 過去のセッション（R25）と、左ペインに残す停止中のセッション（#991）
+
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a101";
+const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
+const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+const sesOf = (n: number) => `ses_01935b4e-7c2a-7d10-8f3e-00000000e41${n}`;
+
+const container = (n: number, days: number, over: Record<string, unknown> = {}) => ({
+  machine_id: MACHINE, session_id: sesOf(n), project_id: PROJECT, repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null,
+  continued_run: null, dismissed_runs: [], dismissed_items: [], state: "stopped", step: null, problem: null, unsaved: null, created_at: ago(days), updated_at: ago(days), ...over,
+});
+const talk = (id: string, n: number, days: number) => sessionRow({ container_id: sesOf(n), place: { name: "web" }, place_state: "stopped", session_id: id, title: id, started_at: ago(days), last_chunk_at: ago(days) });
+
+test("古いものは過去のセッションにだけ並び、固定すると読み直しても左ペインに残り、まとめて削除できる", async ({ page }) => {
+  const world = newWorld({ session: talk("recent", 1, 1), others: [talk("old", 2, 20), talk("dirty", 3, 20)] });
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["repositories.list"] = listOf([]);
+  world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner", version: 1 }]);
+  world.replies["session_queues.list"] = listOf([]);
+  world.replies["session_containers.list"] = listOf([container(1, 1), container(2, 20), container(3, 20, { unsaved: UNSAVED })]);
+  world.replies["session_containers.delete"] = { ok: true, item: { session_id: sesOf(2), state: "deleting" } };
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, "/sessions");
+  const side = page.locator(".nd-side [data-local-session]");
+  const main = page.locator("main");
+  const row = (id: string) => main.locator(`[data-local-session="${id}"]`);
+  await expect(main.locator("[data-local-session]")).toHaveCount(3);
+  await expect(side).toHaveCount(2);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await row("old").getByRole("button", { name: "old の操作" }).click();
+  await row("old").getByRole("button", { name: "左ペインに固定" }).click();
+  await expect(side).toHaveCount(3);
+  await expect(row("old").locator('[data-part="pinned"]')).toBeVisible();
+  // 端末へ書き終えるまでに、次の受信を 1 回はさむ
+  const reads = () => world.calls.filter((c) => c.name === "local_sessions.list").length;
+  const before = reads();
+  await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(before);
+  await page.reload();
+  await expect(side).toHaveCount(3, { timeout: 10_000 });
+
+  for (const id of ["old", "dirty"]) await page.getByRole("checkbox", { name: `${id} を選ぶ` }).check();
+  await page.getByRole("button", { name: "選んだセッションを削除（2 件）" }).click();
+  const dialog = page.getByRole("dialog", { name: "2 件のセッションを削除しますか" });
+  await expect(dialog).toContainText("未保存の変更がある 1 件も削除します");
+  await expect(dialog).toContainText("dirty: 保存していない変更 2 件");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  world.replies["session_containers.list"] = listOf([container(1, 1)]);
+  await dialog.getByRole("button", { name: "変更も含めて削除する" }).click();
+  await expect(main.locator('[data-part="past-result"]')).toContainText("2 件の削除を指示しました");
+  const sent = world.calls.filter((c) => c.name === "session_containers.delete").map((c) => c.item);
+  expect(sent.map((item) => [item["session_id"], item["confirmed"]])).toEqual(expect.arrayContaining([[sesOf(2), undefined], [sesOf(3), UNSAVED]]));
+});

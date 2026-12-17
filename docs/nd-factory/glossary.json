@@ -791,6 +791,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "過去のセッション",
+      "context": "local",
+      "meaning": "停止中の Claude セッションと会話の記録をすべて並べる画面。左ペインに残さないものを、検索と絞り込みで探し、まとめて削除する",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "スーパーバイザー",
       "identifier": "supervisor",
       "context": "execution",

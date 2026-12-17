@@ -565,7 +565,7 @@ export const sessionContainerRow = overwriteRow(1, {
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
   problem: sessionProblem.nullable(),
-  // 確認の無い削除を止めた理由。無ければ null
+  // 停止したときに残っていたか、確認の無い削除を止めた未保存の変更。無いか、まだ数えていなければ null
   unsaved: unsavedWork.nullable(),
   // 指示のたびに 1 つ進める。マシンは受けた指示の世代を付けて知らせ、前の世代の知らせは捨てる
   generation: z.int().min(1),

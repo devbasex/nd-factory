@@ -45,7 +45,7 @@ const sessionContainer = z.strictObject({
   step: sessionStep.nullable(),
   // 失敗の種類と、コマンドの出力の末尾
   problem: sessionProblem.nullable(),
-  // 確認の無い削除を止めたときの、失われるもの。この値を confirmed に渡すと削除できる
+  // 停止したときに残っていたか、確認の無い削除を止めたときの、失われるもの。この値を confirmed に渡すと削除できる
   unsaved: unsavedWork.nullable(),
   created_at: at,
   updated_at: at,

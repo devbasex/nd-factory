@@ -196,6 +196,9 @@
     },
     "ndfSettings": {
       "title": "NDF settings"
+    },
+    "pastSessions": {
+      "title": "Past sessions"
     }
   },
   "state": {
@@ -2450,7 +2453,14 @@
       "otherAttention_other": "{{count}} other sessions need attention",
       "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
       "unassigned_other": "{{count}} sessions with no known team are listed under \"All teams\"",
-      "showAll": "Show all teams"
+      "showAll": "Show all teams",
+      "past": "{{title}} ({{count}})",
+      "unsaved_one": "{{count}} with unsaved changes",
+      "unsaved_other": "{{count}} with unsaved changes",
+      "pin": "Pin to the left pane",
+      "unpin": "Unpin",
+      "pinned": "Pinned",
+      "remove": "Hide from the left pane"
     },
     "start": {
       "title": "New session",
@@ -2865,7 +2875,7 @@
         "deleting": "Checking for unsaved changes and deleting"
       },
       "unsaved": {
-        "kept": "Not deleted because there are unsaved changes. To delete, press “Delete” again and check the counts.",
+        "kept": "There are unsaved changes. To delete, press “Delete” and check the counts.",
         "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
@@ -2905,6 +2915,30 @@
         "background": "Working in the background",
         "disconnected": "Disconnected",
         "done": "Finished working"
+      }
+    },
+    "past": {
+      "note": "All stopped sessions are listed here. You can select and delete sessions that can be resumed. Other conversation records disappear 30 days after the last update. Sessions cannot be selected while their machine is offline or cannot take requests.",
+      "search": "Search by name, machine, branch, and more",
+      "filter": {
+        "label": "Filter",
+        "all": "All ({{count}})",
+        "resumable": "Sessions you can resume ({{count}})",
+        "unsaved": "With unsaved changes ({{count}})",
+        "record": "Conversation records you cannot resume ({{count}})",
+        "outside": "Conversations in other containers and on machines ({{count}})"
+      },
+      "noMatch": "No matching sessions",
+      "select": "Select {{name}}",
+      "selectAll": "Select everything shown that can be deleted ({{count}})",
+      "delete": "Delete selected sessions ({{count}})",
+      "sending": "Requesting deletion",
+      "sent": "Deletions requested: {{count}}. Sessions found to have unsaved changes are kept and marked.",
+      "notSent": "Deletions that could not be requested: {{count}}. Delete them again.",
+      "confirm": {
+        "title": "Delete selected sessions? ({{count}})",
+        "body": "This deletes the containers and the work in them, and cannot be undone. A session whose unsaved changes differ from the counts shown here is kept.",
+        "unsaved": "Sessions with unsaved changes that will also be deleted: {{count}}. The following changes will be lost."
       }
     }
   },

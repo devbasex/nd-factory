@@ -114,6 +114,16 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.list()).toMatchObject([{ state: "stopping" }]);
   });
 
+  it("停止したときに残っていた未保存の変更を一覧で返し、再開すると消す（#991）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped", unsaved: UNSAVED });
+    expect(await at.list()).toMatchObject([{ state: "stopped", unsaved: UNSAVED }]);
+    await at.change("resume", session);
+    expect(await at.list()).toMatchObject([{ state: "resuming", unsaved: null }]);
+  });
+
   it("未保存の変更を知らされたら消さず、人が確かめた中身を添えた削除だけを渡す。消し終えたら行も消す", async () => {
     const at = setup();
     const session = await at.running();
