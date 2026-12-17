@@ -746,6 +746,40 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row(old.key).textContent).not.toContain("待機");
   });
 
+  it("一覧と右のパネルの境目を矢印・Home・End で動かし、変えた幅は開き直しても残る。ダブルクリックで既定に戻る（#985）", async () => {
+    // CSS の代わりに、下限と上限を置き、渡した幅で描いたことにする。並べ方と、一覧の下限は e2e/waiting.spec.ts が見る
+    const style = document.createElement("style");
+    style.textContent = ".nd-waiting-detail { min-width: 280px; max-width: 700px; }";
+    document.head.append(style);
+    const widthVar = () => document.documentElement.style.getPropertyValue("--nd-waiting-width");
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ width: Number.parseFloat(widthVar()) || 500 }) as DOMRect);
+    const at = `/approvals?item=${encodeURIComponent(permission.key)}`;
+    const divider = async () => {
+      unmountAll();
+      const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [permission], at });
+      await until(() => expect(host.querySelector('[role="separator"]')).not.toBeNull());
+      return host.querySelector<HTMLElement>('[role="separator"]')!;
+    };
+    const press = (target: HTMLElement, key: string) => act(() => void target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    try {
+      const first = await divider();
+      expect(["aria-label", "aria-controls", "aria-valuemin", "aria-valuemax", "aria-valuenow"].map((name) => first.getAttribute(name))).toEqual(["右のパネルの幅", "waiting-detail", "280", "700", "500"]);
+      expect(document.getElementById("waiting-detail")?.getAttribute("data-part")).toBe("detail");
+      const after = (target: HTMLElement, key: string) => (press(target, key), widthVar());
+      expect([after(first, "ArrowLeft"), after(first, "ArrowLeft"), after(first, "ArrowRight")]).toEqual(["516px", "532px", "516px"]);
+      // 読み込み直しと同じく、画面を作り直しても覚えた幅で開く
+      const again = await divider();
+      expect(widthVar()).toBe("516px");
+      expect([after(again, "Home"), after(again, "End")]).toEqual(["280px", "700px"]);
+      act(() => void again.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      expect(widthVar()).toBe("");
+    } finally {
+      style.remove();
+      window.localStorage.clear();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("選んだものが一覧から消えたら、もう待っていないと出す（#763）", async () => {
     const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [permission], at: `/approvals?item=${encodeURIComponent(browser.key)}` });
     await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません"));

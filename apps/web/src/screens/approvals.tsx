@@ -11,10 +11,12 @@ import { Loading } from "../ui/loading.tsx";
 import { useKeptState } from "../sw/kept-state.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { Button } from "../ui/button.tsx";
+import { PaneDivider } from "../ui/side-divider.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince } from "./frame/bell-items.ts";
 import { KIND_KEYS, KIND_TONES } from "./frame/bell.tsx";
+import { usePanelWidth } from "./local/panel-width.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
@@ -64,6 +66,9 @@ type Entry = {
   // 自分の PC で待っているもの。ほかの人の PC のものと、会話に結び付かない承認は null
   item: BellItem | null;
 };
+
+// 右のパネル。一覧との境目の分割線が幅を変える
+const DETAIL_ID = "waiting-detail";
 
 const BLOCK_KEYS = {
   design: "screens.approvals.blocks.design",
@@ -296,6 +301,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
     void navigate({ pathname, search: hrefOf(next?.key ?? null) }, { replace: true });
   };
   const detail = useRef<HTMLElement>(null);
+  const detailWidth = usePanelWidth()("waiting");
   const opened = selected?.key ?? null;
   // 選んだ行の材料へフォーカスを移す。狭い幅では一覧と入れ替わるので、頭から見せる
   useEffect(() => {
@@ -390,7 +396,11 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
         )}
         </div>
         {selectedKey === null ? null : (
-          <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
+          // 一覧との境目。幅は ui.css が 1024 px 以上で使い、狭い幅では一覧と入れ替えるので出さない
+          <PaneDivider {...detailWidth} controls={DETAIL_ID} labelKey="screens.approvals.detail.resize" widthVar="--nd-waiting-width" />
+        )}
+        {selectedKey === null ? null : (
+          <section ref={detail} id={DETAIL_ID} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
             <p className="nd-waiting-back">
               <Link className="nd-link-block" to={{ search: hrefOf(null) }}>
                 {t("screens.approvals.detail.back")}
