@@ -8,6 +8,7 @@ import { Readable, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
 import { tailDigest } from "../src/tail.ts";
+import { loadSigner, SigningError } from "../src/keystore.ts";
 import { CONTAINER_ID, createHarness, readRunState, type Harness } from "./fixtures/run-harness.ts";
 import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
@@ -1812,6 +1813,35 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     // ハートビートの last_seen_at（停止を見つけた後は動かない）でなく、状態が変わった時刻を持つ
     await nextBeats(1);
     expect(await changedAt()).toEqual(stopped);
+  });
+
+  it("端末キーで署名できなければ、ほかの失敗と分けて記録し、状態の写しと status に理由と直し方を出す。署名できたら消す（#1129）", async () => {
+    h = await createHarness();
+    let broken = true;
+    const real = loadSigner("file", h.dir);
+    const signer = async (data: Uint8Array): Promise<Uint8Array> => {
+      if (broken) throw new SigningError("secure_enclave", "終了コード 1: CryptoTokenKit Code=-3");
+      return await real(data);
+    };
+    h.start({ signer });
+    await h.runUntil(() => h!.io.err.some((line) => line.includes('"signing_failed"')));
+    const logged = h.io.err.find((line) => line.includes('"signing_failed"'))!;
+    expect(logged).toContain('"run_error"');
+    expect(logged).toContain('"key_storage":"secure_enclave"');
+    expect(logged).toContain("CryptoTokenKit Code=-3");
+    expect(h.server.paths).toEqual([]);
+    await h.runFor(5_000);
+    const out = fakeIo({ home: h.root });
+    await statusCommand(h.dir, { json: false }, out.io);
+    expect(out.out.join("\n")).toContain("署名: 端末キー（secure_enclave）で署名できないので、要求を送れません");
+    expect(out.out.join("\n")).toContain("直し方: Secure Enclave のキーは、この OS ユーザーが画面にログインしていない間は使えません");
+
+    broken = false;
+    await h.runUntil(() => h!.server.paths.length > 0);
+    await h.runFor(5_000);
+    const written = JSON.parse(await readFile(join(h.dir, RUNTIME_STATUS_FILE), "utf8")) as { signing_failed: unknown; last_ok_at: string | null };
+    expect(written.signing_failed).toBeNull();
+    expect(written.last_ok_at).not.toBeNull();
   });
 
   it("回ごとに状態の写しを書き、status がそれを読んで出す。写しに token と会話の中身が無い", async () => {

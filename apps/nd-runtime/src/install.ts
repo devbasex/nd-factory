@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { access, chmod, constants, lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+import { createClock } from "@nd-factory/core/clock";
 import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
 import { orMissing, readState, readTextOrNull, sleep, stateDir, updateState, writeFileAtomic, type RuntimeState } from "./state.ts";
@@ -27,6 +28,7 @@ const UNLOAD_TIMEOUT_MS = 30_000;
 const UNLOAD_POLL_MS = 200;
 /** サービスの PATH に足す道具（`node` はサービスに書く Node.js の場所を使う）。無ければ名前を表示して進む */
 const SERVICE_TOOLS = ["docker", "claude"] as const;
+const systemClock = createClock();
 
 export type InstallStep =
   | { id: string; kind: "mkdir"; description: string; path: string; mode: number }
@@ -260,7 +262,15 @@ function xmlEscape(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-export type InstallDeps = { sleep?: (ms: number) => Promise<void> };
+export type InstallDeps = {
+  sleep?: (ms: number) => Promise<void>;
+  /**
+   * サービスへ反映した後に、常駐から `sinceMs` の後の要求がサービスへ届いたかを確かめる（#1129）。届かなければ理由を出して false。
+   * 渡さなければ確かめない（コマンドの入口と `setup` が渡す）
+   */
+  confirmReached?: (dir: string, sinceMs: number) => Promise<boolean>;
+  nowMs?: () => number;
+};
 type InstallOptions = {
   yes: boolean;
   /** 今の状況のタイトルを作るか。省くと今の値のまま */
@@ -339,9 +349,15 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   if (configChanged) {
     await updateState(dir, (latest) => ({ ...latest, session_titles: sessionTitles }));
   }
+  const appliedFrom = (deps.nowMs ?? systemClock.epochMs)();
   const result = await runSteps(steps, io, deps);
   if (!result.ok) return 1;
   if (applies) await rm(pendingPath, { force: true });
+  // 起こし直した常駐から要求が届かなければ、インストールできたと言わない（画面ログインの無い常駐で署名できないときなど）
+  if (applies && deps.confirmReached !== undefined && !(await deps.confirmReached(dir, appliedFrom))) {
+    io.err("常駐サービスはインストールしましたが、常駐からの要求がサービスに届いていません。上の理由を直してから、status で状態を確認してください");
+    return 1;
+  }
 
   io.out("nd ランタイムをインストールしました");
   if (io.platform === "linux") {
