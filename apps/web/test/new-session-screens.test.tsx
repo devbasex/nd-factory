@@ -21,6 +21,7 @@ const machine = (name: string, over: Record<string, unknown> = {}) => ({
   state: "online",
   paused: false,
   runtime_outdated: false,
+  cloud_tokens: true,
   containers: "ready",
   enabled_team_ids: null,
   free_memory_bytes: 4 * 1024 ** 3,
@@ -84,9 +85,13 @@ describe("新しいセッションのダイアログ", () => {
   });
   // auths はマシンの ID から認証の状態。null は読めない
   // authsRead は、NDF の認証の答えを返すまで待たせる
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve()) => {
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => []) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
       if (name === "ndf_auths.get") await authsRead;
+      if (name === "session_clouds.list") {
+        const found = clouds();
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
+      }
       if (name === "session_secrets.list") {
         const found = secrets(String(items[0]?.["repository"]));
         return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
@@ -286,6 +291,45 @@ describe("新しいセッションのダイアログ", () => {
     const [sent] = await start();
     expect(sent).toMatchObject({ repository: "acme/web" });
     expect(sent).not.toHaveProperty("secret_ids");
+  });
+
+  describe("クラウドの 1 時間の証明（#1008）", () => {
+    const CLOUDS = [
+      { cloud: "aws", delivery: "always" },
+      { cloud: "gcp", delivery: "ask" },
+    ];
+    const ROLE_SECRET = { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f405", holder: "user", name: "AWS_ROLE_ARN", kind: "env", delivery: "always", has_value: true };
+    const open = (over: object = {}, secrets: unknown[] = [], clouds: () => unknown[] | null = () => CLOUDS) => show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, ...over })] as never }), () => READY, () => secrets, () => true, Promise.resolve(), clouds);
+
+    it("渡るクラウドと選ぶクラウドと権限の注意を出し、いつも渡すものと選んだものだけを送る", async () => {
+      const { host, start } = await open();
+      expect(host.querySelector('[data-part="clouds-given"]')?.textContent).toBe("AWS");
+      expect(host.querySelector('[data-part="clouds-risk"]')).not.toBeNull();
+      expect(host.querySelector('[data-part="clouds-outdated"]')).toBeNull();
+      const choice = [...host.querySelectorAll('[data-part="clouds-ask"] label')].find((l) => l.textContent?.includes("Google Cloud"));
+      expect(choice?.querySelector("input")?.checked).toBe(false);
+      click(choice?.querySelector("input"));
+      expect(await start()).toEqual([expect.objectContaining({ clouds: ["aws", "gcp"] })]);
+    });
+
+    it("同じ名前のシークレットを渡すクラウドには、シークレットを優先すると出す", async () => {
+      const { host } = await open({}, [ROLE_SECRET]);
+      expect([...host.querySelectorAll('[data-part="clouds-preferred"]')].map((p) => p.textContent)).toEqual([expect.stringContaining("AWS")]);
+    });
+
+    it("証明を受け取れない nd ランタイムのマシンでは、更新を案内する", async () => {
+      const { host } = await open({ cloud_tokens: false });
+      expect(host.querySelector('[data-part="clouds-outdated"]')).not.toBeNull();
+    });
+
+    it("設定のあるクラウドが無ければ何も出さず、読めなければそう書いて、選択を送らずに始められる", async () => {
+      const none = await open({}, [], () => []);
+      expect(none.host.querySelector('[data-part="clouds"]')).toBeNull();
+      const unread = await open({}, [], () => null);
+      expect(unread.host.querySelector('[data-part="clouds-unread"]')).not.toBeNull();
+      const [sent] = await unread.start();
+      expect(sent).not.toHaveProperty("clouds");
+    });
   });
 });
 

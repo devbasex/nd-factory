@@ -2600,6 +2600,14 @@
         "resumeTitle": "Resume the session?",
         "resumeBody": "These secrets are passed with their current values."
       },
+      "clouds": {
+        "title": "One-hour cloud credentials to pass",
+        "ask": "Choose the clouds to pass credentials for. For a public repository, clouds set to \"Always pass\" are chosen here too",
+        "risk": "The AI and the code in the session can use the permissions of the role in the project settings. Start the role with read-only access.",
+        "preferred": "{{cloud}}: a secret with the same name is passed, so its credentials are not passed",
+        "outdated": "The nd runtime on this machine cannot receive credentials. Update the nd runtime to use them. If you start now, the session starts without credentials.",
+        "unread": "The clouds to pass could not be read. If you continue, only the clouds set to \"Always pass\" are passed, and only for a private repository."
+      },
       "unknown": "The state of the repository could not be determined. Write what you want in the input box and send it",
       "recommended": "Recommended",
       "others": "Start other work",

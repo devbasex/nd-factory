@@ -138,6 +138,7 @@ const GENERATED = [
   `${DUMMY_DIR}/secrets.update.json`,
   `${DUMMY_DIR}/secrets.delete.json`,
   `${DUMMY_DIR}/session_secrets.list.json`,
+  `${DUMMY_DIR}/session_clouds.list.json`,
   `${DUMMY_DIR}/given_secrets.list.json`,
   `${DUMMY_DIR}/usage.get.json`,
   `${DUMMY_DIR}/usage_records.list.json`,

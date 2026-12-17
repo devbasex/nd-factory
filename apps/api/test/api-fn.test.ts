@@ -214,7 +214,7 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
 // シークレットの操作（#754）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "given_secrets.list", "cloud_federations.update"];
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
 const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {

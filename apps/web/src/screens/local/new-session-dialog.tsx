@@ -109,7 +109,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
   const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
-  const secrets = useSecretChoice(client, project?.project_id, repo, online);
+  const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true);
 
   const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
     onClose();

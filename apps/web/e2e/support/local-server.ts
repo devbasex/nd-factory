@@ -66,6 +66,7 @@ export function machineRow(over: Row = {}): Row {
     response_unverified_at: null,
     paused: false,
     runtime_outdated: false,
+    cloud_tokens: true,
     min_runtime_version: "0.1.0",
     quota_state: "none",
     stored_bytes_30d: 1048576,
@@ -139,7 +140,7 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
   return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
 }
 
-const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list", "session_secrets.list"];
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list", "session_secrets.list", "session_clouds.list"];
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
