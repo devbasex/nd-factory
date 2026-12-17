@@ -54,7 +54,7 @@ top.postMessage("ran", "*");
   await signIn(page, `/p/${PROJECT}/docs?doc=${DOCUMENT}`);
   const still = page.frameLocator("iframe.nd-docs-html");
   await expect(still.getByRole("heading", { name: TITLE })).toBeVisible();
-  return { world, still, live: still.frameLocator("iframe") };
+  return { still, live: still.frameLocator("iframe") };
 }
 
 const run = (page: Page) => page.getByRole("button", { name: "動かす" }).click();
@@ -75,7 +75,12 @@ test("押すまでスクリプトは動かず、押した間だけ動く。文�
 });
 
 test("動かした文書から、Cookie・ストレージ・親の画面・API を読めない", async ({ page }) => {
-  const { world, live } = await open(
+  // 画面も読み込みの続きと定期の読み直しで API を呼ぶので、呼び出しの件数でなく、枠の中から出た要求だけを見る
+  const fromFrames: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith("https://api.example.com/") && request.frame() !== page.mainFrame()) fromFrames.push(request.url());
+  });
+  const { live } = await open(
     page,
     `const tries = {
   cookie: () => document.cookie || Promise.reject(new Error("空")),
@@ -96,10 +101,9 @@ add("output", { id: "reached", textContent: JSON.stringify(reached) });`,
     document.cookie = `nd-e2e=${value}`;
     localStorage.setItem("nd-e2e", value);
   }, SECRET);
-  const before = world.calls.length;
   await run(page);
   await expect(live.locator("#reached")).toHaveText("[]");
-  expect(world.calls.length).toBe(before);
+  expect(fromFrames).toEqual([]);
   // 読まれてはならない値が、画面には確かにある
   expect(await page.evaluate(() => [document.cookie, localStorage.getItem("nd-e2e")].join())).toContain(SECRET);
 });
