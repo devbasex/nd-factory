@@ -113,6 +113,46 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+// 一覧と右のパネルの境目（#985）。#955 の補助パネルと同じ分割線で、ドラッグとキーボードで動かし、端末に覚える
+test.describe("一覧と右のパネルの境目", () => {
+  test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
+
+  test("ドラッグとキーボードで幅が変わり、読み込み直しても残る。一覧もパネルも 280 px より狭くならない", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, worldOf([MERGE_ID, ASK_ID]), `/approvals?item=${encodeURIComponent(`approval:${MERGE_ID}`)}`);
+    const divider = page.getByRole("separator", { name: "右のパネルの幅" });
+    const list = page.locator("main .nd-waiting-list");
+    const widthOf = async (target: typeof list) => Math.round((await target.boundingBox())?.width ?? 0);
+    const dragBy = async (x: number) => {
+      const box = (await divider.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + x, box.y + 100, { steps: 4 });
+      await page.mouse.up();
+    };
+    await expect(detail(page).locator("[data-material]")).toBeVisible();
+    const start = await widthOf(detail(page));
+    // 初めは一覧 2・パネル 3
+    expect(Math.abs(start / (start + (await widthOf(list))) - 0.6)).toBeLessThan(0.02);
+
+    await dragBy(-100);
+    await expect.poll(() => widthOf(detail(page))).toBe(start + 100);
+    await page.reload();
+    await expect.poll(() => widthOf(detail(page))).toBe(start + 100);
+
+    await divider.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => widthOf(detail(page))).toBe(start + 116);
+    await page.keyboard.press("End");
+    await expect.poll(() => widthOf(list)).toBe(280);
+    await dragBy(2000);
+    await expect.poll(() => widthOf(detail(page))).toBe(280);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await divider.dblclick();
+    await expect.poll(() => widthOf(detail(page))).toBe(start);
+  });
+});
+
 // 止まった実行の対処（#865）。API の代わりに、操作の結果をコンテナの行に残す
 const STOPPED_AT = "2026-01-02T06:00:00.000Z";
 function haltedWorld(runs: Row[], over: Row = {}, items: Row[] = []): { world: LocalWorld; container: Row; runs: Row[]; items: Row[] } {

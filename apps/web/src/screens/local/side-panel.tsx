@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
-import { SideDivider } from "../../ui/side-divider.tsx";
+import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
 // 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料と判断資料の中身は approval-panel.tsx にある
@@ -66,33 +66,6 @@ export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => voi
   );
 }
 
-// 補助パネルの左端の分割線。幅は ui.css の --nd-panel-width へ渡し、会話を描き直さない。下限と上限と、描いた幅は CSS が決めたものを測る
-function PanelDivider({ saved, save }: PanelWidth) {
-  const [dragging, setDragging] = useState<number | null>(null);
-  const [drawn, setDrawn] = useState({ width: 0, min: 0, max: 0 });
-  const width = dragging ?? saved;
-  useLayoutEffect(() => {
-    const { style } = document.documentElement;
-    if (width !== null) style.setProperty("--nd-panel-width", `${width}px`);
-    return () => void style.removeProperty("--nd-panel-width");
-  }, [width]);
-  useLayoutEffect(() => {
-    const panel = document.getElementById(PANEL_ID)!;
-    const measure = () => {
-      const { minWidth, maxWidth } = getComputedStyle(panel);
-      const now = Math.round(panel.getBoundingClientRect().width);
-      setDrawn({ width: now, min: Number.parseFloat(minWidth) || now, max: Math.floor(Number.parseFloat(maxWidth)) || now });
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    // 上限は画面と左ペインの幅で変わる。どちらが変わっても、会話の欄かパネルの幅が変わる
-    const observer = new ResizeObserver(measure);
-    for (const element of [panel, panel.parentElement!]) observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return <SideDivider side="right" labelKey="local.sidePanel.resize" controls={PANEL_ID} width={drawn.width} range={drawn} onDrag={setDragging} onWidth={save} onReset={() => save(null)} />;
-}
-
 /** 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。stay は、開いてもフォーカスを移さないか */
 export function SidePanel({ kind, stay, width, onClose, children }: { kind: PanelKind; stay: boolean; width: PanelWidth; onClose: () => void; children: ReactNode }) {
   const { t } = useI18n();
@@ -109,7 +82,7 @@ export function SidePanel({ kind, stay, width, onClose, children }: { kind: Pane
   }, []);
   return (
     <>
-      <PanelDivider {...width} />
+      <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" />
       <aside ref={panel} id={PANEL_ID} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
         <header className="nd-panel-head">
           <h2>{t(`local.panel.${kind}`)}</h2>

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useRef } from "react";
+import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { clampWidth, type WidthRange } from "./side-width.ts";
@@ -78,4 +78,43 @@ export function SideDivider({ side, labelKey, controls, width, range, onDrag, on
       onKeyDown={onKeyDown}
     />
   );
+}
+
+export type PaneDividerProps = {
+  // 幅を変える、右に並ぶペインの要素の ID
+  controls: string;
+  labelKey: MessageKey;
+  // 幅を渡す CSS の変数。ui.css がこの値を下限と上限に収めて描く
+  widthVar: `--${string}`;
+  // 覚えた幅。null は既定の幅
+  saved: number | null;
+  save: (width: number | null) => void;
+};
+
+// 右に並ぶペイン（会話の横の補助パネル・「承認待ち・問い合わせ」の右のパネル）の左端の分割線。幅は CSS の変数へ渡し、隣を描き直さない。
+// 既定と下限と上限は ui.css が決め、描いた幅とともに測る
+export function PaneDivider({ controls, labelKey, widthVar, saved, save }: PaneDividerProps) {
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [drawn, setDrawn] = useState({ width: 0, min: 0, max: 0 });
+  const width = dragging ?? saved;
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    if (width !== null) style.setProperty(widthVar, `${width}px`);
+    return () => void style.removeProperty(widthVar);
+  }, [width, widthVar]);
+  useLayoutEffect(() => {
+    const pane = document.getElementById(controls)!;
+    const measure = () => {
+      const { minWidth, maxWidth } = getComputedStyle(pane);
+      const now = Math.round(pane.getBoundingClientRect().width);
+      setDrawn({ width: now, min: Number.parseFloat(minWidth) || now, max: Math.floor(Number.parseFloat(maxWidth)) || now });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    // 上限は画面と左ペインの幅で変わる。どちらが変わっても、ペインかその親の幅が変わる
+    const observer = new ResizeObserver(measure);
+    for (const element of [pane, pane.parentElement!]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [controls]);
+  return <SideDivider side="right" labelKey={labelKey} controls={controls} width={drawn.width} range={drawn} onDrag={setDragging} onWidth={save} onReset={() => save(null)} />;
 }

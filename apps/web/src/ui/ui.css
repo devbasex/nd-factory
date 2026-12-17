@@ -1669,11 +1669,30 @@ main > [data-part="signout"] {
   }
 }
 @media (min-width: 1024px) {
+  /* 一覧・境目・右のパネルの 3 列。右のパネルは初めは一覧 2・パネル 3 の幅にし、境目で変えた幅（--nd-waiting-width、approvals.tsx が入れる）は、
+     一覧とパネルのどちらにも、補助パネルの下限（足りなければ半分）を残す範囲に収める */
   .nd-waiting[data-selected="true"] {
+    --nd-waiting-gap: var(--space-6);
+    container-type: inline-size;
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr) var(--nd-waiting-gap) auto;
     align-items: start;
+  }
+  .nd-waiting-detail {
+    --nd-waiting-min: min(var(--size-panel-min), (100cqi - var(--nd-waiting-gap)) / 2);
+    inline-size: var(--nd-waiting-width, calc((100cqi - var(--nd-waiting-gap)) * 0.6));
+    min-inline-size: var(--nd-waiting-min);
+    max-inline-size: calc(100cqi - var(--nd-waiting-gap) - var(--nd-waiting-min));
+  }
+  .nd-waiting > .nd-side-divider[data-side="right"] {
+    position: relative;
+    inset: auto;
+    align-self: stretch;
+    inline-size: auto;
+    z-index: auto;
+  }
+  .nd-waiting > .nd-side-divider[data-side="right"]::after {
+    inset-inline: calc(50% - 1px) auto;
   }
   .nd-waiting-back {
     display: none;

@@ -488,6 +488,7 @@
       },
       "detail": {
         "back": "Back to the list",
+        "resize": "Right panel width",
         "gone": "This is no longer waiting",
         "conversation": "Open the conversation",
         "questionLoading": "Loading the question. If it does not appear, open the conversation to answer it",
