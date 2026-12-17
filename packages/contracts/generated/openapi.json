@@ -8779,6 +8779,12 @@
               "maxLength": 4000
             }
           },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "ask_conversation"
+            ]
+          },
           "machine_id": {
             "type": "string",
             "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -33129,6 +33135,12 @@
                     "interrupt": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "ask_conversation"
+                      ]
                     },
                     "state": {
                       "type": "string",

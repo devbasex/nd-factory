@@ -2358,6 +2358,11 @@
       "subagentCount": "{{messages}} messages, {{tools}} tool calls",
       "subagentMissing": "The subagent conversation was not found on the machine",
       "fromScreen": "Sent from the app",
+      "fromAgent": {
+        "plain": "Request from nd-factory (not written by a person)",
+        "origin": "Request from nd-factory: a fixed message sent with \"{{origin}}\" (not written by a person)",
+        "by": "{{from}}. Sent by {{by}}'s action"
+      },
       "command": "Command {{name}} {{args}}",
       "commandOutput": "Output",
       "compact": "The conversation up to here was summarized",
@@ -2428,6 +2433,7 @@
       "reloading": "Loading",
       "unit": {
         "human": "Human message",
+        "agent": "Request from nd-factory",
         "assistant": "AI response",
         "tool": "Tool result",
         "system": "System",

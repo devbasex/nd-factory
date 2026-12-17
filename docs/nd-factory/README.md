@@ -12,6 +12,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | テーマ・仕事のリポジトリ・開発への渡し方 | [自分の仕事を進める場](mission-work.md) |
 | AI が作った文書を URL で渡す（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [共有文書](shared-documents.md) |
 | PC ごとの NDF の認証を 1 つの画面で続けて許可し、使わない認証を決める | [NDF の認証を続けて許可する](account-auth.md) |
+| 開発役が実機の PC（Linux・macOS）で確かめる手段（承認待ちの設計） | [開発役が実機の PC で確かめる](verification-machines.md) |
 | 開発役が、検証環境の画面をブラウザーで確かめる（設計。オーナーの承認待ちで、まだ作っていない） | [検証環境の画面をブラウザーで確かめる](verification-browser.md) |
 
 ## 機能の一覧
@@ -52,7 +53,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 30 | 仕事のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
 | 31 | ndf設定 | [detail/ndf-settings.md](detail/ndf-settings.md) |
 
-まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[共有文書](shared-documents.md) と [NDF の認証を続けて許可する](account-auth.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/machines.md#共有文書を出す)・[続けて許可](detail/machines.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[開発役が実機の PC で確かめる](verification-machines.md) も、受け持つコードが無いので同じである。[共有文書](shared-documents.md) と [NDF の認証を続けて許可する](account-auth.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/machines.md#共有文書を出す)・[続けて許可](detail/machines.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 
 画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`、共有文書が `documents/` である。
 

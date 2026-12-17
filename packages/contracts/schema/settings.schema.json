@@ -160,6 +160,24 @@
             "format": "email",
             "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
           }
+        },
+        "check_role": {
+          "type": "object",
+          "properties": {
+            "issuer_url": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[a-z0-9.-]+(?:\\/[A-Za-z0-9._~-]+)*$"
+            },
+            "subject": {
+              "type": "string",
+              "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "issuer_url",
+            "subject"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

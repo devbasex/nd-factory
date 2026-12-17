@@ -189,6 +189,13 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送信したメッセージ");
   });
 
+  it("nd-factory の仕組みが組んだ文は、人の見出しでなく、ボタンからの依頼と押した人を添える（#1085）", () => {
+    const { host } = view({ ...base, kind: "human", text: "見本: 止まっています", images: [], agent: { origin: "ask_conversation", by: "ops" } });
+    expect(host.textContent).not.toContain("画面から送信したメッセージ");
+    expect(host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼: 「会話に対処を頼む」から送った決まった文（人が書いた文ではありません）・ops の操作で送りました");
+    expect(view({ ...base, kind: "human", text: "見本", images: [], agent: { origin: null, by: null } }).host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼（人が書いた文ではありません）");
+  });
+
   const taskNotice = (over: Partial<Extract<DisplayUnit, { kind: "task_notice" }>>) =>
     view({ ...base, kind: "task_notice", status: "done", name: "見本の作業", summary: "見本の要約の全文", body: null, ...over }).host;
 

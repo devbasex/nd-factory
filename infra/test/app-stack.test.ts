@@ -979,3 +979,32 @@ describe("AppStack の量の上限と最小の版", () => {
     }
   });
 });
+
+// NOTE: 現状固定。#1092 で、利用者とチームの操作の一覧を手で書く形から、形の正本の操作の表（#4 が持つ操作）から引く形へ寄せる前の一覧を固定する
+describe("SIGNIN_TEAM_OPERATIONS", () => {
+  it("利用者とログインの 7 つと、チーム・席・招待の 12 の操作である", () => {
+    expect([...SIGNIN_TEAM_OPERATIONS].sort()).toEqual(
+      [
+        "sessions.create",
+        "sessions.delete",
+        "users.get",
+        "users.update",
+        "login_links.create",
+        "logins.create",
+        "logins.delete",
+        "teams.list",
+        "teams.get",
+        "teams.create",
+        "teams.update",
+        "seats.list",
+        "seats.update",
+        "seats.delete",
+        "seats.leave",
+        "invitations.list",
+        "invitations.create",
+        "invitations.accept",
+        "invitations.delete",
+      ].sort(),
+    );
+  });
+});

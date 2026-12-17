@@ -533,6 +533,12 @@
       "source": "docs/nd-factory/detail/secrets.md"
     },
     {
+      "term": "確認のロール",
+      "context": "project",
+      "meaning": "開発役のセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ",
+      "source": "docs/nd-factory/detail/pipeline.md"
+    },
+    {
       "term": "シークレットの中継",
       "context": "execution",
       "meaning": "セッションのコンテナに偽の値だけを渡し、登録した宛先への要求にだけ本物のシークレットを差し込む、セッションごとの別のコンテナ。設計だけがあり、作っていない。NDF の会話の中継（`ndf relay`）とは別のもの",
@@ -705,6 +711,13 @@
       "context": "local",
       "meaning": "会話の画面から送った文を、押した時点で会話の末尾に出す行。送信中・送りました・Claude が読みましたと状態だけを移し、会話ログに載った後も同じ行のまま、その発言に印を添える",
       "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "入力の出所",
+      "identifier": "origin",
+      "context": "local",
+      "meaning": "画面から会話へ送る文のうち、人でなく nd-factory の仕組み（エージェント）が組んだ文に付ける、どの操作から送ったかの印。付いた文は、会話では人の見出しでなく「nd-factory からの依頼」と出し、Claude に届く頭の 1 行も人の印と分ける。付いていない文は人が書いた文",
+      "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "応答の停止",
@@ -1182,6 +1195,18 @@
       "context": "project",
       "meaning": "プロジェクトの共有文書を置く、専用の非公開リポジトリの中のフォルダ。プロジェクトの持ち主が決める。文書ビューアの「文書の置き場」とは別のもの",
       "source": "docs/nd-factory/shared-documents.md"
+    },
+    {
+      "term": "検証用の利用者",
+      "context": "identity",
+      "meaning": "開発役が実機の PC での確認にだけ使う、検証環境の利用者。検証用の PC と検証用のリポジトリだけを持ち、ほかのチームに入らない。オーナーの利用者とは別のもの",
+      "source": "docs/nd-factory/verification-machines.md"
+    },
+    {
+      "term": "検証用の PC",
+      "context": "local",
+      "meaning": "検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確認専用の PC（Linux と macOS）",
+      "source": "docs/nd-factory/verification-machines.md"
     },
     {
       "term": "試験用アカウント",
