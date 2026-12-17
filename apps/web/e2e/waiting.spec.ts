@@ -214,6 +214,17 @@ test("セッションが停止中の実行には、続きから実行の代わ�
   await expect.poll(() => world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED }]);
 });
 
+test("再開で続きを始められなかった実行は、中断のまま理由を出し、続きから実行できる（#932）", async ({ page }) => {
+  const { world } = haltedWorld([halted(12, { result: "stopped_by_user", interrupted: true, continue_problem: "tmux: command not found" })]);
+  await open(page, world, "/approvals");
+  await expect(row(page, "#12")).toContainText("中断");
+  await row(page, "#12").getByRole("link").click();
+  await expect(detail(page)).toContainText("続きを始められませんでした");
+  await expect(detail(page)).toContainText("tmux: command not found");
+  await expect(detail(page).getByRole("button", { name: "続きから実行" })).toBeVisible();
+  await fits(page);
+});
+
 test("質問の待ち時間はハートビートが届いても質問が出た時刻から数え、時刻の無い許可には時間を出さない。API に無い操作を呼ばず、読めませんでしたと出ない（#829）", async ({ page }) => {
   const HOUR = 3_600_000;
   const asking = `${QUESTION.slice(0, QUESTION.lastIndexOf("-"))}-${Date.now() - HOUR - 20 * 60_000}`;

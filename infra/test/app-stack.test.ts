@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
+import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { localValues, type Settings } from "@nd-factory/contracts/settings";
 import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
@@ -10,6 +11,7 @@ import routesData from "@nd-factory/contracts/generated/routes.json" with { type
 import { beforeAll, describe, expect, it } from "vitest";
 import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS, EXECUTION_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
+import { MACHINE_API_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -376,13 +378,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定の 39 の操作と、プロジェクトと仕事のリポジトリと共有文書の 26 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 6 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定の 39 の操作と、プロジェクトと仕事のリポジトリと共有文書の 27 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 6 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(19 + 39 + 26 + 2 + 4 + 7 + 3 + 6);
+    expect(expected).toHaveLength(19 + 39 + 27 + 2 + 4 + 7 + 3 + 6);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -723,6 +725,19 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
       expect(keys.map((s) => s["Action"]), fn).toEqual([["kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]]);
       expect(JSON.stringify(keys[0]!["Resource"]), fn).toContain("LocalKey");
     }
+  });
+
+  it("マシンの API の関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じ（#939）", () => {
+    const fn = "acme-test-machine-api";
+    const indexes = JSON.stringify(statementsFor(built.template, functionNamed(built.template, fn), "dynamodb:Query"));
+    // usage の表は、まだスタックに無い
+    const granted = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => {
+      const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${purpose}`).id, "Arn"] }, "/index/*"]] };
+      return [purpose, [...tableActions(fn, purpose), ...(indexes.includes(JSON.stringify(index)) ? ["QueryIndex"] : [])].sort()];
+    });
+    const expected = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => [purpose, [...(MACHINE_API_GRANTS[purpose] ?? [])].sort()]);
+    expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(expected));
+    expect(MACHINE_API_GRANTS).not.toHaveProperty("usage");
   });
 
   it("ストリームを読む許可は、通知を送る関数だけが持つ", () => {

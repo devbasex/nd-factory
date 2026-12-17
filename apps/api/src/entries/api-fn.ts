@@ -310,7 +310,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 17 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 18 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects">,
@@ -321,7 +321,7 @@ export function createApiHandlers(
   return {
     ...createUserHandlers(deps),
     ...createAuditHandlers(),
-    ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
+    ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers(projects),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),

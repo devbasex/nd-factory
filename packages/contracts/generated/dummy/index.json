@@ -31,6 +31,7 @@
   "github_installations.verify": "github_installations.verify.json",
   "github_installations.link": "github_installations.link.json",
   "repositories.list": "repositories.list.json",
+  "repositories.get": "repositories.get.json",
   "repositories.add": "repositories.add.json",
   "repositories.update": "repositories.update.json",
   "repositories.remove": "repositories.remove.json",

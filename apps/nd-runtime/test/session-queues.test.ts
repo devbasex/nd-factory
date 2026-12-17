@@ -331,6 +331,15 @@ describe("readSessionQueue", () => {
       ]);
     });
 
+    it("再開で続きを始められなかった理由を、伏せて、まだ止まっている実行にだけ添える（#932）", async () => {
+      const problem = (name: string, updated_at: string) => JSON.stringify({ name, updated_at, problem: `tmux がない\n${SECRET}` });
+      const queue = await read({ code: 0, stdout: `${JSON.stringify({ name: "#1", updated_at: FIRST })}\n${problem("#1", FIRST)}\n${problem("#2", "2026-12-14T08:00:00+00:00")}\n`, stderr: "" });
+      expect(queue?.runs.map((r) => [r.issue, r.interrupted === true, r.continue_problem])).toEqual([
+        [1, true, "tmux がない\n[redacted]"],
+        [2, false, undefined],
+      ]);
+    });
+
     it("印を読む前にコンテナが止まれば送らず、前の値（実行中）を保つ", async () => {
       expect(await read({ code: 1, stdout: "", stderr: "container is not running" })).toBeNull();
     });

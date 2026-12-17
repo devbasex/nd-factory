@@ -77,7 +77,11 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
     expect(await at.change("resume", session)).toEqual(refusal(409, "state_mismatch"));
     await at.report(session, { kind: "stopped" });
+    expect((await at.list())[0]).not.toHaveProperty("resumed_at");
+    const resumed_at = new Date(at.now.ms).toISOString();
     expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    // 画面が、再開より前に届いたキューを見分ける（#932）
+    expect(await at.list()).toMatchObject([{ state: "resuming", resumed_at }]);
     expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
     expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
   });

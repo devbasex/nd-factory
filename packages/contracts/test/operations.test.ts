@@ -35,6 +35,7 @@ const SHAPED: readonly string[] = [
   "github_installations.verify",
   "github_installations.link",
   "repositories.list",
+  "repositories.get",
   "repositories.add",
   "repositories.update",
   "repositories.remove",
@@ -207,11 +208,11 @@ const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
   it("利用者向けの 125 と自分向けの 29 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(125);
+    expect(USER_ROWS).toHaveLength(126);
     expect(SELF_ROUTES).toHaveLength(29);
-    expect(userOps).toHaveLength(125);
+    expect(userOps).toHaveLength(126);
     expect(selfOps).toHaveLength(29);
-    expect(OPERATIONS).toHaveLength(154);
+    expect(OPERATIONS).toHaveLength(155);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

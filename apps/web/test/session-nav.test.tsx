@@ -182,6 +182,21 @@ describe("枠のセッションの一覧", () => {
     expect(host.querySelector(`[data-local-session="${bare}"] [data-part="container-state"]`)!.textContent).toBe("準備しています");
   });
 
+  it.each([
+    ["再開の前に届いた値", "2026-01-02T22:59:59.000Z", "idle"],
+    ["再開の後に届いた値", "2026-01-02T23:00:01.000Z", "running"],
+  ])("再開したセッションは、%sの実行中では %s に出す（#932）", async (_name, received_at, group) => {
+    const ses = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const run = { repo: "-", issue: 1, result: "running", step: "build", reason: null, pr: null, usd: 0, started_at: AT, updated_at: AT, steps: null };
+    const { host } = show({
+      sessions: [inContainer(ses, "web", { session_id: "talk", state: { kind: "waiting", at: AT } })],
+      containers: [{ machine_id: MACHINE, session_id: ses, project_id: "prj_a", repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, resumed_at: "2026-01-02T23:00:00.000Z", created_at: AT, updated_at: AT }],
+      queues: [{ machine_id: MACHINE, session_id: ses, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [run] }, received_at }],
+    });
+    // 中断の一覧に当たっても会話の状態には出ないので、実行中に数えたかだけを見る
+    await until(() => expect(groups(host)).toEqual([[group, ["talk"]]]));
+  });
+
   it("行に、名前・マシンと置き場・ブランチ・チーム・時刻を出し、押すと会話（R17）を開く", async () => {
     const { host } = show({
       sessions: [inContainer("dev-1-a1b2c3", "dev-1", { session_id: "impl-1", role: "conductor", name: "impl", ...ofRepository("web") })],

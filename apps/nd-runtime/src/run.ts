@@ -1490,6 +1490,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       return handleFailure(failed);
     }
     sessionContainers.accept(response.data.instructions, response.data.enabled_team_ids ?? []);
+    // 再開した後に読んだ値は、止まる前と同じでも送る。画面は、再開の後に届くまで中断のまま出す
+    for (const { session_id } of response.data.instructions.filter((i) => i.kind === "start")) {
+      sessionQueues.delete(session_id);
+      sentQueues.delete(session_id);
+    }
     await afterOk();
     return {};
   };

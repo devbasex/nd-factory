@@ -463,6 +463,14 @@ export const PROJECT_OPERATIONS = [
       },
     },
   }),
+  // 登録したリポジトリが GitHub で非公開か。GitHub へ聞くので、枠が繰り返し読む repositories.list には入れない
+  read("repositories.get", ["F5"], {
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo }),
+    // private は、非公開と確かめられたときだけ真。確かめられなければ公開とみなして偽
+    result: okItem(z.strictObject({ project_id: idOf("prj"), repository: githubRepo, private: z.boolean() })),
+    targetId: "repository",
+    examples: { normal: [one({ project_id: PROJECT_A, repository: "acme/web", private: true })], edge: [one({ project_id: PROJECT_A, repository: "acme/web", private: false })] },
+  }),
   write("repositories.add", ["F5"], "manage", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: REPOSITORIES_ADD_MAX_ITEMS } }, {
     fields: ADD_FIELDS,
     // primary は、主を替えようとする要求を 409 で拒む（I1）ための項目。登録できるのはサブだけ

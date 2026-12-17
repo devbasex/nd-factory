@@ -104,6 +104,43 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
 });
 
+test("説明は、それぞれの欄のすぐ下に並び、幅からはみ出さない。非公開リポジトリでは公開リポジトリの説明を出さない（#940）", async ({ page }, testInfo) => {
+  const world = projectWorld();
+  const secret = (n: number, name: string, over: Record<string, unknown> = {}) => ({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${n}`, holder: "team", name, kind: "env", delivery: "always", has_value: true, ...over });
+  world.replies["session_secrets.list"] = listOf([secret(1, "ACME_REGISTRY_TOKEN"), secret(2, "ACME_API_KEY", { delivery: "ask" }), secret(3, `ACME_${"LONG_NAME_".repeat(12)}`, { has_value: false })]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  const note = dialog.locator('[data-part="public-note"]');
+  for (const isPrivate of [false, true]) {
+    world.replies["repositories.get"] = { ok: true, item: { project_id: PROJECT, repository: "acme/web", private: isPrivate } };
+    await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+    await expect(dialog.locator('[data-part="secrets"] [data-part="secrets-risk"]')).toBeVisible();
+    await expect(note).toHaveCount(isPrivate ? 0 : 1);
+    // 上から、欄・その説明の順に重ならずに並ぶ
+    const parts = [
+      dialog.locator('[data-part="repository"]'),
+      ...(isPrivate ? [] : [note]),
+      dialog.getByLabel("セッションの名前"),
+      dialog.getByText("作業フォルダの名前で表示します"),
+      dialog.getByLabel("ブランチ"),
+      dialog.locator('[data-part="branch-note"]'),
+      dialog.getByLabel("PC"),
+      dialog.locator('[data-part="secrets-given"]'),
+      dialog.locator('[data-part="secrets-ask"]'),
+      dialog.locator('[data-part="secrets-risk"]'),
+      dialog.locator('[data-part="secrets-missing"]'),
+    ];
+    const boxes = await Promise.all(parts.map((part) => part.evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }))));
+    boxes.slice(1).forEach((box, i) => expect(box.top).toBeGreaterThanOrEqual(boxes[i]!.bottom - 1));
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: testInfo.outputPath(`new-session-${isPrivate ? "private" : "public"}.png`) });
+    await dialog.locator('[data-part="secrets-missing"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`new-session-${isPrivate ? "private" : "public"}-end.png`) });
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+  }
+});
+
 test("NDF の認証の足りないマシンでは始められず、直す画面へ移れる", async ({ page }) => {
   const world = projectWorld();
   world.replies["ndf_auths.get"] = auths("github");
