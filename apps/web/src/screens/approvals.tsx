@@ -101,11 +101,11 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   return {
     ...base,
     badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
-    // 一覧から操作できない実行は、どこで対処するかを言う
-    blocks: isRun(about) && about.run === null ? "screens.approvals.blocks.elsewhere" : `screens.approvals.blocks.${about.type}`,
+    blocks: `screens.approvals.blocks.${about.type}`,
     issues: [],
     projectId: containerProject(item.place?.container_id),
-    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? (item.since ?? "") : "",
+    // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
+    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : "",
     approval: null,
   };
 }

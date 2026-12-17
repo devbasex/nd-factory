@@ -111,6 +111,7 @@ import sessionContainersStop from "@nd-factory/contracts/generated/dummy/session
 import sessionContainersDelete from "@nd-factory/contracts/generated/dummy/session_containers.delete.json";
 import sessionRunsContinue from "@nd-factory/contracts/generated/dummy/session_runs.continue.json";
 import sessionRunsDismiss from "@nd-factory/contracts/generated/dummy/session_runs.dismiss.json";
+import sessionQueueItemsDismiss from "@nd-factory/contracts/generated/dummy/session_queue_items.dismiss.json";
 import consultationsCreate from "@nd-factory/contracts/generated/dummy/consultations.create.json";
 import consultationsPush from "@nd-factory/contracts/generated/dummy/consultations.push.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
@@ -249,6 +250,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_containers.delete": sessionContainersDelete as DummyDoc,
   "session_runs.continue": sessionRunsContinue as DummyDoc,
   "session_runs.dismiss": sessionRunsDismiss as DummyDoc,
+  "session_queue_items.dismiss": sessionQueueItemsDismiss as DummyDoc,
   "consultations.create": consultationsCreate as DummyDoc,
   "consultations.push": consultationsPush as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,

@@ -82,6 +82,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "session_containers.delete": ONLINE,
   "session_runs.continue": ONLINE,
   "session_runs.dismiss": ONLINE,
+  "session_queue_items.dismiss": ONLINE,
   "consultations.create": ONLINE,
   "consultations.push": ONLINE,
   "ndf_auths.delete": ONLINE,

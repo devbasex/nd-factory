@@ -38,6 +38,10 @@ export type QueueEntry = {
   run: QueueRun | null;
   /** 失敗でなく、途中で中断した実行か。stop はセッションの停止、lost は進めていたプロセスが消えた（理由は分からない） */
   interrupted: "stop" | "lost" | null;
+  /** キューの項目が今の結果と理由で初めて届いた時刻（API が付ける）。キューに無い実行と、付ける前に届いた項目は null */
+  since: string | null;
+  /** キューの項目から作った行か。キューに無い実行は偽 */
+  planned: boolean;
 };
 
 export type QueueView = {
@@ -120,6 +124,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     waits: (item.waits ?? []).map((wait) => waitOf(wait, item.repo)),
     run,
     interrupted: null,
+    since: item.since ?? null,
+    planned: true,
   };
 }
 
@@ -138,6 +144,8 @@ function runEntry(run: QueueRun): QueueEntry {
     waits: [],
     run,
     interrupted: run.result === "lost" ? "lost" : run.interrupted === true ? "stop" : null,
+    since: null,
+    planned: false,
   };
 }
 
@@ -185,8 +193,21 @@ export function queueCounts(queue: SessionQueue | null, halted = false): { faile
   return { failed: groups.failed.length, running: groups.running.length, paused: groups.paused.length, blocked: groups.blocked.length, waiting: unknown ? null : groups.waiting.length };
 }
 
-/** 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は実行の最終更新 */
-export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & { machine_id: string; session_id: string; repo: string | null; step: string | null; since: string | null; continueProblem: string | null };
+/**
+ * 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は止まった時刻で、実行があればその最終更新、無ければ API が付けた
+ * キューの項目の初めて届いた時刻。run は実行の最終更新・止まった工程の ID・実行の理由で、実行が無ければ null
+ */
+export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & {
+  machine_id: string;
+  session_id: string;
+  repo: string | null;
+  step: string | null;
+  since: string | null;
+  run: { updatedAt: string; stepId: string | null; reason: string | null } | null;
+  /** キューの項目（リポジトリのディレクトリの名前・名前・理由）。対処済みにするときに指す。キューに無い実行は null */
+  item: { repo: string; name: string; reason: string | null } | null;
+  continueProblem: string | null;
+};
 
 /**
  * そのキューの、失敗したか中断して人の対処を待つ Issue。halted は queueView と同じ。Issue が閉じたか PR がマージされたものは除く
@@ -204,7 +225,9 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted =
     reason: entry.reason,
     interrupted: entry.interrupted,
     step: entry.run === null ? null : (stepNow(entry.run)?.label ?? null),
-    since: entry.run?.updated_at ?? null,
+    since: entry.run?.updated_at ?? entry.since,
+    run: entry.run === null ? null : { updatedAt: entry.run.updated_at, stepId: entry.run.step, reason: entry.run.reason },
+    item: entry.planned ? { repo: entry.repo, name: entry.name, reason: entry.reason } : null,
     continueProblem: entry.run?.continue_problem ?? null,
   }));
 }

@@ -652,6 +652,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_queue_items/dismiss",
+    "operation": "session_queue_items.dismiss",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/consultations/create",
     "operation": "consultations.create",
     "endpoint": "user"

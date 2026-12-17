@@ -882,6 +882,12 @@
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
+      "term": "対処済みにする",
+      "context": "execution",
+      "meaning": "続けられる実行の無い止まったキューの項目（リリースの失敗など）を、「承認待ち・問い合わせ」から外す操作。理由の違う失敗は、また出る。実行のある行を外すのは「一覧から削除」",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
       "term": "同時実行の上限",
       "context": "execution",
       "meaning": "同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない",
