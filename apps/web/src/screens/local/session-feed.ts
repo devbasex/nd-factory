@@ -7,6 +7,7 @@ import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts"
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { askingOf, failuresOf, isInterrupted, type QueueAsking, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
@@ -127,30 +128,16 @@ function useTeamPlaces({ client, io, online, teams, projects }: FeedSource, tick
   const attempt = repositories === null ? tick : 0;
   useEffect(() => {
     if (projects === null || !online) return;
-    let alive = true;
-    void readRepositories(client, projects).then(
-      (read) => {
-        if (alive && read !== null) setRepositories(read);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(readRepositories(client, projects), (read) => {
+      if (read !== null) setRepositories(read);
+    });
     // 端末のデータを開くと途中の送信が止まるので、開いた後にも読み直す
   }, [client, projects, online, device, attempt]);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("team-places", STATE_TARGET).then(
-      (found) => {
-        if (alive && found.kind === "value") setStored(found.value as TeamPlaces);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.readSnapshot("team-places", STATE_TARGET), (found) => {
+      if (found.kind === "value") setStored(found.value as TeamPlaces);
+    });
   }, [device]);
   useEffect(() => {
     if (device === null || teams === null || projects === null || repositories === null) return;

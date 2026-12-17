@@ -26,6 +26,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskConfirm, AskDialog } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
@@ -649,14 +650,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
   );
 
   useEffect(() => {
-    let alive = true;
-    void linkLogin.resume().then(
-      (next) => alive && settle(next),
-      () => alive && setNote("screens.me.failed"),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(linkLogin.resume(), settle, () => setNote("screens.me.failed"));
   }, [linkLogin, settle, setNote]);
 
   const run = async (send: () => Promise<void>) => {

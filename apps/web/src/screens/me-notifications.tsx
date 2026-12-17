@@ -10,6 +10,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 
 // R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかを選ぶ
 
@@ -79,16 +80,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const count = targets === null ? null : targets.length;
   useEffect(() => onCount?.(count), [count, onCount]);
-  useEffect(() => {
-    let alive = true;
-    void fingerprintHere().then(
-      (found) => alive && setHere(found),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [targets]);
+  useEffect(() => untilCleanup(fingerprintHere(), setHere), [targets]);
 
   const close = () => {
     setAdding(null);
