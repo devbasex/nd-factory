@@ -974,7 +974,7 @@ describe("会話の文", () => {
     expect(buttonNamed(host, "送る")?.title).toBe("Enter で送信・Shift+Enter で改行");
     world.session = sessionRow({ state: { kind: "working", at } });
     await advance(2000);
-    expect(textarea(host)?.placeholder).toContain("処理の後に届きます");
+    expect(textarea(host)?.placeholder).toContain("処理の合間に届きます");
     for (const over of [{ state: { kind: "ended", at } }, { place_state: "stopped" }]) {
       world.session = sessionRow(over);
       await advance(2000);
@@ -989,7 +989,7 @@ describe("会話の文", () => {
     const { host } = await openWith(world);
     const reasons = () => [...host.querySelectorAll('[data-part="delay"]')].map((p) => p.textContent);
     const cases: [Row, Row, string, string[]?][] = [
-      [{ kind: "working", at }, {}, "Claude が応答中です"],
+      [{ kind: "working", at }, {}, "Claude が応答中です。実行中のツールか応答が終わり次第渡します"],
       [{ kind: "waiting", at }, {}, "PC が受け取るのを待っています"],
       [{ kind: "asking", at }, {}, "質問への回答を待っています", ["q_1"]],
       // `ndf ask` の質問を待つ間は会話が止まらない（#763）

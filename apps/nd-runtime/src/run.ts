@@ -139,7 +139,7 @@ import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdate
 // 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
 // 会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読む（collect.ts）。画面で選んだ開発コンテナへは、それぞれに 1 回ずつ並べて打つ（dev-container-relay.ts）。PC のシェルで始めた会話は読まない。
 // Claude Code の問いが開いていることをハートビートで知らせ、画面の答えを受け取って hook へ渡し、通ったかを返す（questions.ts）。
-// 画面からの文は、会話の作業が終わるのを待ってから hook へ渡す（messages.ts）。
+// 画面からの文は、作業中ならツールの実行の切れ目で、止まっていればすぐに、hook が会話へ渡す（messages.ts）。
 // 会話ログには書かない。共有ディレクトリに書くのは、その答えと文と、収集コンテナの後片付け（消したコンテナのディレクトリだけを消す）だけ
 
 export { nextSend, pickBatch } from "./schedule.ts";

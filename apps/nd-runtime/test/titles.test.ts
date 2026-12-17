@@ -316,9 +316,11 @@ describe("今の状況のタイトル", () => {
     await w.poll();
     expect(w.calls).toEqual([]);
     const notice = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "nd-runtime hook wait": （nd-factory の画面から送った）\n見本: 画面からの話題\n</system-reminder>';
-    await appendFile(path, user(notice) + user("<command-name>/fix</command-name>\n<command-args>見本: 直す所</command-args>") + reply("見本"));
+    const midway = `${JSON.stringify({ type: "attachment", attachment: { type: "hook_additional_context", hookEvent: "PostToolBatch", content: ["（nd-factory の画面から送った）\n見本: 途中の話題"] } })}\n`;
+    await appendFile(path, user(notice) + midway + user("<command-name>/fix</command-name>\n<command-args>見本: 直す所</command-args>") + reply("見本"));
     await w.poll();
     expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 画面からの話題\n");
+    expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 途中の話題\n");
     expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 直す所\n");
     expect(w.calls[0]!.input).not.toContain("<");
   });

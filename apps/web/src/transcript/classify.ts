@@ -1,4 +1,4 @@
-import { readHookNotice } from "@nd-factory/contracts/hook-notice";
+import { readHookContext, readHookNotice } from "@nd-factory/contracts/hook-notice";
 import { isRelayPromptMark } from "@nd-factory/contracts/relay-prompt";
 import type { AssistantBlock, ImageRef, LineEntry, SourceLine, TaskNoticeStatus, ToolResult, ToolResultPart, UserPart } from "./types.ts";
 
@@ -225,6 +225,8 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
     return { ...base, kind: "internal", type };
   }
   if (type === "attachment" && isRelayPromptMark(obj["attachment"])) return { ...base, kind: "internal", type, relayPrompt: true };
+  const sent = type === "attachment" ? readHookContext(obj["attachment"]) : null;
+  if (sent !== null) return { ...base, kind: "human", text: sent, fromScreen: true };
   if (type !== null && (INTERNAL_TYPES.has(type) || type.startsWith(INTERNAL_TYPE_PREFIX))) return { ...base, kind: "internal", type };
   return { ...base, kind: "raw", reason: "unknown_type", type, text };
 }

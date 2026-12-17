@@ -40,7 +40,7 @@ const sent = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_
 
 test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の変換中の Enter では送らない", async ({ page }) => {
   const world = await openChat(page, 1);
-  await expect(field(page)).toHaveAttribute("placeholder", /処理の後に届きます/);
+  await expect(field(page)).toHaveAttribute("placeholder", /処理の合間に届きます/);
   const before = (await field(page).boundingBox())!.height;
   await field(page).focus();
   await page.keyboard.type("one");

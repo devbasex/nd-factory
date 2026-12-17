@@ -114,6 +114,15 @@ describe("classifyLine の hook の知らせ", () => {
     expect(entryOf(notice(output))).toMatchObject({ kind: "internal", type: "user" });
   });
 
+  it("応答の途中に渡した文の行も、送った文のとおりの human になる。印が頭に無い行と、ほかの hook の行は内部の行のまま（#1023）", () => {
+    const attached = (content: string, hookEvent = "PostToolBatch") =>
+      classifyLine(sourceLine(JSON.stringify({ type: "attachment", uuid: "u-a", attachment: { type: "hook_additional_context", hookEvent, content: [content] } })));
+    const sent = "（nd-factory の画面から ops が送った）\n見本: 1 行目\n2 行目";
+    expect(attached(sent)).toMatchObject({ kind: "human", text: "見本: 1 行目\n2 行目", fromScreen: true });
+    expect(attached(`見本: ほかの文\n${sent}`)).toMatchObject({ kind: "internal", type: "attachment" });
+    expect(attached(sent, "SessionStart")).toMatchObject({ kind: "internal", type: "attachment" });
+  });
+
   it("包みの無い発言は、印の文字を含んでいても元の文のまま", () => {
     const text = "（nd-factory の画面から送った）\n見本: 端末で打った文";
     const entry = entryOf(text);

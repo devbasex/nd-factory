@@ -2655,7 +2655,7 @@
       "sent": "Message sent",
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
-      "placeholderQueued": "Reply (sent after this work)",
+      "placeholderQueued": "Reply (sent between steps)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "stopped": "This session is stopped. Resume it to continue the conversation",
@@ -2664,9 +2664,9 @@
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",
         "paused": "Your machine is paused. The message is delivered when you resume it",
-        "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer and the response ends",
+        "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer",
         "terminal": "Claude Code is stopped at a confirmation screen, so the message has not reached it yet. Answer in the terminal and the message is delivered",
-        "working": "Claude is still responding. The message is delivered when it finishes",
+        "working": "Claude is still responding. The message is delivered when the running tool or the response finishes",
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
