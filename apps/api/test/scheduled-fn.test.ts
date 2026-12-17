@@ -102,7 +102,7 @@ function harness(extra: Partial<ScheduledDeps> = {}, nowMs: number = NOW): Harne
     log,
     remainingMs: () => 60_000,
     buildRetire: fakeBuildRetire(),
-    failLanes: async () => {},
+    closeApprovals: async () => {},
     settleTransfers: async () => {},
     closeConnection: async (connectionId) => {
       closed.push(connectionId);
@@ -418,6 +418,70 @@ describe("purgeDeletedUsers", () => {
     seedUserMark(h.table, USER, NOW - 3 * DAY_MS);
     expect(await purgeDeletedUsers(h.deps)).toEqual({ pulled: 1, retired: 0, done: 1, left: 0, overdue: 0 });
     expect(h.records().some((r) => r["level"] === "error")).toBe(false);
+  });
+});
+
+// NOTE: 現状固定（#801 のリファクタリングの前に、削除待ちの対象を順に消す 2 つの仕事の分岐を固定する）。根拠は仕様でなく今の出力
+describe("削除待ちの対象を順に消す仕事の分岐（現状固定）", () => {
+  // 索引に載るが、ID の形が違う削除待ちの行
+  const seedBadMark = (table: FakeTable, sk: "PURGE" | "PURGE_USER", column: "machine_id" | "user_id"): void => {
+    table.seed("local", { pk: `BAD#${sk}`, sk, schema_version: 1, purge_pending: "1", [column]: "not-an-id" });
+  };
+  // 索引から引いた後に、削除待ちの行が別の回で消えた形（強い整合の get が null を返す）
+  const markGone = (db: Db, sk: string): Db => ({
+    ...db,
+    async get(tbl, key, consistent) {
+      if (key.sk === sk) return null;
+      return db.get(tbl, key, consistent);
+    },
+  });
+
+  it("purgeRetiredMachines: ID の形が違う行は残る数に、削除待ちの行が消えていれば消し終えた数に数える", async () => {
+    const bad = harness();
+    seedBadMark(bad.table, "PURGE", "machine_id");
+    expect(await purgeRetiredMachines(bad.deps)).toEqual({ pulled: 1, done: 0, left: 1, overdue: 0 });
+    expect(bad.table.transactions).toEqual([]);
+
+    const gone = harness();
+    seedFlag(gone.table, M1, USER, NOW - 3 * DAY_MS);
+    seedConversation(gone.table, M1, 1);
+    expect(await purgeRetiredMachines({ ...gone.deps, db: markGone(gone.deps.db, "PURGE") })).toEqual({ pulled: 1, done: 1, left: 0, overdue: 0 });
+    expect(rowsOf(gone.table, `MACHINE#${M1}`)).toHaveLength(5);
+  });
+
+  it("purgeRetiredMachines: 途中の失敗の名前を info と error の failures に出す", async () => {
+    const h = harness();
+    seedFlag(h.table, M1, USER, NOW - DAY_MS - 1);
+    seedConversation(h.table, M1, 1);
+    expect(await purgeRetiredMachines({ ...h.deps, db: failingWrites(h.deps.db, { nth: 1, from: true }) })).toEqual({ pulled: 1, done: 0, left: 1, overdue: 1 });
+    expect(h.records().map((r) => [r["level"], r["failures"]])).toEqual([
+      ["info", ["WriteUnavailableError"]],
+      ["error", ["WriteUnavailableError"]],
+    ]);
+  });
+
+  it("purgeDeletedUsers: ID の形が違う行は残る数に、削除待ちの行が消えていれば消し終えた数に数える", async () => {
+    const bad = harness();
+    seedBadMark(bad.table, "PURGE_USER", "user_id");
+    expect(await purgeDeletedUsers(bad.deps)).toEqual({ pulled: 1, retired: 0, done: 0, left: 1, overdue: 0 });
+    expect(bad.table.transactions).toEqual([]);
+
+    const gone = harness();
+    seedOwner(gone.table, USER, [{ id: M1 }]);
+    seedUserMark(gone.table, USER, NOW - 3 * DAY_MS);
+    expect(await purgeDeletedUsers({ ...gone.deps, db: markGone(gone.deps.db, "PURGE_USER") })).toEqual({ pulled: 1, retired: 0, done: 1, left: 0, overdue: 0 });
+    expect(gone.table.row("local", { pk: `USER#${USER}`, sk: `MACHINE#${M1}` })).toMatchObject({ state: "online" });
+  });
+
+  it("purgeDeletedUsers: 途中の失敗の名前を info と error の failures に出す", async () => {
+    const h = harness();
+    seedOwner(h.table, USER, [{ id: M1 }]);
+    seedUserMark(h.table, USER, NOW - DAY_MS - 1);
+    expect(await purgeDeletedUsers({ ...h.deps, db: failingWrites(h.deps.db, { nth: 1, from: true }) })).toEqual({ pulled: 1, retired: 0, done: 0, left: 1, overdue: 1 });
+    expect(h.records().map((r) => [r["level"], r["failures"]])).toEqual([
+      ["info", ["WriteUnavailableError"]],
+      ["error", ["WriteUnavailableError"]],
+    ]);
   });
 });
 

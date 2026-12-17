@@ -19,6 +19,8 @@ const READY_AUTHS: NdfAuths = {
     { kind: "claude", name: "main", state: "ready", usage_percent: 10, resets_at: null },
   ],
   reported_at: "2026-01-03T00:00:00.000Z",
+  running_sessions: 0,
+  unused: [],
   logins: [],
 };
 

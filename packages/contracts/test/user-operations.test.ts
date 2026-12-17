@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type OperationDef, withoutOnceOnly } from "../src/operation.ts";
 import { operationByName } from "../src/operations/index.ts";
 
-// 自分の設定（R14）の操作の形（#28 の受け入れ条件 16）
+// アカウントの設定（R14）の操作の形（#28 の受け入れ条件 16）
 
 const UUID = "01935b4e-7c2a-7d10-8f3e-00000000f001";
 const PROJECT = `prj_${UUID}`;
@@ -152,6 +152,9 @@ describe("サインインの操作の形（#4）", () => {
     }
     expect(accepts("sessions.create", { idempotency_key: UUID })).toBe(true);
     expect(accepts("sessions.create", {})).toBe(false);
+    // 「新しく始める」の印は真だけを受ける（#720）
+    expect(accepts("sessions.create", { idempotency_key: UUID, start_new: true })).toBe(true);
+    expect(accepts("sessions.create", { idempotency_key: UUID, start_new: false })).toBe(false);
     expect(accepts("sessions.delete", {})).toBe(true);
     expect(accepts("login_links.create", { idp: "github", idempotency_key: UUID })).toBe(true);
     expect(accepts("login_links.create", { idp: "gitlab", idempotency_key: UUID })).toBe(false);

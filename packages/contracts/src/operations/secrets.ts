@@ -1,0 +1,155 @@
+import { z } from "zod";
+import { idOf } from "../ids.ts";
+import { itemWith, okItem, okList } from "../operation.ts";
+import { uuid as uuidValue } from "../rows/common.ts";
+import { secretDelivery, secretDescription, secretHolderId, secretKind, secretName } from "../rows/secrets.ts";
+import { githubRepo } from "../values.ts";
+import { at, version } from "./fields.ts";
+import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { pageItem } from "./paging.ts";
+import { list, one, PROJECT_A, uuid } from "./samples.ts";
+import { TEAM_A } from "./team-scope.ts";
+
+// F44: シークレットの登録（docs/nd-factory/detail/secrets.md の「登録する操作」）。値は入力欄にだけあり、結果の形・見本・生成物には現れない
+const { read, human } = ownedBy("#754");
+
+// 置き場。認可は project_id か team_id のある要素を、そのプロジェクトかチームの席で照らす。利用者の置き場は本人だけで、ID を受けない
+const USER = { holder: z.literal("user") };
+const PROJECT = { holder: z.literal("project"), project_id: idOf("prj") };
+const TEAM = { holder: z.literal("team"), team_id: idOf("team") };
+
+// 一覧の行。値はあるかどうかだけを返し、末尾・長さ・ハッシュのような、値を当てる手掛かりを返さない
+const secretItem = z.strictObject({
+  secret_id: idOf("sec"),
+  holder_id: secretHolderId,
+  name: secretName,
+  kind: secretKind,
+  delivery: secretDelivery,
+  description: secretDescription.nullable(),
+  // 渡すプロジェクトのうち、今見えるもの。置き場がプロジェクトなら null
+  project_ids: z.array(idOf("prj")).nullable(),
+  has_value: z.boolean(),
+  updated_by: idOf("usr"),
+  updated_at: at,
+  version,
+});
+type SecretItem = z.infer<typeof secretItem>;
+
+const secret = (n: number, over: Partial<SecretItem>): SecretItem => ({
+  secret_id: `sec_${uuid(0xf400 + n)}`,
+  holder_id: TEAM_A,
+  name: "ACME_REGISTRY_TOKEN",
+  kind: "env",
+  delivery: "always",
+  description: null,
+  project_ids: [PROJECT_A],
+  has_value: true,
+  updated_by: `usr_${uuid(1)}`,
+  updated_at: "2026-01-01T00:00:00.000Z",
+  version: 1,
+  ...over,
+});
+const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask", description: "社内のレジストリの設定" })];
+
+// 値の長さはバイトで数えるため、ここでは文字の数だけを見て、正しい上限は操作が照らす。環境変数に入れられない NUL は受けない
+// eslint-disable-next-line no-control-regex
+const value = z.string().min(1).max(4096).regex(/^[^\u0000]*$/);
+
+const common = { kind: secretKind, delivery: secretDelivery, description: secretDescription.optional() };
+const projects = { project_ids: z.array(idOf("prj")).max(100) };
+
+// 値を省けるのは置き場がプロジェクトのときだけ。要る名前を知らせるための、値の無いシークレットになる
+const CREATE_FIELDS = z.discriminatedUnion("holder", [
+  z.strictObject({ ...USER, name: secretName, ...common, ...projects, value }),
+  z.strictObject({ ...PROJECT, name: secretName, ...common, value: value.optional() }),
+  z.strictObject({ ...TEAM, name: secretName, ...common, ...projects, value }),
+]);
+
+// 値のほかは送った内容で置き換える。値を省くと前の値のまま。名前は変えられない
+const UPDATE_FIELDS = z.discriminatedUnion("holder", [
+  z.strictObject({ ...USER, ...common, ...projects, value: value.optional() }),
+  z.strictObject({ ...PROJECT, ...common, value: value.optional() }),
+  z.strictObject({ ...TEAM, ...common, ...projects, value: value.optional() }),
+]);
+
+const TARGET_FIELDS = z.discriminatedUnion("holder", [z.strictObject(USER), z.strictObject(PROJECT), z.strictObject(TEAM)]);
+
+const AUDITED = { auditKeys: ["secret_id", "project_id", "team_id"] };
+
+const VALUE_REASONS = [
+  { code: "value_too_long", status: 400, when: "always" },
+  // 長く使えるクラウドのキー
+  { code: "cloud_key_not_allowed", status: 400, when: "always" },
+] as const;
+
+// 始めるセッションに渡せるシークレットの一覧の行。同じ名前は、勝つ 1 つだけを返す
+const sessionSecretItem = z.strictObject({
+  secret_id: idOf("sec"),
+  holder: z.enum(["user", "project", "team"]),
+  name: secretName,
+  kind: secretKind,
+  // このリポジトリでの渡し方。公開リポジトリか、公開かどうかが分からなければ ask にする
+  delivery: secretDelivery,
+  // どの置き場にも値が無ければ false
+  has_value: z.boolean(),
+});
+const sessionSecret = (n: number, over: Partial<z.infer<typeof sessionSecretItem>>): z.infer<typeof sessionSecretItem> => ({
+  secret_id: `sec_${uuid(0xf400 + n)}`,
+  holder: "team",
+  name: "ACME_REGISTRY_TOKEN",
+  kind: "env",
+  delivery: "always",
+  has_value: true,
+  ...over,
+});
+
+// その人のセッションへ渡したことのある、プロジェクトとチームのシークレット
+const givenSecretItem = z.strictObject({ secret_id: idOf("sec"), name: secretName, given_at: at });
+
+export const SECRET_OPERATIONS = [
+  read("secrets.list", ["F44"], {
+    item: itemWith(TARGET_FIELDS, pageItem),
+    result: okList(secretItem),
+    rowId: "secret_id",
+    examples: { normal: [list(SECRETS)], edge: [list([secret(3, { holder_id: PROJECT_A, project_ids: null, has_value: false })])] },
+  }),
+  human("secrets.create", ["F44"], "secrets.list", { ...IDEMPOTENT, ...AUDITED, secretInput: true }, {
+    fields: CREATE_FIELDS,
+    item: itemWith(CREATE_FIELDS, { idempotency_key: uuidValue }),
+    sameTarget: "item",
+    secretFields: ["value"],
+    result: okItem(secretItem),
+    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, ...VALUE_REASONS],
+    examples: { normal: [one(secret(4, { name: "ACME_API_KEY" }))], edge: [] },
+  }),
+  human("secrets.update", ["F44"], "secrets.list", { ...AUDITED, secretInput: true }, {
+    fields: UPDATE_FIELDS,
+    item: itemWith(UPDATE_FIELDS, { secret_id: idOf("sec"), version }),
+    sameTarget: ["secret_id"],
+    result: okItem(secretItem),
+    reasons: VALUE_REASONS,
+    examples: { normal: [one({ ...SECRETS[0]!, delivery: "ask", version: 2 })], edge: [] },
+  }),
+  human("secrets.delete", ["F44"], "secrets.list", AUDITED, {
+    item: itemWith(TARGET_FIELDS, { secret_id: idOf("sec"), version }),
+    sameTarget: ["secret_id"],
+    result: okItem(z.strictObject({ secret_id: idOf("sec") })),
+    examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id })], edge: [] },
+  }),
+  read("session_secrets.list", ["F44"], {
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo }),
+    result: okList(sessionSecretItem),
+    rowId: "secret_id",
+    examples: {
+      normal: [list([sessionSecret(1, {}), sessionSecret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask" }), sessionSecret(3, { name: "ACME_DATABASE_URL", holder: "project", has_value: false })])],
+      edge: [list([])],
+    },
+  }),
+  // 席を外す前の確認が出す。チームの持ち主だけが読める
+  read("given_secrets.list", ["F44"], {
+    item: z.strictObject({ team_id: idOf("team"), user_id: idOf("usr"), ...pageItem }),
+    result: okList(givenSecretItem),
+    rowId: "secret_id",
+    examples: { normal: [list([{ secret_id: SECRETS[0]!.secret_id, name: SECRETS[0]!.name, given_at: "2026-01-02T23:00:00.000Z" }])], edge: [list([])] },
+  }),
+] as const;

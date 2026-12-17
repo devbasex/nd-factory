@@ -44,7 +44,7 @@ function world() {
   const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, (line) => lines.push(line));
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: { ...createAuditHandlers(), ...createProjectHandlers({ clock, github: null, webOrigin: "https://app.example.com", visibleProjects: async () => [], stopSprints: async () => {} }) },
+    handlers: { ...createAuditHandlers(), ...createProjectHandlers({ clock, github: null, webOrigin: "https://app.example.com", visibleProjects: async () => [], isPrivateRepository: async () => false }) },
     scope: createApiScope(table.db),
     auth: {} as AuthSetup,
     db: table.db,
@@ -131,6 +131,12 @@ describe("操作の記録を読む（S11-1）", () => {
     expect(items.map((r) => r.record_id)).toEqual([newest, middle, oldest]);
     expect(items[1]).toMatchObject({ entry: "mcp", actor: { kind: "delegation", user_id: MEMBER, display_name: "name-member", delegation_id: id("dlg", 9), client_name: "acme-agent" } });
     expect(items[2]).toMatchObject({ entry: "scheduled", actor: { kind: "system" } });
+  });
+
+  it("廃止したスプリントの操作の前の記録も、操作の名前と結果のまま読める（#632）", async () => {
+    const w = world();
+    const auditId = w.seed(1, { operation: "sprints.create", target_ids: [`spr_${uuid(0x77)}`] });
+    expect((await w.list(human(OWNER))).items).toEqual([expect.objectContaining({ record_id: auditId, operation: "sprints.create", target: `spr_${uuid(0x77)}`, result: { outcome: "ok", status: 200, reasons: [] } })]);
   });
 
   it("複数のプロジェクトへの要求は、要素の行から 1 件に組む", async () => {

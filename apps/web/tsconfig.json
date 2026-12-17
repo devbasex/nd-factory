@@ -23,6 +23,7 @@
     "e2e/**/*.ts",
     "scripts/**/*.ts",
     "vite.config.ts",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "playwright.speed.config.ts"
   ]
 }

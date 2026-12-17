@@ -13,7 +13,7 @@ describe("操作の区分の表", () => {
   it("確定待ちは照合の値を持ち、冪等キーを受けないのは 3 つ", () => {
     expect(operationClassOf("approvals.answer")).toEqual({ class: "confirm", check: ["version", "material_digest"] });
     const keyless = writes.filter((o) => operationClassOf(o.name).class === "confirm" && !o.idempotencyKey);
-    expect(keyless.map((o) => o.name).sort()).toEqual(["project_transfers.accept", "project_transfers.delete", "projects.close"]);
+    expect(keyless.map((o) => o.name).sort()).toEqual(["project_transfers.accept", "project_transfers.delete", "projects.archive"]);
   });
 
   it("冪等キーを受けないキャッシュして送るは、送り直してよい種類", () => {

@@ -3,7 +3,7 @@ import { addRange, closeRange, sentUpTo, nextPause, rangeKeyOf, writtenWhilePaus
 import type { PausedRange, TranscriptRecord } from "../src/state.ts";
 
 const record = (over: Partial<TranscriptRecord> = {}): TranscriptRecord => ({
-  container_id: "host",
+  container_id: "c0",
   path: "/home/u/.claude/projects/-work-app/log.jsonl",
   session_id: "w-a",
   file_id: "0123456789abcdef-0",
@@ -15,13 +15,13 @@ const record = (over: Partial<TranscriptRecord> = {}): TranscriptRecord => ({
   last_sent_at: 0,
   ...over,
 });
-const range = (start: number, end: number | null, over: Partial<PausedRange> = {}): PausedRange => ({ container_id: "host", name: "log.jsonl", start, end, ...over });
+const range = (start: number, end: number | null, over: Partial<PausedRange> = {}): PausedRange => ({ container_id: "c0", name: "log.jsonl", start, end, ...over });
 const present = (size: number, ino = 10): LogProbe => ({ kind: "present", ino, size });
 
 describe("rangeKeyOf", () => {
   it("置き場とファイル名だけで決まり、アカウントの切り替えの写しは同じ値になる", () => {
-    const a = rangeKeyOf("host", "/home/u/.claude/projects/-work-app/log.jsonl");
-    expect(rangeKeyOf("host", "/home/u/.claude/ndf/accounts/a1/projects/-work-app/log.jsonl")).toEqual(a);
+    const a = rangeKeyOf("c0", "/home/u/.claude/projects/-work-app/log.jsonl");
+    expect(rangeKeyOf("c0", "/home/u/.claude/ndf/accounts/a1/projects/-work-app/log.jsonl")).toEqual(a);
     expect(rangeKeyOf("c1", "/home/u/.claude/projects/-work-app/log.jsonl")).not.toEqual(a);
   });
 });
@@ -87,7 +87,7 @@ describe("closeRange", () => {
 });
 
 describe("nextPause", () => {
-  const key = rangeKeyOf("host", "/x/log.jsonl");
+  const key = rangeKeyOf("c0", "/x/log.jsonl");
   it("範囲の中なら送らない範囲、範囲の前ならそこまでの本文、範囲の後ろなら制限なしにする", () => {
     const ranges = [range(10, 20), range(30, 40)];
     expect(nextPause(ranges, key, 0)).toEqual({ kind: "until", limit: 10, end: 20 });

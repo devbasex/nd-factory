@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { type CSSProperties, type ReactNode, useState } from "react";
+import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
+import { SideDivider } from "./side-divider.tsx";
+import { SIDE_WIDTH } from "./side-width.ts";
 
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
@@ -12,8 +14,12 @@ export type AppFrameProps = {
   search: ReactNode;
   // ヘッダーのベル（自分の対応を待つものの一覧）
   bell: ReactNode;
-  // 左の列（セッションの一覧とアカウント欄）
+  // 左ペイン（セッションの一覧とアカウント欄）
   side: ReactNode;
+  // 左ペインの開閉と幅（px）。スマートフォンの幅では CSS が使わない
+  sidePane: { open: boolean; width: number; setWidth: (width: number) => void };
+  // 左ペインの上端に置く、開閉する操作。閉じている間は、これだけを本文の左の細い列に残す
+  sideControls: ReactNode;
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
   banner?: ReactNode;
@@ -29,19 +35,18 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, bell, side, bar, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, bell, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
   const { t } = useI18n();
+  // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
+  const [dragging, setDragging] = useState<number | null>(null);
+  const width = dragging ?? sidePane.width;
+  const onList = useLocation().pathname === routePath("R2");
   return (
-    <div className="nd-frame" data-view={view}>
+    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
       <header className="nd-header">
-        <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
-          <Icon>
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </Icon>
-        </Link>
         <Link className="nd-logo" to={routePath("R2")} aria-label={t("app.name")} data-nav="home">
           <svg viewBox="0 0 512 512" aria-hidden="true">
             <rect width="512" height="512" rx="96" />
@@ -52,8 +57,23 @@ export function AppFrame({ view, teams, search, bell, side, bar, banner, childre
         {teams}
         {search}
         {bell}
+        {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
+        {onList ? null : (
+          <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
+            <Icon>
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </Icon>
+            <span data-label="long">{t("nav.list")}</span>
+            {/* 会話では、モデルとコンテキストの行と同じ 1 行に並べるので短くする */}
+            <span data-label="short">{t("nav.listShort")}</span>
+          </Link>
+        )}
       </header>
-      <div className="nd-side">{side}</div>
+      <div className="nd-side" id="side">
+        <div className="nd-side-controls">{sideControls}</div>
+        {side}
+        <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
+      </div>
       <div className="nd-body">
         {banner}
         <main id="main" tabIndex={-1}>

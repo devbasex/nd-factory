@@ -5,39 +5,50 @@ import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
+import { activeSessions, stopTransferSessions } from "../local/project-sessions.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
-import { readTeam } from "../teams/teams.ts";
-import type { ProjectModuleDeps, StopSprints } from "./index.ts";
-import { type Loaded, loadProject, ownedProject, ownedTeam } from "./rows.ts";
+import { isSolo, readTeam } from "../teams/teams.ts";
+import type { ProjectModuleDeps } from "./index.ts";
+import { primaryClaim } from "./primary-repository.ts";
+import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
 
-// project_transfers.list・create・accept・delete と projects.close、定期の処理が呼ぶ移しの続き。
+// project_transfers.list・create・accept・delete と projects.archive、定期の処理が呼ぶ移しの続き。
 // 流れは docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」にある
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
-type Transfer = { readonly id: string; readonly toTeamId: Id<"team">; readonly confirmedBy: string; readonly createdAt: string; readonly state: "stopping" | "waiting" | "withdrawn" };
+type Transfer = { readonly id: string; readonly toTeamId: Id<"team">; readonly confirmedBy: string; readonly createdAt: string; readonly withdrawn: boolean };
 
-// 移しの途中の状態。止め終えたかは、終わっていないスプリントの数で決まる
 function transferOf(row: ProjectRow): Transfer | null {
   const { transfer_in_progress: id, transfer_to_team_id: toTeamId, transfer } = row;
   if (id === undefined || toTeamId === undefined || transfer === undefined) return null;
-  const state = transfer.withdrawn_at !== undefined ? "withdrawn" : row.running_sprints > 0 ? "stopping" : "waiting";
-  return { id, toTeamId: toTeamId as Id<"team">, confirmedBy: transfer.confirmed_by, createdAt: transfer.created_at, state };
+  return { id, toTeamId: toTeamId as Id<"team">, confirmedBy: transfer.confirmed_by, createdAt: transfer.created_at, withdrawn: transfer.withdrawn_at !== undefined };
 }
+
+// 移しの途中の状態。止め終えたかは、動いているセッションの数で決まる
+const stateOf = (transfer: Transfer, running: number): "stopping" | "waiting" | "withdrawn" => (transfer.withdrawn ? "withdrawn" : running > 0 ? "stopping" : "waiting");
+
+const runningOf = async (db: Db, row: ProjectRow): Promise<number> => (await activeSessions(db, row)).length;
 
 const teamNameOf = async (db: Db, teamId: Id<"team">): Promise<string> => (await readTeam(db, teamId))?.row.name ?? teamId;
 
-export async function transferViewOf(db: Db, row: ProjectRow) {
+export async function transferViewOf(db: Db, row: ProjectRow, running: number) {
   const transfer = transferOf(row);
   if (transfer === null) return null;
-  return { transfer_id: transfer.id, to_team_id: transfer.toTeamId, to_team_name: await teamNameOf(db, transfer.toTeamId), state: transfer.state, created_at: transfer.createdAt };
+  return { transfer_id: transfer.id, to_team_id: transfer.toTeamId, to_team_name: await teamNameOf(db, transfer.toTeamId), state: stateOf(transfer, running), created_at: transfer.createdAt };
 }
 
 // 移しの列を外した行
 function withoutTransfer(row: ProjectRow): ProjectRow {
   const { transfer_in_progress: _id, transfer_pending: _pending, transfer_to_team_id: _to, transfer: _transfer, ...rest } = row;
   return rest;
+}
+
+// 受け入れた後の行。前のチームの共有文書を新しいチームに黙って見せないよう、置き場も外す
+function accepted(row: ProjectRow, teamId: Id<"team">, assignId: string): ProjectRow {
+  const { shared_documents: _place, ...rest } = withoutTransfer(row);
+  return { ...rest, current_team_id: teamId, current_assign_id: assignId };
 }
 
 // 割り当てを外した行
@@ -75,18 +86,18 @@ export const transfersListHandler =
     const incoming = (await transferring(ctx.db, item.team_id)).flatMap(({ row }) => {
       const transfer = transferOf(row);
       const from = row.current_team_id as Id<"team"> | undefined;
-      return transfer === null || transfer.state === "withdrawn" || from === undefined ? [] : [{ row, transfer, state: transfer.state, from }];
+      return transfer === null || transfer.withdrawn || from === undefined ? [] : [{ row, transfer, from }];
     });
     const page = pageOf(incoming, (i) => i.transfer.id, item);
     const items = await Promise.all(
-      page.items.map(async ({ row, transfer, state, from }) => ({
+      page.items.map(async ({ row, transfer, from }) => ({
         transfer_id: transfer.id,
         project_id: row.project_id,
         project_name: row.name,
         from_team_id: from,
         from_team_name: await teamNameOf(ctx.db, from),
         to_team_id: transfer.toTeamId,
-        state,
+        state: stateOf(transfer, await runningOf(ctx.db, row)),
         version: row.version,
         created_at: transfer.createdAt,
       })),
@@ -94,11 +105,11 @@ export const transfersListHandler =
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
-// 差し替えと移しの途中は、次の移しも閉じるも始めない（I20）
+// 差し替えと移しの途中は、次の移しもアーカイブも始めない（I20）
 const blockedBy = (row: ProjectRow): string | null =>
   row.progress_db_rotation_pending ? "credential_rotation_in_progress" : row.transfer_in_progress !== undefined ? "project_transfer_in_progress" : null;
 
-// 移しの印を先に書き、確定した後にスプリントを止める。逆の順では、間に始まったスプリントが停止から漏れる
+// 移しの印を先に書き、確定した後にセッションを止める。逆の順では、間に始まったセッションが停止から漏れる
 export const transfersCreateHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -112,37 +123,43 @@ export const transfersCreateHandler =
     if (item.to_team_id === owned.teamId) return refuse(400, "item_invalid");
     // 席の無いチームは、無いチームと同じ応答にする
     if ((await seatOf(ctx.db, item.to_team_id, owned.person)) === null) return refuse(404, "not_found");
+    if ((await isSolo(ctx.db, owned.teamId)) || (await isSolo(ctx.db, item.to_team_id))) return refuse(409, "team_solo");
     const transferId = newId("trf", deps.clock);
     const now = deps.clock.iso();
     const next: ProjectRow = { ...row, transfer_in_progress: transferId, transfer_pending: TRANSFER_PENDING, transfer_to_team_id: item.to_team_id, transfer: { confirmed_by: owned.person, created_at: now } };
     return {
       result: { ok: true, item: { transfer_id: transferId, project_id: item.project_id } },
       writes: [replaceProject(owned.project, next), owned.seatCheck],
-      afterCommit: () => deps.stopSprints(ctx.db, { project_id: item.project_id, transfer_id: transferId }, now, deps.log),
+      afterCommit: () => stopTransferSessions(ctx.db, { project_id: item.project_id, transfer_id: transferId }, now, deps.log),
     };
   };
 
-// 止め終えていることを、割り当ての差し替えと同じ条件つきの書き込みで照らす
+// 移す間はセッションを始められないので、止め終えたことを読んだ後に、同じ移しの途中であることを割り当ての差し替えの条件で照らす
 export const transfersAcceptHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as { readonly transfer_id: string; readonly team_id: Id<"team">; readonly version: number };
     const owned = await ownedTeam(ctx, item.team_id);
     if (!owned.ok) return owned.refused;
+    if (await isSolo(ctx.db, item.team_id)) return refuse(409, "team_solo");
     const project = (await transferring(ctx.db, item.team_id)).find((p) => p.row.transfer_in_progress === item.transfer_id);
     const transfer = project === undefined ? null : transferOf(project.row);
-    if (project === undefined || transfer === null || transfer.state === "withdrawn") return refuse(404, "not_found");
-    if (transfer.state === "stopping") return refuse(409, "state_mismatch");
+    if (project === undefined || transfer === null || transfer.withdrawn) return refuse(404, "not_found");
+    if ((await runningOf(ctx.db, project.row)) > 0) return refuse(409, "state_mismatch");
     if (project.row.version !== item.version) return refuse(409, "version_mismatch");
-    const assignId = newIdempotencyKey(deps.clock);
     const projectId = project.row.project_id;
+    const primary = (await repositoriesOf(ctx.db, projectId)).find((r) => r.row.primary);
+    if (primary === undefined) throw new Error("主のリポジトリが無いプロジェクト");
+    const claim = await primaryClaim(ctx, { teamId: item.team_id, githubRepo: primary.row.github_repo, projectId });
+    if (claim === null) return refuse(409, "primary_repository_taken");
+    const assignId = newIdempotencyKey(deps.clock);
     const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: item.team_id, confirmed_by: transfer.confirmedBy, accepted_by: owned.person, confirmed_at: deps.clock.iso() });
-    const stopped = cond.and(cond.eq("transfer_in_progress", item.transfer_id), cond.eq("running_sprints", 0));
     return {
       result: { ok: true, item: { transfer_id: item.transfer_id, project_id: projectId } },
       writes: [
-        replaceProject(project, { ...withoutTransfer(project.row), current_team_id: item.team_id, current_assign_id: assignId }, stopped),
+        replaceProject(project, accepted(project.row, item.team_id, assignId), cond.eq("transfer_in_progress", item.transfer_id)),
         putIfAbsent({ table: "projects", item: assignment, onConflict: "state_mismatch" }),
+        claim,
         owned.seatCheck,
       ],
     };
@@ -157,37 +174,38 @@ export const transfersDeleteHandler =
     if (!owned.ok) return owned.refused;
     const { row } = owned.project;
     const transfer = transferOf(row);
-    if (transfer === null || transfer.id !== item.transfer_id || transfer.state === "withdrawn") return refuse(409, "state_mismatch");
+    if (transfer === null || transfer.id !== item.transfer_id || transfer.withdrawn) return refuse(409, "state_mismatch");
     if (row.version !== item.version) return refuse(409, "version_mismatch");
-    const next = transfer.state === "waiting" ? withoutTransfer(row) : { ...row, transfer: { confirmed_by: transfer.confirmedBy, created_at: transfer.createdAt, withdrawn_at: deps.clock.iso() } };
+    const next = (await runningOf(ctx.db, row)) === 0 ? withoutTransfer(row) : { ...row, transfer: { confirmed_by: transfer.confirmedBy, created_at: transfer.createdAt, withdrawn_at: deps.clock.iso() } };
     return { result: { ok: true, item: { transfer_id: item.transfer_id, project_id: item.project_id } }, writes: [replaceProject(owned.project, next), owned.seatCheck] };
   };
 
-// 今の割り当てを外す。割り当ての無いプロジェクトは、どのチームからも見えない。オーガナイザー（#10）はまだ無いので照らさない
-export const projectsCloseHandler =
+// 今の割り当てを外す。数えた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/containers.ts の startable）。
+// 割り当ての無いプロジェクトは、どのチームからも見えない。オーガナイザー（#10）はまだ無いので照らさない
+export const projectsArchiveHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as { readonly project_id: string; readonly version: number };
     const owned = await ownedProject(ctx, item.project_id);
     if (!owned.ok) return owned.refused;
     const { row } = owned.project;
-    const blocked = blockedBy(row) ?? (row.running_sprints > 0 ? "sprints_not_finished" : null);
+    const blocked = blockedBy(row) ?? ((await runningOf(ctx.db, row)) > 0 ? "sessions_not_stopped" : null);
     if (blocked !== null) return refuse(409, blocked);
     if (row.version !== item.version) return refuse(409, "version_mismatch");
-    const closed = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(deps.clock), project_id: item.project_id, confirmed_by: owned.person, confirmed_at: deps.clock.iso() });
+    const archived = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(deps.clock), project_id: item.project_id, confirmed_by: owned.person, confirmed_at: deps.clock.iso() });
     return {
       result: { ok: true, item: { project_id: item.project_id } },
       writes: [
-        replaceProject(owned.project, unassigned(row), cond.eq("running_sprints", 0)),
-        putIfAbsent({ table: "projects", item: closed, onConflict: "state_mismatch" }),
+        replaceProject(owned.project, unassigned(row)),
+        putIfAbsent({ table: "projects", item: archived, onConflict: "state_mismatch" }),
         owned.seatCheck,
       ],
     };
   };
 
-export type SettleTransfersDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger; readonly stopSprints: StopSprints };
+export type SettleTransfersDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger };
 
-// 定期の処理が呼ぶ、移しの続き。確定の直後に止められなかったレーンと、後から止まったか人を待ったレーンを取り消し、
+// 定期の処理が呼ぶ、移しの続き。確定の直後に止められなかったセッションを止め、
 // 取り下げた移しの印を、止め終えた後に消す。1 つのプロジェクトの失敗で、ほかを止めない
 export async function settleTransfers(deps: SettleTransfersDeps, outOfTime: () => boolean): Promise<void> {
   const { db, clock, log } = deps;
@@ -201,11 +219,13 @@ export async function settleTransfers(deps: SettleTransfersDeps, outOfTime: () =
       continue;
     }
     try {
-      if (project.row.running_sprints > 0) await deps.stopSprints(db, { project_id, transfer_id: id }, clock.iso(), log);
+      await stopTransferSessions(db, { project_id, transfer_id: id }, clock.iso(), log);
       const read = await loadProject(db, project_id);
       const transfer = read === null ? null : transferOf(read.row);
-      if (read === null || transfer?.id !== id || transfer.state === "waiting") continue;
-      const ended = transfer.state === "withdrawn" && read.row.running_sprints === 0;
+      if (read === null || transfer?.id !== id) continue;
+      const running = await runningOf(db, read.row);
+      if (stateOf(transfer, running) === "waiting") continue;
+      const ended = transfer.withdrawn && running === 0;
       if (!ended || !(await writeAtomically(db, [replaceProject(read, withoutTransfer(read.row))], log)).ok) left += 1;
     } catch {
       failures += 1;

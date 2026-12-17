@@ -4,8 +4,9 @@ import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-fact
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
+import { READERS_MAX } from "@nd-factory/contracts/operations";
 import { failed, pageOf } from "../teams/rules.ts";
-import type { GithubApp, Installation } from "./github-app.ts";
+import { type GithubApp, GithubContentsError, type Installation } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { load, loadAll, type Loaded, ownedTeam, personOf } from "./rows.ts";
 
@@ -131,24 +132,47 @@ async function currentOf(github: GithubApp, link: GithubInstallationRow): Promis
   return { ...found, repositories: found.repositories.filter((r) => allowed.has(r.repository_id)) };
 }
 
+// リポジトリを GitHub で読める人の数。数を読む権限が App に無ければ null
+async function readersOf(github: GithubApp, installationId: number, repository: string): Promise<number | null> {
+  try {
+    const people = await (await github.contents(installationId, repository, "contents")).get(`/collaborators?per_page=${READERS_MAX}`);
+    return Array.isArray(people) ? people.length : null;
+  } catch (error) {
+    if (error instanceof GithubContentsError) return null;
+    throw error;
+  }
+}
+
 // 呼び出した人（委任なら委任した人）がそのチームに結んだ導入だけを返す
 export const installationsListHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
-    const item = raw as { readonly team_id: Id<"team">; readonly limit?: number; readonly cursor?: string };
+    const item = raw as { readonly team_id: Id<"team">; readonly readers_of?: string; readonly limit?: number; readonly cursor?: string };
     const { github } = deps;
     if (github === null) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
     const page = pageOf(await linksOf(ctx.db, item.team_id, personOf(ctx)), (l) => String(l.row.installation_id), item);
     const items = await Promise.all(
       page.items.map(async ({ row }) => {
         const current = await currentOf(github, row);
-        return current === null ? [] : [{ installation_id: row.installation_id, team_id: row.team_id, account: current.account, state: current.state, repositories: current.repositories.map((r) => r.name) }];
+        if (current === null) return [];
+        const asked = current.repositories.find((r) => r.name.toLowerCase() === item.readers_of?.toLowerCase());
+        return [
+          {
+            installation_id: row.installation_id,
+            team_id: row.team_id,
+            account: current.account,
+            state: current.state,
+            repositories: current.repositories.map((r) => r.name),
+            private_repositories: current.repositories.filter((r) => r.private).map((r) => r.name),
+            readers: asked === undefined ? null : await readersOf(github, row.installation_id, asked.name),
+          },
+        ];
       }),
     );
     return { result: { ok: true, items: items.flat(), next_cursor: page.next_cursor }, writes: [] };
   };
 
-export type AllowedRepository = { readonly installationId: number; readonly name: string };
+export type AllowedRepository = { readonly installationId: number; readonly name: string; readonly private: boolean };
 
 const ALLOWED = Symbol("projects.allowed-repositories");
 
@@ -162,7 +186,7 @@ export function allowedRepositories(deps: ProjectModuleDeps, ctx: HandlerContext
   const read = async (): Promise<ReadonlyMap<string, AllowedRepository>> => {
     const links = await linksOf(ctx.db, teamId, person);
     const currents = await Promise.all(links.map(async ({ row }) => ({ installationId: row.installation_id, current: await currentOf(github, row) })));
-    return new Map(currents.flatMap(({ installationId, current }) => (current?.repositories ?? []).map((r) => [r.name.toLowerCase(), { installationId, name: r.name }] as const)));
+    return new Map(currents.flatMap(({ installationId, current }) => (current?.repositories ?? []).map((r) => [r.name.toLowerCase(), { installationId, name: r.name, private: r.private }] as const)));
   };
   const found = shared.get(key) ?? read();
   shared.set(key, found);

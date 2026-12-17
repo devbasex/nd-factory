@@ -33,7 +33,7 @@ const SELF = {
 /** サインインの画面を開き、Google を選ぶ。戻りの完了は呼んだ側が画面の表示で待つ */
 export async function signIn(page: Page, path: string): Promise<void> {
   await page.goto(path);
-  await page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" }).click();
+  await page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }).click();
 }
 
 /** Service Worker の取得は差し替えを通らないので、設定の値の保存が済んでからサインインの頁の移動を始める */
@@ -50,8 +50,8 @@ export async function goOffline(page: Page): Promise<void> {
   await page.context().setOffline(true);
 }
 
-function config(loginReady: boolean) {
-  return { api_url: API, authority: AUTH, client_id: CLIENT_ID, login_ready: loginReady, idps: ["google", "github"] };
+function config(loginReady: boolean, originMoved: boolean) {
+  return { api_url: API, authority: AUTH, client_id: CLIENT_ID, login_ready: loginReady, idps: ["google", "github"], ...(originMoved ? { origin_moved: true } : {}) };
 }
 
 function cors(origin: string): Record<string, string> {
@@ -81,6 +81,8 @@ export type StubOptions = {
   // API が順に返す状態コード。尽きた後は 200
   apiStatus?: number[];
   configStatus?: number;
+  // 画面を独自のドメインへ移した設置の設定の値（origin_moved）にする
+  originMoved?: boolean;
   tokenStatus?: number;
   // 起動の 2 つの操作のほかも、生成した見本（packages/contracts）で答える
   samples?: boolean;
@@ -111,7 +113,7 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
   const wait = () => new Promise((resolve) => setTimeout(resolve, opts.delayMs ?? 0));
 
   await page.route("**/config.json", (route) =>
-    route.fulfill({ status: opts.configStatus ?? 200, json: config(opts.loginReady) }),
+    route.fulfill({ status: opts.configStatus ?? 200, json: config(opts.loginReady, opts.originMoved === true) }),
   );
 
   await page.route(`${AUTH}/**`, async (route: Route) => {

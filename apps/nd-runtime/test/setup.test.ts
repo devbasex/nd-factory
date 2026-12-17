@@ -37,7 +37,7 @@ afterEach(async () => {
 type Server = { confirmed: (string | null)[]; claims: unknown[]; proofsOk: boolean[] };
 
 /** 確認コードが CONFIRM なら confirmResult を返す偽のサーバー */
-async function registrationServer(over: { claim?: (index: number) => { status: number; body: unknown } | undefined; update?: boolean } = {}): Promise<Server> {
+async function registrationServer(over: { account?: string; claim?: (index: number) => { status: number; body: unknown } | undefined; update?: boolean } = {}): Promise<Server> {
   const seen: Server = { confirmed: [], claims: [], proofsOk: [] };
   let claims = 0;
   server = await startServer(async (req: Recorded, res) => {
@@ -58,7 +58,7 @@ async function registrationServer(over: { claim?: (index: number) => { status: n
       seen.claims.push(registrationClaimRequest.parse(body));
       const forced = over.claim?.(claims++);
       if (forced !== undefined) return reply(res, forced.status, forced.body);
-      return reply(res, 200, { account: "acme-owner", update: over.update === true });
+      return reply(res, 200, { account: over.account ?? "acme-owner", update: over.update === true });
     }
     if (req.path === "/v1/machine/registration_confirmations/create") {
       const code = body["confirm_code"] as string | null;
@@ -72,17 +72,16 @@ async function registrationServer(over: { claim?: (index: number) => { status: n
   return seen;
 }
 
-async function run(opts: { answers: string[]; interactive?: boolean; tmux?: boolean }) {
+async function run(opts: { answers: string[]; interactive?: boolean; nodeVersion?: string }) {
   const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true });
   fake.io.scriptPath = script;
-  if (opts.tmux === false) fake.io.exec = async () => Promise.reject(new Error("ENOENT"));
   const installs: number[] = [];
   const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux" }, fake.io, {
     version: "0.1.0",
     sleep: async () => undefined,
     probe: PROBE,
     helperSource: "// swift",
-    nodeVersion: "24.1.0",
+    nodeVersion: opts.nodeVersion ?? "24.1.0",
     procVersion: join(root, "no-proc-version"),
     install: async () => {
       installs.push(1);
@@ -100,7 +99,7 @@ const exists = (path: string) =>
   );
 
 describe("setupCommand", () => {
-  it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスと hook までを 1 回で終える", async () => {
+  it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスまでを 1 回で終える", async () => {
     const seen = await registrationServer();
     const result = await run({ answers: ["999999", CONFIRM] });
     expect(result.code).toBe(0);
@@ -113,11 +112,22 @@ describe("setupCommand", () => {
     expect(result.installs).toHaveLength(1);
     expect(result.shown).toContain("acme-owner さんのアカウントに登録します");
     expect(result.shown).toContain("画面に出ている 6 桁の確認コード");
-    expect(result.shown).toContain("hook");
+    expect(result.shown).toContain("Claude Code の設定には何も追加しません");
     // 登録コード・確認コード・token の値は端末に出さない
     expect(result.shown).not.toContain(CODE_SECRET);
     expect(result.shown).not.toContain(CONFIRM);
     expect(result.shown).not.toContain(TOKEN.slice(TOKEN.lastIndexOf(".") + 1));
+  });
+
+  it.each([
+    [false, "このPCを、表示名が未設定のアカウントに登録します。接続先"],
+    [true, "このPCを、表示名が未設定のアカウントに登録し直します（更新）。接続先"],
+  ])("表示名の無いアカウントでも、登録先の文が崩れない（更新: %s）", async (update, text) => {
+    await registrationServer({ account: "", update });
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(0);
+    expect(result.shown).toContain(text);
+    expect(result.shown).not.toContain("さんのアカウント");
   });
 
   it("端末で断ると、登録せず、作った端末キーと打った配布物を消す", async () => {
@@ -147,11 +157,11 @@ describe("setupCommand", () => {
     expect(await exists(dir)).toBe(false);
   });
 
-  it("tmux が無ければ、直し方を出して何も作らない", async () => {
+  it("Node.js が古ければ、直し方を出して何も作らない", async () => {
     await registrationServer();
-    const result = await run({ answers: [CONFIRM], tmux: false });
+    const result = await run({ answers: [CONFIRM], nodeVersion: "22.0.0" });
     expect(result.code).toBe(1);
-    expect(result.err.join("\n")).toContain("tmux");
+    expect(result.err.join("\n")).toContain("Node.js 24 以上");
     expect(server!.requests).toHaveLength(0);
     expect(await exists(dir)).toBe(false);
   });
@@ -170,7 +180,7 @@ describe("setupCommand", () => {
     expect(await readdir(dir)).toEqual(before);
   });
 
-  it("同じアカウントに登録済みのマシンでは、キーを作り直さず、更新として常駐サービスと hook を入れ直す", async () => {
+  it("同じアカウントに登録済みのマシンでは、キーを作り直さず、更新として常駐サービスを入れ直す", async () => {
     const seen = await registrationServer({ update: true });
     await initCommand(dir, { newKey: false, force: false }, fakeIo({ home: root }).io, { probe: PROBE, helperSource: "// swift" });
     const registered = { ...(await readState(dir))!, token: TOKEN, machine_id: MACHINE_ID, machine_state: "online" as const };

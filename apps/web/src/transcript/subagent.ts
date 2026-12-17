@@ -21,6 +21,11 @@ export function findSubagent(call: AgentCall, rows: readonly LocalSessionRow[]):
   return candidates.find((row) => row.agent_id === call.resultAgentId) ?? null;
 }
 
+/** 打ったコマンドと引数を、打った形の 1 つの文にする。名前の無いコマンド（出力だけの行）は空 */
+export function commandText(unit: Pick<Extract<DisplayUnit, { kind: "command" }>, "name" | "args">): string {
+  return `${unit.name} ${unit.args}`.trim();
+}
+
 // 最後の人の発言の文を返す（R2 の行の名前に使う）。コマンドと内部の行は human の単位にならないので数えない。
 // 画像だけの発言（文が空）は飛ばす
 /** R2 の行の名前（後の単位が使う）。今はテストだけが使う @internal */

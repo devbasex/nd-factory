@@ -13,7 +13,7 @@
             "display_name": "acme"
           },
           "entry": "screen",
-          "operation": "sprints.create",
+          "operation": "projects.update",
           "target": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "result": {
             "outcome": "ok",
@@ -139,7 +139,7 @@
               "display_name": "acme"
             },
             "entry": "screen",
-            "operation": "sprints.create",
+            "operation": "projects.update",
             "target": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
             "result": {
               "outcome": "ok",
@@ -217,7 +217,7 @@
               "display_name": "acme"
             },
             "entry": "screen",
-            "operation": "sprints.create",
+            "operation": "projects.update",
             "target": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
             "result": {
               "outcome": "ok",

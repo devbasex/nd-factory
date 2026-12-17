@@ -10,6 +10,12 @@
 | — | `locale` | 列挙（`"ja"`・`"en"`） | 必須 | — |
 | — | `time_zone` | 文字列（形の決まり） | 必須 | — |
 
+## `allowed_domains.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `domain` | 文字列（形の決まり） | 必須 | 1 字以上 |
+
 ## `teams.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
@@ -61,11 +67,24 @@
 | --- | --- | --- | --- | --- |
 | — | `name` | 文字列 | 必須 | 1〜100 字 |
 
+## `shared_document_places.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `github_repo` | 文字列（形の決まり） か null | 必須 | — |
+
 ## `repositories.add`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `github_repo` | 文字列（形の決まり） | 必須 | — |
+
+## `repositories.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `doc_branch` | 文字列（形の決まり） か null | 必須 | 255 字まで |
+| — | `doc_paths` | 配列（文字列（形の決まり）） | 必須 | 1〜10 件 |
 
 ## `repositories.remove`
 
@@ -85,7 +104,7 @@
 | --- | --- | --- | --- | --- |
 | — | `reason` | 文字列 | 任意 | 1〜10000 字 |
 
-## `projects.close`
+## `projects.archive`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
@@ -100,21 +119,6 @@
 | — | `milestone` | 文字列 | 任意 | 1〜300 字 |
 | — | `issue` | 文字列（形の決まり） | 任意 | — |
 
-## `sprints.create`
-
-| 枝 | 入力欄 | 型 | 必須 | 上限 |
-| --- | --- | --- | --- | --- |
-| — | `machine_id` | 文字列（形の決まり） | 必須 | — |
-| — | `title` | 文字列 | 任意 | 1〜200 字 |
-| — | `issues` | 配列（文字列（形の決まり）） | 必須 | 1〜20 件 |
-| — | `lanes` | 配列（オブジェクト） | 任意 | 20 件まで |
-
-## `sprints.cancel`
-
-| 枝 | 入力欄 | 型 | 必須 | 上限 |
-| --- | --- | --- | --- | --- |
-| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
-
 ## `approvals.answer`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
@@ -122,7 +126,6 @@
 | `answer` = `"approved"` | `answer` | 定数 `"approved"` | 必須 | — |
 | `answer` = `"request_changes"` | `answer` | 定数 `"request_changes"` | 必須 | — |
 | `answer` = `"request_changes"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
-| `answer` = `"drop"` | `answer` | 定数 `"drop"` | 必須 | — |
 | `answer` = `"rejected"` | `answer` | 定数 `"rejected"` | 必須 | — |
 | `answer` = `"rejected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
 | `answer` = `"reply"` | `answer` | 定数 `"reply"` | 必須 | — |
@@ -210,7 +213,23 @@
 | — | `container` | 整数 | 必須 | 1〜64 |
 | — | `machine` | 整数 か null | 必須 | 1〜64 |
 
+## `machine_runtime.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `machine_auto_update.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `enabled` | 真偽 | 必須 | — |
+
 ## `machine_registrations.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
+## `machine_registrations.confirm_code`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
@@ -227,6 +246,11 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 
+## `local_inputs.interrupt`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
 ## `session_containers.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
@@ -234,6 +258,8 @@
 | — | `machine_id` | 文字列（形の決まり） | 必須 | — |
 | — | `repository` | 文字列（形の決まり） | 必須 | — |
 | — | `branch` | 文字列（形の決まり） | 任意 | 200 字まで |
+| — | `name` | 文字列 | 任意 | 1〜64 字 |
+| — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
 
 ## `session_containers.stop`
 
@@ -244,12 +270,28 @@
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
+| — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
 
 ## `session_containers.delete`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `confirmed` | オブジェクト | 任意 | — |
+
+## `ndf_auths.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `kind` | 列挙（`"github"`・`"claude"`・`"codex"`・`"kiro"`） | 必須 | — |
+| — | `name` | 文字列（形の決まり） | 任意 | — |
+
+## `ndf_auths.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `kind` | 列挙（`"claude"`・`"codex"`・`"kiro"`） | 必須 | — |
+| — | `name` | 文字列（形の決まり） | 任意 | — |
+| — | `unused` | 真偽 | 必須 | — |
 
 ## `ndf_auth_logins.create`
 
@@ -268,6 +310,75 @@
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
+
+## `dev_containers.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `show` | 真偽 | 必須 | — |
+
+## `ndf_setting_changes.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `value` | 文字列 か null | 必須 | 1〜1000 字 |
+
+## `ndf_setting_pulls.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `changes` | 配列（オブジェクト） | 必須 | 1〜50 件 |
+
+## `secrets.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| `holder` = `"user"` | `holder` | 定数 `"user"` | 必須 | — |
+| `holder` = `"user"` | `name` | 文字列（形の決まり） | 必須 | 128 字まで |
+| `holder` = `"user"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
+| `holder` = `"user"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+| `holder` = `"user"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"user"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
+| `holder` = `"user"` | `value` | 文字列（形の決まり） | 必須 | 1〜4096 字 |
+| `holder` = `"project"` | `holder` | 定数 `"project"` | 必須 | — |
+| `holder` = `"project"` | `project_id` | 文字列（形の決まり） | 必須 | — |
+| `holder` = `"project"` | `name` | 文字列（形の決まり） | 必須 | 128 字まで |
+| `holder` = `"project"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
+| `holder` = `"project"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+| `holder` = `"project"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"project"` | `value` | 文字列（形の決まり） | 任意 | 1〜4096 字 |
+| `holder` = `"team"` | `holder` | 定数 `"team"` | 必須 | — |
+| `holder` = `"team"` | `team_id` | 文字列（形の決まり） | 必須 | — |
+| `holder` = `"team"` | `name` | 文字列（形の決まり） | 必須 | 128 字まで |
+| `holder` = `"team"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
+| `holder` = `"team"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+| `holder` = `"team"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"team"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
+| `holder` = `"team"` | `value` | 文字列（形の決まり） | 必須 | 1〜4096 字 |
+
+## `secrets.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| `holder` = `"user"` | `holder` | 定数 `"user"` | 必須 | — |
+| `holder` = `"user"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
+| `holder` = `"user"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+| `holder` = `"user"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"user"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
+| `holder` = `"user"` | `value` | 文字列（形の決まり） | 任意 | 1〜4096 字 |
+| `holder` = `"project"` | `holder` | 定数 `"project"` | 必須 | — |
+| `holder` = `"project"` | `project_id` | 文字列（形の決まり） | 必須 | — |
+| `holder` = `"project"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
+| `holder` = `"project"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+| `holder` = `"project"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"project"` | `value` | 文字列（形の決まり） | 任意 | 1〜4096 字 |
+| `holder` = `"team"` | `holder` | 定数 `"team"` | 必須 | — |
+| `holder` = `"team"` | `team_id` | 文字列（形の決まり） | 必須 | — |
+| `holder` = `"team"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
+| `holder` = `"team"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+| `holder` = `"team"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"team"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
+| `holder` = `"team"` | `value` | 文字列（形の決まり） | 任意 | 1〜4096 字 |
 
 ## `spend_caps.update`
 

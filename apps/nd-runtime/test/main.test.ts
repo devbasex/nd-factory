@@ -38,6 +38,13 @@ describe("main", () => {
     expect(await main(["status", "--bogus"], fake.io.env, { io: fake.io, uid: 1000 })).toBe(2);
   });
 
+  it("dev-containers は、add の名前が無いか、余計な引数があれば終了コード 2", async () => {
+    const fake = fakeIo({ home, env: { XDG_STATE_HOME: join(home, "state") } });
+    for (const args of [["add"], ["remove", "dev"], ["input"], ["input", "yes"], ["input", "on", "more"], ["add", "dev", "more"]]) expect(await main(["dev-containers", ...args], fake.io.env, { io: fake.io, uid: 1000 })).toBe(2);
+    expect(await main(["dev-containers"], fake.io.env, { io: fake.io, uid: 1000 })).toBe(1);
+    expect(fake.err.join("\n")).toContain("まだ登録していません");
+  });
+
   it("pause で状態ディレクトリに paused ができ、resume で消える", async () => {
     const fake = fakeIo({ home, env: { XDG_STATE_HOME: join(home, "state") } });
     const paused = join(home, "state", "nd-runtime", "paused");

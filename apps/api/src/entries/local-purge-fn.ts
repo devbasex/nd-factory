@@ -4,7 +4,7 @@ import { createDb, dynamoDocumentClient } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { buildRetire } from "../modules/machines/index.ts";
-import { failMachineLanes, stopTransferSprints } from "../modules/sprints/index.ts";
+import { closeMachineApprovals } from "../modules/decisions/index.ts";
 import { settleTransfers } from "../modules/projects/index.ts";
 import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import { createScheduledHandler, type ScheduledDeps } from "./scheduled-fn.ts";
@@ -30,8 +30,8 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
     clock,
     log,
     buildRetire,
-    failLanes: (machineId) => failMachineLanes(db, machineId, clock.epochMs(), log),
-    settleTransfers: (outOfTime) => settleTransfers({ db, clock, log, stopSprints: stopTransferSprints }, outOfTime),
+    closeApprovals: (machineId) => closeMachineApprovals(db, machineId, log),
+    settleTransfers: (outOfTime) => settleTransfers({ db, clock, log }, outOfTime),
     closeConnection: async (connectionId) => {
       await connections?.delete(connectionId);
     },

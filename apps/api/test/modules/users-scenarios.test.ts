@@ -216,6 +216,7 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
       },
       { github: null, visibleProjects: async () => [] },
       { send: async () => "unreachable", secrets: { put: async () => {}, remove: async () => {} }, secretPrefix: "" },
+      { encrypt: async () => new Uint8Array([1]), isPrivateRepository: async () => false },
     ),
     scope,
     auth,
@@ -258,7 +259,7 @@ const usersRows = (table: FakeTable) => table.rows("users");
 // 利用者はログイン X と Y の 2 つを持ち、Cognito の利用者は 2 つ
 async function twoLogins(): Promise<World & { boundAt: Record<"x" | "y", string> }> {
   const w = world();
-  expect(await w.first(X, "sessions.create", { idempotency_key: key(1) })).toMatchObject({ ok: true });
+  expect(await w.first(X, "sessions.create", { start_new: true, idempotency_key: key(1) })).toMatchObject({ ok: true });
   const started = (await w.first(X, "login_links.create", {
     idp: "github",
     idempotency_key: key(2),
@@ -430,7 +431,7 @@ describe("自分のログインの連携の解除と最後のログイン（条�
 
   it("ログインが 1 つだけの利用者の連携の解除は、予約を取らずに最後のログインの 409 で、Cognito を呼ばない", async () => {
     const w = world();
-    expect(await w.first(X, "sessions.create", { idempotency_key: key(1) })).toMatchObject({ ok: true });
+    expect(await w.first(X, "sessions.create", { start_new: true, idempotency_key: key(1) })).toMatchObject({ ok: true });
     const self = (await w.first(X, "users.get", {})) as {
       item: { user_id: string; logins: { bound_auth_time: string }[] };
     };
@@ -446,11 +447,25 @@ describe("自分のログインの連携の解除と最後のログイン（条�
   });
 });
 
+describe("初めて見るログインの案内（#720）", () => {
+  it("start_new の無い初めてのサインインは 409 first_signin で利用者の表に何も書かず、「新しく始める」（start_new）で初めて利用者を作る", async () => {
+    const w = world();
+    expect(await w.first(X, "sessions.create", { idempotency_key: K1 })).toEqual(refused(409, "first_signin"));
+    expect(usersRows(w.table)).toEqual([]);
+
+    const created = (await w.first(X, "sessions.create", { start_new: true, idempotency_key: K2 })) as { ok: true; item: { user_id: string } };
+    expect(created).toMatchObject({ ok: true });
+    expect(w.table.row("users", { pk: `USER#${created.item.user_id}`, sk: "USER" })).toBeDefined();
+    // 作った後は start_new が無くても、同じ利用者に入る
+    expect(await w.first(X, "sessions.create", { idempotency_key: K3 })).toEqual({ ok: true, item: { user_id: created.item.user_id } });
+  });
+});
+
 describe("初めてのサインインと送り直しの取り消しの照合（条件 77）", () => {
   // 要求 1 で X が初めてサインインした後、要求 2 が認証を通した直後にサインアウトが確定する
   async function signedOutDuring(idempotencyKey: string) {
     const w = world();
-    expect(await w.first(X, "sessions.create", { idempotency_key: K1 })).toMatchObject({ ok: true });
+    expect(await w.first(X, "sessions.create", { start_new: true, idempotency_key: K1 })).toMatchObject({ ok: true });
     w.setAfterAuthRead(async () => {
       expect(await w.first(X, "sessions.delete", {})).toMatchObject({
         ok: true,
@@ -458,6 +473,7 @@ describe("初めてのサインインと送り直しの取り消しの照合（�
     });
     const before = usersRows(w.table).filter((row) => !String(row["sk"]).startsWith("REVOKED#"));
     const result = await w.first(X, "sessions.create", {
+      start_new: true,
       idempotency_key: idempotencyKey,
     });
     return { w, before, result };
@@ -480,8 +496,8 @@ describe("初めてのサインインと送り直しの取り消しの照合（�
 describe("チームの操作の認可の配線", () => {
   it("チームを作った人はそのチームを読め、席の無い別の利用者には 404 not_found", async () => {
     const w = world();
-    expect(await w.first(X, "sessions.create", { idempotency_key: key(1) })).toMatchObject({ ok: true });
-    expect(await w.first(Y, "sessions.create", { idempotency_key: key(2) })).toMatchObject({ ok: true });
+    expect(await w.first(X, "sessions.create", { start_new: true, idempotency_key: key(1) })).toMatchObject({ ok: true });
+    expect(await w.first(Y, "sessions.create", { start_new: true, idempotency_key: key(2) })).toMatchObject({ ok: true });
     const created = (await w.first(X, "teams.create", {
       name: "acme",
       idempotency_key: key(3),
@@ -532,8 +548,8 @@ describe("19 の操作の記録とログ（条件 49）", () => {
         w.table.rows("teams").filter((row) => String(row["sk"]).startsWith("SEAT#")),
       );
 
-    await send(X, "sessions.create", { idempotency_key: key(1) });
-    const y = await send(Y, "sessions.create", { idempotency_key: key(2) });
+    await send(X, "sessions.create", { start_new: true, idempotency_key: key(1) });
+    const y = await send(Y, "sessions.create", { start_new: true, idempotency_key: key(2) });
     const self = await send(X, "users.get", {});
     await send(X, "users.update", { display_name: "acme", locale: "ja", time_zone: "Asia/Tokyo", version: self.item["version"] });
     const started = await send(X, "login_links.create", { idp: "github", idempotency_key: key(3) });
@@ -582,7 +598,7 @@ describe("invitations.accept の認可は対象を指さず、ハンドラーが
   // X がチームを作り、Y のメールへ招待する。Y と Z はサインイン済みで、どちらも席を持たない
   async function invitedWorld() {
     const w = world([X, Y, Z]);
-    for (const [l, n] of [[X, 1], [Y, 2], [Z, 3]] as const) expect(await w.first(l, "sessions.create", { idempotency_key: key(n) })).toMatchObject({ ok: true });
+    for (const [l, n] of [[X, 1], [Y, 2], [Z, 3]] as const) expect(await w.first(l, "sessions.create", { start_new: true, idempotency_key: key(n) })).toMatchObject({ ok: true });
     const team = (await w.first(X, "teams.create", { name: "acme", idempotency_key: key(4) })) as { item: { team_id: string } };
     const teamId = team.item.team_id;
     w.table.setIndex("teams", "user-seats", w.table.rows("teams").filter((row) => String(row["sk"]).startsWith("SEAT#")));

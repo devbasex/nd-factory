@@ -62,7 +62,7 @@ export class AuditAppendOnlyError extends Error {
 
 // 再試行の後も表に届かない（分類が rejected でない失敗。retryable と、断ったと言い切れない unknown など）。呼び手は要求全体の 503（記録の行を含むなら audit_unavailable、含まなければ unavailable）にする。
 // unknown は届かないのか断ったのか分からず、再実行しても通らないことがある（audit_unavailable の判別を残すための代償）。
-// 表が断った失敗（分類が rejected。ValidationException・SerializationException・取り消しの理由の ValidationError など、再実行しても通らない）はこれに包まず、元の例外のまま投げる
+// 表が断った失敗と変換の失敗（分類が rejected。ValidationException・SerializationException・取り消しの理由の ValidationError・WriteConversionError など、再実行しても通らない）はこれに包まず、元の例外のまま投げる
 export class WriteUnavailableError extends Error {
   override name = "WriteUnavailableError";
   readonly includesAudit: boolean;
@@ -70,6 +70,11 @@ export class WriteUnavailableError extends Error {
     super(message, { cause: options.cause });
     this.includesAudit = options.includesAudit;
   }
+}
+
+// 書く値を DynamoDB の形へ変換できず、表へ送らなかった（扱えない大きさの数など）。同じ中身では何度送っても通らない。値が混ざりうる元の例外の文は cause にだけ持つ
+export class WriteConversionError extends Error {
+  override name = "WriteConversionError";
 }
 
 // 構造の値の組み立て
@@ -402,8 +407,8 @@ export async function writeAtomically(db: Db, items: readonly TransactItem[], lo
     const name = error instanceof Error ? error.name : "unknown";
     const cls = classifyFailure(error);
     if (cls === "rejected") {
-      // 届かないのでなく表が断った。再実行しても通らないため「届かない」と言わず、元の例外のまま投げる
-      log?.error("書き込みを表が断った", { ...summary, result: "rejected", class: cls, error: name });
+      // 届かないのでなく、表が断ったか送る前に変換できなかった。再実行しても通らないため「届かない」と言わず、元の例外のまま投げる
+      log?.error(error instanceof WriteConversionError ? "書き込む値を変換できない" : "書き込みを表が断った", { ...summary, result: "rejected", class: cls, error: name });
       throw error;
     }
     // retryable と、断ったと言い切れない失敗（unknown など）は届かないとして包む。記録の行を含む書き込みの audit_unavailable の判別を失わない

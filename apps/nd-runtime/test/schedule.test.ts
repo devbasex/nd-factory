@@ -13,6 +13,7 @@ function view(over: Partial<SendView> = {}): SendView {
     lastRequestKind: "heartbeat",
     lastHeartbeatAtMs: T0,
     blockedUntilMs: 0,
+    backoffs: new Map(),
     chunksBlockedUntilMs: 0,
     paused: false,
     wsConnected: true,
@@ -23,13 +24,19 @@ function view(over: Partial<SendView> = {}): SendView {
     unreported: false,
     inputsDue: false,
     resultsDue: false,
-    instructionsDue: false,
-    laneResultsDue: false,
+    answersDue: false,
+    answerResultsDue: false,
     sessionInstructionsDue: false,
     sessionReportsDue: false,
+    sessionSecretsDue: false,
     authLoginsDue: false,
     authReportsDue: false,
     approvalDue: false,
+    runtimeUpdateDue: false,
+    settingsDue: false,
+    settingsAsked: false,
+    settingChangesDue: false,
+    settingResultsDue: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
     ...over,
@@ -47,25 +54,61 @@ describe("nextSend", () => {
     expect(nextSend(view({ ...busy, paused: true }), T0 + sec(2)).kind).toBe("wait");
   });
 
-  it("レーンの結果・指示、セッションのコンテナの知らせ・指示、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
+  it("ndf設定は、会話を送らない間も会話より先に送る。画面が場所を開いたら、どこかを受けるためにハートビートを先に送る", () => {
+    for (const over of [{ paused: true }, { hasPending: true, wakePending: true }]) {
+      expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(2)).kind).toBe("settings");
+      expect(nextSend(view({ ...over, settingsDue: true, settingsAsked: true }), T0 + sec(2)).kind).toBe("heartbeat");
+      // 画面で変えた値は、読み取りより先に、終わった結果から送る
+      const changes = { ...over, settingsDue: true, settingsAsked: true, settingChangesDue: true };
+      expect(nextSend(view(changes), T0 + sec(2)).kind).toBe("setting_changes");
+      expect(nextSend(view({ ...changes, settingResultsDue: true }), T0 + sec(2)).kind).toBe("setting_results");
+      expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(70)).kind).toBe("heartbeat");
+    }
+  });
+
+  it("承認への答えの結果・答え、セッションのコンテナの知らせ・指示、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
     for (const over of [{ paused: true }, { hasPending: true, inputsDue: true }]) {
-      const all = { ...over, laneResultsDue: true, instructionsDue: true, sessionReportsDue: true, sessionInstructionsDue: true, approvalDue: true };
-      const lanesDone = { ...all, laneResultsDue: false, instructionsDue: false };
-      expect(nextSend(view(all), T0 + sec(2)).kind).toBe("lane_results");
-      expect(nextSend(view({ ...all, laneResultsDue: false }), T0 + sec(2)).kind).toBe("instructions");
-      expect(nextSend(view(lanesDone), T0 + sec(2)).kind).toBe("session_reports");
-      expect(nextSend(view({ ...lanesDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_instructions");
-      expect(nextSend(view({ ...lanesDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
+      const all = { ...over, answerResultsDue: true, answersDue: true, sessionReportsDue: true, sessionInstructionsDue: true, approvalDue: true };
+      const answersDone = { ...all, answerResultsDue: false, answersDue: false };
+      expect(nextSend(view(all), T0 + sec(2)).kind).toBe("answer_results");
+      expect(nextSend(view({ ...all, answerResultsDue: false }), T0 + sec(2)).kind).toBe("answers");
+      expect(nextSend(view(answersDone), T0 + sec(2)).kind).toBe("session_reports");
+      expect(nextSend(view({ ...answersDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_instructions");
+      expect(nextSend(view({ ...answersDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
       expect(nextSend(view(all), T0 + sec(70)).kind).toBe("heartbeat");
     }
+  });
+
+  it("始める途中のセッションのシークレットは、知らせの後、次の指示より先に受け取る", () => {
+    const all = { paused: true, sessionReportsDue: true, sessionSecretsDue: true, sessionInstructionsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_reports");
+    expect(nextSend(view({ ...all, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_secrets");
   });
 
   it("NDF の認証の知らせ・ログインは、セッションのコンテナの後、承認資料の前に、会話より先に送る", () => {
     const all = { hasPending: true, sessionInstructionsDue: true, authReportsDue: true, authLoginsDue: true, approvalDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_instructions");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("auth_reports");
+    // 新しい版の受け取りは、人の待つものの後。一時停止の間も送る
+    expect(nextSend(view({ approvalDue: true, runtimeUpdateDue: true }), T0 + sec(2)).kind).toBe("approval");
+    expect(nextSend(view({ paused: true, runtimeUpdateDue: true }), T0 + sec(2)).kind).toBe("runtime_update");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false }), T0 + sec(2)).kind).toBe("auth_logins");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false, authLoginsDue: false }), T0 + sec(2)).kind).toBe("approval");
+  });
+
+  it("送れなかった種類だけを待たせ、ほかの種類・会話・ハートビートを先に送る。待ちが終われば元の順に戻る", () => {
+    const until = (kind: SendView["lastRequestKind"], second: number): SendView["backoffs"] => new Map([[kind, { untilMs: T0 + sec(second), delayMs: sec(second) }]]);
+    const all = { hasPending: true, lastRoundAtMs: T0 - sec(100), sessionReportsDue: true, settingsDue: true };
+    expect(nextSend(view({ ...all, backoffs: until("session_reports", 30) }), T0 + sec(2)).kind).toBe("settings");
+    const blocked = { ...all, sessionReportsDue: false, backoffs: until("settings", 30) };
+    expect(nextSend(view(blocked), T0 + sec(2)).kind).toBe("chunk");
+    expect(nextSend(view(blocked), T0 + sec(30)).kind).toBe("settings");
+    expect(nextSend(view({ settingsDue: true, backoffs: until("settings", 30) }), T0 + sec(2))).toEqual({ kind: "wait", atMs: T0 + sec(30) });
+    // ハートビートとチャンクが通らないときも、互いを止めない。待ちの終わりは、いつも今より後
+    expect(nextSend(view({ ...all, backoffs: until("heartbeat", 100) }), T0 + sec(80)).kind).toBe("session_reports");
+    expect(nextSend(view({ hasPending: true, backoffs: until("chunk", 100) }), T0 + sec(60)).kind).toBe("heartbeat");
+    expect(nextSend(view({ hasPending: true, unreported: true, backoffs: until("chunk", 100) }), T0 + sec(2)).kind).toBe("heartbeat");
+    expect(nextSend(view({ paused: true, backoffs: until("heartbeat", 100) }), T0 + sec(80))).toEqual({ kind: "wait", atMs: T0 + sec(100) });
   });
 
   it("前の要求から 2 秒たっていなければ、2 秒たつまで待つ", () => {

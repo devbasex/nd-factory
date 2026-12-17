@@ -29,11 +29,28 @@ export function formatDate(iso: string, o: FormatOpts): string {
 export function formatRelative(iso: string, nowMs: number, o: FormatOpts): string {
   const diff = Date.parse(iso) - nowMs;
   const size = Math.abs(diff);
-  if (size > DAY_MS) return formatDateTime(iso, o);
+  return size > DAY_MS ? formatDateTime(iso, o) : formatUpToHours(diff, o);
+}
+
+function formatUpToHours(diff: number, o: FormatOpts): string {
+  const size = Math.abs(diff);
   const format = new Intl.RelativeTimeFormat(o.locale, { numeric: "always" });
   if (size < MINUTE_MS) return format.format(Math.trunc(diff / 1000), "second");
   if (size < HOUR_MS) return format.format(Math.trunc(diff / MINUTE_MS), "minute");
   return format.format(Math.trunc(diff / HOUR_MS), "hour");
+}
+
+// 一覧の行の時刻。日付と時刻は長く、欄の幅を固定すると名前が入らなくなるので、24 時間からは「3 日前」の形にする
+export function formatAgo(iso: string, nowMs: number, o: FormatOpts): string {
+  const diff = Date.parse(iso) - nowMs;
+  if (Math.abs(diff) < DAY_MS) return formatUpToHours(diff, o);
+  return new Intl.RelativeTimeFormat(o.locale, { numeric: "always" }).format(Math.trunc(diff / DAY_MS), "day");
+}
+
+/** formatAgo の、単位ごとの一番長い表示。どれが一番広いかは言語と書体で違うので、全部を返す */
+export function longestAgo(locale: Locale): string[] {
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
+  return (["second", "minute", "hour", "day"] as const).map((unit) => format.format(-99, unit));
 }
 
 // 待っている時間（「待って 12 分」の値）。分・時間・日のうち、切り捨てて 1 以上になる最も大きい単位で出す
@@ -41,6 +58,15 @@ export function formatElapsed(iso: string, nowMs: number, o: FormatOpts): string
   const elapsed = Math.max(0, nowMs - Date.parse(iso));
   const [unit, ms] = elapsed >= DAY_MS ? (["day", DAY_MS] as const) : elapsed >= HOUR_MS ? (["hour", HOUR_MS] as const) : (["minute", MINUTE_MS] as const);
   return new Intl.NumberFormat(o.locale, { style: "unit", unit, unitDisplay: "long" }).format(Math.floor(elapsed / ms));
+}
+
+// 動いている間の経過時間（「1 分 20 秒」）。1 時間からは「2 時間 5 分」にする
+export function formatDuration(ms: number, o: Pick<FormatOpts, "locale">): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const unit = (value: number, name: "hour" | "minute" | "second") => new Intl.NumberFormat(o.locale, { style: "unit", unit: name, unitDisplay: "short" }).format(value);
+  const [hours, minutes] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60];
+  if (hours > 0) return `${unit(hours, "hour")} ${unit(minutes, "minute")}`;
+  return minutes > 0 ? `${unit(minutes, "minute")} ${unit(seconds % 60, "second")}` : unit(seconds, "second");
 }
 
 /** 数を出す画面は機能の画面（#28）が作る @internal */

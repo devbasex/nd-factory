@@ -13,7 +13,7 @@ export type Draft = {
   projectId: string | null;
   input: unknown;
   // 確定待ちだけが持つ、読んだときの照合の値
-  check?: Record<string, string | number>;
+  check?: Record<string, string | number | null>;
   // 割り当ての受け入れだけが持つ、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
   pressedFloor?: number | null;

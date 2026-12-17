@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { githubIssueRef, money, utcDateTime } from "../values.ts";
 import { overwriteRow, type RowKey } from "./common.ts";
 
-// db-usage の行（費用の記録）。課題ごとに 1 件を持ち、NDF の累計の額で上書きする（足すと二重になる）
+// db-usage の行（費用の記録）。セッションと Issue の組ごとに 1 件を持ち、NDF の累計の額で上書きする（足すと二重になる）
 
 export const usageKind = z.enum(["compute", "inference", "byok_inference", "machine_time"]);
 
@@ -13,15 +13,14 @@ export const usageQuantity = z.strictObject({
   value: z.int().min(0),
 });
 
-// 費用の記録の ID（<レーンの ID>#<課題>）。同じ課題を続けて流しても同じ ID になる
+// 費用の記録の ID（<セッションの ID>#<Issue>）。同じ Issue を続けて流しても同じ ID になる
 export const costId = z.string().min(1).max(200);
-export const costIdOf = (laneId: string, issue: string): string => `${laneId}#${issue}`;
+export const costIdOf = (sessionId: string, issue: string): string => `${sessionId}#${issue}`;
 
 // 費用の記録（PROJECT#<プロジェクト> / COST#<費用の記録の ID>）。上書き
 export const costRecordRow = overwriteRow(1, {
   project_id: idOf("prj"),
-  sprint_id: idOf("spr"),
-  lane_id: idOf("lane"),
+  session_id: idOf("ses"),
   cost_id: costId,
   issue: githubIssueRef,
   kind: usageKind,

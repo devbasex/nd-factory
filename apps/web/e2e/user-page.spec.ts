@@ -3,7 +3,7 @@ import { CLIENT_ID, CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/n
 
 // 利用者の表示（R14）と、サインインの流れの振る舞い
 
-const FAILED = "サインインを終えられませんでした。もう一度サインインしてください";
+const FAILED = "サインインを完了できませんでした。もう一度サインインしてください";
 const pathsOf = (requests: Request[]) => requests.map((r) => new URL(r.url()).pathname);
 const createdOf = (requests: Request[]) => pathsOf(requests).filter((path) => path === "/v1/sessions/create");
 const grantsOf = (requests: Request[]) => requests.map((r) => new URLSearchParams(r.postData() ?? "").get("grant_type"));
@@ -31,7 +31,7 @@ test("サインインしていないと IdP の選択肢を出し、選ぶと認
 test("login_ready が偽なら、設定の待ちを示してログインへ送らない", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: false, finishLogin: false });
   await page.goto("/");
-  await expect(page.getByText("ログインの設定を待っています")).toBeVisible();
+  await expect(page.getByText("サインインの設定を待っています")).toBeVisible();
   expect(page.url()).toBe(`${baseURL}/`);
   expect(rec.authorize).toHaveLength(0);
   expect(rec.token).toHaveLength(0);
@@ -70,6 +70,39 @@ test("サインインの戻りの後に sessions.create、users.get の順に呼
   expect(createdOf(rec.api)).toHaveLength(1);
   expect(rec.authorize).toHaveLength(1);
   expect(rec.other).toHaveLength(0);
+});
+
+// 初めて見るログイン（#720）。start_new の無い sessions.create は 409 first_signin で、利用者を作らない
+const firstSigninAnswer = (op: string, req: Request) => {
+  if (op !== "sessions.create") return undefined;
+  const [item] = req.postDataJSON() as [{ start_new?: true }];
+  return item.start_new === true ? undefined : { status: 200, json: [{ ok: false, status: 409, reason: "first_signin" }] };
+};
+
+test("初めて見るログインでは案内を出し、「新しく始める」を押したときだけ start_new で利用者を作って入る（#720）", async ({ page }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: true, answer: firstSigninAnswer });
+  await signIn(page, "/me?item=profile");
+
+  const guide = page.locator('[data-state="first_signin"]');
+  await expect(guide.getByRole("heading", { name: "初めてのサインインです" })).toBeVisible();
+  await expect(guide).toContainText("既に別の方法で使っているなら、そちらでサインインしてから、設定でこの方法を追加してください");
+  expect(createdOf(rec.api)).toHaveLength(1);
+  expect(rec.api[0]!.postDataJSON()).toEqual([{ idempotency_key: expect.any(String) }]);
+
+  await guide.getByRole("button", { name: "新しく始める" }).click();
+  await expect(page.getByText(USER_ID)).toBeVisible();
+  expect(createdOf(rec.api)).toHaveLength(2);
+  expect(rec.api.find((r, i) => i > 0 && new URL(r.url()).pathname === "/v1/sessions/create")!.postDataJSON()).toEqual([{ idempotency_key: expect.any(String), start_new: true }]);
+});
+
+test("初めて見るログインの案内で「別の方法でサインインする」を押すと、利用者を作らずにサインインの画面へ戻る（#720）", async ({ page }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: true, answer: firstSigninAnswer });
+  await signIn(page, "/");
+
+  await page.locator('[data-state="first_signin"]').getByRole("button", { name: "別の方法でサインインする" }).click();
+  await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(createdOf(rec.api)).toHaveLength(1);
 });
 
 test("sessions.create が失敗するとサインインの画面に戻り、自動で送り直さず、端末に何も残さない", async ({ page }) => {

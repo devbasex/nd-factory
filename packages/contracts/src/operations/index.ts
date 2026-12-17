@@ -1,32 +1,42 @@
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
+import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
+import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
+import { DOCUMENT_OPERATIONS } from "./documents.ts";
 import { EXECUTION_OPERATIONS } from "./execution.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_REGISTRATION_OPERATIONS } from "./machine-registrations.ts";
 import { MACHINE_OPERATIONS } from "./machines.ts";
 import { NDF_AUTH_OPERATIONS } from "./ndf-auths.ts";
+import { NDF_SETTING_OPERATIONS } from "./ndf-settings.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
 
+export { SHARED_DOCUMENTS } from "./documents.ts";
+export { READERS_MAX } from "./projects.ts";
 export { SAMPLE_SELF_ID } from "./organizers.ts";
 export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
+export { HIDDEN_FROM_DELEGATION } from "./ndf-auths.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";
+import { SECRET_OPERATIONS } from "./secrets.ts";
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
-import { SPRINT_OPERATIONS } from "./sprints.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
+import { THEME_OPERATIONS } from "./themes.ts";
 import { USAGE_OPERATIONS } from "./usage.ts";
 import { USER_OPERATIONS } from "./users.ts";
 
 // 操作の表。全体の設計の操作の一覧の表の順（F1〜F20・F24・F25 の表の上から、続けてランナー・手元のマシン）に並べる
 export const OPERATIONS = [
   ...USER_OPERATIONS,
+  ...ALLOWED_DOMAIN_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
-  ...SPRINT_OPERATIONS,
+  ...DOCUMENT_OPERATIONS,
+  ...THEME_OPERATIONS,
   ...DECISION_OPERATIONS,
   ...NOTICE_OPERATIONS,
   ...DELEGATION_OPERATIONS,
@@ -36,6 +46,9 @@ export const OPERATIONS = [
   ...LOCAL_OPERATIONS,
   ...SESSION_CONTAINER_OPERATIONS,
   ...NDF_AUTH_OPERATIONS,
+  ...DEV_CONTAINER_OPERATIONS,
+  ...NDF_SETTING_OPERATIONS,
+  ...SECRET_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...ORGANIZER_OPERATIONS,
@@ -47,6 +60,29 @@ export const OPERATIONS = [
 
 export type Operation = (typeof OPERATIONS)[number];
 export type OperationName = Operation["name"];
+
+// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。画面はこれを呼ぶ項目と入口を出さない（#958）。
+// 受けるコードを作ったら、ここから外す。過不足は apps/api/test/api-fn.test.ts が、実際のハンドラーの表と照らして落とす
+export const UNSERVED_OPERATIONS = [
+  "delegations.list",
+  "delegations.create",
+  "delegations.revoke",
+  "model_keys.list",
+  "model_keys.create",
+  "model_keys.delete",
+  "usage.get",
+  "usage_records.list",
+  "spend_caps.update",
+  "organizers.list",
+  "organizers.get",
+  "organizers.create",
+  "organizers.close",
+  "organizers.resume",
+  "organizer_messages.list",
+  "organizer_messages.create",
+  "organizer_messages.withdraw",
+  "issue_requests.create",
+] as const satisfies readonly OperationName[];
 
 export type OperationIndex = {
   readonly byName: ReadonlyMap<string, OperationDef>;

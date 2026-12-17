@@ -4,38 +4,36 @@ import { sentIds, snapshotCount, snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
 
 // 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能の画面から通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
-// 見本の ID は packages/contracts/src/operations/samples.ts・decisions.ts・notices.ts・sprints.ts の見本と同じ。
+// 見本の ID は packages/contracts/src/operations/samples.ts・decisions.ts・notices.ts の見本と同じ。
 // 受付の終わった依頼と資料の変わった依頼は、approvals.answer の拒む見本（examples.refusals）で 409 state_mismatch・version_mismatch を返す
 
 const DUMMY = "http://localhost:4174";
 const uuid = (n: number) => `01935b4e-7c2a-7d10-8f3e-${n.toString(16).padStart(12, "0")}`;
 const PROJECT_A = `prj_${uuid(0xa011)}`;
-const SPRINT_A = `spr_${uuid(0xd001)}`;
 const OPEN = `apr_${uuid(0xd002)}`;
 const CLOSED = `apr_${uuid(0xd042)}`;
 const CHANGED = `apr_${uuid(0xd052)}`;
 // 見本の手元の会話（packages/contracts/src/operations/local-sessions.ts の見本と同じ）
-const SESSION = `/m/mch_${uuid(0xe201)}/c/host/sessions/organizer-1`;
-// 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN とスプリント SPRINT_A の未読の通知）
+const SESSION = `/m/mch_${uuid(0xe201)}/c/dev-1-a1b2c3/sessions/organizer-1`;
+// 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN の未読の通知）
 const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
-const NOTICE_SPRINT = `ntc_${uuid(0xf002)}`;
 
 const main = (page: Page) => page.locator("main");
 const banner = (page: Page) => page.getByRole("status").first();
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
-const waitingRow = (page: Page, id: string) => main(page).locator(`[data-section="waiting"] [data-row="${id}"]`);
+const waitingRow = (page: Page, id: string) => main(page).locator(`[data-row="${id}"]`);
 const sentWith = async (page: Page, prefix: string) => (await sentIds(page)).filter((id) => id.startsWith(prefix));
 
 test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-// 承認待ちの一覧から、ids の依頼の詳細を 1 件ずつ開いて写しを置き、一覧へ戻る
+// 承認待ちの一覧から、ids の依頼を 1 件ずつ開いて写しを置き、一覧へ戻る
 async function cacheApprovals(page: Page, ids: readonly string[]) {
   await page.goto(`${DUMMY}/approvals`);
   for (const [n, id] of ids.entries()) {
     await waitingRow(page, id).getByRole("link").click();
-    await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals/${id}$`));
+    await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals\\?item=approval%3A${id}$`));
     await expect(button(page, "承認"), `${n + 1} 件目の依頼`).toBeVisible();
     // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれるまで待つ
     await expect.poll(() => snapshotCount(page, "approval")).toBe(n + 1);
@@ -55,11 +53,11 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   const approvals = [OPEN, CLOSED, CHANGED];
   await cacheApprovals(page, approvals);
   await context.setOffline(true);
-  await expect(banner(page)).toContainText("つながっていません");
+  await expect(banner(page)).toContainText("オフライン");
   for (const id of approvals) {
     await waitingRow(page, id).getByRole("link").click();
     await requestChanges(page);
-    await expect(main(page)).toContainText("つながってから確定");
+    await expect(main(page)).toContainText("オンラインになってから確定");
     await expect(main(page).locator("[data-answered]")).toHaveCount(0);
     await page.goBack();
   }
@@ -74,10 +72,10 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 
   // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる
   await waitingRow(page, OPEN).getByRole("link").click();
-  await expect(main(page).locator("[data-answered]")).toContainText("却下");
+  await expect(main(page).locator('[data-part="answered-notice"]')).toContainText("回答済み");
   await page.goBack();
   await waitingRow(page, CLOSED).getByRole("link").click();
-  await expect(main(page)).toContainText("この依頼はもう答えを待っていません");
+  await expect(main(page)).toContainText("この依頼はもう回答を待っていません");
   await expect(main(page).locator("[data-answered]")).toHaveCount(0);
   await page.goBack();
   await waitingRow(page, CHANGED).getByRole("link").click();
@@ -96,7 +94,7 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await expect(banner(page)).toContainText("送れなかった操作が 1 件あります");
 });
 
-test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めた順に送る", async ({ page, context }) => {
+test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めて送る", async ({ page, context }) => {
   // 承認待ちの一覧（R16）へは、ベルの一覧の下のリンクから画面を読み直さずに移る
   const bell = {
     click: async () => {
@@ -108,7 +106,11 @@ test("つながっていないとき、つながってから押す操作は押�
   // つながってから押す操作は、会話（R17）の文の欄の「送る」で確かめる
   await page.goto(`${DUMMY}${SESSION}`);
   const send = button(page, "送る");
+  // 欄が空の間は押せないので、文を入れて確かめてから戻す
+  const field = page.locator(".nd-composer textarea");
+  await field.fill("確かめ");
   await expect(send).toBeEnabled();
+  await field.fill("");
   // 画面は端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れた画面の応答は写しに残らず、
   // つながっていない間に戻った会話が「つながると読めます」になる。一覧と会話の写しが置かれてから移る
   await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages"]));
@@ -121,28 +123,25 @@ test("つながっていないとき、つながってから押す操作は押�
   await page.goBack();
   await expect(send).toBeDisabled();
   // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない
-  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "送る", exact: true }) }).getByText("つながると使えます")).toBeVisible();
-  await expect(send).toHaveAccessibleDescription("つながると使えます");
-  // 承認待ちの一覧で、スプリントの行と依頼の行をこの順に押すと、それぞれの通知の既読が送る列に溜まる。
+  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "送る", exact: true }) }).getByText("オンラインになると使えます")).toBeVisible();
+  await expect(send).toHaveAccessibleDescription("オンラインになると使えます");
+  // 承認待ちの一覧で依頼の行を押すと、通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
   await bell.click();
   await expect(unread(OPEN)).toBeVisible();
-  await main(page).locator(`[data-section="sprints"] [data-row="${SPRINT_A}"]`).getByRole("link").click();
-  await page.goBack();
-  await expect(unread(OPEN)).toBeVisible();
   await waitingRow(page, OPEN).getByRole("link").click();
   await page.goBack();
-  await expect(banner(page)).toContainText("つながっていません");
+  await expect(banner(page)).toContainText("オフライン");
   expect(await sentWith(page, "ntc_")).toEqual([]);
 
   await context.setOffline(false);
-  await expect.poll(() => sentWith(page, "ntc_")).toEqual([NOTICE_SPRINT, NOTICE_OPEN]);
+  await expect.poll(() => sentWith(page, "ntc_")).toEqual([NOTICE_OPEN]);
 });
 
 test("connection=pending は確定待ちが 1 件ある状態で、取り下げると消える", async ({ page }) => {
   await page.goto(`${DUMMY}/p/${PROJECT_A}/approvals/${OPEN}?connection=pending`);
   await expect(banner(page)).toContainText("確定待ち 1 件");
-  await expect(main(page)).toContainText("つながってから確定");
+  await expect(main(page)).toContainText("オンラインになってから確定");
   await button(page, "取り下げる").click();
   await expect(page.getByText("確定待ち 1 件")).toHaveCount(0);
   await expect(button(page, "承認")).toBeVisible();
@@ -150,17 +149,16 @@ test("connection=pending は確定待ちが 1 件ある状態で、取り下げ�
 
 test("connection=offline で押した確定待ちは、開き直しても残る", async ({ page }) => {
   // 写しを置いてから、つながっていない端末として開き直す
-  const detail = `${DUMMY}/p/${PROJECT_A}/sprints/${SPRINT_A}`;
+  const detail = `${DUMMY}/p/${PROJECT_A}/approvals/${OPEN}`;
   await page.goto(detail);
-  await expect(button(page, "取り消す")).toBeVisible();
-  await expect.poll(() => snapshotCount(page, "sprint")).toBe(1);
+  await expect(button(page, "承認")).toBeVisible();
+  await expect.poll(() => snapshotCount(page, "approval")).toBe(1);
   await page.goto(`${detail}?connection=offline`);
-  await expect(banner(page)).toContainText("つながっていません");
-  await button(page, "取り消す").click();
-  await page.getByRole("dialog").getByRole("button", { name: "取り消す", exact: true }).click();
+  await expect(banner(page)).toContainText("オフライン");
+  await button(page, "承認").click();
   await expect(banner(page)).toContainText("確定待ち 1 件");
-  await expect(main(page)).toContainText("つながってから確定");
+  await expect(main(page)).toContainText("オンラインになってから確定");
   await page.reload();
   await expect(banner(page)).toContainText("確定待ち 1 件");
-  await expect(main(page)).toContainText("つながってから確定");
+  await expect(main(page)).toContainText("オンラインになってから確定");
 });

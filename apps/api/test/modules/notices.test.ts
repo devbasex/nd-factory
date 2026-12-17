@@ -1,5 +1,7 @@
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { noticeKind } from "@nd-factory/contracts/rows/notices";
+import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import type { DynamoDBStreamEvent } from "aws-lambda";
@@ -9,7 +11,7 @@ import type { z } from "zod";
 import { createNotifyHandler } from "../../src/entries/notify-fn.ts";
 import { createSender } from "../../src/modules/notices/send.ts";
 import { type Message, messageText, slackPlain } from "../../src/modules/notices/text.ts";
-import { human, issue, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./sprint-world.ts";
+import { human, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // 人を待つものができてから、登録した通知先に届くまで。振り分け・本物のハンドラー・送る関数を偽の表の上で動かし、外への要求だけを差し替える
 
@@ -64,7 +66,6 @@ function setup() {
     },
   });
   const w = world({
-    issues: { "acme/Web": [issue(12, { title: ISSUE_TITLE })] },
     notices: { send, secrets: { put: async (name, value) => void secrets.set(name, value), remove: async (name) => void secrets.delete(name) } },
   });
   const rows = (head = "NOTICE#") => w.table.rows("notices").filter((r) => String(r["sk"]).startsWith(head));
@@ -75,16 +76,13 @@ function setup() {
     createNotifyHandler(() => ({ db: w.db, clock: createClock(() => w.now.ms), log, send, webOrigin: ORIGIN }))({
       Records: w.table.rows("notices").map((r) => ({ eventName: "INSERT", dynamodb: { Keys: { pk: { S: r["pk"] }, sk: { S: r["sk"] } } } })),
     } as DynamoDBStreamEvent);
-  // 課題 12 が設計の承認で止まり、マシンが承認の依頼を作る
-  const requestApproval = async () => {
-    const sprintId = await w.started();
-    const lane_id = (await w.launch(sprintId)) as `lane_${string}`;
-    const digest = "a".repeat(64);
-    await w.heartbeat([w.run(lane_id, [{ issue: 12, result: "waiting", step: "approve_design", pr: 80, approval_digest: digest }])]);
+  // Issue 12 が設計の承認で止まり、マシンが承認の依頼を作る
+  const requestApproval = async (machineId = MCH, owner = OWNER) => {
+    w.session({ machine_id: machineId });
     const material = { summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: null, unknown_fields: [], truncated: [] };
-    const request = { lane_id, generation: 1, issue: 12, step: "approve_design", what: ISSUE_TITLE, digest, material };
-    const recorded = await w.requestApproval(request);
-    return { sprintId, recorded, again: () => w.requestApproval(request) };
+    const request = { container_id: SES, repository: "acme/web", issue: 12, pr: 80, step: "approve_design", what: ISSUE_TITLE, digest: "a".repeat(64), material };
+    const recorded = await w.requestApproval(request, machineId, owner);
+    return { recorded, again: () => w.requestApproval(request, machineId, owner) };
   };
   const leave = (user: string) => w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${user}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
   return { w, secrets, sent, status, lines, rows, add, slack, deliver, requestApproval, leave };
@@ -106,10 +104,10 @@ describe("人を待つものを知らせる（S5-1）", () => {
     const push = s.sent.find((r) => r.url === phone.item.endpoint);
     expect(push?.headers.get("content-encoding")).toBe("aes128gcm");
     expect(push?.headers.get("authorization")).toContain(VAPID.publicKey);
-    expect(phone.open(push?.body as Buffer)).toEqual({ body: "承認を待っています（#12）。答えるまで進みません", url, tag: notice?.["notice_id"], kind: "approval" });
-    // 設定が切なら、本文は種類と課題の番号の 1 文と ID だけの URL で、名前も課題の題も持たない
+    expect(phone.open(push?.body as Buffer)).toEqual({ body: "承認を待っています（#12）。回答するまで進みません", url, tag: notice?.["notice_id"], kind: "approval" });
+    // 設定が切なら、本文は種類と課題の番号の 1 文と ID だけの URL で、名前も Issue の題も持たない
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
-    expect(JSON.parse(slack)).toEqual({ text: `承認を待っています（#12）。答えるまで進みません\n${url}` });
+    expect(JSON.parse(slack)).toEqual({ text: `承認を待っています（#12）。回答するまで進みません\n${url}` });
     for (const name of ["acme-web", "acme/Web", ISSUE_TITLE]) expect(slack).not.toContain(name);
     expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "sent", attempts: 1 }, { state: "sent", attempts: 1 }]);
 
@@ -122,47 +120,31 @@ describe("人を待つものを知らせる（S5-1）", () => {
     for (const line of s.lines) expect(line).not.toMatch(/hooks\.slack|fcm\.googleapis/);
   });
 
-  it.each([
-    ["stopped", "sprint_stopped", "課題が止まりました（#12）。続きから流すには確かめが要ります"],
-    ["done", "sprint_finished", "スプリントが終わりました（#12）"],
-  ] as const)("課題が %s になると %s を 1 通だけ知らせる", async (result, kind, text) => {
-    const s = setup();
-    await s.slack();
-    const sprintId = await s.w.started();
-    const laneId = await s.w.launch(sprintId);
-    const beat = () => s.w.heartbeat([s.w.run(laneId, [{ issue: 12, result, reason: result === "stopped" ? "検査が落ちた" : null }])]);
-    await beat();
-    await beat();
-    expect(s.rows()).toEqual([expect.objectContaining({ kind, target_id: sprintId, user_id: OWNER })]);
-    await s.deliver();
-    expect(JSON.parse(String(s.sent[0]?.body))).toEqual({ text: `${text}\n${ORIGIN}/p/${PRJ}/sprints/${sprintId}?notice=${String(s.rows()[0]?.["notice_id"])}` });
-  });
-
-  it("いくつもの課題が終わると、選んだ順の 1 つ目の番号と、残りの件数を知らせる", async () => {
-    const s = setup();
-    await s.slack();
-    const sprintId = await s.w.started({ issues: ["acme/web#12", "acme/web#7", "acme/web#9"] });
-    const laneId = await s.w.launch(sprintId);
-    await s.w.heartbeat([s.w.run(laneId, [7, 9, 12].map((n) => ({ issue: n, result: "done" })))]);
-    await s.deliver();
-    expect(String(s.sent[0]?.body)).toContain("スプリントが終わりました（#12 ほか 2 件）");
-  });
-
-  it("詳しい内容を出す通知先にだけ、プロジェクトの名前と課題の題を載せ、リポジトリの名前と止まった理由は載せない", async () => {
+  it("詳しい内容を出す通知先にだけ、プロジェクトの名前を載せ、リポジトリの名前と資料の文は載せない", async () => {
     const s = setup();
     const phone = device();
     await s.add({ ...phone.item, show_details: true });
     await s.slack();
-    const sprintId = await s.w.started();
-    const laneId = await s.w.launch(sprintId);
-    await s.w.heartbeat([s.w.run(laneId, [{ issue: 12, result: "running" }])]);
-    await s.w.heartbeat([s.w.run(laneId, [{ issue: 12, result: "stopped", reason: "検査が落ちた" }])]);
+    await s.requestApproval();
     await s.deliver();
     const opened = phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer) as { body: string };
-    expect(opened.body).toBe(`課題が止まりました（#12）。続きから流すには確かめが要ります\nacme-web / ${ISSUE_TITLE}`);
+    expect(opened.body).toBe("承認を待っています（#12）。回答するまで進みません\nacme-web");
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
-    for (const name of ["acme-web", ISSUE_TITLE]) expect(slack).not.toContain(name);
-    for (const text of [opened.body, slack]) for (const hidden of ["acme/", "検査が落ちた"]) expect(text).not.toContain(hidden);
+    expect(slack).not.toContain("acme-web");
+    for (const text of [opened.body, slack]) for (const hidden of ["acme/", ISSUE_TITLE]) expect(text).not.toContain(hidden);
+  });
+
+  it("廃止したスプリントの、まだ送っていない通知も送れ、一覧で読める。開く先は最初の画面にする（#632）", async () => {
+    const s = setup();
+    await s.slack();
+    await s.requestApproval();
+    const [row] = s.rows();
+    s.w.table.seed("notices", { ...row, kind: "sprint_stopped", target_id: `spr_${uuid(0x77)}` } as never);
+    await s.deliver();
+    expect(JSON.parse(String(s.sent[0]?.body))).toEqual({ text: `Issue が停止しました（#12）。続きから再開するには確認が必要です\n${ORIGIN}/?notice=${String(row?.["notice_id"])}` });
+    const list = await s.w.read(human(OWNER), "notices.list", {});
+    expect(list.items).toMatchObject([{ kind: "sprint_stopped", target_id: `spr_${uuid(0x77)}` }]);
+    expect((OPERATIONS.find((op) => op.name === "notices.list")?.result as z.ZodType).safeParse(list).error).toBeUndefined();
   });
 
   it("長い題でも、Web Push の暗号化した本文が 4,096 バイトを超えない", async () => {
@@ -177,13 +159,6 @@ describe("人を待つものを知らせる（S5-1）", () => {
     const body = s.sent[0]?.body as Buffer;
     expect(body.length).toBeLessThanOrEqual(4_096);
     expect((phone.open(body) as { body: string }).body).toContain(`${"名".repeat(39)}… / ${"🚀".repeat(79)}…`);
-  });
-
-  it("利用者が取り消したスプリントは知らせない", async () => {
-    const s = setup();
-    const sprintId = await s.w.started();
-    expect(await s.w.call(human(OWNER), "sprints.cancel", { sprint_id: sprintId, version: 1 })).toMatchObject({ ok: true });
-    expect(s.rows()).toEqual([]);
   });
 
   it("できてから 60 分を過ぎた通知は送らない", async () => {
@@ -202,8 +177,8 @@ describe("通知の文（#606）", () => {
   const same = (text: string) => text;
 
   it.each([
-    ["ja", "approval", [123], "承認を待っています（#123）。答えるまで進みません"],
-    ["ja", "sprint_stopped", [123, 4], "課題が止まりました（#123 ほか 1 件）。続きから流すには確かめが要ります"],
+    ["ja", "approval", [123], "承認を待っています（#123）。回答するまで進みません"],
+    ["ja", "sprint_stopped", [123, 4], "Issue が停止しました（#123 ほか 1 件）。続きから再開するには確認が必要です"],
     ["ja", "sprint_finished", [123, 4, 5], "スプリントが終わりました（#123 ほか 2 件）"],
     ["en", "approval", [123], "Waiting for your approval (#123). Nothing moves until you answer"],
     ["en", "sprint_stopped", [123, 4], "Work has stopped (#123 and 1 more). Check it before you resume"],
@@ -216,9 +191,13 @@ describe("通知の文（#606）", () => {
     }
   });
 
-  it("番号の無い前の版の通知と、題を読めなかった課題でも文が崩れない", () => {
-    expect(messageText({ kind: "approval", url: ORIGIN, tag: "t" }, "ja", { show_details: true }, same)).toBe("承認を待っています。答えるまで進みません");
-    expect(messageText(message("approval", [1]), "ja", { show_details: true }, same)).toBe("承認を待っています（#1）。答えるまで進みません\nacme-web");
+  it.each([...noticeKind.options, "test" as const])("ja の %s の文に、言い換えた前の語（#690）が残っていない", (kind) => {
+    expect(retiredWordsIn(messageText(message(kind, [123, 4]), "ja", {}, same))).toEqual([]);
+  });
+
+  it("番号の無い前の版の通知と、題の無い通知でも文が崩れない", () => {
+    expect(messageText({ kind: "approval", url: ORIGIN, tag: "t" }, "ja", { show_details: true }, same)).toBe("承認を待っています。回答するまで進みません");
+    expect(messageText(message("approval", [1]), "ja", { show_details: true }, same)).toBe("承認を待っています（#1）。回答するまで進みません\nacme-web");
   });
 
   it("題の改行と見えない文字は空白にし、Slack では書式・メンション・リンクとして読まれる文字を残さない", () => {
@@ -236,14 +215,8 @@ describe("プロジェクトを見られない人へ知らせない（I2 の通�
   it("始めた人が席を失っていたら、その人の行を作らず、今のチームの持ち主へ知らせる", async () => {
     const s = setup();
     await s.slack(MEMBER);
-    const started = await s.w.start({ machine_id: MEMBER_MCH }, human(MEMBER));
-    expect(started).toMatchObject({ ok: true });
-    const sprintId = started.item["sprint_id"] as string;
-    // 席を失う前に割り当てたレーンが、失った後に止まる
-    await s.w.heartbeat([], MEMBER_MCH, MEMBER);
     await s.leave(MEMBER);
-    const lane = await s.w.lane(sprintId);
-    await s.w.heartbeat([s.w.run(lane.lane_id, [{ issue: 12, result: "stopped", reason: "検査が落ちた" }])], MEMBER_MCH, MEMBER);
+    expect((await s.requestApproval(MEMBER_MCH, MEMBER)).recorded).toBe("recorded");
     expect(s.rows().map((r) => r["user_id"])).toEqual([OWNER]);
     await s.deliver();
     expect(s.sent).toEqual([]);
@@ -356,7 +329,7 @@ describe("通知先（F15）", () => {
     // 直した後に試して届けば、また送る
     s.status.slack = 200;
     expect((await test()).item).toEqual({ destination_id: slackId, sent: true, state: "active" });
-    expect(JSON.parse(String(s.sent.at(-1)?.body))).toEqual({ text: `通知のテストです\n${ORIGIN}/me` });
+    expect(JSON.parse(String(s.sent.at(-1)?.body))).toEqual({ text: `テスト通知です\n${ORIGIN}/me` });
   });
 
   it.each([

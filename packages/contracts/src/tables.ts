@@ -1,21 +1,22 @@
 import type { AnyRowCodec } from "./row-codec.ts";
 import { answerCodec, approvalCodec, approvalRefCodec, materialPartCodec, openApprovalCodec } from "./rows/decisions.ts";
-import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
+import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, primaryRepositoryCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
+import { allowedDomainCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
+import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, sessionContainerCodec, sessionQueueCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, devContainersCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, sessionContainerCodec, sessionQueueCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
 
-// サービスの 11 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
+// サービスの 12 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
 
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
@@ -112,6 +113,7 @@ export const TABLES = defineTables([
       { name: "delegation", skPattern: new RegExp(`^DELEGATION#${ID}$`), codec: delegationCodec, writes: "overwrite" },
       // 委任の最後に使った時刻（委任の行と分ける。決定 10）
       { name: "delegation_used", skPattern: new RegExp(`^DELEGATION_USED#${ID}$`), codec: delegationUsedCodec, writes: "overwrite" },
+      { name: "allowed_domain", skPattern: /^ALLOWED_DOMAIN#.+$/, codec: allowedDomainCodec, writes: "overwrite" },
     ],
   }),
   table("teams", {
@@ -139,10 +141,12 @@ export const TABLES = defineTables([
       { name: "github_token", skPattern: new RegExp(`^GHTOKEN#${ID}#${ID}#\\d+$`), codec: githubTokenCodec, writes: "append" },
       { name: "github_flow", skPattern: new RegExp(`^GHFLOW#${ID}$`), codec: githubFlowCodec, writes: "overwrite" },
       { name: "github_installation", skPattern: new RegExp(`^GHINST#${ID}#\\d+$`), codec: githubInstallationCodec, writes: "overwrite" },
+      { name: "primary_repository", skPattern: /^PRIMARY#[^#/]+\/[^#/]+$/, codec: primaryRepositoryCodec, writes: "overwrite" },
     ],
   }),
+  // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしないが、保存済みのデータを消さないので、表と索引を残す。
+  // 消すのは別の Issue で、持ち主の承認を受けてから
   table("sprints", {
-    // 終わっていないレーンだけが載る（終わると open_ の列を外す）。マシンへの割り当ての候補と、チームの枠を持つレーン・人を待つ課題の数
     indexes: [
       { name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
       { name: "team-lanes", partitionKey: "open_team_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id", "waiting_issues"] },
@@ -188,7 +192,7 @@ export const TABLES = defineTables([
     rows: [{ name: "idempotency", skPattern: null, codec: idempotencyCodec, writes: "overwrite" }],
   }),
   table("local", {
-    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン）と消えない行（マシン・数・止めたキー・セッションのコンテナ・NDF の認証の状態・削除待ち）が同居する。
+    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・ndf設定の値と定義と見ている場所と変更・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン）と消えない行（マシン・数・止めたキー・セッションのコンテナ・NDF の認証の状態・ndf設定のユーザーの設定と受け取り・削除待ち）が同居する。
     // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER で見分ける）
     ttl: true,
     indexes: [{ name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] }],
@@ -206,11 +210,29 @@ export const TABLES = defineTables([
       { name: "local_input", skPattern: new RegExp(`^INPUT#${ID}$`), codec: localInputCodec, writes: "overwrite" },
       { name: "session_container", skPattern: new RegExp(`^CONTAINER#${ID}$`), codec: sessionContainerCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
+      { name: "ndf_values", skPattern: new RegExp(`^NDF_VALUES#${ID}$`), codec: ndfValuesCodec, writes: "overwrite" },
+      { name: "ndf_schema", skPattern: new RegExp(`^NDF_SCHEMA#${ID}$`), codec: ndfSchemaCodec, writes: "overwrite" },
+      { name: "ndf_view", skPattern: /^NDF_VIEW$/, codec: ndfViewCodec, writes: "overwrite" },
+      { name: "ndf_user_settings", skPattern: /^NDF_SETTINGS$/, codec: ndfUserSettingsCodec, writes: "overwrite" },
+      { name: "ndf_user_receipt", skPattern: /^NDF_USER$/, codec: ndfUserReceiptCodec, writes: "overwrite" },
+      { name: "ndf_change", skPattern: new RegExp(`^NDF_CHANGE(?:_IN)?#${ID}$`), codec: ndfChangeCodec, writes: "overwrite" },
+      { name: "ndf_pull", skPattern: new RegExp(`^NDF_PULL#${ID}$`), codec: ndfPullCodec, writes: "overwrite" },
       { name: "auth_login", skPattern: new RegExp(`^AUTH#${ID}$`), codec: authLoginCodec, writes: "overwrite" },
       { name: "auth_states", skPattern: /^AUTHS$/, codec: authStatesCodec, writes: "overwrite" },
+      { name: "dev_containers", skPattern: /^DEV_CONTAINERS$/, codec: devContainersCodec, writes: "overwrite" },
       { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },
       { name: "chunk", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?#CHUNK#\\d{16}$`), codec: chunkCodec, writes: "append" },
       { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionCodec, writes: "overwrite" },
+    ],
+  }),
+  table("secrets", {
+    // 消した記録の行だけが TTL で消える
+    ttl: true,
+    rows: [
+      { name: "secret", skPattern: new RegExp(`^SECRET#${ID}$`), codec: secretCodec, writes: "overwrite" },
+      { name: "secret_value", skPattern: new RegExp(`^VALUE#${ID}$`), codec: secretValueCodec, writes: "overwrite" },
+      { name: "secret_name", skPattern: new RegExp(`^NAME#${ID}(?:#${ID})?$`), codec: secretNameCodec, writes: "append" },
+      { name: "secret_deleted", skPattern: new RegExp(`^DELETED#${ID}$`), codec: secretDeletedCodec, writes: "append" },
     ],
   }),
 ]);

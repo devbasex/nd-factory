@@ -24,6 +24,8 @@ export const PIN_KEY = "ndf_ref";
 /** `ndf run` の引数と、結果 JSON のスキーマ（`C/` からの相対パス） */
 export const ARGS_PATH = "schemas/io/run.args.schema.json";
 export const RESULT_PATH = "schemas/io/run.result.schema.json";
+/** 結果 JSON のスキーマが参照する、承認の材料の形 */
+export const MATERIAL_PATH = "schemas/approval-material.schema.json";
 
 /** 取るコミット。固定の点はコミットを、先端はリポジトリの既定の枝（`HEAD` が指す枝）を引く */
 export type ContractRev = { kind: "fixed"; commit: string } | { kind: "tip" };
@@ -73,7 +75,7 @@ export async function fetchContract(rev: ContractRev, repoUrl: string, workDir: 
     throw new ContractFetchError(`取ったコミット ${commit} が固定の点 ${rev.commit} と違う`);
   }
   const json: Record<string, unknown> = {};
-  for (const path of [ARGS_PATH, RESULT_PATH]) {
+  for (const path of [ARGS_PATH, RESULT_PATH, MATERIAL_PATH]) {
     const full = `${CONTRACT_DIR}/${path}`;
     let text: string;
     try {

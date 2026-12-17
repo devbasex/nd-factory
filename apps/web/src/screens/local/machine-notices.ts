@@ -1,3 +1,4 @@
+import { displayVersion } from "@nd-factory/contracts/version";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
@@ -7,25 +8,18 @@ import type { MessageKey } from "../../i18n/translate.ts";
 type MachineRow = ListRow<"machines.list">;
 
 export type MachineNotice = {
-  kind: "outdated" | "unverified" | "offline" | "paused" | "quota" | "collector" | "lanes";
+  kind: "outdated" | "unverified" | "offline" | "paused" | "quota" | "collector";
   key: MessageKey;
   tone: "note" | "warn";
   // 文言に差し込む値。at は時刻（ISO 8601）で、描く側が利用者の言語と時刻帯の形にする
   values?: { at?: string; version?: string };
 };
 
-const LANE_PROBLEM_KEYS: Record<NonNullable<MachineRow["lanes"]>["problems"][number], MessageKey> = {
-  tmux_missing: "local.notices.tmuxMissing",
-  ndf_missing: "local.notices.ndfMissing",
-  ndf_too_old: "local.notices.ndfTooOld",
-  ndf_failed: "local.notices.ndfFailed",
-};
-
-/** 出す順（版の食い違い・検証できない応答・つながっていない・一時停止・量の上限・収集コンテナ・レーンを受けられない理由）に返す */
+/** 出す順（版の食い違い・検証できない応答・つながっていない・一時停止・量の上限・収集コンテナ）に返す */
 export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   const notices: MachineNotice[] = [];
   if (machine.runtime_outdated) {
-    notices.push({ kind: "outdated", key: "local.notices.outdated", tone: "warn", values: { version: machine.min_runtime_version } });
+    notices.push({ kind: "outdated", key: "local.notices.outdated", tone: "warn", values: { version: displayVersion(machine.min_runtime_version) } });
   }
   // response_unverified_at は、この項目ができる前に端末へ置いた写しには無い
   if (machine.response_unverified_at != null) {
@@ -44,7 +38,5 @@ export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   }
   if (machine.collector_state === "not_running") notices.push({ kind: "collector", key: "local.notices.collectorNotRunning", tone: "warn" });
   if (machine.collector_state === "docker_unavailable") notices.push({ kind: "collector", key: "local.notices.dockerUnavailable", tone: "warn" });
-  // lanes は、この項目ができる前に端末へ置いた写しには無い
-  for (const problem of machine.lanes?.problems ?? []) notices.push({ kind: "lanes", key: LANE_PROBLEM_KEYS[problem], tone: "warn" });
   return notices;
 }

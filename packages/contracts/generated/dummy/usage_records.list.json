@@ -6,9 +6,8 @@
       "items": [
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
-          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
-          "cost_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004#acme/web#13",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "cost_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000d004#acme/web#13",
           "issue": "acme/web#13",
           "kind": "inference",
           "quantity": [
@@ -25,9 +24,8 @@
         },
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
-          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
-          "cost_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004#acme/web#12",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "cost_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000d004#acme/web#12",
           "issue": "acme/web#12",
           "kind": "inference",
           "quantity": [
@@ -57,9 +55,8 @@
       "items": [
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
-          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
-          "cost_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004#acme/web#12",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "cost_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000d004#acme/web#12",
           "issue": "acme/web#12",
           "kind": "inference",
           "quantity": [],

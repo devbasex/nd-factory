@@ -1,22 +1,24 @@
 import { useContext, useMemo, useState } from "react";
-import { generatePath, useLocation, useNavigate } from "react-router";
-import type { ListRow, RouteScreenProps } from "../app/operations.ts";
+import { generatePath, Link, useLocation, useNavigate } from "react-router";
+import { githubSettingsPath } from "../app/github-flow.ts";
+import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import { unregisteredRepos } from "./local/new-session.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { INSTALLATION_STATES } from "./project-new-github.tsx";
+import { availableRepositories, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
+import { useBackToList, useCancel, useFromList } from "./settings/settings-pane.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
+import { AskDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・
 // リポジトリの候補（主を 1 つ、サブを 0 以上）（web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、
@@ -24,7 +26,6 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 // メンバーには画面への導線を出さず、直に開いたら持ち主に頼むよう案内する。
 // GitHub App を入れて結ぶ欄（project-new-github.tsx）は、登録できるリポジトリの有無によらず、GitHub との接続の項目に出す
 
-type Installation = ListRow<"github_installations.list">;
 
 const CREATE = "projects.create";
 
@@ -34,19 +35,12 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
+  const fromList = useFromList();
   const returnTo = `${location.pathname}?item=projects&new=1`;
   const teamId = params["teamId"] ?? "";
   const online = io.online();
 
-  const spec = useMemo(
-    (): ReadSpec<"R9", Installation[]> => ({
-      reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
-    }),
-    [teamId, returnTo],
-  );
+  const spec = useMemo(() => installationsSpec(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload: read.reload });
 
@@ -56,13 +50,16 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const installations = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  // このチームのプロジェクトに登録済みのリポジトリ（枠が読んだもの）
+  // このチームで、もうメインになっているリポジトリと、そのプロジェクト（枠が読んだもの）。メインにできるのは 1 つのプロジェクトだけ（#775）
   const feed = useContext(SessionFeedContext);
-  const teamProjects = new Set(feed.projects.filter((p) => p.team_id === teamId).map((p) => p.project_id));
-  const registered = feed.repositories.filter((r) => teamProjects.has(r.project_id)).map((r) => r.github_repo);
-  // 登録の候補は、使える導入の対象のリポジトリのうち、まだプロジェクトに無いもの
-  const candidates = installations === null ? [] : unregisteredRepos([...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))], registered);
+  const projectNames = new Map(feed.projects.filter((p) => p.team_id === teamId).map((p) => [p.project_id, p.name ?? p.project_id]));
+  const primaryIn = new Map(feed.repositories.flatMap((r) => (r.primary === true && projectNames.has(r.project_id) ? [[r.github_repo.toLowerCase(), projectNames.get(r.project_id)!] as const] : [])));
+  // メインにしているプロジェクトの名前。無ければ undefined
+  const primaryProjectOf = (repo: string) => primaryIn.get(repo.toLowerCase());
+  const candidates = installations === null ? [] : availableRepositories(installations);
   const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
+
+  useUnsaved(primary !== "" || subs.length > 0);
 
   const choosePrimary = (repo: string) => {
     setPrimary(repo);
@@ -82,11 +79,17 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
       const projectId = item["project_id"];
       if (typeof projectId === "string") {
         const query = new URLSearchParams({ item: "projects", project: projectId });
-        navigate(`${generatePath(routePath("R9"), { teamId })}?${query}`, { state: { created: true } });
+        // 作成の欄を履歴に残さず、作ったプロジェクトの設定から「戻る」で一覧へ戻す
+        navigate(`${generatePath(routePath("R9"), { teamId })}?${query}`, { replace: true, state: { created: true, fromList } });
       }
     });
   };
 
+  const { back } = useBackToList("projects");
+  const cancel = useCancel({ dirty: name !== "" || primary !== "" || subs.length > 0, busy: action.busy, onCancel: back });
+
+  // 入力の欄を出しているか。出していなければ取り消すものが無いので、「閉じる」だけを置く
+  let filling = false;
   let body;
   if (role === "member") {
     // メンバーには作る操作を出さない（決定 120）
@@ -99,13 +102,24 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (installations === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (installations.length === 0 || candidates.length === 0) {
+  else if (candidates.every((repo) => primaryProjectOf(repo) !== undefined)) {
+    const reason = installations.length === 0 ? "unlinked" : candidates.length === 0 ? "repositories" : "primary";
+    const otherTeams = (frame.teams ?? []).filter((team) => team.team_id !== teamId && team.my_role === "owner");
     body = (
       <section className="nd-empty" data-state="empty">
-        <p>{t(installations.length === 0 ? "screens.projectNew.empty.installations" : "screens.projectNew.empty.repositories")}</p>
+        <p>{t(`screens.projectNew.empty.${reason}`, { team: teamName })}</p>
+        <Link className="nd-link-block" to={githubSettingsPath(teamId)}>
+          {t("screens.projectNew.actions.addRepositories")}
+        </Link>
+        {otherTeams.map((team) => (
+          <Link key={team.team_id} className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: team.team_id })}?item=projects&new=1`}>
+            {t("screens.projectNew.actions.createIn", { team: team.name })}
+          </Link>
+        ))}
       </section>
     );
   } else {
+    filling = true;
     const primaryError = errors["primary_repository"];
     const subsError = errors["sub_repositories"];
     body = (
@@ -129,11 +143,16 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
             {candidates.map((repo) => (
               <div key={repo} className="nd-queue-row" data-candidate={repo}>
                 <span>{repo}</span>
-                <label className="nd-choice">
-                  <input type="radio" name="primary_repository" value={repo} checked={primary === repo} onChange={() => choosePrimary(repo)} />
+                {primaryProjectOf(repo) === undefined ? null : (
+                  <span className="nd-note" data-part="primary-of">
+                    {t("screens.projectNew.items.primaryOf", { project: primaryProjectOf(repo)! })}
+                  </span>
+                )}
+                <label>
+                  <input type="radio" name="primary_repository" value={repo} disabled={primaryProjectOf(repo) !== undefined} checked={primary === repo} onChange={() => choosePrimary(repo)} />
                   <span>{t("screens.projectNew.items.primary")}</span>
                 </label>
-                <label className="nd-choice">
+                <label>
                   <input
                     type="checkbox"
                     name="sub_repositories"
@@ -158,42 +177,33 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
             </p>
           )}
         </section>
-        <section data-create="">
-          {action.note === null ? null : (
-            <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
-              {t(action.note.key)}
-            </p>
-          )}
-          {action.left === null ? (
-            <p>
-              <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={submit}>
-                {t("screens.projectNew.actions.create")}
-              </Button>
-            </p>
-          ) : (
-            <p>
-              <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
-                {t("write.resume.recheck")}
-              </Button>
-            </p>
-          )}
-        </section>
+        {action.note === null ? null : (
+          <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
+            {t(action.note.key)}
+          </p>
+        )}
       </div>
     );
   }
 
   return (
-    <>
-      <h2>{t("routes.projectNew.title")}</h2>
+    <div ref={cancel.box}>
+      <h2 tabIndex={-1} data-pane-title="">
+        {t("routes.projectNew.title")}
+      </h2>
       {body}
-      <ConfirmDialog
-        open={action.blind}
-        title={t("write.blind.title")}
-        body={t("write.blind.body")}
-        confirmLabel={t("write.blind.action")}
-        onConfirm={action.sendBlind}
-        onClose={action.dropBlind}
-      />
-    </>
+      <div className="nd-pane-actions">
+        {filling ? (
+          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.left === null ? submit : action.recheck}>
+            {t(action.left === null ? "screens.projectNew.actions.create" : "write.resume.recheck")}
+          </Button>
+        ) : null}
+        <Button disabled={action.busy} onClick={cancel.request}>
+          {t(filling ? "common.cancel" : "common.close")}
+        </Button>
+      </div>
+      {cancel.dialog}
+      <AskDialog action={action} />
+    </div>
   );
 }

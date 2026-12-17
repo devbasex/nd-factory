@@ -9,7 +9,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかを選ぶ
 
@@ -176,7 +176,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const detailsChoice = (
     <>
       <p id={riskId}>{t("screens.me.targets.detailsRisk")}</p>
-      <label className="nd-choice">
+      <label>
         <input type="checkbox" checked={details} onChange={(event) => setDetails(event.target.checked)} aria-describedby={riskId} />
         <span>{t("screens.me.targets.showDetails")}</span>
       </label>
@@ -237,7 +237,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         onConfirm={remove}
         onClose={() => setRemoving(null)}
       />
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </section>
   );
 }

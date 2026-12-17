@@ -37,15 +37,15 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(23);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(23);
+    expect(CATALOG).toHaveLength(25);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(25);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
   });
 });
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} bell={<p>ベル</p>} side={<p>一覧</p>} bar={<p>帯</p>} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} bell={<p>ベル</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {} }} sideControls={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -55,7 +55,6 @@ describe("枠", () => {
     expect(host.querySelector("a")?.getAttribute("href")).toBe("#main");
     expect([...host.querySelector(".nd-frame")!.children].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
-      ["list", "/"],
       ["home", "/"],
     ]);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
@@ -90,8 +89,8 @@ describe("押すと開く面", () => {
 
 describe("状態を出す部品", () => {
   it("上の帯は h1 と説明を出す", () => {
-    const { host } = render(<TopBar title="題" description="説明" />);
-    expect(host.querySelector("h1")?.textContent).toBe("題");
+    const { host } = render(<TopBar title="タイトル" description="説明" />);
+    expect(host.querySelector("h1")?.textContent).toBe("タイトル");
     expect(host.textContent).toContain("説明");
   });
 
@@ -99,7 +98,7 @@ describe("状態を出す部品", () => {
     const onClick = vi.fn();
     const { host } = render(<Button needsConnection onClick={onClick}>送る</Button>);
     expect(buttonNamed(host, "送る")?.disabled).toBe(true);
-    expect(host.textContent).toContain("つながると使えます");
+    expect(host.textContent).toContain("オンラインになると使えます");
     click(buttonNamed(host, "送る"));
     expect(onClick).not.toHaveBeenCalled();
   });
@@ -130,7 +129,7 @@ describe("状態を出す部品", () => {
     expect(TONES).toHaveLength(7);
     const marks = TONES.map((tone) => {
       const { host } = render(<StatusBadge tone={tone} labelKey="pending.waiting" />);
-      expect(host.textContent).toContain("つながってから確定");
+      expect(host.textContent).toContain("オンラインになってから確定");
       return host.querySelector("[aria-hidden]")?.textContent;
     });
     expect(new Set(marks).size).toBe(7);
@@ -142,7 +141,7 @@ describe("状態を出す部品", () => {
       <OfflineBanner online={false} pending={2} held={1} lastReceivedAt="2026-01-02T03:04:00.000Z" />,
     );
     const banner = host.querySelector('[role="status"]');
-    expect(banner?.textContent).toContain("つながっていません");
+    expect(banner?.textContent).toContain("オフライン");
     expect(banner?.textContent).toContain("2026/01/02");
     expect(banner?.textContent).toContain("確定待ち 2 件");
     expect(banner?.textContent).toContain("送れなかった操作が 1 件あります");
@@ -162,7 +161,7 @@ describe("状態を出す部品", () => {
   it("確定待ちのバッジは期限を出し、押すと取り下げる", () => {
     const onWithdraw = vi.fn();
     const { host } = render(<PendingBadge deadline="2026-01-04T00:00:00.000Z" onWithdraw={onWithdraw} />);
-    expect(host.textContent).toContain("つながってから確定");
+    expect(host.textContent).toContain("オンラインになってから確定");
     expect(host.querySelector("time")?.getAttribute("datetime")).toBe("2026-01-04T00:00:00.000Z");
     click(buttonNamed(host, "取り下げる"));
     expect(onWithdraw).toHaveBeenCalledTimes(1);
@@ -263,13 +262,52 @@ describe("確認のダイアログ", () => {
 
   it("Tab の末尾から先頭へ、先頭の Shift+Tab から末尾へ戻る", () => {
     const { host } = render(<ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}} />);
-    const first = buttonNamed(host, "やめる")!;
+    const first = buttonNamed(host, "キャンセル")!;
     const last = buttonNamed(host, props.confirmLabel)!;
     last.focus();
     key(last, "Tab");
     expect(document.activeElement).toBe(first);
     key(first, "Tab", true);
     expect(document.activeElement).toBe(last);
+  });
+
+  it.each([
+    ["1 行の入力欄", <input key="field" data-first="" />],
+    ["選択の欄", <select key="field" data-first="" />],
+    ["複数行の入力欄", <textarea key="field" data-first="" />],
+  ])("開くと、最初の%sにフォーカスする", (_name, field) => {
+    const { host } = render(
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        <input type="checkbox" />
+        <button type="button">候補</button>
+        {field}
+        <textarea />
+      </ConfirmDialog>,
+    );
+    expect(document.activeElement).toBe(host.querySelector("[data-first]"));
+  });
+
+  it("入力欄が無ければ、開くと「やめる」にフォーカスする", () => {
+    const { host } = render(
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        <input type="checkbox" />
+      </ConfirmDialog>,
+    );
+    expect(document.activeElement).toBe(buttonNamed(host, "キャンセル"));
+  });
+
+  it("先頭が選択の欄でも、Shift+Tab で末尾へ回り、Tab で戻る", () => {
+    const { host } = render(
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        <select />
+      </ConfirmDialog>,
+    );
+    const select = host.querySelector("select")!;
+    const last = buttonNamed(host, props.confirmLabel)!;
+    key(select, "Tab", true);
+    expect(document.activeElement).toBe(last);
+    key(last, "Tab");
+    expect(document.activeElement).toBe(select);
   });
 
   it("閉じていれば何も出さない", () => {

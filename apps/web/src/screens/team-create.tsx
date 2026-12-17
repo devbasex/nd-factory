@@ -8,9 +8,9 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog, errorsOf } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, errorsOf } from "./shared/settings-parts.tsx";
 
-// チームを作る部品。枠・最初の画面・設定の「自分」が使うので、分けて読み込む設定の「チーム」（team.tsx）と別に置く
+// チームを作る部品。枠・最初の画面・設定の「アカウント」が使うので、分けて読み込む設定の「チーム」（team.tsx）と別に置く
 
 const teamPath = (teamId: string) => generatePath(routePath("R9"), { teamId });
 
@@ -27,7 +27,7 @@ export type CreateTeamProps = {
 };
 
 // チームを作るダイアログ。作った人は持ち主になる。作ったら枠の一覧を読み直し、作ったチームの R9 へ移る。
-// 設定の「自分」の所属チームと、席を持つチームが 0 件のときの R2 が使う
+// 設定の「アカウント」の所属チームと、席を持つチームが 0 件のときの R2 が使う
 export function CreateTeam({ frame, action, online, defaultName, openAtFirst = false, onCreated }: CreateTeamProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -76,7 +76,7 @@ export function CreateTeamEntry({ client, io, frame, online }: { client: RouteCl
     <>
       <ActionNotes action={action} online={online} />
       <CreateTeam frame={frame} action={action} online={online} defaultName="" />
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

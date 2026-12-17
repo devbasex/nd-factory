@@ -6,6 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "./quota.ts";
+import { retentionOf } from "./consultations.ts";
 import { buildAccept, buildStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
 
 // チャンクの受け取り（エンドポイント machine の machine.local_messages.create）。本文の中身は読まない。読むのはメタデータと、本文の長さと SHA-256 だけ（決定 4）。
@@ -96,11 +97,12 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
     if (body !== null && (body.length !== item.length || sha256Of(body) !== item.sha256)) return { kind: "invalid" };
   }
 
+  const retention = await retentionOf(db, machineId);
   const writes: TransactItem[] = [];
   const machineSet: Record<string, unknown> = {};
   const statuses = parsed.data.statuses ?? [];
   if (statuses.length > 0) {
-    const built = buildStatusWrites(machineId, statuses, new Map(Object.entries(machine.status_keys ?? {})), nowMs);
+    const built = buildStatusWrites(machineId, statuses, new Map(Object.entries(machine.status_keys ?? {})), nowMs, retention);
     writes.push(...built.writes);
     machineSet["status_keys"] = Object.fromEntries(built.statusKeys);
   }
@@ -119,12 +121,12 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
     const agentId = item.agent_id ?? null;
     const session = await readSession(db, machineId, item.container_id, item.session_id, agentId);
     const tail = await readTail(db, machineId, item.container_id, item.session_id, item.file_id, nowMs);
-    const verdict = judgeOffset(liveFile(session, item.file_id, nowMs), tail?.tail ?? new Uint8Array(), item, body === null);
+    const verdict = judgeOffset(liveFile(session, item.file_id, nowMs, retention(item.container_id)), tail?.tail ?? new Uint8Array(), item, body === null);
     if (verdict.kind === "duplicate") results.push({ result: "duplicate", next_offset: verdict.nextOffset });
     else if (verdict.kind === "gap") results.push({ result: "offset_gap", expected_offset: verdict.expectedOffset });
     else if (verdict.kind === "changed") results.push({ result: "log_changed", expected_offset: verdict.expectedOffset });
     else {
-      const accepted = buildAccept(machineId, session, tail, item, body, nowMs);
+      const accepted = buildAccept(machineId, session, tail, item, body, nowMs, retention(item.container_id));
       const size = sizeOf(accepted, body);
       // 足すと 100 項目か 4 MB を超えるチャンクから後ろは、この要求では書かない
       if (items + accepted.length > TRANSACT_MAX_ITEMS || bytes + size > TRANSACT_MAX_BYTES) {

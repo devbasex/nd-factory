@@ -75,7 +75,7 @@ export function createSessionCache(targetId: string): SessionCache {
     if (savedTail !== current) snapshots.push({ kind: MESSAGES, targetId, value: current });
     savedAt = clock.epochMs();
     enqueue(async () => {
-      const result = await device.apply(ticket, { kind: "ok", snapshots, lists: [], missing: [] }, [], () => {});
+      const result = await device.apply(ticket, { kind: "ok", snapshots, missing: [] }, [], () => {});
       if (result === "shown" || result === "held") savedTail = current;
     });
   };
@@ -84,7 +84,7 @@ export function createSessionCache(targetId: string): SessionCache {
     tail: () => tail,
     replace: setTail,
     newer(items) {
-      const last = tail.items.at(-1)?.seq ?? -1;
+      const last = tail.items.at(-1)?.seq ?? Number.NEGATIVE_INFINITY;
       const fresh = items.filter((row) => row.seq > last);
       if (fresh.length > 0) setTail([...tail.items, ...fresh], tail.older);
     },
@@ -128,7 +128,7 @@ export function createSessionCache(targetId: string): SessionCache {
           { kind: SESSIONS, targetId, value: { session: null } },
           { kind: MESSAGES, targetId, value: EMPTY },
         ] as const;
-        await device.apply(ticket, { kind: "ok", snapshots: [...snapshots], lists: [], missing: [] }, [], () => {});
+        await device.apply(ticket, { kind: "ok", snapshots: [...snapshots], missing: [] }, [], () => {});
       });
     },
   };

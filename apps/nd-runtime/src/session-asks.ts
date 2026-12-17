@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs } from "@nd-factory/contracts/ndf-run";
+import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { type AskMaterial, askMaterial, clipAskExcerpt } from "@nd-factory/contracts/rows/decisions";
-import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { type Approval, canonical, cut } from "./approvals.ts";

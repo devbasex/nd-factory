@@ -4,7 +4,7 @@ import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../opera
 import { uuid as uuidValue } from "../rows/common.ts";
 import { seatRole } from "../rows/teams.ts";
 import { emailLabel } from "../rows/users.ts";
-import { at, REASON_FIELDS, version } from "./fields.ts";
+import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { IDEMPOTENT, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
@@ -19,12 +19,16 @@ const teamName = z.string().min(1).max(100);
 // 入力欄は正規形に加えて、メールアドレスの形（空白を含まず @ の両側と . がある）を照らす
 const email = emailLabel.regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 
+// 1 人だけのチーム（仕事のリポジトリを登録する、人を招けないチーム）の印。ほかのチームは持たない
+const solo = z.literal(true).optional();
+
 // 自分が席を持つチームの一覧。枠の場所の一覧と、画面へ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
 // 自分の役割はこの結果だけが持ち、ほかの操作の結果には持たせない
 const teamListRow = z.strictObject({
   team_id: idOf("team"),
   name: teamName,
   my_role: seatRole,
+  solo,
 });
 type TeamListRow = z.infer<typeof teamListRow>;
 
@@ -34,6 +38,7 @@ const teamDetail = z.strictObject({
   name: teamName,
   version,
   created_at: at,
+  solo,
 });
 type TeamDetail = z.infer<typeof teamDetail>;
 
@@ -192,7 +197,7 @@ export const TEAM_OPERATIONS = [
   }),
   human("teams.create", ["F3"], "teams.list", IDEMPOTENT, {
     fields: NAME_FIELDS,
-    item: itemWith(NAME_FIELDS, { idempotency_key: uuidValue }),
+    item: itemWith(NAME_FIELDS, { solo, idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ team_id: idOf("team") })),
     after: [
@@ -263,6 +268,7 @@ export const TEAM_OPERATIONS = [
     sameTarget: "item",
     result: okItem(z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team") })),
     after: [{ read: "invitations.list", target: "item.team_id" }],
+    reasons: [TEAM_SOLO],
     examples: { normal: CREATED_INVITATIONS.map((i) => one({ invitation_id: i.invitation_id, team_id: TEAM_A })), edge: [] },
   }),
   // 招待のリンク（R9 の invitation）から受ける。受けた人はまだ席を持たないので、反映先は本人の所属を返す teams.list と、加わったチームの teams.get

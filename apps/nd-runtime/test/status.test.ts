@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE } from "../src/client.ts";
-import { readState, updateState, writeState } from "../src/state.ts";
+import { readState, writeState } from "../src/state.ts";
 import {
   PAUSE_LOG_FILE,
   PAUSE_LOG_LOCK,
@@ -36,7 +36,6 @@ const CONVERSATION = "会話の中身の見本の文";
 
 async function registered(): Promise<void> {
   await writeState(dir, {
-    extra_config_dirs: [],
     api: "https://api.example.com",
     token: TOKEN,
     machine_id: MACHINE_ID,
@@ -61,15 +60,13 @@ function sampleSnapshot(over: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
     last_request_at: "2026-12-10T01:05:00.000Z",
     last_ok_at: "2026-12-10T01:05:00.000Z",
     sessions: [
-      { container_id: "host", session_id: "w-org", name: "オーガナイザー", role: "organizer", state: "sending", has_status: true, transcript_path: "/home/u/.claude/projects/p/a.jsonl" },
-      { container_id: "host", session_id: "w-quiet", name: "秘密の作業", role: "conductor", state: "no_relay" },
-      { container_id: "host", session_id: "w-bad", state: "rejected", reason: "config_dir_not_allowed" },
-      { container_id: "c1-aaaaaa", container_name: "開発 1", session_id: "w-c1", name: "レーン", role: "conductor", state: "sending", has_status: false },
+      { container_id: "c0-aaaaaa", session_id: "w-org", name: "オーガナイザー", role: "organizer", state: "sending", has_status: true, transcript_path: "/nd-relay/c0-aaaaaa/projects/p/a.jsonl" },
+      { container_id: "c0-aaaaaa", session_id: "w-quiet", name: "秘密の作業", role: "conductor", state: "no_relay" },
+      { container_id: "c0-aaaaaa", session_id: "w-bad", state: "rejected", reason: "outside_volume" },
+      { container_id: "c1-aaaaaa", container_name: "開発 1", session_id: "w-c1", name: "実装", role: "conductor", state: "sending", has_status: false },
     ],
     collector: "running",
     containers: [{ container_id: "c1-aaaaaa", container_name: "開発 1", state: "running", changed_at: "2026-12-10T01:04:00.000Z" }],
-    run_repos: [],
-    lane_problems: [],
     log_dir: join(dir, "logs"),
     log_error: false,
     ...over,
@@ -86,15 +83,15 @@ describe("statusCommand", () => {
     const text = fake.out.join("\n");
     expect(text).toContain(MACHINE_ID);
     expect(text).toContain("キーの保存先 file");
-    expect(text).toContain("常駐: 動いています（版 0.1.0");
-    expect(text).toContain("  ホスト:");
+    expect(text).toContain("常駐: 動いています（バージョン 0.1.0");
+    expect(text).toContain("コンテナ c0-aaaaaa:");
     expect(text).toContain("w-org（オーガナイザー・organizer）: 送っている・status あり");
     expect(text).toContain("w-quiet（秘密の作業・conductor）: 送らない（ND_RUNTIME_NO_RELAY）");
-    expect(text).toContain("w-bad: 読めない（config_dir_not_allowed）");
+    expect(text).toContain("w-bad: 読めない（outside_volume）");
     expect(text).toContain("コンテナ c1-aaaaaa（開発 1）:");
     expect(text).toContain("収集コンテナ: running");
     expect(text).toContain("c1-aaaaaa（開発 1）: 動いている（最後に変わった時刻 2026-12-10T01:04:00.000Z）");
-    expect(text).toContain("最後に送った時刻: 2026-12-10T01:05:00.000Z・最後にサービスが受けた時刻: 2026-12-10T01:05:00.000Z");
+    expect(text).toContain("最終送信: 2026-12-10T01:05:00.000Z・サービスの最終受信: 2026-12-10T01:05:00.000Z");
     expect(text).toContain(`ログ: ${join(dir, "logs")}`);
     expect(text).not.toContain(TOKEN.split(".")[2]!);
     expect(text).not.toContain("server-nonce-0001");
@@ -108,41 +105,6 @@ describe("statusCommand", () => {
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
-  });
-
-  it.each([
-    ["version", "知らない status_version"],
-    ["not_found", "ndf が見つからない"],
-    ["too_old", "ndf が古く、--status を知らない"],
-    ["timeout", "時間内に返らない"],
-  ] as const)("ndf run の進み具合を読むリポジトリごとに、送る件数と、送らない理由を出す（%s）", async (reason, label) => {
-    await registered();
-    await runAlive();
-    await writeRuntimeStatus(dir, sampleSnapshot({ run_repos: [{ path: "/work/acme-app", sending: 2, rejected: [{ item: "#103", reason: "shape" }, { item: "ndf run --status", reason }] }] }));
-    const fake = fakeIo({ home: root });
-    await statusCommand(dir, { json: false }, fake.io);
-    const text = fake.out.join("\n");
-    expect(text).toContain("/work/acme-app: 2 件を送る");
-    expect(text).toContain("#103: 送らない（出力の形が、知っている形と違う）");
-    expect(text).toContain(`ndf run --status: 送らない（${label}`);
-  });
-
-  it("画面から流すことを許したリポジトリと、今流せない理由を出す。許していなければ何も出さない", async () => {
-    await registered();
-    await runAlive();
-    await writeRuntimeStatus(dir, sampleSnapshot({ lane_problems: ["tmux_missing", "ndf_too_old"] }));
-    const shown = async (): Promise<string> => {
-      const fake = fakeIo({ home: root });
-      await statusCommand(dir, { json: false }, fake.io);
-      return fake.out.join("\n");
-    };
-    expect(await shown()).not.toContain("画面から流すことを許した");
-    await updateState(dir, (state) => ({ ...state, lane_repos: [{ path: "/work/acme-web", repo: "acme/web", concurrency: 2 }, { path: "/work/acme-api", repo: "acme/api", concurrency: null }] }));
-    const text = await shown();
-    expect(text).toContain("acme/web（/work/acme-web）: 同時の数 2");
-    expect(text).toContain("acme/api（/work/acme-api）: 同時の数 NDF の設定のまま");
-    expect(text).toContain("今は流せません: tmux が見つからない");
-    expect(text).toContain("今は流せません: ndf が --detach か --stop を知らない");
   });
 
   it("--json は同じ中身を JSON で出す", async () => {
@@ -209,7 +171,7 @@ describe("statusCommand", () => {
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     const text = fake.out.join("\n");
-    expect(text).toContain("nd ランタイムを更新してください（必要な版 0.2.0）");
+    expect(text).toContain("nd ランタイムを更新してください（必要なバージョン 0.2.0）");
     expect(text).toContain(`送る量の上限で待っています（storage_limit、再開 ${until}）`);
   });
 
@@ -333,7 +295,7 @@ describe("updatePauseLog", () => {
   it("記録の追加・再開の時刻・変換を 20 回ずつ並行して走らせても、記録が欠けず、同じ記録が 2 つにならない", async () => {
     const add = (i: number) => updatePauseLog(dir, (records) => [...records, { paused_at: i, converted: [] }]);
     const resume = (i: number) => updatePauseLog(dir, (records) => records.map((r) => (r.resumed_at === undefined ? { ...r, resumed_at: 1_000 + i } : r)));
-    const convert = () => updatePauseLog(dir, (records) => records.map((r): PauseRecord => (r.resumed_at !== undefined && !r.converted.includes("host") ? { ...r, converted: [...r.converted, "host"] } : r)));
+    const convert = () => updatePauseLog(dir, (records) => records.map((r): PauseRecord => (r.resumed_at !== undefined && !r.converted.includes("c0-aaaaaa") ? { ...r, converted: [...r.converted, "c0-aaaaaa"] } : r)));
     const jobs: Promise<unknown>[] = [];
     for (let i = 0; i < 20; i += 1) jobs.push(add(i), resume(i), convert());
     await Promise.all(jobs);

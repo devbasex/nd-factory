@@ -1,4 +1,4 @@
-import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
+import { IDP_PROVIDER_NAMES, ORIGIN_MOVED_QUERY, type WebConfig } from "@nd-factory/contracts/web-config";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
@@ -46,9 +46,14 @@ export type BootState =
   | { kind: "config_unavailable" }
   | { kind: "login_waiting" }
   // IdP を選ぶサインインの画面。failed は、直前のサインインを終えられなかった
-  | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean }
+  // moved は、画面を独自のドメインへ移した設置（画面の設定の値の origin_moved）で、古い URL から移ってきた（印のクエリがある）ときだけ真。
+  // サインインの画面が知らせを出す（#718）
+  | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean; moved?: true }
   // サインアウトか連携の解除の途中のフラグがある、または /signed-out を開いた。利用者のデータを読まずに手順を続ける
   | { kind: "signing_out"; port: SignoutPort; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void> }
+  // 初めて見るログインでサインインした（#720）。利用者はまだ無く、token はメモリにだけある。
+  // start は「新しく始める」で、利用者を作って次の状態を返す。back は token を捨ててサインインの画面へ戻す
+  | { kind: "first_signin"; start: () => Promise<BootState>; back: () => Promise<BootState> }
   // 戻り先の処理
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
   // ログインのキャッシュはあるが、token を取り直せず、端末のキャッシュでも始められない。読み直してやり直す
@@ -126,8 +131,10 @@ const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
 const errorName = (error: unknown) => (error instanceof Error ? error.name : "unknown");
 
 // サインインの戻りの token で sessions.create を送り、受け入れた成功だけをログインのキャッシュへ確定する。
-// dropped は照合が外れた（送らないか、成功を捨てた）。端末のフラグとキャッシュは書き換えない
-async function confirmSession(deps: BootDeps, apiUrl: string, token: string): Promise<"accepted" | "dropped" | "failed"> {
+// dropped は照合が外れた（送らないか、成功を捨てた）。端末のフラグとキャッシュは書き換えない。
+// first_signin は初めて見るログインで、利用者を作らなかった。startNew で送ると利用者を作る
+type Confirmed = "accepted" | "dropped" | "failed" | "first_signin";
+async function confirmSession(deps: BootDeps, apiUrl: string, token: string, startNew = false): Promise<Confirmed> {
   const sent = await fingerprintOfToken(token);
   if (sent === null) return "failed";
   // サインインの戻りの記録。このタブのメモリにだけ持ち、サインアウトが始まったら捨てて戻さない
@@ -143,10 +150,11 @@ async function confirmSession(deps: BootDeps, apiUrl: string, token: string): Pr
   try {
     // 照合と送信の開始は錠の中で行い、応答は錠を放してから待つ
     const sending = await withSigninLock(async () =>
-      (await accepts()) ? { reply: createSession(apiUrl, token, newIdempotencyKey(createClock()), deps.fetch) } : null,
+      (await accepts()) ? { reply: createSession(apiUrl, token, newIdempotencyKey(createClock()), deps.fetch, startNew) } : null,
     );
     if (sending === null) return "dropped";
     const reply = await sending.reply;
+    if (reply.kind === "first_signin") return "first_signin";
     if (reply.kind !== "ok") return "failed";
     return await withSigninLock(async () => {
       if (!(await accepts())) return "dropped";
@@ -176,6 +184,12 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   if (!config.login_ready) return { kind: "login_waiting" };
 
   const url = new URL(deps.location.href);
+  // 古い URL から移ってきた印（#718）。知らせは移ってきた 1 度だけ出すので、読んだら URL から消す
+  const arrivedMoved = url.searchParams.has(ORIGIN_MOVED_QUERY);
+  if (arrivedMoved) {
+    url.searchParams.delete(ORIGIN_MOVED_QUERY);
+    deps.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   const target = matchReturn(url);
   const port = deps.signout?.(config);
   if (target === "return:signout" && port === undefined) return { kind: "returning", target };
@@ -191,7 +205,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   const signin = async (idp: Idp) => {
     if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
   };
-  const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}) });
+  const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}), ...(config.origin_moved === true && arrivedMoved ? { moved: true as const } : {}) });
   // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（signin.md の「サインアウト」）
   if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
     return { kind: "signing_out", port, idps: config.idps, signin };
@@ -326,8 +340,9 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     const state = await fromCache(true);
     // token を取り直せない間は、読み直して続けられるように URL を保つ
     if (state.kind === "restore_unavailable") return state;
-    // 認可コードを履歴と再読み込みに残さない
-    deps.history.replaceState(null, "", routePath("R14"));
+    // 認可コードを履歴と再読み込みに残さない。確認のダイアログはサインイン方法の項目の中に出るので、その項目を開いた R14 へ置き換える
+    // （閉じた項目の中で開くと、見えないダイアログが画面を操作できなくする）
+    deps.history.replaceState(null, "", `${routePath("R14")}?item=logins`);
     return state.kind === "ready" ? { ...state, linkReturn: url.search } : state;
   }
 
@@ -354,12 +369,27 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       // 認可コードを履歴と再読み込みに残さない
       deps.history.replaceState(null, "", here);
     }
-    const confirmed = await confirmSession(deps, config.api_url, token);
+    return settle(token, await confirmSession(deps, config.api_url, token));
+  }
+  return fromCache();
+
+  async function settle(token: string, confirmed: Confirmed): Promise<BootState> {
     if (confirmed === "accepted") return ready(token);
+    // 初めて見るログイン。利用者を作らずに案内し、「新しく始める」を選んだときだけ作る（#720）
+    if (confirmed === "first_signin") {
+      return {
+        kind: "first_signin",
+        start: async () => settle(token, await confirmSession(deps, config.api_url, token, true)),
+        back: async () => {
+          await auth.removeUser();
+          return toSignin();
+        },
+      };
+    }
     // 確定しなかった token はメモリから捨てる
     await auth.removeUser();
     if (confirmed === "failed") return toSignin(true);
     // 照合が外れたときは、端末の今の状態（フラグ・キャッシュ）に従う
+    return fromCache();
   }
-  return fromCache();
 }

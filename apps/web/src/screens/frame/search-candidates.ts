@@ -1,19 +1,20 @@
+import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
 import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { routePath, titleKeyOf } from "../../routes/route-table.ts";
+import { documentsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { byNameOrder } from "../local/group-sessions.ts";
-import { RUN_STATE_KEYS } from "../local/run-list.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
 import { sessionPath, STATE_BADGES } from "../local/session-nav.tsx";
+import { itemServed } from "../settings/served-items.ts";
 
 // 検索・コマンドの候補と絞り込みの決め方（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
 // 枠が読み終えた値か、端末の写しだけから作り、探すたびに API へ送らない
 
 /** 候補の種類。並べる順 */
-const KINDS = ["session", "project", "issue", "setting", "action"] as const;
+const KINDS = ["session", "project", "setting", "action"] as const;
 type CandidateKind = (typeof KINDS)[number];
 
 export type Candidate = {
@@ -22,48 +23,54 @@ export type Candidate = {
   label: string;
   // 見分けるために添える値（状態・マシン・チームなど）
   detail: string;
-  // 移る先の URL か、その場で開くもの。machineList は、マシン別の一覧
-  go: { to: string } | { open: "newSession" | "machineList" };
+  // 移る先の URL か、その場で開くもの・切り替えるもの。teamList は、そのチームのセッションの一覧
+  go: { to: string } | { open: "newSession" } | { teamList: string } | { toggle: "side" };
 };
 
 type Team = { team_id: string; name: string };
 
 export type CandidateSource = {
-  feed: Pick<SessionFeed, "rows" | "runs" | "teams" | "projects">;
+  feed: Pick<SessionFeed, "rows" | "teams" | "projects">;
   // 選んでいるチーム。null は「すべてのチーム」
   teamId: string | null;
   // 持ち主のチーム
   owned: readonly Team[];
+  // 左ペインを開いているか。横に並べない幅では null で、開閉の操作を出さない
+  sideOpen: boolean | null;
   // 会話へ移るときに残す URL の後ろの値
   search: string;
 };
 
-/** 設定の「自分」（R14）の項目。id は ?item= の値 */
-const ME_ITEMS: readonly { id: string; title: MessageKey }[] = [
+const servedOnly = (items: readonly { id: string; title: MessageKey }[]) => items.filter(({ id }) => itemServed(id));
+
+/** 設定の「アカウント」（R14）の項目。id は ?item= の値 */
+const ME_ITEMS = servedOnly([
   { id: "profile", title: "settings.me.profile" },
   { id: "logins", title: "settings.me.logins" },
   { id: "notifications", title: "settings.me.notifications" },
+  { id: "secrets", title: "settings.secrets.title" },
   { id: "delegations", title: "settings.me.delegations" },
   { id: "teams", title: "settings.me.teams" },
-];
+  { id: "work", title: "settings.me.work" },
+]);
 
 /** 設定の「チーム」（R9）の項目。メンバーにも見られる項目だけを出すので、どのチームにも出す */
-const TEAM_ITEMS: readonly { id: string; title: MessageKey }[] = [
+const TEAM_ITEMS = servedOnly([
   { id: "name", title: "settings.team.name" },
   { id: "members", title: "settings.team.members" },
   { id: "github", title: "settings.team.github" },
   { id: "projects", title: "settings.team.projects" },
+  { id: "secrets", title: "settings.secrets.title" },
   { id: "usage", title: "settings.team.usage" },
   { id: "audit", title: "settings.team.audit" },
-];
+]);
 
 const withQuery = (path: string, query: Readonly<Record<string, string>>): string => `${path}?${new URLSearchParams(query)}`;
 
 const join = (parts: readonly (string | null)[]): string => parts.filter((part) => part !== null && part !== "").join(" ・ ");
-const lastName = (repository: string): string => repository.slice(repository.indexOf("/") + 1).toLowerCase();
 
-/** 選んだチームの候補のすべて。席の無いチームのプロジェクトと設定は入れず、チームの分からない会話と Issue は「すべてのチーム」のときだけ入れる */
-export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
+/** 選んだチームの候補のすべて。席の無いチームのプロジェクトと設定は入れず、チームの分からない会話は「すべてのチーム」のときだけ入れる */
+export function candidatesOf({ feed, teamId, owned, sideOpen, search }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
   const chosen = (id: string | null) => teamId === null || id === teamId;
   const teams = [...(feed.teams ?? [])].filter((team) => chosen(team.team_id)).sort(byNameOrder);
   const teamNames = new Map(teams.map((team) => [team.team_id, team.name]));
@@ -77,27 +84,10 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
       id: `session:${session.key}`,
       kind: "session",
       label: session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name,
-      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
+      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.folder, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
       go: { to: `${sessionPath(session.row)}${search}` },
     }),
   );
-
-  const issues = feed.runs
-    .filter((run) => chosen(run.teamId))
-    .map((run, index): Candidate => {
-      // どのセッションのキューかは届かないので、同じマシンの、同じリポジトリのセッションで開く。無ければマシン別の一覧に出す
-      const session = feed.rows.find(({ row }) => row.machine_id === run.machine_id && lastName(row.status?.workspace?.repository ?? "") === run.repo.toLowerCase());
-      const params = new URLSearchParams(search);
-      for (const [name, value] of Object.entries({ panel: "run", repo: run.repo, issue: String(run.issue) })) params.set(name, value);
-      return {
-        // 同じ名前のリポジトリが 2 つあり得るので、並びの番号も入れる
-        id: `issue:${run.machine_id}/${run.repo}#${run.issue}/${index}`,
-        kind: "issue",
-        label: `${run.repo} #${run.issue}`,
-        detail: join([t(RUN_STATE_KEYS[run.state]), teamNames.get(run.teamId ?? "") ?? null]),
-        go: session === undefined ? { open: "machineList" } : { to: `${sessionPath(session.row)}?${params}` },
-      };
-    });
 
   const me = routePath("R14");
   const meTitle = t(titleKeyOf("R14"));
@@ -111,13 +101,17 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
         kind: "project",
         label: name,
         detail: teamNames.get(team_id) ?? "",
-        go: { to: generatePath(routePath("R3"), { projectId: project_id }) },
+        go: { teamList: team_id },
       }),
     ),
-    ...issues,
+    ...projects.flatMap(({ project_id, team_id, name }): Candidate[] => [
+      { id: `documents:${project_id}`, kind: "project", label: t("frame.search.documents", { project: name }), detail: teamNames.get(team_id) ?? "", go: { to: documentsPath(project_id, {}) } },
+      { id: `shared-documents:${project_id}`, kind: "project", label: t("frame.search.sharedDocuments", { project: name }), detail: teamNames.get(team_id) ?? "", go: { to: documentsPath(project_id, { repo: SHARED_DOCUMENTS }) } },
+    ]),
     setting(me, meTitle, ""),
     ...ME_ITEMS.map(({ id, title }) => setting(withQuery(me, { item: id }), t(title), meTitle)),
     setting(routePath("R19"), t(titleKeyOf("R19")), ""),
+    setting(routePath("R23"), t(titleKeyOf("R23")), ""),
     ...teams.flatMap((team) => [
       setting(teamPath(team.team_id), t(titleKeyOf("R9")), team.name),
       ...TEAM_ITEMS.map(({ id, title }) => setting(withQuery(teamPath(team.team_id), { item: id }), t(title), team.name)),
@@ -138,6 +132,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
         }),
       ),
     { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },
+    ...(sideOpen === null ? [] : [{ id: "action:toggle-side", kind: "action", label: t(sideOpen ? "frame.side.close" : "frame.side.open"), detail: "", go: { toggle: "side" } } satisfies Candidate]),
   ];
 }
 

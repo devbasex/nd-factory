@@ -1,15 +1,21 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { SESSION_NAME_MAX } from "@nd-factory/contracts/rows/local";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
+import { readNdfAuths } from "../setup/setup-feed.ts";
+import { authsReady } from "../setup/setup-steps.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
-import { BLOCK_KEYS, freeGb, machineChoices } from "./new-session.ts";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
+import { containerPath, useSessionName } from "./session-nav.tsx";
+import { useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
 // プロジェクト・リポジトリ・ブランチ・マシンを選んで始め、準備の段階を出す会話の場所（R17）へ移る
@@ -19,6 +25,49 @@ export const NewSessionWriterContext = createContext<{ client: RouteClient<"R2">
 
 /** 準備の段階を出す会話の場所。会話がまだ無いので、置き場と会話の ID の両方にセッションのコンテナの ID を入れる */
 export const preparingPath = (machineId: string, sessionId: string): string => generatePath(routePath("R17"), { machineId, containerId: sessionId, sessionId });
+
+// ダイアログを開いている間に 1 回、自分のマシンの NDF の認証を読む
+function useMachineAuths(client: RouteClient<"R2">, machineIds: readonly string[], online: boolean): (machineId: string) => MachineAuth {
+  const [read, setRead] = useState<{ key: string; auths: ReadonlyMap<string, MachineAuth> } | null>(null);
+  // 一覧は 5 秒ごとに新しい配列で届くので、ID が変わったときだけ読み直す
+  const key = machineIds.join(",");
+  useEffect(() => {
+    if (!online || key === "") return;
+    let alive = true;
+    void readNdfAuths(client, key.split(",")).then(
+      (found) => alive && setRead({ key, auths: new Map([...found].map(([id, value]) => [id, authsReady(value) ? "ready" : "missing"])) }),
+      () => alive && setRead({ key, auths: new Map() }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, key, online]);
+  if (!online) return () => "unknown";
+  return (machineId) => (read?.key === key ? (read.auths.get(machineId) ?? "unknown") : "reading");
+}
+
+// 選んだリポジトリを公開とみなすか。読んでいる間だけ null で、読めなければ公開とみなす
+function usePublicRepository(client: RouteClient<"R2">, projectId: string | undefined, repository: string, online: boolean): boolean | null {
+  const [read, setRead] = useState<{ projectId: string; repository: string; isPrivate: boolean } | null>(null);
+  const asks = online && projectId !== undefined && repository !== "";
+  useEffect(() => {
+    if (!asks) return;
+    let alive = true;
+    const settle = (isPrivate: boolean) => alive && setRead({ projectId, repository, isPrivate });
+    void client.call("repositories.get", [{ project_id: projectId, repository }]).then(
+      (reply) => {
+        const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+        settle(first?.ok === true && first.item.private);
+      },
+      () => settle(false),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, asks, projectId, repository]);
+  if (!asks) return true;
+  return read?.projectId === projectId && read.repository === repository ? !read.isPrivate : null;
+}
 
 export type NewSessionDialogProps = {
   open: boolean;
@@ -49,16 +98,31 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const [repository, setRepository] = useState("");
   const repo = repositories.find((r) => r.github_repo === repository)?.github_repo ?? repositories[0]?.github_repo ?? "";
   const [branch, setBranch] = useState("");
-  const choices = machineChoices(feed.machines, project?.team_id ?? null);
+  const [name, setName] = useState("");
+  const known = knownRepository(feed.containers, repo);
+  // 一覧に並ぶのは自分のセッションだけなので、ほかの人のものは当たらない
+  const existing = existingSession(feed.containers, repo);
+  const nameOf = useSessionName(feed);
+  const authOf = useMachineAuths(client, feed.machines.map((m) => m.machine_id), online);
+  const choices = machineChoices(feed.machines, project?.team_id ?? null, authOf);
   const [machineId, setMachineId] = useState("");
   // 選んだマシンが選べなくなったら、空きの多いマシンへ戻す
   const machine = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null);
   const createTeam = teamId ?? owned[0]?.team_id ?? null;
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
+  const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
+  const secrets = useSecretChoice(client, project?.project_id, repo, online);
+
+  const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
+    onClose();
+    // 停止中なら、再開のボタンのある準備の画面へ移る
+    void navigate(kind === "stopped" ? preparingPath(container.machine_id, container.session_id) : containerPath(feed, container));
+  };
+
   const start = () => {
-    if (project === undefined || repo === "" || machine === undefined || !online || action.busy) return;
-    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }) };
+    if (project === undefined || repo === "" || machine === undefined || !online || action.busy || secrets.reading) return;
+    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }), ...(name.trim() === "" ? {} : { name: name.trim() }), ...secrets.values };
     action.run("session_containers.create", values, { ids: { project_id: project.project_id } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId !== "string") return;
@@ -68,7 +132,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   };
 
   return (
-    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} onConfirm={start} onClose={onClose}>
+    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading} onConfirm={start} onClose={onClose}>
       <div data-part="new-session">
         {projects.length === 0 ? (
           <p className="nd-note" data-part="no-projects">
@@ -92,7 +156,23 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
                 {t("local.start.repository")}: {repo}
               </p>
             )}
+            {repo !== "" && publicRepository === true ? (
+              <p className="nd-note" data-part="public-note">
+                {t("local.start.publicNote")}
+              </p>
+            ) : null}
           </>
+        )}
+        {known.ndf === false ? (
+          <p className="nd-note" data-part="ndf-missing">
+            {t("local.start.ndfMissing")}
+          </p>
+        ) : null}
+        {existing === null ? null : (
+          <div className="nd-existing" role="status" data-part="existing-session" data-existing={existing.kind}>
+            <p>{t(`local.start.existing.${existing.kind}.note`, { name: nameOf(existing.container) })}</p>
+            <Button onClick={() => openExisting(existing)}>{t(`local.start.existing.${existing.kind}.action`)}</Button>
+          </div>
         )}
         {canCreate ? (
           <p>
@@ -101,8 +181,12 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
             </Link>
           </p>
         ) : null}
-        <TextField label={t("local.start.branch")} value={branch} onChange={setBranch} />
-        <p className="nd-note">{t("local.start.branchNote")}</p>
+        <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
+        <p className="nd-note">{t("local.start.nameNote")}</p>
+        <TextField label={t("local.start.branch")} value={branch} onChange={setBranch} suggestions={known.branches} />
+        <p className="nd-note" data-part="branch-note">
+          {t("local.start.branchNote")} {known.branches.length === 0 ? t("local.start.branchesUnknown") : null}
+        </p>
         <SelectField
           label={t("local.start.machine")}
           value={machine?.machine.machine_id ?? ""}
@@ -115,10 +199,22 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
         />
         <ul className="nd-note" data-part="machine-blocks">
           {choices.flatMap(({ machine: m, block }) =>
-            block === null ? [] : [<li key={m.machine_id} data-machine-block={block}>{`${m.name}: ${t(BLOCK_KEYS[block])}`}</li>],
+            block === null ? [] : [
+                  <li key={m.machine_id} data-machine-block={block}>
+                    {`${m.name}: ${t(BLOCK_KEYS[block])}`}
+                    {block === "authMissing" ? (
+                      <>
+                        {" "}
+                        <Link to={machineSettingsPath(m.machine_id, "auth")} onClick={onClose}>
+                          {t("local.start.fixAuth")}
+                        </Link>
+                      </>
+                    ) : null}
+                  </li>,
+                ],
           )}
         </ul>
-        {machine === undefined ? (
+        {machine === undefined && !choices.some((c) => c.block === "authReading") ? (
           <p className="nd-note" data-part="no-machines">
             {t("local.start.noMachines")}{" "}
             <Link to={routePath("R19")} onClick={onClose}>
@@ -126,11 +222,9 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
             </Link>
           </p>
         ) : null}
-        <p className="nd-note" data-part="public-note">
-          {t("local.start.publicNote")}
-        </p>
+        {secrets.part}
         <ActionNotes action={action} online={online} />
-        <BlindDialog action={action} />
+        <AskDialog action={action} />
       </div>
     </ConfirmDialog>
   );

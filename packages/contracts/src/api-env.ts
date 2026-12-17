@@ -6,6 +6,7 @@ export const API_ENV_NAMES = Object.freeze({
   appClientId: "COGNITO_APP_CLIENT_ID",
   authorizeUrl: "COGNITO_AUTHORIZE_URL",
   tokenUrl: "COGNITO_TOKEN_URL",
+  // 画面の URL。マシンの API の関数（共有文書の置き場）と、通知を送る関数も読む
   webOrigin: "WEB_ORIGIN",
   idpNames: "IDP_NAMES",
   enabledIdps: "ENABLED_IDPS",
@@ -20,4 +21,8 @@ export const API_ENV_NAMES = Object.freeze({
   // VAPID の公開鍵と、秘密鍵の器の ARN（設定の web_push.public_key を書いた設置だけが持つ）。通知を送る関数も読む
   vapidPublicKey: "VAPID_PUBLIC_KEY",
   vapidPrivateKeyId: "VAPID_PRIVATE_KEY_ID",
+  // シークレットの値を暗号化する KMS の鍵の ID
+  secretsKeyId: "SECRETS_KEY_ID",
+  // サービスのバージョンとコミットの番号。応答のヘッダで返す
+  serviceVersion: "SERVICE_VERSION",
 } as const);

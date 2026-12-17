@@ -2,28 +2,25 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { inference, overwriteRow, place, reasonCode, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { inference, ISSUE_STEP, ISSUE_TITLE_MAX, overwriteRow, place, reasonCode, type RowKey, sha256Hex, STOP_TEXT_MAX, versionlessRow } from "./common.ts";
 
-// db-sprints の行（スプリント・レーン・レーンの枠・進めている課題の印・スプリントの ID の引き当て）。
-// 規則は docs/nd-factory/detail/sprints.md にある
+// db-sprints の行。スプリントとレーンは廃止し（#632）、サービスはこの表を読み書きしない。
+// 表と保存済みの行は消さないので、行の形だけを残す。データを読むか移すか消すときに、この形で読む（docs/nd-factory/detail/database.md の「使わなくなったテーブル」）
 
-export const sprintState = z.enum(["running", "finished", "stopped", "canceled"]);
+const sprintState = z.enum(["running", "finished", "stopped", "canceled"]);
 // 待ち・割り当て済み・動いている・人を待つ・止まった・完了・失敗・取り消した。終わりの状態は後ろの 3 つ
-export const laneState = z.enum(["waiting", "assigned", "running", "waiting_human", "stopped", "finished", "failed", "canceled"]);
+const laneState = z.enum(["waiting", "assigned", "running", "waiting_human", "stopped", "finished", "failed", "canceled"]);
 // 待ち・動いている・人を待つ・止まった・終わった・終わった（条件が残る）・失敗・外した。終わりの状態は後ろの 4 つ
-export const laneIssueState = z.enum(["waiting", "running", "waiting_human", "stopped", "done", "partial", "failed", "dropped"]);
+const laneIssueState = z.enum(["waiting", "running", "waiting_human", "stopped", "done", "partial", "failed", "dropped"]);
 // 止まった・失敗した理由の種類。理由の文からは決めない（I6）
-export const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped", "run_lost", "login_required", "account_limit", "machine_lost", "run_not_started", "stopped_by_user", "input_wait", "relaunch_limit"]);
+const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped", "run_lost", "login_required", "account_limit", "machine_lost", "run_not_started", "stopped_by_user", "input_wait", "relaunch_limit"]);
 
 // 1 つのスプリントの課題とレーンの数の上限
-export const SPRINT_ISSUES_MAX = 20;
-export const STOP_TEXT_MAX = 2_000;
-export const ATTACH_MAX = 300;
-export const ISSUE_TITLE_MAX = 256;
-export const CONFIG_DIR_MAX = 1_000;
-export const ISSUE_STEP = z.string().min(1).max(64);
-export const ISSUE_RESULT = z.string().min(1).max(64);
-export const issueUnmet = z.array(z.string().min(1).max(200)).max(10);
+const SPRINT_ISSUES_MAX = 20;
+const ATTACH_MAX = 300;
+const CONFIG_DIR_MAX = 1_000;
+const ISSUE_RESULT = z.string().min(1).max(64);
+const issueUnmet = z.array(z.string().min(1).max(200)).max(10);
 
 // スプリント（PROJECT#<プロジェクト> / SPRINT#<スプリント>）。上書き
 export const sprintRow = overwriteRow(1, {

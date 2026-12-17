@@ -33,7 +33,6 @@ afterEach(async () => {
 
 async function seed(api: string, over: Partial<RuntimeState> = {}): Promise<void> {
   await writeState(dir, {
-    extra_config_dirs: [],
     api,
     token: TOKEN,
     machine_state: "pending",
@@ -67,6 +66,7 @@ describe("sendSigned", () => {
     expect(result.kind).toBe("ok");
     expect(server.requests[0]!.path).toBe("/v1/machine/heartbeats/create");
     expect(server.requests[0]!.headers[RUNTIME_VERSION_HEADER.toLowerCase()]).toBe("0.1.7");
+    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe("runtime_update,consultation,continue_run,container_settings,repository_settings");
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
   });
 
@@ -228,7 +228,7 @@ describe("sendSigned", () => {
   });
 
   it("状態に接続先か token か端末キーが無ければ送らずに止める", async () => {
-    await writeState(dir, { extra_config_dirs: [] });
+    await writeState(dir, {});
     expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject({ kind: "stopped", exitCode: 1, reason: "not_registered" });
   });
 });

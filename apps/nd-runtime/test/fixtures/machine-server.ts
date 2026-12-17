@@ -1,4 +1,5 @@
-import { approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type LaneInstruction, type LaneInstructionResult, laneInstructionResultsRequest, type MachineInput, type SessionInstruction, type SessionApprovalRequest, type SessionReport, type WantedApproval, sessionReportsRequest, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
@@ -31,21 +32,40 @@ export type MachineServer = {
   offsets: Map<string, number>;
   /** 画面からの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
   inputs: MachineInput[];
-  /** 応答の `lanes`（進みを知らせてほしいレーン） */
-  lanes: WatchedLane[];
   inputResults: InputResult[];
-  /** レーンの指示（本物のサーバーと同じく、結果を受けるまで返す）と、受けた結果 */
-  instructions: LaneInstruction[];
-  laneResults: LaneInstructionResult[];
+  /** 承認への答え（渡せなかった結果を受けるまで返す）と、受けた結果 */
+  answers: ApprovalAnswer[];
+  answerResults: ApprovalAnswerResult[];
   /** セッションのコンテナの指示（終わりの知らせを受けるまで返す）と、受けた知らせ */
   sessionInstructions: SessionInstruction[];
+  /** 始めるセッションに渡すシークレット（渡さないなら null）と、受け取りの要求の数 */
+  sessionSecrets: SessionSecrets | null;
+  secretRequests: number;
   sessionReports: SessionReport[];
   /** セッションのコンテナの指示に添える、使用するチーム */
   enabledTeams: string[];
-  /** 受けた承認資料。受けた課題は、応答の `lanes` の `approvals_wanted` から外れる */
-  approvals: (ApprovalRequest | SessionApprovalRequest)[];
-  /** 応答の `approvals_wanted`（資料を求めるセッションの承認） */
+  /** 受けた承認資料 */
+  approvals: ApprovalRequest[];
+  /** 応答の `approvals_wanted`（資料を求める承認）。資料を受けると外れる */
   wantedApprovals: WantedApproval[];
+  /** 画面で選んだ、開発コンテナの会話の表示（応答の `dev_containers_wanted`） */
+  devContainersWanted: NonNullable<HeartbeatResponse["dev_containers_wanted"]>;
+  /** 画面で見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
+  settingsViewed: string | null;
+  /** 共有文書の置き場（応答の `shared_document_places`） */
+  documentPlaces: NonNullable<HeartbeatResponse["shared_document_places"]>;
+  /** 開発コンテナに渡す置き場（応答の `dev_container_document_places`）。null なら載せない */
+  devDocumentPlaces: NonNullable<HeartbeatResponse["dev_container_document_places"]> | null;
+  settingReports: NdfSettingReportRequest[];
+  /** 画面で変えた ndf設定（結果を受けるまで渡す）と、受けた結果 */
+  settingChanges: Pick<NdfSettingsResponse, "user" | "changes" | "repositories">;
+  settingResults: NdfSettingResultsRequest[];
+  /** nd ランタイムの更新。release が null でない間は入れる版を返し、wanted があればハートビートで知らせる。終わりの知らせを受けると wanted を消す */
+  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted">;
+  /** 受けた更新の段階と、要求に付いた版 */
+  updateReports: (NonNullable<RuntimeUpdateRequest["report"]> & { from: string })[];
+  /** 503 を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
+  unavailable: Set<string>;
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
   /** 応答に署名する関数。null なら署名しない（途中で替えられる） */
@@ -58,20 +78,31 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     http: undefined as unknown as FakeServer,
     origin: "",
     heartbeats: [],
+    devContainersWanted: [],
     chunkRequests: [],
     paths: [],
     streams: new Map(),
     offsets: new Map(),
     inputs: [],
-    lanes: [],
     inputResults: [],
-    instructions: [],
-    laneResults: [],
+    answers: [],
+    answerResults: [],
     sessionInstructions: [],
+    sessionSecrets: null,
+    secretRequests: 0,
     sessionReports: [],
     enabledTeams: [],
     approvals: [],
     wantedApprovals: [],
+    settingsViewed: null,
+    documentPlaces: [],
+    devDocumentPlaces: null,
+    settingReports: [],
+    settingChanges: { user: null, changes: [] },
+    settingResults: [],
+    runtimeUpdate: { release: null, wanted: null },
+    updateReports: [],
+    unavailable: new Set(),
     invalid: 0,
     signer: null,
     close: async () => undefined,
@@ -86,6 +117,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       void server.signer(response).then((signed) => send(to, status, body, { ...headers, ...signed }));
     };
     server.paths.push(req.path);
+    if (server.unavailable.has(req.path.replace("/v1/machine/", ""))) return reply(res, 503, { type: "about:blank", status: 503, reason: "unavailable" });
     const json = JSON.parse(req.body.toString("utf8")) as unknown;
     if (req.path.endsWith("/heartbeats/create")) {
       const index = heartbeatCount++;
@@ -97,7 +129,31 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.lanes.length === 0 ? {} : { lanes: server.lanes }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.instructions.length === 0 ? {} : { has_lane_instructions: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), shared_document_places: server.documentPlaces, ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/runtime_updates/create")) {
+      const { report } = runtimeUpdateRequest.parse(json);
+      if (report !== undefined) server.updateReports.push({ ...report, from: String(req.headers["nd-runtime-version"]) });
+      if (report?.phase === "failed") server.runtimeUpdate = { ...server.runtimeUpdate, wanted: null };
+      return reply(res, 200, { ...server.runtimeUpdate, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/ndf_setting_reports/create")) {
+      const report = ndfSettingReportRequest.parse(json);
+      server.settingReports.push(report);
+      const digest = report.reading.definitions_digest;
+      const wanted = digest !== null && !server.settingReports.some((r) => r.definitions !== undefined && r.reading.definitions_digest === digest);
+      return reply(res, 200, { result: "recorded", definitions_wanted: wanted, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/ndf_settings/list")) {
+      ndfSettingsRequest.parse(json);
+      return reply(res, 200, { ...server.settingChanges, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/ndf_setting_results/create")) {
+      const request = ndfSettingResultsRequest.parse(json);
+      server.settingResults.push(request);
+      const { user, changes, repositories } = server.settingChanges;
+      server.settingChanges = { user: request.user === undefined ? user : null, changes: changes.filter((c) => !request.results.some((r) => r.change_id === c.change_id)), ...(request.pulls === undefined && repositories !== undefined ? { repositories } : {}) };
+      return reply(res, 200, { results: request.results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/approvals/create")) {
       const parsed = approvalRequest.safeParse(json);
@@ -108,17 +164,22 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const { data } = parsed;
       server.approvals.push(data);
       server.wantedApprovals = server.wantedApprovals.filter((w) => w.digest !== data.digest);
-      server.lanes = server.lanes.map(({ approvals_wanted: _wanted, ...lane }) => lane);
       return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
     }
-    if (req.path.endsWith("/lane_instructions/list")) return reply(res, 200, { instructions: server.instructions, request_interval_seconds: opts.interval ?? 2 });
-    if (req.path.endsWith("/lane_instruction_results/create")) {
-      const { results } = laneInstructionResultsRequest.parse(json);
-      server.laneResults.push(...results);
-      server.instructions = server.instructions.filter((i) => !results.some((r) => ("answer_id" in r ? "answer_id" in i && r.answer_id === i.answer_id : "lane_id" in i && r.lane_id === i.lane_id)));
+    if (req.path.endsWith("/approval_answers/list")) return reply(res, 200, { answers: server.answers, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/approval_answer_results/create")) {
+      const { results } = approvalAnswerResultsRequest.parse(json);
+      server.answerResults.push(...results);
+      server.answers = server.answers.filter((i) => !results.some((r) => r.answer_id === i.answer_id));
       return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/session_secrets/list")) {
+      const { public_key } = sessionSecretsRequest.parse(json);
+      server.secretRequests += 1;
+      const sealing = server.sessionSecrets === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.sessionSecrets), "session-secrets");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
     if (req.path.endsWith("/session_reports/create")) {
       const { reports } = sessionReportsRequest.parse(json);
       server.sessionReports.push(...reports);

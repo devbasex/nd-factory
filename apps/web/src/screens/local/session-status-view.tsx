@@ -1,6 +1,6 @@
 import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { Clock } from "@nd-factory/core/clock";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { formatRelative } from "../../i18n/format.ts";
 import type { Translator } from "../../i18n/translate.ts";
@@ -29,8 +29,9 @@ export function useStatusTick(): number {
   return tick;
 }
 
-function usageText(t: Translator, id: StatusCell["id"], used: string): string {
-  if (id === "context") return t("local.status.context", { used });
+function usageText(t: Translator, id: StatusCell["id"], used: string): ReactNode {
+  // 狭い幅では、項目の名前を読み上げだけに残す
+  if (id === "context") return <><span className="nd-status-name">{t("local.status.context")}</span> {used}</>;
   return t(id === "limit_5h" ? "local.status.limit5h" : "local.status.limit7d", { used });
 }
 
@@ -40,7 +41,7 @@ function Usage({ cell }: { cell: StatusCell }) {
     <span className="nd-usage" data-cell={cell.id} data-level={cell.tone}>
       {cell.tone === "plain" ? null : <span aria-hidden="true">▲</span>}
       {usageText(t, cell.id, cell.text)}
-      {cell.tone === "plain" ? null : t(cell.tone === "note" ? "local.status.note" : "local.status.warn")}
+      {cell.tone === "plain" ? null : t(`local.status.${cell.tone}`)}
     </span>
   );
 }
@@ -67,33 +68,54 @@ function BarCell({ cell, now, stale }: { cell: StatusCell; now: number; stale: b
         </span>
       );
     }
+    case "effort":
+      return <span data-cell="effort">{t("local.status.effort", { effort: cell.text })}</span>;
+    case "version":
+      return <span data-cell="version">{t("local.status.version", { version: cell.text })}</span>;
+    case "account":
+      return <span data-cell="account">{t("local.status.account", { account: cell.text })}</span>;
     default:
-      return <span data-cell={cell.id}>{cell.id === "effort" ? t("local.status.effort", { effort: cell.text }) : cell.text}</span>;
+      return <span data-cell={cell.id}>{cell.text}</span>;
   }
 }
 
-/** R17 の見出しの status の行。出す項目が 1 つも無ければ描かない（リポジトリとブランチは置き場の行が出す） */
+/** モデルとコンテキストの行を押して「詳しく」を開くまで隠す項目。利用上限は注意か警告のとき、更新の時刻は古い値の印のときだけ、いつも出す */
+const DETAILS: ReadonlySet<StatusCell["id"]> = new Set(["effort", "cost", "limit_5h", "limit_7d", "updated", "version", "account"]);
+const isFolded = ({ id, tone }: StatusCell, stale: boolean): boolean => DETAILS.has(id) && tone === "plain" && !(stale && id === "updated");
+
+/** R17 の入力欄のすぐ下の、status の 1 行。出す項目が 1 つも無ければ描かない（リポジトリとブランチは見出しの置き場の行が出す） */
 export function SessionStatusBar({ status, now }: { status: LocalSessionStatus | null; now: number }) {
   const { t } = useI18n();
-  const { cells, stale } = statusCells(status, now);
-  const row = cells.filter((cell) => !["workspace", "version", "account"].includes(cell.id));
-  const details = cells.flatMap((cell) => {
-    if (cell.id === "version") return [t("local.status.version", { version: cell.text })];
-    return cell.id === "account" ? [t("local.status.account", { account: cell.text })] : [];
-  });
-  if (row.length === 0 && details.length === 0) return null;
+  const [open, setOpen] = useState(false);
+  const { cells: all, stale } = statusCells(status, now);
+  const cells = all.filter((cell) => cell.id !== "workspace").map((cell) => ({ cell, folded: isFolded(cell, stale) }));
+  if (cells.length === 0) return null;
+  const items = (want: boolean) =>
+    cells
+      .filter(({ folded }) => folded === want)
+      .map(({ cell, folded }) => (
+        <span key={cell.id} className="nd-status-item" data-folded={folded}>
+          <BarCell cell={cell} now={now} stale={stale} />
+        </span>
+      ));
+  const [shown, details] = [items(false), items(true)];
+  const line = (
+    <>
+      {shown}
+      {stale && !cells.some(({ cell }) => cell.id === "updated") ? <span className="nd-status-item nd-note">{t("local.status.stale")}</span> : null}
+    </>
+  );
   return (
-    <div className="nd-status" role="group" aria-label={t("local.status.label")} data-stale={stale}>
-      {row.map((cell) => (
-        <BarCell key={cell.id} cell={cell} now={now} stale={stale} />
-      ))}
-      {stale && !row.some((cell) => cell.id === "updated") ? <span className="nd-note">{t("local.status.stale")}</span> : null}
-      {details.length === 0 ? null : (
-        <details>
-          <summary>{t("local.status.details")}</summary>
-          <span>{details.join("・")}</span>
-        </details>
+    <div className="nd-status" role="group" aria-label={t("local.status.label")} data-stale={stale} data-open={open}>
+      {details.length === 0 ? (
+        <div className="nd-status-line">{line}</div>
+      ) : (
+        <button type="button" className="nd-status-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {line}
+          <span className={shown.length === 0 ? undefined : "nd-visually-hidden"}>{t("local.status.details")}</span>
+        </button>
       )}
+      <div className="nd-status-details">{details}</div>
     </div>
   );
 }

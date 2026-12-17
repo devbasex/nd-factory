@@ -1,0 +1,158 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { env } from "node:process";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+// ndf設定のリポジトリの変更（session.sh の settings-pull）を、本物の git で打つ。GitHub の代わりに手元の bare のリポジトリと、
+// Pull Request を prs.json に持つ偽の gh を使う。偽の ndf は、値を .ndf/settings.json の 1 段のキーに読み書きする
+
+const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+const REPO = "acme/web";
+const OWN = "nd-factory/ndf-settings-0001";
+
+const GH = `#!/usr/bin/env node
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const root = process.env.ROOT, args = process.argv.slice(2), line = args.join(" ");
+const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const prs = JSON.parse(fs.readFileSync(root + "/prs.json", "utf8"));
+const out = (value) => process.stdout.write(execFileSync("jq", ["-r", opt("--jq")], { input: JSON.stringify(value) }));
+if (line.startsWith("auth token")) process.exit(process.env.NO_LOGIN ? 1 : 0);
+else if (line.startsWith("api user")) out({ id: 7, login: "acme-dev", name: null });
+else if (line.startsWith("api repos/")) out({ permissions: { push: !process.env.NO_PUSH } });
+else if (line.startsWith("pr list")) out(prs.filter((p) => (opt("--state") === "all" || p.state === "OPEN") && (opt("--head") === undefined || p.headRefName === opt("--head"))));
+else if (line.startsWith("pr view")) out(prs.find((p) => String(p.number) === args[2]));
+else if (line.startsWith("pr create")) {
+  if (process.env.NO_CREATE) { console.error("GraphQL: 作れません"); process.exit(1); }
+  const number = 41 + prs.length;
+  prs.push({ number, state: "OPEN", headRefName: opt("--head"), baseRefName: opt("--base"), isCrossRepository: false, body: opt("--body") });
+  fs.writeFileSync(root + "/prs.json", JSON.stringify(prs));
+  console.log("https://github.com/" + opt("--repo") + "/pull/" + number);
+} else process.exit(9);
+`;
+const NDF = `#!/usr/bin/env node
+const fs = require("node:fs");
+const [, command, , , ...rest] = process.argv.slice(2);
+const path = ".ndf/settings.json";
+const data = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : { version: 1 };
+const [key, value] = rest.slice(rest.indexOf("--") + 1);
+const say = (o) => console.log(JSON.stringify(o));
+if (command === "list") say({ items: Object.entries(data).filter(([k]) => k !== "version").map(([k, v]) => ({ kind: "setting", key: k, value: v, scope: "repo" })) });
+else if (value === "断る") { say({ items: [], cause: { kind: "invalid", detail: "値が合わない" } }); process.exit(2); }
+else {
+  if (command === "unset") delete data[key];
+  else data[key] = key === "sample.mode" ? value : JSON.parse(value);
+  fs.mkdirSync(".ndf", { recursive: true });
+  fs.writeFileSync(path, JSON.stringify(data) + "\\n");
+  if (key === "sample.outside") fs.writeFileSync("outside", "x");
+  say({ items: [] });
+}
+`;
+
+let root: string;
+const run = async (file: string, args: readonly string[], more: Record<string, string> = {}, input = ""): Promise<{ code: number; out: string; err: string }> =>
+  await new Promise((resolve) => {
+    const child = execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), GIT_CONFIG_NOSYSTEM: "1", ROOT: root, ...more } }, (error, out, err) => resolve({ code: error === null ? 0 : Number(error.code), out, err }));
+    // 標準入力を読まずに終わるコマンドでは、書き込みが EPIPE になる。成否は終了コードで見る
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
+  });
+const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
+async function sh(command: string): Promise<string> {
+  const { code, out, err } = await run("bash", ["--norc", "-euc", command], IDENT);
+  if (code !== 0) throw new Error(err);
+  return out.trim();
+}
+/** GitHub の側のブランチに、.ndf/settings.json を書いたコミットを足す */
+const upstream = async (settings: object, branch = "main", more = "true") => await sh(`rm -rf other && git clone -q origin.git other 2> /dev/null; cd other && git checkout -q -B ${branch} && mkdir -p .ndf && cat > .ndf/settings.json <<'X'\n${JSON.stringify({ version: 1, ...settings })}\nX\n${more}; git add -A && git commit -qm x && git push -qf origin ${branch}`);
+const settingsOn = async (branch: string): Promise<unknown> => JSON.parse(await sh(`git -C origin.git show ${branch}:.ndf/settings.json`));
+const prs = async (): Promise<Record<string, unknown>[]> => JSON.parse(await readFile(join(root, "prs.json"), "utf8")) as Record<string, unknown>[];
+const setPrs = async (list: readonly object[]) => await writeFile(join(root, "prs.json"), JSON.stringify(list));
+
+type Change = { key: string; value: string | null; expected: string | null };
+const pull = async (changes: readonly Change[], more: Record<string, string> = {}, own = OWN) => {
+  const origin = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${root}/origin.git.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${REPO}.git` };
+  const { code, out, err } = await run("bash", [SCRIPT, "settings-pull", REPO, own], { ...origin, ...more }, JSON.stringify(changes));
+  return { code, err, answer: code === 0 ? (JSON.parse(out.trim().split("\n").at(-1) ?? "") as unknown) : null };
+};
+const LIMIT: Change = { key: "sample.limit", value: "3", expected: "2" };
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "nd-setting-pull-"));
+  for (const dir of ["bin", "home", "tmp"]) await mkdir(join(root, dir));
+  await writeFile(join(root, "bin", "gh"), GH, { mode: 0o755 });
+  await writeFile(join(root, "bin", "ndf"), NDF, { mode: 0o755 });
+  await setPrs([]);
+  await sh("git init -q --bare -b main origin.git");
+  await upstream({ "sample.limit": 2, "sample.mode": "low" }, "main", "echo code > app.txt && ln -s ../app.txt .ndf/link");
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe("settings-pull", () => {
+  it("追加・編集・削除を、.ndf/ だけを変える 1 つの Pull Request にする。2 回打っても増えない", async () => {
+    const changes = [LIMIT, { key: "sample.mode", value: null, expected: '"low"' }, { key: "sample.new", value: "true", expected: null }];
+    const made = { state: "open", number: 41, conflicts: [] };
+    expect(await pull(changes)).toMatchObject({ code: 0, answer: made });
+    expect(await settingsOn(OWN)).toEqual({ version: 1, "sample.limit": 3, "sample.new": true });
+    expect(await sh(`git -C origin.git diff --name-only main ${OWN}`)).toBe(".ndf/settings.json");
+    expect(await sh(`git -C origin.git log -1 --format='%an <%ae> %s' ${OWN}`)).toBe("acme-dev <7+acme-dev@users.noreply.github.com> ndf設定を変更する");
+    expect(await settingsOn("main")).toEqual({ version: 1, "sample.limit": 2, "sample.mode": "low" });
+    expect(await prs()).toMatchObject([{ headRefName: OWN, baseRefName: "main", body: expect.stringContaining("- `sample.mode`（削除）") as unknown }]);
+    expect(await pull(changes)).toMatchObject({ code: 0, answer: made });
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it("nd-factory の開いている Pull Request があれば、そのブランチに足す。フォークと閉じたものには足さない", async () => {
+    await pull([LIMIT]);
+    await setPrs([...(await prs()), { number: 90, state: "OPEN", headRefName: "nd-factory/ndf-settings-fork", isCrossRepository: true }, { number: 91, state: "OPEN", headRefName: "other", isCrossRepository: false }]);
+    const second = { key: "sample.mode", value: '"high"', expected: '"low"' };
+    expect((await pull([second], {}, "nd-factory/ndf-settings-0002")).answer).toEqual({ state: "open", number: 41, conflicts: [] });
+    expect(await settingsOn(OWN)).toEqual({ version: 1, "sample.limit": 3, "sample.mode": "high" });
+    await setPrs((await prs()).map((p) => (p["number"] === 41 ? { ...p, state: "CLOSED" } : p)));
+    expect((await pull([second], {}, "nd-factory/ndf-settings-0003")).answer).toMatchObject({ state: "open", number: 44 });
+    expect(await settingsOn("nd-factory/ndf-settings-0003")).toEqual({ version: 1, "sample.limit": 2, "sample.mode": "high" });
+  });
+
+  it("宛て先の値が見ていた値と違えば、何も書かず今の値を返す。もう同じ値なら作らない", async () => {
+    await upstream({ "sample.limit": 9 });
+    expect((await pull([LIMIT, { key: "sample.new", value: "1", expected: null }])).answer).toEqual({ state: "conflict", number: null, conflicts: [{ key: "sample.limit", current: "9" }] });
+    expect((await pull([{ ...LIMIT, value: "9" }])).answer).toEqual({ state: "unchanged", number: null, conflicts: [] });
+    expect([await prs(), await sh("git -C origin.git branch --format='%(refname:short)'")]).toEqual([[], "main"]);
+  });
+
+  it("宛て先は、開発の工程が Pull Request を出すブランチ（project.branch_strategy）にする", async () => {
+    await upstream({ "sample.limit": 2, "project.branch_strategy": { branches: { base: "develop" } } });
+    await upstream({ "sample.limit": 5 }, "develop");
+    expect((await pull([LIMIT])).answer).toMatchObject({ state: "conflict", conflicts: [{ key: "sample.limit", current: "5" }] });
+    expect((await pull([{ ...LIMIT, expected: "5" }])).answer).toMatchObject({ state: "open" });
+    expect(await prs()).toMatchObject([{ baseRefName: "develop" }]);
+  });
+
+  it("push の後に落ちていたら、同じブランチで Pull Request を作る", async () => {
+    expect(await pull([LIMIT], { NO_CREATE: "1" })).toMatchObject({ code: 22, err: expect.stringContaining("作れません") as unknown });
+    const tip = await sh(`git -C origin.git rev-parse ${OWN}`);
+    expect((await pull([LIMIT])).answer).toMatchObject({ state: "open", number: 41 });
+    expect(await sh(`git -C origin.git rev-parse ${OWN}`)).toBe(tip);
+  });
+
+  it("ログイン・権限・NDF・push の失敗を、終了コードで見分ける。失敗したら Pull Request を作らない", async () => {
+    expect((await pull([LIMIT], { NO_LOGIN: "1" })).code).toBe(10);
+    expect((await pull([LIMIT], { NO_PUSH: "1" })).code).toBe(11);
+    expect(await pull([{ key: "sample.mode", value: '"断る"', expected: '"low"' }])).toMatchObject({ code: 21, err: expect.stringContaining("値が合わない") as unknown });
+    expect((await pull([{ key: "sample.outside", value: "1", expected: null }])).code).toBe(21);
+    await writeFile(join(root, "origin.git/hooks/pre-receive"), "#!/bin/sh\necho 保護されたブランチ >&2; exit 1\n", { mode: 0o755 });
+    expect(await pull([LIMIT])).toMatchObject({ code: 20, err: expect.stringContaining("保護されたブランチ") as unknown });
+    expect(await prs()).toEqual([]);
+  });
+
+  it("Pull Request の今の状態を答える", async () => {
+    await setPrs([{ number: 41, state: "MERGED" }]);
+    const { out } = await run("bash", [SCRIPT, "settings-pull-state", REPO, "41"]);
+    expect(JSON.parse(out)).toEqual({ state: "merged", number: 41, conflicts: [] });
+  });
+});

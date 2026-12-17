@@ -56,6 +56,11 @@
       "ok": false,
       "status": 409,
       "reason": "credential_rotation_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_solo"
     }
   ],
   "byRole": null,

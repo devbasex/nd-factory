@@ -8,17 +8,16 @@ import { githubIssueRef, money } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { OWNER_ONLY, ownedBy } from "./marks.ts";
 import { pageItem, requiredProjectsItem } from "./paging.ts";
-import { PROJECT_A, SPRINT_A, uuid } from "./samples.ts";
+import { PROJECT_A, uuid } from "./samples.ts";
 import { TEAM_A, teamScopeItem } from "./team-scope.ts";
 
 // F19: 使った量・費用の記録・月の上限額（受け持つ子 #29）
 const { read, human } = ownedBy("#29");
 
-// 費用の記録の行（rows/usage.ts の費用の記録の列）。スプリントの詳細（R5）は 1 つのスプリントの記録を足して費用を出す
+// 費用の記録の行（rows/usage.ts の費用の記録の列）
 const usageRecordRow = z.strictObject({
   project_id: idOf("prj"),
-  sprint_id: idOf("spr"),
-  lane_id: idOf("lane"),
+  session_id: idOf("ses"),
   cost_id: costId,
   issue: githubIssueRef,
   kind: usageKind,
@@ -27,12 +26,11 @@ const usageRecordRow = z.strictObject({
   occurred_at: at,
 });
 
-const LANE = `lane_${uuid(0xd004)}`;
+const SESSION = `ses_${uuid(0xd004)}`;
 const record = (seq: number, amount: number, occurred: string) => ({
   project_id: PROJECT_A,
-  sprint_id: SPRINT_A,
-  lane_id: LANE,
-  cost_id: costIdOf(LANE, `acme/web#${11 + seq}`),
+  session_id: SESSION,
+  cost_id: costIdOf(SESSION, `acme/web#${11 + seq}`),
   issue: `acme/web#${11 + seq}`,
   kind: "inference" as const,
   quantity: [{ unit: "tokens_in" as const, value: 1200 * seq }],
@@ -41,7 +39,7 @@ const record = (seq: number, amount: number, occurred: string) => ({
 });
 
 // 今月の使える量（rows/teams.ts の月の使った量とチームの月間上限額）。start_blocked は使える量の判定が返す
-// 「今スプリントを始められない」理由のコードで、始められるなら null。画面は上限を自分で比べず、料金プランの名前で分岐しない（I8）
+// 「今新しく流せない」理由のコードで、始められるなら null。画面は上限を自分で比べず、料金プランの名前で分岐しない（I8）
 const usageItem = z.strictObject({
   team_id: idOf("team"),
   // UTC の年月
@@ -86,10 +84,9 @@ export const USAGE_OPERATIONS = [
       after: { "spend_caps.update": [{ ok: true, item: { ...USAGE, cap: { amount_minor: 10_000, currency: "USD" }, version: 2 } }] },
     },
   }),
-  read("usage_records.list", ["F9", "F19"], {
-    // 読む範囲は project_ids で指したプロジェクトの記録だけで、省けない。sprint_id はその中の絞り込みで、
-    // スプリントの詳細は 1 つのプロジェクトと 1 つのスプリントを指す。使える量と費用（R12）は、チームに今割り当てたプロジェクトを指して読む
-    item: z.strictObject({ ...requiredProjectsItem, sprint_id: idOf("spr").optional(), ...pageItem }),
+  read("usage_records.list", ["F19"], {
+    // 読む範囲は project_ids で指したプロジェクトの記録だけで、省けない。設定の「利用量と上限」は、チームに今割り当てたプロジェクトを指して読む
+    item: z.strictObject({ ...requiredProjectsItem, ...pageItem }),
     result: okList(usageRecordRow),
     rowId: "cost_id",
     examples: {

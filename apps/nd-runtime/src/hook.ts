@@ -1,44 +1,29 @@
-import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { HOST_CONTAINER_ID, placeContainerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { idOf } from "@nd-factory/contracts/ids";
+import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
+import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
-import { RELAY_ROOT } from "./collect.ts";
-import { isRegistered, readTextOrNull, RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, shellQuote, stableNodePath } from "./install.ts";
+import { DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR, PROJECTS_LINKS, RELAY_ROOT } from "./collect.ts";
+import { anyRuntimeHook, currentSettingsPath, hookCalling, prepareHook, QUESTION_TOOL, removeHook, runtimeCall } from "./hook-settings.ts";
+import { RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
-import { closeSessionMessages, startWork, waitForMessage } from "./messages.ts";
-import { closeQuestion, closeSessionQuestions, waitForAnswer } from "./questions.ts";
+import { closeSessionMessages, endWork, startWork, waitForInterrupt, waitForMessage } from "./messages.ts";
+import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { isSkipped, parseSessionFile, workingPath } from "./sessions.ts";
-import { isErrno, readState, stateDir, writeFileAtomic } from "./state.ts";
+import { continueChain, isRelayPrompt } from "./relay-chain.ts";
+import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
+import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
+import { sha256Hex } from "./tail.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
 // 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、止まっている会話に画面の文を渡す部分（裏で待つ `hook wait` と
-// UserPromptSubmit。messages.ts）と、その hook を利用者の settings.json に入れる・外すコマンド。会話ログは開かない
+// UserPromptSubmit。messages.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
+// 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
 
-const HOOK_TIMEOUT_SECONDS = 10;
-const QUESTION_TOOL = "AskUserQuestion";
-/** 画面からの答えと文を待つ hook の時間切れ（秒） */
-const WAIT_TIMEOUT_SECONDS = 86_400;
-type HookEntry = { matcher?: string; timeout: number; wait?: true };
-const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
-/** 会話を止めずに裏で待ち、終了コード 2 で文を渡す（asyncRewake）。作業が終わった所（起動・作業の終わり・Esc）で待ち始める */
-const WAIT: HookEntry = { timeout: WAIT_TIMEOUT_SECONDS, wait: true };
-/** 入れる hook。PermissionRequest は、端末に問いを出したまま画面の答えを待つので、長く待てるようにする */
-const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
-  SessionStart: [SHORT, WAIT],
-  SessionEnd: [SHORT],
-  PermissionRequest: [{ matcher: QUESTION_TOOL, timeout: WAIT_TIMEOUT_SECONDS }],
-  PostToolUse: [{ matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS }],
-  UserPromptSubmit: [SHORT],
-  Stop: [WAIT],
-  Interrupt: [WAIT],
-};
-const HOOK_EVENTS = Object.keys(HOOKS);
 /** この環境変数が空でなければ、その Claude Code の会話を送らない（セッションファイルに `relay: false` を書く） */
-const NO_RELAY_ENV = "ND_RUNTIME_NO_RELAY";
-/** nd ランタイムが入れた hook のコマンドの見分け方（`hookCommandLine` の形） */
-const OWN_COMMAND = /nd-runtime\.mjs'? hook(?: wait)?$/;
+export const NO_RELAY_ENV = "ND_RUNTIME_NO_RELAY";
 /** Claude Code が hook に渡す、起動のしかたの環境変数。端末で対話する会話だけがこの値になる */
 const ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT";
 const INTERACTIVE_ENTRYPOINT = "cli";
@@ -64,23 +49,29 @@ const hookInputSchema = z.union([
   z.object({
     session_id: sessionId,
     hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
-    background_tasks: z.array(z.unknown()).optional(),
+    transcript_path: z.string().min(1).optional(),
+    cwd: z.string().optional(),
+    // 応答を終えたときに残っている裏の作業。形が違っても、ほかの役目は止めない
+    background_tasks: z.array(z.unknown()).optional().catch(undefined),
   }),
 ]);
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときのほかは何も出さない。
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、中継が送る文の印を残すときのほかは何も出さない。
  * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
 export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
+    const dev = await devContainerPlace(io);
+    // 開発コンテナの会話も、ここでは許しを見ずに待つ。許していない間は、nd ランタイムが何も置かない
+    const container = dev ?? (await containerPlace(io.home, relayRoot));
+    // PC に残った、前の版が入れた hook から呼ばれた
+    if (container === null) return 0;
     const input = hookInputSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-    const container = await containerPlace(io.home, relayRoot);
-    // 常駐サービスと同じ状態ディレクトリを使うよう、環境変数でなく、この写しの置き場から決める
-    const relay = container?.dir ?? join(dirname(io.scriptPath), "relay");
+    const relay = container.dir;
     const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
     if ("tool_name" in input) {
       if (input.hook_event_name === "PostToolUse") await closeQuestion(relay, input.session_id, input.tool_input, input.tool_response);
@@ -94,57 +85,105 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     if ("source" in input && input.source === "compact") return 0;
     const startedMs = opts.startedMs ?? createClock().epochMs();
     // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
-    const receives = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+    const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+    if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") {
+      // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
+      if (!noRelay && input.background_tasks !== undefined) await noteBackground(relay, input.session_id, input.background_tasks, startedMs);
+      await endWorking(relay, input.session_id, startedMs);
+      if (interactive) await endWork(relay, input.session_id, startedMs, input.hook_event_name === "Interrupt");
+      // 前の版の設定は `hook wait` で呼ぶ。この hook が受け取った文は会話に届かないので、待たない（hook-settings.ts の WAIT）
+      if (input.hook_event_name === "Interrupt") return 0;
+    }
     if (opts.wait === true) {
-      if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") await endWorking(relay, input.session_id, startedMs);
-      // 裏の作業が残る間は、その終わりで会話が続くので、まだ渡さない
-      if (!receives || ("background_tasks" in input && (input.background_tasks ?? []).length > 0)) return 0;
-      const text = await waitForMessage(relay, input.session_id, startedMs, signal);
+      // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
+      if (!interactive) return 0;
+      const claude = await claudeProcess(io.env);
+      // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
+      const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
+      // 作業の始まりから控える hook は、Esc で止められたときだけ、止めた時刻から待つ。ふつうに終われば Stop の hook が待つ
+      const idleMs = input.hook_event_name === "UserPromptSubmit" ? await waitForInterrupt(relay, input.session_id, startedMs, signal, listening) : startedMs;
+      const text = idleMs === null ? null : await waitForMessage(relay, input.session_id, idleMs, signal, listening);
       if (text === null) return 0;
       io.err(text);
       return 2;
     }
-    if (!("transcript_path" in input)) {
+    if (input.hook_event_name !== "SessionStart" && input.hook_event_name !== "SessionEnd") {
       if (input.hook_event_name !== "UserPromptSubmit") return 0;
-      if (receives) await startWork(relay, input.session_id, startedMs);
-      if (!noRelay) await startWorking(relay, input.session_id, startedMs, io.env);
+      // hook を置く前から続いている会話には、始まりの知らせが来ない。次の発言で知らせる
+      const transcriptPath = input.transcript_path;
+      if (dev !== null && transcriptPath !== undefined && !(await exists(sessionPath(relay, input.session_id)))) await writeSession(dev, { ...input, transcript_path: transcriptPath }, io, { noRelay, interactive });
+      if (interactive) await startWork(relay, input.session_id, startedMs);
+      if (!noRelay) await startWorking(relay, input.session_id, startedMs, io.env, interactive);
       return 0;
     }
 
-    const sessions = join(relay, "sessions");
-    const path = join(sessions, `${input.session_id}.json`);
     if (input.hook_event_name === "SessionEnd") {
-      await rm(path, { force: true });
-      await rm(workingPath(relay, input.session_id), { force: true });
-      await closeSessionQuestions(relay, input.session_id);
-      await closeSessionMessages(relay, input.session_id);
+      await closeSession(relay, input.session_id);
       return 0;
     }
-    const configDir = io.env.CLAUDE_CONFIG_DIR;
-    const containerId = container?.id ?? HOST_CONTAINER_ID;
-    const claude = await claudeProcess(io.env);
-    const file = {
-      session_id: input.session_id,
-      name: basename(input.cwd ?? ""),
-      role: "organizer",
-      started_at: createClock().iso(),
-      container_id: containerId,
-      // 収集コンテナは、ボリュームの中の実パスでないと読めない
-      transcript_path: await resolveExisting(input.transcript_path),
-      ...(configDir === undefined || configDir === "" ? {} : { config_dir: configDir }),
-      ...(noRelay ? { relay: false } : {}),
-      ...(claude === null ? {} : { process: claude }),
-    };
-    if (isSkipped(parseSessionFile(file, input.session_id, containerId))) throw new Error("セッションファイルの形が合わない");
-    await mkdir(sessions, { recursive: true, mode: 0o700 });
-    // 落ちた会話を続けたときに、前の作業の印を残さない
-    await rm(workingPath(relay, input.session_id), { force: true });
-    await writeFileAtomic(path, JSON.stringify(file), 0o600);
+    const claude = interactive ? await claudeProcess(io.env) : null;
+    const relayPrompt = claude !== null && (await isRelayPrompt(relay, input.session_id, claude, io.env, io.home).catch(() => false));
+    await writeSession(container, input, io, { noRelay, interactive });
+    if (relayPrompt) io.out(RELAY_PROMPT_MARK);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
-    io.err("nd ランタイム: この会話を画面とつなぐファイルを読み書きできませんでした");
+    io.err("nd ランタイム: この会話を画面と連携するファイルを読み書きできませんでした");
   }
   return 0;
+}
+
+const sessionPath = (relay: string, id: string): string => join(relay, "sessions", `${id}.json`);
+
+type HookPlace = { readonly id: string; readonly dir: string; /** 画面から表示を始めた開発コンテナ */ readonly dev?: true };
+
+/** 会話のセッションファイルを書く。前の作業の印は消す */
+async function writeSession(container: HookPlace, input: { session_id: string; transcript_path: string; source?: string | undefined; cwd?: string | undefined }, io: Io, { noRelay, interactive }: { noRelay: boolean; interactive: boolean }): Promise<void> {
+  const relay = container.dir;
+  const configDir = io.env.CLAUDE_CONFIG_DIR;
+  const claude = await claudeProcess(io.env);
+  // つなぎが分からなくても、会話は送る
+  const continues = interactive && claude !== null ? await continueChain(relay, { id: input.session_id, source: input.source }, claude, io.env).catch(() => null) : null;
+  const file = {
+    session_id: input.session_id,
+    name: basename(input.cwd ?? ""),
+    role: "organizer",
+    started_at: createClock().iso(),
+    container_id: container.id,
+    // 収集コンテナは、ボリュームの中の実パスでないと読めない
+    transcript_path: await resolveExisting(input.transcript_path),
+    ...(configDir === undefined || configDir === "" ? {} : { config_dir: configDir }),
+    ...(noRelay ? { relay: false } : {}),
+    ...(claude === null ? {} : { process: claude }),
+    ...(continues === null ? {} : { continues }),
+  };
+  if (isSkipped(parseSessionFile(file, input.session_id, container.id))) throw new Error("セッションファイルの形が合わない");
+  await mkdir(join(relay, "sessions"), { recursive: true, mode: 0o700 });
+  if (container.dev === true) await noteProjects(relay, dirname(dirname(input.transcript_path)));
+  // 落ちた会話を続けたときに、前の作業と裏の作業の印を残さない
+  await rm(workingPath(relay, input.session_id), { force: true });
+  await rm(backgroundPath(relay, input.session_id), { force: true });
+  // 中継が切り替えのときに止めた前の会話には、SessionEnd が来ないことがある
+  const previous = continues?.at(-1);
+  if (previous !== undefined) await closeSession(relay, previous);
+  await writeFileAtomic(sessionPath(relay, input.session_id), JSON.stringify(file), 0o600);
+}
+
+/** 会話ログの置き場（`projects`）へのリンクを残す。読む側は、ここに残した置き場の下だけを開く。会話が終わった後も、残りを読むのに使う */
+async function noteProjects(relay: string, projects: string): Promise<void> {
+  if (basename(projects) !== "projects") return;
+  const real = await resolveExisting(projects);
+  const links = join(relay, PROJECTS_LINKS);
+  await mkdir(links, { recursive: true, mode: 0o700 });
+  await symlink(real, join(links, sha256Hex(real).slice(0, 16))).catch((error: unknown) => {
+    if (!isErrno(error, "EEXIST")) throw error;
+  });
+}
+
+/** 終わった会話のセッションファイルと印を消し、問いと文の受け渡しを閉じる */
+async function closeSession(relay: string, id: string): Promise<void> {
+  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id), thresholdsPath(relay, id)]) await rm(path, { force: true });
+  await closeSessionQuestions(relay, id);
+  await closeSessionMessages(relay, id);
 }
 
 /** この hook を呼んだ Claude Code のプロセス。分からなければ null（会話の状態を「分からない」として出す） */
@@ -155,15 +194,21 @@ async function claudeProcess(env: NodeJS.ProcessEnv): Promise<SessionProcess | n
   return started === null ? null : { pid, started };
 }
 
-/** 作業が始まった印を置く。セッションファイルのプロセスが今のものと違えば（前の版の hook が書いた、など）直す */
-async function startWorking(relay: string, id: string, startedMs: number, env: NodeJS.ProcessEnv): Promise<void> {
+/**
+ * 作業が始まった印を置く。セッションファイルのプロセスが今のものと違えば（前の版の hook が書いた、など）直す。
+ * つなぎが無ければ見分け直す。始まりを前の版の hook が受けた会話は、中継の並びに載らず、次の切り替えでつながらなくなる
+ */
+async function startWorking(relay: string, id: string, startedMs: number, env: NodeJS.ProcessEnv, interactive: boolean): Promise<void> {
   const path = join(relay, "sessions", `${id}.json`);
   const text = await readTextOrNull(path);
   if (text === null) return;
   await writeFileAtomic(workingPath(relay, id), String(startedMs), 0o600);
-  const file = JSON.parse(text) as Json;
+  const file = JSON.parse(text) as Record<string, unknown>;
   const claude = await claudeProcess(env);
-  if (claude !== null && JSON.stringify(file["process"]) !== JSON.stringify(claude)) await writeFileAtomic(path, JSON.stringify({ ...file, process: claude }), 0o600);
+  if (claude === null) return;
+  const continues = interactive && file["continues"] === undefined ? await continueChain(relay, { id, source: undefined }, claude, env).catch(() => null) : null;
+  if (continues === null && JSON.stringify(file["process"]) === JSON.stringify(claude)) return;
+  await writeFileAtomic(path, JSON.stringify({ ...file, process: claude, ...(continues === null ? {} : { continues }) }), 0o600);
 }
 
 /** 作業の印を消す。この hook の起動が遅れ、その間に次の作業が始まっていれば残す */
@@ -172,10 +217,39 @@ async function endWorking(relay: string, id: string, startedMs: number): Promise
   if (Number((await readTextOrNull(path)) ?? 0) <= startedMs) await rm(path, { force: true });
 }
 
-/** 設置の手順を済ませた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */
+const backgroundTask = z.object({ id: z.string().min(1) });
+
+/**
+ * 応答を終えたときに残っている裏の作業を書く。前から残っているものは、初めて見つけた時刻を保つ。残っていなければ印を消す。
+ * コマンドの文と出力は会話の中身なので書かない
+ */
+async function noteBackground(relay: string, id: string, tasks: readonly unknown[], nowMs: number): Promise<void> {
+  const path = backgroundPath(relay, id);
+  if (tasks.length === 0) return await rm(path, { force: true });
+  // 会話が無ければ（終わった後に遅れて来た）、印だけを残さない
+  if ((await readTextOrNull(join(relay, "sessions", `${id}.json`))) === null) return;
+  const before = await readBackground(relay, id);
+  const keys = tasks.map((task, i) => backgroundTask.safeParse(task).data?.id ?? `#${i}`);
+  await writeFileAtomic(path, JSON.stringify(Object.fromEntries(keys.map((key) => [key, before[key] ?? Math.floor(nowMs)]))), 0o600);
+}
+
+/**
+ * 画面から表示を始めた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。配布物の隣の `container-id` で見分ける（PC とセッションのコンテナには無い）。
+ * ホームをほかのコンテナと共有していても混ざらないよう、ホームの下は見ない。共有ディレクトリは、動かした利用者ごとに分ける
+ */
+async function devContainerPlace(io: Io): Promise<HookPlace | null> {
+  const base = dirname(io.scriptPath);
+  const id = (await readTextOrNull(join(base, DEV_CONTAINER_ID_FILE)))?.trim();
+  if (id === undefined || !containerId.safeParse(id).success) return null;
+  const dir = join(base, DEV_RELAY_DIR, String(io.uid), id);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  return { id, dir, dev: true };
+}
+
+/** 共有のボリュームに置き場を持つコンテナ（セッションのコンテナ）の中なら、そのコンテナの ID と共有ディレクトリ。ほかは null */
 export async function containerPlace(home: string, relayRoot: string): Promise<{ id: string; dir: string } | null> {
   const id = (await readTextOrNull(join(home, ".config", "nd-relay", "container-id")))?.trim();
-  if (!placeContainerId.safeParse(id).success || id === undefined) return null;
+  if (!containerId.safeParse(id).success || id === undefined) return null;
   const dir = join(relayRoot, id);
   const info = await stat(dir).catch(() => null);
   return info?.isDirectory() === true ? { id, dir } : null;
@@ -191,115 +265,37 @@ async function resolveExisting(path: string): Promise<string> {
   }
 }
 
-type Json = Record<string, unknown>;
-type HookGroup = { hooks: unknown[] };
+/** セッションのコンテナの ID は、セッションの ID そのもの。開発コンテナの ID（名前と乱数）とは形が違う */
+const sessionContainerId = idOf("ses");
 
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
-const isGroup = (value: unknown): value is HookGroup => isObject(value) && Array.isArray(value["hooks"]);
-const isOwnHook = (value: unknown): boolean => isObject(value) && typeof value["command"] === "string" && OWN_COMMAND.test(value["command"]);
-
-/** 設定から nd ランタイムの hook だけを除く。除いて空になった入れ物も消し、ほかの hook と設定は変えない */
-function withoutHook(settings: Json): Json {
-  const hooks = settings["hooks"];
-  if (!isObject(hooks)) return settings;
-  const next = { ...hooks };
-  let removed = false;
-  for (const event of HOOK_EVENTS) {
-    const groups = next[event];
-    if (!Array.isArray(groups) || !groups.some((group) => isGroup(group) && group.hooks.some(isOwnHook))) continue;
-    removed = true;
-    const kept = groups.flatMap((group: unknown) => {
-      if (!isGroup(group) || !group.hooks.some(isOwnHook)) return [group];
-      const others = group.hooks.filter((hook) => !isOwnHook(hook));
-      return others.length === 0 ? [] : [{ ...group, hooks: others }];
-    });
-    if (kept.length === 0) delete next[event];
-    else next[event] = kept;
+/** hook と statusLine を利用者の settings.json に入れる。コンテナの中でだけ動き、PC では何も変えない */
+export async function hookInstallCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
+  const place = await containerPlace(io.home, relayRoot);
+  if (place === null) {
+    io.err("hook-install は、セッションのコンテナの中で実行します。PC のシェルで始めた Claude Code の会話は画面に出ません。何も変更していません");
+    return 1;
   }
-  if (!removed) return settings;
-  if (Object.keys(next).length > 0) return { ...settings, hooks: next };
-  const { hooks: _emptied, ...rest } = settings;
-  return rest;
-}
-
-function withHook(settings: Json, command: string): Json {
-  const base = withoutHook(settings);
-  const hooks: Json = { ...(base["hooks"] as Json | undefined) };
-  for (const event of HOOK_EVENTS) {
-    const own = (HOOKS[event] ?? []).map(({ timeout, wait, ...group }) => ({
-      ...group,
-      hooks: [wait === true ? { type: "command", command: `${command} wait`, timeout, asyncRewake: true } : { type: "command", command, timeout }],
-    }));
-    hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), ...own];
-  }
-  return { ...base, hooks };
-}
-
-type SettingsFile = { path: string; text: string | null; value: Json };
-
-/** 利用者の settings.json（`CLAUDE_CONFIG_DIR`、無ければ `~/.claude` の下）を読む。直せない形なら、案内を出して null */
-async function readSettings(io: Io): Promise<SettingsFile | null> {
-  const configDir = io.env.CLAUDE_CONFIG_DIR;
-  const written = join(configDir === undefined || configDir === "" ? join(io.home, ".claude") : configDir, "settings.json");
-  const text = await readTextOrNull(written);
-  if (text === null) return { path: written, text, value: {} };
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    value = null;
-  }
-  const hooks = isObject(value) ? (value["hooks"] ?? {}) : null;
-  if (!isObject(value) || !isObject(hooks) || HOOK_EVENTS.some((event) => hooks[event] !== undefined && !Array.isArray(hooks[event]))) {
-    io.err(`設定のファイルの形が読めないので、何も変えていません: ${written}`);
-    return null;
-  }
-  // リンクのときは、リンクを残して指す先を書き換える
-  return { path: await realpath(written), text, value };
-}
-
-/** 字下げ・末尾の改行・権限を元のファイルに合わせて書く。元が無ければ 0600 で作る */
-async function writeSettings(file: SettingsFile, value: Json): Promise<void> {
-  const text = file.text ?? "\n";
-  const indent = /^[ \t]+(?=")/m.exec(text)?.[0] ?? "  ";
-  const mode = file.text === null ? 0o600 : (await stat(file.path)).mode & 0o777;
-  await mkdir(dirname(file.path), { recursive: true });
-  await writeFileAtomic(file.path, JSON.stringify(value, null, indent) + (text.endsWith("\n") ? "\n" : ""), mode);
-}
-
-/** hook を利用者の settings.json に入れる。何度打っても 1 つだけになる */
-export async function hookInstallCommand(io: Io): Promise<number> {
-  const file = await readSettings(io);
-  if (file === null) return 1;
+  const install = await prepareHook(currentSettingsPath(io), sessionContainerId.safeParse(place.id).success, io);
+  if (install === null) return 1;
   const dir = stateDir(io.platform, io.env, io.home);
   const runtime = join(dir, RUNTIME_FILE);
   if ((await sha256OfFile(io.scriptPath)) !== (await sha256OfFileOrNull(runtime))) {
-    // 常駐サービスが使う写しは、起こし直しまで行う install だけが置き換える
-    if (isRegistered(await readState(dir))) {
-      io.err("先に同じ nd-runtime.mjs で install を打ってください");
-      return 1;
-    }
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(runtime, await readFile(io.scriptPath), 0o600);
   }
-  await writeSettings(file, withHook(file.value, `${shellQuote(await stableNodePath(io))} ${shellQuote(runtime)} hook`));
-  io.out(`Claude Code の hook を入れました: ${file.path}`);
-  io.out(`これから始める会話を画面へ送り、画面から文を送ることと、Claude Code の問いに答えることができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。外すには hook-uninstall を打ちます`);
+  const { path, statusLine } = await install(runtimeCall(await stableNodePath(io, "hook-install"), runtime));
+  io.out(`Claude Code の hook をインストールしました: ${path}`);
+  if (!statusLine) io.out("statusLine は既に設定されているので、変更していません。モデル・使用率・料金は画面に出ません");
+  io.out(`これから始める会話を画面へ送り、画面からメッセージを送信することと、Claude Code の質問に回答することができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。アンインストールするには hook-uninstall を実行します`);
   return 0;
 }
 
-/** 入れた hook だけを利用者の settings.json から外す */
-export async function hookUninstallCommand(io: Io): Promise<number> {
-  const file = await readSettings(io);
-  if (file === null) return 1;
-  const value = withoutHook(file.value);
-  if (value === file.value) {
-    io.out("Claude Code の hook は入っていません。やることはありません");
-    return 0;
-  }
-  // 残るものが無ければ、hook を入れたときに作ったファイルなので消す
-  if (Object.keys(value).length === 0) await rm(file.path);
-  else await writeSettings(file, value);
-  io.out(`Claude Code の hook を外しました: ${file.path}`);
+/** 入れた hook と statusLine だけを利用者の settings.json から外す。PC では、この PC の写しを呼ぶものだけを外す */
+export async function hookUninstallCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
+  const inContainer = (await containerPlace(io.home, relayRoot)) !== null;
+  const isOwn = inContainer ? anyRuntimeHook : hookCalling(join(stateDir(io.platform, io.env, io.home), RUNTIME_FILE));
+  const result = await removeHook(currentSettingsPath(io), isOwn, io);
+  if (result === "unreadable") return 1;
+  io.out(result === "none" ? "Claude Code の hook はインストールされていません。やることはありません" : `Claude Code の hook をアンインストールしました: ${result.removed}`);
   return 0;
 }

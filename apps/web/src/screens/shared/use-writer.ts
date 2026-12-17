@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { holdingSwitch, holdSwitch } from "../../ui/draft.ts";
 import type { DirectRecords } from "./write.ts";
 import { createUnconfirmedStore, createWriter, type Writer } from "./write.ts";
 
@@ -20,8 +21,14 @@ export function useWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenI
       locks: navigator.locks,
       wallNow: () => io.clock.epochMs(),
       unload: window,
+      hold: holdSwitch,
     });
-    const writer = createWriter(client, io, { returnTo, store, routeProjectId, signal: controller.signal, ...(frame === undefined ? {} : { frame }) });
+    const direct = createWriter(client, io, { returnTo, store, routeProjectId, signal: controller.signal, ...(frame === undefined ? {} : { frame }) });
+    const writer: Writer<R> = {
+      submit: (...args) => holdingSwitch(() => direct.submit(...args)),
+      recheck: (...args) => holdingSwitch(() => direct.recheck(...args)),
+      startAnew: (...args) => holdingSwitch(() => direct.startAnew(...args)),
+    };
     return { writer, store, controller };
   }, [client, io, returnTo, routeProjectId, frame]);
   useEffect(

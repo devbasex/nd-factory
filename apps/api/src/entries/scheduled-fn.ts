@@ -38,9 +38,9 @@ export type ScheduledDeps = {
   // 手元のマシンのモジュールの buildRetire（マシンを登録解除にし、削除待ちのフラグを作り、接続の行を消し、持ち主のマシンの数を引く書き込み。
   // マシンの行の版を条件にする）。起点がモジュールの入口から渡す。この部品は modules/machines を import しない
   readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
-  // スプリントのモジュールの failMachineLanes。登録を解除したマシンのレーンを失敗にする
-  readonly failLanes: (machineId: string) => Promise<void>;
-  // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのスプリントを止め、取り下げた移しを片づける
+  // 承認のモジュールの closeMachineApprovals。登録を解除したマシンの、待っている承認の依頼を取り消す
+  readonly closeApprovals: (machineId: string) => Promise<void>;
+  // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
   readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
   // 接続の行を消した後に、その WebSocket の接続を切る
   readonly closeConnection: (connectionId: string) => Promise<void>;
@@ -165,15 +165,60 @@ async function checkSkipped(
   return { overdue, unchecked: 0 };
 }
 
-const machineMarkKey = (entry: StoredRow): RowKey | null => {
-  const machineId = idIn(entry, "machine_id", "mch");
-  return machineId === null ? null : { pk: `MACHINE#${machineId}`, sk: "PURGE" };
+// 削除待ちの対象の種類（登録を解除したマシン・消した利用者）ごとの違い。順に消す手順は drainPending が持つ
+type PendingKind<Id extends string> = {
+  // 索引の行から対象の ID を読む。形の違う値は null
+  readonly idOf: (entry: StoredRow) => Id | null;
+  readonly markKey: (id: Id) => RowKey;
+  readonly markTime: (raw: StoredRow) => string | null;
+  readonly purge: (id: Id) => Promise<Step>;
 };
 
-const userMarkKey = (entry: StoredRow): RowKey | null => {
-  const userId = idIn(entry, "user_id", "usr");
-  return userId === null ? null : { pk: `USER#${userId}`, sk: "PURGE_USER" };
-};
+type DrainCounts = { readonly done: number; readonly left: number; readonly overdue: number; readonly unchecked: number };
+
+// 削除待ちの対象を 1 件ずつ消し、数を返す。途中の失敗の名前は errors に足す
+async function drainPending<Id extends string>(deps: ScheduledDeps, pending: readonly StoredRow[], kind: PendingKind<Id>, errors: Set<string>): Promise<DrainCounts> {
+  const nowMs = deps.clock.epochMs();
+  let done = 0;
+  let left = 0;
+  let overdue = 0;
+  // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
+  let unchecked = 0;
+  for (const [index, entry] of pending.entries()) {
+    // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
+    if (outOfTime(deps.remainingMs)) {
+      const skipped = pending.slice(index);
+      left += skipped.length;
+      const keyFor = (row: StoredRow): RowKey | null => {
+        const id = kind.idOf(row);
+        return id === null ? null : kind.markKey(id);
+      };
+      const check = await checkSkipped(deps, skipped, keyFor, kind.markTime, nowMs);
+      overdue += check.overdue;
+      unchecked = check.unchecked;
+      break;
+    }
+    const id = kind.idOf(entry);
+    if (id === null) {
+      left += 1;
+      continue;
+    }
+    const mark = await markTime(deps, kind.markKey(id), kind.markTime);
+    if (!mark.found) {
+      done += 1;
+      continue;
+    }
+    const step = await kind.purge(id);
+    if (step.error !== null) errors.add(step.error);
+    if (step.result === "done") {
+      done += 1;
+    } else {
+      left += 1;
+      if (isOverdue(nowMs, mark.since)) overdue += 1;
+    }
+  }
+  return { done, left, overdue, unchecked };
+}
 
 // 失敗の名前を、ログに出す先頭の数件へ集める
 function sampleOf(errors: ReadonlySet<string>): string[] {
@@ -183,8 +228,8 @@ function sampleOf(errors: ReadonlySet<string>): string[] {
 async function purgeMachineStep(deps: ScheduledDeps, machineId: string, remainingMs: () => number): Promise<Step> {
   return guarded(async () => {
     const pk = `MACHINE#${machineId}`;
-    // 会話より先にレーンを閉じる。途中で投げたらフラグが残り、次の回が続ける
-    await deps.failLanes(machineId);
+    // 会話より先に承認の依頼を閉じる。途中で投げたらフラグが残り、次の回が続ける
+    await deps.closeApprovals(machineId);
     const outcome = await purgePartition(deps, pk, "PURGE", remainingMs);
     if (outcome === "partial") return "partial";
     // 残りが無いときだけフラグを消す
@@ -202,42 +247,18 @@ export async function purgeMachine(deps: ScheduledDeps, machineId: `mch_${string
 
 export async function purgeRetiredMachines(deps: ScheduledDeps): Promise<PurgeReport> {
   const pending = await listPending(deps, "PURGE");
-  const nowMs = deps.clock.epochMs();
   const errors = new Set<string>();
-  let done = 0;
-  let left = 0;
-  let overdue = 0;
-  // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
-  let unchecked = 0;
-  for (const [index, entry] of pending.entries()) {
-    // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
-    if (outOfTime(deps.remainingMs)) {
-      const skipped = pending.slice(index);
-      left += skipped.length;
-      const check = await checkSkipped(deps, skipped, machineMarkKey, machineMarkTime, nowMs);
-      overdue += check.overdue;
-      unchecked = check.unchecked;
-      break;
-    }
-    const machineId = idIn(entry, "machine_id", "mch");
-    if (machineId === null) {
-      left += 1;
-      continue;
-    }
-    const mark = await markTime(deps, { pk: `MACHINE#${machineId}`, sk: "PURGE" }, machineMarkTime);
-    if (!mark.found) {
-      done += 1;
-      continue;
-    }
-    const step = await purgeMachineStep(deps, machineId, deps.remainingMs);
-    if (step.error !== null) errors.add(step.error);
-    if (step.result === "done") {
-      done += 1;
-    } else {
-      left += 1;
-      if (isOverdue(nowMs, mark.since)) overdue += 1;
-    }
-  }
+  const { done, left, overdue, unchecked } = await drainPending(
+    deps,
+    pending,
+    {
+      idOf: (entry) => idIn(entry, "machine_id", "mch"),
+      markKey: (machineId) => ({ pk: `MACHINE#${machineId}`, sk: "PURGE" }),
+      markTime: machineMarkTime,
+      purge: (machineId) => purgeMachineStep(deps, machineId, deps.remainingMs),
+    },
+    errors,
+  );
   const report: PurgeReport = { pulled: pending.length, done, left, overdue };
   deps.log.info("登録を解除したマシンの会話を消した", { ...report, unchecked, failures: sampleOf(errors) });
   if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかったマシンがある", { unchecked });
@@ -327,42 +348,18 @@ export async function purgeUser(deps: ScheduledDeps, userId: `usr_${string}`, re
 
 export async function purgeDeletedUsers(deps: ScheduledDeps): Promise<UserPurgeReport> {
   const pending = await listPending(deps, "PURGE_USER");
-  const nowMs = deps.clock.epochMs();
   const stats: UserStats = { retired: 0, errors: new Set() };
-  let done = 0;
-  let left = 0;
-  let overdue = 0;
-  // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
-  let unchecked = 0;
-  for (const [index, entry] of pending.entries()) {
-    // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
-    if (outOfTime(deps.remainingMs)) {
-      const skipped = pending.slice(index);
-      left += skipped.length;
-      const check = await checkSkipped(deps, skipped, userMarkKey, userMarkTime, nowMs);
-      overdue += check.overdue;
-      unchecked = check.unchecked;
-      break;
-    }
-    const userId = idIn(entry, "user_id", "usr");
-    if (userId === null) {
-      left += 1;
-      continue;
-    }
-    const mark = await markTime(deps, { pk: `USER#${userId}`, sk: "PURGE_USER" }, userMarkTime);
-    if (!mark.found) {
-      done += 1;
-      continue;
-    }
-    const step = await purgeUserStep(deps, userId, deps.remainingMs, stats);
-    if (step.error !== null) stats.errors.add(step.error);
-    if (step.result === "done") {
-      done += 1;
-    } else {
-      left += 1;
-      if (isOverdue(nowMs, mark.since)) overdue += 1;
-    }
-  }
+  const { done, left, overdue, unchecked } = await drainPending(
+    deps,
+    pending,
+    {
+      idOf: (entry) => idIn(entry, "user_id", "usr"),
+      markKey: (userId) => ({ pk: `USER#${userId}`, sk: "PURGE_USER" }),
+      markTime: userMarkTime,
+      purge: (userId) => purgeUserStep(deps, userId, deps.remainingMs, stats),
+    },
+    stats.errors,
+  );
   const report: UserPurgeReport = { pulled: pending.length, retired: stats.retired, done, left, overdue };
   deps.log.info("消した利用者のマシンと行を消した", { ...report, unchecked, failures: sampleOf(stats.errors) });
   if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかった利用者がいる", { unchecked });

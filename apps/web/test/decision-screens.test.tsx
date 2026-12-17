@@ -65,7 +65,7 @@ function screen({ rows, answer, device, online, at, sessions = [] }: Options) {
     },
   } as unknown;
   const first = rows[0]!;
-  const common = { io: ioOf(device ?? null, online), role: "unknown" as const, frame: { counts: null, places: null, sprintsPath: null, projectTeams: null, teams: null, role: () => "unknown" as const }, self: null };
+  const common = { io: ioOf(device ?? null, online), role: "unknown" as const, frame: { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" as const }, self: null };
   const view = render(
     <SessionFeedContext value={{ ...NO_FEED, kind: "ready", rows: sessions }}>
       <Place />
@@ -218,7 +218,7 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector("textarea")).toBeNull();
     click(buttonNamed(host, "却下"));
     click(buttonNamed(host, "却下を確定する"));
-    await until(() => expect(host.textContent).toContain("却下する理由を書いてください"));
+    await until(() => expect(host.textContent).toContain("却下する理由を入力してください"));
     expect(answers()).toHaveLength(0);
     type(host.querySelector("textarea")!, "作り物の指摘");
     click(buttonNamed(host, "却下を確定する"));
@@ -226,24 +226,30 @@ describe("承認の詳細（R6）", () => {
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });
   });
 
-  it("「この課題を外す」は、ほかの課題が続くことを確認のダイアログに出し、確かめてから確定する。承認の依頼に「承認しない」は出さない", async () => {
-    const { host, answers } = screen({ rows: [DESIGN] });
-    await ready(host);
-    expect(answerButtons(host)).toEqual(["承認", "却下", "この課題を外す"]);
-    click(buttonNamed(host, "この課題を外す"));
-    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("この課題だけを取り消し、ほかの課題は続けます");
-    expect(answers()).toHaveLength(0);
-    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "この課題を外す"));
-    await until(() => expect(answers()).toHaveLength(1));
-    expect(answers()[0]).toMatchObject({ answer: "drop", version: DESIGN["version"], material_digest: DESIGN["material_digest"] });
-    expect(answers()[0]).not.toHaveProperty("reason");
-  });
-
-  it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ「無し」と出す", async () => {
+  it("答えは「承認」と「却下」だけ。Issue を外すのは、キューの画面で行う", async () => {
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);
-    expect([...host.querySelectorAll("dt")].find((d) => d.textContent === "Pull Request")?.nextElementSibling?.textContent).toBe("無し");
+    expect(answerButtons(host)).toEqual(["承認", "却下"]);
+  });
+
+  it("設計の承認は、その Pull Request の版の文書を開くリンクを出す。Pull Request の無い承認と、マージの承認には出さない", async () => {
+    const pr = MERGE["pull_request"];
+    const linkOf = async (row: Row) => {
+      const { host } = screen({ rows: [row] });
+      await ready(host);
+      const link = [...host.querySelectorAll("a")].find((a) => a.textContent === "この Pull Request の文書を読む");
+      unmountAll();
+      return link?.getAttribute("href");
+    };
+    expect(await linkOf({ ...DESIGN, pull_request: pr })).toBe(`/p/${DESIGN["project_id"]}/docs?repo=acme%2Fapi&ref=pr%3A36`);
+    expect(await linkOf(DESIGN)).toBeUndefined();
+    expect(await linkOf(MERGE)).toBeUndefined();
+  });
+
+  it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ「なし」と出す", async () => {
+    const { host } = screen({ rows: [DESIGN] });
+    await ready(host);
+    expect([...host.querySelectorAll("dt")].find((d) => d.textContent === "Pull Request")?.nextElementSibling?.textContent).toBe("なし");
     click(buttonNamed(host, "差分"));
     expect(host.querySelector("[data-diff]")?.textContent?.trimEnd()).toBe(((DESIGN["material"] as Row)["diff"] as string).trimEnd());
     click(buttonNamed(host, "確認結果"));
@@ -272,21 +278,21 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     const told = (name: string) => host.querySelector(`[data-item="${name}"]`);
     expect(told("behavior_change")?.getAttribute("data-told")).toBe("known");
-    expect(told("impact")?.textContent).toBe("無し: 文書だけの変更");
-    expect(told("unverified")?.textContent).toBe("取れませんでした: 回答が途中で切れた");
+    expect(told("impact")?.textContent).toBe("なし: 文書だけの変更");
+    expect(told("unverified")?.textContent).toBe("取得できませんでした: 回答が途中で切れた");
     // 取れなくても、見つかった分は出す
     expect(host.querySelector("[data-material]")?.textContent).toContain("問題が起きたときの影響: 遅くなる");
-    expect(told("rollback")?.textContent).toBe("この NDF は知らせません");
+    expect(told("rollback")?.textContent).toBe("このバージョンの NDF は対応していません");
     expect(host.textContent).not.toContain("問題なし");
   });
 
   it("会話が残っている承認は、通知の印を添えて会話の横のパネルへ移し、ほかのコンテナの会話へは移さない", async () => {
     const place = MERGE["place"] as { machine_id: string; container_id: string };
-    const rows = (container_id: string) => [{ row: { machine_id: place.machine_id, container_id, session_id: "lane-7", status: null } }] as unknown as SessionFeed["rows"];
+    const rows = (container_id: string) => [{ row: { machine_id: place.machine_id, container_id, session_id: "run-7", status: null } }] as unknown as SessionFeed["rows"];
     const at = "/p/x/approvals/y?notice=ntc_1";
     const moved = screen({ rows: [MERGE], at, sessions: rows(place.container_id) });
     const where = (host: HTMLElement) => host.querySelector("[data-place]")?.getAttribute("data-place");
-    await until(() => expect(where(moved.host)).toBe(`/m/${place.machine_id}/c/${place.container_id}/sessions/lane-7?panel=approval&id=${String(MERGE["approval_id"])}&notice=ntc_1`));
+    await until(() => expect(where(moved.host)).toBe(`/m/${place.machine_id}/c/${place.container_id}/sessions/run-7?panel=approval&id=${String(MERGE["approval_id"])}&notice=ntc_1`));
     const stayed = screen({ rows: [MERGE], at, sessions: rows("dev-2-ffffff") });
     await ready(stayed.host);
     expect(where(stayed.host)).toBe(at);
@@ -296,8 +302,8 @@ describe("承認の詳細（R6）", () => {
     const { host } = screen({ rows: [RELEASE] });
     await ready(host);
     const text = host.querySelector("[data-material]")!.textContent;
-    for (const part of ["利用者への影響", "請求の一覧を、月で絞り込める", "バージョンの理由", "機能の追加に当たる", "取れませんでした: 判断の回答に書かれていなかった"]) expect(text).toContain(part);
-    click(buttonNamed(host, "含まれる PR 1"));
+    for (const part of ["利用者への影響", "請求の一覧を、月で絞り込める", "バージョンの理由", "機能の追加に当たる", "取得できませんでした: 判断の回答に書かれていなかった"]) expect(text).toContain(part);
+    click(buttonNamed(host, "含まれる Pull Request 1"));
     expect(host.querySelector('[data-item="included_pulls"]')?.textContent).toContain("#36");
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
   });
@@ -308,7 +314,7 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     click(buttonNamed(host, "確認結果"));
     const review = host.querySelector("[data-review]")!;
-    expect(review.textContent).toContain("レビューを省きました: 変更が小さい");
+    expect(review.textContent).toContain("レビューをスキップしました: 変更が小さい");
     expect(review.textContent).not.toContain("0 件");
     expect(host.textContent).not.toContain("問題なし");
   });
@@ -323,9 +329,9 @@ describe("承認の詳細（R6）", () => {
     click(buttonNamed(host, "確認結果"));
     const text = overview + host.querySelector("[data-material]")!.textContent;
     for (const value of [...merge.pulls, merge.head, merge.into, ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(value);
-    expect(text).toContain("変えたファイル 6 個、240 行。 CI は成功しました。");
+    expect(text).toContain("変更したファイル 6 個、240 行。 CI は成功しました。");
     click(buttonNamed(host, "却下"));
-    expect(host.querySelector("[data-answers]")?.textContent).toContain("却下すると、この課題はそこで止まります");
+    expect(host.querySelector("[data-answers]")?.textContent).toContain("却下すると、この Issue はそこで止まります");
     expect(answers()).toHaveLength(0);
   });
 
@@ -334,8 +340,8 @@ describe("承認の詳細（R6）", () => {
     const { host } = screen({ rows: [row] });
     await ready(host);
     click(buttonNamed(host, "確認結果"));
-    expect(host.textContent).toContain("変更の量と CI の結果は、GitHub から読めませんでした。");
-    expect(host.textContent).toContain("この画面が知らない項目: audience");
+    expect(host.textContent).toContain("変更量と CI の結果は、GitHub から取得できませんでした。");
+    expect(host.textContent).toContain("未対応の項目: audience");
     expect(host.textContent).toContain("長いため途中で切った項目: diff");
     expect(buttonNamed(host, "承認")?.disabled).toBe(false);
   });
@@ -345,7 +351,7 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     expect(host.querySelector("[data-material]")).not.toBeNull();
     expect(host.querySelector("[data-answers]")).toBeNull();
-    expect(host.querySelector("[data-owner-only]")?.textContent).toContain("マシンの持ち主だけ");
+    expect(host.querySelector("[data-owner-only]")?.textContent).toContain("PC を登録した人だけ");
   });
 
   it("起票の依頼は、送信先・公開範囲・題・本文・ラベルを出し、答えは「起票する」と「起票しない」の 2 つだけ", async () => {
@@ -374,14 +380,14 @@ describe("承認の詳細（R6）", () => {
     expect(result.textContent).toContain("承認");
     expect(result.textContent).toContain("acme");
     expect(result.querySelector("time")?.getAttribute("datetime")).toBe(ANSWERED_BY.answered_at);
-    expect(host.textContent).toContain("答えは受け付けました。実行へ渡しています");
+    expect(host.textContent).toContain("回答は受け付けました。実行へ渡しています");
   });
 
   it("答えを NDF へ渡せなければ、理由と端末で打つコマンドを出し、もう一度答えられる（#576）", async () => {
     const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "answer_unavailable", delivery_text: null }] });
     await ready(host);
     const note = host.querySelector('[data-delivery="failed"]')!;
-    expect(note.textContent).toContain("画面からの答えを渡せませんでした");
+    expect(note.textContent).toContain("画面からの回答を渡せませんでした");
     expect([...note.querySelectorAll("code")].map((c) => c.textContent)).toEqual([expect.stringMatching(/^ndf run \d+ --approve$/), expect.stringMatching(/^ndf run \d+ --reject /)]);
     expect(host.querySelector("[data-answers]")).not.toBeNull();
 
@@ -394,8 +400,8 @@ describe("承認の詳細（R6）", () => {
     const { host } = screen({ rows: [{ ...DESIGN, state: "canceled" }] });
     await ready(host);
     expect(host.querySelector("[data-answers]")).toBeNull();
-    expect(host.textContent).toContain("この依頼はもう答えを待っていません");
-    expect(host.textContent).toContain("取り消した");
+    expect(host.textContent).toContain("この依頼はもう回答を待っていません");
+    expect(host.textContent).toContain("取り消し済み");
   });
 
   it("409 version_mismatch は「承認資料が変わりました」と新しい資料を出し、もう一度押せる", async () => {
@@ -419,7 +425,7 @@ describe("承認の詳細（R6）", () => {
     await ready(host);
     click(buttonNamed(host, "承認"));
     await until(() => {
-      expect(host.textContent).toContain("この依頼はもう答えを待っていません");
+      expect(host.textContent).toContain("この依頼はもう回答を待っていません");
       expect(host.querySelector("[data-answered]")?.textContent).toContain("承認しない");
     });
   });
@@ -432,7 +438,7 @@ describe("承認の詳細（R6）", () => {
     type(host.querySelector("textarea")!, "作り物の指摘");
     click(buttonNamed(host, "却下を確定する"));
     await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
-    expect(buttonNamed(host, "確かめ直す")).toBeDefined();
+    expect(buttonNamed(host, "確認し直す")).toBeDefined();
     expect(answers()).toHaveLength(0);
     const dialog = openAnew(host);
     expect(dialog.textContent).toContain("二重になります");
@@ -465,7 +471,7 @@ describe("承認の詳細（R6）", () => {
     const changed = { ...DESIGN, version: 2, material_digest: "9e8d7c6b".repeat(8), material: materialOf(DESIGN, { summary: "作り物の新しい資料" }) };
     const { device, reject } = pendingDevice({ answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" });
     const { host } = screen({ rows: [DESIGN, changed], device });
-    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    await until(() => expect(host.textContent).toContain("オンラインになってから確定"));
     reject("version_mismatch");
     await until(() => {
       expect(host.textContent).toContain("承認資料が変わりました");
@@ -478,7 +484,7 @@ describe("承認の詳細（R6）", () => {
     const { device } = pendingDevice({ answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" });
     const held = { ...device, withdraw: async () => "held" as const } as ScreenDevice;
     const { host, reads } = screen({ rows: [DESIGN], device: held });
-    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    await until(() => expect(host.textContent).toContain("オンラインになってから確定"));
     const before = reads();
     click(buttonNamed(host, "取り下げる"));
     await until(() => {
@@ -491,7 +497,7 @@ describe("承認の詳細（R6）", () => {
     const { device } = pendingDevice({ answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" });
     const failing = { ...device, withdraw: async () => Promise.reject(new Error("作り物の失敗")) } as ScreenDevice;
     const { host, reads } = screen({ rows: [DESIGN], device: failing });
-    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    await until(() => expect(host.textContent).toContain("オンラインになってから確定"));
     const before = reads();
     click(buttonNamed(host, "取り下げる"));
     await until(() => {
@@ -517,7 +523,7 @@ describe("承認の詳細（R6）", () => {
     const offline = screen({ rows: [DESIGN], device: cached, online: false });
     await until(() => expect(buttonNamed(offline.host, "承認")).toBeDefined());
     click(buttonNamed(offline.host, "承認"));
-    await until(() => expect(offline.host.textContent).toContain("つながってから確定"));
+    await until(() => expect(offline.host.textContent).toContain("オンラインになってから確定"));
     expect(press).toHaveBeenCalledWith(
       expect.objectContaining({ operation: "approvals.answer", check: { version: DESIGN["version"], material_digest: DESIGN["material_digest"] } }),
     );

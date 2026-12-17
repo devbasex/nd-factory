@@ -1,6 +1,8 @@
-import { GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { describe, expect, it } from "vitest";
-import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion } from "../src/conditional-write.ts";
+import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, writeAtomically, WriteConversionError, WriteUnavailableError } from "../src/conditional-write.ts";
+import { createLogger } from "../src/log.ts";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type TableNames } from "../src/db.ts";
 
 // 偽の文書のクライアントへ渡る命令の形を照らす。DynamoDB は呼ばない
@@ -80,8 +82,8 @@ describe("createDb", () => {
     await db.transactWrite([
       put,
       replaceIfVersion({
-        table: "sprints",
-        item: { pk: "PROJECT#p", sk: "SPRINT#s", schema_version: 1, state: "stopped" },
+        table: "projects",
+        item: { pk: "PROJECT#p", sk: "MESSAGE#s", schema_version: 1, state: "stopped" },
         version: 2,
         incarnation,
         expect: { version: { kind: "value", value: 2 }, incarnation: { kind: "value", value: incarnation } },
@@ -101,8 +103,8 @@ describe("createDb", () => {
         },
         {
           Put: {
-            TableName: "acme-dev-db-sprints",
-            Item: { pk: "PROJECT#p", sk: "SPRINT#s", schema_version: 1, state: "stopped", version: 3, incarnation },
+            TableName: "acme-dev-db-projects",
+            Item: { pk: "PROJECT#p", sk: "MESSAGE#s", schema_version: 1, state: "stopped", version: 3, incarnation },
             ConditionExpression: "(attribute_exists(#n0) AND #n1 = :v0 AND #n2 = :v1)",
             ExpressionAttributeNames: { "#n0": "pk", "#n1": "version", "#n2": "incarnation" },
             ExpressionAttributeValues: { ":v0": 2, ":v1": incarnation },
@@ -240,4 +242,36 @@ describe("createDb の query・queryIndex の頁の選択肢", () => {
       });
     });
   }
+});
+
+// 本物の文書のクライアントで、値の変換から送る手前までを通す。通信の代わりに、つながらない誤りを返す
+describe("書く値の変換の失敗", () => {
+  const setup = () => {
+    let requests = 0;
+    const handle = async () => {
+      requests += 1;
+      throw Object.assign(new Error("refused"), { code: "ECONNREFUSED" });
+    };
+    const raw = new DynamoDBClient({ region: "us-west-2", credentials: { accessKeyId: "acme", secretAccessKey: "acme" }, maxAttempts: 1, requestHandler: { handle } as never });
+    const lines: string[] = [];
+    const log = createLogger({ request_id: "req-1", fn: "x", endpoint: "x" }, (line) => lines.push(line));
+    return { db: createDb(DynamoDBDocumentClient.from(raw, { marshallOptions: { removeUndefinedValues: true } }), NAMES), log, lines, requests: () => requests };
+  };
+  const row = (value: unknown) => putIfAbsent({ table: "events", item: { pk: "EVENT#1", sk: "EVENT", schema_version: 1, value }, onConflict: "fail" });
+
+  it("扱えない大きさの数は、送らずに WriteConversionError にし、値をログに出さない", async () => {
+    const at = setup();
+    const error = await writeAtomically(at.db, [row(2 ** 60)], at.log).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WriteConversionError);
+    expect(at.requests()).toBe(0);
+    expect(JSON.parse(at.lines.at(-1) ?? "")).toMatchObject({ level: "error", msg: "書き込む値を変換できない", class: "rejected", error: "WriteConversionError" });
+    expect(at.lines.join("")).not.toContain(String(2 ** 60));
+    await expect(at.db.update("events", { pk: "EVENT#1", sk: "EVENT" }, [{ kind: "set", path: "value", value: 2 ** 60 }], cond.exists("pk"))).rejects.toBeInstanceOf(WriteConversionError);
+  });
+
+  it("変換を終えて送った後の失敗は、届かない失敗のままにする", async () => {
+    const at = setup();
+    await expect(writeAtomically(at.db, [row(1)], at.log)).rejects.toBeInstanceOf(WriteUnavailableError);
+    expect(at.requests()).toBe(1);
+  });
 });

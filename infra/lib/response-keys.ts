@@ -1,10 +1,10 @@
 import type { Settings } from "@nd-factory/contracts/settings";
-import { CfnOutput, CfnParameter, RemovalPolicy, type Stack } from "aws-cdk-lib";
+import { CfnOutput, CfnParameter, Fn, RemovalPolicy, type Stack } from "aws-cdk-lib";
 import { AnyPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { deployRoleName } from "./naming.ts";
-import { CHAIN_PARAMETER, DISTRIBUTION_KEY_OUTPUT, RESPONSE_KEY_OUTPUT } from "./response-key-chain.ts";
+import { CHAIN_PARAMETER, DISTRIBUTION_KEY_OUTPUT, RELEASE_PARAMETER, RESPONSE_KEY_OUTPUT } from "./response-key-chain.ts";
 
 // 応答の署名の KMS の鍵と、関数へ渡す値（docs/nd-factory/detail/machine-security.md の「応答の署名を始める」）。
 // 応答キーの証明は、反映のステージ（response-key-chain.ts）が作ってパラメーターで渡す。既定は空で、空の間は API が署名しない。
@@ -45,12 +45,12 @@ export function addResponseKeys(stack: Stack, s: Settings, fns: { machine: Nodej
   responseKey.addToResourcePolicy(allowDeployRole(["kms:GetPublicKey"]));
   fns.machine.addToRolePolicy(new PolicyStatement({ actions: SIGN, resources: [responseKey.keyArn] }));
 
-  const chain = new CfnParameter(stack, CHAIN_PARAMETER, {
-    type: "String",
-    default: "",
-    allowedPattern: "[A-Za-z0-9_.,-]*",
-    description: "応答キーの証明。反映のステージが渡す。空なら API は応答に署名しない",
-  });
+  const given = (id: string, description: string) => new CfnParameter(stack, id, { type: "String", default: "", allowedPattern: "[A-Za-z0-9_.,-]*", description });
+  const chain = given(CHAIN_PARAMETER, "応答キーの証明。反映のステージが渡す。空なら API は応答に署名しない");
+  // <版>,<配布キーで署名したマニフェスト>（runtime-release.ts）。api-fn の環境変数は上限に近いので、版だけを渡す
+  const release = given(RELEASE_PARAMETER, "配る nd ランタイムの版と、署名したマニフェスト。反映のステージが渡す。空なら API は更新を勧めない");
+  fns.machine.addEnvironment("ND_RUNTIME_RELEASE", release.valueAsString);
+  fns.user.addEnvironment("ND_RUNTIME_RELEASE", Fn.select(0, Fn.split(",", release.valueAsString)));
   fns.machine.addEnvironment("RESPONSE_KEY_ARN", responseKey.keyArn);
   for (const fn of [fns.machine, fns.user]) fn.addEnvironment("RESPONSE_KEY_CHAIN", chain.valueAsString);
   new CfnOutput(stack, DISTRIBUTION_KEY_OUTPUT, { value: distributionKey.keyArn });

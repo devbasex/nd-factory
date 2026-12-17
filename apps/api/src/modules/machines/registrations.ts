@@ -10,11 +10,10 @@ import { verifyBoundProof } from "@nd-factory/core/dpop";
 import { newConfirmCode, newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { distributionKeyOf } from "@nd-factory/core/response-signature";
-import { ownerNameOf } from "./heartbeats.ts";
 import type { MachineDeps } from "./index.ts";
 import { runtimeOutdated } from "./limits.ts";
 import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
-import { buildRegister, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
+import { buildRegister, ownerNameColumn, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
 
 // コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面が登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
 // 端末キーで署名した要求を 2 本送る（見つけた・確認）。token は確認コードが合ったときだけ、そのキーに結んで返す。
@@ -25,6 +24,8 @@ const CODE_LIFETIME_MS = 600_000;
 const ROW_KEEP_MS = 86_400_000;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
+// 確認コードを打つ段でない（まだ見つかっていない・期限切れ・登録が終わったか閉じた）
+const NOT_CONFIRMING = { ok: false, status: 409, reason: "registration_not_confirming" } as const;
 const LIMIT_REACHED = { ok: false, status: 409, reason: "machine_limit_reached" } as const;
 
 type CodeParts = { readonly userId: Id<"usr">; readonly machineId: Id<"mch">; readonly secret: string };
@@ -78,6 +79,7 @@ export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
       version: 1,
       user_id: owner,
       machine_id: machineId,
+      ...(await ownerNameColumn(ctx.db, owner)),
       code_sha256: sha256Hex(secret),
       confirm_sha256: confirmDigest(machineId, confirm),
       state: "waiting",
@@ -125,6 +127,25 @@ export function machineRegistrationsGetHandler(deps: MachineDeps): Handler {
         },
       },
       writes: [],
+    };
+  };
+}
+
+// 見つかったマシンの確認コードを作り直して返す。画面を読み直して確認コードが消えた人が、同じ登録を続けるために呼ぶ。
+// 前の確認コードは使えなくなる。違えた回数は戻さないので、試せる回数は 1 回の登録で 3 回のまま
+export function machineRegistrationsConfirmCodeHandler(): Handler {
+  return async (item, ctx): Promise<HandlerOutput> => {
+    if (ctx.principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
+    const machineId = parseId("mch", String((item as Record<string, unknown>)["machine_id"]));
+    const row = machineId === null ? null : await readRegistration(ctx.db, ctx.principal.userId, machineId);
+    if (row === null) return { result: NOT_FOUND, writes: [] };
+    if (stepOf(row, null, ctx.clock.epochMs()) !== "found") return { result: NOT_CONFIRMING, writes: [] };
+    const confirm = newConfirmCode();
+    return {
+      result: { ok: true, item: { machine_id: row.machine_id, confirm_code: confirm } },
+      writes: [updateRegistration(row, { confirm_sha256: confirmDigest(row.machine_id, confirm) })],
+      // 端末の確認と並んだら、登録の段が進んだものとして断る
+      conflicts: [{ result: NOT_CONFIRMING }],
     };
   };
 }
@@ -193,7 +214,7 @@ async function claim(row: RegistrationRow, parts: CodeParts, json: unknown, proo
   if (row.state !== "waiting" && row.state !== "found") return CLOSED;
   const existing = body.existing_machine_id === undefined ? null : await readMachine(deps.db, parts.userId, body.existing_machine_id as Id<"mch">);
   const update = existing !== null && existing.state !== "deleted" && existing.fingerprint === proof.jkt;
-  const account = (await ownerNameOf(deps, { userId: parts.userId })) ?? "";
+  const account = row.owner_name ?? "";
   if (row.state === "found") return { status: 200, body: { account, update: row.existing_machine_id !== undefined } };
   const outcome = await writeAtomically(
     deps.db,
@@ -236,6 +257,7 @@ async function confirm(row: RegistrationRow, parts: CodeParts, json: unknown, jk
       version: 1,
       user_id: parts.userId,
       machine_id: parts.machineId,
+      ...(row.owner_name === undefined ? {} : { owner_name: row.owner_name }),
       name: row.name ?? "machine",
       fingerprint: jkt,
       token_sha256: { current: sha256Hex(secret), retired: [] },

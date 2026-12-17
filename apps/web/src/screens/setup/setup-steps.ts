@@ -41,7 +41,7 @@ export type SetupProgress = {
 const REQUIRED_AUTHS = ["github", "claude"] as const;
 
 /** 必須の認証（GitHub と Claude アカウント）がそろっているか */
-function authsReady(value: NdfAuths | undefined): boolean {
+export function authsReady(value: NdfAuths | undefined): boolean {
   return value !== undefined && REQUIRED_AUTHS.every((kind) => value.statuses.some((s) => s.kind === kind && s.state === "ready"));
 }
 

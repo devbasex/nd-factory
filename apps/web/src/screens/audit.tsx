@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useLocation } from "react-router";
 import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { useKeptState } from "../sw/kept-state.ts";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -80,11 +81,10 @@ function RecordRow({ record }: { record: AuditRecord }) {
   );
 }
 
-// 絞り込みのプロジェクト。枠の projects.list の行のうち、このチームに今割り当てたもの。名前は場所の一覧から引く
+// 絞り込みのプロジェクト。枠の projects.list の行のうち、このチームに今割り当てたもの。名前は枠の projects.list から引く
 function projectOptionsOf(frame: FrameState, teamId: string): { value: string; label: string }[] {
   if (frame.projectTeams === null) return [];
-  const names = new Map((frame.places ?? []).map((p) => [p.to, p.name]));
-  return [...frame.projectTeams].filter(([, team]) => team === teamId).map(([id]) => ({ value: id, label: names.get(`/p/${id}`) ?? id }));
+  return [...frame.projectTeams].filter(([, team]) => team === teamId).map(([id]) => ({ value: id, label: frame.projectNames.get(id) ?? id }));
 }
 
 // 主体の絞り込み。読めた記録に現れた人（委任の主体を含む）から選ぶ
@@ -99,7 +99,7 @@ export function AuditScreen({ client, io, frame, params }: RouteScreenProps<"R9"
   const location = useLocation();
   const returnTo = `${location.pathname}?item=audit`;
   const teamId = params["teamId"] ?? "";
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [filters, setFilters] = useKeptState<Filters>("audit-filters", NO_FILTERS);
   const owner = frame.role(null) === "owner";
   const clock = io.clock;
   const spec = useMemo((): ReadSpec<"R9", AuditRecord[]> => {

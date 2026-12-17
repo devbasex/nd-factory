@@ -1,49 +1,44 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, inputAnswers, inputFailure, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
-import { pageItem } from "./paging.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
 // 手元の会話を読めるのは持ち主の利用者と、範囲に自分の手元のマシンを選んだ委任だけ（machines.md の決定 218・I30）
 const { read } = ownedBy("#399");
-// ndf run の進み具合の読み出し。会話と同じ人だけが読める。進み具合を書く・ndf run を操作する操作は持たない
-const { read: readRuns } = ownedBy("#402");
 // F28: 手元の会話の問いへの答え（#400）と会話の文（#401）。作る・取り下げるのは持ち主本人のログインだけ（I31）
 const { read: readInput, human } = ownedBy("#400");
 
 // 範囲が空の委任が呼べる操作（core の認可と、モジュールが同じ並びを読む）
-export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list"] as const;
+export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"] as const;
 
 // local_messages.list の 1 ページの上限（チャンクの数）
 export const LOCAL_MESSAGES_PAGE_MAX = 50;
 
-
-// 置き場の表示。ホストは名前を持たない。コンテナは container.json の名前（無ければ null）
-const place = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("host"), name: z.null() }),
-  z.strictObject({ kind: z.literal("container"), name: z.string().min(1).max(64).nullable() }),
-]);
+// 置き場の表示。name は container.json の名前（無ければ null）
+const place = z.strictObject({ name: z.string().min(1).max(64).nullable() });
 
 const localSessionRow = z.strictObject({
   machine_id: idOf("mch"),
-  // ホストなら host
   container_id: containerId,
   place,
   // 置き場の状態。導き方はサーバーの詳細設計
-  place_state: z.enum(["online", "offline", "running", "stopped", "removed", "unknown"]),
+  place_state: z.enum(["running", "stopped", "removed", "unknown"]),
   session_id: wrapperId,
   // サブエージェントの会話なら Claude Code のエージェントの ID、本体なら null
   agent_id: agentId.nullable(),
   // サブエージェントの会話の親（本体）の会話ログの ID と、親の会話の中の呼び出し（Agent の tool_use）の ID。本体なら null（決定 20）
   parent_file_id: fileId.nullable(),
   tool_use_id: z.string().min(1).max(128).nullable(),
+  // 作業フォルダの名前
   name: z.string().max(128),
+  // 会話のタイトル。まだ無いか、タイトルを送らない版の nd ランタイムなら null（サブエージェントの会話は常に null）
+  title: sessionTitle.nullable(),
   role: localRole,
   started_at: at,
   last_chunk_at: at.nullable(),
@@ -55,26 +50,30 @@ const localSessionRow = z.strictObject({
   // 会話の状態と、マシンがそれを最後に確かめた時刻。分からなければ null（サブエージェントの会話は常に null）。
   // マシンとつながらない間は、最後に受けた値のまま変わらない
   state: z.strictObject(localSessionStateShape).nullable(),
+  // この会話が続きを受けた、同じ置き場の前の会話の ID。続きでなければ null。前の会話の行は、保存の期限を過ぎて無いことがある
+  continues: wrapperId.nullable(),
 });
 type LocalSessionRow = z.infer<typeof localSessionRow>;
 
 const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-1-a1b2c3",
+  place: { name: "dev-1" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
   tool_use_id: null,
   name: "acme-organizer",
+  title: "ログイン画面の改善",
   role: "organizer",
   started_at: "2026-01-02T00:00:00.000Z",
   last_chunk_at: "2026-01-02T23:59:00.000Z",
-  status: { schema: 1, updated_at: "2026-01-02T23:58:30.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_percentage: 42.5 } },
+  status: { schema: 1, updated_at: "2026-01-02T23:58:30.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_tokens: 85000, used_percentage: 42.5, window_size: 200000 } },
   status_received_at: "2026-01-02T23:58:40.000Z",
   open_questions: [],
   state: { kind: "waiting", at: "2026-01-02T23:59:30.000Z" },
+  continues: null,
   ...over,
 });
 
@@ -82,9 +81,9 @@ const QUESTION = `${"0123456789abcdef".repeat(2)}-1767398280000`;
 
 const SESSIONS: LocalSessionRow[] = [
   session({ open_questions: [QUESTION], state: { kind: "asking", at: "2026-01-02T23:59:30.000Z" } }),
-  session({ container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", session_id: "lane-7", role: "conductor", name: "acme-lane-7", status: null, status_received_at: null, state: { kind: "working", at: "2026-01-02T23:59:30.000Z" } }),
-  session({ agent_id: "a1b2c3d4e5f6a7b8c", parent_file_id: "0123456789abcdef-0", tool_use_id: "toolu_01", name: "acme-sub", status: null, status_received_at: null, state: null }),
-  session({ session_id: "organizer-2", name: "acme-old", status: null, status_received_at: null, state: { kind: "ended", at: "2026-01-02T20:00:00.000Z" } }),
+  session({ container_id: "dev-2-d4e5f6", place: { name: "dev-2" }, session_id: "run-7", role: "conductor", name: "acme-run-7", title: null, status: null, status_received_at: null, state: { kind: "working", at: "2026-01-02T23:59:30.000Z", since: "2026-01-02T23:58:00.000Z" } }),
+  session({ agent_id: "a1b2c3d4e5f6a7b8c", parent_file_id: "0123456789abcdef-0", tool_use_id: "toolu_01", name: "acme-sub", title: null, status: null, status_received_at: null, state: null }),
+  session({ session_id: "organizer-2", name: "acme-old", title: null, status: null, status_received_at: null, state: { kind: "ended", at: "2026-01-02T20:00:00.000Z" } }),
 ];
 
 // チャンクの 1 件。body は本文のバイト列の base64 で、欠落範囲のマーカーでは null
@@ -115,29 +114,6 @@ const message = (n: number, over: Partial<LocalMessageRow>): LocalMessageRow => 
 
 const MESSAGES: LocalMessageRow[] = [message(0, {}), message(1, { gap: true, gap_reason: "paused", body: null })];
 
-// ndf run で流している Issue の 1 件
-const localRunRow = runEntry.extend({ machine_id: idOf("mch") });
-type LocalRunRow = z.infer<typeof localRunRow>;
-
-const run = (issue: number, over: Partial<LocalRunRow>): LocalRunRow => ({
-  machine_id: MACHINE,
-  repo: "acme-app",
-  issue,
-  step: "build",
-  pr: null,
-  state: "running",
-  reason: null,
-  usd: 0.42,
-  updated_at: "2026-01-02T23:58:00.000Z",
-  ...over,
-});
-
-const RUNS: LocalRunRow[] = [
-  run(101, {}),
-  run(102, { state: "stopped", step: "check", reason: "2 回直しても通らない: 検査が落ちた", usd: 3.15 }),
-  run(103, { state: "done", step: "close", pr: 110, usd: 4.96 }),
-];
-
 // local_sessions.list の入力。container_id と session_id は両方渡すか、どちらも渡さない（片方だけは落ちる。refinement は JSON Schema に出ないので、2 つの形の和で書く）
 const SESSIONS_FILTER = {
   machine_id: idOf("mch").optional(),
@@ -148,8 +124,10 @@ const SESSIONS_FILTER = {
 // 会話を指す 3 つの項目
 const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, session_id: wrapperId };
 
-// 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた
-const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: questionAnswers, state: localInputState, created_at: at });
+// 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた。
+// failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
+// interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
+const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: inputAnswers, interrupt: z.literal(true).optional(), state: localInputState, failure: inputFailure.optional(), created_at: at });
 type LocalInput = z.infer<typeof localInput>;
 
 const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
@@ -206,12 +184,6 @@ export const LOCAL_OPERATIONS = [
     result: okList(localMessageRow),
     examples: { normal: [list(MESSAGES)], edge: [list([])] },
   }),
-  // マシンごとの件数に上限があるので、ページ送りは無い（limit と cursor は読まず、next_cursor は常に null）
-  readRuns("local_runs.list", ["F27"], {
-    item: z.strictObject(pageItem),
-    result: okList(localRunRow),
-    examples: { normal: [list(RUNS)], edge: [list([])] },
-  }),
   // 会話 1 つに送った入力を、作った順に返す。作ってから 24 時間で消える
   readInput("local_inputs.list", ["F28"], {
     item: z.strictObject(SESSION_IDS),
@@ -226,10 +198,15 @@ export const LOCAL_OPERATIONS = [
     result: okItem(z.strictObject({ input_id: idOf("inp") })),
     reasons: [
       { code: "local_readonly", status: 403, when: "always", keepsAccess: true },
+      // 開発コンテナの会話で、持ち主が PC で送信と回答を許していない
+      { code: "local_machine_read_only", status: 409, when: "always" },
       { code: "question_closed", status: 409, when: "always" },
+      // 相談のセッションで、仕事のリポジトリを GitHub で private と確かめられない（I38）
+      { code: "repository_not_private", status: 409, when: "always" },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x10 + k, {}).input_id })), edge: [] },
   }),
+  // 渡す前の答えと文を取り下げる。渡せなかった会話の文は、画面から消す
   human("local_inputs.withdraw", ["F28"], "local_inputs.list", {}, {
     fields: NO_FIELDS,
     item: itemWith(NO_FIELDS, { machine_id: idOf("mch"), input_id: idOf("inp") }),
@@ -240,5 +217,14 @@ export const LOCAL_OPERATIONS = [
       { code: "input_closed", status: 409, when: "always" },
     ],
     examples: { normal: [one({ input_id: input(2, {}).input_id })], edge: [] },
+  }),
+  // 今の応答を止める（端末の Esc と同じ）。裏の作業は止めない。止められるのは、画面から始めたセッションのコンテナの会話だけ
+  human("local_inputs.interrupt", ["F28"], "local_inputs.list", IDEMPOTENT, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { ...SESSION_IDS, container_id: idOf("ses"), idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result: okItem(z.strictObject({ input_id: idOf("inp") })),
+    reasons: [{ code: "local_readonly", status: 403, when: "always", keepsAccess: true }],
+    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x20 + k, {}).input_id })), edge: [] },
   }),
 ] as const;

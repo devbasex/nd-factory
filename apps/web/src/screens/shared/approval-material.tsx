@@ -1,12 +1,13 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useState } from "react";
+import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { documentsPath } from "../../routes/route-table.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { SprintLink } from "./decision.tsx";
 import { AskMaterial } from "./ask-material.tsx";
 import { DiffText } from "./diff-text.tsx";
 
@@ -15,7 +16,7 @@ import { DiffText } from "./diff-text.tsx";
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "approvals.get" }>;
 export type Approval = Extract<ResultOf<GetOp>, { ok: true }>["item"];
-type LaneMaterial = NonNullable<Approval["material"]>;
+type RunMaterial = NonNullable<Approval["material"]>;
 
 export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
   design: "screens.approvals.kinds.design",
@@ -82,12 +83,12 @@ type Told = { state: "known" } | { state: "none"; detail: string } | { state: "u
  * 値を持たない項目が、どう無いのか。「無し」「取れなかった」「この NDF は知らせない」を言い分ける。
  * 無いことを「問題なし」と見せないためである。値を持つ項目は null
  */
-function useMissing(): (told: Told | undefined) => { kind: "unsupported" | "none" | "unavailable"; short: string; text: string } | null {
+function useMissing(): (told: Told | undefined) => { kind: "unsupported" | "none" | "unavailable"; text: string } | null {
   const { t } = useI18n();
   return (told) => {
-    if (told === undefined) return { kind: "unsupported", short: t("screens.approvalDetail.told.unsupported"), text: t("screens.approvalDetail.told.unsupported") };
-    if (told.state === "none") return { kind: "none", short: t("screens.approvalDetail.told.noneShort"), text: t("screens.approvalDetail.told.none", { detail: told.detail }) };
-    if (told.state === "unavailable") return { kind: "unavailable", short: t("screens.approvalDetail.told.unavailableShort"), text: t("screens.approvalDetail.told.unavailable", { reason: told.reason }) };
+    if (told === undefined) return { kind: "unsupported", text: t("screens.approvalDetail.told.unsupported") };
+    if (told.state === "none") return { kind: "none", text: t("screens.approvalDetail.told.none", { detail: told.detail }) };
+    if (told.state === "unavailable") return { kind: "unavailable", text: t("screens.approvalDetail.told.unavailable", { reason: told.reason }) };
     return null;
   };
 }
@@ -107,7 +108,7 @@ function ToldItem<T extends Told>({ name, told, children }: { name: string; told
 
 const AREAS = ["api", "data", "config"] as const;
 
-function Unverified({ material }: { material: LaneMaterial | null }) {
+function Unverified({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   const told = material?.unverified;
   const risks = material?.merge?.risks ?? [];
@@ -140,7 +141,7 @@ function Unverified({ material }: { material: LaneMaterial | null }) {
   );
 }
 
-function ReleaseReason({ material }: { material: LaneMaterial | null }) {
+function ReleaseReason({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   return (
     <>
@@ -168,7 +169,7 @@ function ReleaseReason({ material }: { material: LaneMaterial | null }) {
   );
 }
 
-function ChangeReason({ material }: { material: LaneMaterial | null }) {
+function ChangeReason({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   return (
     <>
@@ -211,7 +212,7 @@ function ChangeReason({ material }: { material: LaneMaterial | null }) {
 
 function Related({ approval }: { approval: Approval }) {
   const { t } = useI18n();
-  const { project_id: projectId, sprint_id: sprintId, pull_request: pr, material } = approval;
+  const { pull_request: pr, material } = approval;
   const issues = approval.issues.map(issueOf);
   const pulls = material?.merge?.pulls ?? [];
   return (
@@ -235,15 +236,21 @@ function Related({ approval }: { approval: Approval }) {
             ? []
             : [{ name: "Pull Request", value: pr === null ? t("screens.approvalDetail.items.noPullRequest") : <External href={pr.url}>{pr.url}</External> }]),
           ...(pulls.length === 0 ? [] : [{ name: t("screens.approvalDetail.items.pulls"), value: <Lines lines={pulls} /> }]),
-          ...(sprintId === null ? [] : [{ name: t("screens.decision.items.source"), value: <SprintLink projectId={projectId} sprintId={sprintId} /> }]),
         ]}
       />
     </section>
   );
 }
 
+// 設計の承認の Pull Request の版の文書を開く path。Pull Request の無い承認と、ほかの承認は null
+function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approval): string | null {
+  const [, repo, number] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
+  return gate !== "design" || repo === undefined ? null : documentsPath(project_id, { repo, ref: `pr:${number}` });
+}
+
 function Overview({ approval }: { approval: Approval }) {
   const { t } = useI18n();
+  const documents = pullDocumentsPath(approval);
   const { material, gate } = approval;
   const merge = material?.merge ?? null;
   const target = [
@@ -257,6 +264,13 @@ function Overview({ approval }: { approval: Approval }) {
         <h3>{t("screens.approvalDetail.items.decide")}</h3>
         {gate === "issue_request" ? null : <p>{t(DECIDE_KEYS[gate])}</p>}
         {target.length === 0 ? null : <DetailList items={target} />}
+        {documents === null ? null : (
+          <p>
+            <Link className="nd-inline" to={documents}>
+              {t("screens.approvalDetail.items.readDocuments")}
+            </Link>
+          </p>
+        )}
       </section>
       {material === null || material.summary === null ? null : (
         <section>
@@ -314,7 +328,7 @@ function Diff({ approval }: { approval: Approval }) {
   );
 }
 
-function IncludedPulls({ material }: { material: LaneMaterial | null }) {
+function IncludedPulls({ material }: { material: RunMaterial | null }) {
   return (
     <ToldItem name="included_pulls" told={material?.included_pulls}>
       {(pulls) => (
@@ -332,7 +346,7 @@ function IncludedPulls({ material }: { material: LaneMaterial | null }) {
 
 // ---- 確認結果 ----
 
-type Finding = NonNullable<LaneMaterial["design_review"]>["findings"][number];
+type Finding = NonNullable<RunMaterial["design_review"]>["findings"][number];
 
 function Findings({ findings }: { findings: readonly Finding[] }) {
   return (
@@ -348,7 +362,7 @@ function Findings({ findings }: { findings: readonly Finding[] }) {
 }
 
 // 設計のレビューの結果。省いたときは理由を出し、「問題なし」とは書かない
-function DesignReview({ review }: { review: NonNullable<LaneMaterial["design_review"]> }) {
+function DesignReview({ review }: { review: NonNullable<RunMaterial["design_review"]> }) {
   const { t } = useI18n();
   return (
     <section data-review="">
@@ -454,7 +468,7 @@ function Tabs({ tabs }: { tabs: readonly Tab[] }) {
   );
 }
 
-function LaneApprovalMaterial({ approval }: { approval: Approval }) {
+function RunApprovalMaterial({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const { material, pull_request: pr, gate } = approval;
   const size = material?.change_size;
@@ -495,7 +509,7 @@ export function Material({ approval }: { approval: Approval }) {
       {approval.material?.ask !== undefined ? (
         <AskMaterial ask={approval.material.ask} />
       ) : request === null ? (
-        <LaneApprovalMaterial approval={approval} />
+        <RunApprovalMaterial approval={approval} />
       ) : (
         <>
           <DetailList
@@ -513,40 +527,5 @@ export function Material({ approval }: { approval: Approval }) {
       )}
       <p className="nd-note">{t("screens.approvalDetail.items.digest", { digest: approval.material_digest.slice(0, 8) })}</p>
     </section>
-  );
-}
-
-/** 承認カードの、変更の量・CI・未確認のことの件数。分からないものは、どう分からないかを書く */
-export function ApprovalFacts({ approval }: { approval: Approval }) {
-  const { t } = useI18n();
-  const missing = useMissing();
-  const { material, pull_request: pr, gate } = approval;
-  const size = material?.change_size;
-  const ci = material?.ci;
-  const unverified = material?.unverified;
-  const github = pr?.github ?? null;
-  const changed =
-    size?.state === "known"
-      ? t("screens.approvalDetail.items.changeSize", { files: String(size.files), additions: String(size.additions), deletions: String(size.deletions) })
-      : size === undefined && github !== null
-        ? t("screens.approvalDetail.items.diff", { files: github.changed_files, lines: github.changed_lines })
-        : missing(size)!.short;
-  const result = ci?.state === "known" ? t(TOLD_CI_KEYS[ci.result]) : ci === undefined && github !== null ? t(CI_KEYS[github.ci]) : missing(ci)!.short;
-  const included = material?.included_pulls;
-  return (
-    <DetailList
-      items={[
-        ...(gate === "release"
-          ? [{ name: t("screens.approvalDetail.tabs.pulls"), value: included?.state === "known" ? t("screens.approvalDetail.items.count", { count: included.items.length }) : missing(included)!.short }]
-          : [
-              { name: t("screens.approvalDetail.items.changes"), value: changed },
-              { name: t("screens.approvalDetail.items.ci"), value: result },
-            ]),
-        {
-          name: t("screens.approvalDetail.items.unverified"),
-          value: unverified?.state === "known" ? t("screens.approvalDetail.items.count", { count: unverified.items.length }) : missing(unverified)!.short,
-        },
-      ]}
-    />
   );
 }

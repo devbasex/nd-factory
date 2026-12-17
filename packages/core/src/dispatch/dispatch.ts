@@ -11,7 +11,7 @@ import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, 
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
-import { bodyFaultOf, itemFingerprintOf, problem } from "./http.ts";
+import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
 export { decodeHttpBody, readHttpCall, writeHttpResponse } from "./http.ts";
@@ -86,7 +86,7 @@ function actorOf(req: Request, principal: Principal | null, createdUserId: Id<"u
   return createdUserId === null ? actor : actorOfCreatedUser(actor, createdUserId);
 }
 
-function entryOf(req: Request, actor: AuditActor, fields: Pick<AuditEntry, "targetIds" | "projectId" | "result" | "itemIndex">): AuditEntry {
+function entryOf(req: Request, actor: AuditActor, fields: Pick<AuditEntry, "targetIds" | "projectId" | "result" | "itemIndex" | "setting" | "settings">): AuditEntry {
   return { auditId: req.auditId, requestId: req.call.requestId, at: req.at, actor, channel: req.call.channel, operation: req.op?.name ?? null, ...fields };
 }
 
@@ -186,6 +186,8 @@ type Handled = {
   readonly authz: AllowedAuthz;
   readonly item: unknown;
   readonly createdUserId: Id<"usr"> | null;
+  readonly auditSetting: HandlerOutput["auditSetting"];
+  readonly auditSettings: HandlerOutput["auditSettings"];
   // 実行の ID。組み直しの呼び直しでも同じ値を渡す
   readonly attemptId: string;
   readonly afterCommit: HandlerOutput["afterCommit"];
@@ -200,8 +202,11 @@ type Entry = { readonly item: TransactItem; readonly owner: Owner };
 
 const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.table && a.key.pk === b.key.pk && a.key.sk === b.key.sk;
 
+// 要素の記録の対象の ID の元。作る操作の対象は要素に無いため、成功の結果の item も見る（行へは許した鍵の ID だけが写る）
+const elementTargets = (item: unknown, result: ItemResult): Record<string, unknown> => ({ ...(result.ok ? record(result["item"]) : {}), ...record(item) });
+
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
-  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: record(h.item), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element });
+  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}) });
   return { element, writes, audit: auditItem(entry, op, req.deps.clock), settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 
@@ -276,7 +281,7 @@ type Verdict = { readonly kind: "result"; readonly result: ItemResult } | { read
 // （ハンドラーが conflicts に操作の契約の失敗の結果を置いた件はその結果、ほかは onConflict の version_mismatch・state_mismatch）。
 // 記録の行が外れたら 503 audit_unavailable、済みの行だけが外れたら（借りを失った）409 in_progress。
 // 既にある行から結果を組める return_existing の件が外れたら、付随する書き込みの外れによらず、その件の既にある行から結果を組む（existing）。
-// 同じレーンの同じ連番の並行の再送では、先に確定した要求が付随する行（レーンの版など）も進めるため、付随する件も外れる。
+// 同じ実行の同じ連番の並行の再送では、先に確定した要求が付随する行（実行の版など）も進めるため、付随する件も外れる。
 // 既にある行の結果では付随する書き込みを確定しないため、その外れは結果を決めない。再送そのものを拒む条件（要求元の照らし・記録の行・
 // 冪等の鍵の済みの行）は上で先に当て、既にある行の結果を確定するトランザクションでも同じ件を照らし直す
 function verdictOf(req: Request, failed: readonly Owner[], conflicts: readonly (WriteConflict | undefined)[]): Verdict {
@@ -467,10 +472,8 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
   if (!op.idempotencyKey) return { kind: "go", leased: null };
   const key = record(value)["idempotency_key"];
   if (typeof key !== "string" || key.length === 0) return done(failure(400, "item_invalid", [`/${index}/idempotency_key`]));
-  // 結果の照会の項目は値の有無によらず指紋から除く（1 回目と照会の指紋を同じにする。#158 の決定 5）。項目を持たない操作は何も除かない
-  const { [op.resultOnlyField ?? ""]: lookup, ...content } = record(value);
-  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId, retakeOnChange: !op.syncOutbound };
-  if (lookup === true) return done(await lookUpResult(c, index, claim));
+  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await replayFingerprintOf(op, value), requestId: req.call.requestId, retakeOnChange: !op.syncOutbound };
+  if (op.resultOnlyField !== null && record(value)[op.resultOnlyField] === true) return done(await lookUpResult(c, index, claim));
   const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
   switch (claimed.kind) {
     case "replay":
@@ -524,7 +527,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, attemptId, afterCommit: checked.afterCommit };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, attemptId, afterCommit: checked.afterCommit };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;
@@ -576,7 +579,7 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
   const verdict = verdictOf(req, failedOf(outcome, slots), h.conflicts);
   if (verdict.kind === "result") return verdict.result;
 
-  // 既にある行（同じレーンの同じ連番の事象など）: その行に当たる結果を返す。付随する状態の書き込みは確定せず、
+  // 既にある行（同じ実行の同じ連番の事象など）: その行に当たる結果を返す。付随する状態の書き込みは確定せず、
   // 要素の記録の行と冪等の鍵の済みの行（と要求元の照らし）だけを確定する
   const result = await existingResult(c, h, verdict.writeIndex);
   const replay: Handled = { ...h, createdUserId: null };

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { machineProblem, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { machineProblem, RUNTIME_FEATURES, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { createClock } from "@nd-factory/core/clock";
 import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
@@ -32,7 +32,7 @@ export const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
 const PROOF_RETRY_LIMIT = 3;
 
-export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "lane_instructions/list" | "lane_instruction_results/create" | "session_instructions/list" | "session_reports/create" | "auth_logins/list" | "auth_reports/create";
+export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create";
 
 export type ClientContext = {
   /** 状態ディレクトリ */
@@ -198,6 +198,7 @@ export async function signedHeaders(
     dpop: proof,
     [REQUEST_NONCE_HEADER]: requestNonce,
     [RUNTIME_VERSION_HEADER]: ctx.version,
+    [RUNTIME_FEATURES_HEADER]: RUNTIME_FEATURES.join(","),
   };
 }
 

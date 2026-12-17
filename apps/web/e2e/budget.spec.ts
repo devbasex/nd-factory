@@ -1,12 +1,12 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { BUDGET_SCENES, type BudgetSceneName, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
+import { BUDGET_SCENES, type BudgetSceneName, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
 import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 手数の目標の 10 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
+// 手数の目標の 9 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
 // 始まりの画面から終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
 // 端末の通知と Slack の中の操作は数えず、開く画面の URL を始まりに置いて、開く 1 手と 1 ページだけを数える。
 // 待ち時間は回線を 4G 相当に絞って測り、記録するだけで合否には使わない。記録の不足は全体の終わり（merge-timings.ts）が落とす。
@@ -17,19 +17,19 @@ const PROD = "http://localhost:4173";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 
-const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1";
+const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1";
 const CHAT = `${DUMMY}${SESSION}`;
 const WORDS = "作り物の指示を送る";
-const START = `${DUMMY}/p/${PROJECT_A}/start`;
 const QUEUE = `${DUMMY}/approvals`;
 const APPROVAL_URL = `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`;
-// 承認待ちの一覧（R16）をオフラインで出すのに要る写しの種類（matrix.spec.ts の SNAPSHOTS と同じ）
-const QUEUE_SNAPSHOTS = ["places", "approvals-list", "sprint-list", "organizers", "notices"];
+// 「承認待ち・問い合わせ」（R16）をオフラインで出すのに要る写しの種類（matrix.spec.ts の SNAPSHOTS と同じ）
+const QUEUE_SNAPSHOTS = ["places", "approvals-list", "notices"];
 
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
-const queueRow = (page: Page, id: string) => main(page).locator(`[data-section="waiting"] [data-row="${id}"]`).getByRole("link");
-const answered = (page: Page) => main(page).locator("[data-answered]");
+const queueRow = (page: Page, id: string) => main(page).locator(`[data-row="${id}"]`).getByRole("link");
+// 一覧で答えると、次の行へ進んで回答済みの知らせが出る。承認の詳細（R6）では、その場に答えが出る
+const answered = (page: Page) => main(page).locator('[data-answered], [data-part="answered-notice"]').first();
 
 type Run = ReturnType<typeof countActions> & { setting: NetworkSetting; startedAt: number; after?: () => Promise<void> };
 
@@ -40,19 +40,7 @@ async function begin(page: Page, end: Locator, after?: () => Promise<void>): Pro
   return { ...counter, setting, startedAt: performance.now(), ...(after === undefined ? {} : { after }) };
 }
 
-// R4 → 課題を選ぶ → 始める → R5 の「始めました」。R5 へは確定の結果として画面が自分で移るので、ページに数えない。
-// R3 の「始める」へのリンクはやめた（#632 の段 2）。本番の API は断るので、見本のデータで画面の手数だけを数え、廃止の最後の段で場面ごと消す
-async function startSprint(page: Page, issues: number): Promise<Run> {
-  await page.goto(START);
-  await expect(main(page).locator('[data-section="candidates"]')).toBeVisible();
-  const run = await begin(page, main(page).locator("[data-started]").filter({ hasText: "始めました" }));
-  const candidates = main(page).locator('[data-section="candidates"] input[type="checkbox"]');
-  for (let i = 0; i < issues; i++) await run.tap(candidates.nth(i));
-  await run.tap(main(page).locator("[data-start]").getByRole("button", { name: "始める", exact: true }));
-  return run;
-}
-
-// 承認待ちの一覧（R16）から行を押して承認の詳細（R6）を開き、「承認」の 1 手で確定する
+// 「承認待ち・問い合わせ」（R16）の行を押して、同じ画面の右（狭い幅では入れ替わり）に資料を開き、「承認」の 1 手で確定する
 async function approveFromQueue(page: Page, run: Run): Promise<Run> {
   await run.tap(queueRow(page, APPROVAL));
   await run.tap(button(page, "承認"));
@@ -77,12 +65,36 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await signIn(page, `${PROD}${urlOf()}`);
     await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
     await main(page).locator(".nd-composer textarea").fill(WORDS);
-    const run = await begin(page, main(page).locator("[data-message]").filter({ hasText: WORDS }));
+    const run = await begin(page, main(page).locator('.nd-dock-line[data-part="sent"]').filter({ hasText: WORDS }));
     await run.tap(page.getByRole("button", { name: "送る" }));
     return run;
   },
-  "S1 始める（課題 1 つ）": (page) => startSprint(page, 1),
-  "S1 始める（課題 n 個）": (page) => startSprint(page, MANY_ISSUES),
+  // セッションの一覧の「新しいセッション」→「開始」の 2 手で準備の画面が出る。準備の画面へは確定の結果として自分で移るので、ページに数えない
+  "S1 始める": async (page) => {
+    const world = newWorld();
+    const created = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
+    const [team, project] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "prj_01935b4e-7c2a-7d10-8f3e-00000000a101"];
+    const machine = SESSION.split("/")[2];
+    const at = "2026-01-02T23:59:00.000Z";
+    const container = { machine_id: machine, session_id: created, project_id: project, repository: "acme/web", branch: null, name: null, repository_facts: null, continued_run: null, dismissed_runs: [], consultation: null, state: "preparing", step: "image", problem: null, unsaved: null, created_at: at, updated_at: at };
+    world.replies["teams.list"] = listOf([{ team_id: team, name: "acme", my_role: "owner" }]);
+    world.replies["projects.list"] = listOf([{ project_id: project, team_id: team, name: "acme-web" }]);
+    world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
+    // 必須の NDF の認証（GitHub と Claude）がそろったマシンだけを始める先に選べる
+    const ready = (kind: string) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null });
+    world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: machine, statuses: ["github", "claude"].map(ready), reported_at: at, running_sessions: 0, unused: [], logins: [] } };
+    world.replies["session_containers.create"] = { ok: true, item: { session_id: created, state: "preparing" } };
+    Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf(world.calls.some((c) => c.name === "session_containers.create") ? [container] : []) });
+    await stubNetwork(page, { loginReady: true, finishLogin: true });
+    await serveLocal(page, world);
+    await signIn(page, `${PROD}/`);
+    const open = page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" });
+    await expect(open).toBeEnabled();
+    const run = await begin(page, page.getByRole("heading", { name: "セッションを準備しています" }));
+    await run.tap(open);
+    await run.tap(page.getByRole("dialog", { name: "新しいセッション" }).getByRole("button", { name: "開始" }));
+    return run;
+  },
   // Web アプリを開くと、最後に開いたセッションの会話とベルの件数が読める
   "S2 いま": async (page) => {
     await page.goto(CHAT);
@@ -114,13 +126,13 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await run.tap(button(page, "承認"));
     return run;
   },
-  // Slack はプロジェクトを指す URL を運ばないので、承認待ちの一覧を開いてから行を押す
+  // Slack はプロジェクトを指す URL を運ばないので、「承認待ち・問い合わせ」を開いてから行を押す
   "S5 Slack から承認": async (page) => {
     const run = await begin(page, answered(page));
     await run.open(QUEUE, { external: true });
     return approveFromQueue(page, run);
   },
-  // つながっているうちに受け取った写しから、オフラインで承認待ちの一覧（動いているスプリントを含む）と承認資料を読む
+  // つながっているうちに受け取った写しから、オフラインで「承認待ち・問い合わせ」と承認資料を読む
   "S6 移動中に読む": async (page) => {
     await openQueue(page);
     await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(QUEUE_SNAPSHOTS));
@@ -129,7 +141,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await expect.poll(() => snapshotKinds(page)).toContain("approval");
     const run = await begin(page, main(page).locator("[data-material]"));
     await run.open(`${QUEUE}?connection=offline`);
-    await expect(main(page).locator('[data-section="sprints"] [data-row]').first()).toBeVisible();
+    await expect(main(page).locator('[data-row]').first()).toBeVisible();
     await run.tap(queueRow(page, APPROVAL));
     return run;
   },
@@ -170,21 +182,21 @@ for (const scene of BUDGET_SCENES) {
 
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
-  const end = main(page).locator('[data-section="waiting"]');
+  const end = main(page).locator('[data-section="others"]');
   const counter = countActions(page, end);
-  await counter.tap(queueRow(page, APPROVAL));
-  await expect(page).toHaveURL(APPROVAL_URL);
+  await counter.tap(page.locator(".nd-logo"));
+  await expect(page).not.toHaveURL(QUEUE);
   // URL が先に変わり、一覧の描画が少しの間残ることがある。残ったまま result を呼ぶとすぐに戻るので、一覧が消えるのを待つ
   await expect(end).toHaveCount(0);
-  // 承認の詳細には承認待ちの節が無いので、一覧へ戻るまで result は戻らない
+  // 会話にはほかの人の答えを待つものの節が無いので、一覧へ戻るまで result は戻らない
   let settled = false;
   const result = counter.result().then((count) => {
     settled = true;
     return count;
   });
-  await expect(main(page).locator("[data-material]")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   expect(settled).toBe(false);
-  // 承認待ちの一覧へは、ベルの一覧の下のリンクから移る
+  // 「承認待ち・問い合わせ」へは、ベルの一覧の下のリンクから移る
   await counter.tap(page.locator('[data-nav="notices"]'));
   await counter.tap(page.locator('.nd-bell [data-nav="approvals"]'));
   expect(await result).toEqual({ actions: 3, pages: 2 });

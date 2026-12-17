@@ -2,13 +2,13 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { githubIssueRef, utcDateTime } from "../values.ts";
-import { type RowKey, seqKey, versionlessRow } from "./common.ts";
-import { ISSUE_STEP } from "./sprints.ts";
+import { ISSUE_STEP, type RowKey, seqKey, versionlessRow } from "./common.ts";
 
-// db-events の行（進捗の事象）。追記だけ（I13）
+// db-events の行（進捗の事象）。スプリントと一緒に廃止し（#632）、サービスはこの表を読み書きしない。
+// 表と保存済みの行は消さないので、行の形だけを残す（rows/sprints.ts と同じ）
 
 // 進捗の事象の種類。課題の状態の移りと、レーンの割り当て・続き・取り消しの求め・取り消し・失敗
-export const progressEventKind = z.enum(["assigned", "resumed", "canceling", "canceled", "failed", "running", "waiting_human", "stopped", "done", "partial", "unreadable"]);
+const progressEventKind = z.enum(["assigned", "resumed", "canceling", "canceled", "failed", "running", "waiting_human", "stopped", "done", "partial", "unreadable"]);
 
 // 進捗の事象（PROJECT#<プロジェクト>#SPRINT#<スプリント> / SEQ#<連番>）。連番はスプリントの中で 1 から上がる
 export const progressEventRow = versionlessRow(1, {

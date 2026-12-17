@@ -1,21 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { barFacts, byMachine, byState, inTeam, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
+import { withGivenName } from "../src/screens/local/group-sessions.ts";
+import { barFacts, byMachine, byState, containersWithoutSession, inTeam, isMoving, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
 
 // 枠の一覧・チームの切り替え・下端の帯の中身の決め方
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
-type RunRow = ListRow<"local_runs.list">;
+type ContainerRow = ListRow<"session_containers.list">;
 
 const AT = "2026-01-02T12:00:00.000Z";
 const NOW = Date.parse(AT);
-const machine = (id: string, over: Partial<MachineRow> = {}) => ({ machine_id: id, name: id, state: "online", paused: false, places: [], ...over }) as unknown as MachineRow;
+const machine = (id: string, over: Partial<MachineRow> = {}) => ({ machine_id: id, name: id, state: "online", paused: false, places: [], dev_container_input: true, ...over }) as unknown as MachineRow;
 const session = (id: string, over: Partial<SessionRow> = {}) =>
-  ({ machine_id: "pc", container_id: "host", place: { kind: "host", name: null }, place_state: "online", session_id: id, agent_id: null, name: id, role: "organizer", started_at: AT, last_chunk_at: AT, status: null, state: null, ...over }) as unknown as SessionRow;
+  ({ machine_id: "pc", container_id: "dev-0", place: { name: "dev-0" }, place_state: "running", session_id: id, agent_id: null, name: id, role: "organizer", started_at: AT, last_chunk_at: AT, status: null, state: null, ...over }) as unknown as SessionRow;
 const inState = (kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) => session(kind, { state: { kind, at: AT }, ...over });
 const inContainer = (id: string, state: SessionRow["place_state"], kind: NonNullable<SessionRow["state"]>["kind"]) =>
-  inState(kind, { session_id: id, container_id: `${id}-1`, place: { kind: "container", name: id }, place_state: state });
+  inState(kind, { session_id: id, container_id: `${id}-1`, place: { name: id }, place_state: state });
 const listed = (sessions: SessionRow[], over: Partial<ListSource> = {}) => listSessions({ machines: [machine("pc")], sessions, now: NOW, ...over });
 const idsOf = (rows: readonly { row: SessionRow }[]) => rows.map((row) => row.row.session_id);
 
@@ -29,6 +30,16 @@ describe("一覧の状態", () => {
       ["unknown", ["none"]],
       ["stopped", ["ended"]],
     ]);
+  });
+
+  it("応答を終えても裏の作業が残る会話は実行中にし、今の状態だと確かめられる間だけ、動いている印を出す", () => {
+    const behind = (over: Partial<SessionRow> = {}) => inState("waiting", { state: { kind: "waiting", at: AT, background: { count: 1, since: AT } }, ...over });
+    const moving = (row: SessionRow, over: Partial<ListSource> = {}) => listed([row], over).map((r) => [r.state, isMoving(r)]);
+    expect(moving(behind())).toEqual([["running", true]]);
+    expect(moving(inState("waiting"))).toEqual([["idle", false]]);
+    expect(moving(behind(), { machines: [machine("pc", { state: "offline" })] })).toEqual([["running", false]]);
+    expect(moving(behind(), { now: NOW + 181_000 })).toEqual([["running", false]]);
+    expect(moving(behind({ container_id: "dev-1", place_state: "stopped" }))).toEqual([["stopped", false]]);
   });
 
   it("止まったか消えたコンテナは、最後の状態によらず停止中にし、会話が終わっただけのものと分ける", () => {
@@ -61,6 +72,45 @@ describe("一覧の状態", () => {
   });
 });
 
+describe("セッションのコンテナの状態", () => {
+  const SES = "ses_1";
+  const held = (state: ContainerRow["state"]) => [{ machine_id: "pc", session_id: SES, project_id: "prj_a", repository: "acme/web", branch: "run/7", name: null, state, step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT }] as unknown as ContainerRow[];
+  const talk = (kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) => inState(kind, { session_id: "talk", container_id: SES, place_state: "running", ...over });
+  const stateOf = (sessions: SessionRow[], state: ContainerRow["state"], running = false) =>
+    Object.fromEntries(listed(sessions, { containers: held(state), queueRunning: new Set(running ? [`pc/${SES}`] : []) }).map((row) => [row.row.session_id, row.state]));
+
+  it("キューに実行中の Issue があるセッションは、会話が待っていても終わっていても実行中にする。人を待つものは要対応のままにする", () => {
+    expect(stateOf([talk("waiting")], "running")).toEqual({ talk: "idle" });
+    expect(stateOf([talk("waiting")], "running", true)).toEqual({ talk: "running" });
+    expect(stateOf([talk("ended")], "running", true)).toEqual({ talk: "running" });
+    expect(stateOf([talk("asking")], "running", true)).toEqual({ talk: "attention" });
+    // 止まったコンテナのキューは動いていない
+    expect(stateOf([talk("waiting")], "stopped", true)).toEqual({ talk: "stopped" });
+  });
+
+  it("停止中はコンテナの状態だけで決め、会話の届いた場所の値を見ない。準備の途中は実行中にする", () => {
+    expect(stateOf([talk("working")], "stopped")).toEqual({ talk: "stopped" });
+    expect(stateOf([talk("working")], "failed")).toEqual({ talk: "stopped" });
+    expect(stateOf([talk("waiting", { place_state: "stopped" })], "running")).toEqual({ talk: "idle" });
+    expect(stateOf([talk("ended", { place_state: "stopped" })], "resuming")).toEqual({ talk: "running" });
+  });
+
+  it("同じコンテナで始め直した会話では、最後に始まったものだけにコンテナとキューの動きを当てる", () => {
+    const past = talk("ended", { session_id: "past", started_at: "2026-01-01T00:00:00.000Z" });
+    expect(stateOf([past, talk("waiting")], "running", true)).toEqual({ talk: "running", past: "stopped" });
+  });
+
+  it("会話のまだ無いセッションは、準備の途中なら実行中、失敗なら停止中の行にし、会話ができたら出さない", () => {
+    const bare = (state: ContainerRow["state"], sessions: SessionRow[] = []) => containersWithoutSession({ machines: [machine("pc")], sessions, containers: held(state) });
+    expect(bare("preparing").map((row) => [row.row.container_id, row.row.session_id, row.name, row.branch, row.state])).toEqual([[SES, SES, "acme/web", "run/7", "running"]]);
+    expect(bare("failed")[0]!.state).toBe("stopped");
+    // 画面で名前を付けていれば、会話ができる前からその名前で出す
+    const named = held("preparing").map((c) => ({ ...c, name: "ログインの改善" }));
+    expect(containersWithoutSession({ machines: [machine("pc")], sessions: [], containers: named }).map((row) => row.name)).toEqual(["ログインの改善"]);
+    expect(bare("running", [talk("waiting")])).toEqual([]);
+  });
+});
+
 describe("チームでの絞り込み", () => {
   const TEAMS = [{ team_id: "team_b", name: "beta" }, { team_id: "team_a", name: "acme" }];
   const PROJECTS = [
@@ -86,6 +136,11 @@ describe("チームでの絞り込み", () => {
     expect(teamOf("beta/shared")).toBe("team_b");
   });
 
+  it("同じチームの 2 つのプロジェクトに同じリポジトリがあっても、そのチームに結び付ける（#775）", () => {
+    const shared = teamFinder(TEAMS, [...PROJECTS, { project_id: "prj_a2", team_id: "team_a" }], [...REPOSITORIES, { project_id: "prj_a2", github_repo: "acme/web" }]);
+    expect(["web", "acme/web"].map(shared)).toEqual(["team_a", "team_a"]);
+  });
+
   it("チームで絞るとそのチームのものだけを出し、チームの分からない会話は「すべてのチーム」のときだけ出す", () => {
     const rows = listed([of("web", "web"), of("api", "api"), of("shared", "shared"), of("none")], { teamOf });
     expect(idsOf(inTeam(rows, "team_a"))).toEqual(["web"]);
@@ -106,13 +161,12 @@ describe("チームでの絞り込み", () => {
 describe("下端の帯の値", () => {
   const limits = (label: string | undefined, five: number, at: string, seven?: number) =>
     ({ schema: 1, updated_at: at, rate_limits: { five_hour_used_percentage: five, ...(seven === undefined ? {} : { seven_day_used_percentage: seven }) }, ...(label === undefined ? {} : { account_label: label }) }) as never;
-  const run = (over: Partial<RunRow>) => ({ machine_id: "pc", repo: "acme-app", issue: 1, step: "close", pr: 10, state: "done", reason: null, usd: 1.5, updated_at: AT, ...over }) as unknown as RunRow;
-  const facts = (sessions: SessionRow[], runs: RunRow[] = [], machines = [machine("pc")], timeZone = "UTC") =>
-    barFacts({ machines, rows: listed(sessions, { machines }), runs, now: NOW, timeZone });
+  const facts = (sessions: SessionRow[], machines = [machine("pc")]) =>
+    barFacts({ machines, rows: listed(sessions, { machines }), now: NOW });
 
   it("起動中の数は、今つながっているマシンだけを出す。つながらないマシンの数を 0 と見せない", () => {
     const machines = [machine("pc"), machine("down", { state: "offline" }), machine("held", { paused: true })];
-    expect(facts([inState("working"), inState("ended")], [], machines).machines).toEqual([{ id: "pc", name: "pc", active: 1 }]);
+    expect(facts([inState("working"), inState("ended")], machines).machines).toEqual([{ id: "pc", name: "pc", active: 1 }]);
   });
 
   it("使用率は、アカウントごとに最も新しいものを出し、5 分を過ぎたものは出さない", () => {
@@ -128,12 +182,31 @@ describe("下端の帯の値", () => {
       { label: null, fiveHour: 5, sevenDay: null },
     ]);
   });
+});
 
-  it("本日のマージは利用者の時刻帯の今日で数え、ndf run の届いたものが無ければ出さない", () => {
-    const runs = [run({}), run({ issue: 2, usd: 2 }), run({ issue: 3, pr: null }), run({ issue: 4, state: "stopped" }), run({ issue: 5, updated_at: "2026-01-01T20:00:00.000Z", usd: 4 })];
-    expect(facts([], runs).merged).toEqual({ count: 2, usd: 3.5 });
-    // 日本では 1 月 2 日の 5 時
-    expect(facts([], runs, undefined, "Asia/Tokyo").merged).toEqual({ count: 3, usd: 7.5 });
-    expect(facts([], []).merged).toBeNull();
+describe("会話の名前", () => {
+  const containers = [{ machine_id: "pc", session_id: "ses_1", name: "ログインの改善" }, { machine_id: "pc", session_id: "ses_2", name: null }] as unknown as ListRow<"session_containers.list">[];
+  const nameOf = (row: SessionRow, names?: ReadonlyMap<string, string>) => {
+    const [found] = listed([withGivenName(row, containers)], names === undefined ? {} : { names });
+    return [found?.name, found?.folder];
+  };
+
+  it("画面で付けた名前・nd ランタイムの決めたタイトル・作業フォルダの名前・最後の人の発言・起動の時刻の順に使い、使わなかったフォルダの名前を残す", () => {
+    const at = { container_id: "ses_1", title: "検索の速度の調査", name: "acme-web" };
+    const said = new Map([["pc/ses_2/a", "見本: 最後の発言"]]);
+    expect(nameOf(session("a", at))).toEqual(["ログインの改善", "acme-web"]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2" }), said)).toEqual(["検索の速度の調査", "acme-web"]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null }), said)).toEqual(["acme-web", null]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null, name: "" }), said)).toEqual(["見本: 最後の発言", null]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null, name: "" }))).toEqual([AT, null]);
+  });
+
+  it("タイトルを送らない古い nd ランタイムと、前の形の端末の写しの会話は、今までの名前で出す", () => {
+    expect(nameOf(session("a", { title: null, name: "acme-web" }))).toEqual(["acme-web", null]);
+    expect(nameOf(session("a", { name: "acme-web" }))).toEqual(["acme-web", null]);
+  });
+
+  it("画面で付けた名前は、コンテナの中の `ndf run` の会話には使わない", () => {
+    expect(nameOf(session("run", { container_id: "ses_1", role: "conductor" }))).toEqual(["run", null]);
   });
 });

@@ -11,7 +11,7 @@ const DUMMY = "http://localhost:4174";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-const input = (page: Page) => page.getByRole("combobox", { name: "セッション・プロジェクト・Issue・設定・操作を探す" });
+const input = (page: Page) => page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" });
 const options = (page: Page) => page.getByRole("listbox", { name: "候補" }).getByRole("option");
 const selected = (page: Page) => page.getByRole("listbox", { name: "候補" }).getByRole("option", { selected: true });
 
@@ -23,12 +23,12 @@ async function go(page: Page, query: string, name: RegExp): Promise<void> {
   await expect(input(page)).toHaveCount(0);
 }
 
-test("セッション・プロジェクト・Issue・設定・操作を、キーボードだけで探して移れる", async ({ page }) => {
+test("セッション・プロジェクト・設定・操作を、キーボードだけで探して移れる", async ({ page }) => {
   await page.goto(`${DUMMY}/?role=owner`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
 
-  await go(page, "lane-7", /acme-lane-7/);
-  await expect(page).toHaveURL(/\/sessions\/lane-7\?role=owner$/);
+  await go(page, "run-7", /acme-run-7/);
+  await expect(page).toHaveURL(/\/sessions\/run-7\?role=owner$/);
   // 設定は、その項目を開いた状態で移る
   await go(page, "通知", /^通知/);
   await expect(page).toHaveURL(`${DUMMY}/me?item=notifications`);
@@ -38,18 +38,15 @@ test("セッション・プロジェクト・Issue・設定・操作を、キー
   await expect(page).toHaveURL(/\/t\/team_[^/?]+\?item=audit$/);
   await expect(page.locator('[data-item="audit"] > button')).toHaveAttribute("aria-expanded", "true");
 
-  // 見本の Issue は、どのセッションのものか分からないので、マシン別の一覧に出す
-  await go(page, "#102", /#102/);
-  await expect(page).toHaveURL(`${DUMMY}/`);
-  await expect(page.locator(".nd-sessions [data-machine]").first()).toBeVisible();
-
   await page.keyboard.press("Control+k");
   const projects = page.getByRole("group", { name: "プロジェクト" }).getByRole("option");
   const name = await projects.first().locator("span").first().innerText();
   await page.keyboard.press("Escape");
   await expect(input(page)).toHaveCount(0);
   await go(page, name, new RegExp(name));
-  await expect(page).toHaveURL(/\/p\/prj_[^/]+$/);
+  // プロジェクトの画面は無いので、そのチームのセッションの一覧にする
+  await expect(page).toHaveURL(`${DUMMY}/`);
+  await expect(page.locator(".nd-teams > button")).not.toContainText("すべてのチーム");
 
   await go(page, "新しいセッション", /新しいセッション/);
   await expect(page.getByRole("dialog", { name: "新しいセッション" })).toBeVisible();
@@ -91,14 +88,12 @@ test("ヘッダーの検索から開き、候補と選んでいる行を読み�
 test.describe("つながらないとき", () => {
   test.use({ serviceWorkers: "allow" });
 
-  test("端末の写しから候補を出し、キューの Issue を、そのリポジトリのセッションの実行の詳細で開ける", async ({ page }) => {
+  test("端末の写しから候補を出し、選んだセッションを開ける", async ({ page }) => {
     await stubNetwork(page, { loginReady: true, finishLogin: true });
-    const run = { machine_id: sessionRow()["machine_id"], repo: "acme-app", issue: 101, step: "build", pr: null, state: "running", reason: null, usd: 0.42, updated_at: new Date().toISOString() };
     const project = { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011", team_id: TEAM, name: "acme-portal" };
     const world = newWorld({
       session: sessionRow({ status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "acme/acme-app", branch: "main" } } }),
       replies: {
-        "local_runs.list": listOf([run]),
         "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "member" }]),
         "projects.list": listOf([project]),
         "repositories.list": listOf([]),
@@ -110,7 +105,7 @@ test.describe("つながらないとき", () => {
     await expect(page.locator("main .nd-chat-flow").first()).toContainText("発言 1");
     await page.keyboard.press("Control+k");
     await input(page).fill("portal");
-    await expect(options(page)).toHaveText([/acme-portal/]);
+    await expect(options(page)).toHaveText([/acme-portal/, /acme-portal の文書/, /acme-portal の共有文書/]);
     await page.keyboard.press("Escape");
 
     await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages", "team-places"]));
@@ -120,12 +115,12 @@ test.describe("つながらないとき", () => {
     await expect(page.locator("main h1")).toBeVisible();
     await page.keyboard.press("Control+k");
     await input(page).fill("portal");
-    await expect(options(page)).toHaveText([/acme-portal/]);
-    await input(page).fill("#101");
-    await expect(selected(page)).toHaveAccessibleName(/acme-app #101/);
+    await expect(options(page)).toHaveText([/acme-portal/, /acme-portal の文書/, /acme-portal の共有文書/]);
+    await input(page).fill("acme-organizer");
+    await expect(selected(page)).toHaveAccessibleName(/acme-organizer/);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/sessions\/organizer-1\?panel=run&repo=acme-app&issue=101$/);
-    await expect(page.locator('[data-panel="run"]')).toBeVisible();
+    await expect(input(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/sessions\/organizer-1$/);
     expect(world.calls).toHaveLength(before);
   });
 });

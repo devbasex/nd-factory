@@ -1,28 +1,54 @@
 import { generatePath } from "react-router";
+import { isSessionRun } from "@nd-factory/contracts/ndf-run";
+import { questionOpenedAt } from "@nd-factory/contracts/local-question";
+import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
-import { stateKindOf, timeOf } from "../local/group-sessions.ts";
-import { type ListedSession, sortSessions } from "../local/session-list.ts";
-import { isAtSession, sameRepository } from "../local/session-place.ts";
-import { withPanel } from "../local/side-panel.tsx";
+import { stateKindOf } from "../local/group-sessions.ts";
+import type { QueueFailure } from "../local/queue-view.ts";
+import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
+import { isAtSession } from "../local/session-place.ts";
+import { panelOfGate, withPanel } from "../local/side-panel.tsx";
+import { isInputRefused } from "../shared/dev-container-input.tsx";
 
-// ヘッダーのベルに並べる、自分の対応を待つもの（docs/nd-factory/detail/web-routes.md の「ベルの一覧」）。
-// 枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
+// 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
+// ヘッダーのベル・会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
-type RunRow = ListRow<"local_runs.list">;
-type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name">;
+type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "dev_container_input">;
 
-/** 並べる種類。この 4 つだけを並べ、終わったことの知らせは並べない */
-export type BellKind = "approval" | "question" | "failure" | "login";
+/**
+ * 並べる種類。この 7 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、permission は端末で選ぶ許可など、
+ * browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行
+ */
+export const BELL_KINDS = ["approval", "question", "permission", "browser", "failure", "interrupted", "login"] as const;
+export type BellKind = (typeof BELL_KINDS)[number];
+
+/** 答えるまで会話が進まない種類。`ndf ask` の質問・承認・失敗・中断を待つ間は、会話を続けられる */
+export const blocksConversation = (item: Pick<BellItem, "about">): boolean => item.about.type === "question" || item.about.type === "permission" || item.about.type === "browser";
+
+/** 止まった実行 1 つ。step は止まった工程の名前 */
+export type WaitingRun = { issue: number; updatedAt: string; step: string | null };
+
+/** 答えるのに要る値。`ndf ask` の質問は、承認と同じ依頼なので approval */
+type BellAbout =
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number }
+  // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
+  | { type: "question"; openQuestions: readonly string[] }
+  | { type: "permission" }
+  | { type: "browser"; approval: BrowserApproval }
+  // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null
+  | { type: "failure"; reason: string | null; run: WaitingRun | null }
+  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null }
+  | { type: "login" };
 
 export type BellItem = {
   kind: BellKind;
   // 一覧の中で 1 つに決まる鍵
   key: string;
-  // 何を待っているか。承認は依頼の題、失敗は Issue（リポジトリと番号）。質問と再ログインは null（種類の名前だけを出す）
+  // 何を待っているか。承認と `ndf ask` の質問は依頼の題、失敗と中断は Issue（リポジトリと番号）、ブラウザーでの承認はコマンド。ほかは null（種類の名前だけを出す）
   title: string | null;
   // どのセッションか。セッションの名前が分からなければ（会話の無いコンテナ・会話の消えた承認）null
   session: string | null;
@@ -34,35 +60,181 @@ export type BellItem = {
   to: string;
   // 結び付いた一覧の行の鍵。一覧の「要対応」に数える行。会話に結び付かなければ null
   sessionKey: string | null;
+  // 結び付いた会話。無ければ null
+  place: { machine_id: string; container_id: string; session_id: string } | null;
+  about: BellAbout;
 };
 
 export type BellSource = {
   rows: readonly ListedSession[];
   machines: readonly MachineRow[];
   containers: readonly ContainerRow[];
-  runs: readonly RunRow[];
+  // セッションのコンテナのキューの、失敗したか中断した Issue
+  failures: readonly QueueFailure[];
   // 待っている承認。読めていなければ null
   approvals: readonly ApprovalRow[] | null;
   // 席のあるチーム。読めていなければ null
   teams: readonly { team_id: string }[] | null;
   // 見えるプロジェクトとそのチーム
   projects: readonly { project_id: string; team_id: string }[];
+  // 今の時刻。期限の切れたブラウザーでの承認を外す
+  now: number;
 };
 
 // 再ログインに当たるコンテナの失敗。直し方はマシンでログインし直すことだけ
 const LOGIN_PROBLEMS: ReadonlySet<string> = new Set(["claude_login_required", "github_login_required"]);
 
+const placeOf = ({ row }: ListedSession) => ({ machine_id: row.machine_id, container_id: row.container_id, session_id: row.session_id });
+
 const sessionPath = (row: ListedSession["row"]): string =>
   generatePath(routePath("R17"), { machineId: row.machine_id, containerId: row.container_id, sessionId: row.session_id });
 
-// 答えを渡せる会話か。止まったコンテナの会話は、一覧でも停止中にする（local-conversation.md の「セッションの一覧」）
+// 答えを渡せる会話か。失敗と中断は、止まったコンテナのものも並べ、再開を案内する。止まったコンテナの会話は、一覧でも停止中にする（local-conversation.md の「セッションの一覧」）
 const live = (rows: readonly ListedSession[]): readonly ListedSession[] => rows.filter((row) => !row.containerStopped);
+
+/** 「承認待ち・問い合わせ」で、その行を選んで開く URL */
+export const waitingPath = (key?: string): string => (key === undefined ? routePath("R16") : `${routePath("R16")}?${new URLSearchParams({ item: key })}`);
+
+/** 承認と `ndf ask` の質問の行の鍵 */
+export const approvalKey = (approvalId: string): string => `approval:${approvalId}`;
+
+// 種類ごとの行を決めるのに使う、読み終えた値
+type BellContext = {
+  readonly machineName: ReadonlyMap<string, string>;
+  // 見えるプロジェクトのうち、席のあるチームのものか
+  readonly heldProject: (projectId: string) => boolean;
+  // PC で画面からの回答を許していない開発コンテナか
+  readonly isRefused: (machineId: string, containerId: string) => boolean;
+  // 答えを渡せる自分のマシンの会話（own のうち、コンテナが動いているもの）
+  readonly answerable: readonly ListedSession[];
+  // 止まったコンテナの会話も含めた、自分のマシンの会話（席の無いチームのコンテナと、回答を許していない開発コンテナの会話を除く）
+  readonly own: readonly ListedSession[];
+  // 今の時刻。期限の切れたブラウザーでの承認を外す
+  readonly now: number;
+};
+
+// 自分で答えられる待っている承認。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする
+function openApprovals(approvals: readonly ApprovalRow[], { machineName, heldProject, isRefused }: BellContext): (ApprovalRow & { place: NonNullable<ApprovalRow["place"]> })[] {
+  return [...new Map(approvals.map((row) => [row.approval_id, row])).values()].flatMap((approval) => {
+    const place = approval.place;
+    // ほかの人のマシンの承認は、自分では答えられないので数えない
+    if (approval.state !== "waiting" || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id) || isRefused(place.machine_id, place.container_id)) return [];
+    return [{ ...approval, place }];
+  });
+}
+
+function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineName, answerable }: BellContext): BellItem[] {
+  return approvals.map((approval): BellItem => {
+    const found = answerable.find(({ row }) => isAtSession(approval.place, row)) ?? null;
+    return {
+      kind: approval.gate === "ask" ? "question" : "approval",
+      key: approvalKey(approval.approval_id),
+      title: approval.title,
+      session: found?.name ?? null,
+      machine: machineName.get(approval.place.machine_id)!,
+      since: approval.waiting_since,
+      // 通知の URL（R6）と同じ場所。会話が残っていれば承認資料のパネル、無ければ承認資料だけの画面
+      to:
+        found === null
+          ? generatePath(routePath("R6"), { projectId: approval.project_id, approvalId: approval.approval_id })
+          : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
+      sessionKey: found?.key ?? null,
+      place: found === null ? null : placeOf(found),
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version },
+    };
+  });
+}
+
+// 会話そのものが待つもの（標準の質問・端末で選ぶ許可など・ブラウザーでの承認）。asked は `ndf ask` の質問を待つ会話の鍵で、
+// 会話の状態は標準の質問と同じ asking だが、質問は依頼の行で並べる
+function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellContext): BellItem[] {
+  return answerable.flatMap((row): BellItem[] => {
+    const state = row.row.state ?? null;
+    const base = {
+      session: row.name,
+      machine: row.machine.name,
+      to: sessionPath(row.row),
+      sessionKey: row.key,
+      place: placeOf(row),
+    };
+    const items: BellItem[] = [];
+    const openQuestions = row.row.open_questions ?? [];
+    // 待ち始めた時刻は種類ごとに違い、分からなければ null にする。状態の at はハートビートのたびに新しくなるので、代わりに使わない
+    const opened = openQuestions.flatMap((id) => questionOpenedAt(id) ?? []).sort()[0] ?? null;
+    // 質問のカードは会話の末尾に出る
+    if (stateKindOf(row.row) === "asking" && (openQuestions.length > 0 || !asked.has(row.key))) {
+      items.push({ ...base, kind: "question", key: `question:${row.key}`, title: null, since: opened, about: { type: "question", openQuestions } });
+    }
+    // 端末の印とブラウザーでの承認は、同じコンテナの `ndf run` の会話にも付くことがあるので、人が話す会話だけに数える
+    if (row.row.role !== "organizer") return items;
+    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, since: state.terminal_waiting_since ?? null, about: { type: "permission" } });
+    const approval = state?.browser_approval;
+    if (approval !== undefined && Date.parse(approval.expires_at) > now) {
+      items.push({ ...base, kind: "browser", key: `browser:${row.key}/${approval.code}`, title: approval.command, since: approval.since ?? null, about: { type: "browser", approval } });
+    }
+    return items;
+  });
+}
+
+function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
+  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, continueProblem }): BellItem[] => {
+    const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
+    const run = container === undefined || issue === null || since === null || !isSessionRun(repo ?? "-", container.repository) ? null : { issue, updatedAt: since, step };
+    // 外した実行。もう一度動けば最終更新が進むので、また並ぶ。dismissed_runs は、前の版が端末に残した写しには無い
+    if (run !== null && container?.dismissed_runs?.some((d) => d.issue === run.issue && run.updatedAt <= d.until) === true) return [];
+    const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
+    const found = own.find(({ row }) => row === current);
+    if (found === undefined) return [];
+    return [
+      {
+        kind: interrupted === null ? "failure" : "interrupted",
+        key: `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`,
+        title: `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
+        session: found.name,
+        machine: found.machine.name,
+        since,
+        to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
+        sessionKey: found.key,
+        place: placeOf(found),
+        about: interrupted === null ? { type: "failure", reason, run } : { type: "interrupted", cause: interrupted, continueProblem, run },
+      },
+    ];
+  });
+}
+
+function loginItems(containers: readonly ContainerRow[], { machineName, heldProject }: BellContext): BellItem[] {
+  return containers.flatMap((container): BellItem[] => {
+    const machine = machineName.get(container.machine_id);
+    if (container.state !== "failed" || container.problem === null || !LOGIN_PROBLEMS.has(container.problem.code) || machine === undefined || !heldProject(container.project_id)) return [];
+    // 準備の画面が、何をすればよいかとやり直しのボタンを出す。会話はまだ無いので一覧の行には結び付けない
+    return [
+      {
+        kind: "login",
+        key: `login:${container.machine_id}/${container.session_id}`,
+        title: null,
+        session: container.repository,
+        machine,
+        since: container.updated_at,
+        to: preparingPath(container.machine_id, container.session_id),
+        sessionKey: null,
+        place: null,
+        about: { type: "login" },
+      },
+    ];
+  });
+}
+
+const startedAt = ({ since }: Pick<BellItem, "since">): number => (since === null ? Number.MAX_SAFE_INTEGER : Date.parse(since));
+
+/** 待ち始めた古い順。いつからか分からないものは最後に並べる */
+export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">): number => startedAt(a) - startedAt(b);
 
 /**
  * ベルの一覧。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
- * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）は出さない
+ * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
+ * PC で画面からの回答を許していない開発コンテナのものは出さない
  */
-export function bellItems({ rows, machines, containers, runs, approvals, teams, projects }: BellSource): readonly BellItem[] | null {
+export function bellItems({ rows, machines, containers, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
   const held = new Set(teams.map((team) => team.team_id));
   const projectTeam = new Map(projects.map((project) => [project.project_id, project.team_id]));
@@ -71,90 +243,36 @@ export function bellItems({ rows, machines, containers, runs, approvals, teams, 
   const heldProject = (projectId: string): boolean => held.has(projectTeam.get(projectId) ?? "");
   // 画面から始めたセッションは、コンテナの行がプロジェクトを持つ。席の無いチームのコンテナの会話は出さない
   const lostContainers = new Set(containers.filter((c) => !heldProject(c.project_id)).map((c) => `${c.machine_id}/${c.session_id}`));
-  const answerable = live(rows).filter((row) => machineName.has(row.machine.machine_id) && !lostContainers.has(`${row.row.machine_id}/${row.row.container_id}`));
-  const items: BellItem[] = [];
-
-  // プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする
-  for (const approval of new Map(approvals.map((row) => [row.approval_id, row])).values()) {
-    const place = approval.place;
-    // ほかの人のマシンの承認は、自分では答えられないので数えない
-    if (approval.state !== "waiting" || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id)) continue;
-    const found = answerable.find(({ row }) => isAtSession(place, row)) ?? null;
-    items.push({
-      kind: "approval",
-      key: `approval:${approval.approval_id}`,
-      title: approval.title,
-      session: found?.name ?? null,
-      machine: machineName.get(place.machine_id)!,
-      since: approval.waiting_since,
-      // 通知の URL（R6）と同じ場所。会話が残っていれば承認資料のパネル、無ければ承認資料だけの画面
-      to:
-        found === null
-          ? generatePath(routePath("R6"), { projectId: approval.project_id, approvalId: approval.approval_id })
-          : `${sessionPath(found.row)}${withPanel("", { panel: "approval", id: approval.approval_id })}`,
-      sessionKey: found?.key ?? null,
-    });
-  }
-
-  for (const row of answerable) {
-    if (stateKindOf(row.row) !== "asking") continue;
-    items.push({
-      kind: "question",
-      key: `question:${row.key}`,
-      title: null,
-      session: row.name,
-      machine: row.machine.name,
-      since: row.row.state?.at ?? row.row.last_chunk_at,
-      // 質問のカードは会話の末尾に出る
-      to: sessionPath(row.row),
-      sessionKey: row.key,
-    });
-  }
-
-  for (const run of runs) {
-    // 止まった実行。結び付く会話が無いと、実行の詳細のパネルを開けないので並べない
-    if (run.state !== "stopped") continue;
-    const found = answerable.find(({ row }) => row.machine_id === run.machine_id && sameRepository(row.status?.workspace?.repository, run.repo));
-    if (found === undefined) continue;
-    items.push({
-      kind: "failure",
-      key: `failure:${run.machine_id}/${run.repo}#${run.issue}`,
-      title: `${run.repo}#${run.issue}`,
-      session: found.name,
-      machine: found.machine.name,
-      since: run.updated_at,
-      to: `${sessionPath(found.row)}${withPanel("", { panel: "run", repo: run.repo, issue: String(run.issue) })}`,
-      sessionKey: found.key,
-    });
-  }
-
-  for (const container of containers) {
-    const machine = machineName.get(container.machine_id);
-    if (container.state !== "failed" || container.problem === null || !LOGIN_PROBLEMS.has(container.problem.code) || machine === undefined || !heldProject(container.project_id)) continue;
-    // 準備の画面が、何をすればよいかとやり直しのボタンを出す。会話はまだ無いので一覧の行には結び付けない
-    items.push({
-      kind: "login",
-      key: `login:${container.machine_id}/${container.session_id}`,
-      title: null,
-      session: container.repository,
-      machine,
-      since: container.updated_at,
-      to: preparingPath(container.machine_id, container.session_id),
-      sessionKey: null,
-    });
-  }
-
-  return items.sort((a, b) => timeOf(a.since) - timeOf(b.since));
+  const machineOf = new Map(machines.map((machine) => [machine.machine_id, machine]));
+  const isRefused = (machineId: string, containerId: string): boolean => isInputRefused(machineOf.get(machineId), containerId);
+  const own = rows.filter((row) => machineName.has(row.machine.machine_id) && !isRefused(row.row.machine_id, row.row.container_id) && !lostContainers.has(`${row.row.machine_id}/${row.row.container_id}`));
+  const answerable = live(own);
+  const context: BellContext = { machineName, heldProject, isRefused, answerable, own, now };
+  const approvalsOpen = openApprovals(approvals, context);
+  const asked = new Set(
+    approvalsOpen.filter((approval) => approval.gate === "ask").flatMap((approval) => answerable.filter(({ row }) => isAtSession(approval.place, row)).map((row) => row.key)),
+  );
+  const items = [
+    ...approvalItems(approvalsOpen, context),
+    ...sessionItems(asked, context),
+    ...failureItems(failures, containers, context),
+    ...loginItems(containers, context),
+  ];
+  return items.sort(bySince);
 }
 
-/** 一覧の行の状態に、ベルに並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームのもの）は要対応にしない */
+/**
+ * 一覧の行の状態に、ベルに並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。
+ * 止まったコンテナの会話は、中断した実行があっても停止中のままにする（起動中の数に入れない）
+ */
 export function withAttention(rows: readonly ListedSession[], items: readonly BellItem[] | null): readonly ListedSession[] {
   if (items === null) return rows;
   const waiting = new Set(items.flatMap((item) => (item.sessionKey === null ? [] : [item.sessionKey])));
   return sortSessions(
     rows.map((row) => {
+      if (row.containerStopped) return row;
       if (waiting.has(row.key)) return row.state === "attention" ? row : { ...row, state: "attention" as const };
-      return row.state === "attention" ? { ...row, state: "idle" as const } : row;
+      return row.state === "attention" ? { ...row, state: row.queueRunning ? ("running" as const) : ("idle" as const) } : row;
     }),
   );
 }

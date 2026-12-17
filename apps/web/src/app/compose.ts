@@ -6,6 +6,7 @@ import { createAuth } from "../auth.ts";
 import { createI18n } from "../i18n/context.ts";
 import { type Locale, pickLocale, saveLocale, savedLocale } from "../i18n/locales.ts";
 import {
+  type ApiReply,
   type ApiSender,
   type ApiSession,
   createApiSender,
@@ -22,15 +23,21 @@ import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-fla
 import { registerServiceWorker } from "../sw/register.ts";
 import { createAppUpdate } from "../sw/update.ts";
 import { CATALOG } from "../ui/catalog.ts";
+import { holdingSwitch } from "../ui/draft.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
+import { type DeviceProblem, DeviceUnavailable } from "./device-problem.tsx";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
 import type { SignoutPort } from "./signout.ts";
 
 // 本物かダミーを選び、各要素を 1 度だけ組む
+
+/** 応答がこの版の形に合わないか。一時の失敗（5xx と 429）は、中継の返した本文のことがあるので数えない @internal */
+export const outdatedReply = (reply: ApiReply): boolean =>
+  reply.kind === "response" && !reply.result.ok && reply.result.reason === "response_invalid" && reply.status < 500 && reply.status !== 429;
 
 export type BrowserEnv = { window: Window & typeof globalThis };
 
@@ -277,13 +284,45 @@ function restart(win: BrowserEnv["window"], api: ApiSource): void {
   if (!flagPresent() && api.leaving?.() !== true) win.location.reload();
 }
 
-type OpenedDevice = { db: DeviceDb | null; send: ApiSender };
+// problem は開けなかった理由。開けたら null
+type OpenedDevice = { db: DeviceDb | null; send: ApiSender; problem: DeviceProblem | null };
+
+// 端末のデータの持ち主かログインの行が、画面を開いたセッションと合わない
+class OwnerMismatch extends Error {
+  override readonly name = "OwnerMismatch";
+}
+
+/** 送る前に、端末のデータを開き終えるのを待つ上限。ほかのタブがサインインのロックを持つ間も、ここで待つのをやめる @internal */
+export const DEVICE_WAIT_MS = 3_000;
 
 /**
- * 画面を開いたセッションの端末のデータベースを 1 度だけ開き、中断した移行と隔離を片付けて、送信の口を作る。
- * 開けないか、持ち主とログインの行が今のセッションと合わなければ、端末のデータを使わない送信の口にする
+ * 端末のデータを開き終えるのを DEVICE_WAIT_MS まで待ち、開けたらその送信の口で、開き終えなければ端末のデータを使わない
+ * 送信の口で送る。開くのは裏で続け、開き終えた後の送信は端末のデータを使う（ページを開き直さない） @internal
  */
-function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: ReturnType<typeof createLogger>): (api: ApiSource) => Promise<OpenedDevice> {
+export function senderWithin(opened: () => Promise<{ send: ApiSender }>, fallback: ApiSender, timers: Pick<Window, "setTimeout" | "clearTimeout">): ApiSender {
+  return async (call) => {
+    let timer: ReturnType<Window["setTimeout"]> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = timers.setTimeout(() => resolve(null), DEVICE_WAIT_MS);
+    });
+    const device = await Promise.race([opened(), late]);
+    timers.clearTimeout(timer);
+    return (device?.send ?? fallback)(call);
+  };
+}
+
+type DeviceOpener = {
+  // 開いた結果。まだ開いていなければ開き始める
+  get(api: ApiSource): Promise<OpenedDevice>;
+  // 前に開けなかったら開き直す。開いている途中と、開けた後は同じ結果を返す
+  reopen(api: ApiSource): Promise<OpenedDevice>;
+};
+
+/**
+ * 画面を開いたセッションの端末のデータベースを開き、中断した移行と隔離を片付けて、送信の口を作る。
+ * 開けないか、持ち主とログインの行が今のセッションと合わなければ、端末のデータを使わない送信の口にし、reopen で開き直す
+ */
+function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: ReturnType<typeof createLogger>): DeviceOpener {
   async function openFor(api: ApiSource): Promise<OpenedDevice> {
     const base = { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened };
     let db: DeviceDb | null = null;
@@ -302,24 +341,35 @@ function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: Ret
       });
       const wallNow = () => createClock().epochMs();
       await DEVICE_PARTS.createCacheStore({ db, wallNow, log, notify: () => {} }).purgeExpired();
-      if (!(await DEVICE_PARTS.sessionMatches(db, { ...api.opened, flagged: flagPresent }))) throw new Error("端末のデータの持ち主が違う");
+      if (!(await DEVICE_PARTS.sessionMatches(db, { ...api.opened, flagged: flagPresent }))) throw new OwnerMismatch("端末のデータの持ち主が違う");
       let memory: SessionOwner | null = api.opened;
       DEVICE_PARTS.onForgetDeviceMemory(() => {
         memory = null;
       });
       const send = senderFor("device", { ...base, db, flagged: flagPresent, memory: () => memory, perfNow: () => performance.now(), wallNow });
-      return { db, send };
+      return { db, send, problem: null };
     } catch (error) {
-      log.warn("端末のデータを使えない", { error: error instanceof Error ? error.name : "unknown" });
+      const problem: DeviceProblem = error instanceof OwnerMismatch ? "owner" : "other";
+      log.warn("端末のデータを使えない", { error: error instanceof Error ? error.name : "unknown", problem });
       db?.close();
-      return { db: null, send: senderFor("no-device", { ...base, flagged: flagPresent }) };
+      return { db: null, send: senderFor("no-device", { ...base, flagged: flagPresent }), problem };
     }
   }
-  const opened = new WeakMap<ApiSource, Promise<OpenedDevice>>();
-  return (api) => {
-    const found = opened.get(api) ?? openFor(api);
-    opened.set(api, found);
-    return found;
+  const opened = new WeakMap<ApiSource, { result: Promise<OpenedDevice>; failed: boolean }>();
+  const start = (api: ApiSource) => {
+    const entry = { result: openFor(api), failed: false };
+    void entry.result.then((device) => {
+      entry.failed = device.db === null;
+    });
+    opened.set(api, entry);
+    return entry.result;
+  };
+  return {
+    get: (api) => opened.get(api)?.result ?? start(api),
+    reopen(api) {
+      const entry = opened.get(api);
+      return entry === undefined || entry.failed ? start(api) : entry.result;
+    },
   };
 }
 
@@ -340,12 +390,21 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
   let manager: UserManager | null = null;
   const authOf = (config: WebConfig) =>
     (manager ??= createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }));
-  const deviceOf = openDevices(win, apiFetch, log);
-  // 送る前に端末のデータを開き終え、使えるかで照合を選ぶ
-  const sender =
-    (api: ApiSource): ApiSender =>
-    async (call) =>
-      (await deviceOf(api)).send(call);
+  const devices = openDevices(win, apiFetch, log);
+  const appUpdate = import.meta.env.PROD ? createAppUpdate(win) : undefined;
+  // 送る前に端末のデータを開き終えるのを上限まで待ち、使えるかで照合を選ぶ
+  const sender = (api: ApiSource): ApiSender => {
+    const send = senderWithin(
+      () => devices.get(api),
+      senderFor("no-device", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened, flagged: flagPresent }),
+      win,
+    );
+    return async (call) => {
+      const reply = await send(call);
+      if (outdatedReply(reply)) appUpdate?.apiUnreadable();
+      return reply;
+    };
+  };
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -355,7 +414,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
             log.warn("Service Worker を登録できない", { error: error instanceof Error ? error.name : "unknown" }),
         }
       : undefined,
-    appUpdate: import.meta.env.PROD ? createAppUpdate(win) : undefined,
+    appUpdate,
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
     fetch: apiFetch,
     // 認可の途中の state は、頁の移動をまたいで要るのでタブの sessionStorage に置く
@@ -368,8 +427,8 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     sender,
     offlineData: {
       async open(api) {
-        const { db, send } = await deviceOf(api);
-        if (db === null) throw new Error("端末のデータを使えない");
+        const { db, send, problem } = await devices.reopen(api);
+        if (db === null) throw new DeviceUnavailable(problem ?? "other");
         return DEVICE_PARTS.createDeviceView({
           db,
           clock: createClock(),
@@ -389,7 +448,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
       const client = routeClientOf("R14", sender(api));
       return createLinkLogin(
         {
-          call: (name, items, options) => client.call(name, items, options),
+          call: (name, items, options) => holdingSwitch(() => client.call(name, items, options)),
           session: () => api.session().catch(() => null),
           flagged: flagPresent,
           storage: win.sessionStorage,

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushBytes, pushGap, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { snapshotKinds } from "./support/device-db.ts";
@@ -58,7 +58,7 @@ test("欠落範囲のマーカーが、理由ごとの文で出る", async ({ pa
   pushGap(world, "paused");
   await serveLocal(page, world);
   await signIn(page, urlOf());
-  await expect(flow(page)).toContainText("この間の会話は手元に残っていません");
+  await expect(flow(page)).toContainText("この間の会話は PC に残っていません");
   await expect(flow(page)).toContainText("この間は送るのを止めていました");
 });
 
@@ -67,7 +67,7 @@ test("ハートビートが途絶えたマシンで、「つながっていま�
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);
   await signIn(page, urlOf());
-  await expect(page.getByText("マシンとつながっていません")).toBeVisible();
+  await expect(page.getByText("PC に接続できません")).toBeVisible();
   await expect(page.getByText("止まったとは限りません")).toBeVisible();
   await expect(flow(page)).toContainText("発言 1");
 });
@@ -100,51 +100,33 @@ const USER = {
   version: 1,
 };
 
-// ホストと 2 つのコンテナ。同じ名前のラッパーが別の置き場にあり、ホストには 2 つのオーガナイザーがある
+// 3 つのコンテナ。同じ名前のラッパーが別の置き場にあり、1 つ目には 2 つのオーガナイザーがある
 function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
   return newWorld({
     machine: machineRow({ paused: true, quota_state: "storage_full", runtime_outdated: true, min_runtime_version: "0.2.0", ...machine }),
     others: [
       sessionRow({ session_id: "organizer-2", name: `acme-second-${"x".repeat(80)}` }),
-      sessionRow({ session_id: "organizer-3", container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running" }),
-      sessionRow({ session_id: "lane-7", container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", name: "acme-lane-7", role: "conductor" }),
-      sessionRow({ session_id: "organizer-4", container_id: "dev-2-d4e5f6", place: { kind: "container", name: "dev-2" }, place_state: "stopped", name: "acme-old" }),
+      sessionRow({ session_id: "organizer-3", container_id: "dev-1-a1b2c3", place: { name: "dev-1" }, place_state: "running" }),
+      sessionRow({ session_id: "run-7", container_id: "dev-1-a1b2c3", place: { name: "dev-1" }, place_state: "running", name: "acme-run-7", role: "conductor" }),
+      sessionRow({ session_id: "organizer-4", container_id: "dev-2-d4e5f6", place: { name: "dev-2" }, place_state: "stopped", name: "acme-old" }),
     ],
     replies: {
-      "organizers.list": listOf([]),
       "projects.list": listOf([]),
       // 席を持つチームが 0 件だと、R2 がチームの作成ダイアログを開いて行を押せない
       "teams.list": listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner", version: 1 }]),
       "users.get": { ok: true, item: USER },
       "notification_targets.list": listOf([]),
-      "delegations.list": listOf([]),
       "machine_downloads.list": listOf([{ url: "https://example.com/downloads/nd-runtime.mjs", sha256: "a".repeat(64), api_endpoint: "https://api.example.com" }]),
     },
   });
 }
 
-const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が要ります）/];
-const byMachine = (page: Page) => page.getByRole("button", { name: "マシン別" }).click();
+const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が必要です）/];
+const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).click();
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("R2 のマシンに ndf run で流している Issue を出し、切れ目の無い長い理由でも横にはみ出さない", async ({ page }) => {
-  const world = threePlaces();
-  const run = { machine_id: world.machine["machine_id"], repo: "acme-app", pr: null, usd: 0.5, updated_at: "2026-01-02T23:58:00.000Z" };
-  world.replies["local_runs.list"] = listOf([
-    { ...run, issue: 101, step: "build", state: "running", reason: null },
-    { ...run, issue: 102, step: "check", state: "stopped", reason: "x".repeat(2000) },
-  ]);
-  await serveLocal(page, world);
-  await signIn(page, "/");
-  await byMachine(page);
-  await page.getByText("ndf run の Issue 2 件").click();
-  await expect(page.locator('[data-run="101"]')).toContainText("工程: build");
-  await expect(page.locator('[data-run="102"]')).toContainText("止まった工程: check");
-  expect(await fits(page)).toBe(true);
-});
-
-test("マシン別の一覧は、ホストと 2 つのコンテナの行とマシンの知らせを出し、止まったコンテナを畳み、横にはみ出さない", async ({ page }) => {
+test("マシン別の一覧は、3 つのコンテナの行とマシンの知らせを出し、止まったコンテナを畳み、横にはみ出さない", async ({ page }) => {
   await serveLocal(page, threePlaces());
   await signIn(page, "/");
   await byMachine(page);
@@ -152,22 +134,22 @@ test("マシン別の一覧は、ホストと 2 つのコンテナの行とマ�
   await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 5");
   await expect(machine.locator("[data-local-session]:visible")).toHaveCount(4);
   // 同じ名前のセッションは、置き場で見分けられる
-  await expect(listed(page, "organizer-1")).not.toContainText("dev-1");
+  await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
   await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
   await machine.getByText("停止中 1 件").click();
   await expect(listed(page, "organizer-4")).toContainText("コンテナが停止中");
   for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
-  await listed(page, "lane-7").getByRole("link").click();
-  await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/lane-7$/);
+  await listed(page, "run-7").getByRole("link").click();
+  await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/run-7$/);
 });
 
-test("収集コンテナが動いていなければ、マシン別の一覧にホストの会話は届いていると出す", async ({ page }) => {
+test("収集コンテナが動いていなければ、マシン別の一覧に、コンテナの会話を集められないと出す", async ({ page }) => {
   await serveLocal(page, threePlaces({ collector_state: "not_running" }));
   await signIn(page, "/");
   await byMachine(page);
-  await expect(page.getByText("収集コンテナが動いていません）。ホストの会話は届いています")).toBeVisible();
+  await expect(page.getByText("収集コンテナが動いていません")).toBeVisible();
 });
 
 test("R19 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
@@ -187,6 +169,56 @@ test("R19 はマシンと集めている置き場を出し、版の食い違い�
   await section.getByRole("button", { name: "更新の手順", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("node nd-runtime.mjs install");
+  expect(await fits(page)).toBe(true);
+});
+
+test("R19 で「更新する」を押すと、段階が進み、新しい版になるまでを読み直さずに出す（#700）", async ({ page }) => {
+  const world = threePlaces({ paused: false, quota_state: "none", runtime_version: "0.4.0", min_runtime_version: "0.5.0" });
+  const at = new Date().toISOString();
+  const update = (available: string | null, state: object | null) => ({ available_version: available, supported: true, auto: true, state });
+  const stage = (phase: string) => ({ phase, version: "0.5.0", problem: null, started_at: at, at });
+  world.machine["runtime_update"] = update("0.5.0", null);
+  world.replies["machine_runtime.update"] = { ok: true, item: { machine_id: world.machine["machine_id"], version: "0.5.0" } };
+  await serveLocal(page, world);
+  await signIn(page, "/me/machines?item=environment");
+  const part = page.locator('[data-part="local-machines"] [data-part="runtime-update"]');
+  await expect(part.getByRole("button", { name: "更新する", exact: true })).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  world.machine["runtime_update"] = update("0.5.0", stage("verifying"));
+  await part.getByRole("button", { name: "更新する", exact: true }).click();
+  await expect(part).toContainText("0.5.0 の署名と中身を確認しています");
+  await expect(part.getByRole("progressbar")).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  Object.assign(world.machine, { runtime_version: "0.5.0", runtime_outdated: false, runtime_update: update(null, stage("succeeded")) });
+  await expect(part).toContainText("nd ランタイムを 0.5.0 に更新しました", { timeout: 10_000 });
+  expect(world.calls.filter((c) => c.name === "machine_runtime.update").map((c) => c.item)).toEqual([{ machine_id: world.machine["machine_id"] }]);
+});
+
+test("同じフォルダの 2 つのセッションが、それぞれのタイトルで並び、話題が変わると名前も変わる", async ({ page }) => {
+  const at = new Date().toISOString();
+  const long = `検索の速度の調査${"あ".repeat(180)}`;
+  const second = sessionRow({ session_id: "organizer-2", title: "ログイン画面の改善", state: { kind: "working", at } });
+  const world = threePlaces();
+  world.session = sessionRow({ title: long, state: { kind: "working", at } });
+  world.others = [second];
+  pushLines(world, [humanLine(1)]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  const name = (id: string) => listed(page, id).locator(".nd-session-name");
+  await expect(name("organizer-2")).toHaveText("ログイン画面の改善");
+  await expect(name("organizer-1")).toHaveText(long);
+  await expect(name("organizer-1")).toHaveAttribute("title", long);
+  for (const id of ["organizer-1", "organizer-2"]) await expect(listed(page, id).locator('[data-part="folder"]')).toHaveText("acme-organizer");
+  // 長いタイトルは 1 行に収めて省略する
+  expect(await name("organizer-1").evaluate((e) => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow])).toEqual([true, "ellipsis"]);
+  const height = async (id: string) => (await name(id).boundingBox())?.height;
+  expect(await height("organizer-2")).toBe(await height("organizer-1"));
+  expect(await fits(page)).toBe(true);
+  world.others = [{ ...second, title: "通知の文の見直し" }];
+  await expect(name("organizer-2")).toHaveText("通知の文の見直し", { timeout: 15_000 });
+  await listed(page, "organizer-1").getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(long);
   expect(await fits(page)).toBe(true);
 });
 
@@ -211,7 +243,7 @@ test("停止中のセッションは件数だけを出し、開くと今まで�
   await expect(ended).toBeVisible();
   expect(await fits(page)).toBe(true);
   await ended.getByRole("link").click();
-  await expect(page).toHaveURL(/\/c\/host\/sessions\/organizer-1$/);
+  await expect(page).toHaveURL(/\/c\/dev-0\/sessions\/organizer-1$/);
   await expect(flow(page)).toContainText("発言 1");
 });
 
@@ -240,7 +272,7 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   world.session = sessionRow({ status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "web", branch: "run/7" } } });
   world.replies["teams.list"] = listOf([team]);
   world.replies["projects.list"] = listOf([{ project_id: project, team_id: team.team_id, name: "acme-web" }]);
-  world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a101", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z" }]);
+  world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a101", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
   await serveLocal(page, world);
   await signIn(page, "/");
   await expect(page.locator(".nd-sessions [data-local-session]:visible")).toHaveCount(4);
@@ -254,4 +286,43 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   await page.reload();
   await expect(shown).toHaveCount(1);
   await expect(page.locator(".nd-teams > button")).toHaveText("acme");
+});
+
+test("R19 の ndfコンテナとその他のコンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792・#931）", async ({ page }) => {
+  const world = newWorld();
+  // PC で打つコマンド（#794）も出す
+  world.machine["dev_container_input"] = false;
+  const container = (name: string, state: string) => ({
+    docker_container_id: name.charAt(0).repeat(64),
+    name,
+    source: { kind: "devcontainer", name: "f".repeat(128) },
+    state,
+    requested: null,
+    ...(state === "shown" ? { container_id: `${"x".repeat(57)}-a1b2c3` } : {}),
+  });
+  const states = ["not_installed", "shown", "install_failed", "node_missing", "read_only", "stopped"];
+  world.replies["dev_containers.list"] = listOf([{ machine_id: world.machine["machine_id"], items: states.map((state, i) => container(`${i}${"x".repeat(127)}`, state)), reported_at: new Date().toISOString() }]);
+  await serveLocal(page, world);
+  // 枠の中でも、はみ出して隠れる行が無い（コマンドは、枠の中を横に送って読む）
+  const fitsIn = async (panel: Locator) => {
+    expect(await fits(page)).toBe(true);
+    expect(await panel.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((e) => e.closest(".nd-scroll") === null && e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.tagName))).toEqual([]);
+    expect(await smallTargets(page)).toEqual([]);
+  };
+  await signIn(page, "/me/machines?item=dev-containers");
+  const others = page.locator('[data-part="dev-containers"]');
+  await expect(others.locator("[data-dev-container]:visible")).toHaveCount(4);
+  await expect(others).toContainText("設定すると「ndfコンテナ」になり");
+  await others.getByRole("button", { name: "会話を表示する" }).first().click();
+  await expect(others.getByText("コンテナは再作成しません")).toBeVisible();
+  await others.getByText("一覧に無いコンテナがあるとき").click();
+  await expect(others.getByText("理由を確認できます")).toBeVisible();
+  await expect(others.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
+  await fitsIn(others);
+  await page.goto("/me/machines?item=containers");
+  const ndf = page.locator('[data-part="ndf-containers"]');
+  await expect(ndf.locator("[data-dev-container]:visible")).toHaveCount(2);
+  await expect(ndf.getByRole("button", { name: "表示を終了する" })).toHaveCount(2);
+  await expect(ndf.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
+  await fitsIn(ndf);
 });

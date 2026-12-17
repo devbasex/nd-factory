@@ -304,7 +304,7 @@ describe("initCommand", () => {
   /** 登録を終えたマシンの状態を `state.json` に重ねる */
   async function setRegistered(over: Record<string, unknown>): Promise<void> {
     const state = await readState(dir);
-    await writeState(dir, { ...state!, extra_config_dirs: [], api: "https://api.example.test", machine_id: MACHINE_ID, token: TOKEN, ...over });
+    await writeState(dir, { ...state!, api: "https://api.example.test", machine_id: MACHINE_ID, token: TOKEN, ...over });
   }
 
   it("端末キーを作り、保管庫とフィンガープリントを状態に書いて表示する", async () => {
@@ -317,6 +317,13 @@ describe("initCommand", () => {
     expect(result.out.join("\n")).toContain(state.key_fingerprint!);
     expect(result.out.join("\n")).toContain(join(dir, KEY_FILES.file));
     expect((await stat(join(dir, "state.json"))).mode & 0o777).toBe(0o600);
+  });
+
+  it("--new-key で作り直しても、会話のタイトルを作らない設定は残る", async () => {
+    await init();
+    await setRegistered({ machine_state: "deleted", session_titles: false });
+    expect((await init({ newKey: true })).code).toBe(0);
+    expect((await readState(dir))?.session_titles).toBe(false);
   });
 
   it("--new-key を付けない 2 回目の init は終了コード 1 で、キーを変えない", async () => {
@@ -421,7 +428,7 @@ describe("initCommand", () => {
     expect(result.code).toBe(0);
     expect((await readState(dir))!.key_storage).toBe("file");
     const text = result.out.join("\n");
-    expect(text).toContain("secure_enclave でキーを作れませんでした");
+    expect(text).toContain("secure_enclave でキーを作成できませんでした");
     expect(text).toContain("boom: no secure enclave");
   });
 

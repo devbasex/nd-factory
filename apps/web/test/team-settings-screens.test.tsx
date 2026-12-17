@@ -55,7 +55,7 @@ const ioOf = (): ScreenIo => ({
 });
 
 const frameOf = (role: Role): FrameState => ({
-  places: [{ to: `/p/${PROJECT}`, name: "acme-api" }],
+  projectNames: new Map([[PROJECT, "acme-api"]]),
   projectTeams: new Map([[PROJECT, TEAM_ID]]),
   teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
   role: () => role,
@@ -141,15 +141,16 @@ afterEach(() => {
 });
 
 describe("利用量と上限（R9）", () => {
-  it("使った額・上限額・費用の記録（スプリントごと）を出す", async () => {
+  it("使った額・上限額・費用の記録（Issue ごと、新しい順）を出す", async () => {
     const { host } = screen(UsageScreen as Screen, handlerOf());
     await ready(host);
     expect(section(host, "usage").textContent).toContain("$123.45");
     expect(host.querySelector('[data-part="plan"]')?.textContent).toBe("上限なし");
     expect(host.querySelector('[data-part="cap"]')?.textContent).toContain("$500.00");
-    await until(() => expect(section(host, "records").querySelectorAll("[data-sprint]")).toHaveLength(1));
-    // 1 つのスプリントの記録の額を足して出す（180 + 125 セント）
-    expect(section(host, "records").textContent).toContain("$3.05");
+    await until(() => expect(section(host, "records").querySelectorAll("[data-issue]")).toHaveLength(2));
+    const issues = [...section(host, "records").querySelectorAll("[data-issue]")];
+    expect(issues.map((e) => e.getAttribute("data-issue"))).toEqual(["acme/web#13", "acme/web#12"]);
+    expect(issues[0]!.textContent).toContain("$1.80");
   });
 
   it("上限額を使った額より小さくすると、確認のダイアログで止め、確定したときだけ保存する", async () => {
@@ -157,8 +158,8 @@ describe("利用量と上限（R9）", () => {
     await ready(host);
     type(inputLabeled(section(host, "cap"), "月間上限額"), "100");
     click(buttonNamed(host, "上限額を保存する"));
-    expect(dialog(host)?.textContent).toContain("今月はこの後スプリントを始められなくなります");
-    click(dialogButton(host, "やめる"));
+    expect(dialog(host)?.textContent).toContain("サービスが費用を払う実行を、今月はこの後始められなくなります");
+    click(dialogButton(host, "キャンセル"));
     expect(named("spend_caps.update")).toHaveLength(0);
     click(buttonNamed(host, "上限額を保存する"));
     click(dialogButton(host, "保存する"));
@@ -174,7 +175,7 @@ describe("利用量と上限（R9）", () => {
     expect(section(host, "cap").textContent).toContain("0 以上の額を");
     type(inputLabeled(section(host, "cap"), "月間上限額"), "");
     click(buttonNamed(host, "上限額を保存する"));
-    expect(section(host, "cap").textContent).toContain("月間上限額を書いてください");
+    expect(section(host, "cap").textContent).toContain("月間上限額を入力してください");
     expect(named("spend_caps.update")).toHaveLength(0);
     type(inputLabeled(section(host, "cap"), "月間上限額"), "123.45");
     click(buttonNamed(host, "上限額を保存する"));
@@ -198,9 +199,9 @@ describe("監査ログ（R9）", () => {
     await ready(host);
     expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("owner").length);
     expect(host.textContent).toContain("acme-ci");
-    const actor = inputLabeled(section(host, "filters"), "主体");
+    const actor = inputLabeled(section(host, "filters"), "実行者");
     expect(actor).not.toBeNull();
-    type(inputLabeled(section(host, "filters"), "入口"), "mcp");
+    type(inputLabeled(section(host, "filters"), "操作元"), "mcp");
     await until(() => expect(named("audit_records.list").at(-1)!.item).toMatchObject({ team_id: TEAM_ID, entry: "mcp" }));
   });
 
@@ -208,7 +209,7 @@ describe("監査ログ（R9）", () => {
     const { host, named } = screen(AuditScreen as Screen, handlerOf({}, "member"), "member");
     await ready(host);
     expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("member").length);
-    expect(inputLabeled(section(host, "filters"), "主体")).toBeNull();
+    expect(inputLabeled(section(host, "filters"), "実行者")).toBeNull();
     expect(named("audit_records.list").every((c) => !("actor" in c.item))).toBe(true);
   });
 

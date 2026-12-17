@@ -19,7 +19,33 @@
     }
   ],
   "empty": null,
-  "edge": [],
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "idp": "github",
+        "account_label": "ops@example.com",
+        "linked": false,
+        "move": {
+          "remaining": []
+        }
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "idp": "github",
+        "account_label": "ops@example.com",
+        "linked": false,
+        "move": {
+          "remaining": [
+            "teams",
+            "machines"
+          ]
+        }
+      }
+    }
+  ],
   "failures": [
     {
       "ok": false,
@@ -70,6 +96,11 @@
       "ok": false,
       "status": 409,
       "reason": "account_unidentifiable"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "login_not_movable"
     }
   ],
   "byRole": null,

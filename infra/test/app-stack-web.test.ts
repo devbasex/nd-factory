@@ -3,7 +3,7 @@ import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
-import { BASE_SETTINGS, TEST_ENV, newApp, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
+import { BASE_SETTINGS, TEST_ENV, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
 
 // 画面の配信の資源（置き場・その方針・OAC・書き換えの関数・ディストリビューション）の今の形を固定する。
 // 構築の置き場を変えても、論理 ID・プロパティ・資源の間の参照が変わらないことを確かめる
@@ -252,3 +252,69 @@ function describeWeb(title: string, settings: () => Settings): void {
 
 describeWeb("AppStack の画面の配信の資源（client_id なし）", () => BASE_SETTINGS);
 describeWeb("AppStack の画面の配信の資源（client_id あり）", () => withClientId(BASE_SETTINGS));
+
+// 設定に domain を書いた設置（#693）。値は作り物
+describe("AppStack の画面の配信の資源（domain あり）", () => {
+  const DOMAIN = { name: "nd.example.com", hosted_zone_id: "Z0000000EXAMPLE" };
+  const ORIGIN = "https://nd.example.com";
+  let b: Built;
+  let base: Built;
+  beforeAll(() => {
+    b = build({ ...BASE_SETTINGS, domain: DOMAIN });
+    base = build(BASE_SETTINGS);
+  });
+  const ofType = (type: string) => Object.values(b.resources).filter((r) => r.Type === type);
+
+  it("ディストリビューションに別名と、us-east-1 の DNS で検証した証明書を付ける", () => {
+    const config = b.resources.WebDistribution59C46482!.Properties!.DistributionConfig as Record<string, unknown>;
+    expect(config.Aliases).toEqual([DOMAIN.name]);
+    const certificate = (config.ViewerCertificate as { AcmCertificateArn: { "Fn::GetAtt": [string, string] } }).AcmCertificateArn["Fn::GetAtt"][0];
+    expect(b.resources[certificate]!.Properties).toMatchObject({ DomainName: DOMAIN.name, HostedZoneId: DOMAIN.hosted_zone_id, Region: "us-east-1" });
+  });
+
+  it("ホストゾーンに作るレコードは、画面のドメイン名の A と AAAA のエイリアスだけ", () => {
+    const records = ofType("AWS::Route53::RecordSet").map((r) => [r.Properties!.Type, r.Properties!.Name, r.Properties!.HostedZoneId]);
+    expect(records).toEqual([
+      ["A", `${DOMAIN.name}.`, DOMAIN.hosted_zone_id],
+      ["AAAA", `${DOMAIN.name}.`, DOMAIN.hosted_zone_id],
+    ]);
+  });
+
+  it("画面の出所を使う所（CORS・戻り先とサインアウト先・関数の環境変数・配布物の URL・WebUrl）がすべて独自のドメインになる", () => {
+    const api = b.resources.ApiF70053CD!.Properties!;
+    expect((api.CorsConfiguration as { AllowOrigins: unknown }).AllowOrigins).toEqual([ORIGIN]);
+    const client = b.resources.UserPoolWebClient4C9370B0!.Properties!;
+    expect(client.CallbackURLs).toEqual([`${ORIGIN}/`, `${ORIGIN}/me/logins/return`, `${ORIGIN}/signed-out`]);
+    expect(client.LogoutURLs).toEqual([`${ORIGIN}/signed-out`]);
+    expect((b.template.Outputs as Record<string, unknown>).WebUrl).toEqual({ Value: `${ORIGIN}/` });
+    const env = (id: string) => (b.resources[id]!.Properties!.Environment as { Variables: Record<string, unknown> }).Variables;
+    expect(env("ApiFunctionCE271BD4").WEB_ORIGIN).toBe(ORIGIN);
+    expect(env("NotifyFunction0D8C391B").WEB_ORIGIN).toBe(ORIGIN);
+    expect(env("MachineApiFunctionB4726929").WEB_ORIGIN).toBe(ORIGIN);
+    for (const id of ["ApiFunctionCE271BD4", "MachineApiFunctionB4726929"]) {
+      expect(String(env(id).ND_RUNTIME_DOWNLOAD_URL)).toMatch(/^https:\/\/nd\.example\.com\/downloads\/nd-runtime-[0-9a-f]{12}\.mjs$/);
+    }
+  });
+
+  it("書き換えの関数は、古い名前の要求を独自のドメインへ移すコードになる", () => {
+    const code = String(b.resources.WebRewrite6E84AC38!.Properties!.FunctionCode);
+    expect(code).toContain('"nd.example.com"');
+    expect(code).not.toBe(WEB_REWRITE_CODE);
+  });
+
+  it("画面の設定の値に origin_moved が入る。domain の無い設置には入らない", () => {
+    expect(b.stack.webConfig.origin_moved).toBe(true);
+    expect(base.stack.webConfig).not.toHaveProperty("origin_moved");
+  });
+
+  it("スタックの決まりの検査に当たらない", () => {
+    expect(stackRuleViolations(Template.fromStack(b.stack))).toEqual([]);
+  });
+
+  it("domain の無い設置には証明書・レコード・別名が無い", () => {
+    expect(Object.values(base.resources).filter((r) => ["AWS::Route53::RecordSet", "AWS::CloudFormation::CustomResource"].includes(r.Type))).toEqual([]);
+    const config = base.resources.WebDistribution59C46482!.Properties!.DistributionConfig as Record<string, unknown>;
+    expect(config.Aliases).toBeUndefined();
+    expect(config.ViewerCertificate).toBeUndefined();
+  });
+});

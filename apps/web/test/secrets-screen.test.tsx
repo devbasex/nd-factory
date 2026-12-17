@@ -1,0 +1,394 @@
+import { SECRET_TOOLS, type SecretTool } from "@nd-factory/contracts/secret-tools";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { createTranslator, secretToolKey } from "../src/i18n/translate.ts";
+import type { ApiReply } from "../src/offline/api-transport.ts";
+import { SecretList } from "../src/screens/secrets.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+
+// シークレットの一覧・登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「画面」）。値は作り物だけを使う
+
+type Row = Record<string, unknown>;
+type SecretHolder = Parameters<typeof SecretList>[0]["holder"];
+const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+const PROJECT_B = "prj_01935b4e-7c2a-7d10-8f3e-00000000a012";
+const USER: SecretHolder = { holder: "user" };
+const TEAM: SecretHolder = { holder: "team", team_id: TEAM_A };
+const PROJECT: SecretHolder = { holder: "project", project_id: PROJECT_A };
+const VALUE = "example-secret-value";
+const t = createTranslator("ja");
+
+const secretRow = (over: Row = {}): Row => ({
+  secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401",
+  holder_id: TEAM_A,
+  name: "ACME_API_KEY",
+  kind: "env",
+  delivery: "always",
+  description: null,
+  project_ids: [PROJECT_A],
+  has_value: true,
+  updated_by: "usr_01935b4e-7c2a-7d10-8f3e-000000000001",
+  updated_at: "2026-01-01T00:00:00.000Z",
+  version: 3,
+  ...over,
+});
+
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const FRAME: FrameState = {
+  projectNames: new Map([[PROJECT_A, "acme-web"], [PROJECT_B, "acme-lab"]]),
+  projectTeams: new Map([[PROJECT_A, TEAM_A], [PROJECT_B, TEAM_B]]),
+  teams: null,
+  role: () => "unknown",
+};
+
+// 送られた順に、その操作の応答を 1 つずつ返す。尽きたら最後の応答を返し続ける
+function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boolean; online?: boolean; answer?: unknown | ((item: Row, nth: number) => unknown) } = {}) {
+  const calls: { name: string; item: Row }[] = [];
+  let reads = 0;
+  const answerOf = (item: Row) => (typeof options.answer === "function" ? options.answer(item, calls.filter((c) => c.name !== "secrets.list").length) : (options.answer ?? { ok: true, item: secretRow() }));
+  const client = {
+    call: async (name: string, items: readonly Row[]): Promise<ApiReply> => {
+      calls.push({ name, item: items[0]! });
+      const result = name === "secrets.list" ? { ok: true, items: rows[Math.min(reads++, rows.length - 1)], next_cursor: null } : answerOf(items[0]!);
+      return { kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: SESSION };
+    },
+  } as unknown as RouteClient<"R9">;
+  const io: ScreenIo = {
+    online: () => options.online ?? true,
+    readTime: async () => null,
+    device: null,
+    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+    clock: { epochMs: () => NOW } as ScreenIo["clock"],
+  };
+  const { host } = render(<SecretList client={client} io={io} frame={FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" />);
+  return { host, sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
+}
+
+async function until(check: () => void): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    try {
+      return check();
+    } catch {
+      // まだ終わっていない
+    }
+  }
+  check();
+}
+
+const secretOf = (host: HTMLElement, name: string) => host.querySelector(`[data-secret="${name}"]`);
+const field = (host: HTMLElement, label: string) => {
+  const found = [...host.querySelectorAll("label")].find((l) => l.textContent === label);
+  return found === undefined ? null : host.querySelector<HTMLInputElement>(`#${CSS.escape(found.htmlFor)}`);
+};
+const choose = (host: HTMLElement, label: string, value: string) =>
+  act(() => {
+    const select = field(host, label) as unknown as HTMLSelectElement;
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+const projectsShown = (host: HTMLElement) => [...host.querySelectorAll('input[type="checkbox"]')].map((box) => box.closest("label")?.textContent);
+const exact = (host: Element, name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name);
+const dialog = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="dialog"]');
+
+async function openNew(host: HTMLElement, tool = "その他") {
+  await until(() => expect(buttonNamed(host, "シークレットを登録")).toBeDefined());
+  click(buttonNamed(host, "シークレットを登録"));
+  click(exact(host, tool));
+}
+// まとめて登録する値の 1 つの枠
+const entry = (host: HTMLElement, name: string) => host.querySelector<HTMLElement>(`[data-entry="${name}"]`)!;
+const tools = (host: HTMLElement) => [...host.querySelectorAll('[data-part="secret-tools"] [role="group"] button')].map((b) => b.textContent);
+
+beforeEach(() => {
+  const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
+  Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+  window.localStorage.clear();
+});
+afterEach(unmountAll);
+
+describe("シークレットの登録", () => {
+  it("名前・値・渡すプロジェクトを自分の置き場へ送り、確定したら一覧へ戻る。値は画面にも端末にも残らない", async () => {
+    const { host, sent } = screen(USER, [[], [secretRow()]]);
+    await openNew(host);
+    // 自分の置き場は、見えるプロジェクトのすべてから選べる
+    expect(projectsShown(host)).toEqual(["acme-web", "acme-lab"]);
+    typeInto(field(host, "名前"), "ACME_API_KEY");
+    expect(field(host, "値")!.type).toBe("password");
+    typeInto(field(host, "値"), VALUE);
+    click(host.querySelector('input[type="checkbox"]'));
+    click(exact(host, "登録"));
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    expect(sent("secrets.create")).toEqual([{ holder: "user", name: "ACME_API_KEY", kind: "env", delivery: "always", value: VALUE, project_ids: [PROJECT_A], idempotency_key: expect.any(String) }]);
+    expect(host.textContent).toContain("シークレットを登録しました");
+    expect(document.documentElement.outerHTML).not.toContain(VALUE);
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain(VALUE);
+  });
+
+  it("名前の形が外れるか値が空なら、欄に理由を出して送らない", async () => {
+    const { host, sent } = screen(TEAM, [[]]);
+    await openNew(host);
+    typeInto(field(host, "名前"), "acme-key");
+    click(exact(host, "登録"));
+    expect(field(host, "名前")!.getAttribute("aria-invalid")).toBe("true");
+    expect(field(host, "値")!.getAttribute("aria-invalid")).toBe("true");
+    expect(sent("secrets.create")).toEqual([]);
+  });
+
+  it("チームの置き場では、そのチームのプロジェクトだけを選べる", async () => {
+    const { host } = screen(TEAM, [[]]);
+    await openNew(host);
+    expect(projectsShown(host)).toEqual(["acme-web"]);
+  });
+
+  it("プロジェクトの置き場では、値の無い名前だけを登録でき、一覧に値が無いと出す", async () => {
+    const { host, sent } = screen(PROJECT, [[], [secretRow({ has_value: false, project_ids: null })]]);
+    await openNew(host);
+    expect(projectsShown(host)).toEqual([]);
+    typeInto(field(host, "名前"), "ACME_API_KEY");
+    click(exact(host, "登録"));
+    await until(() => expect(secretOf(host, "ACME_API_KEY")?.textContent).toContain("値が未登録です"));
+    expect(sent("secrets.create")[0]).toEqual({ ...PROJECT, name: "ACME_API_KEY", kind: "env", delivery: "always", idempotency_key: expect.any(String) });
+  });
+
+  it("同じ名前を断られたら、シークレットの理由を出し、書いた内容を残す。送り直すと冪等キーを替える", async () => {
+    const { host, sent } = screen(PROJECT, [[]], { answer: { ok: false, status: 409, reason: "name_taken" } });
+    await openNew(host);
+    typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "値"), VALUE);
+    click(exact(host, "登録"));
+    await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe("同じ名前のシークレットが既にあります。一覧から変更してください"));
+    expect(field(host, "値")!.value).toBe(VALUE);
+    await until(() => expect(exact(host, "登録")!.disabled).toBe(false));
+    click(exact(host, "登録"));
+    await until(() => expect(sent("secrets.create")).toHaveLength(2));
+    const [first, second] = sent("secrets.create");
+    expect(first!["idempotency_key"]).not.toBe(second!["idempotency_key"]);
+  });
+
+  it("ファイルの値は改行を含めて送る", async () => {
+    const { host, sent } = screen(PROJECT, [[]]);
+    await openNew(host);
+    typeInto(field(host, "名前"), "NPM_CONFIG_USERCONFIG");
+    choose(host, "渡し方", "file");
+    typeInto(field(host, "値"), "line-1\nline-2\n");
+    click(exact(host, "登録"));
+    await until(() => expect(sent("secrets.create")).toHaveLength(1));
+    expect(sent("secrets.create")[0]).toMatchObject({ kind: "file", value: "line-1\nline-2\n" });
+  });
+
+  it("書きかけの欄のキャンセルは、捨ててよいかを確かめてから一覧へ戻る", async () => {
+    const { host } = screen(USER, [[]]);
+    await openNew(host);
+    typeInto(field(host, "値"), VALUE);
+    click(exact(host, "キャンセル"));
+    expect(dialog(host)).not.toBeNull();
+    click(dialog(host)!.querySelector('[data-variant="primary"]'));
+    expect(buttonNamed(host, "シークレットを登録")).toBeDefined();
+    expect(field(host, "値")).toBeNull();
+  });
+});
+
+describe("登録で選ぶツール", () => {
+  it.each([["アカウント", USER], ["チーム", TEAM], ["プロジェクト", PROJECT]])("%s の置き場でも最初にツールを選べ、検索で絞れる", async (_label, holder) => {
+    const { host } = screen(holder, [[]]);
+    await until(() => expect(buttonNamed(host, "シークレットを登録")).toBeDefined());
+    click(buttonNamed(host, "シークレットを登録"));
+    expect(tools(host)).toHaveLength(SECRET_TOOLS.length);
+    expect(field(host, "値")).toBeNull();
+    // 画面の名前・別の呼び方・環境変数の名前のどれでも当たる
+    for (const [query, found] of [["slack", ["Slack"]], ["GCLOUD adc", ["Google Cloud（ユーザーの ADC）"]], ["KUBECONFIG", ["Kubernetes"]], ["無いツール", []]] as const) {
+      typeInto(field(host, "ツールを検索"), query);
+      expect(tools(host)).toEqual(found);
+    }
+    expect(host.textContent).toContain("当てはまるツールがありません");
+    expect(exact(host, "その他")).toBeDefined();
+  });
+
+  it.each(SECRET_TOOLS.filter((tool) => "names" in tool))("$id は、案内と発行の場所、名前・渡し方・渡すときの初期値を出す", async (tool) => {
+    const { host } = screen(USER, [[]]);
+    const text = (part: "name" | "how" | "scope") => t(secretToolKey(tool.id, part));
+    await openNew(host, text("name"));
+    const guide = host.querySelector('[data-part="tool-guide"]')!;
+    expect(guide.textContent).toContain(text("how"));
+    expect(guide.textContent).toContain(text("scope"));
+    expect(guide.querySelector("a")!.getAttribute("href")).toBe(tool.url);
+    const names = [...host.querySelectorAll("label")].filter((l) => l.textContent === "名前").map((l) => host.querySelector<HTMLInputElement>(`#${CSS.escape(l.htmlFor)}`)!.value);
+    expect(names).toEqual(tool.names);
+    expect([field(host, "渡し方")!.value, field(host, "渡すとき")!.value]).toEqual([tool.kind, tool.delivery]);
+  });
+
+  it("どのツールの文も、日本語と英語の翻訳にある", () => {
+    for (const locale of ["ja", "en"] as const) {
+      const translate = createTranslator(locale);
+      const parts = (tool: SecretTool) => (tool.group === "login" ? (["name"] as const) : tool.group === "refused" ? (["name", "reason", "how"] as const) : (["name", "how", "scope"] as const));
+      // 無い文は、キーがそのまま返る
+      expect(SECRET_TOOLS.flatMap((tool) => parts(tool).map((part) => secretToolKey(tool.id, part))).filter((key) => translate(key) === key)).toEqual([]);
+    }
+  });
+
+  it("初期値を変えて登録できる", async () => {
+    const { host, sent } = screen(PROJECT, [[]]);
+    await openNew(host, "OpenAI API");
+    typeInto(field(host, "名前"), "ACME_OPENAI_KEY");
+    choose(host, "渡すとき", "ask");
+    typeInto(field(host, "値"), VALUE);
+    click(exact(host, "登録"));
+    await until(() => expect(sent("secrets.create")).toHaveLength(1));
+    expect(sent("secrets.create")[0]).toMatchObject({ name: "ACME_OPENAI_KEY", kind: "env", delivery: "ask", value: VALUE });
+  });
+
+  it("選び直しは、書きかけの値があるときだけ捨ててよいかを確かめる", async () => {
+    const { host } = screen(USER, [[]]);
+    await openNew(host, "Slack");
+    click(exact(host, "ツールを選び直す"));
+    expect(dialog(host)).toBeNull();
+    expect((document.activeElement as HTMLElement).textContent).toBe("Slack");
+    click(exact(host, "OpenAI API"));
+    typeInto(field(host, "値"), VALUE);
+    click(exact(host, "ツールを選び直す"));
+    click(exact(dialog(host)!, "入力を続ける"));
+    expect(field(host, "値")!.value).toBe(VALUE);
+    click(exact(host, "ツールを選び直す"));
+    click(exact(dialog(host)!, "入力を捨てる"));
+    click(exact(host, "OpenAI API"));
+    expect(field(host, "値")!.value).toBe("");
+  });
+
+  it.each(["GitHub", "Claude", "Codex", "Kiro"])("%s は値の欄を出さず、NDF の認証へのリンクを出す", async (name) => {
+    const { host } = screen(USER, [[]]);
+    await openNew(host, name);
+    expect(host.querySelector('a[href="/me/machines?item=auth"]')!.textContent).toBe("NDF の認証を開く");
+    expect(host.querySelectorAll("input, textarea, select")).toHaveLength(0);
+  });
+
+  it.each([
+    ["AWS のアクセスキー", "AWS（SSO の設定）"],
+    ["Google Cloud のサービスアカウントのキー", "Workload Identity 連携"],
+  ])("%s は値の欄を出さず、断る理由と代わりの方法を出す", async (name, instead) => {
+    const { host } = screen(USER, [[]]);
+    await openNew(host, name);
+    expect(host.textContent).toContain("漏れても自動では止まらないため、登録できません");
+    expect(host.textContent).toContain(instead);
+    expect(host.querySelectorAll("input, textarea, select")).toHaveLength(0);
+  });
+
+  it("まとめて登録する途中で失敗したら、済んだものを示し、残りだけを送り直して一覧へ戻る", async () => {
+    const { host, sent } = screen(USER, [[]], { answer: (_item: Row, nth: number) => (nth === 2 ? { ok: false, status: 400, reason: "value_too_long" } : { ok: true, item: secretRow() }) });
+    await openNew(host, "Slack");
+    for (const name of ["SLACK_BOT_TOKEN", "SLACK_CHANNEL_ID", "SLACK_TEAM_ID"]) typeInto(field(entry(host, name), "値"), `example-${name}`);
+    click(exact(host, "登録"));
+    await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("値が長すぎます"));
+    await until(() => expect(exact(host, "登録")!.disabled).toBe(false));
+    expect(entry(host, "SLACK_BOT_TOKEN").textContent).toContain("登録しました");
+    expect(field(entry(host, "SLACK_BOT_TOKEN"), "値")).toBeNull();
+    expect(field(entry(host, "SLACK_TEAM_ID"), "値")!.value).toBe("example-SLACK_TEAM_ID");
+    click(exact(host, "登録"));
+    await until(() => expect(buttonNamed(host, "シークレットを登録")).toBeDefined());
+    expect(sent("secrets.create").map((item) => item["name"])).toEqual(["SLACK_BOT_TOKEN", "SLACK_CHANNEL_ID", "SLACK_CHANNEL_ID", "SLACK_TEAM_ID"]);
+  });
+
+  it("続けて送る間は、登録を押せない", async () => {
+    const pressable: boolean[] = [];
+    const { host, sent } = screen(USER, [[]], { answer: () => (pressable.push(!exact(document.body, "登録")!.disabled), { ok: true, item: secretRow() }) });
+    await openNew(host, "Redash");
+    for (const name of ["REDASH_URL", "REDASH_API_KEY"]) typeInto(field(entry(host, name), "値"), VALUE);
+    click(exact(host, "登録"));
+    await until(() => expect(sent("secrets.create")).toHaveLength(2));
+    expect(pressable).toEqual([false, false]);
+  });
+
+  it("要らない値は外して登録できる", async () => {
+    const { host, sent } = screen(USER, [[]]);
+    await openNew(host, "Redash");
+    click(entry(host, "REDASH_URL").querySelector('input[type="checkbox"]'));
+    typeInto(field(entry(host, "REDASH_API_KEY"), "値"), VALUE);
+    click(exact(host, "登録"));
+    await until(() => expect(buttonNamed(host, "シークレットを登録")).toBeDefined());
+    expect(sent("secrets.create").map((item) => item["name"])).toEqual(["REDASH_API_KEY"]);
+  });
+
+  it("登録済みの名前は、値を書く前に知らせて送らず、その行の変更へ移れる", async () => {
+    const { host } = screen(USER, [[secretRow({ name: "OPENAI_API_KEY" })]]);
+    await openNew(host, "OpenAI API");
+    expect(host.querySelector('[data-part="taken"]')!.textContent).toContain("OPENAI_API_KEY は既に登録されています");
+    expect(field(host, "値")).toBeNull();
+    expect(exact(host, "登録")!.disabled).toBe(true);
+    click(exact(host, "OPENAI_API_KEY を変更"));
+    expect(field(host, "新しい値")).not.toBeNull();
+  });
+
+  it("ファイルの大きさをバイトで示し、上限を超えたら減らすよう案内して送らない", async () => {
+    const { host, sent } = screen(PROJECT, [[]]);
+    await openNew(host, "AWS（SSO の設定）");
+    typeInto(field(host, "値"), "あ".repeat(1_365));
+    expect(host.textContent).toContain("値の大きさ: 4,095 / 4,096 バイト");
+    expect(host.querySelector('[data-part="too-big"]')).toBeNull();
+    typeInto(field(host, "値"), "あ".repeat(1_366));
+    expect(host.querySelector('[data-part="too-big"]')!.textContent).toContain("使う profile だけ");
+    click(exact(host, "登録"));
+    expect(field(host, "値")!.getAttribute("aria-invalid")).toBe("true");
+    expect(sent("secrets.create")).toEqual([]);
+  });
+});
+
+describe("シークレットの変更", () => {
+  it("今の内容から始まり、値を空にすると値を送らずに、読んだときの版を添えて変更する", async () => {
+    const { host, sent } = screen(TEAM, [[secretRow({ description: "説明" })]]);
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    click(exact(secretOf(host, "ACME_API_KEY")!, "変更"));
+    expect(field(host, "名前")).toBeNull();
+    expect(field(host, "新しい値")!.value).toBe("");
+    choose(host, "渡すとき", "ask");
+    click(exact(host, "保存"));
+    await until(() => expect(host.textContent).toContain("シークレットを変更しました"));
+    expect(sent("secrets.update")).toEqual([{ ...TEAM, secret_id: secretRow()["secret_id"], version: 3, kind: "env", delivery: "ask", description: "説明", project_ids: [PROJECT_A] }]);
+  });
+
+  it("先に変更されていたら理由を出し、読み直した内容と版から書き直させる", async () => {
+    const { host, sent } = screen(TEAM, [[secretRow()], [secretRow({ version: 4, description: "ほかの人の変更" })]], { answer: { ok: false, status: 409, reason: "version_mismatch" } });
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    click(exact(secretOf(host, "ACME_API_KEY")!, "変更"));
+    typeInto(field(host, "新しい値"), VALUE);
+    click(exact(host, "保存"));
+    await until(() => expect(field(host, "説明（任意）")!.value).toBe("ほかの人の変更"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("先に変更されました");
+    expect(field(host, "新しい値")!.value).toBe("");
+    await until(() => expect(exact(host, "保存")!.disabled).toBe(false));
+    click(exact(host, "保存"));
+    await until(() => expect(sent("secrets.update").map((item) => item["version"])).toEqual([3, 4]));
+  });
+});
+
+describe("シークレットの削除と、読むだけの人", () => {
+  it("削除は、漏れた値を発行元で無効にするよう確かめてから、版を添えて送る", async () => {
+    const { host, sent } = screen(PROJECT, [[secretRow()], []]);
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    click(exact(secretOf(host, "ACME_API_KEY")!, "削除"));
+    expect(dialog(host)!.textContent).toContain("発行元のサービスでも無効にしてください");
+    expect(sent("secrets.delete")).toEqual([]);
+    click(exact(dialog(host)!, "削除"));
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).toBeNull());
+    expect(sent("secrets.delete")).toEqual([{ ...PROJECT, secret_id: secretRow()["secret_id"], version: 3 }]);
+  });
+
+  it("メンバーには一覧だけを出し、登録・変更・削除を出さない", async () => {
+    const { host } = screen(TEAM, [[secretRow()]], { editable: false });
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+    // 変えた値は、動いているセッションに届かない
+    expect(host.textContent).toContain("動いているセッションの値は変わりません");
+  });
+
+  it("オフラインでは一覧を読まずにそう書き、登録を押せない", async () => {
+    const { host, sent } = screen(USER, [[secretRow()]], { online: false });
+    await until(() => expect(buttonNamed(host, "シークレットを登録")!.disabled).toBe(true));
+    expect(secretOf(host, "ACME_API_KEY")).toBeNull();
+    expect(sent("secrets.list")).toEqual([]);
+  });
+});

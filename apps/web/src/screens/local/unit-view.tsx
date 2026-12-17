@@ -2,8 +2,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
-import { StatusBadge } from "../../ui/status-badge.tsx";
+import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { commandText } from "../../transcript/subagent.ts";
 import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { LinkedText } from "./question-option.tsx";
@@ -20,6 +21,8 @@ export type SourceLoader = { load(ref: SourceRef): Promise<readonly string[] | n
 const HUMAN_FOLD = { lines: 40, chars: Number.POSITIVE_INFINITY };
 const RAW_FOLD = { lines: 20, chars: Number.POSITIVE_INFINITY };
 const OUTPUT_FOLD = { lines: 20, chars: 2000 };
+
+const TASK_NOTICE_TONES = { done: "done", failed: "failed", stopped: "stopped", progress: "neutral" } as const;
 
 type Props = { unit: DisplayUnit; images: ImageLoader; subagents?: SubagentSource; sources?: SourceLoader };
 
@@ -76,6 +79,28 @@ function Block({ block, images, subagents, asks }: { block: AssistantBlock; imag
   }
 }
 
+// 裏の作業の行。1 行に収めて省略し、全文はマウスを重ねると読める。報告か途中の知らせがあるときだけ開ける
+function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice" }> }) {
+  const { t } = useI18n();
+  const status = t(`local.render.taskNotice.${unit.status}`);
+  const line = (
+    <span title={unit.summary}>
+      <span aria-hidden="true">{MARKS[TASK_NOTICE_TONES[unit.status]]}</span> {unit.name === "" ? status : t("local.render.taskNotice.line", { status, name: unit.name })}
+    </span>
+  );
+  return (
+    <div className="nd-task-notice">
+      {unit.body === null ? (
+        <p>{line}</p>
+      ) : (
+        <Disclosure label={line}>
+          <DocumentBody markdown={unit.body} links="app-or-https-confirm" copyCode />
+        </Disclosure>
+      )}
+    </div>
+  );
+}
+
 function Body({ unit, images, subagents, sources }: Required<Omit<Props, "sources">> & { sources?: SourceLoader }): ReactNode {
   const { t } = useI18n();
   switch (unit.kind) {
@@ -98,7 +123,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
     case "command":
       return (
         <>
-          <p className="nd-plain">{t("local.render.command", { name: unit.name, args: unit.args })}</p>
+          <FoldedText text={t("local.render.command", { name: unit.name, args: unit.args })} limit={HUMAN_FOLD} variant="plain" />
           {unit.output === null ? null : (
             <Disclosure label={t("local.render.commandOutput")}>
               <FoldedText text={unit.output} limit={OUTPUT_FOLD} variant="code" />
@@ -125,6 +150,8 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
           {unit.text}
         </p>
       );
+    case "task_notice":
+      return <TaskNotice unit={unit} />;
     case "internal":
       return (
         <Disclosure label={t("local.render.internal", { count: unit.count })}>
@@ -153,6 +180,24 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
           <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />
         </>
       );
+    case "relay_switch":
+      return (
+        <>
+          <hr />
+          <p className="nd-note">{t("local.render.relaySwitch")}</p>
+          {unit.handover === null ? null : (
+            <Disclosure label={t("local.render.relayHandover")}>
+              <DocumentBody markdown={unit.handover} links="app-or-https-confirm" copyCode />
+            </Disclosure>
+          )}
+        </>
+      );
+    case "relay_prompt":
+      return (
+        <Disclosure label={t("local.render.relayPrompt")}>
+          <DocumentBody markdown={unit.text} links="app-or-https-confirm" copyCode />
+        </Disclosure>
+      );
     case "file_switch":
       return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
     case "gap":
@@ -169,13 +214,14 @@ function sourceOf(unit: DisplayUnit): SourceRef | null {
 function copyTextOf(unit: DisplayUnit): string | null {
   let text = "";
   if (unit.kind === "human") text = unit.text;
+  else if (unit.kind === "command") text = commandText(unit);
   else if (unit.kind === "assistant") text = unit.blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n");
   return text.trim() === "" ? null : text;
 }
 
-// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行）。時刻と元の行は、開いたときだけ出す
+// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・中継が送った文）。時刻と元の行は、開いたときだけ出す
 function isQuiet(unit: DisplayUnit): boolean {
-  if (unit.kind === "internal") return true;
+  if (unit.kind === "internal" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
   if (unit.kind !== "assistant") return false;
   const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && block.name !== "AskUserQuestion"));
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");

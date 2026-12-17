@@ -5,7 +5,7 @@ import { LOCAL_STATUS_MAX_BYTES } from "@nd-factory/contracts/local-session-stat
 import { agentId, localRole, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
-import type { SessionProcess } from "./processes.ts";
+import { sessionProcess, type SessionProcess } from "./processes.ts";
 import { exists } from "./questions.ts";
 import { isErrno } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
@@ -31,15 +31,26 @@ export type SessionNotice = {
   noRelay?: true;
   /** この会話の Claude Code のプロセス。前の版の hook が書いたものと、hook が調べられなかったものには無い */
   process?: SessionProcess;
+  /** 中継（ndf relay）の子の会話が続きを受けた、前の会話の ID の並び（古い順）。続きでなければ空、中継の子でなければ無い */
+  continues?: readonly string[];
   /** 作業の途中（`UserPromptSubmit` から `Stop` まで） */
   working?: true;
+  /** 今の作業を始めた時刻（ミリ秒）。作業の途中でなければ無い */
+  workingSince?: number;
+  /** 最後に応答を終えたときに残っていた裏の作業の数と、最も早く見つけた時刻（ミリ秒）。残っていなければ無い */
+  background?: BackgroundWork;
   skipped?: SessionSkipReason;
 };
+
+type BackgroundWork = { count: number; since: number };
 
 type SessionSkipReason = "container_mismatch" | "read_error";
 
 /** 読めなかったセッションファイル（形の違い・読めない）。理由の種類とラッパーの ID だけを持つ */
 export type SkippedSession = { containerId: string; sessionId: string; skipped: SessionSkipReason };
+
+/** 時刻のミリ秒。日時に直せる範囲だけを受ける */
+const epochMs = z.int().min(0).max(8_640_000_000_000_000);
 
 const sessionFileSchema = z.looseObject({
   session_id: z.string().regex(WRAPPER_ID_PATTERN),
@@ -52,13 +63,51 @@ const sessionFileSchema = z.looseObject({
   config_dir: z.string().min(1).optional(),
   relay: z.boolean().optional(),
   // 形が違っても、会話は送る（状態が分からないものとして扱う）
-  process: z.object({ pid: z.int().min(1), started: z.string().min(1).max(64) }).optional().catch(undefined),
-  // ファイルには無い。収集コンテナが、印（`workingPath`）の有無を載せて返す
+  process: sessionProcess.optional().catch(undefined),
+  continues: z.array(z.string().regex(WRAPPER_ID_PATTERN)).optional().catch(undefined),
+  // 下の 3 つはファイルには無い。収集コンテナが、印（`workingPath`・`backgroundPath`）から載せて返す
   working: z.boolean().optional().catch(undefined),
+  working_since: epochMs.optional().catch(undefined),
+  background: z.object({ count: z.int().min(1), since: epochMs }).optional().catch(undefined),
 });
 
 /** 作業の途中の印（`UserPromptSubmit` の hook が置き、`Stop`・`Interrupt` の hook が消す）。中身は、作業を始めた時刻 */
 export const workingPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.working`);
+
+/** 裏の作業の印（`Stop`・`Interrupt` の hook が書き、残っていなければ消す）。中身は、裏の作業の ID から、初めて見つけた時刻への対応 */
+export const backgroundPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.background`);
+
+/** セッションの状態（`LocalSessionStatus`）のファイル。Claude Code の statusLine のコマンド（statusline.ts）が書く */
+export const statusPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.status.json`);
+
+/** `ndf relay context resolve` で読んだ値の控え。statusline.ts が書く。中身は、読もうとした時刻と、読めた値 */
+export const thresholdsPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.thresholds`);
+
+const backgroundSchema = z.record(z.string(), epochMs);
+
+/** 裏の作業の印の中身。無い・読めない・形が違えば空 */
+export async function readBackground(relayDir: string, sessionId: string): Promise<Readonly<Record<string, number>>> {
+  const raw = await readSmallFile(backgroundPath(relayDir, sessionId), SESSION_FILE_MAX_BYTES);
+  if (raw === null) return {};
+  try {
+    return backgroundSchema.parse(JSON.parse(raw.toString("utf8")));
+  } catch {
+    return {};
+  }
+}
+
+/** 手元の印から、会話が何をしているかを読む */
+async function readWork(relayDir: string, sessionId: string): Promise<Pick<SessionNotice, "working" | "workingSince" | "background">> {
+  const path = workingPath(relayDir, sessionId);
+  const working = await exists(path);
+  const since = working ? epochMs.safeParse(Number((await readSmallFile(path, SESSION_FILE_MAX_BYTES))?.toString("utf8") || Number.NaN)).data : undefined;
+  const found = Object.values(await readBackground(relayDir, sessionId));
+  return {
+    ...(working ? { working } : {}),
+    ...(since === undefined ? {} : { workingSince: since }),
+    ...(found.length === 0 ? {} : { background: { count: found.length, since: Math.min(...found) } }),
+  };
+}
 
 const NAME_MAX = 128;
 const VERSION_LABEL_MAX = 32;
@@ -83,8 +132,7 @@ export async function listSessions(relayDir: string, containerId: string): Promi
     const idFromName = name.slice(0, -".json".length);
     if (!WRAPPER_ID_PATTERN.test(idFromName)) continue;
     const notice = await readSessionFile(join(dir, name), idFromName, containerId);
-    const working = !isSkipped(notice) && (await exists(workingPath(relayDir, idFromName)));
-    result.push(working ? { ...notice, working } : notice);
+    result.push(isSkipped(notice) ? notice : { ...notice, ...(await readWork(relayDir, idFromName)) });
   }
   return result;
 }
@@ -115,7 +163,7 @@ export function parseSessionFile(json: unknown, idFromName: string, containerId:
   const parsed = sessionFileSchema.safeParse(json);
   if (!parsed.success || parsed.data.session_id !== idFromName) return unreadable;
   const file = parsed.data;
-  // ホストのセッションファイルのコンテナの ID は `host`。開発コンテナでは置かれたディレクトリの名前と合わなければ読まない
+  // 置かれたディレクトリの名前と合わなければ読まない
   const declared = file.container_id;
   if (declared !== undefined && declared !== containerId) return { containerId, sessionId: idFromName, skipped: "container_mismatch" };
   return {
@@ -129,7 +177,10 @@ export function parseSessionFile(json: unknown, idFromName: string, containerId:
     ...(file.config_dir === undefined ? {} : { configDir: file.config_dir }),
     ...(file.relay === false ? { noRelay: true as const } : {}),
     ...(file.process === undefined ? {} : { process: file.process }),
+    ...(file.continues === undefined ? {} : { continues: file.continues }),
     ...(file.working === true ? { working: true as const } : {}),
+    ...(file.working_since === undefined ? {} : { workingSince: file.working_since }),
+    ...(file.background === undefined ? {} : { background: file.background }),
   };
 }
 
@@ -183,47 +234,6 @@ export async function readStatusFile(path: string): Promise<StatusFileResult> {
   }
 }
 
-export type ProjectsRootResult = { ok: true; root: string } | { ok: false; reason: "config_dir_not_allowed" | "config_dir_missing" };
-
-/**
- * セッションファイルの `config_dir`（無ければ `<home>/.claude`）の実パスが、許す設定のディレクトリ
- * （`<home>/.claude`・`<home>/.claude/ndf/accounts/<アカウント>` のすぐ下の 1 段・`extra`）のどれかと等しいかを確認し、
- * `<config_dir>/projects` の実パスを返す（決定 23）
- */
-export async function hostProjectsRoot(configDir: string | undefined, home: string, extra: readonly string[]): Promise<ProjectsRootResult> {
-  const base = configDir ?? join(home, ".claude");
-  if (!isAbsolute(base) || base.split(/[\\/]/).includes("..")) return { ok: false, reason: "config_dir_not_allowed" };
-  const real = await realpathOrNull(base);
-  if (real === null) return { ok: false, reason: "config_dir_missing" };
-
-  const allowedExact = [join(home, ".claude"), ...extra];
-  let allowed = false;
-  for (const candidate of allowedExact) {
-    if ((await realpathOrNull(candidate)) === real) allowed = true;
-  }
-  if (!allowed) {
-    const accountsReal = await realpathOrNull(join(home, ".claude", "ndf", "accounts"));
-    if (accountsReal !== null && real.startsWith(accountsReal + sep) && !real.slice(accountsReal.length + 1).includes(sep)) allowed = true;
-  }
-  if (!allowed) return { ok: false, reason: "config_dir_not_allowed" };
-
-  const projects = await realpathOrNull(join(real, "projects"));
-  if (projects === null) return { ok: false, reason: "config_dir_missing" };
-  return { ok: true, root: projects };
-}
-
-/** ホストの会話ログの置き場の全体（`hostProjectsRoot` が許す設定のディレクトリの `projects` の実パス。重なりは除く） */
-export async function hostProjectsRoots(home: string, extra: readonly string[]): Promise<readonly string[]> {
-  const accounts = join(home, ".claude", "ndf", "accounts");
-  const names = await readdir(accounts).catch(() => []);
-  const roots = new Set<string>();
-  for (const configDir of [join(home, ".claude"), ...names.map((name) => join(accounts, name)), ...extra]) {
-    const result = await hostProjectsRoot(configDir, home, extra);
-    if (result.ok) roots.add(result.root);
-  }
-  return [...roots];
-}
-
 async function realpathOrNull(path: string): Promise<string | null> {
   try {
     return await realpath(path);
@@ -261,7 +271,7 @@ export async function checkTranscriptPath(path: string, projectsRoots: readonly 
 }
 
 /** 本体の会話ログに対応する、サブエージェントの会話ログの置き場（`<会話の ID>/subagents/`） */
-export const subagentsDir = (bodyPath: string): string => join(dirname(bodyPath), basename(bodyPath, ".jsonl"), "subagents");
+const subagentsDir = (bodyPath: string): string => join(dirname(bodyPath), basename(bodyPath, ".jsonl"), "subagents");
 
 export type SubagentLog = {
   agentId: string;

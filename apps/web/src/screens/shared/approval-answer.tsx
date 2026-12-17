@@ -1,15 +1,16 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
-import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { useUnsaved } from "../../ui/draft.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision, Waiting } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
@@ -54,8 +55,8 @@ export type ApprovalClient = RouteClient<"R6">;
 
 export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision };
 
-/** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う */
-export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string }): OpenApproval {
+/** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う。onSettled は、開いている間に答えが確定したときに呼ぶ */
+export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string; onSettled?: () => void }): OpenApproval {
   const { client, io, approvalId, projectId, returnTo } = o;
   const spec = useMemo(
     () => ({
@@ -76,6 +77,21 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   if (projectId === undefined && approval !== null) known.current = approval.project_id;
   const ids = useMemo(() => ({ approval_id: approvalId }), [approvalId]);
   const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload });
+  // 開いている間に待ちが解けたら、一覧・ベル・会話からも消えるように、枠の一覧を読み直す
+  const { reload: reloadFeed } = useContext(SessionFeedContext);
+  const settled = useRef({ waited: false, run: () => {} });
+  settled.current.run = () => {
+    reloadFeed();
+    o.onSettled?.();
+  };
+  const state = approval?.state ?? null;
+  useEffect(() => {
+    if (state === "waiting") settled.current.waited = true;
+    else if (state !== null && settled.current.waited) {
+      settled.current.waited = false;
+      settled.current.run();
+    }
+  }, [state]);
   return { read, approval, decision };
 }
 
@@ -143,18 +159,17 @@ function Answered({ approval }: { approval: Approval }) {
   );
 }
 
-// 答えの欄。承認は確認のダイアログなしの 1 手（決定 23）。却下は理由の欄を開く手で確認を兼ねる。
-// 課題を外す操作は、lane_id のある承認にだけあり、カードには置かない。extra は「質問する」などの、答えでないボタン
+// 答えの欄。承認は確認のダイアログなしの 1 手（決定 23）。却下は理由の欄を開く手で確認を兼ねる。extra は「質問する」などの、答えでないボタン
 // 起票の依頼は、起票しないときに添える任意の理由の欄を初めから出す
-function Answers({ approval, decision, compact = false, extra }: { approval: Approval; decision: Decision; compact?: boolean; extra?: ReactNode }) {
+function Answers({ approval, decision, extra }: { approval: Approval; decision: Decision; extra?: ReactNode }) {
   const { t } = useI18n();
   const [rejecting, setRejecting] = useState(false);
-  const [dropping, setDropping] = useState(false);
   const [reason, setReason] = useState("");
   // 選んだ選択肢。"" は「選ばない（文だけで答える）」、null はまだ選んでいない
   const [option, setOption] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const reasonId = useId();
+  useUnsaved(option !== null);
   // 開いた理由の欄へ移す。下の方に開くので、移さないと開いたことに気づけない
   useEffect(() => {
     if (rejecting) document.getElementById(reasonId)?.focus();
@@ -196,7 +211,7 @@ function Answers({ approval, decision, compact = false, extra }: { approval: App
         <fieldset className="nd-choices" aria-describedby={errors["option"] === undefined ? undefined : `${reasonId}-option-error`}>
           <legend>{t("fields.approvals_answer.option.label")}</legend>
           {[...ask.options.map((o) => o.label), ""].map((label) => (
-            <label key={label} className="nd-choice">
+            <label key={label}>
               <input type="radio" name={`${reasonId}-option`} value={label} checked={option === label} onChange={() => setOption(label)} />
               {label === "" ? t("local.ask.noOption") : label === ask.recommendation.option ? `${label}（${t("local.ask.recommended")}）` : label}
             </label>
@@ -255,29 +270,13 @@ function Answers({ approval, decision, compact = false, extra }: { approval: App
         <Button disabled={decision.locked} onClick={() => setRejecting(true)}>
           {t("screens.approvalDetail.words.request_changes")}
         </Button>
-        {compact || approval.lane_id === null ? null : (
-          <Button disabled={decision.locked} onClick={() => setDropping(true)}>
-            {t("screens.approvalDetail.words.drop")}
-          </Button>
-        )}
       </div>
-      <ConfirmDialog
-        open={dropping}
-        title={t("screens.approvalDetail.words.drop")}
-        body={t("screens.approvalDetail.effects.drop")}
-        confirmLabel={t("screens.approvalDetail.words.drop")}
-        onConfirm={() => {
-          setDropping(false);
-          send("drop");
-        }}
-        onClose={() => setDropping(false)}
-      />
     </div>
   );
 }
 
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
-export function AnswerPart({ open, io, compact, extra }: { open: OpenApproval; io: ScreenIo; compact?: boolean; extra?: ReactNode }) {
+function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
   const { t } = useI18n();
   const { approval, decision } = open;
   if (approval === null) return null;
@@ -288,7 +287,7 @@ export function AnswerPart({ open, io, compact, extra }: { open: OpenApproval; i
       <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} online={io.online()} />
       {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
-        <Answers key={approval.material_digest} approval={approval} decision={decision} compact={compact} extra={extra} />
+        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} />
       ) : (
         <p className="nd-note" role="status" data-owner-only="">
           {t("screens.approvalDetail.items.ownerOnly")}

@@ -36,6 +36,8 @@ export const GUARD: GuardConfig = {
   settingsParameter: "/acme/test/settings",
   recordParameter: "/acme/test/launch-declared",
   qualifier: QUALIFIER,
+  repository: "example-org/example-app",
+  branch: "main",
   deployRoleName: "acme-test-deploy-us-west-2",
   appArns: {
     executionRole: cdkRole("cfn-exec"),

@@ -8,6 +8,10 @@ import {
   calendarMonth,
   currencyCode,
   githubIssueRef,
+  documentRef,
+  gitBranch,
+  repoDirectory,
+  repoPath,
   githubRepo,
   itemsArray,
   languageTag,
@@ -224,7 +228,7 @@ describe("idOf", () => {
 
   it("どの頭も同じ形で作れる", () => {
     for (const kind of ID_KINDS) expect(passes(idOf(kind), `${kind}_${UUID_V7}`)).toBe(true);
-    expect(ID_KINDS).toHaveLength(20);
+    expect(ID_KINDS).toHaveLength(24);
   });
 
   it.each([
@@ -269,7 +273,7 @@ describe("runnerTokenClaims", () => {
   const prj = "prj_01890a5d-ac96-774b-bcce-000000000002";
   const runner = { aud: "lane", exp: 1_800_000_000, token_use: "lane", sub: lane, project_id: prj, generation: 2 };
 
-  it("ランナーの主張は宛先 lane・用途 exchange か lane・レーンの ID・プロジェクトの ID・整数の世代を持つ", () => {
+  it("ランナーの主張は宛先 lane・用途 exchange か lane・実行の ID・プロジェクトの ID・整数の世代を持つ", () => {
     expect(runnerTokenClaims.safeParse(runner).success).toBe(true);
     expect(runnerTokenClaims.safeParse({ ...runner, token_use: "exchange", iat: 1 }).success).toBe(true);
     for (const over of [{ aud: "acme-other" }, { token_use: "completion" }, { sub: prj }, { project_id: lane }, { generation: 1.5 }, { generation: "2" }, { exp: "1" }]) {
@@ -323,5 +327,24 @@ describe("理由のコード", () => {
       ["audit_unavailable", 503],
       ["too_many_requests", 429],
     ]);
+  });
+});
+
+describe("リポジトリのブランチとパス（#721）", () => {
+  it("根からのパスだけを通し、上へ抜ける段・空の段・絶対パスを拒む", () => {
+    for (const path of ["docs/design.md", ".github/README.md", "docs/..a/b.md", "文書/設計 書.md", "a"]) expect([path, repoPath.safeParse(path).success]).toEqual([path, true]);
+    for (const path of ["", "/docs", "docs/", "a//b", "../a", "a/../b", "./a", "a/.", "a\\b", "."]) expect([path, repoPath.safeParse(path).success]).toEqual([path, false]);
+    expect(repoDirectory.safeParse(".").success).toBe(true);
+    expect(repoDirectory.safeParse("..").success).toBe(false);
+  });
+
+  it("文書の版は、ブランチ・タグ・Pull Request の番号・40 文字の SHA だけを通す", () => {
+    for (const text of ["branch:docs/v1", "tag:ndf--v1.0", "pr:12", `commit:${"a".repeat(40)}`]) expect([text, documentRef.safeParse(text).success]).toEqual([text, true]);
+    for (const text of ["", "main", "branch:", "branch:a:b", "branch:a^{tree}", "pr:0", "pr:1/merge", "commit:abcdef0"]) expect([text, documentRef.safeParse(text).success]).toEqual([text, false]);
+  });
+
+  it("ブランチの名前に、Git の版の式になる文字を通さない", () => {
+    expect(gitBranch.safeParse("docs/v1").success).toBe(true);
+    for (const name of ["", "a b", "main~1", "main^", "HEAD:docs"]) expect([name, gitBranch.safeParse(name).success]).toEqual([name, false]);
   });
 });

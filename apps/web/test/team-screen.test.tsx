@@ -6,21 +6,24 @@ import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.j
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
-import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usersDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { useLocation } from "react-router";
+import { Route, Routes, useLocation, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps } from "../src/app/App.tsx";
 import type { BootState } from "../src/app/boot.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import { DEVICE_PARTS } from "../src/app/device.ts";
+import { GITHUB_FLOW_KEY } from "../src/app/github-flow.ts";
 import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { Locale } from "../src/i18n/locales.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
+import type { HeaderTeam } from "../src/screens/settings/attention.ts";
+import { SettingsPlaceContext } from "../src/screens/settings/attention.ts";
 import { TeamScreen } from "../src/screens/team.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -99,8 +102,7 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 });
 
 const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
-  places: [{ to: `/t/${TEAM_ID}`, name: "acme" }],
-  // 利用量と上限の項目が、チームのプロジェクトの費用の記録を読む
+  projectNames: new Map(),
   projectTeams: new Map(),
   teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
   // R9 はルートの teamId で役割を決める
@@ -122,10 +124,8 @@ const DEFAULT_REPLIES: Replies = {
   "project_transfers.list": () => list(TRANSFERS),
   "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
   "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
-  // 同じ画面の項目（GitHub との接続・利用量と上限・監査ログ）が読む分
+  // 同じ画面の項目（GitHub との接続・監査ログ）が読む分
   "github_installations.list": () => list(normalItems(installationsDoc)),
-  "usage.get": () => ({ ok: true, item: normalItem(usageDoc) }),
-  "usage_records.list": () => list([]),
   "audit_records.list": () => list([]),
 };
 const FALLBACK_REPLY = () => ({ ok: true, item: {} });
@@ -216,7 +216,7 @@ const seatRow = (host: HTMLElement, userId: unknown) => host.querySelector<HTMLE
 const seatName = (host: HTMLElement, seat: Row) => seatRow(host, seat["user_id"]).querySelector("span")?.textContent;
 
 const READS = ["teams.get", "seats.list", "invitations.list", "projects.list", "project_transfers.list"];
-const MANAGE = ["名前を変える", "人を招く", "外す", "メンバーにする", "持ち主にする", "取り下げる", "受け入れる", "プロジェクトを作る"];
+const MANAGE = ["名前を変更", "メンバーを招待", "削除", "メンバーにする", "オーナーにする", "取り下げる", "受け入れる", "プロジェクトを作成"];
 
 beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
@@ -228,12 +228,22 @@ afterEach(() => {
   unmountAll();
 });
 
+describe("サーバーの側の無い操作（#958）", () => {
+  it.each(["owner", "member"] as const)("%s に、利用量と上限の項目を出さず、その操作も呼ばない。?item= で直に開いても出ない", async (role) => {
+    const { host, calls } = screen(handlerOf(), { role, at: `/t/${TEAM_ID}?item=usage` });
+    await rowsReady(host);
+    expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit"]);
+    const unserved: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
+    expect(calls.filter((c) => unserved.has(c.name))).toEqual([]);
+  });
+});
+
 describe("チーム（R9）の招待のリンク", () => {
   const link = `/t/${TEAM_ID}?invitation=${INVITATION}`;
 
   it("招待のリンクから開くと、チームの中身を読まず、招待を受ける操作だけを出す", async () => {
     const { host, calls } = screen(handlerOf(), { at: link });
-    await until(() => expect(buttonNamed(host, "招待を受ける")).toBeDefined());
+    await until(() => expect(buttonNamed(host, "招待を承認")).toBeDefined());
     expect(calls.map((c) => c.name).filter((n) => READS.includes(n))).toEqual([]);
     expect(host.querySelector("[data-section]")).toBeNull();
     expect(host.textContent).not.toContain(SEATS[0]!["display_name"] as string);
@@ -242,13 +252,13 @@ describe("チーム（R9）の招待のリンク", () => {
 
   it("役割が分からなくても（席がまだ無い）、招待を受ける操作を出す", async () => {
     const { host } = screen(handlerOf(), { at: link, role: "unknown" });
-    await until(() => expect(buttonNamed(host, "招待を受ける")).toBeDefined());
+    await until(() => expect(buttonNamed(host, "招待を承認")).toBeDefined());
   });
 
   it("受けて成功したら、枠の一覧を読み直し、invitation を外した R9 へ移る", async () => {
     const { host, named, reloadPlaces } = screen(handlerOf(), { at: link });
-    await until(() => expect(buttonNamed(host, "招待を受ける")).toBeDefined());
-    click(buttonNamed(host, "招待を受ける"));
+    await until(() => expect(buttonNamed(host, "招待を承認")).toBeDefined());
+    click(buttonNamed(host, "招待を承認"));
     await until(() => expect(where(host).dataset["search"]).toBe(""));
     expect(named("invitations.accept")[0]!.item).toMatchObject({ invitation_id: INVITATION, team_id: TEAM_ID });
     expect(where(host).dataset["path"]).toBe(`/t/${TEAM_ID}`);
@@ -259,8 +269,8 @@ describe("チーム（R9）の招待のリンク", () => {
 
   it.each([404, 409])("受けるがアイテムの %i を受けると「この招待は使えません」を出し、チームの中身を出さない", async (status) => {
     const { host, calls } = screen(handlerOf({ "invitations.accept": () => ({ ok: false, status, reason: status === 404 ? "not_found" : "state_mismatch" }) }), { at: link });
-    await until(() => expect(buttonNamed(host, "招待を受ける")).toBeDefined());
-    click(buttonNamed(host, "招待を受ける"));
+    await until(() => expect(buttonNamed(host, "招待を承認")).toBeDefined());
+    click(buttonNamed(host, "招待を承認"));
     await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe("この招待は使えません"));
     expect(where(host).dataset["search"]).toBe(`?invitation=${INVITATION}`);
     expect(calls.map((c) => c.name).filter((n) => READS.includes(n))).toEqual([]);
@@ -282,9 +292,9 @@ describe("チーム（R9）の招待のリンク", () => {
   it("つながっていなければ、招待を受けるを押せない", async () => {
     net.online = false;
     const { host, named } = screen(handlerOf(), { at: link });
-    await until(() => expect(buttonNamed(host, "招待を受ける")).toBeDefined());
-    click(buttonNamed(host, "招待を受ける"));
-    await until(() => expect(host.textContent).toContain("つながると使えます"));
+    await until(() => expect(buttonNamed(host, "招待を承認")).toBeDefined());
+    click(buttonNamed(host, "招待を承認"));
+    await until(() => expect(host.textContent).toContain("オンラインになると使えます"));
     expect(named("invitations.accept")).toHaveLength(0);
   });
 });
@@ -306,7 +316,7 @@ describe("チーム（R9）", () => {
     await rowsReady(host);
     const nameless = OWNER_SEATS.find((s) => s["display_name"] === "")!;
     expect(seatName(host, nameless)).toBe("ops@example.com");
-    click(buttonNamed(seatRow(host, nameless["user_id"]), "外す"));
+    click(buttonNamed(seatRow(host, nameless["user_id"]), "削除"));
     expect(dialog(host)?.textContent).toContain("ops@example.com");
   });
 
@@ -314,7 +324,7 @@ describe("チーム（R9）", () => {
     const nameless = SEATS.map((s) => ({ ...s, display_name: "" }));
     const { host } = screen(handlerOf({ "seats.list": () => list(nameless) }), { role });
     await rowsReady(host);
-    expect(nameless.map((s) => seatName(host, s))).toEqual(["00b001", "00b002", "00b003"].map((id) => `呼び名がありません（ID の末尾: ${id}）`));
+    expect(nameless.map((s) => seatName(host, s))).toEqual(["00b001", "00b002", "00b003"].map((id) => `表示名がありません（ID の末尾: ${id}）`));
   });
 
   it.each(["owner", "member"] as const)("呼び名のある席は呼び名を出し、自分の席にだけ「あなた」の印を付ける（%s）", async (role) => {
@@ -343,7 +353,7 @@ describe("チーム（R9）", () => {
     const fields = [...host.querySelectorAll('[data-section] select, [data-section] input, [data-section] textarea')].filter((e) => e.closest('[data-section="filters"]') === null);
     expect(fields).toEqual([]);
     // 変えられるのはオーナーだけだと示す
-    expect(host.querySelector('[data-part="owner-only"]')?.textContent).toBe("変えられるのはオーナーだけです。メンバーには、見られる項目だけを出しています。");
+    expect(host.querySelector('[data-part="owner-only"]')?.textContent).toBe("変更できるのはオーナーだけです。メンバーには、見られる項目だけを表示しています。");
   });
 
   it("役割が分からない間は、持ち主向けの操作を出さない", async () => {
@@ -356,20 +366,31 @@ describe("チーム（R9）", () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
     const member = seatWithRole("member");
-    click(buttonNamed(seatRow(host, member["user_id"]), "持ち主にする"));
+    click(buttonNamed(seatRow(host, member["user_id"]), "オーナーにする"));
     await until(() => expect(named("seats.update")).toHaveLength(1));
     expect(named("seats.update")[0]!.item).toEqual({ team_id: TEAM_ID, user_id: member["user_id"], version: member["version"], role: "owner" });
-    await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("役割を変えました"));
+    await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("役割を変更しました"));
+  });
+
+  it("外す確認に、その人に渡したことのあるシークレットの名前と、替える案内を出す", async () => {
+    const { host, named } = screen(handlerOf({ "given_secrets.list": () => list([{ secret_id: "sec_example", name: "ACME_API_KEY", given_at: "2026-01-02T23:00:00.000Z" }]) }));
+    await rowsReady(host);
+    const member = seatWithRole("member");
+    expect(named("given_secrets.list")).toHaveLength(0);
+    click(buttonNamed(seatRow(host, member["user_id"]), "削除"));
+    await until(() => expect(dialog(host)?.querySelector('[data-part="secret-names"] li')?.textContent).toBe("ACME_API_KEY"));
+    expect(dialog(host)?.textContent).toContain("元のサービスで新しい値に替えてください");
+    expect(named("given_secrets.list")[0]!.item).toMatchObject({ team_id: TEAM_ID, user_id: member["user_id"] });
   });
 
   it("外すは確認のダイアログを通し、理由の欄の値を送る。409 を受けると理由を出す", async () => {
     const { host, named } = screen(handlerOf({ "seats.delete": () => ({ ok: false, status: 409, reason: "state_mismatch" }) }));
     await rowsReady(host);
     const member = seatWithRole("member");
-    click(buttonNamed(seatRow(host, member["user_id"]), "外す"));
-    expect(dialog(host)?.textContent).toContain("席を外しますか");
+    click(buttonNamed(seatRow(host, member["user_id"]), "削除"));
+    expect(dialog(host)?.textContent).toContain("メンバーを削除しますか");
     type(dialog(host)?.querySelector("textarea"), "退職のため");
-    click(dialogButton(host, "外す"));
+    click(dialogButton(host, "削除"));
     await until(() => expect(named("seats.delete")).toHaveLength(1));
     expect(named("seats.delete")[0]!.item).toEqual({ team_id: TEAM_ID, user_id: member["user_id"], version: member["version"], reason: "退職のため" });
     await until(() => expect(host.querySelector('[data-part="note"][role="alert"]')).not.toBeNull());
@@ -378,7 +399,7 @@ describe("チーム（R9）", () => {
   // 最後の持ち主の失敗（409 last_owner）は、理由と次にすることを 1 つの文で出す。外すでもメンバーにするでも同じ文で、
   // 状態の食い違い（409 state_mismatch）の文にも、表に無い理由の汎用の文にもならない
   describe("最後の持ち主の失敗", () => {
-    const LAST_OWNER_NOTE = "チームの持ち主が 0 人になるため、操作できません。先に別の人を持ち主にしてください";
+    const LAST_OWNER_NOTE = "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください";
     const noteOf = (host: HTMLElement) => host.querySelector('[data-part="note"][role="alert"]')?.textContent;
 
     it("見本は、2 操作とも 409 last_owner である", () => {
@@ -390,9 +411,9 @@ describe("チーム（R9）", () => {
       const { host, named } = screen(handlerOf({ "seats.delete": () => LAST_OWNER_DELETE }));
       await rowsReady(host);
       const owner = seatWithRole("owner");
-      click(buttonNamed(seatRow(host, owner["user_id"]), "外す"));
+      click(buttonNamed(seatRow(host, owner["user_id"]), "削除"));
       type(dialog(host)?.querySelector("textarea"), "退職のため");
-      click(dialogButton(host, "外す"));
+      click(dialogButton(host, "削除"));
       await until(() => expect(named("seats.delete")).toHaveLength(1));
       await until(() => expect(noteOf(host)).toBe(LAST_OWNER_NOTE));
     });
@@ -413,8 +434,8 @@ describe("チーム（R9）", () => {
       const owner = seatWithRole("owner");
       click(buttonNamed(seatRow(host, owner["user_id"]), "メンバーにする"));
       await until(() => expect(noteOf(host)).toBeDefined());
-      expect(noteOf(host)).toContain("持ち主が 0 人になる");
-      expect(noteOf(host)).toContain("先に別の人を持ち主にして");
+      expect(noteOf(host)).toContain("オーナーが 0 人になる");
+      expect(noteOf(host)).toContain("先に別の人をオーナーにして");
       expect(noteOf(host)).not.toBe("状態が変わりました");
       expect(noteOf(host)).not.toBe("処理できませんでした");
     });
@@ -423,14 +444,14 @@ describe("チーム（R9）", () => {
   it("人を招くダイアログで、メールの形でない値は入力欄の文言を出し、送らない。直すと送る", async () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
-    click(buttonNamed(section(host, "invitations"), "人を招く"));
+    click(buttonNamed(section(host, "invitations"), "メンバーを招待"));
     type(dialog(host)?.querySelector("input"), "not-an-email");
-    click(dialogButton(host, "招く"));
-    expect(dialog(host)?.textContent).toContain("メールアドレスを書き直してください");
+    click(dialogButton(host, "招待"));
+    expect(dialog(host)?.textContent).toContain("メールアドレスを入力し直してください");
     expect(named("invitations.create")).toHaveLength(0);
     type(dialog(host)?.querySelector("input"), "new@example.com");
     choose(dialog(host)?.querySelector("select"), "owner");
-    click(dialogButton(host, "招く"));
+    click(dialogButton(host, "招待"));
     await until(() => expect(named("invitations.create")).toHaveLength(1));
     expect(named("invitations.create")[0]!.item).toMatchObject({ team_id: TEAM_ID, email: "new@example.com", role: "owner" });
     expect(dialog(host)).toBeNull();
@@ -472,20 +493,20 @@ describe("チーム（R9）", () => {
         }),
       );
       await rowsReady(host);
-      click(buttonNamed(section(host, "invitations"), "人を招く"));
+      click(buttonNamed(section(host, "invitations"), "メンバーを招待"));
       type(dialog(host)?.querySelector("input"), "new@example.com");
-      click(dialogButton(host, "招く"));
+      click(dialogButton(host, "招待"));
       const row = () => host.querySelector<HTMLElement>(`[data-invitation="${NEW_ID}"]`)!;
       await until(() => expect(row()).not.toBeNull());
       expect(row().querySelector('[data-part="invitation-link"]')?.textContent).toBe(linkOf(NEW_ID));
-      click(buttonNamed(row(), "リンクを写す"));
-      await until(() => expect(row().querySelector('[role="status"]')?.textContent).toBe("リンクを写しました"));
+      click(buttonNamed(row(), "リンクをコピー"));
+      await until(() => expect(row().querySelector('[role="status"]')?.textContent).toBe("リンクをコピーしました"));
       expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)]]);
 
       const copied = new URL(writeText.mock.calls[0]![0]);
       const invited = screen(handlerOf(), { at: `${copied.pathname}${copied.search}`, role: "unknown" });
-      await until(() => expect(buttonNamed(invited.host, "招待を受ける")).toBeDefined());
-      click(buttonNamed(invited.host, "招待を受ける"));
+      await until(() => expect(buttonNamed(invited.host, "招待を承認")).toBeDefined());
+      click(buttonNamed(invited.host, "招待を承認"));
       await until(() => expect(invited.named("invitations.accept")[0]?.item).toMatchObject({ invitation_id: NEW_ID, team_id: TEAM_ID }));
     });
 
@@ -500,15 +521,10 @@ describe("チーム（R9）", () => {
       const rows = [...host.querySelectorAll<HTMLElement>("[data-invitation]")];
       expect(rows).toHaveLength(STATES.length);
       expect(rows.filter((r) => r.querySelector('[data-part="invitation-link"]') !== null).map((r) => r.dataset["invitation"])).toEqual(linked);
-      expect(rows.filter((r) => buttonNamed(r, "リンクを写す") !== undefined).map((r) => r.dataset["invitation"])).toEqual(linked);
+      expect(rows.filter((r) => buttonNamed(r, "リンクをコピー") !== undefined).map((r) => r.dataset["invitation"])).toEqual(linked);
     });
   });
 
-  it("チームの区分にはチームを作る操作を置かない（自分の所属チームとヘッダーの切り替えから作る）", async () => {
-    const { host } = screen(handlerOf());
-    await rowsReady(host);
-    expect(buttonNamed(host, "チームを作る")).toBeUndefined();
-  });
 
   it("受け入れ待ちの割り当ては、止め終えたものだけ受け入れられ、確認の後に移行・受け入れ先・版を送る", async () => {
     const { host, named } = screen(handlerOf());
@@ -530,7 +546,7 @@ describe("チーム（R9）", () => {
     const row = section(host, "transfers").querySelector<HTMLElement>(`[data-transfer="${String(WAITING["transfer_id"])}"]`)!;
     click(buttonNamed(row, "受け入れる"));
     click(dialogButton(host, "受け入れる"));
-    await until(() => expect(row.textContent).toContain("つながってから確定"));
+    await until(() => expect(row.textContent).toContain("オンラインになってから確定"));
     expect(press).toHaveBeenCalledWith(
       expect.objectContaining({
         operation: "project_transfers.accept",
@@ -547,9 +563,140 @@ describe("チーム（R9）", () => {
     await rowsReady(host);
     net.online = false;
     const member = seatWithRole("member");
-    click(buttonNamed(seatRow(host, member["user_id"]), "持ち主にする"));
-    await until(() => expect(host.textContent).toContain("つながると使えます"));
+    click(buttonNamed(seatRow(host, member["user_id"]), "オーナーにする"));
+    await until(() => expect(host.textContent).toContain("オンラインになると使えます"));
     expect(named("seats.update")).toHaveLength(0);
+  });
+});
+
+// 設定の「チーム」の一番上のチームの切り替えと、ヘッダーで選んだチームとのそろえ方（#684）。
+// ルートの teamId を URL から読み、移った先のチームで画面を作り直す
+describe("チーム（R9）のチームの切り替え", () => {
+  const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+  const ONE = [{ team_id: TEAM_ID, name: "acme", my_role: "owner" }];
+  const TWO = [...ONE, { team_id: TEAM_B, name: "acme-lab", my_role: "member" }];
+
+  function Routed({ client, io, frame }: { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState }) {
+    const params = useParams();
+    return <TeamScreen client={client} io={io} role="unknown" frame={frame} self={null} params={params as { teamId: string }} />;
+  }
+
+  function placed(options: { teams?: FrameState["teams"]; selected?: string | null; picked?: HeaderTeam["picked"] } = {}) {
+    const client = { call: async (name: string, items: readonly Row[]) => reply([handlerOf()(name, items[0]!)]) } as unknown as RouteClient<"R9">;
+    const io = ioOf(deviceOf().device);
+    const frame = { ...frameOf("owner", vi.fn()), teams: options.teams ?? TWO };
+    const select = vi.fn();
+    const draw = (picked: HeaderTeam["picked"], selected: string | null) => (
+      <SettingsPlaceContext value={{ attention: [], teamId: null, header: { selected, picked, select } }}>
+        <Routes>
+          <Route path="/t/:teamId" element={<Routed client={client} io={io} frame={frame} />} />
+        </Routes>
+        <Where />
+      </SettingsPlaceContext>
+    );
+    const view = render(draw(options.picked ?? null, options.selected === undefined ? TEAM_ID : options.selected), createI18n("ja", "UTC", () => NOW), `/t/${TEAM_ID}?item=members`);
+    // ヘッダーで選ぶと、選んでいるチームも替わる
+    return { ...view, select, pick: (picked: NonNullable<HeaderTeam["picked"]>) => view.rerender(draw(picked, picked.teamId)) };
+  }
+
+  const picker = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="team-select"]');
+  const openList = (host: HTMLElement) => click(picker(host)?.querySelector(".nd-menu-button"));
+  const chooseTeam = (host: HTMLElement, teamId: string) => {
+    openList(host);
+    click(picker(host)?.querySelector(`[data-team="${teamId}"]`));
+  };
+  const at = (host: HTMLElement) => `${where(host).dataset["path"]}${where(host).dataset["search"]}`;
+
+  it("チームが 1 つでも、一番上に名前と自分の役割を出し、一覧の末尾に「チームを作る」を置く。「すべてのチーム」は出さない", async () => {
+    const { host } = placed({ teams: ONE });
+    await rowsReady(host);
+    expect(picker(host)?.querySelector(".nd-menu-button")?.textContent).toBe("acmeオーナー");
+    openList(host);
+    expect([...picker(host)!.querySelectorAll("[data-team]")].map((b) => b.getAttribute("data-team"))).toEqual([TEAM_ID]);
+    expect(buttonNamed(picker(host)!.querySelector(".nd-menu-foot")!, "チームを作成")).toBeDefined();
+  });
+
+  it("設定の中でほかのチームを選ぶと、開いている項目を保ってそのチームへ移る", async () => {
+    const { host } = placed();
+    await rowsReady(host);
+    chooseTeam(host, TEAM_B);
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await rowsReady(host);
+    expect(picker(host)?.querySelector(".nd-menu-button")?.textContent).toBe("acme-labメンバー");
+  });
+
+  it("ヘッダーでチームを選ぶと、設定もそのチームへ移り、開いている項目を保つ", async () => {
+    const { host, pick } = placed();
+    await rowsReady(host);
+    pick({ teamId: TEAM_B, count: 1 });
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+  });
+
+  it("ヘッダーで「すべてのチーム」を選んでも、開いた時点に残っていた選びでも、設定は移らない", async () => {
+    const { host, pick } = placed({ picked: { teamId: TEAM_B, count: 1 } });
+    await rowsReady(host);
+    pick({ teamId: null, count: 2 });
+    await rowsReady(host);
+    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
+  });
+
+  it("設定でチームを替えると、ヘッダーもそのチームにする", async () => {
+    const { host, select } = placed({ selected: TEAM_ID });
+    await rowsReady(host);
+    expect(select).not.toHaveBeenCalled();
+    chooseTeam(host, TEAM_B);
+    await until(() => expect(select).toHaveBeenCalledWith(TEAM_B));
+  });
+
+  it("ヘッダーが「すべてのチーム」のときは、設定でチームを替えてもヘッダーを替えない", async () => {
+    const { host, select } = placed({ selected: null });
+    await rowsReady(host);
+    chooseTeam(host, TEAM_B);
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await rowsReady(host);
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("書きかけの入力があるときに設定で切り替えると、捨ててよいかを確かめ、やめれば留まり、捨てれば移る", async () => {
+    const { host } = placed();
+    await rowsReady(host);
+    type(section(host, "name").querySelector("input"), "acme-renamed");
+    chooseTeam(host, TEAM_B);
+    expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか");
+    click(dialogButton(host, "キャンセル"));
+    expect(dialog(host)).toBeNull();
+    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
+    chooseTeam(host, TEAM_B);
+    click(dialogButton(host, "捨てて切り替える"));
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+  });
+
+  it("書きかけの入力があるときにヘッダーで選ぶと、捨ててよいかを確かめ、やめればヘッダーを開いているチームへ戻す", async () => {
+    const { host, pick, select } = placed();
+    await rowsReady(host);
+    type(section(host, "name").querySelector("input"), "acme-renamed");
+    pick({ teamId: TEAM_B, count: 1 });
+    await until(() => expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか"));
+    click(dialogButton(host, "キャンセル"));
+    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
+    expect(select).toHaveBeenLastCalledWith(TEAM_ID);
+  });
+
+  it("書きかけの入力が無ければ、確かめずに移る", async () => {
+    const { host } = placed();
+    await rowsReady(host);
+    chooseTeam(host, TEAM_B);
+    expect(dialog(host)).toBeNull();
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+  });
+
+  it("つながらないときは、名前と役割を出したまま「チームを作る」を押せない", async () => {
+    net.online = false;
+    const { host } = placed({ teams: ONE });
+    await until(() => expect(picker(host)).not.toBeNull());
+    expect(picker(host)?.querySelector(".nd-menu-button")?.textContent).toBe("acmeオーナー");
+    openList(host);
+    expect(buttonNamed(picker(host)!.querySelector(".nd-menu-foot")!, "チームを作成")?.disabled).toBe(true);
   });
 });
 
@@ -616,20 +763,39 @@ describe("アプリに組み込んだチーム（R9）", () => {
     await shown(() => {
       expect(section(host, "seats")?.textContent).toContain("api-member");
       expect(section(host, "invitations").textContent).toContain("from-api@example.com");
-      expect(buttonNamed(host, "人を招く") !== undefined).toBe(role === "owner");
+      expect(buttonNamed(host, "メンバーを招待") !== undefined).toBe(role === "owner");
     });
     const name = section(host, "name");
     expect(name.querySelector("input")?.value ?? name.querySelector('[data-part="name"]')?.textContent).toBe("acme-from-api");
     expect(section(host, "seats").textContent).toContain("api-owner");
-    for (const action of ["名前を変える", "メンバーにする", "持ち主にする", "外す", "取り下げる"]) {
+    for (const action of ["名前を変更", "メンバーにする", "オーナーにする", "削除", "取り下げる"]) {
       expect(buttonNamed(host, action) !== undefined, action).toBe(role === "owner");
     }
     expect(calls).toEqual(expect.arrayContaining(["teams.get", "seats.list", "invitations.list"]));
   });
 
+  it("セットアップ（R18）の GitHub との接続から R9 へ進み、端末のデータを使えなくてもダイアログを出さずに始める（#687・#688）", async () => {
+    const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
+    const started = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };
+    const { host, calls } = await app("/setup", "owner", {
+      "github_installations.list": () => list([]),
+      "github_installations.start": () => ({ ok: true, item: started }),
+    });
+    const link = () => [...host.querySelectorAll<HTMLAnchorElement>('[data-setup-step="github"] a')].find((a) => a.textContent === "GitHub App 連携を設定する");
+    await shown(() => expect(link()).toBeDefined());
+    act(() => link()!.click());
+    await shown(() => expect(buttonNamed(host, "GitHub App インストール")).toBeDefined());
+    click(buttonNamed(host, "GitHub App インストール"));
+    // 端末の記録を持たない構成でも、2 回送っても結果が増えない操作は聞かずに送る
+    await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE }));
+    expect(calls.filter((c) => c === "github_installations.start")).toHaveLength(1);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    sessionStorage.clear();
+  });
+
   it("招待のリンクから開くと、招待を受けるだけを出し、チームの中身を読まない", async () => {
     const { host, calls } = await app(`/t/${TEAM_ID}?invitation=${INVITATION}`, "member");
-    await shown(() => expect(buttonNamed(host, "招待を受ける")).toBeDefined());
+    await shown(() => expect(buttonNamed(host, "招待を承認")).toBeDefined());
     expect(host.querySelector("[data-section]")).toBeNull();
     for (const action of MANAGE) expect(buttonNamed(host, action)).toBeUndefined();
     expect(calls.filter((c) => ["teams.get", "seats.list", "invitations.list"].includes(c))).toEqual([]);
@@ -647,7 +813,6 @@ describe("アプリに組み込んだチーム（R9）", () => {
         saved = true;
         return { ok: true, item: { version: 2 } };
       },
-      "delegations.list": () => list([]),
       "seats.update": () => LAST_OWNER_UPDATE,
       "invitations.accept": () => ({ ok: false, status: 409, reason: "invitation_expired" }),
     }, (locale) => kept.push(locale));
@@ -658,7 +823,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     choose(profile()!.querySelector("select"), "en");
     click(buttonNamed(profile()!, createTranslator("ja")("screens.me.profile.save")));
     await shown(() => expect(document.documentElement.lang).toBe("en"));
-    // 起動で読んだ自分の設定（ja）と、R14 で保存した言語（en）を端末に残す。読み直した R1 は残した en で開く（compose.test.ts）
+    // 起動で読んだアカウントの設定（ja）と、R14 で保存した言語（en）を端末に残す。読み直した R1 は残した en で開く（compose.test.ts）
     expect(kept).toEqual(["ja", "en"]);
     await shown(() => expect(buttonNamed(profile()!, en("screens.me.profile.save"))?.disabled).toBe(false));
     click(buttonNamed(profile()!, en("screens.me.profile.save")));
@@ -673,9 +838,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     await go(`/t/${TEAM_ID}?invitation=${INVITATION}`);
     await shown(() => expect(buttonNamed(host, en("screens.team.actions.acceptInvitation"))).toBeDefined());
     click(buttonNamed(host, en("screens.team.actions.acceptInvitation")));
-    // 端末の記録を持たない構成では、版の照合の無い書き込みは確認のダイアログを通してから送る
-    await shown(() => expect(dialogButton(host, en("write.blind.action"))).toBeDefined());
-    click(dialogButton(host, en("write.blind.action")));
+    // 招待の受け入れは 2 回送っても結果が増えないので、端末の記録を持たない構成でも聞かずに送る（press-check.ts）
     await shown(() => expect(alerts()).toContain(en("errors.reason.invitation_expired")));
 
     await go("/signin");

@@ -14,7 +14,6 @@ import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/a
 import {
   Function as CloudFrontFunction,
   Distribution,
-  type IDistribution,
   FunctionCode,
   FunctionEventType,
   FunctionRuntime,
@@ -23,6 +22,7 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
+import { DnsValidatedCertificate } from "aws-cdk-lib/aws-certificatemanager";
 import {
   CfnManagedLoginBranding,
   ManagedLoginVersion,
@@ -39,6 +39,8 @@ import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { type IKey, Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
 import { FilterCriteria, FilterRule, type IFunction, StartingPosition } from "aws-cdk-lib/aws-lambda";
+import { AaaaRecord, ARecord, HostedZone, type IHostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
+import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from "aws-cdk-lib/aws-s3";
@@ -66,9 +68,11 @@ import { Network } from "./network.ts";
 import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
+import { RELEASE_METADATA } from "./runtime-release.ts";
+import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
-import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
+import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -82,6 +86,8 @@ const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/m
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
+// 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
+const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 
@@ -125,6 +131,8 @@ export type AppStackProps = StackProps & {
   webDistPath: string;
   // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
   ndRuntimeBundlePath?: string;
+  // サービスのバージョンとコミットの番号。API が応答のヘッダで返す。省くと返さない
+  serviceVersion?: string;
 };
 
 export class AppStack extends Stack {
@@ -163,7 +171,7 @@ export class AppStack extends Stack {
     const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
     // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
     const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
-    // スプリント・レーン・枠の表と、進捗の事象の表（#6）
+    // 廃止したスプリントの表（#632）。関数は読み書きしないが、保存済みのデータを消さないために残す
     const sprints = new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
     const events = new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
     // 承認の依頼・資料・答えの表（#8）
@@ -172,9 +180,11 @@ export class AppStack extends Stack {
     const notices = new ServiceTable(this, "DbNotices", { purpose: "notices", names: s, stream: true });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
+    const secrets = addSecretStore(this, s);
 
-    const { webBucket, distribution } = this.addWeb(names);
-    const webOrigin = `https://${distribution.distributionDomainName}`;
+    const { webBucket, distribution } = this.addWeb(names, s.domain);
+    // 画面の出所。domain を書いた設置は独自のドメイン、無ければ CloudFront の既定の名前
+    const webOrigin = `https://${s.domain?.name ?? distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
     const { userPool, client, githubSecret } = this.addLogin(names, s.login, webOrigin);
@@ -184,7 +194,7 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency],
+      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, secrets.table],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
@@ -192,6 +202,8 @@ export class AppStack extends Stack {
       idps,
     });
 
+    fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
+    grantSecretEncrypt(fn, secrets.key);
     this.addGithubApp(names, s.github_app, fn);
     const notify = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users } });
     this.addNotificationTargets(names, fn, notify);
@@ -224,7 +236,7 @@ export class AppStack extends Stack {
       });
     }
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, lanes: { sprints, events, decisions, notices, teams, projects }, userFunction: fn });
+    this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, serviceVersion: props.serviceVersion });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -234,6 +246,8 @@ export class AppStack extends Stack {
       login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
       idps,
       ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
+      // 独自のドメインへ移した設置は、サインインの画面で、サインインと通知の端末の追加をし直す案内を出す
+      ...(s.domain ? { origin_moved: true as const } : {}),
     };
 
     new BucketDeployment(this, "WebDeployment", {
@@ -378,7 +392,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 19 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作・承認と止まった課題の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 36 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作・シークレットの 4 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
@@ -396,23 +410,26 @@ export class AppStack extends Stack {
     settings: Settings;
     api: HttpApi;
     webBucket: IBucket;
-    distribution: IDistribution;
+    webOrigin: string;
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
-    // レーンの割り当てと進みが読み書きする表（#6）
-    lanes: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
+    shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    // セッションへ渡すシークレット（#754）
+    secrets: SecretStore;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
+    serviceVersion: string | undefined;
   }): void {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
     const { names, settings: s, api, audit, userFunction } = props;
     const key = this.addLocalKey();
     const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
-    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
+    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, webOrigin: props.webOrigin, bundlePath: props.ndRuntimeBundlePath });
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
-    // 権限は表 local・記録を書く関数への表 audit の行の追加・レーンを書く関数への grantLanes の分にしか与えない
+    // 権限は表 local・記録を書く関数への表 audit の行の追加・承認と割り当てを書く関数への grantShared の分にしか与えない
     const limits = {
       LOCAL_MAX_STORED_BYTES: String(values.maxStoredBytes),
       LOCAL_MAX_REQUESTS_PER_MINUTE: String(values.maxRequestsPerMinute),
@@ -427,7 +444,8 @@ export class AppStack extends Stack {
     const apiFunction = this.addLocalFunction("MachineApiFunction", {
       functionName: names.machineApiFunction,
       entry: API_ENTRY,
-      environment: { ...environment, ...endpoint },
+      // 画面の URL は、共有文書の置き場の応答に載せる
+      environment: { ...environment, ...endpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin },
       table: local,
       key,
       audit,
@@ -446,17 +464,24 @@ export class AppStack extends Stack {
     key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
-    for (const fn of [apiFunction, purgeFunction]) this.grantLanes(fn, props.lanes);
+    for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
+    apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
+    if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
+    grantSecretDelivery(apiFunction, props.secrets);
+    // 表示している開発コンテナへ、持ち主が見られるプロジェクトの共有文書の置き場を渡す（apps/api/src/modules/local の devContainerDocumentPlaces）。席とプロジェクトを索引で引き、登録したリポジトリを読む
+    const [teamsArn, projectsArn] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teamsArn}/index/*`, projectsArn, `${projectsArn}/index/*`] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
-    const projects = props.lanes.projects.table;
+    const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
   }
 
-  // レーンの割り当て・進み・マシンを失ったときの書き込みの権限（apps/api/src/modules/sprints の machine.ts）。
-  // 承認の依頼は、待ちが解けたときの取り消しを同じトランザクションで書く。通知は行を足すだけ、チームは料金プランと席を読むだけ、プロジェクトは割り当ての照らしと動いているスプリントの数だけ
-  private grantLanes(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
+  // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
+  // 通知は行を足すだけ、チームは席を読むだけ、プロジェクトは割り当ての照らしだけ。
+  // sprints と events は使わなくなったが（#632）、権限の変更は画面と API の廃止と分けて反映するので、ここではまだ外さない
+  private grantShared(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
     grantTables(fn, [tables.sprints, tables.events, tables.decisions]);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [tables.teams.table.tableArn] }));
@@ -551,7 +576,7 @@ export class AppStack extends Stack {
 
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
   // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない
-  private addNdRuntimeDownload(props: { bucket: IBucket; distribution: IDistribution; bundlePath: string }): { url: string; sha256: string } {
+  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string } {
     let content: Buffer;
     try {
       content = readFileSync(props.bundlePath);
@@ -567,11 +592,16 @@ export class AppStack extends Stack {
       contentType: "text/javascript; charset=utf-8",
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
-    return { url: `https://${props.distribution.distributionDomainName}/${name}`, sha256 };
+    // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
+    const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
+    if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
+    this.addMetadata(RELEASE_METADATA, { version, sha256 });
+    return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 
-  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る
-  private addWeb(names: AppResourceNames) {
+  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る。domain があれば、
+  // 証明書・別名・ホストゾーンの A と AAAA も作り、関数は古い名前の要求を独自のドメインへ移す
+  private addWeb(names: AppResourceNames, domain: Settings["domain"]) {
     // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
     const webBucket = new Bucket(this, "WebBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
@@ -584,14 +614,16 @@ export class AppStack extends Stack {
     // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
     const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
       functionName: names.webRewriteFunction,
-      code: FunctionCode.fromInline(WEB_REWRITE_CODE),
+      code: FunctionCode.fromInline(domain ? webMoveCode(domain.name) : WEB_REWRITE_CODE),
       runtime: FunctionRuntime.JS_2_0,
       autoPublish: true,
     });
     // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
     // 配信の失敗が隠れるため（決定 141）
+    const zone = domain ? this.webHostedZone(domain) : undefined;
     const distribution = new Distribution(this, "WebDistribution", {
       comment: names.distributionComment,
+      ...(domain && zone ? { domainNames: [domain.name], certificate: this.addWebCertificate(domain, zone) } : {}),
       defaultRootObject: "index.html",
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
@@ -604,7 +636,35 @@ export class AppStack extends Stack {
         "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
       },
     });
+    if (domain && zone) this.addWebRecords(domain, zone, distribution);
     return { webBucket, distribution };
+  }
+
+  // 独自のドメインのホストゾーン。ゾーンの名前は資源に書かない（記録は末尾に . を付けた完全な名前で渡す）。
+  // CDK の証明書は、ゾーンの名前が証明書の名前を含むかを合成で照らすので、ゾーンの名前には画面のドメイン名を置く
+  private webHostedZone(domain: NonNullable<Settings["domain"]>): IHostedZone {
+    return HostedZone.fromHostedZoneAttributes(this, "WebHostedZone", { hostedZoneId: domain.hosted_zone_id, zoneName: domain.name });
+  }
+
+  // CloudFront の証明書は us-east-1 の ACM にしか置けない。アプリのスタックは別のリージョンに置くので、スタックの中の
+  // 関数（カスタムリソース）が us-east-1 へ証明書を求め、ホストゾーンに DNS の検証のレコードを書いて、発行を待つ。
+  // ディストリビューションは証明書の ARN を参照するので、証明書の発行の後に別名を付ける。domain を外すと、
+  // 別名を外した後に証明書と検証のレコードを消す
+  private addWebCertificate(domain: NonNullable<Settings["domain"]>, zone: IHostedZone) {
+    return new DnsValidatedCertificate(this, "WebCertificate", {
+      domainName: domain.name,
+      hostedZone: zone,
+      region: "us-east-1",
+      cleanupRoute53Records: true,
+    });
+  }
+
+  // 画面のドメイン名の A と AAAA のエイリアス。既にあるレコードは変えず、この名前のレコードだけを作る
+  private addWebRecords(domain: NonNullable<Settings["domain"]>, zone: IHostedZone, distribution: Distribution): void {
+    const target = RecordTarget.fromAlias(new CloudFrontTarget(distribution));
+    const recordName = `${domain.name}.`;
+    new ARecord(this, "WebAliasA", { zone, recordName, target });
+    new AaaaRecord(this, "WebAliasAaaa", { zone, recordName, target });
   }
 
   // Google と GitHub の secret の器・利用者プール・Google の IdP・画面のクライアントを作る。GitHub の IdP は

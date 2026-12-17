@@ -1,5 +1,5 @@
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
-import { LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
+import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
 import { SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
@@ -18,7 +18,7 @@ export type Seat = { readonly teamId: TeamId; readonly role: SeatRole };
 // チームに今割り当てたプロジェクト（本体を強い整合で読み直した値）
 export type TeamProject = { readonly projectId: ProjectId; readonly teamId: TeamId };
 
-// 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（閉じたら null）
+// 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（永久にアーカイブしたら null）
 export type Target =
   | { readonly kind: "project"; readonly projectId: ProjectId; readonly teamId: TeamId | null }
   | { readonly kind: "team"; readonly teamId: TeamId }
@@ -26,7 +26,7 @@ export type Target =
   // 今ある対象を指さない要素（作る操作・見える集まりで引く一覧）
   | { readonly kind: "none" };
 
-// ランナーか手元のマシンに今割り当てたレーン
+// ランナーに今割り当てた実行。lane の名前と読み手は、ホステッドを作る #372 が決め直すまで残す（今はどれも返さない）
 export type LaneAssignment = { readonly laneId: Id<"lane">; readonly projectId: ProjectId };
 
 // 割り当てを移す途中のプロジェクトの、移す先のチーム
@@ -34,7 +34,7 @@ export type TransferTarget = { readonly projectId: ProjectId; readonly toTeamId:
 
 export type RunnerOrMachine = Extract<Principal, { kind: "runner" } | { kind: "machine" }>;
 
-// 読み手（ポート）。中身は表の持ち主の子が apps/api/src/modules/ に書く（seatsOf は #4、laneOf は #6、isHumanOnlyItem は projects.update を #5、
+// 読み手（ポート）。中身は表の持ち主の子が apps/api/src/modules/ に書く（seatsOf は #4、laneOf は #372、isHumanOnlyItem は projects.update を #5、
 // projectsOfTeams・projectOfTarget は #5、transferTargetOf は #285）。どれも、見えるべきでないものを返さない
 // （索引の候補は表の本体を強い整合で読み直し、今も成り立つものだけを返す。迷うときは見せない）
 export type ScopeReader = {
@@ -44,7 +44,7 @@ export type ScopeReader = {
   projectsOfTeams(teamIds: readonly TeamId[]): Promise<readonly TeamProject[]>;
   // 要素の対象。ID の形が操作と合わない・対象が無いときは null
   projectOfTarget(op: OperationDef, item: unknown): Promise<Target | null>;
-  // ランナーか手元のマシンに今割り当てたレーン（レーンの行を強い整合で読む）
+  // ランナーか手元のマシンに今割り当てた実行（実行の行を強い整合で読む）
   laneOf(principal: RunnerOrMachine): Promise<readonly LaneAssignment[]>;
   // 要素が、割り当てを移す途中のプロジェクトの名前だけを読む要素なら、その移す先。ほかは null
   transferTargetOf(op: OperationDef, item: unknown): Promise<TransferTarget | null>;
@@ -67,6 +67,9 @@ const HUMAN_ONLY: ItemAuthz = Object.freeze({ decision: "deny", status: 403, rea
 
 const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
 
+// 委任には在ることも見せない操作。要求全体の 403 でなく、要素ごとの 404 で断る
+const HIDDEN_SET: ReadonlySet<string> = new Set(HIDDEN_FROM_DELEGATION);
+
 const DELEGATION_RANK: Record<DelegationKind, number> = { read: 0, run: 1, manage: 2 };
 
 async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<{ seats: Map<TeamId, SeatRole>; visible: Set<ProjectId> }> {
@@ -79,7 +82,7 @@ async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<{ seats
 
 async function laneProjects(principal: RunnerOrMachine, scope: ScopeReader): Promise<Set<ProjectId>> {
   const lanes = await scope.laneOf(principal);
-  // ランナーは自分のレーンの、token に結んだプロジェクトだけ
+  // ランナーは自分の実行の、token に結んだプロジェクトだけ
   const mine = principal.kind === "runner" ? lanes.filter((l) => l.laneId === principal.laneId && l.projectId === principal.projectId) : lanes;
   return new Set(mine.map((l) => l.projectId));
 }
@@ -174,7 +177,7 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
       // そのチームに割り当てたプロジェクトの全部に及ぶ（月の使った額・上限額・既定の実行の設定など）ため、チームに今割り当てた
       // プロジェクトが 1 件以上あり、その全部が委任の範囲に入るときだけ通す。1 つでも範囲の外にあるとき、0 件のときは、存在しない
       // ときと同じに扱う（1 つのプロジェクトに絞った委任が、範囲の外のプロジェクトも合わせたチームの値を読めないように。0 件の
-      // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・閉じたプロジェクトのその月の額も
+      // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・永久にアーカイブしたプロジェクトのその月の額も
       // 合計に入る。Value 9）
       if (view.principal.kind === "delegation") {
         const assigned = (await scope.projectsOfTeams([target.teamId])).filter((p) => p.teamId === target.teamId);
@@ -201,6 +204,10 @@ async function itemAuthz(principal: Principal, view: View, op: OperationDef, ite
 }
 
 export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger): Promise<AuthzDecision> {
+  if (principal.kind === "delegation" && HIDDEN_SET.has(op.name)) {
+    log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: items.length, reasons: ["not_found"] });
+    return { items: items.map(() => NOT_FOUND) };
+  }
   const reject = requestReject(principal, op);
   if (reject !== null) {
     log?.info("認可で要求全体を断った", { operation: op.name, principal: principal.kind, items: items.length, reason: reject });

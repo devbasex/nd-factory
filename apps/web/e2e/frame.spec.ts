@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { hiddenFocus, overflowingLabels } from "./support/measure.ts";
 
 // 枠の動き（docs/nd-factory/detail/web-routes.md の「ナビゲーション」と web-foundation.md の「端末の幅」）。
 // キーボードでの移動・下端の帯・設定の区分のタブ・横にしたスマートフォン
@@ -25,7 +26,8 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 
 test("キーボードだけで、チームの切り替え・セッションの一覧・設定へ移れ、どの面でも横にはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
-  await expect(rows(page)).toHaveCount(2);
+  // 会話 2 つと、会話のまだ無いセッション 2 つ（動いているものと準備の途中）。止まった 2 つは畳んである
+  await expect(rows(page)).toHaveCount(4);
   expect(await fits(page)).toBe(true);
 
   // チームの切り替え。Escape で閉じると、ボタンへ戻る
@@ -42,10 +44,12 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await page.keyboard.press("Enter");
   await expect(button).toHaveText("acme");
   await expect(button).toBeFocused();
-  await expect(rows(page)).toHaveCount(0);
-  await tabTo(page, page.getByRole("button", { name: "すべてのチームを出す" }));
-  await page.keyboard.press("Enter");
+  // 会話はチームが分からず、セッションのコンテナはプロジェクトのリポジトリから分かる
   await expect(rows(page)).toHaveCount(2);
+  await tabTo(page, page.getByRole("button", { name: "すべてのチームを表示" }));
+  expect(await overflowingLabels(page)).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(4);
 
   // 一覧の行から会話を開く
   await page.locator(".nd-skip").focus();
@@ -60,12 +64,12 @@ test("キーボードだけで、チームの切り替え・セッションの�
     await page.locator(".nd-skip").focus();
     await tabTo(page, page.locator('[data-nav="list"]'));
     await page.keyboard.press("Enter");
-    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page)).toHaveCount(4);
   }
   await page.locator(".nd-skip").focus();
   await tabTo(page, account(page).locator("> button"));
   await page.keyboard.press("Enter");
-  await tabTo(page, account(page).getByRole("link", { name: "設定" }));
+  await tabTo(page, account(page).getByRole("link", { name: /^設定/ }));
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${DUMMY}/me`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
@@ -85,17 +89,17 @@ test("下端の帯に、つながりとマシンの起動中の数を出し、�
   await page.goto(`${DUMMY}/`);
   const bar = page.locator(".nd-bar");
   await expect(bar.locator('[data-fact="connection"]')).toContainText("接続中");
-  await expect(bar.locator('[data-fact="machine"]').first()).toHaveText("acme-pc-1 起動中 2");
+  await expect(bar.locator('[data-fact="machine"]').first()).toHaveText("acme-pc-1 起動中 4");
   await context.setOffline(true);
-  await expect(bar.locator("[data-fact]")).toHaveText(["○ つながっていません"]);
+  await expect(bar.locator("[data-fact]")).toHaveText(["○ オフライン"]);
 });
 
-test("設定の 3 つの区分をタブで行き来し、今の区分に印を付ける（#621）", async ({ page }) => {
+test("設定の 4 つの区分をタブで行き来し、今の区分に印を付ける（#621）", async ({ page }) => {
   const tabs = page.locator(".nd-settings-tabs a");
   await page.goto(`${DUMMY}${TEAM_PATH}`);
   await expect(page.locator('main [data-state="loading"]')).toHaveCount(0);
-  await expect(tabs).toHaveText([/^自分/, /^自分のマシン/, /^チーム/]);
-  expect(await tabs.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual(["/me", "/me/machines", TEAM_PATH]);
+  await expect(tabs).toHaveText([/^アカウント/, /^所有PC/, /^チーム/, /^ndf設定/]);
+  expect(await tabs.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual(["/me", "/me/machines", TEAM_PATH, "/me/ndf-settings"]);
   await expect(page.locator('.nd-settings-tabs [aria-current="page"]')).toHaveAttribute("data-tab", "team");
   await tabs.nth(1).click();
   await expect(page).toHaveURL(`${DUMMY}/me/machines`);
@@ -109,7 +113,6 @@ test("設定の 3 つの区分をタブで行き来し、今の区分に印を�
 test("やめた設定の URL は、設定の「チーム」の項目へ移して開く（#621）", async ({ page }) => {
   const opened = (item: string) => page.locator(`[data-item="${item}"] > button`);
   for (const [old, item] of [
-    [`/t/${TEAM_A}/usage`, "usage"],
     [`/t/${TEAM_A}/audit`, "audit"],
     [`/t/${TEAM_A}/projects/new`, "projects"],
     [`/p/${PROJECT_A}/settings`, "projects"],
@@ -118,6 +121,9 @@ test("やめた設定の URL は、設定の「チーム」の項目へ移して
     await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?.*item=${item}`));
     await expect(opened(item)).toHaveAttribute("aria-expanded", "true");
   }
+  // 利用量と上限は、サーバーの側ができるまで項目を出さない（#958）。移す先の URL は変えない
+  await page.goto(`${DUMMY}/t/${TEAM_A}/usage`);
+  await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}?item=usage`);
   await page.goto(`${DUMMY}/t/${TEAM_A}/execution`);
   await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}`);
 });
@@ -136,32 +142,6 @@ test("スマートフォンの幅では、ヘッダーが 1 行に収まり、�
   }
 });
 
-// Tab で順に送り、フォーカスした要素が固定の帯の下に隠れていれば返す（WCAG 2.4.11）。帯の中の要素は除く
-async function hiddenFocus(page: Page): Promise<string[]> {
-  const hidden: string[] = [];
-  await page.locator("main").focus();
-  for (let i = 0; i < 80; i += 1) {
-    await page.keyboard.press("Tab");
-    const found = await page.evaluate(() => {
-      const el = document.activeElement;
-      if (el === null || el.closest("main") === null) return "end";
-      const bars = ".nd-header, .nd-bar, .nd-answer-bar, .nd-chat-dock, .nd-local-head";
-      if (el.closest(bars) !== null) return null;
-      const box = el.getBoundingClientRect();
-      const covered = [...document.querySelectorAll(bars)].some((bar) => {
-        const b = bar.getBoundingClientRect();
-        const fixed = ["fixed", "sticky"].includes(getComputedStyle(bar).position);
-        return fixed && b.height > 0 && box.bottom > b.top + 1 && box.top < b.bottom && box.right > b.left && box.left < b.right;
-      });
-      const name = `${el.tagName} ${(el.textContent ?? "").trim().slice(0, 30)}`;
-      return covered || box.bottom > innerHeight + 1 ? name : null;
-    });
-    if (found === "end") break;
-    if (found !== null) hidden.push(found);
-  }
-  return hidden;
-}
-
 const FOCUS_PATHS = [
   "/",
   "/approvals",
@@ -170,7 +150,7 @@ const FOCUS_PATHS = [
   "/me/machines",
   `/p/${PROJECT_A}/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002`,
   TEAM_PATH,
-  "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1",
+  "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1",
 ];
 
 for (const path of FOCUS_PATHS) {

@@ -12,8 +12,12 @@
   --color-header-text: #f9fafb;
   --color-header-muted: #d6d3cb;
   --color-header-border: #55534d;
+  --color-primary-soft: #f6e6dd;
   --color-primary-bg: #b04f2c;
   --color-primary-text: #ffffff;
+  --color-danger-bg: #cf222e;
+  --color-danger-text: #ffffff;
+  --color-danger-border: #cf222e;
   --color-focus: #2563eb;
   --color-tone-waiting-bg: #dcfce7;
   --color-tone-waiting-text: #14532d;
@@ -32,6 +36,12 @@
   --color-tone-approve-bg: #166534;
   --color-tone-approve-text: #ffffff;
   --color-link: #9c4424;
+  --color-brand-google-bg: #ffffff;
+  --color-brand-google-text: #1f1f1f;
+  --color-brand-google-border: #747775;
+  --color-brand-github-bg: #1f2328;
+  --color-brand-github-text: #ffffff;
+  --color-brand-github-border: #1f2328;
   --font-size-body: 0.875rem;
   --font-size-note: 0.75rem;
   --font-size-section: 1rem;
@@ -54,8 +64,11 @@
   --size-side: 270px;
   --size-content-max: 1200px;
   --size-field-max: 32rem;
+  --size-chat-min: 400px;
   --size-chat-max: 720px;
   --size-panel: 360px;
+  --size-panel-min: 280px;
+  --size-card-max: 400px;
   --motion-color: 120ms;
   --motion-dialog: 180ms;
 }
@@ -73,8 +86,12 @@
     --color-header-text: #f9fafb;
     --color-header-muted: #d6d3cb;
     --color-header-border: #55534d;
+    --color-primary-soft: #45332b;
     --color-primary-bg: #eb9a7b;
     --color-primary-text: #262624;
+    --color-danger-bg: #d1302d;
+    --color-danger-text: #ffffff;
+    --color-danger-border: #f85149;
     --color-focus: #93c5fd;
     --color-tone-waiting-bg: #14532d;
     --color-tone-waiting-text: #dcfce7;
@@ -93,5 +110,11 @@
     --color-tone-approve-bg: #86efac;
     --color-tone-approve-text: #14161c;
     --color-link: #eb9a7b;
+    --color-brand-google-bg: #131314;
+    --color-brand-google-text: #e3e3e3;
+    --color-brand-google-border: #8e918f;
+    --color-brand-github-bg: #000000;
+    --color-brand-github-text: #ffffff;
+    --color-brand-github-border: #8e918f;
   }
 }

@@ -51,6 +51,17 @@ describe("createSession", () => {
     expect(JSON.parse(String(init?.body))).toEqual([{ idempotency_key: KEY }]);
   });
 
+  it("初めて見るログインの 409 first_signin は、失敗のログを出さずに first_signin を返す。startNew では start_new を送る（#720）", async () => {
+    warn.mockClear();
+    const refused = respond(200, [{ ok: false, status: 409, reason: "first_signin" }]);
+    await expect(createSession(API, "tok", KEY, refused)).resolves.toEqual({ kind: "first_signin" });
+    expect(warn).not.toHaveBeenCalled();
+
+    const fetchFn = respond(200, OK);
+    await expect(createSession(API, "tok", KEY, fetchFn, true)).resolves.toEqual({ kind: "ok", userId: SAMPLE_SELF_ID });
+    expect(JSON.parse(String(fetchFn.mock.calls[0]![1]?.body))).toEqual([{ idempotency_key: KEY, start_new: true }]);
+  });
+
   it("同じ冪等キーの送り直しは、同じ本文を送る", async () => {
     const fetchFn = vi.fn<typeof fetch>(
       async () => new Response(JSON.stringify(OK), { status: 200 }),

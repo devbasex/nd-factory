@@ -26,21 +26,29 @@ const SHAPED: readonly string[] = [
   "approvals.list",
   "approvals.get",
   "approvals.answer",
-  "stopped_issues.list",
-  "sprints.list",
   "projects.get",
   "projects.create",
   "projects.update",
+  "shared_document_places.update",
   "github_installations.list",
   "github_installations.start",
   "github_installations.verify",
   "github_installations.link",
   "repositories.list",
+  "repositories.get",
   "repositories.add",
+  "repositories.update",
   "repositories.remove",
+  "documents.list",
+  "documents.get",
+  "documents.search",
+  "documents.history",
+  "work_repositories.create",
+  "themes.list",
+  "themes.get",
   "project_transfers.create",
   "project_transfers.delete",
-  "projects.close",
+  "projects.archive",
   "teams.get",
   "teams.create",
   "teams.update",
@@ -54,16 +62,13 @@ const SHAPED: readonly string[] = [
   "invitations.delete",
   "project_transfers.list",
   "project_transfers.accept",
-  "sprints.get",
-  "lanes.list",
-  "progress_events.list",
   "usage_records.list",
-  "sprints.cancel",
-  "lanes.resume",
   "issue_candidates.list",
   "usage.get",
   "execution_settings.get",
-  "sprints.create",
+  "allowed_domains.list",
+  "allowed_domains.create",
+  "allowed_domains.delete",
   "notices.list",
   "notices.mark_read",
   "notification_targets.list",
@@ -85,25 +90,47 @@ const SHAPED: readonly string[] = [
   "machines.delete",
   "machine_teams.update",
   "machine_concurrency.update",
+  "machine_runtime.update",
+  "machine_auto_update.update",
   "machine_registrations.get",
   "machine_registrations.create",
+  "machine_registrations.confirm_code",
   "machine_downloads.list",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
+  "local_inputs.interrupt",
   "session_containers.list",
   "session_queues.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.delete",
+  "session_runs.continue",
+  "session_runs.dismiss",
+  "consultations.create",
+  "consultations.push",
   "ndf_auths.get",
+  "ndf_auths.delete",
+  "ndf_auths.update",
   "ndf_auth_logins.create",
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
+  "dev_containers.list",
+  "dev_containers.update",
+  "ndf_settings.list",
+  "ndf_setting_changes.get",
+  "ndf_setting_changes.create",
+  "ndf_setting_changes.withdraw",
+  "ndf_setting_pulls.create",
+  "secrets.list",
+  "secrets.create",
+  "secrets.update",
+  "secrets.delete",
+  "session_secrets.list",
+  "given_secrets.list",
   "spend_caps.update",
   "audit_records.list",
 ];
@@ -181,12 +208,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 100 と自分向けの 24 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(100);
-    expect(SELF_ROUTES).toHaveLength(24);
-    expect(userOps).toHaveLength(100);
-    expect(selfOps).toHaveLength(24);
-    expect(OPERATIONS).toHaveLength(124);
+  it("利用者向けの 127 と自分向けの 29 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(127);
+    expect(SELF_ROUTES).toHaveLength(29);
+    expect(userOps).toHaveLength(127);
+    expect(selfOps).toHaveLength(29);
+    expect(OPERATIONS).toHaveLength(156);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -227,11 +254,11 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）
-  it("F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）と止まった実行の操作（#865）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F39 は ndf設定を読む操作（#752）、F40 は開発コンテナの一覧を読む操作（#792）、F43 は仕事のリポジトリの登録とテーマを読む操作（#813）、F44 はシークレットの操作（#754）
+  it("やめた F9・F10・F13 を除く F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
-    for (const n of [...Array.from({ length: 20 }, (_, i) => i + 1), 24, 25]) expect(features.has(`F${n}`)).toBe(true);
-    expect([...features].every((f) => /^F([1-9]|1\d|20|24|25|27|28|30|31|33|34|35)$/.test(f))).toBe(true);
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15, 16, 17, 18, 19, 20, 24, 25]) expect(features.has(`F${n}`)).toBe(true);
+    expect([...features].every((f) => /^F([1-8]|1[124-9]|20|24|25|27|28|30|31|33|34|35|38|39|40|43|44)$/.test(f))).toBe(true);
   });
 
   it("読み出しのツールは表にある、`human_only` でない読む操作を指す", () => {
@@ -274,10 +301,10 @@ describe("OPERATIONS", () => {
     expect([isPending(pending.item), isPending(pending.result)]).toEqual([true, true]);
   });
 
-  it("全部か無かは projects.create（6）と repositories.add（19）だけ", () => {
+  it("全部か無かは projects.create（5）と repositories.add（19）だけ", () => {
     const marked = OPERATIONS.filter((op) => op.allOrNothing !== null).map((op) => [op.name, op.allOrNothing?.maxItems]);
     expect(marked).toEqual([
-      ["projects.create", 6],
+      ["projects.create", 5],
       ["repositories.add", 19],
     ]);
   });
@@ -301,15 +328,18 @@ describe("OPERATIONS", () => {
       "invitations.delete",
       "projects.create",
       "projects.update",
+      "shared_document_places.update",
       "github_installations.start",
       "github_installations.verify",
       "github_installations.link",
       "repositories.add",
+      "repositories.update",
       "repositories.remove",
       "project_transfers.create",
       "project_transfers.accept",
       "project_transfers.delete",
-      "projects.close",
+      "projects.archive",
+      "work_repositories.create",
       "execution_settings.update",
       "model_keys.create",
       "model_keys.delete",
@@ -347,16 +377,30 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "spend_caps.update": ["team_id"],
   "local_inputs.create": "item",
   "local_inputs.withdraw": ["input_id"],
+  "local_inputs.interrupt": "item",
   "machine_teams.update": ["machine_id", "team_id"],
   "machine_concurrency.update": ["machine_id"],
+  "machine_runtime.update": ["machine_id"],
+  "machine_auto_update.update": ["machine_id"],
+  "dev_containers.update": ["machine_id", "docker_container_id"],
   "session_containers.create": "item",
   "machine_registrations.create": "item",
+  "machine_registrations.confirm_code": ["machine_id"],
   "session_containers.stop": ["session_id"],
   "session_containers.resume": ["session_id"],
   "session_containers.delete": ["session_id"],
+  "session_runs.continue": ["session_id", "issue"],
+  "session_runs.dismiss": ["session_id", "issue"],
+  "consultations.create": "item",
+  "consultations.push": ["session_id"],
+  "ndf_auths.delete": "item",
+  "ndf_auths.update": ["machine_id", "kind", "name"],
   "ndf_auth_logins.create": "item",
   "ndf_auth_logins.code": ["login_id"],
   "ndf_auth_logins.cancel": ["login_id"],
+  "ndf_setting_changes.create": ["machine_id", "scope", "key"],
+  "ndf_setting_changes.withdraw": ["machine_id", "change_id"],
+  "ndf_setting_pulls.create": ["machine_id", "place"],
   "teams.update": ["team_id"],
   "invitations.accept": ["invitation_id"],
   "invitations.delete": ["invitation_id"],
@@ -372,21 +416,23 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "organizer_messages.withdraw": ["message_id"],
   "organizers.close": ["organizer_id"],
   "organizers.resume": ["organizer_id"],
-  "projects.close": ["project_id"],
+  "projects.archive": ["project_id"],
   "projects.update": ["project_id"],
+  "shared_document_places.update": ["project_id"],
   "project_transfers.create": ["project_id"],
   "project_transfers.accept": ["transfer_id"],
   "project_transfers.delete": ["transfer_id"],
   "repositories.remove": ["repo_id"],
+  "repositories.update": ["repo_id"],
   "seats.delete": ["team_id", "user_id"],
   "seats.update": ["team_id", "user_id"],
   "seats.leave": ["team_id"],
-  "sprints.cancel": ["sprint_id"],
-  "lanes.resume": ["lane_id"],
   "delegations.create": "item",
   "sessions.create": "item",
   "sessions.delete": "item",
   "users.update": ["version"],
+  "allowed_domains.create": ["domain"],
+  "allowed_domains.delete": ["domain"],
   "login_links.create": "item",
   "logins.create": "item",
   "invitations.create": "item",
@@ -398,8 +444,11 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "github_installations.verify": "item",
   "github_installations.link": "item",
   "repositories.add": "item",
-  "sprints.create": "item",
   "teams.create": "item",
+  "work_repositories.create": "item",
+  "secrets.create": "item",
+  "secrets.update": ["secret_id"],
+  "secrets.delete": ["secret_id"],
 };
 
 // アイテムの形の枝（オブジェクトか、オブジェクトの和の選択肢）
@@ -419,9 +468,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 59 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 78 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(59);
+    expect(shapedWrites).toHaveLength(78);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });
@@ -447,9 +496,9 @@ describe("operationByName・operationByRoute", () => {
   });
 
   it("表に無い名前と経路は undefined", () => {
-    expect(operationByName("sprints.delete")).toBeUndefined();
+    expect(operationByName("projects.delete")).toBeUndefined();
     expect(operationByRoute("/v1/sessions")).toBeUndefined();
-    expect(operationByRoute("/v1/sprints/get/")).toBeUndefined();
+    expect(operationByRoute("/v1/projects/get/")).toBeUndefined();
   });
 });
 

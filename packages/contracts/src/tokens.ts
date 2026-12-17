@@ -27,17 +27,18 @@ export const registrationCode = z.string().regex(tokenPattern("ndfr", "usr", "mc
 // nd-factory 自身が Ed25519 で署名する JWT（ランナー）の主張の形。発行するのはランナーの起こし（#6）で、
 // 照らすのは core の authenticate（照らしの関数は core に置く）。両方が同じ形を読むよう、形はここだけに置く。
 // aud（宛先）・exp（期限、UNIX の秒）・token_use（経路ごとの用途）・sub・project_id・generation を持つ。
+// lane の語（宛先・用途・sub の ID の頭）は、ホステッドの 1 回の実行を指す。スプリントとレーンの廃止（#632）とは別の作りで、形はホステッドを作る #372 が決め直す。
 // DB セットアップ関数は HTTP のルートを持たず非同期で呼ばれるため、token を持たない（#13 に合わせて外した）。
 // 主張の追加（iat など）は拒まない。JSON Schema で表せる形だけで書く
 
 export const RUNNER_AUDIENCE = "lane";
 
-// ランナーの token の用途。引き換えの経路だけ exchange、ほかはレーンの token の lane
+// ランナーの token の用途。引き換えの経路だけ exchange、ほかは実行の token の lane
 export const RUNNER_TOKEN_USES = ["exchange", "lane"] as const;
 
 const expiresAtSeconds = z.number();
 
-// sub はレーンの ID、generation は割り当ての世代の番号
+// sub は実行の ID、generation は割り当ての世代の番号
 export const runnerTokenClaims = z.object({
   aud: z.literal(RUNNER_AUDIENCE),
   exp: expiresAtSeconds,

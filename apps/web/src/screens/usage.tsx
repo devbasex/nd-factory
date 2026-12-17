@@ -1,11 +1,10 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { generatePath, Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { planKey, reasonKey } from "../i18n/translate.ts";
-import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
@@ -19,11 +18,11 @@ import { minorDigitsOf } from "./shared/currency.ts";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 
-// 設定の「チーム」（R9）の利用量と上限の項目。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（スプリントごと、新しい順）を出し、
+// 設定の「チーム」（R9）の利用量と上限の項目。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（Issue ごと、新しい順）を出し、
 // 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「画面の決まり」）。オフラインでは「読めない」画面。
-// 上限額を今月の使った額より小さくして保存するときは、確認のダイアログで、この後スプリントを始められなくなることを出す
+// 上限額を今月の使った額より小さくして保存するときは、確認のダイアログで、この後セッションを始められなくなることを出す
 
 type Usage = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>>, { ok: true }>["item"];
 type UsageRecord = ListRow<"usage_records.list">;
@@ -44,23 +43,18 @@ function minorOf(text: string, currency: string): number | null {
   return Number(whole) * 10 ** digits + Number(fraction.padEnd(digits, "0") || "0");
 }
 
-// 費用の記録をスプリントごとにまとめる。額は通貨ごとに最小単位で足し、最後の記録が新しいスプリントから並べる
-type SprintCost = { sprintId: string; projectId: string; last: string; totals: Money[] };
-function costsBySprint(records: readonly UsageRecord[]): SprintCost[] {
-  const groups = new Map<string, { projectId: string; last: string; sums: Map<string, number> }>();
+// 費用の記録を Issue ごとにまとめる。額は通貨ごとに最小単位で足し、最後の記録が新しい Issue から並べる
+type IssueCost = { issue: string; last: string; totals: Money[] };
+function costsByIssue(records: readonly UsageRecord[]): IssueCost[] {
+  const groups = new Map<string, { last: string; sums: Map<string, number> }>();
   for (const r of records) {
-    const g = groups.get(r.sprint_id) ?? { projectId: r.project_id, last: r.occurred_at, sums: new Map<string, number>() };
+    const g = groups.get(r.issue) ?? { last: r.occurred_at, sums: new Map<string, number>() };
     if (r.occurred_at > g.last) g.last = r.occurred_at;
     g.sums.set(r.amount.currency, (g.sums.get(r.amount.currency) ?? 0) + r.amount.amount_minor);
-    groups.set(r.sprint_id, g);
+    groups.set(r.issue, g);
   }
   return [...groups]
-    .map(([sprintId, g]) => ({
-      sprintId,
-      projectId: g.projectId,
-      last: g.last,
-      totals: [...g.sums].map(([currency, amount_minor]) => ({ amount_minor, currency })),
-    }))
+    .map(([issue, g]) => ({ issue, last: g.last, totals: [...g.sums].map(([currency, amount_minor]) => ({ amount_minor, currency })) }))
     .sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
 }
 
@@ -112,14 +106,14 @@ function CapForm({ usage, action, online }: { usage: Usage; action: SettingsActi
     const checked = errorsOf(CAP, { amount });
     setErrors(checked.errors ?? {});
     if (checked.errors !== null || amount === undefined) return;
-    // 使った額より小さい上限額は、この後スプリントを始められなくなるので、確認してから保存する
+    // 使った額より小さい上限額は、この後セッションを始められなくなるので、確認してから保存する
     if (amount < usage.used.amount_minor) setBelow(amount);
     else save(amount);
   };
   return (
     <section aria-label={t("screens.usage.sections.cap")} data-section="cap">
       <h2>{t("screens.usage.sections.cap")}</h2>
-      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} />
+      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} {...(usage.cap === null ? {} : { saved: String(major(usage.cap)) })} />
       <p className="nd-note">{t("screens.usage.items.currency", { currency })}</p>
       <p>
         <Button needsConnection={!online} disabled={action.busy} onClick={submit}>
@@ -140,7 +134,7 @@ function CapForm({ usage, action, online }: { usage: Usage; action: SettingsActi
 
 type RecordsProps = { client: RouteScreenProps<"R9">["client"]; io: RouteScreenProps<"R9">["io"]; projects: readonly string[]; returnTo: string };
 
-// 費用の記録。チームに今割り当てたプロジェクトを指して新しい順に読み、下で古い分を読み足す。読み足した分もスプリントごとにまとめ直す
+// 費用の記録。チームに今割り当てたプロジェクトを指して新しい順に読み、下で古い分を読み足す。読み足した分も Issue ごとにまとめ直す
 function RecordsList({ client, io, projects, returnTo }: RecordsProps) {
   const key = projects.join(",");
   const spec = useMemo(
@@ -154,10 +148,10 @@ function RecordsList({ client, io, projects, returnTo }: RecordsProps) {
   );
   const read = useScreenRead(spec, client, io);
   const rows = rowsOf(read);
-  return <RecordsSection records={Array.isArray(rows) ? costsBySprint(rows) : rows} loadMore={read.loadMore} />;
+  return <RecordsSection records={Array.isArray(rows) ? costsByIssue(rows) : rows} loadMore={read.loadMore} />;
 }
 
-function RecordsSection({ records, loadMore }: { records: SprintCost[] | "loading" | "unread"; loadMore: (() => void) | null }) {
+function RecordsSection({ records, loadMore }: { records: IssueCost[] | "loading" | "unread"; loadMore: (() => void) | null }) {
   const { t } = useI18n();
   return (
     <section aria-label={t("screens.usage.sections.records")} data-section="records">
@@ -165,15 +159,14 @@ function RecordsSection({ records, loadMore }: { records: SprintCost[] | "loadin
       <ListState rows={records} emptyKey="screens.usage.empty.records" unreadKey="screens.usage.items.unread">
         {Array.isArray(records) &&
           records.map((c) => (
-            <li key={c.sprintId} data-sprint={c.sprintId}>
-              <Link className="nd-queue-row" to={generatePath(routePath("R5"), { projectId: c.projectId, sprintId: c.sprintId })}>
-                <span>
-                  {c.totals.map((m) => (
-                    <Amount key={m.currency} money={m} />
-                  ))}
-                </span>
-                <TimeText iso={c.last} mode="absolute" />
-              </Link>
+            <li key={c.issue} className="nd-queue-row" data-issue={c.issue}>
+              <span>{c.issue}</span>
+              <span>
+                {c.totals.map((m) => (
+                  <Amount key={m.currency} money={m} />
+                ))}
+              </span>
+              <TimeText iso={c.last} mode="absolute" />
             </li>
           ))}
       </ListState>
@@ -254,7 +247,7 @@ export function UsageScreen({ client, io, frame, params, onSummary }: RouteScree
   return (
     <>
       {body}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

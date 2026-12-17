@@ -26,7 +26,7 @@ function noDuplicates(file: string, what: string, values: readonly (string | num
 
 // 再試行の方針。呼び出しの種類ごとのライブラリの設定の形で持ち、待ちの計算はライブラリの組み込みに任せる（決定 13）
 
-export const RETRY_POLICY_NAMES = ["dynamodb", "aws-control", "dynamodb-transaction", "http-github", "http-notify", "runner-to-api", "http-idp-keys"] as const;
+export const RETRY_POLICY_NAMES = ["dynamodb", "aws-control", "dynamodb-transaction", "http-github", "http-notify", "http-github-read", "runner-to-api", "http-idp-keys"] as const;
 
 export type RetryPolicyName = (typeof RETRY_POLICY_NAMES)[number];
 
@@ -66,6 +66,7 @@ const retryPolicies = z.strictObject({
   "dynamodb-transaction": transactionPolicy,
   "http-github": httpPolicy,
   "http-notify": httpPolicy,
+  "http-github-read": httpPolicy,
   "runner-to-api": httpPolicy,
   "http-idp-keys": jwksPolicy,
 } satisfies Record<RetryPolicyName, z.ZodType<RetryPolicy>>);

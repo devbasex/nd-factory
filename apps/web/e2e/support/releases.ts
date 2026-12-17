@@ -56,16 +56,20 @@ export type Delivery = {
   config(apiUrl: string | null): void;
   // 次の 1 回だけ値を返し、その後は 503 にする
   configOnce(): void;
+  // /config.json の要求を受けたまま、答えない
+  configHang(): void;
   // 接続を切って、つながらない端末にする
   down(): void;
   close(): Promise<void>;
 };
 
-export async function serve(first: Release): Promise<Delivery> {
+// loginReady は、画面の設定の値の login_ready（サインインして使う試験で真にする）
+export async function serve(first: Release, { loginReady = false } = {}): Promise<Delivery> {
   let release = first;
   let apiUrl: string | null = "https://api.example.com";
   let down = false;
   let once = false;
+  let hang = false;
 
   const server = createServer((request, response) => {
     if (down) return void request.socket.destroy();
@@ -75,12 +79,13 @@ export async function serve(first: Release): Promise<Delivery> {
       response.end(body);
     };
     if (path === "/config.json") {
+      if (hang) return;
       if (apiUrl === null) return send(503, "text/plain", "unavailable");
       const value = {
         api_url: apiUrl,
         authority: "https://acme-test.auth.example.com",
         client_id: "example-app-client",
-        login_ready: false,
+        login_ready: loginReady,
         idps: ["google"],
       };
       if (once) apiUrl = null;
@@ -99,6 +104,7 @@ export async function serve(first: Release): Promise<Delivery> {
     deploy: (next) => void (release = next),
     config: (next) => void (apiUrl = next),
     configOnce: () => void (once = true),
+    configHang: () => void (hang = true),
     down() {
       down = true;
       server.closeAllConnections();

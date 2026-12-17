@@ -17,6 +17,7 @@ import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import { GITHUB_FLOW_TTL_MS } from "../../src/modules/projects/installations.ts";
+import { createPrivateRepositoryCheck } from "../../src/modules/secrets/delivery.ts";
 
 // 振り分け（認可・全部か無か・確定）と本物のハンドラーを、偽の表と偽の GitHub の上で動かす。AWS と GitHub には触れない
 
@@ -58,7 +59,7 @@ function fakeGithub() {
       const [n, per] = [Number(url.searchParams.get("page")), Number(url.searchParams.get("per_page"))];
       return Response.json({ total_count: all.length, [key]: all.slice((n - 1) * per, n * per) });
     };
-    const repos = (list: [number, string][]) => list.map(([id, full_name]) => ({ id, full_name }));
+    const repos = (list: [number, string][]) => list.map(([id, full_name]) => ({ id, full_name, visibility: full_name === "acme/Web" ? "private" : "internal" }));
     if (url.pathname === "/login/oauth/access_token") {
       const code = new URLSearchParams(await input.text()).get("code") ?? "";
       return Response.json(code.startsWith("code-") ? { access_token: code.replace("code-", "user-") } : { error: "bad_verification_code" });
@@ -95,7 +96,7 @@ function world(options: { github?: boolean } = {}) {
   const scope = createApiScope(table.db);
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", visibleProjects: (p) => visibleProjectIds(p, scope), stopSprints: async () => {}, log }),
+    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", isPrivateRepository: createPrivateRepositoryCheck(options.github === false ? null : github, log), visibleProjects: (p) => visibleProjectIds(p, scope), log }),
     scope,
     auth: {} as AuthSetup,
     db: table.db,
@@ -158,7 +159,7 @@ describe("GitHub App の導入を結ぶ（#259）", () => {
     w.gh.installations.get(1001)!.repositories[1] = [2002, "acme/renamed"];
     expect(await w.one(human(OWNER), "github_installations.list", { team_id: TEAM })).toEqual({
       ok: true,
-      items: [{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/Web", "acme/renamed"] }],
+      items: [{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/Web", "acme/renamed"], private_repositories: ["acme/Web"], readers: null }],
       next_cursor: null,
     });
     // 取引は 1 回だけ使える
@@ -231,11 +232,21 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     const w = world();
     const projectId = await w.created(["acme/repo-1"]);
     const rows = w.table.transactions.at(-2)!.concat(w.table.transactions.at(-1)!).filter((i) => i.table === "projects" && i.op === "put").map((i) => i.key.sk?.split("#")[0]);
-    expect(rows.sort()).toEqual(["ASSIGN", "PROJECT", "REPO", "REPO"]);
-    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, unfinished_sprints: 0 } });
+    expect(rows.sort()).toEqual(["ASSIGN", "PRIMARY", "PROJECT", "REPO", "REPO"]);
+    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null } });
     const repositories = (await w.one(human(MEMBER), "repositories.list", { project_id: projectId })).items;
     expect(repositories.map((r) => [r.github_repo, r.primary]).sort()).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
     expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web" }], next_cursor: null });
+  });
+
+  it("リポジトリが非公開かは、確かめられたときだけ真で返す。見えない人と、登録していないリポジトリには 404 を返す", async () => {
+    const w = world();
+    const projectId = await w.created(["acme/repo-1"]);
+    const get = (who: Principal, repository: string) => w.one(who, "repositories.get", { project_id: projectId, repository });
+    expect(await get(human(MEMBER), "acme/web")).toEqual({ ok: true, item: { project_id: projectId, repository: "acme/web", private: true } });
+    expect(await get(human(MEMBER), "acme/repo-1")).toMatchObject({ item: { private: false } });
+    expect(await get(human(OUTSIDER), "acme/web")).toEqual(failure(404, "not_found"));
+    expect(await get(human(MEMBER), "acme/repo-2")).toEqual(failure(404, "not_found"));
   });
 
   it("I1: 主の無い登録と、2 つ目の主の登録を 409 で拒み、何も書かない", async () => {
@@ -301,12 +312,76 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     await w.link(human(OWNER), "owner", Array.from({ length: 130 }, (_, k) => 2001 + k));
     const subs = Array.from({ length: 10 }, (_, k) => `acme/repo-${k + 1}`);
     const create = OPERATIONS.find((o) => o.name === "projects.create")!.allOrNothing!.maxItems;
-    const made = await w.call(human(OWNER), "projects.create", Array.from({ length: create }, (_, k) => ({ team_id: TEAM, name: `acme-${k}`, primary_repository: "acme/Web", sub_repositories: subs, idempotency_key: w.key() })));
+    const made = await w.call(human(OWNER), "projects.create", Array.from({ length: create }, (_, k) => ({ team_id: TEAM, name: `acme-${k}`, primary_repository: `acme/repo-${k + 50}`, sub_repositories: subs, idempotency_key: w.key() })));
     expect(made).toMatchObject({ kind: "items", items: Array.from({ length: create }, () => ({ ok: true })) });
     const projectId = (made as unknown as { items: Reply[] }).items[0]!.item.project_id;
     const adds = OPERATIONS.find((o) => o.name === "repositories.add")!.allOrNothing!.maxItems;
     const added = await w.call(human(OWNER), "repositories.add", Array.from({ length: adds }, (_, k) => ({ project_id: projectId, github_repo: `acme/repo-${k + 20}`, idempotency_key: w.key() })));
     expect(added).toMatchObject({ kind: "items", items: Array.from({ length: adds }, () => ({ ok: true })) });
+  });
+
+  describe("メインの重なり（#775）", () => {
+    const TAKEN = failure(409, "primary_repository_taken");
+
+    it("ほかのプロジェクトのサブをメインに、メインをサブにしたプロジェクトを作れ、メインをサブとして足せる", async () => {
+      const w = world();
+      const first = await w.created(["acme/repo-1"]);
+      const second = await w.create({ name: "acme-second", primary_repository: "acme/repo-1", sub_repositories: ["acme/Web"] });
+      expect(second).toMatchObject({ ok: true });
+      const third = await w.create({ name: "acme-third", primary_repository: "acme/repo-2" });
+      expect(await w.one(human(OWNER), "repositories.add", { project_id: third.item.project_id, github_repo: "acme/Web", idempotency_key: w.key() })).toMatchObject({ ok: true });
+      const of = async (project_id: string) => (await w.one(human(OWNER), "repositories.list", { project_id })).items.map((r) => [r["github_repo"], r["primary"]]).sort();
+      expect(await of(first)).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
+      expect(await of(second.item.project_id)).toEqual([["acme/Web", false], ["acme/repo-1", true]]);
+    });
+
+    it("同じチームの別のプロジェクトのメインは、索引が追いつく前でも、大文字と小文字が違っても断り、何も書かない", async () => {
+      const w = world();
+      await w.created();
+      const before = w.table.rows("projects");
+      expect(await w.create({ primary_repository: "ACME/web" })).toEqual(TAKEN);
+      w.table.setIndex("projects", "team-projects", []);
+      expect(await w.create({ primary_repository: "acme/Web" })).toEqual(TAKEN);
+      expect(w.table.rows("projects")).toEqual(before);
+    });
+
+    it("控えの行ができる前に作ったプロジェクトのメインも断る", async () => {
+      const w = world();
+      await w.created();
+      const claim = w.table.rows("projects").find((r) => String(r["sk"]).startsWith("PRIMARY#"))!;
+      await w.table.db.transactWrite([{ table: "projects", op: "delete", key: { pk: String(claim["pk"]), sk: String(claim["sk"]) }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
+      expect(await w.create({ primary_repository: "acme/Web" })).toEqual(TAKEN);
+    });
+
+    it("同時に 2 つ作っても 1 つだけ通る。1 つの要求に並べても通らない", async () => {
+      const w = world();
+      await w.link(human(OWNER), "owner", [2001, 2002]);
+      const { db } = w.table;
+      const write = db.transactWrite.bind(db);
+      const replies: Reply[] = [];
+      // 片方が読み終えて書く直前に、もう片方を確定させる
+      db.transactWrite = async (items) => {
+        if (items.some((i) => i.key.sk === "PROJECT")) {
+          db.transactWrite = write;
+          replies.push(await w.create({ name: "acme-second", primary_repository: "acme/Web" }));
+        }
+        return write(items);
+      };
+      replies.push(await w.create({ primary_repository: "acme/Web" }));
+      expect(replies).toEqual([expect.objectContaining({ ok: true }), TAKEN]);
+      expect(w.table.rows("projects").filter((r) => r["sk"] === "PROJECT")).toHaveLength(1);
+
+      const both = await w.call(human(OWNER), "projects.create", ["a", "b"].map((name) => ({ team_id: TEAM, name, primary_repository: "acme/repo-1", idempotency_key: w.key() })));
+      expect(both).toMatchObject({ items: [failure(409, "not_applied"), TAKEN] });
+    });
+
+    it("アーカイブしたプロジェクトのメインは、またメインにできる", async () => {
+      const w = world();
+      const projectId = await w.created();
+      expect(await w.one(human(OWNER), "projects.archive", { project_id: projectId, version: 1 })).toMatchObject({ ok: true });
+      expect(await w.create({ primary_repository: "acme/Web" })).toMatchObject({ ok: true });
+      expect(await w.create({ primary_repository: "acme/Web" })).toEqual(TAKEN);
+    });
   });
 
   it("projects.update: 読んだ版を条件に名前を変え、古い版は 409", async () => {
@@ -317,7 +392,7 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect(await w.one(human(OWNER), "projects.get", { project_id: projectId })).toMatchObject({ item: { name: "renamed" } });
   });
 
-  it("I3: 割り当ての操作は、委任とレーンの token では 403 になる", async () => {
+  it("I3: 割り当ての操作は、委任とランナーの token では 403 になる", async () => {
     const w = world();
     const projectId = await w.created();
     const item = { team_id: TEAM, name: "acme", primary_repository: "acme/Web", idempotency_key: w.key() };

@@ -48,15 +48,15 @@
     "owner": "#7"
   },
   {
-    "operation": "machine.lane_instructions.list",
-    "owner": "#6"
-  },
-  {
-    "operation": "machine.lane_instruction_results.create",
-    "owner": "#6"
-  },
-  {
     "operation": "machine.approvals.create",
+    "owner": "#8"
+  },
+  {
+    "operation": "machine.approval_answers.list",
+    "owner": "#8"
+  },
+  {
+    "operation": "machine.approval_answer_results.create",
     "owner": "#8"
   },
   {
@@ -94,6 +94,26 @@
   {
     "operation": "machine.auth_reports.create",
     "owner": "#626"
+  },
+  {
+    "operation": "machine.runtime_updates.create",
+    "owner": "#700"
+  },
+  {
+    "operation": "machine.ndf_setting_reports.create",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.ndf_settings.list",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.ndf_setting_results.create",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.session_secrets.list",
+    "owner": "#754"
   },
   {
     "operation": "machine.organizer_wipes.create",

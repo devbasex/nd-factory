@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useContext, useId, useMemo, useState } f
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
+import { useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "../shared/form.ts";
@@ -79,6 +80,8 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
   const name = useId();
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => questions.map(() => EMPTY));
   const [errors, setErrors] = useState<FieldErrors>({});
+  // 書いた文は TextField が数える
+  useUnsaved(drafts.some((draft) => draft.picks.length > 0));
   const change = (index: number, next: Draft) => setDrafts(drafts.map((draft, i) => (i === index ? next : draft)));
   const submit = () => {
     const values = { question_id: questionId, answers: questions.map((q, i) => answerOf(q, drafts[i] ?? EMPTY)) };
@@ -97,7 +100,7 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
             {question.header === null ? null : <p className="nd-note">{question.header}</p>}
             {question.options.map((option, j) => (
               <div key={option.label} className="nd-choice-item">
-                <label className="nd-choice">
+                <label>
                   <input
                     type={question.multiSelect ? "checkbox" : "radio"}
                     name={`${name}-${i}`}

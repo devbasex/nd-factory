@@ -28,6 +28,7 @@ export type LineStore = {
 type FileState = {
   fileId: string;
   generation: number;
+  continued: boolean;
   // 持っているバイト列の最初のオフセット（頭の切れ端の始まり）と、受けたバイト列の終わりのオフセット
   start: number;
   end: number;
@@ -50,6 +51,7 @@ type FileState = {
 type Held = {
   fileId: string;
   generation: number;
+  continued: boolean;
   body: { text: string } | { gap: true; reason: GapReason };
   startSeq: number;
   endSeq: number;
@@ -65,6 +67,7 @@ function newState(chunk: ChunkIn): FileState {
   return {
     fileId: chunk.fileId,
     generation: chunk.generation,
+    continued: chunk.continued === true,
     start: chunk.startOffset,
     end: chunk.startOffset,
     head: chunk.startOffset > 0 ? EMPTY : null,
@@ -80,7 +83,7 @@ function newState(chunk: ChunkIn): FileState {
 }
 
 function textDraft(state: FileState, bytes: Uint8Array, at: { startSeq: number; endSeq: number; startOffset: number; endOffset: number }): Draft {
-  return { fileId: state.fileId, generation: state.generation, body: { text: decodeLine(bytes) }, bytes: bytes.length + 1, ...at };
+  return { fileId: state.fileId, generation: state.generation, continued: state.continued, body: { text: decodeLine(bytes) }, bytes: bytes.length + 1, ...at };
 }
 
 // 1 つのチャンク（重なりを除いた後）を状態に足し、そろった行を out に足す
@@ -91,6 +94,7 @@ function feed(state: FileState, chunk: ChunkIn, out: Draft[]): void {
     out.push({
       fileId: state.fileId,
       generation: state.generation,
+      continued: state.continued,
       body: { gap: true, reason: chunk.gapReason ?? "missing" },
       startSeq: chunk.seq,
       endSeq: chunk.seq,
@@ -165,7 +169,9 @@ function clipBack(chunk: ChunkIn, to: number): ChunkIn | null {
 }
 
 function toSource(held: Held): SourceLine {
-  const base = { line: held.line, seq: held.startSeq, fileId: held.fileId, generation: held.generation };
+  // 同じ会話ログの書き換え（世代が進んだもの）の先頭は、会話の始まりではない
+  const opens = held.continued && held.generation === 0 && held.startOffset === 0;
+  const base = { line: held.line, seq: held.startSeq, fileId: held.fileId, generation: held.generation, ...(opens ? { opens } : {}) };
   return "text" in held.body ? { ...base, text: held.body.text } : { ...base, gap: true, reason: held.body.reason };
 }
 

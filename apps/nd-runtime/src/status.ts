@@ -1,11 +1,10 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { displayVersion } from "@nd-factory/contracts/version";
 import { createClock } from "@nd-factory/core/clock";
-import type { LaneReport } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
-import type { RunRepo } from "./ndf-runs.ts";
 import { acquireLock, isErrno, lockOwnerAlive, readState, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
@@ -28,7 +27,7 @@ const pauseRecord = z.object({
   paused_at: z.number(),
   /** 再開の時刻（ミリ秒）。無ければまだ止めている */
   resumed_at: z.number().optional(),
-  /** 送らない範囲へ変換を終えた置き場（`host` と開発コンテナの ID） */
+  /** 送らない範囲へ変換を終えた置き場（コンテナの ID） */
   converted: z.array(z.string()),
 });
 export type PauseRecord = z.infer<typeof pauseRecord>;
@@ -111,7 +110,7 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
       return 0;
     }
   } catch (error) {
-    io.err(`一時停止の印を読めません: ${reasonOf(error)}`);
+    io.err(`一時停止中を示すファイルを読めません: ${reasonOf(error)}`);
     return 1;
   }
   const at = now();
@@ -125,10 +124,10 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
   try {
     await writeFileAtomic(join(dir, PAUSED_FILE), `${new Date(at).toISOString()}\n`, 0o600);
   } catch (error) {
-    io.err(`一時停止の印を書けません: ${reasonOf(error)}`);
+    io.err(`一時停止中を示すファイルを書けません: ${reasonOf(error)}`);
     return 1;
   }
-  io.out("一時停止しました。再開するまで会話を送りません（マシンが動いていることだけを送ります）");
+  io.out("一時停止しました。再開するまで会話を送りません（PC が動いていることだけを送ります）");
   return 0;
 }
 
@@ -178,7 +177,7 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
   try {
     await rm(join(dir, PAUSED_FILE), { force: true });
   } catch (error) {
-    io.err(`一時停止の印を消せません: ${reasonOf(error)}`);
+    io.err(`一時停止中を示すファイルを消せません: ${reasonOf(error)}`);
     return 1;
   }
   io.out(malformed ? "再開しました。一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません" : "再開しました。止めていた間に書かれた会話は送りません");
@@ -218,10 +217,6 @@ export type RuntimeSnapshot = {
   /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`） */
   collector: string;
   containers: SnapshotContainer[];
-  /** `ndf run` の進み具合を読むリポジトリごとの、送る件数と読めない理由 */
-  run_repos: RunRepo[];
-  /** 画面から流せない理由（流すことを許したリポジトリがあるときだけ調べる） */
-  lane_problems: LaneReport["problems"];
   log_dir: string;
   /** ログを書けなかった */
   log_error: boolean;
@@ -250,23 +245,6 @@ async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
 const SESSION_STATE_LABEL: Record<SnapshotSession["state"], string> = { sending: "送っている", no_relay: "送らない（ND_RUNTIME_NO_RELAY）", rejected: "読めない" };
 const CONTAINER_STATE_LABEL: Record<SnapshotContainer["state"], string> = { running: "動いている", stopped: "止まっている", removed: "消えた" };
 
-const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = {
-  repo_missing: "リポジトリのディレクトリが無い",
-  not_found: "ndf が見つからない。NDF 12.2.2 以降を入れ、install を打ち直す",
-  too_old: "ndf が古く、--status を知らない。NDF を 12.2.2 以降に上げる",
-  timeout: "時間内に返らない",
-  failed: "コマンドが失敗した。リポジトリで同じコマンドを打つと理由が出る",
-  version: "知らない status_version。nd ランタイムを更新する",
-  shape: "出力の形が、知っている形と違う",
-};
-
-const LANE_PROBLEM_LABEL: Record<LaneReport["problems"][number], string> = {
-  tmux_missing: "tmux が見つからない。入れてから install を打ち直す",
-  ndf_missing: "ndf が見つからない。NDF を入れ、install を打ち直す",
-  ndf_too_old: "ndf が --detach か --stop を知らない。両方を持つ版の NDF に上げる",
-  ndf_failed: "ndf が動かない。端末で ndf run --help を打つと理由が出る",
-};
-
 /** 常駐サービスの確かめ方（OS ごと） */
 function serviceHint(io: Io): string {
   return io.platform === "darwin" ? `launchctl print gui/${io.uid}/nd-factory.nd-runtime` : "systemctl --user status nd-runtime";
@@ -276,7 +254,7 @@ function serviceHint(io: Io): string {
 export async function statusCommand(dir: string, opts: { json: boolean }, io: Io): Promise<number> {
   const state = await readState(dir);
   if (state?.machine_id === undefined) {
-    io.err("まだ登録していません。init と register を打ってください");
+    io.err("まだ登録していません。init と register を実行してください");
     return 1;
   }
   const running = await lockOwnerAlive(dir);
@@ -311,10 +289,6 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     last_ok_at: live?.last_ok_at ?? null,
     sessions: live?.sessions ?? [],
     collector: { state: live?.collector ?? null, containers: live?.containers ?? [] },
-    run_repos: live?.run_repos ?? [],
-    // 許したリポジトリは、run が動いていなくても出す
-    lane_repos: state.lane_repos ?? [],
-    lane_problems: live?.lane_problems ?? [],
     log_dir: join(dir, LOG_DIR),
     log_error: live?.log_error ?? false,
   };
@@ -324,27 +298,27 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
   }
 
   const r = report.registration;
-  io.out(`登録: マシン ${r.machine_id}・接続先 ${r.api ?? "（無し）"}・マシンの状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（無し）"}`);
+  io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（なし）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（なし）"}`);
   if (running) {
-    io.out(`常駐: 動いています（版 ${report.runtime.version ?? "（不明）"}${report.runtime.started_at === null ? "" : `、起動 ${report.runtime.started_at}`}）`);
+    io.out(`常駐: 動いています（バージョン ${displayVersion(report.runtime.version ?? "（不明）")}${report.runtime.started_at === null ? "" : `、起動 ${report.runtime.started_at}`}）`);
   } else {
-    io.out(`常駐: nd ランタイムが動いていません。常駐サービスを確かめてください: ${serviceHint(io)}`);
+    io.out(`常駐: nd ランタイムが動いていません。常駐サービスを確認してください: ${serviceHint(io)}`);
     if (report.runtime.stopped !== null) io.out(`  止まった理由: ${report.runtime.stopped.reason}（終了コード ${report.runtime.stopped.exit_code}）`);
   }
   io.out(report.paused === null ? "一時停止: していません" : `一時停止: 一時停止中（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
   if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
-  if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register を打ち直してください）");
-  if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要な版 ${report.outdated.min_version}）`);
+  if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register をもう一度実行してください）");
+  if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要なバージョン ${displayVersion(report.outdated.min_version)}）`);
   if (limited !== null) io.out(`量の上限: 送る量の上限で待っています（${limited.kind}、再開 ${limited.until}）`);
-  io.out(`最後に送った時刻: ${report.last_request_at ?? "（まだ無い）"}・最後にサービスが受けた時刻: ${report.last_ok_at ?? "（まだ無い）"}`);
+  io.out(`最終送信: ${report.last_request_at ?? "（まだ無い）"}・サービスの最終受信: ${report.last_ok_at ?? "（まだ無い）"}`);
   if (running) {
     io.out("セッション:");
     const places = [...new Set(report.sessions.map((s) => s.container_id))];
-    if (places.length === 0) io.out("  （無し）");
+    if (places.length === 0) io.out("  （なし）");
     for (const place of places) {
       const inPlace = report.sessions.filter((s) => s.container_id === place);
       const name = inPlace.find((s) => s.container_name !== undefined)?.container_name;
-      io.out(place === "host" ? "  ホスト:" : `  コンテナ ${place}${name === undefined ? "" : `（${name}）`}:`);
+      io.out(`  コンテナ ${place}${name === undefined ? "" : `（${name}）`}:`);
       for (const s of inPlace) {
         const label = s.state === "rejected" ? `${SESSION_STATE_LABEL.rejected}（${s.reason ?? "不明"}）` : SESSION_STATE_LABEL[s.state];
         const who = [s.name, s.role].filter((v) => v !== undefined && v !== "").join("・");
@@ -356,16 +330,6 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     for (const c of report.collector.containers) {
       io.out(`  ${c.container_id}${c.container_name === undefined ? "" : `（${c.container_name}）`}: ${CONTAINER_STATE_LABEL[c.state]}（最後に変わった時刻 ${c.changed_at}）`);
     }
-    if (report.run_repos.length > 0) io.out("ndf run の進み具合:");
-    for (const repo of report.run_repos) {
-      io.out(`  ${repo.path}: ${repo.sending} 件を送る`);
-      for (const r of repo.rejected) io.out(`    ${r.item}: 送らない（${RUN_REJECT_LABEL[r.reason]}）`);
-    }
-  }
-  if (report.lane_repos.length > 0) {
-    io.out("画面から流すことを許したリポジトリ:");
-    for (const { path, repo, concurrency } of report.lane_repos) io.out(`  ${repo}（${path}）: 同時の数 ${concurrency ?? "NDF の設定のまま"}`);
-    for (const problem of report.lane_problems) io.out(`  今は流せません: ${LANE_PROBLEM_LABEL[problem]}`);
   }
   io.out(`ログ: ${report.log_dir}${report.log_error ? "（ログを書けません）" : ""}`);
   return 0;
