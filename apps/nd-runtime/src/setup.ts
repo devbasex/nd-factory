@@ -5,6 +5,7 @@ import {
   type RegistrationClaimRequest,
   registrationClaimResponse,
   registrationConfirmResponse,
+  type RegistrationConfirmResponse,
   RUNTIME_VERSION_HEADER,
 } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineOs } from "@nd-factory/contracts/rows/local";
@@ -51,21 +52,93 @@ const NODE_MAJOR_MIN = 24;
 
 const systemClock = createClock();
 
-export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps: SetupDeps): Promise<number> {
+/** 打ち方と引数を確かめ、接続先を返す。誤りがあれば、理由を出して null */
+function checkedApi(opts: SetupOptions, io: Io): string | null {
   if (!io.interactive) {
     io.err("setup は人がターミナルで実行するコマンドです。標準入力がターミナルでないので進みません。何も変更していません");
-    return 2;
+    return null;
   }
   const api = parseApi(opts.api);
   if (api === null) {
     io.err("接続先は https の URL で指定してください（--api）。画面のコマンドをそのままコピーしてください");
-    return 2;
+    return null;
   }
   if (!registrationCode.safeParse(opts.code).success) {
     io.err("登録コードの形が違います（--code）。画面のコマンドをそのままコピーしてください");
-    return 2;
+    return null;
   }
-  if (!acceptsDistributionKey(opts.distributionKey, io)) return 2;
+  return acceptsDistributionKey(opts.distributionKey, io) ? api : null;
+}
+
+type Created = { key: boolean; dir: boolean };
+
+/** 端末キーが無ければ作る。`created` はこの回に作ったもので、やめたときに消す。作れなければ終了コード */
+async function prepareKey(dir: string, before: RuntimeState | null, io: Io, deps: SetupDeps): Promise<{ state: RuntimeState; created: Created } | { code: number }> {
+  if (before?.key_jwk !== undefined && before.key_storage !== undefined) return { state: before, created: { key: false, dir: false } };
+  const created = { key: true, dir: !(await exists(dir)) };
+  const quiet: Io = { ...io, out: () => {} };
+  const code = await initCommand(dir, { newKey: false, force: false }, quiet, deps);
+  if (code !== 0) return { code };
+  const state = await readState(dir);
+  if (state?.key_jwk === undefined || state.key_storage === undefined) throw new Error("端末キーを作成できませんでした");
+  io.out(`端末キーを作成しました（保管庫: ${state.key_storage}）。秘密鍵はこのPCの外に出ません`);
+  return { state, created };
+}
+
+type Sender = ReturnType<typeof registrationSender>;
+
+/** 登録を申し込み、登録先のアカウントを出す。進めなければ、理由を出して false */
+async function claimRegistration(sender: Sender, body: RegistrationClaimRequest, api: string, io: Io): Promise<boolean> {
+  const found = await sender("registrations/create", body);
+  if (!found.ok) {
+    io.err(found.message);
+    return false;
+  }
+  const claim = registrationClaimResponse.safeParse(found.body);
+  if (!claim.success) {
+    io.err("接続先の応答の形が違います。nd ランタイムを画面のコマンドで取得し直してください");
+    return false;
+  }
+  const account = claim.data.account === "" ? "、表示名が未設定の" : ` ${claim.data.account} さんの`;
+  io.out("");
+  io.out(`このPCを${account}アカウントに${claim.data.update ? "登録し直します（更新）" : "登録します"}。接続先: ${api}`);
+  io.out("登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります");
+  io.out("続けて、常駐サービスをインストールします（管理者の権限は使いません）。このPCの Claude Code の設定には何も追加しません");
+  io.out("自分で始めた登録でなければ、何も入力せずに Enter を押してキャンセルしてください");
+  return true;
+}
+
+/** 確認コードを聞いて送り、サーバーが認めた結果を返す。打ち間違いは聞き直す。やめたか、進めなければ、理由を出して null */
+async function confirmRegistration(sender: Sender, io: Io): Promise<Exclude<RegistrationConfirmResponse, { result: "declined" }> | null> {
+  for (;;) {
+    const answer = (await io.ask("画面に出ている 6 桁の確認コードを入力してください: ")).trim();
+    if (answer === "" || ["n", "no"].includes(answer.toLowerCase())) {
+      await sender("registration_confirmations/create", { confirm_code: null });
+      io.out("キャンセルしました。登録していません");
+      return null;
+    }
+    if (!/^\d{6}$/.test(answer)) {
+      io.err("確認コードは 6 桁の数字です");
+      continue;
+    }
+    const sent = await sender("registration_confirmations/create", { confirm_code: answer });
+    if (sent.ok) {
+      const result = registrationConfirmResponse.safeParse(sent.body);
+      if (result.success && result.data.result !== "declined") return result.data;
+      io.err("接続先の応答の形が違います。画面で登録をやり直してください");
+      return null;
+    }
+    if (sent.reason !== "confirm_code_mismatch") {
+      io.err(sent.message);
+      return null;
+    }
+    io.err(`確認コードが違います（あと ${sent.attemptsLeft ?? 0} 回）`);
+  }
+}
+
+export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps: SetupDeps): Promise<number> {
+  const api = checkedApi(opts, io);
+  if (api === null) return 2;
   const missing = missingPrerequisites(io, deps);
   if (missing.length > 0) {
     for (const line of missing) io.err(line);
@@ -83,22 +156,9 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   }
   const existingMachineId = registeredOwner === undefined ? undefined : machineIdOf(before ?? {});
 
-  // 端末キーが無ければ作る。この回に作ったものは、やめたときに消す
-  const created = { key: false, dir: false };
-  let state = before;
-  if (state?.key_jwk === undefined || state.key_storage === undefined) {
-    created.dir = !(await exists(dir));
-    const quiet: Io = { ...io, out: () => {} };
-    const code = await initCommand(dir, { newKey: false, force: false }, quiet, deps);
-    if (code !== 0) return code;
-    created.key = true;
-    state = await readState(dir);
-    if (state?.key_jwk === undefined || state.key_storage === undefined) throw new Error("端末キーを作成できませんでした");
-    io.out(`端末キーを作成しました（保管庫: ${state.key_storage}）。秘密鍵はこのPCの外に出ません`);
-  }
-  const cleanup = async (): Promise<void> => {
-    await removeCreated(dir, created, io);
-  };
+  const prepared = await prepareKey(dir, before, io, deps);
+  if ("code" in prepared) return prepared.code;
+  const { state, created } = prepared;
 
   const sender = registrationSender(dir, api, opts, state, deps);
   const claimBody: RegistrationClaimRequest = {
@@ -108,64 +168,20 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     registration_jwk: state.key_jwk ?? {},
     ...(existingMachineId === undefined ? {} : { existing_machine_id: existingMachineId }),
   };
-  const found = await sender("registrations/create", claimBody);
-  if (!found.ok) {
-    io.err(found.message);
-    await cleanup();
+  const confirmed = (await claimRegistration(sender, claimBody, api, io)) ? await confirmRegistration(sender, io) : null;
+  if (confirmed === null) {
+    await removeCreated(dir, created, io);
     return 1;
   }
-  const claim = registrationClaimResponse.safeParse(found.body);
-  if (!claim.success) {
-    io.err("接続先の応答の形が違います。nd ランタイムを画面のコマンドで取得し直してください");
-    await cleanup();
-    return 1;
-  }
-  const account = claim.data.account === "" ? "、表示名が未設定の" : ` ${claim.data.account} さんの`;
-  io.out("");
-  io.out(`このPCを${account}アカウントに${claim.data.update ? "登録し直します（更新）" : "登録します"}。接続先: ${api}`);
-  io.out("登録すると、このアカウントの画面から、このPCでコンテナの起動とコマンドの実行ができるようになります");
-  io.out("続けて、常駐サービスをインストールします（管理者の権限は使いません）。このPCの Claude Code の設定には何も追加しません");
-  io.out("自分で始めた登録でなければ、何も入力せずに Enter を押してキャンセルしてください");
-
-  for (;;) {
-    const answer = (await io.ask("画面に出ている 6 桁の確認コードを入力してください: ")).trim();
-    if (answer === "" || ["n", "no"].includes(answer.toLowerCase())) {
-      await sender("registration_confirmations/create", { confirm_code: null });
-      io.out("キャンセルしました。登録していません");
-      await cleanup();
-      return 1;
-    }
-    if (!/^\d{6}$/.test(answer)) {
-      io.err("確認コードは 6 桁の数字です");
-      continue;
-    }
-    const sent = await sender("registration_confirmations/create", { confirm_code: answer });
-    if (!sent.ok) {
-      if (sent.reason === "confirm_code_mismatch") {
-        io.err(`確認コードが違います（あと ${sent.attemptsLeft ?? 0} 回）`);
-        continue;
-      }
-      io.err(sent.message);
-      await cleanup();
-      return 1;
-    }
-    const result = registrationConfirmResponse.safeParse(sent.body);
-    if (!result.success || result.data.result === "declined") {
-      io.err("接続先の応答の形が違います。画面で登録をやり直してください");
-      await cleanup();
-      return 1;
-    }
-    if (result.data.result === "registered") {
-      const heartbeat = await sendFirstHeartbeat(dir, state, { api, token: result.data.token, ...(opts.distributionKey === undefined ? {} : { distributionKey: opts.distributionKey }) }, io, deps);
-      if (heartbeat.code !== 0) return heartbeat.code;
-      // 登録先のアカウントを見て確認コードを打ったので、会話ログを送ってよい
-      const { send_declined: _declined, ...rest } = (await readState(dir)) ?? heartbeat.pending;
-      await writeState(dir, rest);
-      io.out("登録しました");
-    } else {
-      io.out("登録済みの PC です。常駐サービスをインストールし直します");
-    }
-    break;
+  if (confirmed.result === "registered") {
+    const heartbeat = await sendFirstHeartbeat(dir, state, { api, token: confirmed.token, ...(opts.distributionKey === undefined ? {} : { distributionKey: opts.distributionKey }) }, io, deps);
+    if (heartbeat.code !== 0) return heartbeat.code;
+    // 登録先のアカウントを見て確認コードを打ったので、会話ログを送ってよい
+    const { send_declined: _declined, ...rest } = (await readState(dir)) ?? heartbeat.pending;
+    await writeState(dir, rest);
+    io.out("登録しました");
+  } else {
+    io.out("登録済みの PC です。常駐サービスをインストールし直します");
   }
 
   const installed = await (deps.install ?? ((target: Io) => installCommand({ yes: true }, target)))(io);
@@ -204,7 +220,7 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /** この回に作った端末キーと状態のファイルを消し、打った配布物を消す（状態ディレクトリの写しは消さない） */
-async function removeCreated(dir: string, created: { key: boolean; dir: boolean }, io: Io): Promise<void> {
+async function removeCreated(dir: string, created: Created, io: Io): Promise<void> {
   if (created.key) {
     for (const file of [...Object.values(KEY_FILES), STATE_FILE]) await rm(join(dir, file), { force: true });
     if (created.dir) await rmdir(dir).catch(() => {});
