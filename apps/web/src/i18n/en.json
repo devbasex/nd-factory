@@ -38,13 +38,10 @@
       "createProject": "Create a project in {{team}}"
     },
     "bell": {
-      "name": "Notifications",
-      "title": "Waiting for you",
       "waiting_one": "{{count}} item waiting for you",
       "waiting_other": "{{count}} items waiting for you",
       "unread": "Not loaded",
       "unreadList": "Items waiting for you are not loaded. They load once you are connected",
-      "empty": "Nothing is waiting for you",
       "where": "{{session}} · {{machine}}",
       "kinds": {
         "approval": "Approval",

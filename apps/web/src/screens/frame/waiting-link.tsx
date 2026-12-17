@@ -4,7 +4,8 @@ import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { type BellItem, waitingPath } from "./bell-items.ts";
 
-// 「承認待ち・問い合わせ」を開く、いつも見える入口。待つ件数を添える。横に並べる幅では左ペインの上、スマートフォンではヘッダーに置く
+// 「承認待ち・問い合わせ」を開く、いつも見える入口。待つ件数を添える。横に並べる幅では左ペインの上、スマートフォンではヘッダーに置き、
+// どの幅でも 1 つだけにする。印はベルにし、読み上げの名前は「承認待ち・問い合わせ」のままにする（#994）
 export function WaitingLink({ items, place }: { items: readonly BellItem[] | null; place: "side" | "header" }) {
   const { t } = useI18n();
   const described = useId();
@@ -20,7 +21,7 @@ export function WaitingLink({ items, place }: { items: readonly BellItem[] | nul
       data-nav="waiting"
     >
       <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 13h4l2 3h4l2-3h4M4 13l3-8h10l3 8v6H4z" />
+        <path d="M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" />
       </svg>
       <span className="nd-waiting-name">{t("nav.waitingList")}</span>
       {count > 0 ? (

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { Bell } from "../src/screens/frame/bell.tsx";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
-import { click, render, unmountAll } from "./support/render.tsx";
+import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
+import { render, unmountAll } from "./support/render.tsx";
 
-// ヘッダーのベル: 自分の対応を待つもの（承認・質問・再ログイン）の決め方と描き方
+// 自分の対応を待つもの（承認・質問・再ログイン）の決め方と、「承認待ち・問い合わせ」の入口の描き方
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -352,43 +352,30 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   ...over,
 });
 
-describe("ベルの描き方", () => {
-  const button = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-nav="notices"]')!;
-  const description = (host: HTMLElement) => document.getElementById(button(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+describe("「承認待ち・問い合わせ」の入口の描き方（#994）", () => {
+  const link = (host: HTMLElement) => host.querySelector<HTMLAnchorElement>('[data-nav="waiting"]')!;
+  const description = (host: HTMLElement) => document.getElementById(link(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+  const BELL_MARK = "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0";
 
-  it("件数は 0 と読めないときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
-    const zero = render(<Bell items={[]} />).host;
-    expect(zero.querySelector("[data-count]")).toBeNull();
-    expect(description(zero)).toBeNull();
-    const unread = render(<Bell items={null} />).host;
-    expect(unread.querySelector("[data-count]")).toBeNull();
-    expect(description(unread)).toBe("読み込めていません");
-    const many = render(<Bell items={Array.from({ length: 100 }, (_, n) => item(n))} />).host;
-    expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
-    const three = render(<Bell items={[item(1), item(2), item(3)]} />).host;
-    expect(button(three).querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(description(three)).toContain("3 件");
+  it.each(["header", "side"] as const)("%s に置いても、印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとその画面を開く", (place) => {
+    const { host } = render(<WaitingLink items={[item(1)]} place={place} />);
+    expect(link(host).querySelector("svg path")?.getAttribute("d")).toBe(BELL_MARK);
+    expect(link(host).querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(link(host).querySelector(".nd-waiting-name")?.textContent).toBe("承認待ち・問い合わせ");
+    expect(link(host).getAttribute("href")).toBe("/approvals");
   });
 
-  it("押すと一覧を開き、何を・どのセッションで・いつからかと開く場所を出す。読めていない間はありませんと出さない", () => {
-    const { host } = render(<Bell items={[item(1), item(2, { kind: "login", title: null, session: "acme/api", to: `/m/${PC}/c/ses_1/sessions/ses_1`, sessionKey: null })]} />);
-    expect(host.querySelector("[data-bell-item]")).toBeNull();
-    click(button(host));
-    const links = [...host.querySelectorAll("[data-bell-item]")];
-    expect(links.map((link) => [link.getAttribute("data-bell-item"), link.getAttribute("href")])).toEqual([
-      ["approval", `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_1`],
-      ["login", `/m/${PC}/c/ses_1/sessions/ses_1`],
-    ]);
-    expect(links[0]?.textContent).toContain("承認");
-    expect(links[0]?.textContent).toContain("題 1");
-    expect(links[0]?.textContent).toContain("web ・ acme-pc");
-    expect(links[0]?.querySelector("time")?.getAttribute("datetime")).toBe(AT);
-    expect(links[1]?.textContent).toContain("再ログイン");
-
-    const unread = render(<Bell items={null} open />).host;
-    expect(unread.querySelector('[data-bell="unread"]')).not.toBeNull();
-    expect(unread.querySelector('[data-bell="empty"]')).toBeNull();
-    expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')).not.toBeNull();
+  it("件数は 0 のときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
+    const zero = render(<WaitingLink items={[]} place="header" />).host;
+    expect(zero.querySelector("[data-count]")).toBeNull();
+    const unread = render(<WaitingLink items={null} place="header" />).host;
+    expect(unread.querySelector("[data-count]")).toBeNull();
+    expect(description(unread)).toBe("読み込めていません");
+    const many = render(<WaitingLink items={Array.from({ length: 100 }, (_, n) => item(n))} place="header" />).host;
+    expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
+    const three = render(<WaitingLink items={[item(1), item(2), item(3)]} place="header" />).host;
+    expect(three.querySelector("[data-count]")?.textContent).toBe("3");
+    expect(description(three)).toContain("3 件");
   });
 });
 
