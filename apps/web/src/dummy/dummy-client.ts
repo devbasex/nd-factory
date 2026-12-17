@@ -1,3 +1,4 @@
+import { discriminatorOf } from "@nd-factory/contracts/after-pool";
 import devContainersList from "@nd-factory/contracts/generated/dummy/dev_containers.list.json";
 import devContainersUpdate from "@nd-factory/contracts/generated/dummy/dev_containers.update.json";
 import {
@@ -103,6 +104,7 @@ import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.
 import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
 import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import secretsUpdate from "@nd-factory/contracts/generated/dummy/secrets.update.json";
+import sessionCloudsList from "@nd-factory/contracts/generated/dummy/session_clouds.list.json";
 import sessionSecretsList from "@nd-factory/contracts/generated/dummy/session_secrets.list.json";
 import givenSecretsList from "@nd-factory/contracts/generated/dummy/given_secrets.list.json";
 import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
@@ -137,7 +139,6 @@ import {
   afterSampleKey,
   afterTargetIdOf,
   createdIdsOf,
-  type DiscriminatorValue,
   listRowIdFieldOf,
   type OperationDef,
   rowIdOf,
@@ -232,6 +233,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,
   "secrets.delete": secretsDelete as DummyDoc,
+  "session_clouds.list": sessionCloudsList as DummyDoc,
   "session_secrets.list": sessionSecretsList as DummyDoc,
   "given_secrets.list": givenSecretsList as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,
@@ -399,14 +401,6 @@ function decodeSealed(text: string): Sealed {
 
 function isState(value: unknown): value is LogState {
   return isRow(value) && isRow(value["after"]) && isRow(value["replay"]) && isRow(value["attempts"]);
-}
-
-// 書き込みのアイテムの判別値。値の型は変えず、判別の鍵が取りえない値は文字列にする（contracts の after-pool.ts と同じ規則）
-function discriminatorOf(item: unknown, key: string | undefined): DiscriminatorValue | undefined {
-  if (key === undefined || !isRow(item)) return undefined;
-  const value = item[key];
-  if (value === undefined) return undefined;
-  return value === null || ["string", "number", "boolean"].includes(typeof value) ? (value as DiscriminatorValue) : String(value);
 }
 
 // 成功した書き込みのアイテム 1 件が、操作の定義の反映先（after）ごとに足す記録。

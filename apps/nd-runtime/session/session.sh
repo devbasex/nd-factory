@@ -60,7 +60,8 @@ requeue_waiting() {
 }
 # 中継（ndf relay）の運用上限の、上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替えるよう、これより大きければ下げる
 context_limit_max=350000
-# セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る
+# セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る。
+# 1 行目は、前の版が渡した案内を `claude` の手順が見分ける印なので、変えない
 guide='利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。
 - 利用者に「! で始まるコマンドを入力欄に打って」と頼まない。
 - ログインや権限の追加（gh auth refresh など）は自分でコマンドを起動し、利用者が開く URL と入力するコードを会話に出す。
@@ -100,6 +101,16 @@ EOF
     echo '- この相談では Web を使わない。curl などのほかのコマンドでも、検索や閲覧をしない。'
   fi
 }
+# 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか
+session_guide() {
+  echo "$guide"
+  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2"; fi
+  cloud_guide
+}
+# 相談のテーマの ID と Web を使うか。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
+consultation=$work/.nd/consultation
+# 入口を置き換える前の claude へのリンク
+claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
 
 # 仕事のリポジトリが今も private か（design.md の I38）。確かめられなければ止める
 must_be_private() {
@@ -483,6 +494,38 @@ EOF
   chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
   ;;
 
+# root で打つ。`claude` の入口を、下の `claude` の手順を通すものに置き換える。中継は最初の起動の引数を覚えて使い回すので、
+# 中継の外で差し替えないと、会話が切り替わっても案内が古いまま残る（#1099）。npm が置いた入口はリンクなので、リンクのときだけ元の場所を控える
+claude-entry)
+  entry=${ND_CLAUDE_ENTRY:-/usr/local/bin/claude}
+  [ ! -L "$entry" ] || ln -sfn "$(readlink -f "$entry")" "$claude_real"
+  [ -x "$claude_real" ] || fail 1 "claude がありません"
+  cat > "$entry.new" << 'EOF'
+#!/bin/sh
+exec bash "${ND_SCRIPT:-/opt/nd-session/session.sh}" claude "$0" "$@"
+EOF
+  chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
+  ;;
+
+# `claude` の入口（$2）から呼ばれる。引数にセッションの案内があれば今の版に差し替えて、本物の claude に置き換わる。
+# NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
+claude)
+  entry=$2
+  shift 2
+  args=("$@") head=${guide%%$'\n'*} theme='' web=''
+  for ((i = 0; i + 1 < $#; i++)); do
+    [ "${args[i]}" = --append-system-prompt ] && [[ "${args[i + 1]}" = "$head"* ]] || continue
+    if [ -e "$consultation" ]; then
+      read -r theme web < "$consultation" || true
+    elif [[ "${args[i + 1]}" = *の相談である。* ]]; then
+      # テーマを控える前の版で始めた相談は、相談の決まりを落とさないよう、渡された案内のまま始める
+      break
+    fi
+    args[i + 1]=$(session_guide "$theme" "$web")
+  done
+  exec -a "$entry" "$claude_real" "${args[@]}"
+  ;;
+
 # NDF のプラグインを、公開のリポジトリの新しい版にする。続く `ndf --version` で、新しい版の実行環境も用意する
 update-ndf)
   plugins=$HOME/.claude/plugins settings=$HOME/.claude/settings.json url=https://github.com/devbasex/ai-plugins.git
@@ -551,13 +594,8 @@ put("env.json", json.dumps(env))' "$secrets" "$2" || fail 1 "クラウドの証�
 # Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか
 start)
   id=$2 dir=$(clone_dir "$3") theme=${4-}
-  if [ -z "$theme" ]; then guide="$guide
-$document_guide"; else guide="$guide
-$(consult_guide "$theme" "$5")"; fi
-  cloud=$(cloud_guide)
-  [ -z "$cloud" ] || guide="$guide
-$cloud"
   cd "$dir"
+  echo "$theme ${5-}" > "$consultation"
   settle_stopping
   # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
@@ -583,7 +621,7 @@ $cloud"
     limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
     lower=()
     [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$context_limit_max" ] || lower=("NDF_CONTEXT_LIMIT=$context_limit_max")
-    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$guide" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break

@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
+import { Icon } from "./button.tsx";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -27,14 +28,6 @@ export type AppFrameProps = {
   banner?: ReactNode;
   children: ReactNode;
 };
-
-function Icon({ children }: { children: ReactNode }) {
-  return (
-    <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
-      {children}
-    </svg>
-  );
-}
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
 export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {

@@ -813,6 +813,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_clouds/list",
+    "operation": "session_clouds.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/given_secrets/list",
     "operation": "given_secrets.list",
     "endpoint": "user"

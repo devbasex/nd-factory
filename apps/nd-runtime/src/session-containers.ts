@@ -60,8 +60,8 @@ const IMAGE_RUNTIME = "/opt/nd-session/nd-runtime.mjs";
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
 /** コンテナの tmux の設定。tmux のサーバーが起動するときに読む */
 const TMUX_CONF = "/etc/tmux.conf";
-/** コンテナの中の手順を入れ替え、その手順で `ndf` の入口を置く */
-const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
+/** コンテナの中の手順を入れ替え、その手順で `ndf` と `claude` の入口を置く */
+const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && exec bash "$1" claude-entry`;
 
 /** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
@@ -181,7 +181,7 @@ export type SessionManager = {
    */
   prepareImage(): Promise<void>;
   /**
-   * 動いているセッションのコンテナの hook を、今の版に入れ替える。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
+   * 動いているセッションのコンテナの hook と手順（session.sh）を、今の版に入れ替える。案内は、次に会話が切り替わったときから新しくなる。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
    * 設定に足りない statusLine も入れる（Claude Code は設定の変更を見て読み直す）。
    * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
@@ -569,7 +569,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await refreshFile(container, IMAGE_RUNTIME, await readFile(deps.bundlePath, "utf8"), "session_hook_not_refreshed");
   };
 
-  /** コンテナの中の手順を今の版にする。手順と `ndf` の入口は root のもので、会話の利用者（node）には書けないままにする */
+  /** コンテナの中の手順を今の版にする。手順と、`ndf` と `claude` の入口は root のもので、会話の利用者（node）には書けないままにする */
   const replaceScript = async (container: string): Promise<CommandResult> => {
     const text = (deps.files ?? (await readSessionFiles()))["session.sh"];
     return await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
@@ -591,9 +591,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  /** 動いているコンテナの hook と手順を今の版にする。会話が切り替わると、中継が起動し直す `claude` に今の案内が渡る（#1099） */
+  const refreshRunning = async (sessionId: string): Promise<void> => {
+    await refreshHook(sessionId);
+    const done = await replaceScript(sessionNames(sessionId, machineId).container).then((result) => result.code === 0, () => false);
+    if (done) return;
+    refreshed.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_guide_not_refreshed");
+  };
+
   // ---- 始める・再開する ----
 
   type Step = (step: SessionStep) => void;
+  type Names = ReturnType<typeof sessionNames>;
   const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
   /** 用意のできているイメージのタグ。まだ無ければ null（組み立てない） */
@@ -660,7 +670,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await countMemoryKills(sidecar, sessionId);
   };
 
-  const ensureSidecar = async (names: ReturnType<typeof sessionNames>, sessionId: string): Promise<void> => {
+  const ensureSidecar = async (names: Names, sessionId: string): Promise<void> => {
     const found = await inspectContainer(names.sidecar, sessionId);
     const dockerMemory = await readDockerMemory(docker, signal);
     if (found !== null) await fitSidecarMemory(names.sidecar, sessionId, found.memory, dockerMemory);
@@ -788,6 +798,84 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  /** 認証と会話の受け渡しのボリュームを用意し、マシンの GitHub のアカウントで書き込めるかを確かめる */
+  const prepareAccess = async (i: SessionInstruction, names: Names, tag: string): Promise<void> => {
+    if ((await inspect("volume", names.auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), names.auth]);
+    // 開発コンテナと同じボリューム。あれば何もしない
+    await must("container_failed", ["volume", "create", RELAY_VOLUME]);
+    await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
+    await ensureCollector();
+    // 確かめられなければ始めない（machine-security.md の T8）
+    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository, ...(i.consultation === undefined ? [] : ["private"])])), "clone_failed");
+  };
+
+  /** 今あるコンテナ。シークレットの置き場か要る CLI が足りなければ消して null を返す */
+  const usableContainer = async (i: SessionInstruction, names: Names, clis: readonly string[]): Promise<Inspected | null> => {
+    const found = await inspectContainer(names.container, i.session_id);
+    if (found === null) return null;
+    const lacksSecrets = (i.secrets === true || i.cloud_tokens === true) && !found.secrets;
+    if (!lacksSecrets && clis.every((cli) => found.clis.includes(cli))) return found;
+    // 置き場とイメージは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
+    await halt(i);
+    if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
+    await must("container_failed", ["rm", "--force", names.container]);
+    return null;
+  };
+
+  const createContainer = async (i: SessionInstruction, names: Names, clis: readonly string[], image: string): Promise<void> => {
+    await ensureVolume(names.work, i.session_id);
+    const made = await launch([
+      "create",
+      "--name",
+      names.container,
+      "--hostname",
+      names.host,
+      ...labels(i.session_id, "session"),
+      ...(clis.length === 0 ? [] : ["--label", `${CLIS_LABEL}=${clis.join(",")}`]),
+      "--init",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "--env",
+      `NDF_MACHINE=${names.host}`,
+      "--env",
+      `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
+      // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
+      // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
+      ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),
+      ...volume(names.work, WORK),
+      ...authMounts(names.auth, i.consultation === undefined ? undefined : CONSULTATION_AUTH),
+      ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
+      image,
+    ]);
+    if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+  };
+
+  const execIn = async (names: Names, command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
+
+  /** Claude Code を起動する前に、手順と NDF を今の版にし、設定を渡す */
+  const refreshContainer = async (i: SessionInstruction, container: string): Promise<void> => {
+    await refreshFiles(container);
+    await updateNdf(container);
+    await deliverSettings(i, container);
+  };
+
+  /** 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身だけで、サイドカーもシークレットも付けない */
+  const startConsultation = async (i: SessionInstruction, { theme_id, web }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, step: Step): Promise<SessionReport> => {
+    await withExchange(i, tag, async ({ github, workplace }) => {
+      await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
+      await workplace(["consult-import", i.repository], "clone_failed");
+    });
+    step("claude");
+    await refreshContainer(i, names.container);
+    // Claude Code の起動の前に置く。置けなければ始めない
+    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
+    await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no"], START_MS), "claude_failed");
+    await refreshHook(i.session_id);
+    return { session_id: i.session_id, generation: i.generation, kind: "running" };
+  };
+
   const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
@@ -802,77 +890,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const sessionImage = clis.length === 0 ? tag : await ensureCliImage(tag, clis);
 
     step("access");
-    if ((await inspect("volume", names.auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), names.auth]);
-    // 開発コンテナと同じボリューム。あれば何もしない
-    await must("container_failed", ["volume", "create", RELAY_VOLUME]);
-    await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
-    await ensureCollector();
-    // マシンの GitHub のアカウントで、書き込めるかを確かめる。確かめられなければ始めない（machine-security.md の T8）
-    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository, ...(i.consultation === undefined ? [] : ["private"])])), "clone_failed");
+    await prepareAccess(i, names, tag);
 
     step("container");
-    let found = await inspectContainer(names.container, i.session_id);
-    if (found !== null && ((i.secrets === true && !found.secrets) || (i.cloud_tokens === true && !found.secrets) || clis.some((cli) => !found?.clis.includes(cli)))) {
-      // 置き場とイメージは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
-      await halt(i);
-      if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
-      await must("container_failed", ["rm", "--force", names.container]);
-      found = null;
-    }
-    if (found === null) {
-      await ensureVolume(names.work, i.session_id);
-      const made = await launch([
-        "create",
-        "--name",
-        names.container,
-        "--hostname",
-        names.host,
-        ...labels(i.session_id, "session"),
-        ...(clis.length === 0 ? [] : ["--label", `${CLIS_LABEL}=${clis.join(",")}`]),
-        "--init",
-        "--cap-drop",
-        "ALL",
-        "--security-opt",
-        "no-new-privileges",
-        "--env",
-        `NDF_MACHINE=${names.host}`,
-        "--env",
-        `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
-        // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
-        // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
-        ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),
-        ...volume(names.work, WORK),
-        ...authMounts(names.auth, i.consultation === undefined ? undefined : CONSULTATION_AUTH),
-        ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
-        sessionImage,
-      ]);
-      if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
-    }
-    if (found?.running !== true) {
+    const found = await usableContainer(i, names, clis);
+    if (found === null) await createContainer(i, names, clis, sessionImage);
+    const running = found?.running === true;
+    if (!running) {
       // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
       if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("container_failed", ["stop", names.sidecar]);
       await must("container_failed", ["start", names.container]);
     }
 
     step("repository");
-    const exec = async (command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
-    if (i.consultation !== undefined) {
-      const { theme_id, web } = i.consultation;
-      await withExchange(i, tag, async ({ github, workplace }) => {
-        await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
-        await workplace(["consult-import", i.repository], "clone_failed");
-      });
-      step("claude");
-      await refreshFiles(names.container);
-      await updateNdf(names.container);
-      await deliverSettings(i, names.container);
-      // Claude Code の起動の前に置く。置けなければ始めない
-      await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
-      await script(await exec(["start", i.session_id, i.repository, theme_id, web ? "yes" : "no"], START_MS), "claude_failed");
-      await refreshHook(i.session_id);
-      return { session_id: i.session_id, generation: i.generation, kind: "running" };
-    }
-    const cloned = await script(await exec(["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
+    if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
+    const cloned = await script(await execIn(names, ["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
     if (cloned.includes("docker: yes")) {
       await shareWork(tag, names.work);
       await ensureSidecar(names, i.session_id);
@@ -880,14 +912,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     if (i.secrets === true || i.cloud_tokens === true) step("secrets");
     // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない
-    if (i.secrets === true || (found?.running === true && found.secrets)) await placeSecrets(i, names.container);
-    if (i.cloud_tokens === true || (found?.running === true && found.secrets)) await placeCloudTokens(i, names.container, found?.running === true);
+    const keepsValues = running && found.secrets;
+    if (i.secrets === true || keepsValues) await placeSecrets(i, names.container);
+    if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, names.container, running);
 
     step("claude");
-    await refreshFiles(names.container);
-    await updateNdf(names.container);
-    await deliverSettings(i, names.container);
-    await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
+    await refreshContainer(i, names.container);
+    await script(await execIn(names, ["start", i.session_id, i.repository], START_MS), "claude_failed");
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
     const facts = repositoryFactsOf(cloned);
@@ -1081,7 +1112,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     refreshHooks: (sessions) => {
       for (const { session_id, state } of sessions) {
         if (state !== "running") refreshed.delete(session_id);
-        else if (!refreshed.has(session_id)) void refreshHook(session_id);
+        else if (!refreshed.has(session_id)) void refreshRunning(session_id);
       }
     },
     placeDocuments: (places, sessions) => {

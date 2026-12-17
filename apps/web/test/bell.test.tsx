@@ -50,6 +50,7 @@ const approval = (id: string, over: Partial<ApprovalRow> = {}) =>
     waiting_since: "2026-01-02T10:00:00.000Z",
     version: 1,
     place: { machine_id: PC, container_id: "dev-0", repository: "acme/web" },
+    answerable: true,
     ...over,
   }) as unknown as ApprovalRow;
 const container = (id: string, over: Partial<ContainerRow> = {}) =>
@@ -166,7 +167,7 @@ describe("ベルに並べるもの", () => {
 
   it("キューで失敗した Issue を、そのセッションの会話に結び付けて並べる（#763）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", interrupted: null, step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: "テストが落ちた" }, item: null } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", interrupted: null, step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: "テストが落ちた" }, item: null, continueProblem: null, waits: [], settled: false } as BellSource["failures"][number];
     const [item, ...rest] = bellItems(sourceOf([own], { failures: [failure], containers: [container("ses_1", { state: "running", problem: null })] }))!;
     expect(rest).toEqual([]);
     expect(item).toMatchObject({ kind: "failure", session: "web", about: { type: "failure", reason: "テストが落ちた" } });
@@ -175,7 +176,7 @@ describe("ベルに並べるもの", () => {
 
   it("一覧から削除した実行を並べず、もう一度動いて止まる（最終更新が進む）とまた並べる。ほかのリポジトリの実行は操作できない（#865）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, run: { updatedAt: AT, stepId: "check", reason: null }, item: null, continueProblem: "tmux" } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, run: { updatedAt: AT, stepId: "check", reason: null }, item: null, continueProblem: "tmux", waits: [], settled: false } as BellSource["failures"][number];
     const items = (failures: BellSource["failures"], until: string | null) =>
       bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_runs: until === null ? [] : [{ issue: 7, until }] })] }))!.map((item) => item.about);
     expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査", stepId: "check", reason: null }, item: null }]);
@@ -190,7 +191,7 @@ describe("ベルに並べるもの", () => {
     const failed = "2026-01-02T09:30:00.000Z";
     const release = {
       machine_id: PC, session_id: "ses_1", repo: "web", name: "patch", title: null, issue: null, reason: "本番のブランチを戻す PR が衝突した", interrupted: null, step: null, since: failed, run: null,
-      item: { repo: "web", name: "patch", reason: "本番のブランチを戻す PR が衝突した" }, continueProblem: null,
+      item: { repo: "web", name: "patch", reason: "本番のブランチを戻す PR が衝突した" }, continueProblem: null, waits: [], settled: false,
     } as BellSource["failures"][number];
     const items = (failures: BellSource["failures"], dismissed: { repo: string; name: string; reason: string | null }[]) =>
       bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
@@ -218,7 +219,7 @@ describe("ベルに並べるもの", () => {
 
   it("止まったコンテナの中断した実行も並べるが、会話の一覧の行は停止中のままにする（#865）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" }, place_state: "stopped" } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "stop", step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: null }, item: null } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "stop", step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: null }, item: null, continueProblem: null, waits: [], settled: false } as BellSource["failures"][number];
     const source = sourceOf([own], { failures: [failure], containers: [container("ses_1", { repository: "acme/web", state: "stopped", problem: null })] });
     const items = bellItems(source)!;
     expect(items).toMatchObject([{ kind: "interrupted", session: "web" }]);
@@ -249,7 +250,7 @@ describe("ベルに並べるもの", () => {
 // NOTE: 現状固定（#801 のリファクタリングの前に、ベルの行の鍵と結び付く一覧の行、重ねて読んだ承認、結び付かない失敗と再ログインを固定する）。根拠は仕様でなく今の出力
 describe("ベルの行の鍵と結び付け（現状固定）", () => {
   const failure = (over: Partial<BellSource["failures"][number]> = {}) =>
-    ({ machine_id: PC, session_id: "dev-0", repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: "2026-01-02T11:00:00.000Z", run: { updatedAt: "2026-01-02T11:00:00.000Z", stepId: null, reason: "落ちた" }, item: null, ...over }) as BellSource["failures"][number];
+    ({ machine_id: PC, session_id: "dev-0", repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: "2026-01-02T11:00:00.000Z", run: { updatedAt: "2026-01-02T11:00:00.000Z", stepId: null, reason: "落ちた" }, item: null, waits: [], settled: false, ...over }) as BellSource["failures"][number];
 
   it("重ねて読んだ承認は 1 つにし、会話の無い失敗とほかの人のマシンの再ログインは並べない。鍵と結び付く一覧の行を持つ", () => {
     const items = bellItems(
@@ -297,7 +298,7 @@ describe("画面から答えられない開発コンテナ（#952）", () => {
       state: { kind: "asking", at: AT, terminal_waiting: true, browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at: "2026-01-02T12:10:00.000Z" } },
     } as never);
   const failure = (containerId: string) =>
-    ({ machine_id: PC, session_id: containerId, repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: AT }) as BellSource["failures"][number];
+    ({ machine_id: PC, session_id: containerId, repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: AT, run: null, item: null, continueProblem: null, waits: [], settled: false }) as BellSource["failures"][number];
   const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e952";
   // 同じ PC の、同じものを待つ会話 1 つの、ベルの種類と一覧の状態
   const seen = (containerId: string, input: boolean | undefined, over: Partial<BellSource> = {}) => {
@@ -452,5 +453,42 @@ describe("キューが承認を待つもの（#983）", () => {
 
   it("会話の無いコンテナと、ほかの人のマシンのものは出さない", () => {
     expect(itemsOf({ asking: [asking({ session_id: "ses_9" }), asking({ machine_id: OTHER_PC })] })).toEqual([]);
+  });
+});
+
+describe("人が今答えればそのまま進むものだけを出す（#1107）", () => {
+  const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
+  const containers = [container("ses_1", { repository: "acme/web", state: "running", problem: null })];
+  const place = { machine_id: PC, container_id: "ses_1", repository: "acme/web" };
+  const kinds = (over: Partial<BellSource>) => bellItems(sourceOf([own], { containers, ...over }))!.map((item) => [item.kind, item.about.type]);
+
+  it("API が答えられないとした承認（先頭が資料と違う・CI が success でない）は出さず、同じ Issue のキューの承認待ちとしても出さない", () => {
+    const asking = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: "絞り込み", issue: 7, reason: "本番へのマージを承認するか", since: AT } as BellSource["asking"][number];
+    const waiting = approval("apr_ci", { gate: "merge", issues: ["acme/web#7"], place, answerable: false });
+    expect(kinds({ approvals: [waiting], asking: [asking] })).toEqual([]);
+    // 同じ承認が、CI が通ったら出る
+    expect(kinds({ approvals: [{ ...waiting, answerable: true }], asking: [asking] })).toEqual([["approval", "approval"]]);
+  });
+
+  it("前の版が端末に残した、答えられるかを持たない承認は出す", () => {
+    const { answerable: _answerable, ...old } = approval("apr_old", { place });
+    expect(kinds({ approvals: [old as ApprovalRow] })).toEqual([["approval", "approval"]]);
+  });
+
+  // `ndf supervisor --status` の止まった Issue（#1103 の 3 件と同じ形）
+  const queueRow = (items: object[], runs: object[]) =>
+    ({ machine_id: PC, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items, runs }, received_at: AT }) as unknown as QueueRow;
+  const run = (issue: number, step: string, over: object = {}) => ({ repo: "web", issue, title: null, result: "stopped", step, reason: "止まった", pr: null, usd: 0, started_at: AT, updated_at: AT, steps: null, ...over });
+  const stuck = (name: string, waits: object[] | null) => ({ kind: "issue", repo: "web", name, result: "stuck", reason: "止まった", title: null, position: null, waits, since: AT });
+
+  it("人が打てる手を持たない止まり（閉じた Issue・他のマシンの受け持ち・先の Issue を待つだけ）は出さず、手を打てる失敗だけを出す", () => {
+    const row = queueRow(
+      [stuck("#4", [{ kind: "blocked_by", issues: [{ repo: "acme/plugins", number: 6389 }] }]), stuck("#5", [{ kind: "other_machine", issues: [] }])],
+      [run(1, "pr", { settled: true }), run(2, "claim"), run(3, "build")],
+    );
+    // 進捗も同じ判定で、手を打てない失敗を失敗の組から外す（#1103）
+    expect(failuresOf(row).map((failure) => failure.name)).toEqual(["#3"]);
+    const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row) }))!;
+    expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#3"]]);
   });
 });

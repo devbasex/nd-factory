@@ -3,6 +3,7 @@ import { ND_RUNTIME_MIN_VERSION, type Operation } from "@nd-factory/contracts/op
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
+import { supportsFeature } from "./features.ts";
 import { runtimeUpdateView } from "./runtime-updates.ts";
 import { compareVersions } from "./version.ts";
 
@@ -97,6 +98,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     paused: row.paused ?? false,
     runtime_outdated: runtimeOutdated(row, limits.minRuntimeVersion),
     min_runtime_version: limits.minRuntimeVersion,
+    cloud_tokens: supportsFeature(row, "cloud_tokens"),
     quota_state: quotaStateOf(row, stored, limits, nowMs),
     stored_bytes_30d: stored,
     max_stored_bytes: limits.maxStoredBytes,

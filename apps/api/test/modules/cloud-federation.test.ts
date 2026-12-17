@@ -7,7 +7,7 @@ import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { readCloudSigningConfig } from "../../src/modules/cloud-oidc/config.ts";
 import type { CloudSigner } from "../../src/modules/cloud-oidc/tokens.ts";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { issueCloudTokens } from "../../src/modules/local/cloud-tokens.ts";
 import { sessionInstructions } from "../../src/modules/local/containers.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
@@ -247,7 +247,7 @@ describe("HTTP の経路", () => {
     for (const name of ["teams", "projects"] as const) for (const row of w.table.rows(name)) e.table.seed(name, row);
     e.table.seed("local", w.table.rows("local").find((r) => String(r["sk"]).startsWith("CONTAINER#"))!);
     const lines: string[] = [];
-    const handler = createMachineHandler({ ...e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(cloudSigner === null ? {} : { cloudSigner }), approvalMachineRoutes);
+    const handler = createMachineHandler({ ...e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(cloudSigner === null ? {} : { cloudSigner }), createApprovalMachineRoutes({ github: null }));
     const { token, nonce } = await register(e);
     const key = await createOpeningKey("cloud-tokens");
     const ask = () => send({ ...e, handler }, { path: "/v1/machine/cloud_tokens/list", body: { session_id: SES, generation: 1, public_key: key.publicKey }, token, nonce });

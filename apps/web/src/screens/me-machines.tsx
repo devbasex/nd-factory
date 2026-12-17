@@ -13,7 +13,7 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { collectedPlaces } from "./local/group-sessions.ts";
 import { MachineDot } from "./local/machine-status.tsx";
@@ -308,11 +308,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
           ]}
           onChange={setKind}
         />
-        {errors["removal_kind"] === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(errors["removal_kind"])}
-          </p>
-        )}
+        <FieldAlert errorKey={errors["removal_kind"]} />
         <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
       </ConfirmDialog>
       <WriteDialogs action={action} anew={anew} onAnew={removeAnew} onClose={() => setAnew(false)} />
@@ -468,11 +464,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
           ]}
           onChange={setUse}
         />
-        {error === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(error)}
-          </p>
-        )}
+        <FieldAlert errorKey={error} />
       </ConfirmDialog>
       <AskDialog action={action} />
     </div>
