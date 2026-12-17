@@ -152,6 +152,18 @@ const MOVE_BLOCKER_KEYS: Record<MoveBlocker, MessageKey> = {
 
 const BLOCKED_REASON: MessageKey = "errors.reason.login_delete_in_progress";
 
+// 操作の間は押せなくし、投げたら操作できなかったと出す
+async function whileBusy(setBusy: (busy: boolean) => void, setNote: (note: MessageKey | null) => void, work: () => Promise<void>): Promise<void> {
+  setBusy(true);
+  try {
+    await work();
+  } catch {
+    setNote("screens.me.failed");
+  } finally {
+    setBusy(false);
+  }
+}
+
 // 書き込みの結果の文言。確定のほかは理由か共通の文を出す
 function noteOf(outcome: WriteOutcome): MessageKey | null {
   switch (outcome.kind) {
@@ -500,13 +512,12 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   }, []);
   const waiting = blocked === null || blocked.before === logins ? null : blockedMessage(logins, blocked.idp);
 
-  const remove = async (login: Login) => {
+  const remove = (login: Login) => {
     setRemoving(null);
-    setBusy(true);
     setNote(null);
     setKept([]);
     setBlocked(null);
-    try {
+    return whileBusy(setBusy, setNote, async () => {
       if (login.is_current) {
         // 今のログインの連携の解除は入口へ渡す。成功の後のサインアウトは入口が行う
         const result = unlinkCurrent === undefined ? { kind: "unavailable" as const } : await unlinkCurrent(login);
@@ -521,11 +532,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
       }
       const ctx: SubmitContext = { ids: { idp: login.idp, subject: login.subject }, check: { bound_auth_time: login.bound_auth_time } };
       settle(await writer.submit("logins.delete", {}, ctx), login);
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   // ログインの連携の解除は 2 回送っても結果が増えないので、照合できない間も聞かずに送る（press-check.ts）
@@ -650,16 +657,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
     return untilCleanup(linkLogin.resume(), settle, () => setNote("screens.me.failed"));
   }, [linkLogin, settle, setNote]);
 
-  const run = async (send: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await send();
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const run = (send: () => Promise<void>) => whileBusy(setBusy, setNote, send);
   const start = (idp: Idp) =>
     void run(async () => {
       setNote(null);
@@ -755,20 +753,15 @@ export function Delegations({ client, io, frame, returnTo, onCount }: Delegation
   // 照合できない間に聞いた発行。送るを押すと、押した値を新しいキーで送る（write.ts の ask）
   const [asked, setAsked] = useState<{ ask: PressAsk; values: IssueValues } | null>(null);
 
-  const run = async (send: () => Promise<WriteOutcome>, done: (item: Record<string, unknown>, outcome: WriteOutcome) => void, onAsk?: (ask: PressAsk) => void) => {
-    setBusy(true);
+  const run = (send: () => Promise<WriteOutcome>, done: (item: Record<string, unknown>, outcome: WriteOutcome) => void, onAsk?: (ask: PressAsk) => void) => {
     setNote(null);
-    try {
+    return whileBusy(setBusy, setNote, async () => {
       const outcome = await send();
       if (outcome.kind === "confirmed") done((outcome.item["item"] ?? {}) as Record<string, unknown>, outcome);
       else if (outcome.kind === "ask" && onAsk !== undefined) onAsk(outcome.ask);
       else setNote(noteOf(outcome));
       if (outcome.kind === "confirmed" || outcome.kind === "rejected") read.reload();
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const issue = (values: IssueValues, anew = false) => {
