@@ -79,6 +79,8 @@ const runtimeStateSchema = z.looseObject({
   dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
   /** 画面で選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
   dev_container_choices: z.array(devContainerChoiceSchema).optional().catch(undefined),
+  /** クラウドの 1 時間の証明を入れ替えるセッションと、置いた証明の期限（ミリ秒。空にしたら null）。証明は残さない（`run` が書く。session-cloud-tokens.ts） */
+  cloud_tokens: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1), expires_at_ms: z.number().nullable() })).optional().catch(undefined),
   /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
   session_titles: z.boolean().optional(),
   /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */
