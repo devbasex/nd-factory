@@ -17,7 +17,8 @@ const PROD = "http://localhost:4173";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 
-const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1";
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const SESSION = `/m/${MACHINE}/c/dev-1-a1b2c3/sessions/organizer-1`;
 const CHAT = `${DUMMY}${SESSION}`;
 const WORDS = "作り物の指示を送る";
 const QUEUE = `${DUMMY}/approvals`;
@@ -65,7 +66,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await signIn(page, `${PROD}${urlOf()}`);
     await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
     await main(page).locator(".nd-composer textarea").fill(WORDS);
-    const run = await begin(page, main(page).locator('.nd-dock-line[data-part="sent"]').filter({ hasText: WORDS }));
+    const run = await begin(page, main(page).locator(".nd-chat-flow li").filter({ has: page.locator('[data-part="sent-state"]'), hasText: WORDS }));
     await run.tap(page.getByRole("button", { name: "送る" }));
     return run;
   },
@@ -74,15 +75,14 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     const world = newWorld();
     const created = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
     const [team, project] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "prj_01935b4e-7c2a-7d10-8f3e-00000000a101"];
-    const machine = SESSION.split("/")[2];
     const at = "2026-01-02T23:59:00.000Z";
-    const container = { machine_id: machine, session_id: created, project_id: project, repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "preparing", step: "image", problem: null, unsaved: null, created_at: at, updated_at: at };
+    const container = { machine_id: MACHINE, session_id: created, project_id: project, repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "preparing", step: "image", problem: null, unsaved: null, created_at: at, updated_at: at };
     world.replies["teams.list"] = listOf([{ team_id: team, name: "acme", my_role: "owner" }]);
     world.replies["projects.list"] = listOf([{ project_id: project, team_id: team, name: "acme-web", shared_document_repository: null }]);
     world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
     // 必須の NDF の認証（GitHub と Claude）がそろったマシンだけを始める先に選べる
     const ready = (kind: string) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null });
-    world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: machine, statuses: ["github", "claude"].map(ready), reported_at: at, running_sessions: 0, unused: [], logins: [] } };
+    world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: MACHINE, statuses: ["github", "claude"].map(ready), reported_at: at, running_sessions: 0, unused: [], logins: [] } };
     world.replies["session_containers.create"] = { ok: true, item: { session_id: created, state: "preparing" } };
     Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf(world.calls.some((c) => c.name === "session_containers.create") ? [container] : []) });
     await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -92,7 +92,10 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await expect(open).toBeEnabled();
     const run = await begin(page, page.getByRole("heading", { name: "セッションを準備しています" }));
     await run.tap(open);
-    await run.tap(page.getByRole("dialog", { name: "新しいセッション" }).getByRole("button", { name: "開始" }));
+    // PC の認証を読み終えて PC が選ばれるまでは、「開始」を押しても何も始めない。読み終えたのを見てから押す（new-session.spec.ts と同じ）
+    const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+    await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
+    await run.tap(dialog.getByRole("button", { name: "開始" }));
     return run;
   },
   // Web アプリを開くと、最後に開いたセッションの会話と、「承認待ち・問い合わせ」の入口の件数が読める

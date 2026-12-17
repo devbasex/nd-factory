@@ -506,6 +506,14 @@ textarea {
 .nd-unit-foot > .nd-source {
   display: contents;
 }
+/* 送った文の状態。発言の吹き出しのすぐ下に、時刻と同じ小ささで並べる */
+.nd-sent-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+}
 .nd-unit-foot > .nd-source > :not(button) {
   flex-basis: 100%;
   min-inline-size: 0;
