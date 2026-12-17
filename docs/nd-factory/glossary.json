@@ -515,6 +515,18 @@
       "source": "docs/nd-factory/detail/secrets.md"
     },
     {
+      "term": "1 時間の証明",
+      "context": "project",
+      "meaning": "nd-factory が、連携を設定したプロジェクトのセッションへ出す、期限 1 時間の OIDC の ID token。利用者の AWS アカウントか Google Cloud のプロジェクトが、信頼の設定に従って自分のロールの 1 時間の権限に替える。保管する値は無い",
+      "source": "docs/nd-factory/detail/secrets.md"
+    },
+    {
+      "term": "クラウドの連携の発行者",
+      "context": "project",
+      "meaning": "1 時間の証明の `iss` になる、設置ごとの公開の URL。発見の文書と公開鍵だけを置き、署名のキーは GitHub のサインインの仲介と分ける。設定のファイルに `cloud_federation` を書いた設置だけが持つ",
+      "source": "docs/nd-factory/detail/secrets.md"
+    },
+    {
       "term": "シークレットの中継",
       "context": "execution",
       "meaning": "セッションのコンテナに偽の値だけを渡し、登録した宛先への要求にだけ本物のシークレットを差し込む、セッションごとの別のコンテナ。設計だけがあり、作っていない。NDF の会話の中継（`ndf relay`）とは別のもの",
@@ -677,6 +689,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "内部の行",
+      "context": "local",
+      "meaning": "Claude Code が会話ログに書く、会話の発言でない記録の行（`attachment`・`data-flow-records`・`api-request` の系など）。会話の画面では既定で出さず、「内部の行と思考を表示」を入れたときだけ畳んで出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "応答の停止",
       "context": "local",
       "meaning": "画面から、手元の会話の今の応答だけを止める操作。端末の Esc と同じで、会話と裏の作業は続く。Claude セッションのコンテナを止める「停止」とは別のもの",
@@ -787,7 +805,7 @@
       "term": "キュー",
       "identifier": "queue",
       "context": "execution",
-      "meaning": "1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・着手の条件待ち・実行中・承認待ち・人の作業待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの",
+      "meaning": "1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・着手の条件待ち・実行中・承認待ち・マージ後の確認待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの",
       "deprecated": [
         "スプリント",
         "待ち行列"
@@ -841,10 +859,13 @@
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
-      "term": "人の作業待ち",
+      "term": "マージ後の確認待ち",
       "identifier": "human_work",
       "context": "execution",
-      "meaning": "キューの Issue が、本文の着手の条件に残る人の作業を待つ状態。人が作業して結果を書くまで流さない。「承認待ち」とは別のもの",
+      "meaning": "キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない",
+      "deprecated": [
+        "人の作業待ち"
+      ],
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {

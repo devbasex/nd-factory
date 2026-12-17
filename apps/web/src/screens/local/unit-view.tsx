@@ -59,10 +59,8 @@ function Block({ block, images, subagents, asks }: { block: AssistantBlock; imag
     case "text":
       return asks ? <LinkedText markdown={block.text} copyCode /> : <DocumentBody markdown={block.text} links="app-or-https-confirm" copyCode />;
     case "thinking":
-      // 本文が空なら、開く操作を出さず 1 行だけにする
-      return block.text.length === 0 ? (
-        <p className="nd-note">{t("local.render.thinkingEmpty")}</p>
-      ) : (
+      // 本文が空の思考は、shownUnits が流れから除く
+      return (
         <Disclosure label={t("local.render.thinking")}>
           <div className="nd-plain">{block.text}</div>
         </Disclosure>

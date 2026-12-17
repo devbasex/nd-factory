@@ -25,7 +25,6 @@ export type HeldView = {
 };
 
 export type HeldStore = {
-  count(): Promise<number>;
   list(): Promise<HeldItem[]>;
   // このタブの利用者とセッションが端末の持ち主とログインの行に合うときだけ消す。合わなければ stale
   discard(answerTag: string): Promise<"deleted" | "kept" | "stale">;
@@ -33,7 +32,6 @@ export type HeldStore = {
 
 export function createHeldStore({ db, owner }: { db: DeviceDb; owner: Owner }): HeldStore {
   return {
-    count: () => db.count("held"),
     async list() {
       const owner = await readOwner(db);
       const rows = await db.getAll("held");

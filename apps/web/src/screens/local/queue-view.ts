@@ -304,7 +304,7 @@ const HUMAN_HEAD = /(?:\s+\/\s+|\s*[-*]\s+(?:\[[ xX]\]\s+)?)?\bhuman:/;
 /** 実行の詳細に出す理由。NDF の文から、人がすること（conditions）を 1 件ずつに分け、残りを text にする */
 export function reasonOf({ group, reason }: Pick<QueueEntry, "group" | "reason">): { text: string | null; conditions: string[] } {
   const [lead = "", ...rest] = (reason ?? "").replace(NOISE, "").split(HUMAN_HEAD);
-  // 人の作業待ちの理由は、条件を ` / ` でつないだ文。`human:` の無い条件は、その区切りだけで分ける
+  // マージ後の確認待ちの理由は、条件を ` / ` でつないだ文。`human:` の無い条件は、その区切りだけで分ける
   const split = group === "human_work" ? [...lead.split(" / "), ...rest] : rest;
   const conditions = split.map((text) => text.trim().replace(/。$/, "")).filter((text) => text !== "");
   return { text: group === "human_work" || lead.trim() === "" ? null : lead.trim(), conditions };

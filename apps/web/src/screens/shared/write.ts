@@ -6,6 +6,7 @@ import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 import { WITHDRAW } from "../../offline/conversation.ts";
+import { lockNameOf } from "../../offline/direct-records.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
 import type { Draft } from "../../offline/outbox.ts";
@@ -289,14 +290,6 @@ export type UnconfirmedStoreDeps = {
 };
 
 type Mark = { n: string; until: number };
-
-const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-// ロックの名前は、利用者の ID・操作の名前・対象の ID の SHA-256。推し量れない値で中身を持たない
-async function lockNameOf(write: Pick<UnconfirmedWrite, "userId" | "operation" | "target">): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify([write.userId, write.operation, write.target]));
-  return `nd-direct-${hex(await crypto.subtle.digest("SHA-256", data))}`;
-}
 
 export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStore {
   // 印の乱数。横断の部品の鍵（時刻と乱数だけの UUID）を使う

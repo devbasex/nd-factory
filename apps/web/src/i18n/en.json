@@ -2269,7 +2269,6 @@
   "local": {
     "render": {
       "thinking": "Thinking",
-      "thinkingEmpty": "Thinking (the content was not recorded)",
       "showRest": "Show {{count}} more lines",
       "toolOk": "Succeeded",
       "toolError": "Error",
@@ -2361,6 +2360,8 @@
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "State as of",
       "toEnd": "Go to the latest message",
+      "view": "View",
+      "showDetail": "Show internal lines and thinking",
       "past": "Past conversations",
       "pastEmpty": "There are no ended conversations in the same place",
       "pastFailed": "Could not load past conversations",
@@ -2708,7 +2709,7 @@
       },
       "group": {
         "approval": "Awaiting approval",
-        "human_work": "Awaiting human work",
+        "human_work": "Awaiting post-merge checks",
         "failed": "Failed",
         "running": "Running",
         "paused": "Paused",
@@ -2716,6 +2717,9 @@
         "blocked": "Blocked",
         "other": "Other states",
         "done": "Done"
+      },
+      "groupNote": {
+        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed"
       },
       "slots": "Running {{running}} / {{limit}}",
       "slotsNoLimit": "Running {{running}}",
@@ -2736,7 +2740,7 @@
         "locked": "Running on another machine",
         "answered": "Answer waiting to be sent",
         "asking": "Awaiting approval",
-        "human_work": "Awaiting human work",
+        "human_work": "Awaiting post-merge checks",
         "waiting_on": "Waiting for start conditions",
         "release": "Awaiting a release decision",
         "stuck": "Failed",
@@ -2780,7 +2784,8 @@
         "pr": "PR #{{pr}}",
         "notFound": "This run is not in this session",
         "place": "{{at}} / {{total}}",
-        "conditions": "To check"
+        "conditions": "To check",
+        "conditionsDone": "After checking, mark the line \"- [x]\" in the issue body, or write the result under \"進行\" (progress) in the body, to finish it"
       },
       "step": {
         "done": "Done",

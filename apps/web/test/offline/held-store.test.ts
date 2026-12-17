@@ -30,14 +30,14 @@ async function heldOne(over: Partial<Draft> = {}) {
 describe("保留の件", () => {
   it("件数と中身を読み、破棄した件だけが消える", async () => {
     const { db, store, answerTag } = await heldOne();
-    await expect(store.count()).resolves.toBe(1);
+    expect(await store.list()).toHaveLength(1);
     await expect(store.list()).resolves.toMatchObject([
       { answerTag, holdReason: "revoked", kind: "confirm", body: { operation: "approvals.answer" } },
     ]);
     await expect(store.discard("none")).resolves.toBe("kept");
-    await expect(store.count()).resolves.toBe(1);
+    expect(await store.list()).toHaveLength(1);
     await expect(store.discard(answerTag)).resolves.toBe("deleted");
-    await expect(store.count()).resolves.toBe(0);
+    expect(await store.list()).toHaveLength(0);
     db.close();
   });
 
@@ -46,7 +46,7 @@ describe("保留の件", () => {
     const login = (await db.get("login", "login"))!;
     await db.put("login", { ...login, fingerprintTag: "other-session" });
     await expect(store.discard(answerTag)).resolves.toBe("stale");
-    await expect(store.count()).resolves.toBe(1);
+    expect(await store.list()).toHaveLength(1);
     db.close();
   });
 
@@ -54,7 +54,7 @@ describe("保留の件", () => {
     const { db, store, answerTag } = await heldOne();
     await db.put("authz", { id: "authz", iv: new Uint8Array(12), data: new ArrayBuffer(32) });
     await expect(store.discard(answerTag)).resolves.toBe("deleted");
-    await expect(store.count()).resolves.toBe(0);
+    expect(await store.list()).toHaveLength(0);
     db.close();
   });
 
@@ -63,7 +63,7 @@ describe("保留の件", () => {
     const keys = (await db.get("keys", "main"))!;
     await db.put("keys", { ...keys, switching: true });
     await expect(store.discard(answerTag)).resolves.toBe("stale");
-    await expect(store.count()).resolves.toBe(1);
+    expect(await store.list()).toHaveLength(1);
     db.close();
   });
 

@@ -141,6 +141,8 @@ type HeadProps = {
   reload: () => void;
   // 補助パネルを開閉するボタン
   panelToggle: ReactNode;
+  // 内部の行と思考を出すかの切り替え
+  detailToggle: ReactNode;
 };
 
 // ワークスペースの表示。ブランチの届いていない会話では、会話ログから取ったものを添える
@@ -176,7 +178,7 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, teamId, reload, panelToggle }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, teamId, reload, panelToggle, detailToggle }: HeadProps) {
   const { t } = useI18n();
   const now = useStatusNow(io.clock);
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
@@ -198,6 +200,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
               <ControlButtons control={control} only={["resume"]} />
             </>
           )}
+          {detailToggle}
           {panelToggle}
         </div>
       </div>

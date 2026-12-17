@@ -24,11 +24,12 @@ import { runSignout, runUnlinkCurrent } from "./signout.ts";
 // 端末のデータの部品。本番の組み立て（compose.ts）とダミーの組み立て（dummy/device.ts）が使う
 
 /** 端末のデータの画面が使う、ブラウザーの部品。タブをまたぐ知らせは 1 本の通り道で送る */
-export function deviceBrowser(): Pick<DeviceViewDeps, "perfNow" | "document" | "timers" | "channel" | "log"> {
+export function deviceBrowser(): Pick<DeviceViewDeps, "perfNow" | "document" | "timers" | "channel" | "log" | "locks"> {
   const channel = new BroadcastChannel("nd-device");
   return {
     perfNow: () => performance.now(),
     document,
+    locks: navigator.locks,
     timers: { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },
     channel: {
       post: () => channel.postMessage("changed"),
