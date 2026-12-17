@@ -110,6 +110,16 @@ async function signed(event: HttpEvent, response: HttpResponse, deps: MachineEnd
   }
 }
 
+function requestBody(event: HttpEvent): Uint8Array {
+  return event.body === undefined ? new Uint8Array() : Buffer.from(event.body, event.isBase64Encoded ? "base64" : "utf8");
+}
+
+// token か proof の照合で拒んだ要求
+function unauthorized(refused: Exclude<Awaited<ReturnType<typeof authenticateMachine>>, MachineAuthOk>, log: Logger): HttpResponse {
+  log.warn("手元のマシンの要求を拒んだ", { row: refused.row, reason: refused.reason, ...(refused.principal === null ? {} : { machine_id: refused.principal.machineId }) });
+  return problem(401, refused.reason, refused.nonce === undefined ? {} : { [DPOP_NONCE_HEADER]: refused.nonce }, refused.detail === undefined ? {} : { detail: refused.detail });
+}
+
 async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, log: Logger): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
   const operation = operationByRoute(event.rawPath)?.name;
@@ -123,21 +133,25 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
     return problem(426, "runtime_outdated", { [RUNTIME_MIN_VERSION_HEADER]: version.minVersion }, { min_version: version.minVersion });
   }
 
-  const body = event.body === undefined ? new Uint8Array() : event.isBase64Encoded ? Buffer.from(event.body, "base64") : Buffer.from(event.body, "utf8");
+  const body = requestBody(event);
   const runtime = runtimeFacts(version.version, header(event, RUNTIME_FEATURES_HEADER));
   // コマンド 1 つの登録は token を持つ前の要求。登録コードと、それに結んだ proof で照合する（registrations.ts）
   if (isRegistration(operation)) {
     const result = await registrationRequest({ operation, code: bearerOf(event), proof: header(event, "dpop"), url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, log }, deps);
     return reply(result.status, result.body);
   }
+  return authenticatedRequest(event, { operation, body, runtime, deps, local, approvals, log });
+}
+
+// token を持つ要求。照合 → 要求の数 → 本文の形 → 操作ごとの処理
+async function authenticatedRequest(event: HttpEvent, request: Pick<Exchange, "operation" | "runtime" | "deps" | "local" | "approvals" | "log"> & { readonly body: Uint8Array }): Promise<HttpResponse> {
+  const { operation, body, deps, log } = request;
+  const requestId = event.requestContext.requestId;
   const auth = await authenticateMachine(
     { token: bearerOf(event), proof: header(event, "dpop"), method: "POST", url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, operation, log },
     deps,
   );
-  if (!auth.ok) {
-    log.warn("手元のマシンの要求を拒んだ", { row: auth.row, reason: auth.reason, ...(auth.principal === null ? {} : { machine_id: auth.principal.machineId }) });
-    return problem(401, auth.reason, auth.nonce === undefined ? {} : { [DPOP_NONCE_HEADER]: auth.nonce }, auth.detail === undefined ? {} : { detail: auth.detail });
-  }
+  if (!auth.ok) return unauthorized(auth, log);
 
   // 要求の数は、マシンの行を読んだ照合の後に見る。上限に達した要求は何も書かない（jti も記さない）
   const nowMs = deps.clock.epochMs();
@@ -157,7 +171,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   // 渡したシークレットと証明の ID を記録に残す操作は、記録の行に足す
   const auditOf = (more: Partial<AuditMore> = {}): TransactItem => machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok", ...more });
   const exchange = EXCHANGES.get(operation) ?? heartbeatExchange;
-  return exchange({ operation, auth, json, deps, local, approvals, runtime, rate: rate.patch, auditOf, log, nowMs });
+  return exchange({ operation, auth, json, deps, local: request.local, approvals: request.approvals, runtime: request.runtime, rate: rate.patch, auditOf, log, nowMs });
 }
 
 // 照合を終えた 1 つの要求と、その処理に要るもの
