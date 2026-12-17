@@ -956,7 +956,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} now={now} /> : null}
+              queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} now={now} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel

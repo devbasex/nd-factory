@@ -1,3 +1,4 @@
+import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -17,6 +18,12 @@ export type QueueRun = SessionQueue["runs"][number];
 /** パネルの組。並びはパネルに出す順で、人が動くと変わるものを先にする */
 export const GROUPS = ["approval", "failed", "running", "human_work", "paused", "waiting", "blocked", "other", "done"] as const;
 export type QueueGroup = (typeof GROUPS)[number];
+
+/**
+ * パネルのカード（#1103）。yours は人が今答えれば進むもの（承認待ちと、人が手を打てる止まり）、moving は実行中と待機中、later はほかのすべて。
+ * 人が手を打てるかは「承認待ち・問い合わせ」と同じ isAnswerable だけで決め、カードごとの例外を足さない
+ */
+export type QueueCard = "yours" | "moving" | "later";
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
@@ -44,6 +51,10 @@ export type QueueEntry = {
   since: string | null;
   /** キューの項目から作った行か。キューに無い実行は偽 */
   planned: boolean;
+  /** キューの項目が待つ理由の種類（blocked_by など）。キューに無い実行は空 */
+  waitKinds: readonly string[];
+  /** 失敗か中断で止まり、人が手を打てる（流し直す・会話に頼む・対処済みにする）か。queueView が isAnswerable で決める */
+  actionable: boolean;
 };
 
 export type QueueView = {
@@ -129,6 +140,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     interrupted: null,
     since: item.since ?? null,
     planned: true,
+    waitKinds: (item.waits ?? []).map((wait) => wait.kind),
+    actionable: false,
   };
 }
 
@@ -150,6 +163,8 @@ function runEntry(run: QueueRun): QueueEntry {
     interrupted: run.result === "lost" ? "lost" : run.interrupted === true ? "stop" : null,
     since: null,
     planned: false,
+    waitKinds: [],
+    actionable: false,
   };
 }
 
@@ -166,6 +181,24 @@ function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
   return { ...entry, ...order, group: "paused", state: { key: "local.queue.result.paused" }, interrupted: planned ? null : "stop" };
 }
 
+/** 失敗したか、途中で中断して人の対処を待つ行か */
+const isStop = (entry: QueueEntry): boolean => entry.group === "failed" || (entry.group === "paused" && entry.interrupted !== null);
+
+/**
+ * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
+ * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）
+ */
+function judgedEntry(entry: QueueEntry): QueueEntry {
+  if (!isStop(entry)) return entry;
+  const settled = entry.run?.settled === true;
+  const actionable = isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled });
+  if (actionable || entry.group !== "failed") return { ...entry, actionable };
+  return settled ? { ...entry, actionable, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable, group: "other" };
+}
+
+/** 行のカード。承認待ちと人が手を打てる止まりは yours、実行中と待機中は moving、ほかは later */
+export const cardOf = (entry: Pick<QueueEntry, "group" | "actionable">): QueueCard => (entry.group === "approval" || entry.actionable ? "yours" : entry.group === "running" || entry.group === "waiting" ? "moving" : "later");
+
 /**
  * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中と前工程待ちは並び順に並べる。halted は、セッションのコンテナが
  * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の一覧は、どれもここで決めた組と状態を使う
@@ -180,7 +213,7 @@ export function queueView(queue: SessionQueue, halted = false): QueueView {
   const listed = new Set(fromItems.map((e) => e.key));
   const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map(runEntry);
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
-  const entries = halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns];
+  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map(judgedEntry);
   for (const entry of entries) groups[entry.group].push(entry);
   for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
   // 同時実行に数えるのは実行中の組だけ。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
@@ -218,12 +251,12 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
 };
 
 /**
- * そのキューの、失敗したか中断した Issue。halted は queueView と同じ。人が手を打てるかは、「承認待ち・問い合わせ」が isAnswerable で決める
+ * そのキューの、失敗したか中断した Issue。halted は queueView と同じ。手を打てない失敗は queueView が失敗の組から外してある。
+ * 中断の行に人が手を打てるかは、「承認待ち・問い合わせ」が同じ isAnswerable で決める
  */
 export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted = false): QueueFailure[] {
   const { groups } = queueView(queue, halted);
   const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)];
-  const waitsOf = (entry: QueueEntry): string[] => (entry.planned ? (queue.items.find((item) => item.repo === entry.repo && item.name === entry.name)?.waits ?? []).map((wait) => wait.kind) : []);
   return waiting.map((entry) => ({
     machine_id,
     session_id,
@@ -238,7 +271,7 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted =
     run: entry.run === null ? null : { updatedAt: entry.run.updated_at, stepId: entry.run.step, reason: entry.run.reason },
     item: entry.planned ? { repo: entry.repo, name: entry.name, reason: entry.reason } : null,
     continueProblem: entry.run?.continue_problem ?? null,
-    waits: waitsOf(entry),
+    waits: entry.waitKinds,
     settled: entry.run?.settled === true,
   }));
 }

@@ -2840,7 +2840,8 @@
         "done": "完了",
         "lost": "中断",
         "paused": "中断",
-        "skipped_closed": "クローズ済みのためスキップ"
+        "skipped_closed": "クローズ済みのためスキップ",
+        "closed": "Issue はクローズ済み"
       },
       "wait": {
         "slot": "スロットが空けば開始",
@@ -2855,7 +2856,8 @@
         "blockedBy": "{{issues}} の完了を待っています",
         "conditions_one": "確認すること {{count}} 件",
         "conditions_other": "確認すること {{count}} 件",
-        "answer": "回答する"
+        "answer": "回答する",
+        "handle": "対処する"
       },
       "run": {
         "back": "進捗へ戻る",
@@ -2875,7 +2877,8 @@
         "notFound": "この実行は、このセッションにありません",
         "place": "{{at}} / {{total}}",
         "conditions": "確認すること",
-        "conditionsDone": "確認したら、Issue の本文でその条件の行を「- [x]」にするか、本文の「進行」に結果を書くと、済みになります"
+        "conditionsDone": "確認したら、Issue の本文でその条件の行を「- [x]」にするか、本文の「進行」に結果を書くと、済みになります",
+        "open": "詳細を開く"
       },
       "step": {
         "done": "完了",
@@ -2884,6 +2887,15 @@
         "waiting": "承認待ち",
         "pending": "未着手",
         "skipped": "スキップ"
+      },
+      "card": {
+        "yours": "あなたの番",
+        "moving": "進行中",
+        "later": "待ち・済み"
+      },
+      "cardEmpty": {
+        "yours": "回答を待つものはありません",
+        "moving": "動いている実行はありません"
       }
     },
     "ask": {

@@ -107,6 +107,9 @@ export const waitingPath = (key?: string): string => (key === undefined ? routeP
 /** 承認と `ndf ask` の質問の行の鍵 */
 export const approvalKey = (approvalId: string): string => `approval:${approvalId}`;
 
+/** 止まった実行の行の鍵。進捗の「対処する」も、この鍵で同じ行を開く */
+export const failureKey = ({ machine_id, session_id, repo, name }: Pick<QueueFailure, "machine_id" | "session_id" | "repo" | "name">): string => `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`;
+
 // 種類ごとの行を決めるのに使う、読み終えた値
 type BellContext = {
   readonly machineName: ReadonlyMap<string, string>;
@@ -220,7 +223,7 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
     return [
       {
         kind: interrupted === null ? "failure" : "interrupted",
-        key: `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`,
+        key: failureKey({ machine_id, session_id, repo, name }),
         title: `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
         ...conversation,
         since,

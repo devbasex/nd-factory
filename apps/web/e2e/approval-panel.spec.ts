@@ -88,7 +88,7 @@ test("会話の行・キューの承認待ちの行から開く実行の詳細�
   // キューの承認待ちの行は、同じ依頼を 1 行にまとめ、答える所と、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await expect(queue.locator('section[data-group="approval"] [data-entry]')).toHaveCount(1);
+  await expect(queue.locator('section[data-card="yours"] [data-entry][data-group="approval"]')).toHaveCount(1);
   await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
   await queue.getByRole("link", { name: /^#34/ }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
