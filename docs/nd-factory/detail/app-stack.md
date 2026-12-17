@@ -8,7 +8,6 @@ covers:
   - "infra/lib/api-routes.ts"
   - "infra/**/app-stack*.ts"
   - "infra/lib/naming.ts"
-  - "infra/test/naming.test.ts"
   - "infra/lib/network.ts"
   - "infra/lib/node-function.ts"
   - "infra/lib/tasks.ts"

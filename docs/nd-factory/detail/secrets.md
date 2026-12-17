@@ -1,7 +1,6 @@
 ---
 covers:
   - "apps/api/src/entries/cloud-oidc-fn.ts"
-  - "apps/api/test/cloud-oidc.test.ts"
   - "apps/api/src/modules/cloud-oidc/**"
   - "apps/api/src/modules/secrets/**"
   - "apps/web/src/screens/secret-tools.tsx"
