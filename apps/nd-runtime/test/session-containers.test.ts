@@ -42,6 +42,9 @@ const GIB = 1024 ** 3;
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 const bad = (code: number, stderr: string): CommandResult => ({ code, stdout: "", stderr });
 
+/** 偽の Docker のイメージの ID。タグごとに別のイメージとみなす */
+const imageId = (tag: string): string => `sha256:${tag}`;
+
 /** 偽の Docker。コンテナ・ボリューム・イメージを持ち、本物と同じく、同じ名前の 2 つ目を拒む。session.sh の手順の結果は `scripts` で替える */
 function fakeDocker() {
   const fake = {
@@ -74,7 +77,15 @@ function fakeDocker() {
         (fake.containers.get(String(args.at(-1))) as Made).memory = Number(option("--memory")[0]);
         return ok();
       }
+      // 一覧は名前の絞り込みを効かせず、すべてを返す（絞り込みの外のものにも触れないことを、呼ぶ側で確かめる）
+      if (first === "image" && second === "ls") return ok([...fake.images].map((tag) => `${tag} ${imageId(tag)}`).join("\n"));
       if (first === "image") return fake.images.has(third) ? ok() : bad(1, "No such image");
+      if (first === "rmi") {
+        for (const tag of args.slice(1)) fake.images.delete(tag);
+        return ok();
+      }
+      if (first === "ps" && args.includes("--quiet")) return ok([...fake.containers.keys()].join("\n"));
+      if (first === "container" && args.includes("{{.Image}}")) return ok(args.slice(4).map((name) => imageId(String(fake.containers.get(name)?.args.at(-1)))).join("\n"));
       if (first === "build") {
         fake.images.add(option("--tag")[0] ?? "");
         return ok();
@@ -611,6 +622,60 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     });
     expect(docker.calls.filter((c) => c[0] === "build")).toEqual([]);
     expect(problems).toEqual(["image_prepare_failed"]);
+  });
+});
+
+describe("使われなくなったイメージの片付け（#963）", () => {
+  const OLD = ["nd-session-base:0123456789ab", "nd-session:0123456789ab", "nd-session:0123456789ab-aws-0123456789ab"];
+  const OTHERS = ["acme/web:latest", "nd-session-extra:1", "acme/nd-session:1", "node:24-alpine"];
+  const rmis = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "rmi").flatMap((c) => c.slice(1));
+  /** nd ランタイムを更新したように、配布物を替える。セッションのイメージのタグが替わる */
+  const update = async (): Promise<void> => writeFile(join(root, "nd-runtime.mjs"), "// runtime 2");
+
+  it("用意が済んだら、前の版の nd-session と nd-session-base（CLI を重ねたものを含む）を消し、今の版は残す", async () => {
+    const docker = fakeDocker();
+    for (const tag of OLD) docker.images.add(tag);
+    await manager(docker).prepareImage();
+    expect(rmis(docker).sort()).toEqual([...OLD].sort());
+    expect([...docker.images].sort()).toEqual(docker.calls.filter((c) => c[0] === "build").map((c) => String(c[c.indexOf("--tag") + 1])).sort());
+  });
+
+  it("停止中のコンテナが使う前の版のイメージは残し、更新の後もそのセッションを同じコンテナで再開できる", async () => {
+    const docker = fakeDocker();
+    const before = manager(docker);
+    await process(before, instruction({ clis: ["aws"], secrets: true }));
+    await process(before, instruction({ generation: 2, kind: "stop" }));
+    const used = String(docker.containers.get(NAMES.container)?.args.at(-1));
+    await update();
+    const after = manager(docker);
+    await after.prepareImage();
+    expect(docker.images.has(used)).toBe(true);
+    // CLI を重ねたイメージだけを使っているので、前の版の重ねる前のイメージは消える。土台は今の版と同じなので残る
+    expect(rmis(docker)).toEqual([expect.stringMatching(/^nd-session:[0-9a-f]{12}$/)]);
+    expect(await process(after, instruction({ generation: 3, clis: ["aws"], secrets: true }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+    expect(sessionCreates(docker)).toHaveLength(1);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
+  });
+
+  it("nd ランタイムが付けた名前でないイメージには docker rmi を打たない", async () => {
+    const docker = fakeDocker();
+    for (const tag of [...OLD, ...OTHERS]) docker.images.add(tag);
+    await manager(docker).prepareImage();
+    for (const tag of rmis(docker)) expect(tag).toMatch(/^nd-session(?:-base)?:/);
+    for (const tag of OTHERS) expect(docker.images.has(tag), tag).toBe(true);
+  });
+
+  it("消すのに失敗しても、理由を残し、用意は済んだことにして更新を待たせず、セッションを始められる", async () => {
+    const docker = fakeDocker();
+    for (const tag of OLD) docker.images.add(tag);
+    const broken: CommandRunner = async (args, opts) => (args[0] === "rmi" ? bad(1, "conflict: unable to remove repository reference") : docker.runner(args, opts));
+    const problems: string[] = [];
+    const m = manager(docker, { docker: broken, onProblem: (reason: string) => problems.push(reason) });
+    await m.prepareImage();
+    expect(problems).toEqual(["image_prune_failed"]);
+    // 更新は busy でなくなるのを待つ
+    expect(m.busy()).toBe(false);
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
   });
 });
 
