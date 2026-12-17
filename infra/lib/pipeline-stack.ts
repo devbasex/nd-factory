@@ -29,6 +29,7 @@ import { buildSync } from "esbuild";
 import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "./assembly-check.ts";
 import { ASSEMBLY_DIGEST_SHELL } from "./assembly-digest.ts";
+import { addCheckRole } from "./check-role.ts";
 import {
   appBootstrapArns,
   appQualifier,
@@ -342,6 +343,8 @@ export class PipelineStack extends Stack {
       ruleName: names.failedRule,
       eventPattern: { detail: { state: ["FAILED"] } },
     });
+
+    if (p.check_role) addCheckRole(this, s, p.check_role, props.appStackName);
 
     applyTags(this, s);
   }

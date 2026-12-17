@@ -7,7 +7,7 @@ covers:
   - "infra/lib/api-operations.ts"
   - "infra/lib/api-routes.ts"
   - "infra/**/app-stack*.ts"
-  - "infra/lib/naming.ts"
+  - "infra/**/naming*.ts"
   - "infra/lib/network.ts"
   - "infra/lib/node-function.ts"
   - "infra/lib/tasks.ts"

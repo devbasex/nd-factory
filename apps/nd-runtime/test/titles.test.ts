@@ -316,10 +316,13 @@ describe("今の状況のタイトル", () => {
     await w.poll();
     expect(w.calls).toEqual([]);
     const notice = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "nd-runtime hook wait": （nd-factory の画面から送った）\n見本: 画面からの話題\n</system-reminder>';
-    await appendFile(path, user(notice) + user("<command-name>/fix</command-name>\n<command-args>見本: 直す所</command-args>") + reply("見本"));
+    // nd-factory の仕組みが組んだ文は、開発者の発言にしない（#1085）
+    const agent = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "nd-runtime hook wait": （nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）\n見本: 決まった依頼\n</system-reminder>';
+    await appendFile(path, user(notice) + user(agent) + user("<command-name>/fix</command-name>\n<command-args>見本: 直す所</command-args>") + reply("見本"));
     await w.poll();
     expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 画面からの話題\n");
     expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 直す所\n");
+    expect(w.calls[0]!.input).not.toContain("見本: 決まった依頼");
     expect(w.calls[0]!.input).not.toContain("<");
   });
 

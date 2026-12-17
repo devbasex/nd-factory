@@ -64,123 +64,153 @@ class _File:
         self.excluded = self.excluded or (bool(exclude) and path == exclude)
 
 
-def rewrite_log(source: BinaryIO, sink: BinaryIO, state: dict) -> None:
-    """目印の hunk を足し、除くファイルを落とし、写しの探しでは commit の行を元のコミットに書き換える。"""
-    marker = state["marker_prefix"]
-    exclude = state.get("exclude") or ""
-    rewrite = state.get("rewrite")  # 写しの探しでだけ持つ（番号 → 元のコミット）
-    commit, parent = "", "none"
-    current: _File | None = None
-    old_left = new_left = 0
-    held: list[bytes] = []  # 写しの探しで、Author の行を読むまで持つ commit の行
-    listed = open(state["listed"], "ab") if state.get("listed") else None
+class _Rewriter:
+    """出力を 1 行ずつ受ける。hunk の中・写しの commit の見出し・そのほかの、どこを読んでいるかを持つ。"""
 
-    def settle() -> None:
-        assert current is not None
+    def __init__(self, sink: BinaryIO, listed: BinaryIO | None, state: dict) -> None:
+        self.sink = sink
+        self.listed = listed
+        self.marker = state["marker_prefix"]
+        self.exclude = state.get("exclude") or ""
+        self.rewrite = state.get("rewrite")  # 写しの探しでだけ持つ（番号 → 元のコミット）
+        self.commit, self.parent = "", "none"
+        self.current: _File | None = None
+        self.old_left = self.new_left = 0
+        self.held: list[bytes] = []  # 写しの探しで、Author の行を読むまで持つ commit の行
+
+    def feed(self, line: bytes) -> None:
+        if not line.endswith(b"\n"):
+            raise RelayError("途中で切れた出力")
+        if self._in_hunk():
+            self._hunk_line(line)
+        elif self.held:
+            self._held_line(line)
+        elif line.startswith(b"@@ "):
+            self._start_hunk(line)
+        elif line.startswith(b"diff --git "):
+            self._finish_file()
+            self.current = _File(line)
+        elif line.startswith(b"commit "):
+            self._start_commit(line)
+        elif line == b"\n":
+            self._finish_file()
+            self.sink.write(line)
+        elif self.current is not None:
+            self._file_line(self.current, line)
+        else:
+            self.sink.write(line)
+
+    def close(self) -> None:
+        """出力の終わり。"""
+        if self._in_hunk() or self.held:
+            raise RelayError("途中で切れた出力")
+        self._finish_file()
+
+    def _in_hunk(self) -> bool:
+        return self.old_left > 0 or self.new_left > 0
+
+    def _hunk_line(self, line: bytes) -> None:
+        head = line[:1]
+        if head not in (b" ", b"-", b"+", b"\\"):
+            raise RelayError("hunk の行の数が合わない")
+        self.old_left -= head in (b" ", b"-")
+        self.new_left -= head in (b" ", b"+")
+        if self.old_left < 0 or self.new_left < 0:
+            raise RelayError("hunk の行の数が合わない")
+        self._emit(line)
+
+    def _held_line(self, line: bytes) -> None:
+        self.held.append(line)
+        if not line.startswith(b"Author:"):
+            return
+        found = _AUTHOR.match(line.rstrip(b"\n"))
+        if found is None:
+            raise RelayError("写しの番号を引けない")
+        original = self.rewrite.get(found.group(1).decode())
+        if original:
+            self.held[0] = b"commit " + original.encode() + b"\n"
+            self.commit = original
+        self.sink.writelines(self.held)
+        self.held = []
+
+    def _start_hunk(self, line: bytes) -> None:
+        hunk = _HUNK.match(line)
+        if hunk is None or self.current is None:
+            raise RelayError("読めない hunk の見出し")
+        self.old_left, old_end = _span(hunk.group(1), hunk.group(2))
+        self.new_left, new_end = _span(hunk.group(3), hunk.group(4))
+        if self.current.deciding:
+            self._settle(self.current)
+        self.current.has_hunk = True
+        self.current.old_end, self.current.new_end = old_end, new_end
+        self._emit(line)
+
+    def _start_commit(self, line: bytes) -> None:
+        self._finish_file()
+        found = _COMMIT.match(line)
+        if found is None:
+            raise RelayError("読めない commit の行")
+        self.commit = found.group(1).decode()
+        self.parent = found.group(2).decode() if found.group(2) else "none"
+        if self.rewrite is None:
+            self.sink.write(line)
+        else:
+            self.held = [line]
+
+    def _file_line(self, current: _File, line: bytes) -> None:
+        """ファイルの見出しの行と、hunk の後の行。"""
+        if line.startswith(b"--- "):
+            current.exclude_if_match(_side(line, b"a/"), self.exclude)
+        elif line.startswith(b"+++ "):
+            current.new_path = _side(line, b"b/")
+            current.exclude_if_match(current.new_path, self.exclude)
+            self._emit(line)
+            self._settle(current)
+            return
+        elif line[:1] in (b"+", b"-", b" ") and current.has_hunk:
+            raise RelayError("hunk の行の数が合わない")
+        self._emit(line)
+
+    def _emit(self, line: bytes) -> None:
+        if self.current is None:
+            self.sink.write(line)
+        elif self.current.deciding:
+            self.current.header.append(line)
+        elif not self.current.excluded:
+            self.sink.write(line)
+
+    def _settle(self, current: _File) -> None:
         current.deciding = False
         if not current.excluded:
-            sink.writelines(current.header)
+            self.sink.writelines(current.header)
         current.header = []
 
-    def finish() -> None:
-        nonlocal current
+    def _finish_file(self) -> None:
+        current, self.current = self.current, None
         if current is None:
             return
         if current.deciding:
-            settle()
+            self._settle(current)
         if current.has_hunk and current.new_path is not None and not current.excluded:
-            sink.write(f"@@ -{current.old_end},0 +{current.new_end + 1},1 @@\n+{marker}-{parent}-end\n".encode())
-            if listed is not None:
-                listed.write(json.dumps([commit, parent, current.new_path]).encode() + b"\n")
-        current = None
+            self.sink.write(f"@@ -{current.old_end},0 +{current.new_end + 1},1 @@\n+{self.marker}-{self.parent}-end\n".encode())
+            if self.listed is not None:
+                self.listed.write(json.dumps([self.commit, self.parent, current.new_path]).encode() + b"\n")
 
-    def emit(line: bytes) -> None:
-        if current is None:
-            sink.write(line)
-        elif current.deciding:
-            current.header.append(line)
-        elif not current.excluded:
-            sink.write(line)
 
+def _span(start: bytes, count: bytes | None) -> tuple[int, int]:
+    """hunk の見出しの片側の、行の数と最後の行の番号。"""
+    lines = 1 if count is None else int(count)
+    return lines, int(start) + lines - 1 if lines else int(start)
+
+
+def rewrite_log(source: BinaryIO, sink: BinaryIO, state: dict) -> None:
+    """目印の hunk を足し、除くファイルを落とし、写しの探しでは commit の行を元のコミットに書き換える。"""
+    listed = open(state["listed"], "ab") if state.get("listed") else None
+    rewriter = _Rewriter(sink, listed, state)
     try:
         for line in iter(source.readline, b""):
-            if not line.endswith(b"\n"):
-                raise RelayError("途中で切れた出力")
-            if old_left > 0 or new_left > 0:
-                head = line[:1]
-                if head == b" ":
-                    old_left -= 1
-                    new_left -= 1
-                elif head == b"-":
-                    old_left -= 1
-                elif head == b"+":
-                    new_left -= 1
-                elif head != b"\\":
-                    raise RelayError("hunk の行の数が合わない")
-                if old_left < 0 or new_left < 0:
-                    raise RelayError("hunk の行の数が合わない")
-                emit(line)
-                continue
-            if held:
-                held.append(line)
-                if line.startswith(b"Author:"):
-                    found = _AUTHOR.match(line.rstrip(b"\n"))
-                    if found is None:
-                        raise RelayError("写しの番号を引けない")
-                    original = rewrite.get(found.group(1).decode())
-                    if original:
-                        held[0] = b"commit " + original.encode() + b"\n"
-                        commit = original
-                    sink.writelines(held)
-                    held = []
-                continue
-            if line.startswith(b"@@ "):
-                hunk = _HUNK.match(line)
-                if hunk is None or current is None:
-                    raise RelayError("読めない hunk の見出し")
-                old_start, new_start = int(hunk.group(1)), int(hunk.group(3))
-                old_left = 1 if hunk.group(2) is None else int(hunk.group(2))
-                new_left = 1 if hunk.group(4) is None else int(hunk.group(4))
-                if current.deciding:
-                    settle()
-                current.has_hunk = True
-                current.old_end = old_start + old_left - 1 if old_left else old_start
-                current.new_end = new_start + new_left - 1 if new_left else new_start
-                emit(line)
-            elif line.startswith(b"diff --git "):
-                finish()
-                current = _File(line)
-            elif line.startswith(b"commit "):
-                finish()
-                found = _COMMIT.match(line)
-                if found is None:
-                    raise RelayError("読めない commit の行")
-                commit = found.group(1).decode()
-                parent = found.group(2).decode() if found.group(2) else "none"
-                if rewrite is None:
-                    sink.write(line)
-                else:
-                    held = [line]
-            elif line == b"\n":
-                finish()
-                sink.write(line)
-            elif current is not None and line.startswith(b"--- "):
-                current.exclude_if_match(_side(line, b"a/"), exclude)
-                emit(line)
-            elif current is not None and line.startswith(b"+++ "):
-                current.new_path = _side(line, b"b/")
-                current.exclude_if_match(current.new_path, exclude)
-                emit(line)
-                settle()
-            elif line.startswith(b"\\"):
-                emit(line)
-            elif current is not None and line[:1] in (b"+", b"-", b" ") and current.has_hunk:
-                raise RelayError("hunk の行の数が合わない")
-            else:
-                emit(line)
-        if old_left > 0 or new_left > 0 or held:
-            raise RelayError("途中で切れた出力")
-        finish()
+            rewriter.feed(line)
+        rewriter.close()
     finally:
         if listed is not None:
             listed.close()

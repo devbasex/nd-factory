@@ -59,11 +59,13 @@ function tagBody(text: string, tag: string): string | null {
   return close === -1 ? text.slice(from) : text.slice(from, close);
 }
 
-// hook の知らせの行を、画面から送った文だけの発言にする。印の無い知らせは人の発言でないので内部の行。知らせでなければ null
+// hook の知らせの行を、画面から送った文だけの発言にする。エージェントが組んだ文は人の印を付けず、出所を持たせる。
+// 印の無い知らせは人の発言でないので内部の行。知らせでなければ null
 function hookNotice(content: string, base: Base): LineEntry | null {
   const notice = readHookNotice(content);
   if (notice === null) return null;
   if (notice.text === null) return { ...base, kind: "internal", type: "user" };
+  if (notice.agent !== undefined) return { ...base, kind: "human", text: notice.text, agent: notice.agent };
   return { ...base, kind: "human", text: notice.text, fromScreen: true };
 }
 

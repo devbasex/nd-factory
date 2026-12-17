@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UUID_V7_PATTERN } from "./ids.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./operations/machine-endpoint.ts";
 import { vapidPublicKey } from "./web-config.ts";
 
@@ -131,6 +132,16 @@ const webDomain = z.strictObject({
   hosted_zone_id: z.string().regex(HOSTED_ZONE_ID_SHAPE, "Route 53 のホストゾーンの ID（Z で始まる英大文字と数字）にする"),
 });
 
+// 確認のロール（docs/nd-factory/detail/pipeline.md の「確認のロール」）を使えるセッション。IAM の ID プロバイダの URL と、
+// 信頼の条件に完全な一致で入る。発行者はクエリと末尾の / を持たない https の URL、sub は <チームの ID>:<プロジェクトの ID>
+const ISSUER_URL_SHAPE = /^https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9._~-]+)*$/;
+const FEDERATION_SUBJECT_SHAPE = new RegExp(`^team_${UUID_V7_PATTERN}:prj_${UUID_V7_PATTERN}$`);
+
+const checkRole = z.strictObject({
+  issuer_url: z.string().regex(ISSUER_URL_SHAPE, "https:// で始まり、末尾の / とクエリの無い URL にする"),
+  subject: z.string().regex(FEDERATION_SUBJECT_SHAPE, "<チームの ID>:<プロジェクトの ID> にする"),
+});
+
 export const settingsSchema = z.strictObject({
   prefix: z
     .string()
@@ -158,6 +169,8 @@ export const settingsSchema = z.strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),
       branch: z.string().regex(BRANCH_SHAPE, "英数字と . _ - / だけにする"),
       notify_emails: z.array(email).optional(),
+      // 無ければ確認のロールを作らない。本番の環境には書かない
+      check_role: checkRole.optional(),
     })
     .optional(),
   // ここから下はインフラの資源が読むキー。どれも任意で、無ければ INFRA_DEFAULTS を使う（infraValues）
