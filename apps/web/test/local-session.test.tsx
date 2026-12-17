@@ -248,6 +248,28 @@ describe("LocalSession", () => {
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
   });
 
+  it("既定では内部の行と思考を出さず、見出しの「表示」の切り替えで出す。切り替えは端末に覚える（#1010）", async () => {
+    const record = (n: number, type: string) => JSON.stringify({ type, uuid: `r-${n}` });
+    const part = (n: number, block: object) => JSON.stringify({ type: "assistant", uuid: `a-${n}`, message: { id: `m-${n}`, model: "m", content: [block] } });
+    const lines = [human(1), record(1, "mode"), record(2, "data-flow-records"), part(1, { type: "thinking", thinking: "考えの本文" }), part(2, { type: "thinking", thinking: "" }), part(3, { type: "text", text: "応答の本文" })];
+    const { host } = await open(worldOf({ main: chunks(lines, 1) }));
+    expect(host.querySelectorAll('[data-kind="internal"]')).toHaveLength(0);
+    expect(buttonNamed(host, "思考")).toBeUndefined();
+    expect(text(host)).toContain("応答の本文");
+    click(buttonNamed(host, "表示"));
+    const toggle = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.parentElement?.textContent?.includes("内部の行と思考を表示"));
+    click(toggle);
+    await advance(0);
+    expect(host.querySelectorAll('[data-kind="internal"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-kind="assistant"]')).toHaveLength(2);
+    click(buttonNamed(host, "内部の行"));
+    expect(text(host)).toContain("data-flow-records");
+    expect(window.localStorage.getItem("nd-transcript-detail")).toBe("true");
+    unmountAll();
+    const again = await open(worldOf({ main: chunks(lines, 1) }));
+    expect(again.host.querySelectorAll('[data-kind="internal"]')).toHaveLength(1);
+  });
+
   it("末尾のページから開き、見出しに置き場が出る", async () => {
     const world = worldOf({ main: chunks(Array.from({ length: 120 }, (_, i) => human(i)), 1000) });
     const { host } = await open(world);

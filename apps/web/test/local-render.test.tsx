@@ -261,14 +261,11 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(quiet(assistant({ type: "thinking", text: "" }))).toBe("false");
   });
 
-  it("思考は畳み、開くと pre-wrap の文字を出す。本文が空なら 1 行だけで開く操作が無い", () => {
+  it("思考は畳み、開くと pre-wrap の文字を出す", () => {
     const { host } = view(assistant({ type: "thinking", text: "考え **中**" }));
     expect(host.textContent).not.toContain("考え");
     click(buttonNamed(host, "思考"));
     expect(host.querySelector(".nd-plain")?.textContent).toBe("考え **中**");
-    const empty = view(assistant({ type: "thinking", text: "" })).host;
-    expect(empty.textContent).toContain("思考（中身は記録されていません）");
-    expect(empty.querySelector("button")).toBeNull();
   });
 
   it("ツールの呼び出しは要約の 1 行と結果のバッジで畳み、開くと入力と結果を出す", () => {

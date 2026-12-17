@@ -2269,7 +2269,6 @@
   "local": {
     "render": {
       "thinking": "思考",
-      "thinkingEmpty": "思考（中身は記録されていません）",
       "showRest": "残り {{count}} 行を表示",
       "toolOk": "成功",
       "toolError": "エラー",
@@ -2361,6 +2360,8 @@
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "状態を確認した時刻",
       "toEnd": "最新の発言へ",
+      "view": "表示",
+      "showDetail": "内部の行と思考を表示",
       "past": "過去の会話",
       "pastEmpty": "同じ場所の終わった会話はありません",
       "pastFailed": "過去の会話を読み込めませんでした",
