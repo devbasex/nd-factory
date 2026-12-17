@@ -73,7 +73,7 @@ function fakeJwt(claims: Record<string, unknown>): string {
   return `${base64url({ alg: "RS256", typ: "JWT" })}.${base64url(claims)}.c2lnbmF0dXJl`;
 }
 
-type Recorder = { authorize: URL[]; token: Request[]; api: Request[]; other: string[] };
+type Recorder = { authorize: URL[]; token: Request[]; api: Request[]; logout: URL[]; other: string[] };
 
 export type StubOptions = {
   loginReady: boolean;
@@ -109,7 +109,7 @@ async function sampleOf(op: string, request: Request): Promise<unknown[] | null>
 
 export async function stubNetwork(page: Page, opts: StubOptions): Promise<Recorder> {
   const apiStatus = [...(opts.apiStatus ?? [])];
-  const rec: Recorder = { authorize: [], token: [], api: [], other: [] };
+  const rec: Recorder = { authorize: [], token: [], api: [], logout: [], other: [] };
   const wait = () => new Promise((resolve) => setTimeout(resolve, opts.delayMs ?? 0));
 
   await page.route("**/config.json", (route) =>
@@ -136,6 +136,12 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
         contentType: "text/html",
         body: `<script>location.replace(${JSON.stringify(back.toString())})</script>`,
       });
+    }
+
+    // ブラウザーセッションを消した体で、logout_uri へ戻す
+    if (url.pathname === "/logout") {
+      rec.logout.push(url);
+      return route.fulfill({ status: 302, headers: { location: url.searchParams.get("logout_uri") ?? "/" } });
     }
 
     if (url.pathname === "/oauth2/token") {

@@ -97,7 +97,13 @@
     "title": "Sign in",
     "description": "Sign in to open your sessions and the items waiting for you",
     "failed": "Could not finish signing in. Please sign in again",
+    "idpError": {
+      "denied": "Google or GitHub refused the sign-in. The account may not be allowed for this nd-factory (for example, an account outside the organization), or the sign-in was canceled. Sign in again with an allowed account or another method",
+      "other": "Google or GitHub could not finish the sign-in. Sign in again with another account or another method"
+    },
     "moved": "The address of this app has changed. Sign in again, and add this device as a notification destination again in \"Account\" in the settings",
+    "restart": "Start signing in over",
+    "restartHint": "If an account that cannot be used keeps being chosen, start over here and choose another account",
     "first": {
       "title": "This is your first sign-in",
       "description": "If you already use this app with another method, sign in with that method, then add this one in your settings",

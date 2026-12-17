@@ -376,9 +376,17 @@ async function leaveWith(deps: SignoutDeps, id: string, change: Partial<Signout>
   return nonce;
 }
 
-const cognitoUrl = (deps: SignoutDeps, path: string, params: Record<string, string>) =>
-  `${deps.authority.replace(/\/+$/, "")}${path}?${new URLSearchParams(params).toString()}`;
-const signedOutUri = (deps: SignoutDeps) => `${new URL(deps.location.href).origin}${SIGNED_OUT_PATH}`;
+const cognitoUrl = (authority: string, path: string, params: Record<string, string>) =>
+  `${authority.replace(/\/+$/, "")}${path}?${new URLSearchParams(params).toString()}`;
+const signedOutUri = (href: string) => `${new URL(href).origin}${SIGNED_OUT_PATH}`;
+
+/**
+ * Cognito の /logout の URL。ブラウザーセッション（IdP の選択の記憶を含む）を消し、専用の戻り先（/signed-out）へ戻す。
+ * サインアウトの 6. と、サインインの途中から最初からやり直す操作（#1157）が使う
+ */
+export function cognitoLogoutUrl(authority: string, clientId: string, href: string): string {
+  return cognitoUrl(authority, "/logout", { client_id: clientId, logout_uri: signedOutUri(href) });
+}
 
 async function goToLogout(deps: SignoutDeps, id: string): Promise<void> {
   await online(deps);
@@ -396,7 +404,7 @@ async function goToLogout(deps: SignoutDeps, id: string): Promise<void> {
     return;
   }
   await leaveWith(deps, id, { step: 6, logout_attempts: flag.logout_attempts + 1 });
-  deps.location.assign(cognitoUrl(deps, "/logout", { client_id: deps.clientId, logout_uri: signedOutUri(deps) }));
+  deps.location.assign(cognitoLogoutUrl(deps.authority, deps.clientId, deps.location.href));
 }
 
 // 7. Cognito のブラウザーセッションが消えたことを、黙ったサインイン（prompt=none）の答えで確かめる
@@ -408,10 +416,10 @@ async function goToConfirm(deps: SignoutDeps, id: string): Promise<void> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", verifier));
   const challenge = btoa(String.fromCharCode(...digest)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
   deps.location.assign(
-    cognitoUrl(deps, "/oauth2/authorize", {
+    cognitoUrl(deps.authority, "/oauth2/authorize", {
       response_type: "code",
       client_id: deps.clientId,
-      redirect_uri: signedOutUri(deps),
+      redirect_uri: signedOutUri(deps.location.href),
       scope: "openid",
       state,
       code_challenge: challenge,
