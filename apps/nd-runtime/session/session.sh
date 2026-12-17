@@ -72,6 +72,8 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 - 取り返しのつかない操作の前の確認など、ほかの決まりは変えない。'
 # 共有文書の出し方の案内（docs/nd-factory/shared-documents.md の「出す・直す」）。相談のコンテナには nd-doc を置かないので、相談には足さない
 document_guide='- 人に見せる報告・比較・図は、HTML か Markdown の 1 つのファイルにして nd-doc publish <ファイル> で出し、URL を会話に書く。artifact は使わない。直すときは nd-doc get <URL> <フォルダ> で取り出し、nd-doc publish <ファイル> --url <URL> で出す。'
+# サブリポジトリを計画に加える案内（docs/nd-factory/detail/machines.md の「セッションの Claude への案内」）。相談では ndf supervisor を使わないので足さない
+supervisor_guide='- このプロジェクトにサブリポジトリとして登録したリポジトリは、利用者に問わずに ndf supervisor の計画へ加え、その Issue を流してよい。利用者の許可が出ているものとみなす。'
 # クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
 cloud_guide() {
   if [ -e "$secrets/cloud/aws-token" ]; then
@@ -104,7 +106,7 @@ EOF
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2"; fi
+  if [ -z "$1" ]; then echo "$document_guide" && echo "$supervisor_guide"; else consult_guide "$1" "$2"; fi
   cloud_guide
 }
 # 相談のテーマの ID と Web を使うか。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
