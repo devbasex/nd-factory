@@ -11,7 +11,8 @@ import {
 } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// ヘッダーのベル（#631）。自分の対応を待つもの（承認・質問・再ログイン）が並び、選ぶとその場所が開き、済むと消える
+// 「承認待ち・問い合わせ」の入口（#994。#631 のベルの一覧をまとめた）。自分の対応を待つもの（承認・質問・再ログイン）の件数を添え、
+// 押すとその画面が開き、済むと件数から消える
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown =>
@@ -40,7 +41,6 @@ const { machine_id: MACHINE, container_id: CONTAINER } = MERGE["place"] as {
 };
 const PROJECT = String(MERGE["project_id"]);
 const LOGIN_SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e4a1";
-const APPROVE_URL = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
 const ASK_URL = `/m/${MACHINE}/c/dev-0/sessions/asker-1`;
 
 function worldOf(): LocalWorld {
@@ -92,15 +92,11 @@ function worldOf(): LocalWorld {
   return world;
 }
 
-const bell = (page: Page) => page.locator('[data-nav="notices"]');
-const items = (page: Page) => page.locator("[data-bell-item]");
+// 入口は、左ペインを並べる幅（640 px 以上）では左ペインの上、狭い幅ではヘッダーの 1 か所だけに置く
+const entry = (page: Page) => page.locator('[data-nav="waiting"]:visible');
+const paned = (page: Page) => page.viewportSize()!.width >= 640;
 
-async function openBell(page: Page): Promise<void> {
-  await bell(page).click();
-  await expect(items(page).first()).toBeVisible();
-}
-
-test("3 つの種類が待ち始めた古い順に並び、選ぶとその承認資料・質問のカード・準備の画面が開き、済んだものは消える", async ({
+test("入口はどの幅でも 1 か所だけで件数を添え、ベルの一覧は無い。押すと「承認待ち・問い合わせ」が開き、済んだものは件数から消える（#994）", async ({
   page,
 }) => {
   // 待っている承認は 30 秒ごとに読み直すので、消えるのを待つ分だけ長く取る
@@ -111,48 +107,26 @@ test("3 つの種類が待ち始めた古い順に並び、選ぶとその承認
   await signIn(page, ASK_URL);
 
   // 件数は、セッションの一覧の要対応（承認・質問を待つ 2 つの会話）と、再ログインの 1 件を足した値になる
-  await expect(bell(page).locator("[data-count]")).toHaveText("3");
+  await expect(entry(page)).toHaveCount(1);
+  await expect(entry(page).locator("[data-count]")).toHaveText("3");
+  await expect(entry(page).locator("xpath=..")).toHaveClass(
+    paned(page) ? /nd-side-controls/ : /nd-header/,
+  );
+  // 印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま
+  await expect(entry(page)).toHaveAccessibleName(/承認待ち・問い合わせ/);
+  await expect(entry(page).locator("svg")).toBeVisible();
+  // ベルの短い一覧（ボタンと一覧の行）は、どの幅にも無い
+  await expect(page.locator('[data-nav="notices"]')).toHaveCount(0);
+  await expect(page.locator("[data-bell-item]")).toHaveCount(0);
   // 実行中の会話も、承認を待っていれば要対応に並ぶ
   await expect(
     page.locator('[data-group="attention"] [data-local-session]'),
   ).toHaveCount(2);
-  await expect(
-    page.locator('[data-local-session="organizer-1"]'),
-  ).toHaveAttribute("data-state", "attention");
 
-  await openBell(page);
-  expect(
-    await items(page).evaluateAll((links) =>
-      links.map((link) => link.getAttribute("data-bell-item")),
-    ),
-  ).toEqual(["login", "approval", "question"]);
-  await expect(items(page).nth(1)).toContainText("請求の API の本番へのマージ");
-  await expect(items(page).nth(1)).toContainText("acme-organizer ・ acme-pc");
-  await expect(items(page).nth(2)).toContainText("acme-asker ・ acme-pc");
-
-  // 承認: 会話の横の承認資料のパネル（通知の URL と同じ場所）
-  await items(page).nth(1).click();
-  await expect(page).toHaveURL(
-    `${APPROVE_URL}?panel=approval&id=${String(MERGE["approval_id"])}`,
-  );
-  await expect(
-    page.getByRole("complementary", { name: "承認資料" }),
-  ).toBeFocused();
-
-  // 質問: 会話（質問のカードは会話の末尾に出る）
-  await openBell(page);
-  await items(page).nth(2).click();
-  await expect(page).toHaveURL(ASK_URL);
-
-  // 再ログイン: 準備の画面。何をすればよいかを出す
-  await openBell(page);
-  await items(page).nth(0).click();
-  await expect(page).toHaveURL(
-    `/m/${MACHINE}/c/${LOGIN_SESSION}/sessions/${LOGIN_SESSION}`,
-  );
-  await expect(page.locator("main")).toContainText(
-    "Claude のログインが必要です",
-  );
+  await entry(page).click();
+  await expect(page).toHaveURL("/approvals");
+  await expect(page.locator("main h1")).toHaveText("承認待ち・問い合わせ");
+  await expect(entry(page)).toHaveAttribute("aria-current", "page");
 
   // ほかの端末で答えた承認と、答えた質問は、読み直すと消える
   world.replies["approvals.list"] = listOf([]);
@@ -168,26 +142,18 @@ test("3 つの種類が待ち始めた古い順に並び、選ぶとその承認
       },
     }),
   ];
-  await expect(bell(page).locator("[data-count]")).toHaveText("1", {
+  await expect(entry(page).locator("[data-count]")).toHaveText("1", {
     timeout: 40_000,
   });
-  await openBell(page);
-  expect(
-    await items(page).evaluateAll((links) =>
-      links.map((link) => link.getAttribute("data-bell-item")),
-    ),
-  ).toEqual(["login"]);
 });
 
-test("?open=notices を付けて開くとベルの一覧が開き、一覧の下から「承認待ち・問い合わせ」へ移れる", async ({
+test("?open=notices を付けて開くと、「承認待ち・問い合わせ」の画面が開く（#994）", async ({
   page,
 }) => {
   const world = worldOf();
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `${ASK_URL}?open=notices`);
-  await expect(items(page)).toHaveCount(3);
-  await expect(bell(page)).toHaveAttribute("aria-expanded", "true");
-  await page.locator('.nd-bell [data-nav="approvals"]').click();
   await expect(page).toHaveURL("/approvals");
+  await expect(page.locator("main h1")).toHaveText("承認待ち・問い合わせ");
 });

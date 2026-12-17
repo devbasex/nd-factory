@@ -256,16 +256,29 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("枠のベルは、セッションの一覧と承認とチームが読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない", async () => {
+  it("枠には「承認待ち・問い合わせ」の入口を 1 つだけ置き、ベルの一覧は置かない。読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない（#994）", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const frameSend = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
     const shown = await draw(ready, { sender: () => frameSend });
-    const bell = shown.host.querySelector('[data-nav="notices"]');
-    expect(bell?.querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(bell?.querySelector("[data-count]")).toBeNull();
-    expect(document.getElementById(bell?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
+    expect(shown.host.querySelector('[data-nav="notices"]')).toBeNull();
+    const entries = shown.host.querySelectorAll('[data-nav="waiting"]');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.getAttribute("href")).toBe("/approvals");
+    expect(entries[0]?.querySelector("[data-count]")).toBeNull();
+    expect(document.getElementById(entries[0]?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
     expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get")).toEqual([]);
+    shown.done();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」の画面を開く（#994）", async () => {
+    window.history.replaceState(null, "", "/me?open=notices");
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const shown = await draw(ready, { sender: () => async () => ({ kind: "aborted", reason: "session" }) });
+    expect(window.location.pathname).toBe("/approvals");
+    expect(window.location.search).toBe("");
+    expect(shown.host.querySelector("main h1")?.textContent).toBe("承認待ち・問い合わせ");
     shown.done();
     window.history.replaceState(null, "", "/");
   });

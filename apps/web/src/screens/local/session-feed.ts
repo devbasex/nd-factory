@@ -52,7 +52,7 @@ export type SessionFeed = {
   failedAt: number | null;
   // 下端の帯に出す今の値。今の値が分からなければ null
   facts: BarFacts | null;
-  // ヘッダーのベルに並べる、自分の対応を待つもの。読めていなければ null
+  // 「承認待ち・問い合わせ」に並べ、入口の件数にする、自分の対応を待つもの。読めていなければ null
   bell: readonly BellItem[] | null;
   reload: () => void;
 };
@@ -333,7 +333,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
   const settled = useSettledApprovals(approvals);
   const { running: queueRunning, interrupted, failures, asking } = useQueues(client, containers, online);
-  // 答えた後に、一覧・ベル・会話から一度に消えるよう、待っている承認も読み直す
+  // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
   const reloadAll = useCallback(() => {
     reload();
     reloadApprovals();
@@ -349,7 +349,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
     const withoutSession = containersWithoutSession(source);
     const bell =
       value === null ? null : bellItems({ rows: listed, machines, containers, failures, asking, settled, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
-    // 一覧の要対応は、ベルに並ぶものと同じ値で決める
+    // 一覧の要対応は、「承認待ち・問い合わせ」に並ぶものと同じ値で決める
     const rows = withAttention(listed, bell);
     return {
       kind,
