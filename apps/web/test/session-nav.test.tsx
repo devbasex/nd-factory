@@ -104,6 +104,10 @@ async function until(check: () => void): Promise<void> {
   check();
 }
 
+// 画面から始めたセッションのコンテナ（F30）
+const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+const heldContainer = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SES, project_id: "prj_a", repository: "acme/web", branch: null, state: "stopped", step: null, problem: null, unsaved: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", ...over });
+
 // Ready と同じく、読み出しと一覧を 1 つずつ置く
 function Probe({ client, device, teams, projects, writer }: { client: unknown; device: ScreenDevice | null; teams: Team[]; projects: Project[]; writer: boolean }) {
   const [source] = useState(() => ({ client: client as RouteClient<"R2">, io: io(device), online: true, teams: teams as never, projects: projects as never }));
@@ -150,22 +154,21 @@ describe("枠のセッションの一覧", () => {
     expect([...host.querySelectorAll('[data-part="folder"]')].map((e) => e.textContent)).toEqual(["acme-organizer", "acme-organizer"]);
   });
 
-  it("状態別は、要対応・実行中・アイドル・状態が分からないの順に出し、停止中は畳んで件数だけを出す（受け入れ条件 1）", async () => {
-    const stopped = inContainer("dev-1-a1b2c3", "dev-1", { session_id: "container", place_state: "stopped", state: { kind: "waiting", at: AT }, last_chunk_at: "2026-01-02T00:00:00.000Z" });
-    const { host } = show({ sessions: [inState("ended"), sessionRow({ session_id: "old" }), inState("waiting"), stopped, inState("working"), inState("asking")] });
-    await until(() => expect(rowLinks(host)).toHaveLength(6));
+  it("状態別は、要対応・実行中・アイドル・状態が分からないの順に出し、停止中は再開できるものを畳んで件数だけを出す（受け入れ条件 1）", async () => {
+    const stopped = inContainer(SES, "web", { session_id: "container", place_state: "stopped", state: { kind: "waiting", at: AT }, last_chunk_at: "2026-01-02T00:00:00.000Z" });
+    const { host } = show({ sessions: [inState("ended"), sessionRow({ session_id: "old" }), inState("waiting"), stopped, inState("working"), inState("asking")], containers: [heldContainer()] });
+    await until(() => expect(rowLinks(host)).toHaveLength(5));
     expect(groups(host)).toEqual([
       ["attention", ["asking"]],
       ["running", ["working"]],
       ["idle", ["waiting"]],
       ["unknown", ["old"]],
-      ["stopped", ["ended", "container"]],
+      ["stopped", ["container"]],
     ]);
     expect([...host.querySelectorAll("[data-group] h2 .nd-badge")].map((e) => e.textContent)).toEqual(["◆要対応", "▶実行中", "◌アイドル", "○状態が分からない"]);
     const folded = host.querySelector<HTMLDetailsElement>('[data-group="stopped"]')!;
-    expect([folded.open, folded.querySelector("summary")!.textContent]).toEqual([false, "停止中 2 件"]);
-    // 畳んだ中でも、止まったコンテナと、会話が終わっただけのものを見分けられる
-    expect([...folded.querySelectorAll('[data-part="stopped-by"]')].map((e) => e.textContent)).toEqual(["会話は終了", "コンテナが停止中 （2026/02/01 まで読めます）"]);
+    expect([folded.open, folded.querySelector("summary")!.textContent]).toEqual([false, "停止中 1 件"]);
+    expect([...folded.querySelectorAll('[data-part="stopped-by"]')].map((e) => e.textContent)).toEqual(["コンテナが停止中 （2026/02/01 まで読めます）"]);
   });
 
   it("キューに実行中の Issue があるセッションを実行中に出し、会話のまだ無いセッションも準備の途中として並べる（#667）", async () => {
@@ -269,13 +272,14 @@ describe("枠のセッションの一覧", () => {
   it("マシン別は、マシンごとに起動中の数と全体の数・状態のバッジを出し、停止中を畳む", async () => {
     const { host } = show({
       machines: [machineRow({ machine_id: OTHER, name: "other-pc" }), machineRow()],
-      sessions: [inState("waiting"), inState("ended"), inState("asking"), inState("working", { machine_id: OTHER })],
+      sessions: [inState("waiting"), inContainer(SES, "web", { session_id: "halted", place_state: "stopped" }), inState("asking"), inState("working", { machine_id: OTHER })],
+      containers: [heldContainer()],
     });
     await until(() => expect(rowLinks(host)).toHaveLength(4));
     click(buttonNamed(host, "PC 別"));
     const machines = [...host.querySelectorAll("[data-machine]")];
     expect(machines.map((m) => m.querySelector("h2")!.textContent)).toEqual(["● acme-pc 起動中 2 / 全体 3", "● other-pc 起動中 1 / 全体 1"]);
-    expect(idsIn(machines[0]!)).toEqual(["asking", "waiting", "ended"]);
+    expect(idsIn(machines[0]!)).toEqual(["asking", "waiting", "halted"]);
     expect(machines[0]!.querySelector('[data-local-session="asking"] .nd-badge')!.textContent).toBe("◆要対応");
     expect(machines[0]!.querySelector('details[data-group="stopped"] summary')!.textContent).toBe("停止中 1 件");
   });

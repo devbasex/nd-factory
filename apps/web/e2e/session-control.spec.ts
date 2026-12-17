@@ -27,7 +27,7 @@ const container = (over: Record<string, unknown>) => ({
   short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [],
   consultation: null,
   created_at: "2026-01-02T23:00:00.000Z",
-  updated_at: new Date(Date.parse("2026-01-02T23:59:00.000Z") + (rewritten += 1)).toISOString(),
+  updated_at: new Date(Date.now() + (rewritten += 1)).toISOString(),
   ...over,
 });
 

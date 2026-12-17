@@ -755,6 +755,21 @@ describe("自分の作っていないもの", () => {
   });
 });
 
+describe("停止したときの未保存の変更（#991）", () => {
+  it.each([
+    ["残っていれば数を添える", ok(JSON.stringify(UNSAVED)), { unsaved: UNSAVED }],
+    ["数えられなければ、数えられなかったと添える", bad(1, "fatal"), { unsaved: { changes: 0, commits: 0, stashes: 0, unknown: true } }],
+    ["残っていなければ何も添えない", ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })), {}],
+  ])("%s", async (_name, counted, added) => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    docker.scripts["unsaved"] = counted;
+    expect(await process(m, instruction({ kind: "stop", generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "stopped", ...added }]);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(false);
+  });
+});
+
 describe("削除", () => {
   const started = async () => {
     const docker = fakeDocker();

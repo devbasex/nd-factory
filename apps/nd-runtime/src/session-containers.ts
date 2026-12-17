@@ -278,6 +278,7 @@ function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
 }
 
 const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 && u.stashes === 0 && !u.unknown;
+const UNCOUNTED: UnsavedWork = { changes: 0, commits: 0, stashes: 0, unknown: true };
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない。clis は、イメージに入れたクラウドの CLI
@@ -870,7 +871,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("stop");
     await halt(i);
-    return { session_id: i.session_id, generation: i.generation, kind: "stopped" };
+    const names = sessionNames(i.session_id, machineId);
+    const container = await inspectContainer(names.container, i.session_id);
+    // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
+    const unsaved = container === null ? null : await countUnsaved(names.work, container.image).catch(() => UNCOUNTED);
+    return { session_id: i.session_id, generation: i.generation, kind: "stopped", ...(unsaved === null || isClean(unsaved) ? {} : { unsaved }) };
   };
 
   /** 削除で失われるものを、ボリュームを読むだけの一時のコンテナで数える。数えられなければ unknown */
@@ -881,7 +886,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } catch {
       // 下で unknown にする
     }
-    return { changes: 0, commits: 0, stashes: 0, unknown: true };
+    return UNCOUNTED;
   };
 
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {

@@ -509,7 +509,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
     case "running":
       return row.instruction === "start" ? { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }) } : null;
     case "stopped":
-      return row.instruction === "stop" ? { ...ENDED, state: "stopped" } : null;
+      return row.instruction === "stop" ? { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null } : null;
     case "deleted":
       return row.instruction === "delete" ? "deleted" : null;
     case "unsaved":

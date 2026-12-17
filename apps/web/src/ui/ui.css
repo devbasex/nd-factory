@@ -1096,6 +1096,29 @@ textarea {
   cursor: pointer;
   color: var(--color-muted);
 }
+/* 過去のセッション */
+.nd-past-filters,
+.nd-past-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+  margin-block-end: var(--space-3);
+}
+.nd-past-all,
+.nd-past-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target-min);
+}
+.nd-past-check {
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+}
+.nd-sessions li:has(> .nd-past-check) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
 .nd-sessions-others {
   margin-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border);
