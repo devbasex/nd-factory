@@ -21,7 +21,7 @@ import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { SecretList } from "./secrets.tsx";
-import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -230,7 +230,8 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
         ]}
       />
     );
-  const reload = user.reload;
+  const { reload } = user;
+  const { teams } = frame;
   const items: SettingsItem[] =
     row === null
       ? []
@@ -265,36 +266,31 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
           {
             id: "notifications",
             title: "settings.me.notifications",
-            state: notices === null ? null : notices === 0 ? "unset" : "done",
-            value: notices === null ? null : notices === 0 ? t("settings.me.notificationsNone") : t("settings.me.notificationsCount", { count: notices }),
+            ...countItem(notices, t("settings.me.notificationsNone"), (count) => t("settings.me.notificationsCount", { count })),
             body: <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} onCount={setNotices} />,
           },
           {
             id: "domains",
             title: "settings.me.domains",
-            state: domains === null ? null : domains === 0 ? "unset" : "done",
-            value: domains === null ? null : domains === 0 ? t("settings.me.domainsNone") : t("settings.me.domainsCount", { count: domains }),
+            ...countItem(domains, t("settings.me.domainsNone"), (count) => t("settings.me.domainsCount", { count })),
             body: <AllowedDomainList {...{ client, io }} onCount={setDomains} />,
           },
           {
             id: "secrets",
             title: "settings.secrets.title",
-            state: secrets === null ? null : secrets === 0 ? "unset" : "done",
-            value: secrets === null ? null : secrets === 0 ? t("settings.secrets.none") : t("settings.secrets.count", { count: secrets }),
+            ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
             body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />,
           },
           {
             id: "delegations",
             title: "settings.me.delegations",
-            state: delegations === null ? null : delegations === 0 ? "unset" : "done",
-            value: delegations === null ? null : t("settings.me.delegationsCount", { count: delegations }),
+            ...countItem(delegations, t("settings.me.delegationsCount", { count: 0 }), (count) => t("settings.me.delegationsCount", { count })),
             body: <Delegations {...{ client, io, frame, returnTo }} onCount={setDelegations} />,
           },
           {
             id: "teams",
             title: "settings.me.teams",
-            state: frame.teams === null ? null : frame.teams.length === 0 ? "unset" : "done",
-            value: frame.teams === null ? null : frame.teams.length === 0 ? t("settings.attention.noTeam") : frame.teams.map((team) => team.name).join(" ・ "),
+            ...countItem(teams?.length ?? null, t("settings.attention.noTeam"), () => (teams ?? []).map((team) => team.name).join(" ・ ")),
             body: <MyTeams client={client} io={io} frame={frame} />,
           },
           {
