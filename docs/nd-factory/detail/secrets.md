@@ -4,7 +4,6 @@ covers:
   - "apps/api/src/modules/cloud-oidc/**"
   - "apps/api/src/modules/projects/cloud-federation.ts"
   - "apps/api/src/modules/secrets/**"
-  - "apps/api/test/modules/cloud-federation.test.ts"
   - "apps/web/src/screens/cloud-federation.tsx"
   - "apps/web/src/screens/cloud-guide.ts"
   - "apps/web/src/screens/secret-tools.tsx"
