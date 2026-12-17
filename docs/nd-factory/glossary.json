@@ -485,6 +485,13 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "プロジェクトの設定の写し",
+      "identifier": "session_project",
+      "context": "execution",
+      "meaning": "nd-factory の画面で設定したプロジェクトの設定（名前・主リポジトリとサブリポジトリ・セッションに渡すシークレットの名前と種類と説明・クラウドの連携）を、値を含めずにセッションのコンテナへ置いたもの。nd ランタイムが開始と再開のたびと変わったときに置き、session.sh がサブリポジトリの取得と ndf supervisor の計画へ加えることに、hook が会話への案内に使う。端末のキャッシュの「写し」とは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "開発コンテナ",
       "identifier": "dev_container",
       "context": "execution",
