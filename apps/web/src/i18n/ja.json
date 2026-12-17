@@ -2698,8 +2698,8 @@
         "other": "そのほかの状態",
         "done": "完了"
       },
-      "slots": "同時実行 {{running}} / {{limit}}",
-      "slotsNoLimit": "同時実行 {{running}}",
+      "slots": "実行中 {{running}} / {{limit}}",
+      "slotsNoLimit": "実行中 {{running}}",
       "over": "再開した Issue があるため、一時的に上限を超えています",
       "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、待機中に表示されます",
       "unread": "このセッションのキューか実行を取得できませんでした。ここに無い Issue があるかもしれません。次の読み取りで、もう一度試します",
@@ -2737,6 +2737,13 @@
         "paused": "中断中",
         "other_machine": "ほかの PC が実行中"
       },
+      "summary": {
+        "stoppedAt": "{{step}} で停止",
+        "blockedBy": "{{issues}} の完了を待っています",
+        "conditions_one": "確認すること {{count}} 件",
+        "conditions_other": "確認すること {{count}} 件",
+        "answer": "回答する"
+      },
       "run": {
         "back": "進捗へ戻る",
         "tokens": "{{used}} トークン（ほかにキャッシュの読み取り {{cached}}）",
@@ -2754,7 +2761,7 @@
         "pr": "PR #{{pr}}",
         "notFound": "この実行は、このセッションにありません",
         "place": "{{at}} / {{total}}",
-        "elapsed": "経過 {{time}}"
+        "conditions": "確認すること"
       },
       "step": {
         "done": "完了",
