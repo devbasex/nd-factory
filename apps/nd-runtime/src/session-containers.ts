@@ -60,8 +60,8 @@ const IMAGE_RUNTIME = "/opt/nd-session/nd-runtime.mjs";
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
 /** コンテナの tmux の設定。tmux のサーバーが起動するときに読む */
 const TMUX_CONF = "/etc/tmux.conf";
-/** コンテナの中の手順を入れ替え、その手順で `ndf` の入口を置く */
-const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
+/** コンテナの中の手順を入れ替え、その手順で `ndf` と `claude` の入口を置く */
+const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && exec bash "$1" claude-entry`;
 
 /** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
@@ -181,7 +181,7 @@ export type SessionManager = {
    */
   prepareImage(): Promise<void>;
   /**
-   * 動いているセッションのコンテナの hook を、今の版に入れ替える。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
+   * 動いているセッションのコンテナの hook と手順（session.sh）を、今の版に入れ替える。案内は、次に会話が切り替わったときから新しくなる。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
    * 設定に足りない statusLine も入れる（Claude Code は設定の変更を見て読み直す）。
    * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
@@ -569,7 +569,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await refreshFile(container, IMAGE_RUNTIME, await readFile(deps.bundlePath, "utf8"), "session_hook_not_refreshed");
   };
 
-  /** コンテナの中の手順を今の版にする。手順と `ndf` の入口は root のもので、会話の利用者（node）には書けないままにする */
+  /** コンテナの中の手順を今の版にする。手順と、`ndf` と `claude` の入口は root のもので、会話の利用者（node）には書けないままにする */
   const replaceScript = async (container: string): Promise<CommandResult> => {
     const text = (deps.files ?? (await readSessionFiles()))["session.sh"];
     return await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
@@ -589,6 +589,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         return;
       }
     }
+  };
+
+  /** 動いているコンテナの hook と手順を今の版にする。会話が切り替わると、中継が起動し直す `claude` に今の案内が渡る（#1099） */
+  const refreshRunning = async (sessionId: string): Promise<void> => {
+    await refreshHook(sessionId);
+    const done = await replaceScript(sessionNames(sessionId, machineId).container).then((result) => result.code === 0, () => false);
+    if (done) return;
+    refreshed.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_guide_not_refreshed");
   };
 
   // ---- 始める・再開する ----
@@ -1081,7 +1090,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     refreshHooks: (sessions) => {
       for (const { session_id, state } of sessions) {
         if (state !== "running") refreshed.delete(session_id);
-        else if (!refreshed.has(session_id)) void refreshHook(session_id);
+        else if (!refreshed.has(session_id)) void refreshRunning(session_id);
       }
     },
     placeDocuments: (places, sessions) => {

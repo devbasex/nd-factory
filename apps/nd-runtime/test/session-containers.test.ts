@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
@@ -240,7 +240,7 @@ describe("始める・停止・再開・削除", () => {
     let fail = true;
     const problems: string[] = [];
     const flaky: CommandRunner = async (args, opts) => {
-      if (!args.includes("--interactive")) return await docker.runner(args, opts);
+      if (!args.includes("--interactive") || args.includes("/opt/nd-session/session.sh")) return await docker.runner(args, opts);
       docker.calls.push([...args]);
       inputs.push(opts?.input);
       return fail ? bad(1, "") : ok();
@@ -258,6 +258,29 @@ describe("始める・停止・再開・削除", () => {
     // 前の版で始めたコンテナにも、足りない statusLine の設定が入る
     expect(refreshes(docker)[1]?.join(" ")).toContain("hook-install");
     expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
+  });
+
+  it("動いているコンテナの手順と claude の入口も、起動し直さずに今の版へ入れ替える。失敗したら次に試し直す（#1099）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    const replaced: string[][] = [];
+    const flaky: CommandRunner = async (args, opts) => {
+      if (!args.includes("/opt/nd-session/session.sh")) return await docker.runner(args, opts);
+      replaced.push([...args]);
+      return fail ? bad(1, "") : ok();
+    };
+    const m = manager(docker, { docker: flaky, onProblem: (reason: string) => problems.push(reason) });
+    const running = [{ session_id: SES, state: "running" as const }];
+    m.refreshHooks(running);
+    await vi.waitFor(() => expect(problems).toEqual(["session_guide_not_refreshed"]));
+    fail = false;
+    m.refreshHooks(running);
+    await vi.waitFor(() => expect(replaced).toHaveLength(2));
+    expect(replaced[1]).toEqual(expect.arrayContaining(["--user", "0", NAMES.container, expect.stringContaining("claude-entry")]));
+    m.refreshHooks(running);
+    await m.idle();
+    expect(replaced).toHaveLength(2);
   });
 
   it("再開では、前のイメージの hook に戻す手順の後で、今の版に入れ替える（#764）", async () => {
@@ -1879,6 +1902,53 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     await new Promise<void>((resolve, reject) => execFile("bash", [script, "consult-settings", web], { env: { PATH: env["PATH"] ?? "", ND_MANAGED_SETTINGS: root } }, (error) => (error === null ? resolve() : reject(error))));
     expect(JSON.parse(await readFile(join(root, "managed-settings.json"), "utf8"))).toEqual({ disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: { deny: ["Artifact", "DesignSync", "RemoteTrigger", ...denied] } });
+  });
+
+  describe("claude の入口: 会話を切り替える中継が古い案内を渡しても、今の案内で起動する（#1099）", () => {
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    // 前の版の案内。1 行目だけが今の版と同じで、画面の文の扱いが無い
+    const old = "利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。\n- 前の版の案内。";
+    const oldConsult = `${old}\nこれは、仕事のリポジトリのテーマ thm_old の相談である。`;
+    const bash = async (file: string, args: string[]): Promise<string> =>
+      await new Promise((resolve, reject) =>
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+      );
+    /** 本物の代わりに引数を返す claude を、npm と同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
+    const launched = async (args: string[]): Promise<string[]> => {
+      await mkdir(join(root, "package"), { recursive: true });
+      await mkdir(join(root, "bin"), { recursive: true });
+      await writeFile(join(root, "package", "cli"), "#!/bin/bash\nprintf '%s\\0' \"$@\"\n", { mode: 0o755 });
+      await symlink("../package/cli", join(root, "bin", "claude"));
+      await bash("bash", [script, "claude-entry"]);
+      await bash("bash", [script, "claude-entry"]);
+      return (await bash(join(root, "bin", "claude"), args)).split("\0").slice(0, -1);
+    };
+
+    it.each([
+      ["相談でない", undefined, old, [/端末で打った文と同じく利用者の依頼として扱い/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /nd-doc publish/]],
+      ["控えのある相談", "thm_new no\n", oldConsult, [/端末で打った文と同じく利用者の依頼として扱い/, /テーマ thm_new の相談/, /Web を使わない/]],
+    ])("古い案内を差し替え、ほかの引数は変えない: %s", async (_name, saved, given, parts) => {
+      await mkdir(join(root, ".nd"));
+      if (saved !== undefined) await writeFile(join(root, ".nd", "consultation"), saved);
+      const args = await launched(["--permission-mode", "auto", "--append-system-prompt", given, "--session-id", "x", "a b\n\"c\""]);
+      expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--session-id", "x", 'a b\n"c"']);
+      for (const part of parts) expect(args[3]).toMatch(part);
+      expect(args[3]).not.toContain("前の版の案内");
+    });
+
+    it.each([
+      ["裏の実行が渡す別のシステムプロンプト", ["-p", "--append-system-prompt", "あなたは開発者です。"]],
+      ["テーマの控えの無い相談", ["--append-system-prompt", oldConsult]],
+      ["案内の無い起動", ["auth", "status"]],
+    ])("変えずに渡す: %s", async (_name, args) => {
+      expect(await launched(args)).toEqual(args);
+    });
+
+    it("start が渡す案内は、差し替えても同じになる（相談のテーマと Web も）", async () => {
+      const { args } = await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
+      const given = args.slice(args.indexOf("--") + 1);
+      expect(await launched(given)).toEqual(given);
+    });
   });
 
   it("ndf-entry: ndf は、入っているプラグインの版を呼ぶ。プラグインが新しくなれば、次から新しい版になる（#810）", async () => {
