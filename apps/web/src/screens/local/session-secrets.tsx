@@ -45,7 +45,7 @@ const isEmpty = ({ secrets, clouds }: Offer): boolean => secrets.length === 0 &&
 const givenSecrets = (secrets: ReadSecrets, asked: ReadonlySet<string>): SecretRow[] => (secrets === "unread" ? [] : secrets.filter((s) => s.has_value && (s.delivery === "always" || asked.has(s.secret_id))));
 
 /** 送る secret_ids と clouds。画面で「渡す」と出したものと、選んだもの。一覧を読めないか、当たるものが無ければ省き、サービスの既定（非公開のリポジトリの「いつも渡す」）に任せる */
-export function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<string>): Values {
+function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<string>): Values {
   return {
     ...(secrets === "unread" || secrets.length === 0 ? {} : { secret_ids: givenSecrets(secrets, asked).map((s) => s.secret_id) }),
     ...(clouds === "unread" || clouds.length === 0 ? {} : { clouds: clouds.filter((c) => c.delivery === "always" || asked.has(c.cloud)).map((c) => c.cloud) }),
@@ -53,7 +53,7 @@ export function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<strin
 }
 
 /** 渡すシークレットに、そのクラウドの連携と同じ名前があるか。あれば、シークレットを優先して証明を渡さない */
-export const preferredSecret = (cloud: CloudName, given: readonly Pick<SecretRow, "name">[]): boolean => given.some((s) => CLOUD_ENV_NAMES[cloud].includes(s.name));
+const preferredSecret = (cloud: CloudName, given: readonly Pick<SecretRow, "name">[]): boolean => given.some((s) => CLOUD_ENV_NAMES[cloud].includes(s.name));
 
 type Choice = {
   /** まだ読んでいる */
