@@ -1,5 +1,6 @@
 import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
-import { answerCodec, answerKey, type AnswerRow, approvalCodec, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { answerCodec, answerKey, type AnswerRow, approvalCodec, type ApprovalMaterial, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { NOTICE_BEHAVIOR_MAX, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -11,7 +12,8 @@ import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
 import { answerableNow, pullRequestOf, requestAnswerable } from "./answerable.ts";
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
-import { cleanMaterial, readMaterial } from "./material.ts";
+import { cleanMaterial, fitted, readMaterial } from "./material.ts";
+import { cleanText } from "./urls.ts";
 import { loadApproval } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
@@ -45,9 +47,34 @@ export type ApprovalsHeartbeat = { readonly approvals_wanted?: WantedApproval[];
 
 type Github = GithubApp | null;
 
+/**
+ * 承認の通知の 1 行目に載せる、何を承認するかと CI。通知は人が今答えられる依頼にだけ作るので、PR を持つ依頼の CI は通っている。
+ * 版と変わる動作の 1 文は、資料にあるときだけ書く
+ */
+function noticeApproval(row: Pick<ApprovalRow, "gate" | "pr">, material: Pick<ApprovalMaterial, "version" | "behavior_change">): NonNullable<NoticeRow["approval"]> {
+  const behavior = material.behavior_change?.state === "known" ? fitted(material.behavior_change.after, NOTICE_BEHAVIOR_MAX, cleanText).text : "";
+  return {
+    gate: row.gate,
+    ci: row.pr === undefined ? "none" : "passed",
+    ...(material.version === undefined || material.version === "" ? {} : { version: material.version }),
+    ...(behavior === "" ? {} : { behavior }),
+  };
+}
+
 /** 依頼の通知の行。`ndf ask` の質問は質問の通知、ほかは承認の通知 */
-const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue">, ownerId: string, now: string): Promise<TransactItem[]> =>
-  noticeWrites(db, { project_id: row.project_id, kind: row.gate === "ask" ? "question" : "approval", target_id: row.approval_id, started_by: ownerId, issues: row.issue === undefined ? [] : [{ issue: row.issue }] }, now);
+const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue" | "pr">, material: ApprovalMaterial, ownerId: string, now: string): Promise<TransactItem[]> =>
+  noticeWrites(
+    db,
+    {
+      project_id: row.project_id,
+      kind: row.gate === "ask" ? "question" : "approval",
+      target_id: row.approval_id,
+      started_by: ownerId,
+      issues: row.issue === undefined ? [] : [{ issue: row.issue }],
+      ...(row.gate === "ask" ? {} : { approval: noticeApproval(row, material) }),
+    },
+    now,
+  );
 
 /** 作ったときに答えられなかった依頼が、答えられるようになったら 1 回だけ知らせる。印を消す書き込みと同じトランザクションで通知の行を作る */
 async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<ApprovalRow>, now: string, log: Logger): Promise<void> {
@@ -55,7 +82,8 @@ async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<App
   if (pending !== true || origin === undefined || !(await answerableNow(github, db, approval.row))) return;
   const next: ApprovalRow = { ...rest, origin };
   // 並んだ書き込みに外れたら、次のハートビートが同じ印から続ける
-  await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...(await noticeOf(db, next, origin.owner_id, now))], log);
+  const material = await readMaterial(db, next.approval_id);
+  await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...(await noticeOf(db, next, material, origin.owner_id, now))], log);
 }
 
 /** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、依頼の無い承認の資料を求め、答えられるようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
@@ -108,7 +136,8 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const approval_id = newId("apr", clock);
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const pull = request.pr === null ? null : await pullRequestOf(github, db, project_id, repository, request.pr);
-  const answerable = requestAnswerable(request.pr, cleanMaterial(request.material), pull?.github ?? null);
+  const material = cleanMaterial(request.material);
+  const answerable = requestAnswerable(request.pr, material, pull?.github ?? null);
   const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
   const written = await writeAtomically(
     db,
@@ -119,7 +148,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
         request,
         now,
       ),
-      ...(answerable ? await noticeOf(db, about, owner_id, now) : []),
+      ...(answerable ? await noticeOf(db, { ...about, ...(request.pr === null ? {} : { pr: request.pr }) }, material, owner_id, now) : []),
     ],
     log,
   );

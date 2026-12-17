@@ -29,15 +29,15 @@ async function recipientsOf(db: Db, projectId: string, startedBy: string): Promi
   return owners.slice(0, OWNERS_MAX).map((s) => s.row.user_id);
 }
 
-type About = Pick<NoticeRow, "project_id" | "kind" | "target_id"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
+type About = Pick<NoticeRow, "project_id" | "kind" | "target_id" | "approval"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
 
 // owner/name#番号 の番号
 export const numberOf = (issue: string): number => Number(issue.slice(issue.lastIndexOf("#") + 1));
 
 export async function noticeWrites(db: Db, about: About, now: string): Promise<TransactItem[]> {
-  const { started_by, issues, ...rest } = about;
+  const { started_by, issues, approval, ...rest } = about;
   // 文に要る番号だけを持つ。リポジトリの名前は入れない
-  const row = { ...rest, ...(issues.length === 0 ? {} : { issue_numbers: issues.map((i) => numberOf(i.issue)) }) };
+  const row = { ...rest, ...(issues.length === 0 ? {} : { issue_numbers: issues.map((i) => numberOf(i.issue)) }), ...(approval === undefined ? {} : { approval }) };
   const clock = createClock(() => Date.parse(now));
   return (await recipientsOf(db, about.project_id, started_by)).map((user_id) =>
     putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, { ...row, version: 1, notice_id: newId("ntc", clock), user_id, occurred_at: now, deliveries: {} }), onConflict: "rebuild" }),
