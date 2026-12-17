@@ -2189,19 +2189,107 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-lines > [data-line="summary"] {
   color: var(--color-muted);
 }
-.nd-run-lines strong {
-  text-decoration: underline;
-}
 .nd-run-row > .nd-link-block {
   flex: none;
 }
-[data-part="queue"] details {
-  margin-block-start: var(--space-2);
+/*
+ * 進捗の組（#992 でオーナーが選んだ案 A「余白と濃さ」。モックは docs/nd-factory/mock/progress/index.html）。
+ * 行の枠をやめ、目立つ強さを 回答が要る組 > 失敗 > 実行中 > 急がない組 の順に分ける。
+ * 回答が要る組だけに左の線と塗った「回答する」を置き、実行中は普通の文字、閉じて始まる組は薄い文字にする。
+ * 色だけに頼らないよう、組は見出しの語と印の形（◆ ✕ ▶ ◌ ✓）でも見分ける。印は読み上げない（content の代わりの文を空にする）
+ */
+.nd-queue-group {
+  margin-block-start: var(--space-3);
+  padding-inline-start: calc(var(--space-3) + 3px);
 }
-/* 利用者の回答が要る組の見出しの印。急がない組は閉じて始まり、印を付けない */
-[data-part="queue"] > section[data-tone="waiting"] > h3 {
-  padding-inline-start: var(--space-2);
-  border-inline-start: 4px solid var(--color-tone-waiting-text);
+.nd-queue-group > h3,
+.nd-queue-group > details > summary {
+  margin-block: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.nd-queue-group > h3::before,
+.nd-queue-group > details > summary::before {
+  display: inline-block;
+  inline-size: 1em;
+  margin-inline-end: var(--space-1);
+  text-align: center;
+  content: "◌";
+  content: "◌" / "";
+}
+.nd-queue-group[data-group="approval"] > h3::before {
+  content: "◆";
+  content: "◆" / "";
+}
+.nd-queue-group[data-group="failed"] > h3::before {
+  content: "✕";
+  content: "✕" / "";
+}
+.nd-queue-group[data-group="running"] > h3::before {
+  content: "▶";
+  content: "▶" / "";
+}
+.nd-queue-group[data-group="done"] > details > summary::before {
+  content: "✓";
+  content: "✓" / "";
+}
+.nd-queue-group .nd-run-row {
+  padding: 0;
+  border: 0;
+}
+.nd-queue-group[data-group="approval"] {
+  padding-block: var(--space-1);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 3px solid var(--color-primary-bg);
+}
+.nd-queue-group[data-group="approval"] [data-part="answer"] {
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-base);
+  background: var(--color-primary-bg);
+  color: var(--color-primary-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.nd-queue-group[data-group="running"] > h3 {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+  font-weight: 400;
+}
+.nd-queue-group[data-group="running"] .nd-run-lines strong {
+  font-weight: 400;
+}
+/* 閉じた組の開閉の印は、実行中の ▶ と紛れないよう、既定の三角をやめて行の右端に置く */
+.nd-queue-group > details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-muted);
+  font-weight: 400;
+  list-style: none;
+  cursor: pointer;
+}
+.nd-queue-group > details > summary::before {
+  margin-inline-end: 0;
+}
+.nd-queue-group > details > summary::-webkit-details-marker {
+  display: none;
+}
+.nd-queue-group > details > summary::after {
+  margin-inline-start: auto;
+  content: "›";
+  content: "›" / "";
+}
+.nd-queue-group > details[open] > summary::after {
+  content: "⌄";
+  content: "⌄" / "";
+}
+.nd-queue-group:has(> details) ~ .nd-queue-group:has(> details) {
+  margin-block-start: 0;
+}
+/* 閉じて始まる組の先頭に 1 本だけ線を引き、人が動くものと分ける */
+.nd-queue-group:has(> details):not(.nd-queue-group:has(> details) ~ .nd-queue-group) {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
 }
 .nd-run-output {
   margin: 0;
