@@ -9,6 +9,7 @@ import { readCloudSigningConfig } from "../../src/modules/cloud-oidc/config.ts";
 import type { CloudSigner } from "../../src/modules/cloud-oidc/tokens.ts";
 import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { issueCloudTokens } from "../../src/modules/local/cloud-tokens.ts";
+import { sessionInstructions } from "../../src/modules/local/containers.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { publicJwkOf } from "../../src/modules/oidc-signing/keys.ts";
@@ -211,6 +212,28 @@ describe("セッションへ渡す証明", () => {
   it("連携を使わない設置では出さない", async () => {
     const w = await configured();
     expect(await w.issue({ signer: undefined })).toEqual({ refusal: "not_configured" });
+  });
+});
+
+describe("始める指示の印（#1020）", () => {
+  const handed = async (w: ReturnType<typeof setup>, withCloudTokens?: boolean) =>
+    (await sessionInstructions(w.db, machineRow(w), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: true, ...(withCloudTokens === undefined ? {} : { withCloudTokens }), nowMs: w.now.ms })).instructions;
+  const machineRow = (w: ReturnType<typeof setup>) => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
+
+  it("受け取れる nd ランタイムには、渡すと決めたクラウドのある start にだけ印を付ける", async () => {
+    const w = setup();
+    w.session({ instruction: "start", state: "stopped" });
+    expect((await handed(w, true))[0]).toMatchObject({ session_id: SES, kind: "start", cloud_tokens: true });
+    w.session({ instruction: "start", state: "stopped", clouds: [] });
+    expect((await handed(w, true))[0]).not.toHaveProperty("cloud_tokens");
+    w.session({ instruction: "stop" });
+    expect((await handed(w, true))[0]).not.toHaveProperty("cloud_tokens");
+  });
+
+  it("受け取れない前の版の nd ランタイムには印を付けず、連携を渡さない", async () => {
+    const w = setup();
+    w.session({ instruction: "start", state: "stopped" });
+    for (const withCloudTokens of [false, undefined]) expect((await handed(w, withCloudTokens))[0]).not.toHaveProperty("cloud_tokens");
   });
 });
 

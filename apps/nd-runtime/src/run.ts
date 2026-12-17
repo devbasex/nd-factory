@@ -7,6 +7,7 @@ import {
   approvalResponse,
   chunkRequest,
   chunkResponse,
+  cloudTokensResponse,
   heartbeatRequest,
   heartbeatResponse,
   INPUT_BATCH_MAX,
@@ -115,6 +116,7 @@ import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
 import { createNdfSettingsReader, devOwnSettings, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionOwnSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
+import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -323,9 +325,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let sentStatuses: StatusRecord[] = [...(initial.status_sent ?? [])];
   let pausedRanges: PausedRange[] = [...(initial.paused_ranges ?? [])];
   let recordsChanged = false;
+  /** 入れ替えるクラウドの証明の相手か期限が変わり、まだ状態ディレクトリへ書いていない */
+  let cloudTokensChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers, dev_container_choices: [...devRelay.choices()] }));
+    cloudTokensChanged = false;
+    await updateState(dir, (state) => ({ ...state, cloud_tokens: cloudTokenKeeper.records(), transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers, dev_container_choices: [...devRelay.choices()] }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -514,6 +519,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       });
   };
   const secretReceiver = createSecretReceiver(() => waker.wake());
+  // 入れ替える相手だけを状態ディレクトリへ残し、起こし直しても入れ替えを続ける。証明は残さない
+  const cloudTokenKeeper = createCloudTokenKeeper(
+    {
+      now,
+      onDue: () => waker.wake(),
+      place: async (sessionId, tokens) => await sessionContainers.placeCloudTokens(sessionId, tokens),
+      onChange: () => {
+        cloudTokensChanged = true;
+      },
+    },
+    initial.cloud_tokens ?? [],
+  );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
   const sessionContainers = createSessionManager({
@@ -525,6 +542,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     signal,
     now,
     receiveSecrets: secretReceiver.receive,
+    receiveCloudTokens: cloudTokenKeeper.receive,
+    forgetCloudTokens: cloudTokenKeeper.forget,
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
@@ -997,6 +1016,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       sessionSecretsDue: !paused && secretReceiver.due(),
+      cloudTokensDue: !paused && cloudTokenKeeper.due(),
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
@@ -1506,7 +1526,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true }, sessionInstructionsResponse);
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true }, sessionInstructionsResponse);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -1542,6 +1562,26 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     });
     if (failed !== null) return handleFailure(failed);
     await afterOk();
+    return {};
+  };
+
+  /** セッションに渡すクラウドの証明を 1 つ受け取るか入れ替え、期限の過ぎた証明を空にする。応答の本文はログに出さない */
+  const doCloudTokens = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "cloud_tokens";
+    let failed: SendFailure | null = null;
+    let sent = false;
+    await cloudTokenKeeper.exchange(async (request) => {
+      sent = true;
+      const result = await sendSigned("cloud_tokens/list", request, ctx);
+      const response = result.kind === "ok" ? cloudTokensResponse.safeParse(result.body) : null;
+      if (response?.success === true) return response.data;
+      failed = result.kind === "ok" ? UNREADABLE : result;
+      return null;
+    });
+    if (cloudTokensChanged) await persist();
+    if (failed !== null) return handleFailure(failed);
+    if (sent) await afterOk();
     return {};
   };
 
@@ -1631,6 +1671,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,
+    cloud_tokens: doCloudTokens,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,

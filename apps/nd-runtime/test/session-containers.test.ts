@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { env } from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { sessionReport, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type CloudTokens, sessionReport, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { sealCode } from "@nd-factory/core/sealed-code";
@@ -16,7 +16,7 @@ import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isIm
 import { CLI_VERSIONS } from "../src/session-image.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
-import { createHarness, type Harness, START_MS } from "./fixtures/run-harness.ts";
+import { createHarness, type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
 import { MACHINE_ID, TOKEN } from "./support.ts";
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
@@ -130,7 +130,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -1045,6 +1045,66 @@ describe("シークレットの受け取り", () => {
   });
 });
 
+describe("クラウドの証明（#1020）", () => {
+  const cloudCalls = (docker: FakeDocker) => docker.calls.flatMap((c) => (c.includes("cloud") ? [c.at(-1)] : []));
+
+  it("渡すと決めたセッションは、リポジトリの後、Claude の前に受け取り、受け取れなければ Claude を起動せずに secrets_unavailable にする", async () => {
+    const docker = fakeDocker();
+    const order: string[] = [];
+    docker.scripts["start"] = () => {
+      order.push("start");
+      return ok();
+    };
+    const receiveCloudTokens = vi.fn(async (session: { session_id: string; generation: number }) => {
+      order.push(`receive ${session.session_id}#${session.generation}`);
+      return true;
+    });
+    expect(await process(manager(docker, { receiveCloudTokens }), instruction({ cloud_tokens: true }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(order).toEqual([`receive ${SES}#1`, "start"]);
+
+    const failing = fakeDocker();
+    const [report] = await process(manager(failing, { receiveCloudTokens: async () => Promise.reject(new Error("x")) }), instruction({ cloud_tokens: true }));
+    expect(report).toMatchObject({ kind: "failed", step: "secrets", problem: { code: "secrets_unavailable" } });
+    expect(failing.calls.some((c) => c.includes("start") && c.includes(SES))).toBe(false);
+  });
+
+  it("渡さないセッションは受け取らない。止める・削除する・始め直すときは入れ替えをやめる", async () => {
+    const docker = fakeDocker();
+    const receiveCloudTokens = vi.fn(async () => true);
+    const forgotten: string[] = [];
+    const m = manager(docker, { receiveCloudTokens, forgetCloudTokens: (id: string) => forgotten.push(id) });
+    await process(m, instruction());
+    await process(m, instruction({ generation: 2, kind: "stop" }));
+    await process(m, instruction({ generation: 3, kind: "delete" }));
+    expect([receiveCloudTokens.mock.calls.length, forgotten]).toEqual([0, [SES, SES, SES]]);
+  });
+
+  it("動いているコンテナで始め直すときは、前に渡した証明を消す。渡さないなら、前の版の手順で消せなくても始める", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    await process(m, instruction({ generation: 2 }));
+    expect(cloudCalls(docker)).toEqual(["remove"]);
+    docker.scripts["cloud"] = bad(2, "知らない手順: cloud");
+    expect(await process(m, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+    const [report] = await process(m, instruction({ generation: 4, cloud_tokens: true }));
+    expect(report).toMatchObject({ kind: "failed", step: "secrets", problem: { code: "secrets_unavailable" } });
+  });
+
+  it("証明は標準入力だけで置き場へ書き、期限が過ぎたら空にする", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    const tokens: CloudTokens = { expires_at: "2026-12-17T01:00:00.000Z", aws: { token: "acme-cloud-token-1", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } };
+    expect(await m.placeCloudTokens(SES, tokens)).toBe(true);
+    expect(await m.placeCloudTokens(SES, null)).toBe(true);
+    expect(cloudCalls(docker)).toEqual(["write", "empty"]);
+    expect(docker.inputs.filter((c) => c.args.at(-1) === "write").map((c) => JSON.parse(c.input) as unknown)).toEqual([tokens]);
+    expect(docker.calls.flat().join(" ")).not.toContain("acme-cloud-token-1");
+    docker.scripts["cloud"] = bad(1, "書けません");
+    expect(await m.placeCloudTokens(SES, tokens)).toBe(false);
+  });
+});
+
 describe("runCommand: セッションのコンテナの指示", () => {
   it("シークレットのあるセッションは、1 回だけ受け取って標準入力で渡し、ログに値を残さない", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
@@ -1061,6 +1121,34 @@ describe("runCommand: セッションのコンテナの指示", () => {
     for (const name of await readdir(h.dir, { recursive: true })) {
       const text = await readFile(join(h.dir, name), "utf8").catch(() => "");
       expect(text, name).not.toContain("acme-secret-value-1");
+    }
+    expect(server.invalid).toBe(0);
+  });
+
+  it("クラウドの証明を渡すセッションは、始めるときに受け取って置き、期限の 15 分前に入れ替える。証明を状態ディレクトリに残さない（#1020）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    // 期限を 20 分後にして、5 分後に入れ替わることを見る
+    const tokens = (n: number, minutes = 20): CloudTokens => ({ expires_at: new Date(h!.clock.now() + minutes * 60_000).toISOString(), aws: { token: `acme-cloud-token-${n}`, role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } });
+    server.cloudTokens = tokens(1);
+    server.sessionInstructions = [instruction({ cloud_tokens: true })];
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
+    const written = () => docker.inputs.filter((c) => c.args.at(-1) === "write").map((c) => (JSON.parse(c.input) as CloudTokens).aws?.token);
+    expect([server.instructionRequests[0], server.cloudTokenRequests, written()]).toEqual([expect.objectContaining({ cloud_tokens: true }), [{ session_id: SES, generation: 1 }], ["acme-cloud-token-1"]]);
+
+    server.cloudTokens = tokens(2, 60);
+    await h.runFor(4 * 60_000);
+    expect(written()).toEqual(["acme-cloud-token-1"]);
+    await h.runFor(2 * 60_000);
+    expect(written()).toEqual(["acme-cloud-token-1", "acme-cloud-token-2"]);
+    expect((await readRunState(h.dir)).cloud_tokens).toEqual([{ session_id: SES, generation: 1, expires_at_ms: Date.parse(server.cloudTokens.expires_at) }]);
+    for (const name of await readdir(h.dir, { recursive: true })) {
+      const text = await readFile(join(h.dir, name), "utf8").catch(() => "");
+      expect(text, name).not.toContain("acme-cloud-token");
     }
     expect(server.invalid).toBe(0);
   });
@@ -1657,6 +1745,40 @@ esac
     const { args, environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
     expect(environment).toMatchObject({ ACME_TOKEN: value, UID: "7", ACME_CONFIG: file });
     expect(args.join(" ")).not.toContain("$(id)");
+  });
+
+  it("cloud・start: 証明を持ち主だけが読める置き場へ書き、CLI と SDK が読む環境変数を起動する Claude に渡す。空にしてもパスは残し、消すと渡さない（#1020）", async () => {
+    const secrets = join(root, "secrets");
+    await mkdir(secrets);
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const cloud = (how: string, given?: CloudTokens) =>
+      new Promise((resolve) => {
+        const child = execFile("bash", [script, "cloud", how], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, (error) => resolve(error === null ? 0 : error.code));
+        child.stdin?.end(given === undefined ? "" : JSON.stringify(given));
+      });
+    const dir = join(secrets, "cloud");
+    const given: CloudTokens = {
+      expires_at: "2026-12-17T01:00:00.000Z",
+      aws: { token: "acme-aws-token", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES },
+      gcp: { token: "acme-gcp-token", credentials: '{"type":"external_account"}' },
+    };
+    expect(await cloud("write", given)).toBe(0);
+    expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), await readFile(join(dir, "gcp-credentials.json"), "utf8"), (await stat(join(dir, "aws-token"))).mode & 0o777]).toEqual(["acme-aws-token", "acme-gcp-token", '{"type":"external_account"}', 0o600]);
+    // 同じ名前のシークレットを優先する
+    await writeFile(join(secrets, "secrets.json"), JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }]));
+    const { environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
+    expect(environment).toMatchObject({
+      AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/acme-deploy",
+      AWS_WEB_IDENTITY_TOKEN_FILE: join(dir, "aws-token"),
+      AWS_ROLE_SESSION_NAME: "acme-own",
+      GOOGLE_APPLICATION_CREDENTIALS: join(dir, "gcp-credentials.json"),
+      CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: join(dir, "gcp-credentials.json"),
+    });
+
+    expect(await cloud("empty")).toBe(0);
+    expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), JSON.parse(await readFile(join(dir, "env.json"), "utf8"))]).toEqual(["", "", expect.objectContaining({ AWS_WEB_IDENTITY_TOKEN_FILE: join(dir, "aws-token") })]);
+    expect(await cloud("remove")).toBe(0);
+    expect(await readdir(secrets)).toEqual(["secrets.json"]);
   });
 
   it.each([
