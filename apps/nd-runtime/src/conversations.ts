@@ -86,15 +86,12 @@ export type PendingItem = BatchChunk & {
 
 type PendingBase = Omit<PendingItem, "kind" | "gapReason" | "offset" | "bytes" | "length" | "gapLength" | "gapEnd" | "prevTail">;
 
-/** 送信済みのオフセットから `end` まで（会話ログの今の大きさまで）の、一時停止の「欠落範囲」のマーカー。送る範囲が無ければ null */
-function pausedGap(conv: Conv, base: PendingBase, end: number): PendingItem | null {
-  const rec = conv.record;
-  const gapEnd = Math.min(end, conv.size);
-  if (gapEnd <= rec.sent_offset) return null;
+/** 送信済みのオフセットから `gapEnd` までの「欠落範囲」のマーカー。契約の上限ごとに分ける */
+function gapItem({ record: rec }: Conv, base: PendingBase, gapReason: PendingItem["gapReason"], gapEnd: number): PendingItem {
   return {
     ...base,
     kind: "gap",
-    gapReason: "paused",
+    gapReason,
     offset: rec.sent_offset,
     bytes: new Uint8Array(),
     length: 0,
@@ -102,6 +99,12 @@ function pausedGap(conv: Conv, base: PendingBase, end: number): PendingItem | nu
     gapEnd,
     prevTail: rec.tail_sha256,
   };
+}
+
+/** 送信済みのオフセットから `end` まで（会話ログの今の大きさまで）の、一時停止の「欠落範囲」のマーカー。送る範囲が無ければ null */
+function pausedGap(conv: Conv, base: PendingBase, end: number): PendingItem | null {
+  const gapEnd = Math.min(end, conv.size);
+  return gapEnd <= conv.record.sent_offset ? null : gapItem(conv, base, "paused", gapEnd);
 }
 
 /** 送らない範囲の手前まで読んでも送れる行が無い（行の途中から送らない範囲に入る）とき、その行の頭からを送らない範囲に含める */
@@ -116,21 +119,8 @@ const crossingGap = (conv: Conv, base: PendingBase, pause: NextPause): PendingIt
 export function readPending(conv: Conv, deferred: boolean, nowMs: number, ranges: readonly PausedRange[]): PendingItem | null {
   const rec = conv.record;
   const base: PendingBase = { key: conv.key, lastSentAt: rec.last_sent_at, deferred, conv, readAt: new Date(nowMs).toISOString() };
-  const gap = (): PendingItem => {
-    // 読めない範囲は、送信済みのオフセットから今のファイルの大きさまで（短くなった・消えたときは 1 バイト）。契約の上限ごとに分ける
-    const gapEnd = Math.max(conv.size, rec.sent_offset + 1);
-    return {
-      ...base,
-      kind: "gap",
-      gapReason: "missing",
-      offset: rec.sent_offset,
-      bytes: new Uint8Array(),
-      length: 0,
-      gapLength: Math.min(gapEnd - rec.sent_offset, CHUNK_LIMIT),
-      gapEnd,
-      prevTail: rec.tail_sha256,
-    };
-  };
+  // 読めない範囲は、送信済みのオフセットから今のファイルの大きさまで（短くなった・消えたときは 1 バイト）
+  const gap = (): PendingItem => gapItem(conv, base, "missing", Math.max(conv.size, rec.sent_offset + 1));
   if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
     // 同一性がまだ分からない記録（0）は、収集コンテナが最初に読んだ値を取り込む
     const unknown = rec.dev === 0 && rec.ino === 0;

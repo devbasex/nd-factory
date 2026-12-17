@@ -29,6 +29,7 @@ covers:
   - "apps/web/src/screens/held-list.tsx"
   - "apps/web/src/screens/shared/foreground-polling.ts"
   - "apps/web/src/screens/shared/read.ts"
+  - "apps/web/src/screens/shared/until-cleanup.ts"
   - "apps/web/src/screens/shared/use-writer.ts"
   - "apps/web/src/screens/shared/visible-reload.ts"
   - "apps/web/src/screens/shared/write.ts"
@@ -47,7 +48,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 通信 | `offline/api-transport.ts`・`send.ts` | ログインを付けて送る。やり直せる失敗を見分ける |
-| 読み直し | `screens/shared/` の一部 | 画面が前にある間だけ読み直す。書く操作と失敗の表示 |
+| 読み直し | `screens/shared/` の一部 | 画面が前にある間だけ読み直し、読む対象が変わったときも読み直す。画面を離れた後に届いた値は捨てる（`until-cleanup.ts`）。書く操作と失敗の表示 |
 | 暗号と保存 | `offline/crypto.ts`・`db.ts`・`cache-store.ts` | 取り出せない鍵で暗号化し、IndexedDB に置く |
 | 送る列 | `offline/outbox.ts`・`held-store.ts` ほか | 貯める・順に送る・確かめ直す |
 | 権限と消去 | `offline/authz.ts`・`revocation.ts`・`erase.ts` ほか | 見えなくなったものを端末からも消す |

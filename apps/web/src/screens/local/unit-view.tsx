@@ -7,6 +7,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
 import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { LinkedText } from "./question-option.tsx";
 import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolGroupCard, ToolOutput } from "./tool-view.tsx";
@@ -33,14 +34,7 @@ function SourceView({ source, sources }: { source: SourceRef; sources: SourceLoa
   const [lines, setLines] = useState<readonly string[] | null | undefined>(undefined);
   useEffect(() => {
     if (!open) return;
-    let alive = true;
-    sources.load(source).then(
-      (found) => alive && setLines(found),
-      () => alive && setLines(null),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(sources.load(source), setLines, () => setLines(null));
   }, [open, source, sources]);
   return (
     <div className="nd-source">

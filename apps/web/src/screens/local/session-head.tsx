@@ -7,6 +7,7 @@ import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { dataOf, placementLabel, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
 import { conversationsOf } from "./session-chain.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
@@ -79,14 +80,7 @@ function PastList({ client, online, machine, session, container, onPick }: PastP
   const [target] = useState({ machine, session, container });
   useEffect(() => {
     if (!online) return;
-    let alive = true;
-    readPast(client, target.machine, target.session, target.container).then(
-      (rows) => alive && setFound(rows),
-      () => alive && setFound("failed"),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(readPast(client, target.machine, target.session, target.container), setFound, () => setFound("failed"));
   }, [client, online, target]);
   if (typeof found === "string") {
     return <p className="nd-note">{t(!online ? "common.needsConnection" : found === "loading" ? "common.loading" : "local.session.pastFailed")}</p>;
