@@ -576,8 +576,7 @@
         "reviewed": "Rounds of review: {{rounds}}. Open findings: {{count}}",
         "documentDiff": "Design document diff",
         "pulls": "Pull requests included",
-        "head": "Head commit",
-        "into": "Merge target",
+        "intoBranch": "Into {{branch}}",
         "version": "Version",
         "onGithub": "What to do on GitHub",
         "deploysChecked": "Staging results",
@@ -649,14 +648,6 @@
         "answer_unavailable": "The answer was not handed over because NDF on the machine is too old or its version could not be read. With an older version, a restart could approve the next step too. Update NDF to 12.2.4 or later and answer again, or in a terminal on the machine, move to the repository and run this",
         "approval_changed": "The answer was not handed over because the request changed after you read it",
         "launch_failed": "The answer could not be handed over on the machine. You can answer again"
-      },
-      "decide": {
-        "design": "Decide whether coding can start with this design.",
-        "merge": "Decide whether this change can be merged to production.",
-        "other": "Decide whether this step can go ahead.",
-        "release": "Decide whether to release this version.",
-        "releasePull": "Decide whether this release pull request can be merged to production.",
-        "ask": "Answer the question to decide how the conversation continues."
       },
       "tabs": {
         "label": "Sections of the approval material",
@@ -800,7 +791,7 @@
         "showDetails": "Show details",
         "hideDetails": "Hide details",
         "showDetailsTitle": "Show details?",
-        "detailsRisk": "With details on, notifications include the project name and the issue title. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get the kind and the issue number",
+        "detailsRisk": "With details on, notifications include the project name, the issue title, and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
         "detailsShown": "Details will appear from the next notification",
         "detailsHidden": "Details will be hidden from the next notification",
         "remove": "Remove",
@@ -2600,6 +2591,14 @@
         "resumeTitle": "Resume the session?",
         "resumeBody": "These secrets are passed with their current values."
       },
+      "clouds": {
+        "title": "One-hour cloud credentials to pass",
+        "ask": "Choose the clouds to pass credentials for. For a public repository, clouds set to \"Always pass\" are chosen here too",
+        "risk": "The AI and the code in the session can use the permissions of the role in the project settings. Start the role with read-only access.",
+        "preferred": "{{cloud}}: a secret with the same name is passed, so its credentials are not passed",
+        "outdated": "The nd runtime on this machine cannot receive credentials. Update the nd runtime to use them. If you start now, the session starts without credentials.",
+        "unread": "The clouds to pass could not be read. If you continue, only the clouds set to \"Always pass\" are passed, and only for a private repository."
+      },
       "unknown": "The state of the repository could not be determined. Write what you want in the input box and send it",
       "recommended": "Recommended",
       "others": "Start other work",
@@ -2841,7 +2840,8 @@
         "done": "Done",
         "lost": "Interrupted",
         "paused": "Paused",
-        "skipped_closed": "Skipped because it was closed"
+        "skipped_closed": "Skipped because it was closed",
+        "closed": "The issue is closed"
       },
       "wait": {
         "slot": "Waiting for a free slot",
@@ -2856,7 +2856,8 @@
         "blockedBy": "Waiting for {{issues}} to finish",
         "conditions_one": "{{count}} thing to check",
         "conditions_other": "{{count}} things to check",
-        "answer": "Answer"
+        "answer": "Answer",
+        "handle": "Handle"
       },
       "run": {
         "back": "Back to progress",
@@ -2876,7 +2877,8 @@
         "notFound": "This run is not in this session",
         "place": "{{at}} / {{total}}",
         "conditions": "To check",
-        "conditionsDone": "After checking, mark the line \"- [x]\" in the issue body, or write the result under \"進行\" (progress) in the body, to finish it"
+        "conditionsDone": "After checking, mark the line \"- [x]\" in the issue body, or write the result under \"進行\" (progress) in the body, to finish it",
+        "open": "Open details"
       },
       "step": {
         "done": "Done",
@@ -2885,6 +2887,15 @@
         "waiting": "Awaiting approval",
         "pending": "Not started",
         "skipped": "Skipped"
+      },
+      "card": {
+        "yours": "Your turn",
+        "moving": "In progress",
+        "later": "Waiting and done"
+      },
+      "cardEmpty": {
+        "yours": "Nothing is waiting for you",
+        "moving": "Nothing is running"
       }
     },
     "ask": {
@@ -2988,19 +2999,17 @@
       }
     },
     "past": {
-      "note": "All stopped sessions are listed here. You can select and delete sessions that can be resumed. Other conversation records disappear 30 days after the last update. Sessions cannot be selected while their machine is offline or cannot take requests.",
+      "note": "Stopped sessions whose containers remain are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",
       "search": "Search by name, machine, branch, and more",
       "filter": {
         "label": "Filter",
         "all": "All ({{count}})",
-        "resumable": "Sessions you can resume ({{count}})",
-        "unsaved": "With unsaved changes ({{count}})",
-        "record": "Conversation records you cannot resume ({{count}})",
-        "outside": "Conversations in other containers and on machines ({{count}})"
+        "unsaved": "With unsaved changes ({{count}})"
       },
       "noMatch": "No matching sessions",
+      "unreachable": "Cannot connect to machine {{name}} ({{count}}). Once it connects, its sessions appear here and can be deleted.",
       "select": "Select {{name}}",
-      "selectAll": "Select everything shown that can be deleted ({{count}})",
+      "selectAll": "Select everything shown ({{count}})",
       "delete": "Delete selected sessions ({{count}})",
       "sending": "Requesting deletion",
       "sent": "Deletions requested: {{count}}. Sessions found to have unsaved changes are kept and marked.",

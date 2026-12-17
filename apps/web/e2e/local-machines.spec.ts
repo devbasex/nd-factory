@@ -126,7 +126,7 @@ const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).c
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("マシン別の一覧は、動いているコンテナの行とマシンの知らせを出し、止まった開発コンテナの会話は過去のセッションへ送り、横にはみ出さない", async ({ page }) => {
+test("マシン別の一覧は、動いているコンテナの行とマシンの知らせを出し、止まった開発コンテナの会話は出さず、横にはみ出さない", async ({ page }) => {
   await serveLocal(page, threePlaces());
   await signIn(page, "/");
   await byMachine(page);
@@ -137,7 +137,8 @@ test("マシン別の一覧は、動いているコンテナの行とマシン�
   await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
   await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
   await expect(listed(page, "organizer-4")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "過去のセッション（1 件）" })).toBeVisible();
+  // 画面から削除できないコンテナの会話は、手を打てないので過去のセッションにも数えない（#1104）
+  await expect(page.locator('[data-part="past-sessions"]')).toHaveCount(0);
   for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
@@ -222,7 +223,7 @@ test("同じフォルダの 2 つのセッションが、それぞれのタイ�
   expect(await fits(page)).toBe(true);
 });
 
-test("終わった開発コンテナの会話は左ペインに出さず、過去のセッションから探して開くと今までどおり読める（#991）", async ({ page }) => {
+test("終わった会話は左ペインにも過去のセッションにも出さず、ヘッダーの検索で探して開くと今までどおり読める（#991・#1104）", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();
   world.session = sessionRow({ state: { kind: "ended", at } });
@@ -231,24 +232,21 @@ test("終わった開発コンテナの会話は左ペインに出さず、過�
   await serveLocal(page, world);
   await signIn(page, "/");
   await expect(page.locator('[data-group="running"]')).toContainText("acme-working");
-  const ended = page.locator("main").locator('[data-local-session="organizer-1"]');
   await expect(listed(page, "organizer-1")).toHaveCount(0);
   expect(await smallTargets(page)).toEqual([]);
-  await page.getByRole("link", { name: "過去のセッション（2 件）" }).click();
-  await expect(page).toHaveURL(/\/sessions$/);
-  await expect(page.locator("main [data-local-session]")).toHaveCount(2);
-  await expect(page.locator("main").locator('[data-local-session="organizer-4"]')).toContainText("コンテナが停止中");
-  await page.getByLabel("名前・PC・ブランチなどで検索").fill("dev-0 organizer");
-  await expect(page.locator("main [data-local-session]")).toHaveCount(1);
-  await expect(ended).toContainText("会話は終了");
-  expect(await smallTargets(page)).toEqual([]);
-  // 読み直しても、探した結果のままになる
-  const lists = () => world.calls.filter((c) => c.name === "local_sessions.list").length;
-  const before = lists();
-  await expect.poll(lists, { timeout: 15_000 }).toBeGreaterThan(before + 1);
-  await expect(ended).toBeVisible();
+  // コンテナの無い会話の記録は、手を打てないので過去のセッションに数えない
+  await expect(page.locator('[data-part="past-sessions"]')).toHaveCount(0);
+  await page.goto("/sessions");
+  await expect(page.locator("main")).toContainText("まだ何もありません");
+  await expect(page.locator("main [data-local-session]")).toHaveCount(0);
   expect(await fits(page)).toBe(true);
-  await ended.getByRole("link").click();
+  // 探すときは、ヘッダーの検索で開く
+  await page.getByRole("button", { name: /検索・コマンド/ }).click();
+  const search = page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" });
+  // 同じ名前の会話が dev-1 にもあるので、置き場の名前も添えて探す
+  await search.fill("acme-organizer dev-0");
+  await expect(page.getByRole("listbox", { name: "候補" }).getByRole("option", { selected: true })).toHaveAccessibleName(/acme-organizer.*dev-0/);
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/c\/dev-0\/sessions\/organizer-1$/);
   await expect(flow(page)).toContainText("発言 1");
 });

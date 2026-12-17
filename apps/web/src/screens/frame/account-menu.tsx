@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
+import { Icon } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { AttentionCount } from "../settings/settings-frame.tsx";
 
@@ -30,9 +31,9 @@ export function AccountMenu({ name, teams, attention, signout, place = "side" }:
   const label =
     place === "header" ? (
       <>
-        <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <Icon>
           <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 20a8 8 0 0 1 16 0" />
-        </svg>
+        </Icon>
         <span className="nd-visually-hidden">{name ?? t("frame.account.title")}</span>
         {count}
       </>

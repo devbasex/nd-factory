@@ -62,7 +62,7 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 オーナーの決定のうち、進める中で毎回効くものである。
 
 - 承認と判断は `AskUserQuestion` で聞く。会話の途中の文は、オーナーの画面に届かないことがある。承認ゲートの外の判断は、推奨の案で決めて報告に書く
-- 設計の Issue には、流す前にラベル `ndf: approve-before-merge` を付ける。本文に「承認の前にマージしない」と書くだけでは止まらない
+- 承認はリリースの承認（develop から main へ）の 1 回だけにする。develop へのマージは承認を待たない（反映先は検証環境だけ）。Issue にラベル `ndf: approve-before-merge` を付けない（2026-12-17 のオーナーの決定）
 - 報告は日本語で、Issue と Pull Request の番号には題か URL を添える。使った量はトークンで書き、ドルでは書かない
 - 実機の確かめが要る受け入れ条件は、`human:` を先頭に付けて Issue に残す。確かめていないものを済んだと書かない
 - NDF の不具合と足りない機能は、回避して終わらせず、`devbasex/ai-plugins` に起票する
@@ -85,10 +85,9 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 
 [1 時間の証明](../nd-factory/detail/secrets.md#1-時間の証明oidc) の 4 段（[#1020](https://github.com/devbasex/nd-factory/issues/1020) まで）が検証環境と PC に届いてから行う。
 
-1. 確認のロールの権限と危険を読み、承認する
-2. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `develop` に入った後に行う
-3. 画面のプロジェクトの設定の AWS の連携に、ロール `<prefix>-<environment>-check` の ARN を入れ、渡し方を `ask` にする
-4. プロジェクトのシークレットに、環境変数 `ND_CHECK_INSTALLATION`（`<prefix>-<environment>`）と `AWS_REGION` を登録する。名前をリポジトリに書かずに渡すためである
+1. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `develop` に入った後に行う
+2. 画面のプロジェクトの設定の AWS の連携に、ロール `<prefix>-<environment>-check` の ARN を入れ、渡し方を `ask` にする
+3. プロジェクトのシークレットに、環境変数 `ND_CHECK_INSTALLATION`（`<prefix>-<environment>`）と `AWS_REGION` を登録する。名前をリポジトリに書かずに渡すためである
 
 ### 反映の結果を見る
 

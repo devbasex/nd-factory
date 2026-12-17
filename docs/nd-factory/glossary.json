@@ -177,6 +177,19 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "会話が受け持つ失敗",
+      "identifier": "handed",
+      "context": "notice",
+      "meaning": "キューの失敗のうち、nd-factory が人に聞かずにそのセッションの会話へ対処を頼み、会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。「承認待ち・問い合わせ」とベルの件数に出さない。進捗のパネルには失敗として出す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "答えられる",
+      "context": "notice",
+      "meaning": "人が今答えればそのまま進むこと。PR を持たない依頼か、PR の今の先頭が承認資料の先頭と同じで CI が success の依頼と、人が打てる手を持つ止まった実行。「承認待ち・問い合わせ」・その件数・通知には、答えられるものだけを出す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "ブラウザーでの承認",
       "context": "local",
       "meaning": "会話のコマンド（`gh auth login`・`gh auth refresh`）が、コードと URL を出して待つ承認。nd ランタイムが見つけて会話の状態に添え、承認されるか期限が切れると消える",
@@ -186,7 +199,7 @@
       "term": "詳しい内容",
       "identifier": "show_details",
       "context": "notice",
-      "meaning": "通知の文に載せる、プロジェクトの名前と課題の題。通知先ごとに、本人が「詳しい内容を表示する」を入れたときだけ載せる。既定は載せない",
+      "meaning": "通知の文に載せる、プロジェクトの名前と課題の題と、承認の通知では承認資料の変わる動作の 1 文。通知先ごとに、本人が「詳しい内容を表示する」を入れたときだけ載せる。既定は載せない",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -824,7 +837,7 @@
     {
       "term": "過去のセッション",
       "context": "local",
-      "meaning": "停止中の Claude セッションと会話の記録をすべて並べる画面。左ペインに残さないものを、検索と絞り込みで探し、まとめて削除する",
+      "meaning": "停止中で、コンテナが残っている Claude セッションを 1 コンテナ 1 行で並べ、選んでまとめて削除する画面。会話の記録と同じコンテナの前の会話は並べず、つながっていない PC のコンテナは PC ごとの件数にまとめる",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1034,6 +1047,12 @@
       "term": "進捗",
       "context": "platform",
       "meaning": "補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "進捗のカード",
+      "context": "platform",
+      "meaning": "進捗のパネルの 3 つの区切り。「あなたの番」は答えられる承認待ちと止まった実行、「進行中」は実行中と待機中、「待ち・済み」はほかのすべて（閉じて始まり、見出しに種類ごとの件数を出す）。どれに入れるかは、答えられるかの判定だけで決める",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {

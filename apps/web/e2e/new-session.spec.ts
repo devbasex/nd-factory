@@ -116,6 +116,8 @@ test("説明は、それぞれの欄のすぐ下に並び、幅からはみ出�
     world.replies["repositories.get"] = { ok: true, item: { project_id: PROJECT, repository: "acme/web", private: isPrivate } };
     await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
     await expect(dialog.locator('[data-part="secrets"] [data-part="secrets-risk"]')).toBeVisible();
+    // マシンの一覧と NDF の認証を読み終えるまで、PC の欄の下に理由の行が出入りして下の欄がずれる。PC が選ばれてから測る
+    await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
     await expect(note).toHaveCount(isPrivate ? 0 : 1);
     // 上から、欄・その説明の順に重ならずに並ぶ
     const parts = [

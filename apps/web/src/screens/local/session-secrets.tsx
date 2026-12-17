@@ -1,16 +1,24 @@
+import { CLOUD_ENV_NAMES, type CloudName } from "@nd-factory/contracts/cloud-federation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { ListRow, RouteReply } from "../../app/operations.ts";
+import type { ItemOf } from "@nd-factory/contracts/operation";
+import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 
-// 始める・再開するセッションに渡すシークレットの一覧と選択（docs/nd-factory/detail/secrets.md の「始める画面」）。値は読めないので、名前と置き場だけを出す
+// 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始める画面」「渡し方」）。
+// 値は読めないので、名前と置き場だけを出す。選んだものは、シークレットの ID とクラウドの名前を 1 つの集合に持つ（ID は sec_ で始まり、名前と重ならない）
 
 type SecretRow = ListRow<"session_secrets.list">;
-type SecretsClient = { call(name: "session_secrets.list", items: readonly [{ project_id: string; repository: string }]): Promise<RouteReply<"session_secrets.list">> };
+type CloudRow = ListRow<"session_clouds.list">;
+type SecretsClient = { call<N extends "session_secrets.list" | "session_clouds.list">(name: N, items: readonly [ItemOf<OpNamed<N>>]): Promise<RouteReply<N>> };
 /** 読めた一覧。読めなければ unread */
 type ReadSecrets = readonly SecretRow[] | "unread";
+type ReadClouds = readonly CloudRow[] | "unread";
+type Offer = { readonly secrets: ReadSecrets; readonly clouds: ReadClouds };
 type Place = { readonly project_id: string; readonly repository: string };
+type Values = { secret_ids?: string[]; clouds?: CloudName[] };
+const NOTHING: Offer = { secrets: [], clouds: [] };
 
 const HOLDER_KEYS: Record<SecretRow["holder"], MessageKey> = { user: "local.start.secrets.holders.user", project: "local.start.secrets.holders.project", team: "local.start.secrets.holders.team" };
 
@@ -20,40 +28,71 @@ async function readSecrets(client: SecretsClient, { project_id, repository }: Pl
   return first?.ok === true ? (first.items ?? []) : "unread";
 }
 
-/** 送る secret_ids。画面で「渡す」と出したものと、選んだもの。一覧を読めないか、当たるものが無ければ省く */
-function secretValues(secrets: ReadSecrets, asked: ReadonlySet<string>): { secret_ids?: string[] } {
-  if (secrets === "unread" || secrets.length === 0) return {};
-  return { secret_ids: secrets.filter((s) => s.has_value && (s.delivery === "always" || asked.has(s.secret_id))).map((s) => s.secret_id) };
+async function readClouds(client: SecretsClient, { project_id, repository }: Place): Promise<ReadClouds> {
+  const reply = await client.call("session_clouds.list", [{ project_id, repository }]).catch(() => null);
+  const first = reply?.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+  return first?.ok === true ? (first.items ?? []) : "unread";
 }
+
+const readOffer = async (client: SecretsClient, place: Place): Promise<Offer> => {
+  const [secrets, clouds] = await Promise.all([readSecrets(client, place), readClouds(client, place)]);
+  return { secrets, clouds };
+};
+
+const isEmpty = ({ secrets, clouds }: Offer): boolean => secrets.length === 0 && clouds.length === 0;
+
+/** 渡すシークレット。画面で「渡す」と出したものと、選んだもの */
+const givenSecrets = (secrets: ReadSecrets, asked: ReadonlySet<string>): SecretRow[] => (secrets === "unread" ? [] : secrets.filter((s) => s.has_value && (s.delivery === "always" || asked.has(s.secret_id))));
+
+/** 送る secret_ids と clouds。画面で「渡す」と出したものと、選んだもの。一覧を読めないか、当たるものが無ければ省き、サービスの既定（非公開のリポジトリの「いつも渡す」）に任せる */
+function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<string>): Values {
+  return {
+    ...(secrets === "unread" || secrets.length === 0 ? {} : { secret_ids: givenSecrets(secrets, asked).map((s) => s.secret_id) }),
+    ...(clouds === "unread" || clouds.length === 0 ? {} : { clouds: clouds.filter((c) => c.delivery === "always" || asked.has(c.cloud)).map((c) => c.cloud) }),
+  };
+}
+
+/** 渡すシークレットに、そのクラウドの連携と同じ名前があるか。あれば、シークレットを優先して証明を渡さない */
+const preferredSecret = (cloud: CloudName, given: readonly Pick<SecretRow, "name">[]): boolean => given.some((s) => CLOUD_ENV_NAMES[cloud].includes(s.name));
 
 type Choice = {
   /** まだ読んでいる */
   readonly reading: boolean;
-  readonly values: { secret_ids?: string[] };
+  readonly values: Values;
   readonly part: ReactNode;
 };
 
-/** 選んだプロジェクトとリポジトリに渡るシークレットを読み、選ぶ欄を作る */
-export function useSecretChoice(client: SecretsClient, projectId: string | undefined, repository: string, online: boolean): Choice {
+/** 選んだプロジェクトとリポジトリに渡るシークレットとクラウドを読み、選ぶ欄を作る。cloudTokens は、選んだマシンの nd ランタイムが証明を受け取れるか */
+export function useSecretChoice(client: SecretsClient, projectId: string | undefined, repository: string, online: boolean, cloudTokens = true): Choice {
   const key = projectId === undefined || repository === "" || !online ? "" : `${projectId} ${repository}`;
-  const [read, setRead] = useState<{ key: string; secrets: ReadSecrets }>({ key: "", secrets: [] });
+  const [read, setRead] = useState<{ key: string; offer: Offer }>({ key: "", offer: NOTHING });
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (key === "") return;
     let alive = true;
     setAsked(new Set());
     const [project_id = "", repo = ""] = key.split(" ");
-    void readSecrets(client, { project_id, repository: repo }).then((secrets) => alive && setRead({ key, secrets }));
+    void readOffer(client, { project_id, repository: repo }).then((offer) => alive && setRead({ key, offer }));
     return () => {
       alive = false;
     };
   }, [client, key]);
   const reading = key !== "" && read.key !== key;
-  const secrets = read.key === key ? read.secrets : [];
-  return { reading, values: secretValues(secrets, asked), part: <SecretChoices secrets={secrets} asked={asked} onAsk={setAsked} /> };
+  const offer = read.key === key ? read.offer : NOTHING;
+  return {
+    reading,
+    values: offerValues(offer, asked),
+    part: (
+      <>
+        <SecretChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />
+        <CloudChoices offer={offer} asked={asked} onAsk={setAsked} cloudTokens={cloudTokens} />
+      </>
+    ),
+  };
 }
 
 type ChoicesProps = { secrets: ReadSecrets; asked: ReadonlySet<string>; onAsk: (asked: ReadonlySet<string>) => void };
+const toggled = (asked: ReadonlySet<string>, id: string): ReadonlySet<string> => new Set(asked.has(id) ? [...asked].filter((a) => a !== id) : [...asked, id]);
 
 /** 渡る名前と置き場・選ぶもの・値の無い名前。当たるものが無ければ何も出さない */
 function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
@@ -69,7 +108,7 @@ function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
   const given = secrets.filter((s) => s.has_value && s.delivery === "always");
   const choices = secrets.filter((s) => s.has_value && s.delivery === "ask");
   const missing = secrets.filter((s) => !s.has_value);
-  const toggle = (id: string) => onAsk(new Set(asked.has(id) ? [...asked].filter((a) => a !== id) : [...asked, id]));
+  const toggle = (id: string) => onAsk(toggled(asked, id));
   const label = (s: SecretRow) => `${s.name} ・ ${t(HOLDER_KEYS[s.holder])}`;
   return (
     <section data-part="secrets" aria-label={t("local.start.secrets.title")}>
@@ -102,6 +141,61 @@ function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
   );
 }
 
+type CloudChoicesProps = { offer: Offer; asked: ReadonlySet<string>; onAsk: (asked: ReadonlySet<string>) => void; cloudTokens: boolean };
+
+/** 証明を渡すクラウド・選ぶもの・シークレットを優先するもの・受け取れない nd ランタイムの案内。設定のあるクラウドが無ければ何も出さない */
+function CloudChoices({ offer: { secrets, clouds }, asked, onAsk, cloudTokens }: CloudChoicesProps) {
+  const { t } = useI18n();
+  if (clouds === "unread") {
+    return (
+      <p className="nd-note" data-part="clouds-unread">
+        {t("local.start.clouds.unread")}
+      </p>
+    );
+  }
+  if (clouds.length === 0) return null;
+  const name = (cloud: CloudName) => t(`screens.cloudFederation.clouds.${cloud}`);
+  const given = clouds.filter((c) => c.delivery === "always");
+  const choices = clouds.filter((c) => c.delivery === "ask");
+  const preferred = clouds.filter((c) => (c.delivery === "always" || asked.has(c.cloud)) && preferredSecret(c.cloud, givenSecrets(secrets, asked)));
+  return (
+    <section data-part="clouds" aria-label={t("local.start.clouds.title")}>
+      <h3>{t("local.start.clouds.title")}</h3>
+      {given.length === 0 ? null : (
+        <ul data-part="clouds-given">
+          {given.map((c) => (
+            <li key={c.cloud}>{name(c.cloud)}</li>
+          ))}
+        </ul>
+      )}
+      {choices.length === 0 ? null : (
+        <fieldset className="nd-field" data-part="clouds-ask">
+          <legend>{t("local.start.clouds.ask")}</legend>
+          {choices.map((c) => (
+            <label key={c.cloud}>
+              <input type="checkbox" checked={asked.has(c.cloud)} onChange={() => onAsk(toggled(asked, c.cloud))} />
+              {name(c.cloud)}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {preferred.map((c) => (
+        <p key={c.cloud} className="nd-note" data-part="clouds-preferred">
+          {t("local.start.clouds.preferred", { cloud: name(c.cloud) })}
+        </p>
+      ))}
+      <p className="nd-note" data-part="clouds-risk">
+        {t("local.start.clouds.risk")}
+      </p>
+      {cloudTokens ? null : (
+        <p className="nd-note" data-part="clouds-outdated">
+          {t("local.start.clouds.outdated")}
+        </p>
+      )}
+    </section>
+  );
+}
+
 type Resume = {
   /** 渡るシークレットを読んでいる */
   readonly reading: boolean;
@@ -109,11 +203,11 @@ type Resume = {
   readonly dialog: ReactNode;
 };
 
-/** 再開の口。当たるシークレットが無いか、シークレットを渡さない相談なら、そのまま再開する。あれば渡るものを出して確かめる */
-export function useResume(client: SecretsClient, send: (values: { secret_ids?: string[] }) => void): Resume {
+/** 再開の口。当たるシークレットとクラウドが無いか、どちらも渡さない相談なら、そのまま再開する。あれば渡るものを出して確かめる */
+export function useResume(client: SecretsClient, send: (values: Values) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
-  const [asking, setAsking] = useState<ReadSecrets | null>(null);
+  const [asking, setAsking] = useState<Offer | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const alive = useRef(true);
   useEffect(() => {
@@ -125,23 +219,24 @@ export function useResume(client: SecretsClient, send: (values: { secret_ids?: s
   const press = ({ consultation, ...place }: Place & { readonly consultation: object | null }) => {
     if (consultation !== null) return send({});
     setReading(true);
-    void readSecrets(client, place).then((secrets) => {
+    void readOffer(client, place).then((offer) => {
       if (!alive.current) return;
       setReading(false);
-      if (secrets.length === 0) return send({});
+      if (isEmpty(offer)) return send({});
       setAsked(new Set());
-      setAsking(secrets);
+      setAsking(offer);
     });
   };
   const confirm = () => {
     if (asking === null) return;
     setAsking(null);
-    send(secretValues(asking, asked));
+    send(offerValues(asking, asked));
   };
   const dialog =
     asking === null ? null : (
       <ConfirmDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
-        <SecretChoices secrets={asking} asked={asked} onAsk={setAsked} />
+        <SecretChoices secrets={asking.secrets} asked={asked} onAsk={setAsked} />
+        <CloudChoices offer={asking} asked={asked} onAsk={setAsked} cloudTokens />
       </ConfirmDialog>
     );
   return { reading, press, dialog };

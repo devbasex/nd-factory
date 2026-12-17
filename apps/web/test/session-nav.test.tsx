@@ -45,6 +45,7 @@ const machineRow = (over: Row = {}): Row => ({
   response_unverified_at: null,
   paused: false,
   runtime_outdated: false,
+  cloud_tokens: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,

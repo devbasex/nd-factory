@@ -1,6 +1,6 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, readMarkCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, readMarkCodec, sessionContainerCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
@@ -20,10 +20,11 @@ import { fakeConnections } from "./machine-harness.ts";
 import * as mh from "./machine-harness.ts";
 import { createHash } from "node:crypto";
 import { tailCodec } from "@nd-factory/contracts/rows/local";
+import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { createMachineHandler, machineTargetOf } from "../../src/modules/machines/index.ts";
 import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 
 // 手元の会話を読める主体の判定（I30）と、保存した量の数え方
 
@@ -1323,7 +1324,7 @@ describe("messagesCreate のログと操作の記録", () => {
   it("操作の記録とログに本文が無い", async () => {
     const lines: string[] = [];
     const s = await online();
-    const handler = createMachineHandler({ ...s.e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(s.e.localDeps), approvalMachineRoutes);
+    const handler = createMachineHandler({ ...s.e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(s.e.localDeps), createApprovalMachineRoutes({ github: null }));
     const bodyText = "acme-body-marker-0123456789";
     const content = utf8(`{"type":"user","message":"${bodyText}"}\n`);
     const chunk = sliceChunk(MAIN, FILE(1), content, 0, content.length);
@@ -1704,6 +1705,25 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     const machine = async (body: Record<string, unknown>) => ((await s.step(INPUTS_PATH, body)).body["inputs"] as Record<string, unknown>[]).map((i) => [i["answers"], i["origin"]]);
     expect(await machine({ messages: true })).toEqual([[["見本: 打った文"], undefined]]);
     expect(await machine({ messages: true, origins: true })).toEqual([[["見本: 止まっています"], "ask_conversation"]]);
+  });
+
+  it("キューの失敗を載せたハートビートを受けると、そのセッションの会話へ対処の依頼を 1 回だけ作り、同じ応答で入力があると知らせる。操作の記録に 1 行残す（#1084）", async () => {
+    const s = await online();
+    const container = `ses_01890a5d-ac96-774b-bcce-0000000000a1`;
+    const team = `team_01890a5d-ac96-774b-bcce-000000000001`;
+    // 席の無いチームのセッションは止める指示になるので、持ち主の席を置く
+    s.e.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: mh.INCARNATION, team_id: team, user_id: mh.OWNER, role: "owner", added_at: "2026-12-01T00:00:00.000Z" } as never));
+    s.e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: mh.INCARNATION, machine_id: mh.MCH, session_id: container, project_id: `prj_01890a5d-ac96-774b-bcce-000000000001`, team_id: team, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: "2026-12-11T03:00:00.000Z", updated_at: "2026-12-11T03:00:00.000Z" } as never));
+    const queue = { status_version: "1", state: "running", concurrency: null, running: null, items: [{ kind: "issue", repo: "web", name: "#7", result: "stuck", reason: "検査が落ちた", title: null, position: null, waits: null }], runs: [] };
+    const beat = async () => s.step(mh.HEARTBEAT_PATH, mh.heartbeatBody({ sessions: [{ container_id: container, session_id: "organizer-1", role: "organizer", name: "acme-organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" }], queues: [{ session_id: container, queue }] }));
+    const first = await beat();
+    expect([first.status, first.body["has_inputs"]]).toEqual([200, true]);
+    await beat();
+    const inputs = (await s.step(INPUTS_PATH, { messages: true, origins: true })).body["inputs"] as Record<string, unknown>[];
+    expect(inputs.map(({ container_id, session_id, answers, origin }) => ({ container_id, session_id, answers, origin }))).toEqual([
+      { container_id: container, session_id: "organizer-1", answers: ["「web#7」が止まっています。\n理由: 検査が落ちた\n原因を調べて対処してください。"], origin: "ask_conversation" },
+    ]);
+    expect(s.e.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create")).toMatchObject([{ channel: "machine" }]);
   });
 
   it("応答の停止は、受け取れる版の nd ランタイムにだけ、待っている文があっても返す。90 秒を過ぎたものは返さない。結果は渡す前から直に移る（#765）", async () => {
