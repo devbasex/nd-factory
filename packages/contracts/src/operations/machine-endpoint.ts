@@ -37,7 +37,7 @@ import {
   containerId,
   fileId,
   gapReason,
-  inputAnswers, inputFailure, inputQuestionId,
+  inputAnswers, inputFailure, inputOrigin, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -399,12 +399,14 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // secrets は、シークレットを受け取れる nd ランタイムだけが付ける。付けない前の版には、渡すシークレットのある start を返さず、失敗にして更新を案内する
 // runs は、止まった実行の続きを流せる nd ランタイムだけが付ける。付けない前の版には run を返さない
 // clis は、クラウドの CLI を入れられる nd ランタイムだけが付ける。付けない前の版には clis を載せず、CLI の無いまま始めさせる
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional() });
+// cloud_tokens は、クラウドの 1 時間の証明を受け取って入れ替えられる nd ランタイムだけが付ける。付けない前の版には cloud_tokens を載せず、連携を渡さない
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
-// clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), issue: z.int().min(1).optional() });
+// clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
+// cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), issue: z.int().min(1).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -659,8 +661,9 @@ export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["re
 // 1 回に渡す入力と、1 回に受ける結果の数の上限
 export const INPUT_BATCH_MAX = 16;
 
-// messages は会話の文を、interrupts は応答の停止を受け取れる nd ランタイムだけが付ける。付けない前の版には返さない
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional() });
+// messages は会話の文を、interrupts は応答の停止を、origins はエージェントが組んだ会話の文（出所の付いた文）を受け取れる nd ランタイムだけが付ける。
+// 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
@@ -671,6 +674,8 @@ export const machineInput = z.strictObject({
   answers: inputAnswers,
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // エージェントが組んだ会話の文にだけ付く。nd ランタイムは、人の印でなくエージェントの印を頭に付ける
+  origin: inputOrigin.optional(),
   state: z.enum(["pending", "claimed"]),
 });
 export type MachineInput = z.infer<typeof machineInput>;

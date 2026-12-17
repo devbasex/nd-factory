@@ -9,6 +9,7 @@ import { RegionInfo } from "aws-cdk-lib/region-info";
 import { restrictBootstrapTemplate } from "../lib/app-bootstrap-template.ts";
 import { type BootstrapReader, checkQualifier } from "../lib/bootstrap-collision.ts";
 import { readOptions } from "../lib/command-options.ts";
+import { errorName } from "../lib/error-name.ts";
 import { TAG_KEYS, appBootstrapNames, appQualifier } from "../lib/naming.ts";
 import { loadSettingsFile } from "../lib/settings-file.ts";
 import { type Target, resolveProfile } from "../setup/aws-reader.ts";
@@ -64,10 +65,6 @@ export function parseArgs(argv: string[]): CheckArgs | TemplateArgs | UsageError
   const bad = directRoles.filter((arn) => !ROLE_ARN.test(arn));
   if (bad.length > 0) return usage(`--direct-role は IAM のロールの ARN にする: ${bad.join(", ")}`);
   return { kind: "template", profile, settings, out, directRoles };
-}
-
-function errorName(e: unknown): string {
-  return e instanceof Error ? e.name : "unknown";
 }
 
 export function bootstrapReader(target: Target): BootstrapReader {

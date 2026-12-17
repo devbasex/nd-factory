@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, inputAnswers, inputFailure, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, inputAnswers, inputFailure, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
@@ -127,7 +127,17 @@ const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, sessio
 // 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた。
 // failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
 // interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
-const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: inputAnswers, interrupt: z.literal(true).optional(), state: localInputState, failure: inputFailure.optional(), created_at: at });
+// origin は、人でなく nd-factory の仕組み（エージェント）が組んだ会話の文にだけ付く（#1085）
+const localInput = z.strictObject({
+  input_id: idOf("inp"),
+  question_id: inputQuestionId,
+  answers: inputAnswers,
+  interrupt: z.literal(true).optional(),
+  origin: inputOrigin.optional(),
+  state: localInputState,
+  failure: inputFailure.optional(),
+  created_at: at,
+});
 type LocalInput = z.infer<typeof localInput>;
 
 const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
@@ -139,7 +149,8 @@ const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
   ...over,
 });
 
-const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: questionAnswers });
+// origin は、画面の仕組みが組んだ会話の文（「会話に対処を頼む」など）に付ける。人が打った文と答えには付けない
+const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: questionAnswers, origin: inputOrigin.optional() });
 const NO_FIELDS = z.strictObject({});
 
 // 配布物の 1 件（nd ランタイムの配布物と、その SHA-256 と、API の端点）
@@ -189,7 +200,7 @@ export const LOCAL_OPERATIONS = [
     item: z.strictObject(SESSION_IDS),
     result: okList(localInput),
     rowId: "input_id",
-    examples: { normal: [list([input(1, { state: "failed" }), input(2, {}), input(3, { question_id: null, answers: ["テストも足して"] })])], edge: [list([])] },
+    examples: { normal: [list([input(1, { state: "failed" }), input(2, {}), input(3, { question_id: null, answers: ["テストも足して"] }), input(4, { question_id: null, answers: ["見本: 止まっています"], origin: "ask_conversation" })])], edge: [list([])] },
   }),
   human("local_inputs.create", ["F28"], "local_inputs.list", IDEMPOTENT, {
     fields: ANSWER_FIELDS,

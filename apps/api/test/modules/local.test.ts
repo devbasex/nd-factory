@@ -1687,6 +1687,25 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await list()).toMatchObject({ owner_name: "acme-owner", inputs: [{ interrupt: true }, { answers: ["続けて"] }] });
   });
 
+  it("「会話に対処を頼む」の文は出所を持ち、画面の一覧とマシンへ出所ごと渡る。出所を読めない前の版には渡さず、人の文は出所無しのまま（#1085）", async () => {
+    const s = await online();
+    expect(await s.heartbeat({ sessions: [{ ...MAIN, name: "acme-organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" }], dev_container_input: true })).toBe(200);
+    const ctx = { principal: human(OWNER), db: s.e.userDb, clock: s.e.deps.clock } as unknown as HandlerContext;
+    const handlers = createLocalHandlers({});
+    const ids = { machine_id: mh.MCH, container_id: MAIN.container_id, session_id: MAIN.session_id };
+    const create = async (over: Record<string, unknown>) => {
+      const out = await handlers["local_inputs.create"]!({ ...ids, ...over }, ctx);
+      expect((await writeAtomically(s.e.userDb, out.writes)).ok).toBe(true);
+    };
+    await create({ question_id: null, answers: ["見本: 止まっています"], origin: "ask_conversation" });
+    await create({ question_id: null, answers: ["見本: 打った文"] });
+    const screen = (await handlers["local_inputs.list"]!(ids, ctx)).result as unknown as { items: Record<string, unknown>[] };
+    expect(screen.items.map((item) => [item["answers"], item["origin"]])).toEqual([[["見本: 止まっています"], "ask_conversation"], [["見本: 打った文"], undefined]]);
+    const machine = async (body: Record<string, unknown>) => ((await s.step(INPUTS_PATH, body)).body["inputs"] as Record<string, unknown>[]).map((i) => [i["answers"], i["origin"]]);
+    expect(await machine({ messages: true })).toEqual([[["見本: 打った文"], undefined]]);
+    expect(await machine({ messages: true, origins: true })).toEqual([[["見本: 止まっています"], "ask_conversation"]]);
+  });
+
   it("応答の停止は、受け取れる版の nd ランタイムにだけ、待っている文があっても返す。90 秒を過ぎたものは返さない。結果は渡す前から直に移る（#765）", async () => {
     const s = await online();
     const stop: Partial<LocalInputRow> = { question_id: null, answers: [], interrupt: true };

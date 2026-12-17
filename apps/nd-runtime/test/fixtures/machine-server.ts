@@ -1,4 +1,4 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
@@ -41,6 +41,11 @@ export type MachineServer = {
   /** 始めるセッションに渡すシークレット（渡さないなら null）と、受け取りの要求の数 */
   sessionSecrets: SessionSecrets | null;
   secretRequests: number;
+  /** セッションに渡すクラウドの証明（渡さないなら null）と、受けた受け取りの要求 */
+  cloudTokens: CloudTokens | null;
+  cloudTokenRequests: { session_id: string; generation: number }[];
+  /** 受けた、セッションのコンテナの指示を求める要求 */
+  instructionRequests: unknown[];
   sessionReports: SessionReport[];
   /** セッションのコンテナの指示に添える、使用するチーム */
   enabledTeams: string[];
@@ -94,6 +99,9 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     sessionInstructions: [],
     sessionSecrets: null,
     secretRequests: 0,
+    cloudTokens: null,
+    cloudTokenRequests: [],
+    instructionRequests: [],
     sessionReports: [],
     enabledTeams: [],
     approvals: [],
@@ -182,7 +190,16 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       server.answers = server.answers.filter((i) => !results.some((r) => r.answer_id === i.answer_id));
       return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
-    if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/cloud_tokens/list")) {
+      const { public_key, session_id, generation } = cloudTokensRequest.parse(json);
+      server.cloudTokenRequests.push({ session_id, generation });
+      const sealing = server.cloudTokens === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.cloudTokens), "cloud-tokens");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
+    if (req.path.endsWith("/session_instructions/list")) {
+      server.instructionRequests.push(json);
+      return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
+    }
     if (req.path.endsWith("/session_secrets/list")) {
       const { public_key } = sessionSecretsRequest.parse(json);
       server.secretRequests += 1;
@@ -196,9 +213,12 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       return reply(res, 200, { results: reports.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_inputs/list")) {
-      if (!inputsRequest.safeParse(json).success) server.invalid += 1;
-      const owner = server.inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
-      return reply(res, 200, { inputs: server.inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
+      const request = inputsRequest.safeParse(json);
+      if (!request.success) server.invalid += 1;
+      // API と同じく、出所を読めると知らせない版には、出所の付いた文を返さない
+      const inputs = server.inputs.filter((i) => i.origin === undefined || request.data?.origins === true);
+      const owner = inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
+      return reply(res, 200, { inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_input_results/create")) {
       const results = inputResultsRequest.parse(json).results.map((result) => {

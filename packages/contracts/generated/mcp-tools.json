@@ -13558,6 +13558,12 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "ask_conversation"
+                      ]
+                    },
                     "state": {
                       "type": "string",
                       "enum": [
