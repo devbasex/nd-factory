@@ -1,4 +1,5 @@
 import { generatePath } from "react-router";
+import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { isSessionRun } from "@nd-factory/contracts/ndf-run";
 import { questionOpenedAt } from "@nd-factory/contracts/local-question";
 import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
@@ -125,8 +126,9 @@ type BellContext = {
 function openApprovals(approvals: readonly ApprovalRow[], { machineName, heldProject, isRefused }: BellContext): (ApprovalRow & { place: NonNullable<ApprovalRow["place"]> })[] {
   return [...new Map(approvals.map((row) => [row.approval_id, row])).values()].flatMap((approval) => {
     const place = approval.place;
-    // ほかの人のマシンの承認は、自分では答えられないので数えない
-    if (approval.state !== "waiting" || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id) || isRefused(place.machine_id, place.container_id)) return [];
+    // ほかの人のマシンの承認は、自分では答えられないので数えない。人が今答えても進まない承認（API の判定 answerable が偽）も出さない。
+    // 前の版が端末に残した写しには answerable が無いので、偽と分かるものだけを外す
+    if (approval.state !== "waiting" || approval.answerable === false || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id) || isRefused(place.machine_id, place.container_id)) return [];
     return [{ ...approval, place }];
   });
 }
@@ -202,7 +204,9 @@ function conversationOfQueue(
 }
 
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
-  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem }): BellItem[] => {
+  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled }): BellItem[] => {
+    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち）は出さない。承認と同じ判定を使う
+    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled })) return [];
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
     const run =
       container === undefined || issue === null || stopped === null || !isSessionRun(repo ?? "-", container.repository) ? null : { issue, updatedAt: stopped.updatedAt, step, stepId: stopped.stepId, reason: stopped.reason };

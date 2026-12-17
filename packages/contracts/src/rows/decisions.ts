@@ -179,6 +179,9 @@ export const approvalRow = overwriteRow(1, {
   delivery_reason: deliveryReason.optional(),
   delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
+  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていない。答えられるようになったら 1 回だけ知らせて消す。
+  // この印の無い行（前の版が作った行を含む）は、もう知らせてある
+  notice_pending: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });

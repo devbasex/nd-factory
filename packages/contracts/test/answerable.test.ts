@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { isAnswerable, type PullNow } from "../src/answerable.ts";
+
+// 人が今答えればそのまま進むものか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）
+
+const HEAD = "54f8d991aa0123456789abcdef0123456789abcd";
+const request = (asked_head: string | null, now: Partial<PullNow> | null) => isAnswerable({ kind: "request", pull: { asked_head, now: now === null ? null : { head_sha: HEAD, ci: "success", ...now } } });
+const stopped = (over: Partial<{ step: string | null; waits: string[]; settled: boolean }>) => isAnswerable({ kind: "stopped", step: null, waits: [], settled: false, ...over });
+
+describe("承認・質問の依頼", () => {
+  it("PR を持たない依頼（質問・リリースの確認）は答えられる", () => {
+    expect(isAnswerable({ kind: "request", pull: null })).toBe(true);
+  });
+
+  it.each([
+    ["全桁が同じ", HEAD],
+    ["NDF の短い SHA が今の先頭の頭と同じ", "54f8d991"],
+    ["大文字と前後の空白", " 54F8D991 "],
+  ])("PR の今の先頭が資料の先頭と同じで、CI が success なら答えられる: %s", (_name, asked) => {
+    expect(request(asked, {})).toBe(true);
+  });
+
+  it.each([
+    ["先頭が違う", "0123abcd", {}],
+    ["資料の先頭が SHA の形でない", "main", {}],
+    ["資料の先頭が短すぎる", "54f8", {}],
+    ["CI が動いている", HEAD, { ci: "pending" as const }],
+    ["CI が落ちた", HEAD, { ci: "failure" as const }],
+    ["CI が無い", HEAD, { ci: "none" as const }],
+    ["PR を読めない", HEAD, null],
+  ])("答えられない: %s", (_name, asked, now) => {
+    expect(request(asked, now)).toBe(false);
+  });
+
+  it("資料が先頭を持たなければ、CI だけで決める", () => {
+    expect(request(null, {})).toBe(true);
+    expect(request(null, { ci: "pending" })).toBe(false);
+  });
+});
+
+describe("止まった実行", () => {
+  it("人が手を打てる失敗は答えられる", () => {
+    expect(stopped({ step: "build", waits: ["auth"] })).toBe(true);
+  });
+
+  it.each([
+    ["Issue が閉じたか PR がマージされた", { settled: true }],
+    ["他のマシンが受け持つ", { step: "claim" }],
+    ["先に終わるべき Issue を待つだけ", { waits: ["blocked_by"] }],
+    ["他のマシンの受け持ちを待つ", { waits: ["other_machine"] }],
+  ])("人が打てる手を持たない止まりは答えられない: %s", (_name, over) => {
+    expect(stopped(over)).toBe(false);
+  });
+});

@@ -7,16 +7,15 @@ import type { Db } from "@nd-factory/core/db";
 import { newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
+import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
-import { approvalItems, returnedRow } from "./items.ts";
-import { readMaterial } from "./material.ts";
+import { answerableNow, pullRequestOf, requestAnswerable } from "./answerable.ts";
+import { approvalItems, gateOf, returnedRow } from "./items.ts";
+import { cleanMaterial, readMaterial } from "./material.ts";
 import { loadApproval } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
 // 「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
-
-// `ndf ask` の質問の工程の名前（nd ランタイムの session-asks.ts と同じ）
-const ASK_STEP = "ask";
 
 type Open = { readonly open: Loaded<OpenApprovalRow>; readonly approval: Loaded<ApprovalRow> | null };
 
@@ -44,12 +43,28 @@ async function close(db: Db, { open, approval }: Open, reachable: boolean, log: 
 
 export type ApprovalsHeartbeat = { readonly approvals_wanted?: WantedApproval[]; readonly has_approval_answers?: true };
 
-/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、依頼の無い承認の資料を求める。一覧が無い一時停止の間は、何も変えない */
+type Github = GithubApp | null;
+
+/** 依頼の通知の行。`ndf ask` の質問は質問の通知、ほかは承認の通知 */
+const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue">, ownerId: string, now: string): Promise<TransactItem[]> =>
+  noticeWrites(db, { project_id: row.project_id, kind: row.gate === "ask" ? "question" : "approval", target_id: row.approval_id, started_by: ownerId, issues: row.issue === undefined ? [] : [{ issue: row.issue }] }, now);
+
+/** 作ったときに答えられなかった依頼が、答えられるようになったら 1 回だけ知らせる。印を消す書き込みと同じトランザクションで通知の行を作る */
+async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<ApprovalRow>, now: string, log: Logger): Promise<void> {
+  const { origin, notice_pending: pending, ...rest } = approval.row;
+  if (pending !== true || origin === undefined || !(await answerableNow(github, db, approval.row))) return;
+  const next: ApprovalRow = { ...rest, origin };
+  // 並んだ書き込みに外れたら、次のハートビートが同じ印から続ける
+  await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...(await noticeOf(db, next, origin.owner_id, now))], log);
+}
+
+/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、依頼の無い承認の資料を求め、答えられるようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
 async function approvalsHeartbeat(
+  github: Github,
   db: Db,
-  input: { readonly machineId: string; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly log: Logger },
+  input: { readonly machineId: string; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger },
 ): Promise<ApprovalsHeartbeat> {
-  const { machineId, waiting, containers, log } = input;
+  const { machineId, waiting, containers, now, log } = input;
   if (waiting === undefined) return {};
   const opens = await openApprovals(db, machineId);
   const kept: Open[] = [];
@@ -61,13 +76,27 @@ async function approvalsHeartbeat(
     if (gone) await close(db, found, place !== undefined, log);
     else kept.push(found);
   }
+  // 知らせられない依頼があっても、ほかの依頼と資料の求めを止めない（次のハートビートがまた確かめる）
+  const failures: { approval_id: string; error: string }[] = [];
+  for (const { approval } of kept) {
+    if (approval === null) continue;
+    try {
+      await noticeWhenAnswerable(db, github, approval, now, log);
+    } catch (error) {
+      failures.push({ approval_id: approval.row.approval_id, error: error instanceof Error ? error.name : "unknown" });
+    }
+  }
+  if (failures.length > 0) log.error("答えられるようになった承認を知らせられない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
   const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
   const answered = kept.some(({ approval }) => approval !== null && undelivered(approval.row));
   return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}) };
 }
 
-/** 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、書かずに recorded を返す */
-async function createApproval(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger): Promise<"recorded" | "closed"> {
+/**
+ * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、書かずに recorded を返す。
+ * 人が今答えられる依頼だけをすぐ知らせ、ほかは印を付けて、答えられるようになったときにハートビートが知らせる
+ */
+async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger): Promise<"recorded" | "closed"> {
   const { container_id, repository, digest } = request;
   const { machine_id, user_id: owner_id } = machine;
   const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local");
@@ -78,16 +107,19 @@ async function createApproval(db: Db, machine: Pick<MachineRow, "machine_id" | "
   const now = clock.iso();
   const approval_id = newId("apr", clock);
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
+  const pull = request.pr === null ? null : await pullRequestOf(github, db, project_id, repository, request.pr);
+  const answerable = requestAnswerable(request.pr, cleanMaterial(request.material), pull?.github ?? null);
+  const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
   const written = await writeAtomically(
     db,
     [
       putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" }),
       ...approvalItems(
-        { project_id, approval_id, origin: { owner_id, machine_id, container_id, repository }, ...(issue === undefined ? {} : { issue }), ...(request.pr === null ? {} : { pr: request.pr }) },
+        { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }), ...(answerable ? {} : { notice_pending: true as const }) },
         request,
         now,
       ),
-      ...(await noticeWrites(db, { project_id, kind: request.step === ASK_STEP ? "question" : "approval", target_id: approval_id, started_by: owner_id, issues: issue === undefined ? [] : [{ issue }] }, now)),
+      ...(answerable ? await noticeOf(db, about, owner_id, now) : []),
     ],
     log,
   );
@@ -172,6 +204,11 @@ export async function sessionWaits(db: Db, row: ApprovalRow): Promise<Loaded<Ope
   return open?.row.approval_id === row.approval_id ? open : null;
 }
 
-/** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組 */
-export const approvalMachineRoutes = { heartbeat: approvalsHeartbeat, create: createApproval, answers: approvalAnswers, answerFailed };
-export type ApprovalMachineRoutes = typeof approvalMachineRoutes;
+/** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組。github は、依頼の PR の今の先頭と CI を読む */
+export const createApprovalMachineRoutes = ({ github }: { readonly github: Github }) => ({
+  heartbeat: (db: Db, input: Parameters<typeof approvalsHeartbeat>[2]) => approvalsHeartbeat(github, db, input),
+  create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger) => createApproval(github, db, machine, request, clock, log),
+  answers: approvalAnswers,
+  answerFailed,
+});
+export type ApprovalMachineRoutes = ReturnType<typeof createApprovalMachineRoutes>;

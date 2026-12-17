@@ -211,14 +211,19 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
   /** キューの項目（リポジトリのディレクトリの名前・名前・理由）。対処済みにするときに指す。キューに無い実行は null */
   item: { repo: string; name: string; reason: string | null } | null;
   continueProblem: string | null;
+  /** キューの項目が待つ理由の種類（blocked_by など）。キューに無い実行は空 */
+  waits: readonly string[];
+  /** Issue が閉じたか PR がマージされたか */
+  settled: boolean;
 };
 
 /**
- * そのキューの、失敗したか中断して人の対処を待つ Issue。halted は queueView と同じ。Issue が閉じたか PR がマージされたものは除く
+ * そのキューの、失敗したか中断した Issue。halted は queueView と同じ。人が手を打てるかは、「承認待ち・問い合わせ」が isAnswerable で決める
  */
 export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted = false): QueueFailure[] {
   const { groups } = queueView(queue, halted);
-  const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)].filter((entry) => entry.run?.settled !== true);
+  const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)];
+  const waitsOf = (entry: QueueEntry): string[] => (entry.planned ? (queue.items.find((item) => item.repo === entry.repo && item.name === entry.name)?.waits ?? []).map((wait) => wait.kind) : []);
   return waiting.map((entry) => ({
     machine_id,
     session_id,
@@ -233,6 +238,8 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted =
     run: entry.run === null ? null : { updatedAt: entry.run.updated_at, stepId: entry.run.step, reason: entry.run.reason },
     item: entry.planned ? { repo: entry.repo, name: entry.name, reason: entry.reason } : null,
     continueProblem: entry.run?.continue_problem ?? null,
+    waits: waitsOf(entry),
+    settled: entry.run?.settled === true,
   }));
 }
 

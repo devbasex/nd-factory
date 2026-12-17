@@ -13,7 +13,7 @@ import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { machinesCreateHandler } from "../../src/modules/machines/registry.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/operations";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -498,7 +498,7 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     const lines: string[] = [];
     const db = { ...e.deps.db, transactWrite: async () => Promise.reject(thrown) };
     const deps = { ...e.deps, db, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
-    const response = await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), approvalMachineRoutes) }, { body: heartbeatBody({}, e.key) });
+    const response = await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
     return { response, logged: lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "エンドポイント machine の処理が投げた") };
   };
 
@@ -509,7 +509,7 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     const e = await newEnv();
     const lines: string[] = [];
     const deps = { ...e.deps, webOrigin, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
-    const at = { ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), approvalMachineRoutes) };
+    const at = { ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) };
     const first = await send(at, { body: heartbeatBody({}, e.key) });
     const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
     expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
@@ -682,7 +682,7 @@ describe("応答の署名", () => {
     const e = await newEnv();
     const api = await makeInstallation(createClock(() => NOW));
     const deps = { ...e.deps, signResponse: api.sign };
-    return { e, api, signing: { ...e, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), approvalMachineRoutes) } };
+    return { e, api, signing: { ...e, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) } };
   };
   const verdictOf = async (response: HttpResponse, requestNonce: string, key: string, path = HEARTBEAT_PATH) => {
     const headers = new Headers(response.headers);
@@ -708,7 +708,7 @@ describe("応答の署名", () => {
     const first = await send(signing, { body: heartbeatBody({}, signing.key) });
     expect(first.headers).toMatchObject({ "content-type": "application/json", "DPoP-Nonce": serverNonceOf(first) });
     const broken = { ...signing.deps, signResponse: async () => await Promise.reject(new Error("KMS に届かない")) };
-    const handler = createMachineHandler(broken, createLocalMachineRoutes(signing.localDeps), approvalMachineRoutes);
+    const handler = createMachineHandler(broken, createLocalMachineRoutes(signing.localDeps), createApprovalMachineRoutes({ github: null }));
     const second = await send({ ...signing, handler }, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
     expect(second.statusCode).toBe(200);
     expect(second.headers["ND-Response-Signature"]).toBeUndefined();

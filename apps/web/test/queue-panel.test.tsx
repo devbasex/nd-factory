@@ -468,8 +468,9 @@ describe("失敗と中断（#865）", () => {
     expect(isInterrupted(queueOf(over))).toBe(false);
   });
 
-  it("Issue が閉じたか PR がマージされた実行を除く", () => {
-    expect(found(queueOf({ runs: [run(1, "lost", { settled: true }), run(2, "stopped", { settled: true }), run(3, "lost")] }))).toEqual([["#3", "lost"]]);
+  it("Issue が閉じたか PR がマージされた実行に、済んだ印を付ける（「承認待ち・問い合わせ」は出さない。bell.test.tsx の #1107）", () => {
+    const list = failuresOf(rowOf(queueOf({ runs: [run(1, "lost", { settled: true }), run(2, "stopped", { settled: true }), run(3, "lost")] })));
+    expect(Object.fromEntries(list.map((f) => [f.name, f.settled]))).toEqual({ "#1": true, "#2": true, "#3": false });
   });
 
   it("キューの失敗した Issue も、続きの実行が始まれば実行中にする", () => {

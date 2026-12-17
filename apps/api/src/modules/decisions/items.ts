@@ -11,9 +11,12 @@ import { cleanText } from "./urls.ts";
 const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask" };
 const TITLE_MAX = 200;
 
+/** 止まった工程の名前の区分 */
+export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
+
 /** 依頼・引き当て・資料の行を作る書き込み */
 export function approvalItems(
-  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "issue" | "pr">,
+  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "issue" | "pr" | "notice_pending">,
   request: Pick<ApprovalRequest, "step" | "what" | "digest" | "material">,
   now: string,
 ): TransactItem[] {
@@ -24,7 +27,7 @@ export function approvalItems(
       rowToCreate(approvalCodec, {
         ...about,
         version: 1,
-        gate: GATES[request.step] ?? "other",
+        gate: gateOf(request.step),
         title: fitted(redact(request.what) as string, TITLE_MAX, cleanText).text,
         material_digest: request.digest,
         state: "waiting",

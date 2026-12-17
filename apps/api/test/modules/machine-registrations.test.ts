@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler, setupCommandsOf } from "../../src/modules/machines/registrations.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { API_URL, bodyOf, heartbeatBody, machineRowNow, makeKey, MCH, newEnv, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
 
 // コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面の 2 つの操作のハンドラーを直に呼び、マシンの 2 つの経路は本物の
@@ -222,7 +222,7 @@ describe("コマンド 1 つの登録", () => {
     const lines: string[] = [];
     const base = await newEnv();
     const deps = { ...base.deps, logFor: (context: Parameters<typeof base.deps.logFor>[0]) => createLogger(context, (line) => void lines.push(line)) };
-    const e: Env = { ...base, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(base.localDeps), approvalMachineRoutes) };
+    const e: Env = { ...base, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(base.localDeps), createApprovalMachineRoutes({ github: null })) };
     const key = await makeKey();
     const issued = await issue(e);
     await claim(e, issued.code, key);

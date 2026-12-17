@@ -125,6 +125,51 @@ describe("承認の依頼を作る（F11）", () => {
   });
 });
 
+describe("人が今答えられる承認だけを出す（#1107）", () => {
+  // 資料の先頭は、NDF が書く短い SHA
+  const MERGE: ApprovalMaterial["merge"] = { pulls: ["#80"], head: HEAD.slice(0, 8), into: "main", deploys_checked: [], risks: [], reask: null };
+  const merging = (pullRequest: GithubApp["pullRequest"]) => requested(sessionWorld({ pullRequest }), { step: "approve_merge", material: { ...MATERIAL, merge: MERGE } });
+  const now = (over: Partial<{ head_sha: string; ci: "success" | "failure" | "pending" | "none" }>): GithubApp["pullRequest"] => async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success", ...over });
+  const counted = async (w: World) => (await w.read(human(OWNER), "waiting_counts.get", {})).item;
+
+  it("先頭が資料と同じで CI が success の承認は、答えられるとして一覧と詳細に出し、数え、知らせる", async () => {
+    const { w, id } = await merging(now({}));
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true })]);
+    expect(await detail(w, id)).toMatchObject({ answerable: true });
+    expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
+    expect(w.table.rows("notices")).toHaveLength(1);
+  });
+
+  it.each([
+    ["先頭が資料と違う", now({ head_sha: "f".repeat(40) })],
+    ["CI が動いている", now({ ci: "pending" })],
+    ["CI が落ちた", now({ ci: "failure" })],
+    ["CI が無い", now({ ci: "none" })],
+    ["PR を読めない", async () => "unreadable" as const],
+    ["GitHub に届かない", async () => Promise.reject(new Error("届かない"))],
+  ])("%s承認は、答えられないとして返し、数えず、知らせない", async (_name, pullRequest) => {
+    const { w, id } = await merging(pullRequest);
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: false })]);
+    expect(await detail(w, id)).toMatchObject({ answerable: false });
+    expect(await counted(w)).toEqual({ waiting: 0, stopped: 0 });
+    expect(w.table.rows("notices")).toEqual([]);
+  });
+
+  it("PR を持たない質問とリリースの確認は、GitHub を読まずに答えられる", async () => {
+    const pullRequest = async () => Promise.reject(new Error("読まない"));
+    const { w } = await requested(sessionWorld({ pullRequest }), { pr: null, step: "release", issue: null });
+    expect(await listed(w)).toEqual([expect.objectContaining({ gate: "release", answerable: true })]);
+    expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
+    expect(w.table.rows("notices")).toHaveLength(1);
+  });
+
+  it("答えた後の依頼は、答えられないとして返す", async () => {
+    const { w, answer } = await merging(now({}));
+    expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
+    expect(await listed(w, {})).toEqual([expect.objectContaining({ state: "answered", answerable: false })]);
+  });
+});
+
 describe("承認に答える（F12）", () => {
   it("承認を 1 回だけ確定し、答えと送達の待ちを残す（I4）", async () => {
     const { w, id, answer } = await requested();
@@ -224,7 +269,8 @@ describe("セッションの承認", () => {
   const merging = (over: Partial<ApprovalRequest> = {}) => requestOf({ step: "approve_merge", what: "本番へのマージ", material: TOLD, ...over });
 
   async function made() {
-    const w = sessionWorld();
+    // PR 80 の CI が通っていて、人が今答えられる
+    const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
     expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
     expect(await w.requestApproval(merging())).toBe("recorded");
     const [row] = await listed(w);
