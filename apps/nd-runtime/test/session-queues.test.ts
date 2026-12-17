@@ -155,6 +155,13 @@ describe("readSessionQueue", () => {
     expect(queue?.runs[0]).toMatchObject({ issue: 11, step: "build", usd: 0.5, steps: null });
   });
 
+  it("NDF の質問の文の「版上げ」を、画面の語の「リリース」にそろえる（#1016）", async () => {
+    const asking = { kind: "release", name: "minor", repo: "/work/acme-app", result: "asking", reason: "版上げの PR #31 を本番へマージするか" };
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [asking] }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items[0]?.reason).toBe("リリースの PR #31 を本番へマージするか");
+  });
+
   it("改名の前の NDF では、前の名前（ndf queue）で読み、その名前を添える。新しい版では打ち直さない（#854）", async () => {
     const refused: CommandResult = { code: 2, stdout: JSON.stringify({ tool: "cli", status: "stopped", items: [], metrics: {}, cause: { kind: "invalid" } }), stderr: "" };
     const old = fakeDocker((_c, command) => (isQueue(command) ? refused : command.includes("queue") ? ok(OLD_QUEUE) : ok(RUNS)));

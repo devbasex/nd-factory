@@ -182,6 +182,40 @@ describe("parseSettings の login.github", () => {
   });
 });
 
+describe("parseSettings の cloud_federation（#1018）", () => {
+  const KEYS = { signing_keys: ["k1"], active_signing_key: "k1" };
+
+  function issuesOf(cloud_federation: unknown): string[] {
+    const r = parseSettings({ ...base(), cloud_federation });
+    return r.ok ? [] : r.issues;
+  }
+
+  it("枠と使う枠がそろう設定を受け、値をそのまま返す。無い設定も受ける", () => {
+    expect(parseSettings({ ...base(), cloud_federation: KEYS })).toEqual({ ok: true, value: { ...base(), cloud_federation: KEYS } });
+    expect(parseSettings(base())).toEqual({ ok: true, value: base() });
+  });
+
+  it("枠が 2 つの差し替えの途中を受ける", () => {
+    expect(issuesOf({ signing_keys: ["k1", "k2"], active_signing_key: "k2" })).toEqual([]);
+  });
+
+  it.each([
+    ["枠が 3 つ", { ...KEYS, signing_keys: ["k1", "k2", "k3"] }, "signing_keys"],
+    ["同じ枠の名前", { ...KEYS, signing_keys: ["k1", "k1"] }, "signing_keys"],
+    ["枠の名前が大文字", { ...KEYS, signing_keys: ["k1", "K2"] }, "signing_keys.1"],
+    ["使う枠が枠に無い", { ...KEYS, active_signing_key: "k2" }, "active_signing_key"],
+  ])("%sを、login.github と同じ規則で 1 件の誤りにする", (_name, value, key) => {
+    const issues = issuesOf(value);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(new RegExp(`^cloud_federation\\.${key.replace(".", "\\.")}: `));
+  });
+
+  it("必須のキーの欠けと、知らないキー（client_id など）を拒む", () => {
+    expect(issuesOf({ signing_keys: ["k1"] })).toEqual(["cloud_federation.active_signing_key: 必須のキーが無い"]);
+    expect(issuesOf({ ...KEYS, client_id: "x" })).toEqual(["cloud_federation.client_id: 知らないキー"]);
+  });
+});
+
 describe("parseSettings の web_push（#286）", () => {
   const accepts = (web_push: unknown) => parseSettings({ ...base(), web_push }).ok;
 

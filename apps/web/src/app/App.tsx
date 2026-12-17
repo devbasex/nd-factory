@@ -24,12 +24,12 @@ import { teamChoices } from "../screens/local/session-list.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
-import { Bell } from "../screens/frame/bell.tsx";
 import { useMedia } from "../screens/documents/media.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
+import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
@@ -499,6 +499,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
+  // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
+  if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
   const Body = SCREENS[route.id];
   // 席を失ったチームを選んだままなら「すべてのチーム」にする
   const teamId = feed.teams?.some((team) => team.team_id === choice.teamId) === true ? choice.teamId : null;
@@ -552,14 +554,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           side={paned ? choice.side : null}
         />
       }
-      // ?open=notices は、ベルの一覧を開いて描く（web-routes.md の「ベルの一覧」）
-      bell={
-        <>
-          {/* 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く */}
-          {paned ? null : <WaitingLink items={feed.bell} place="header" />}
-          <Bell items={feed.bell} open={new URLSearchParams(search).get("open") === "notices"} />
-        </>
-      }
+      // 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く。並べる幅では左ペインだけに置く
+      waiting={paned ? null : <WaitingLink items={feed.bell} place="header" />}
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
       account={paned ? null : account}
       side={

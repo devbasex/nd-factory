@@ -894,42 +894,7 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
-/* ヘッダーのベルと、自分の対応を待つものの一覧 */
-.nd-bell {
-  flex: none;
-}
-.nd-bell > .nd-menu-button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  background: none;
-  border: 0;
-  color: inherit;
-}
-.nd-bell > .nd-menu-panel {
-  position: fixed;
-  inset-block-start: var(--nd-top-space);
-  inset-inline-end: var(--space-2);
-}
-.nd-bell-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-body);
-}
-.nd-bell .nd-menu-panel li > a {
-  padding-block: var(--space-1);
-}
-.nd-bell-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す */
+/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す（入口はどの幅でも 1 つだけ） */
 .nd-header > .nd-waiting-link > .nd-waiting-name {
   position: absolute;
   inline-size: 1px;
@@ -1130,7 +1095,7 @@ textarea {
   inset-block-end: 100%;
   inset-inline-start: 0;
 }
-/* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はベルと同じく右上に出す */
+/* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
 .nd-header > .nd-account {
   flex: none;
   margin: 0;
@@ -1778,6 +1743,17 @@ main > [data-part="signout"] {
   flex: none;
   margin-inline-start: calc(-1 * var(--space-1));
   font-variant-numeric: tabular-nums;
+}
+/* 裏の作業の文は短いので省かず、足りない分は件数と時間の側を省く */
+.nd-activity[data-activity="background"] [data-part="activity-doing"] {
+  flex: none;
+}
+.nd-activity[data-activity="background"] [data-part="activity-time"] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nd-activity > a {
   color: var(--color-text);

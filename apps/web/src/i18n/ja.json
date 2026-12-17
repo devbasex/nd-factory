@@ -38,13 +38,10 @@
       "createProject": "{{team}} にプロジェクトを作成"
     },
     "bell": {
-      "name": "通知",
-      "title": "承認待ち・問い合わせ",
       "waiting_one": "回答や対処を待っているもの {{count}} 件",
       "waiting_other": "回答や対処を待っているもの {{count}} 件",
       "unread": "読み込めていません",
       "unreadList": "一覧を読み込めていません。オンラインになると表示できます",
-      "empty": "回答や対処を待っているものはありません",
       "where": "{{session}} ・ {{machine}}",
       "kinds": {
         "approval": "承認",
@@ -2902,7 +2899,7 @@
       "disconnected": "接続が切れています。最後に届いたのは {{at}}",
       "say": {
         "working": "Claude が作業しています",
-        "background": "裏で作業しています",
+        "background": "裏で作業中",
         "disconnected": "接続が切れています",
         "done": "作業が終わりました"
       }
