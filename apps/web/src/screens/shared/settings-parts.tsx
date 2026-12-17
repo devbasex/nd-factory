@@ -53,12 +53,13 @@ export function ReadList<T>({ read, emptyKey, children }: { read: ScreenReadView
   );
 }
 
-export function ActionNotes({ action, online }: { action: SettingsAction; online: boolean }) {
+// part は、文言の行を指す名前
+export function ActionNotes({ action, online, part = "note" }: { action: SettingsAction; online: boolean; part?: string }) {
   const { t } = useI18n();
   return (
     <>
       {action.note === null ? null : (
-        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
+        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part={part}>
           {t(action.note.key)}
         </p>
       )}
