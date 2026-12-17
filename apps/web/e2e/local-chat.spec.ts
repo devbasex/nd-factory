@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 
 // 会話の画面の読み方と入力（#618）。Enter での送信・変換中の Enter・補助パネルの開閉と読んでいた位置・下へ戻るボタン
 
@@ -106,7 +107,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
 
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 
-  await panel.getByRole("button", { name: "閉じる" }).click();
+  await closePanel(page);
   await expect(panel).toHaveCount(0);
   await page.waitForTimeout(400);
   expect(Math.abs((await top()) - before)).toBeLessThan(2);

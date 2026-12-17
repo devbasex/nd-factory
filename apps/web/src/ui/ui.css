@@ -959,7 +959,7 @@ textarea {
   background: var(--color-hover);
 }
 
-/* 左ペインの開閉の操作と分割線。スマートフォンでは出さない */
+/* 左ペインの開閉の操作と、左右のペインの分割線。スマートフォンでは出さない */
 .nd-side-control,
 .nd-side-divider {
   display: none;
@@ -1423,8 +1423,8 @@ main > [data-part="signout"] {
   }
   .nd-frame {
     display: grid;
-    /* 左ペインの幅。覚えた幅が広くても、狭い画面では本文を残す */
-    --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw));
+    /* 左ペインの幅。覚えた幅が広くても、狭い画面では本文を残す。補助パネルが横にある間は、会話とパネルの下限も残す */
+    --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw), var(--nd-side-room, 100vw));
     grid-template-columns: var(--nd-side) minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
   }
@@ -1512,19 +1512,26 @@ main > [data-part="signout"] {
   .nd-side-divider {
     position: absolute;
     inset-block: 0;
-    inset-inline-end: calc(-1 * var(--space-4));
-    display: block;
     inline-size: calc(var(--space-2) + var(--space-4));
     cursor: col-resize;
     touch-action: none;
     user-select: none;
   }
+  .nd-side-divider[data-side="left"] {
+    inset-inline-end: calc(-1 * var(--space-4));
+    display: block;
+  }
   .nd-side-divider::after {
     content: "";
     position: absolute;
     inset-block: 0;
-    inset-inline-start: calc(var(--space-2) - 2px);
     inline-size: 3px;
+  }
+  .nd-side-divider[data-side="left"]::after {
+    inset-inline-start: calc(var(--space-2) - 2px);
+  }
+  .nd-side-divider[data-side="right"]::after {
+    inset-inline-end: calc(var(--space-2) - 2px);
   }
   .nd-side-divider:is(:hover, :active, :focus-visible)::after {
     background: var(--color-focus);
@@ -2229,6 +2236,22 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   inset-block-start: 100%;
   inset-inline-end: 0;
 }
+/* 補助パネルを開閉するボタン。開いている間は、右の欄を塗る */
+.nd-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nd-panel-toggle:hover {
+  background: var(--color-hover);
+}
+.nd-panel-toggle[aria-expanded="true"] path {
+  fill: currentColor;
+}
 /* 補助パネル。1024 px 未満では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
 .nd-panel {
   position: fixed;
@@ -2317,22 +2340,63 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   }
 }
 @media (min-width: 1024px) {
-  .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
+  /* 補助パネルの場所の幅。閉じている間は、開閉のボタンだけの列を残す。会話を送っても、ボタンが本文に重ならない */
+  .nd-frame {
+    --nd-panel-space: calc(var(--size-target-min) + var(--space-2) + var(--space-4));
+  }
+  .nd-frame:has(.nd-panel) {
+    /* 会話の欄の下限と、左右の余白と、スクロールバーの分。残りを左ペインとパネルで分け、足りなければ左ペインを先に縮める */
+    --nd-chat-room: calc(var(--size-chat-min) + var(--space-8) + 2 * var(--space-4));
+    --nd-side-room: calc(100vw - var(--nd-chat-room) - var(--size-panel-min));
+    --nd-panel-max: calc(100vw - var(--nd-chat-room) - var(--nd-side));
+    --nd-panel-default: var(--size-panel);
+    /* --nd-panel-width は、人が変えた幅（side-panel.tsx が入れる） */
+    --nd-panel-space: clamp(var(--size-panel-min), var(--nd-panel-width, var(--nd-panel-default)), var(--nd-panel-max));
+  }
+  /* 資料は読むものなので、初めは会話 2・資料 3 の幅にする */
+  .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"])) {
+    --nd-panel-default: calc((100vw - var(--nd-side)) * 0.6);
+  }
+  .nd-body > main:has(.nd-panel-toggle) {
     max-inline-size: none;
-    padding-inline-end: calc(var(--size-panel) + var(--space-4));
+    padding-inline-end: var(--nd-panel-space);
+  }
+  .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
+    padding-inline-end: calc(var(--nd-panel-space) + var(--space-4));
   }
   .nd-panel {
     inset-inline-start: auto;
-    inline-size: var(--size-panel);
+    inline-size: var(--nd-panel-space);
+    min-inline-size: var(--size-panel-min);
+    max-inline-size: var(--nd-panel-max);
+    /* 見出しの中の開閉のボタンを、パネルの上に出す */
+    z-index: 0;
     border-inline-start: 1px solid var(--color-border);
   }
-  /* 古い版の知らせのボタンを、右のペインの下に隠さない */
-  .nd-body:has(.nd-panel) > .nd-update {
-    margin-inline-end: var(--size-panel);
+  /* 開閉のボタンは、見出しの右端に当たる画面の右上に留め、開いている間はパネルの見出しの行に重ねる。右の余白で、パネルのスクロールバーを避ける */
+  .nd-panel-toggle {
+    position: fixed;
+    inset-block-start: calc(var(--nd-top-space) + var(--space-2));
+    inset-inline-end: var(--space-4);
+    z-index: 1;
   }
-  /* 資料は読むものなので、会話 2・資料 3 の幅にする */
-  .nd-frame:has(.nd-panel[data-panel="approval"]) {
-    --size-panel: calc((100vw - var(--nd-side)) * 0.6);
+  .nd-panel-head {
+    min-block-size: calc(var(--size-target-min) + 2 * var(--space-2));
+    padding-inline-end: calc(var(--size-target-min) + var(--space-2) + var(--space-4));
+  }
+  .nd-panel-head > .nd-button-box {
+    display: none;
+  }
+  .nd-side-divider[data-side="right"] {
+    position: fixed;
+    inset-block: var(--nd-top-space) var(--nd-bar-height);
+    inset-inline-end: calc(var(--nd-panel-space) - var(--space-2));
+    z-index: 1;
+    display: block;
+  }
+  /* 本文の上の知らせを、補助パネルと開閉のボタンの下に隠さない */
+  .nd-body:has(.nd-panel-toggle) > :not(main) {
+    margin-inline-end: var(--nd-panel-space);
   }
 }
 /* 会話に残す承認の行と、承認資料。資料の下端に、質問・却下・承認を留める */

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -139,6 +139,8 @@ type HeadProps = {
   teamId: string | null;
   // コンテナの一覧を読み直す
   reload: () => void;
+  // 補助パネルを開閉するボタン
+  panelToggle: ReactNode;
 };
 
 // ワークスペースの表示。ブランチの届いていない会話では、会話ログから取ったものを添える
@@ -174,7 +176,7 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, teamId, reload }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, teamId, reload, panelToggle }: HeadProps) {
   const { t } = useI18n();
   const now = useStatusNow(io.clock);
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
@@ -196,6 +198,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
               <ControlButtons control={control} only={["resume"]} />
             </>
           )}
+          {panelToggle}
         </div>
       </div>
       {control === null ? null : <ControlNotices control={control} />}

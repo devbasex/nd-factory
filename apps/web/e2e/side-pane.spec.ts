@@ -242,7 +242,8 @@ for (const [name, saved] of [
         const [box, bar] = [await boxOf(page, ".nd-panel"), await boxOf(page, ".nd-bar")];
         const left = (await side(page).boundingBox())!.width;
         if (!saved.open) expect(left).toBe(CLOSED_WIDTH);
-        else expect(left).toBeCloseTo(Math.min(480, Math.max(270, width * 0.4)), 1);
+        // 会話の横にパネルが並ぶ 1024 px では、会話とパネルの下限を残すために、左ペインを先に縮める（#955）
+        else expect(left).toBeCloseTo(width === 1024 ? 280 : Math.min(480, Math.max(270, width * 0.4)), 1);
         expect(box.x).toBeGreaterThanOrEqual(left);
         expect(Math.round(box.x + box.width)).toBe(width);
         expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
@@ -254,7 +255,7 @@ for (const [name, saved] of [
         } else {
           const main = await boxOf(page, ".nd-local-main");
           expect(main.x).toBeGreaterThanOrEqual(left);
-          expect(main.width).toBeGreaterThan(0);
+          expect(main.width).toBeGreaterThanOrEqual(400);
           expect(main.x + main.width).toBeLessThanOrEqual(box.x + 0.5);
         }
         expect(await fits(page)).toBe(true);

@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { SideDivider } from "./side-divider.tsx";
+import { SIDE_WIDTH } from "./side-width.ts";
 
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
@@ -69,7 +70,7 @@ export function AppFrame({ view, teams, search, bell, side, sidePane, sideContro
       <div className="nd-side" id="side">
         <div className="nd-side-controls">{sideControls}</div>
         {side}
-        <SideDivider width={width} onDrag={setDragging} onWidth={sidePane.setWidth} />
+        <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
       </div>
       <div className="nd-body">
         {banner}

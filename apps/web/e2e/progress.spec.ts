@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
 // 会話のどこを見ていても見える、ndf run と ndf supervisor の進み（#761）。広い幅は右のパネル、狭い幅は上に留めた帯で確かめる
@@ -113,14 +114,14 @@ for (const [name, at, label] of [["今の NDF", 2, "コードを書く"], ["工�
 test("右のパネルを閉じると、読み直しても閉じたままで、帯からもう一度開ける", async ({ page }) => {
   test.skip(!isWide(page), "初めから開くのは、会話の横に並ぶ幅だけ");
   await open(page, 2);
-  await panel(page).getByRole("button", { name: "閉じる" }).click();
+  await closePanel(page);
   await expect(panel(page)).toHaveCount(0);
   await page.reload();
   await expect(band(page)).toContainText("実行中 1");
   await expect(panel(page)).toHaveCount(0);
   await band(page).click();
   await expect(row(page)).toBeVisible();
-  await panel(page).getByRole("button", { name: "閉じる" }).click();
+  await closePanel(page);
   await band(page).click();
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1`);
   await expect(row(page)).toBeVisible();

@@ -64,8 +64,10 @@
   --size-side: 270px;
   --size-content-max: 1200px;
   --size-field-max: 32rem;
+  --size-chat-min: 400px;
   --size-chat-max: 720px;
   --size-panel: 360px;
+  --size-panel-min: 280px;
   --size-card-max: 400px;
   --motion-color: 120ms;
   --motion-dialog: 180ms;

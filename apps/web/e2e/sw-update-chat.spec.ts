@@ -2,6 +2,7 @@ import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/loc
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { goOffline, signInSaved, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 import { type Delivery, type Release, releases, serve } from "./support/releases.ts";
 
 // 手元の会話を開いている間の、新しい版への切り替え（#760）。失うものがある間は待つこと・読んでいた位置が残ること・帯が配置を崩さないこと
@@ -201,7 +202,7 @@ for (const width of [360, 820, 1440]) {
     }
     await page.screenshot({ path: test.info().outputPath(`notice-${width}.png`) });
 
-    await page.locator(".nd-panel-head").getByRole("button", { name: "閉じる" }).click();
+    await closePanel(page);
     await expect(page.locator(".nd-panel")).toHaveCount(0);
     await aligned("古い版の知らせ（パネルなし）");
     await notice.getByRole("button").click({ trial: true });
