@@ -3,7 +3,7 @@ import { access, chmod, constants, lstat, mkdir, readFile, realpath, rm, stat } 
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
-import { isErrno, readState, readTextOrNull, sleep, stateDir, updateState, writeFileAtomic, type RuntimeState } from "./state.ts";
+import { orMissing, readState, readTextOrNull, sleep, stateDir, updateState, writeFileAtomic, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
 // 何を行うかは `installPlan` が副作用なしに並べ、`installCommand` が表示して確認を受けてから順に行う
@@ -567,23 +567,12 @@ async function confirmed(io: Io, question: string): Promise<boolean> {
 }
 
 async function isPrivateDirectory(path: string): Promise<boolean> {
-  try {
-    const info = await lstat(path);
-    return info.isDirectory() && (info.mode & 0o777) === 0o700;
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return false;
-    throw error;
-  }
+  const info = await orMissing(lstat(path), null);
+  return info !== null && info.isDirectory() && (info.mode & 0o777) === 0o700;
 }
 
 async function pathExists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return false;
-    throw error;
-  }
+  return (await orMissing(lstat(path), null)) !== null;
 }
 
 export async function sha256OfFile(path: string): Promise<string> {
@@ -591,12 +580,7 @@ export async function sha256OfFile(path: string): Promise<string> {
 }
 
 export async function sha256OfFileOrNull(path: string): Promise<string | null> {
-  try {
-    return await sha256OfFile(path);
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  return await orMissing(sha256OfFile(path), null);
 }
 
 function errorMessage(error: unknown): string {

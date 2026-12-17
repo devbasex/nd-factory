@@ -66,6 +66,8 @@ export type MachineServer = {
   updateReports: (NonNullable<RuntimeUpdateRequest["report"]> & { from: string })[];
   /** 503 を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
   unavailable: Set<string>;
+  /** 決めた応答を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
+  fixed: Map<string, { status: number; body: unknown }>;
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
   /** 応答に署名する関数。null なら署名しない（途中で替えられる） */
@@ -103,6 +105,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     runtimeUpdate: { release: null, wanted: null },
     updateReports: [],
     unavailable: new Set(),
+    fixed: new Map(),
     invalid: 0,
     signer: null,
     close: async () => undefined,
@@ -117,7 +120,10 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       void server.signer(response).then((signed) => send(to, status, body, { ...headers, ...signed }));
     };
     server.paths.push(req.path);
-    if (server.unavailable.has(req.path.replace("/v1/machine/", ""))) return reply(res, 503, { type: "about:blank", status: 503, reason: "unavailable" });
+    const route = req.path.replace("/v1/machine/", "");
+    if (server.unavailable.has(route)) return reply(res, 503, { type: "about:blank", status: 503, reason: "unavailable" });
+    const fixed = server.fixed.get(route);
+    if (fixed !== undefined) return reply(res, fixed.status, fixed.body);
     const json = JSON.parse(req.body.toString("utf8")) as unknown;
     if (req.path.endsWith("/heartbeats/create")) {
       const index = heartbeatCount++;

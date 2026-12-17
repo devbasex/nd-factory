@@ -1,7 +1,7 @@
 import type { Logger } from "@nd-factory/core/log";
 import type { StateStore } from "oidc-client-ts";
 import { seal, tagOf, unseal } from "./crypto.ts";
-import { createOwner, type DeviceDb, deleteDeviceDb, type KeyRow, readOwner } from "./db.ts";
+import { createOwner, type DeviceDb, deleteDeviceDb, type KeyRow, readOwner, withDeviceDb } from "./db.ts";
 import { onForgetDeviceMemory } from "./erase.ts";
 import { sameRow } from "./guarded-commit.ts";
 import { quarantinePending, restoreQuarantined } from "./quarantine.ts";
@@ -85,14 +85,7 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
   };
   onForgetDeviceMemory(forget);
 
-  async function withDb<T>(fn: (db: DeviceDb) => Promise<T>): Promise<T> {
-    const db = await openDb();
-    try {
-      return await fn(db);
-    } finally {
-      db.close();
-    }
-  }
+  const withDb = <T>(fn: (db: DeviceDb) => Promise<T>): Promise<T> => withDeviceDb(openDb, fn);
 
   // 読んだ行を消す。別のタブが行を書き直していれば、その新しい行は消さない
   async function deleteStale(db: DeviceDb, iv: Uint8Array): Promise<boolean> {
