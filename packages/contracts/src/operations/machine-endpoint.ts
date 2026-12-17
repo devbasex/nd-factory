@@ -63,6 +63,7 @@ import {
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
 import { secretKind, secretName } from "../rows/secrets.ts";
+import { awsRoleArn } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -81,6 +82,7 @@ const { self: selfAuth } = ownedBy("#626");
 const { self: selfUpdate } = ownedBy("#700");
 const { self: selfSettings } = ownedBy("#752");
 const { self: selfSecret } = ownedBy("#754");
+const { self: selfCloud } = ownedBy("#1019");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -102,6 +104,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfSettings("machine", "machine.ndf_setting_results.create", "write"),
   // どのセッションへどのシークレットを渡したかを、操作の記録に残す
   selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
+  selfCloud("machine", "machine.cloud_tokens.list", "write", { auditKeys: ["machine_id", "session_id", "project_id", "token_ids"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -424,6 +427,19 @@ export const sessionSecrets = z.array(z.strictObject({ name: secretName, kind: s
 export type SessionSecrets = z.infer<typeof sessionSecrets>;
 // 渡せなければ null。理由も名前も返さない
 export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nullable(), request_interval_seconds: requestIntervalSeconds });
+
+// 始める途中か動いているセッション 1 つに渡す、クラウドの 1 時間の証明の受け取り（docs/nd-factory/detail/secrets.md の「渡し方」）。
+// 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
+export const cloudTokensRequest = z.strictObject(sessionSecretsRequest.shape);
+export const cloudTokensResponse = z.strictObject(sessionSecretsResponse.shape);
+// 包む前の平文（JSON）。証明はこの中にだけある
+export const cloudTokens = z.strictObject({
+  expires_at: utcDateTime,
+  aws: z.strictObject({ token: z.string().min(1), role_arn: awsRoleArn, session_name: idOf("ses") }).optional(),
+  // credentials は、外部アカウントの設定のファイルの中身（JSON の文）
+  gcp: z.strictObject({ token: z.string().min(1), credentials: z.string().min(1) }).optional(),
+});
+export type CloudTokens = z.infer<typeof cloudTokens>;
 
 // ハートビートに載せる、このマシンにある自分の作ったコンテナ。sessions は Docker に聞けた回だけ載せる
 export const heartbeatContainers = z.strictObject({

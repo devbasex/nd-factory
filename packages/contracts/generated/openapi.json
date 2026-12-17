@@ -1336,6 +1336,56 @@
       }
     },
 
+    "/v1/cloud_federations/update": {
+      "post": {
+        "operationId": "cloud_federations.update",
+        "description": "update cloud_federations",
+        "x-same-target": [
+          "project_id"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/cloud_federations.update.item"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "results per item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/cloud_federations.update.result"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "request error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
     "/v1/github_installations/list": {
       "post": {
         "operationId": "github_installations.list",
@@ -6965,6 +7015,114 @@
           "version"
         ],
         "additionalProperties": false
+      },
+
+      "cloud_federations.update.item": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "cloud": {
+                "type": "string",
+                "const": "aws"
+              },
+              "role_arn": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 600,
+                    "pattern": "^arn:aws:iam::\\d{12}:role\\/(?:[\\x21-\\x7e]+\\/)?[\\w+=,.@-]{1,64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "delivery": {
+                "type": "string",
+                "enum": [
+                  "always",
+                  "ask"
+                ]
+              },
+              "project_id": {
+                "type": "string",
+                "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "cloud",
+              "role_arn",
+              "delivery",
+              "project_id",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cloud": {
+                "type": "string",
+                "const": "gcp"
+              },
+              "provider": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 300,
+                    "pattern": "^\\/\\/iam\\.googleapis\\.com\\/projects\\/\\d+\\/locations\\/global\\/workloadIdentityPools\\/[a-z0-9-]{4,32}\\/providers\\/[a-z0-9-]{4,32}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "service_account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 254,
+                    "pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "delivery": {
+                "type": "string",
+                "enum": [
+                  "always",
+                  "ask"
+                ]
+              },
+              "project_id": {
+                "type": "string",
+                "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "cloud",
+              "provider",
+              "service_account",
+              "delivery",
+              "project_id",
+              "version"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
 
       "github_installations.list.item": {
@@ -15662,6 +15820,104 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "cloud_federation": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "issuer": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "subject": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "aws": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "role_arn": {
+                                    "type": "string",
+                                    "maxLength": 600,
+                                    "pattern": "^arn:aws:iam::\\d{12}:role\\/(?:[\\x21-\\x7e]+\\/)?[\\w+=,.@-]{1,64}$"
+                                  },
+                                  "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                      "always",
+                                      "ask"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "role_arn",
+                                  "delivery"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "gcp": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "maxLength": 300,
+                                    "pattern": "^\\/\\/iam\\.googleapis\\.com\\/projects\\/\\d+\\/locations\\/global\\/workloadIdentityPools\\/[a-z0-9-]{4,32}\\/providers\\/[a-z0-9-]{4,32}$"
+                                  },
+                                  "service_account": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 254,
+                                        "pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                      "always",
+                                      "ask"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "service_account",
+                                  "delivery"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "issuer",
+                          "subject",
+                          "aws",
+                          "gcp"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -15671,7 +15927,8 @@
                   "version",
                   "transfer",
                   "running_sessions",
-                  "shared_document_repository"
+                  "shared_document_repository",
+                  "cloud_federation"
                 ],
                 "additionalProperties": false
               }
@@ -16722,6 +16979,222 @@
                   "reason": {
                     "type": "string",
                     "const": "repository_in_project"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        ]
+      },
+
+      "cloud_federations.update.result": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "item": {
+                "type": "object",
+                "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "ok",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "item_invalid"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 404
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "not_found"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 403
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "role_insufficient"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "version_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "state_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "cloud_federation_unconfigured"
                   },
                   "fields": {
                     "type": "array",

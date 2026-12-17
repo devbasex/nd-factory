@@ -244,10 +244,10 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    // 書かない設置には、署名の鍵・公開の端点の関数・経路を作らない
-    if (s.cloud_federation) this.addCloudOidc(names, s.cloud_federation.signing_keys, api);
+    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, serviceVersion: props.serviceVersion });
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, serviceVersion: props.serviceVersion });
+    // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
+    if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -415,7 +415,7 @@ export class AppStack extends Stack {
   }
 
   // 手元のマシンと手元の会話（#399）の資源: 表 local（専用の KMS のキー）・エンドポイント machine の経路（JWT の認可なし）・
-  // WebSocket API・定期ジョブ・nd ランタイムの配布物。量の上限と最小の版は、設置の設定から既定を入れた値を関数の環境変数へ入れる
+  // WebSocket API・定期ジョブ・nd ランタイムの配布物。マシンの API の関数を返す。量の上限と最小の版は、設置の設定から既定を入れた値を関数の環境変数へ入れる
   private addLocalMachines(props: {
     names: AppResourceNames;
     settings: Settings;
@@ -431,7 +431,7 @@ export class AppStack extends Stack {
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
     serviceVersion: string | undefined;
-  }): void {
+  }): NodejsFunction {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
     const { names, settings: s, api, audit, userFunction } = props;
@@ -487,6 +487,7 @@ export class AppStack extends Stack {
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
+    return apiFunction;
   }
 
   // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
@@ -872,19 +873,19 @@ export class AppStack extends Stack {
     });
   }
 
-  // クラウドの 1 時間の証明の発行者（署名の KMS の鍵・公開の端点の関数・2 つの経路）を作る。
-  // 証明に署名するのはマシンの API の関数（#1008 の作る順の 3）で、この関数は公開鍵を読むだけにする
-  private addCloudOidc(names: AppResourceNames, slots: readonly string[], api: HttpApi): void {
-    const keys = this.addSigningKeys("CloudSigningKey", slots);
+  // クラウドの 1 時間の証明の発行者（署名の KMS の鍵・公開の端点の関数・2 つの経路）を作り、証明に署名する権限をマシンの API の関数に足す。
+  // 公開の端点の関数は公開鍵を読むだけにし、api-fn には、利用者の手順に出す発行者の URL だけを渡す
+  private addCloudOidc(props: { names: AppResourceNames; settings: NonNullable<Settings["cloud_federation"]>; api: HttpApi; machineApi: NodejsFunction; userApi: NodejsFunction }): void {
+    const { names, settings, api, machineApi, userApi } = props;
+    const keys = this.addSigningKeys("CloudSigningKey", settings.signing_keys);
+    const issuer = `${api.apiEndpoint}${CLOUD_OIDC_PATH}`;
+    const environment = { CLOUD_OIDC_ISSUER: issuer, CLOUD_SIGNING_KEYS: this.toJsonString(keys.map(({ slot, key }) => ({ slot, key_arn: key.keyArn }))) };
     const fn = nodeFunction(this, "CloudOidcFunction", {
       functionName: names.cloudOidcFunction,
       entry: CLOUD_OIDC_ENTRY,
       // KMS の公開鍵の読みだけを待つ。控えが無い初めの読みでも数百ミリ秒で終わる見込み
       timeout: Duration.seconds(10),
-      environment: {
-        CLOUD_OIDC_ISSUER: `${api.apiEndpoint}${CLOUD_OIDC_PATH}`,
-        CLOUD_SIGNING_KEYS: this.toJsonString(keys.map(({ slot, key }) => ({ slot, key_arn: key.keyArn }))),
-      },
+      environment,
     });
     // 認証の無い公開の端点なので、署名と復号の権限を持たせない
     fn.addToRolePolicy(new PolicyStatement({ actions: ["kms:GetPublicKey"], resources: keys.map(({ key }) => key.keyArn) }));
@@ -894,6 +895,12 @@ export class AppStack extends Stack {
     );
     this.throttleRoutes(api, CLOUD_OIDC_ROUTES.map(([method, path]) => `${method} ${CLOUD_OIDC_PATH}${path}`), PUBLIC_ROUTE_THROTTLE);
     api.defaultStage?.node.addDependency(...routes);
+
+    userApi.addEnvironment("CLOUD_OIDC_ISSUER", issuer);
+    for (const [name, value] of Object.entries({ ...environment, CLOUD_ACTIVE_SIGNING_KEY: settings.active_signing_key })) machineApi.addEnvironment(name, value);
+    // 証明のヘッダーの kid を公開鍵から作るので、署名に使う枠の公開鍵も読む
+    const active = keys.filter(({ slot }) => slot === settings.active_signing_key).map(({ key }) => key.keyArn);
+    machineApi.addToRolePolicy(new PolicyStatement({ actions: ["kms:Sign", "kms:GetPublicKey"], resources: active }));
   }
 
   // HTTP API の既定のステージの経路ごとの設定に、経路のスロットルを書く。前に書いた経路の設定は残す。

@@ -3,6 +3,7 @@ import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-fa
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import { activeSessions } from "../local/project-sessions.ts";
+import { cloudFederationView } from "./cloud-federation.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type AllowedRepository, allowedRepositories } from "./installations.ts";
@@ -24,13 +25,13 @@ export const projectsListHandler =
   };
 
 export const projectsGetHandler =
-  (_deps: ProjectModuleDeps): Handler =>
+  (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const project = await loadProject(ctx.db, (raw as { project_id: string }).project_id);
     if (project?.row.current_team_id === undefined) return refuse(404, "not_found");
     const { row } = project;
     const running = (await activeSessions(ctx.db, row)).length;
-    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row, running), running_sessions: running, shared_document_repository: row.shared_documents?.github_repo ?? null } }, writes: [] };
+    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row, running), running_sessions: running, shared_document_repository: row.shared_documents?.github_repo ?? null, cloud_federation: cloudFederationView(deps, row, project.row.current_team_id) } }, writes: [] };
   };
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };

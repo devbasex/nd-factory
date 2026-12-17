@@ -5,7 +5,8 @@ import { z } from "zod";
 // spr は、廃止したスプリントの ID（#632）。保存済みの承認・通知・操作の記録を読むために残す。lane は、その行と、ホステッドの 1 回の実行の ID（tokens.ts）が使う
 // nsc は ndf設定の変更の ID（#752）。thm はテーマの ID で、行を持たず、仕事のリポジトリの theme.md に書く（docs/nd-factory/detail/work-repository.md）
 // doc は共有文書の ID で、行を持たず、共有文書の置き場のフォルダの名前になる（docs/nd-factory/shared-documents.md の「置き場」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc"] as const;
+// clt は、クラウドへ渡す 1 時間の証明の ID（jti）。行を持たず、操作の記録だけが持つ
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 
