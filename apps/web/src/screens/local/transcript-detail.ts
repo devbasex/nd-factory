@@ -3,8 +3,7 @@ import { createContext, useState } from "react";
 // 会話の流れに、内部の行と本文のある思考も出すか（docs/nd-factory/detail/local-conversation.md の「内部の行と思考」）。既定は出さない。
 // 端末ごとの見え方だけの値で秘密を含まないので、補助パネルの幅と同じく localStorage に置き、サインアウトでも消さない
 
-/** @internal */
-export const TRANSCRIPT_DETAIL_KEY = "nd-transcript-detail";
+const TRANSCRIPT_DETAIL_KEY = "nd-transcript-detail";
 
 /** 会話の画面が選んだ切り替え。サブエージェントの会話も同じ切り替えで描く */
 export const TranscriptDetailContext = createContext(false);
