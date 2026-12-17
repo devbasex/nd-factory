@@ -598,6 +598,8 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     expect(count(calls, "machine_registrations.create")).toBe(1);
     expect(reg().textContent).toContain(`linux-setup ${REG_CODE}`);
     expect(reg().textContent).not.toContain(CONFIRM);
+    // 長いコマンドを手で選ばずに写せる
+    expect(reg().querySelector(".nd-command + .nd-copy")?.getAttribute("aria-label")).toContain("コピー");
     click(buttonNamed(reg(), "macOS"));
     await until(() => expect(reg().textContent).toContain(`macos-setup ${REG_CODE}`));
     click(buttonNamed(reg(), "Windows（WSL2）"));
@@ -942,6 +944,8 @@ describe("R19 の NDF の認証（#626）", () => {
       at: "/me/machines?item=auth",
     });
     await until(() => expect(host.querySelector('[data-part="ndf-auth-login"] input')).not.toBeNull());
+    // 「登録」と「キャンセル」は同じ行に並べる
+    expect([...host.querySelectorAll('[data-part="ndf-auth-login"] > .nd-auth-actions button')].map((e) => e.textContent)).toEqual(["登録", "キャンセル"]);
     typeInto(host.querySelector('[data-part="ndf-auth-login"] input'), PLAIN);
     click(buttonNamed(host.querySelector<HTMLElement>('[data-part="ndf-auth-login"]')!, "登録"));
     await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.code")).toBeDefined());
@@ -1142,7 +1146,7 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(github.querySelector('[data-part="ndf-auth-login"] [data-part="ndf-auth-user-code"]')?.textContent).toBe("ABCD-1234");
     expect(github.querySelector('[data-part="ndf-auth-login"]')?.getAttribute("aria-label")).toBe("GitHub");
     expect([...github.querySelectorAll(".nd-badge")].map((b) => b.textContent)).toEqual(["▶準備中"]);
-    expect(github.querySelectorAll(".nd-auth-actions button")).toHaveLength(0);
+    expect(github.querySelectorAll(".nd-auth-line > .nd-auth-actions button")).toHaveLength(0);
     // 追加の途中のアカウントも、Claude アカウントの並びに 1 行として出る
     const sub = panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-account"][data-name="sub"]')!;
     expect(sub.querySelector('[data-part="ndf-auth-login"]')?.getAttribute("aria-label")).toBe("Claude アカウント sub");

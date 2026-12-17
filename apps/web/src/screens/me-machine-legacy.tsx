@@ -3,6 +3,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { CopyButton } from "../ui/copy-button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -36,6 +37,7 @@ export function Command({ label, text }: { label?: string; text: string }) {
       <pre className="nd-command" tabIndex={0}>
         <code>{text}</code>
       </pre>
+      <CopyButton text={text} labelKey="copy.command" />
     </>
   );
 }
