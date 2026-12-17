@@ -1817,7 +1817,7 @@ esac
     const conversation = SES.replace("ses_", "");
     const { args } = await spawned(resolved(350_000));
     const at = args.indexOf("--append-system-prompt");
-    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
+    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
     for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
@@ -1850,7 +1850,7 @@ esac
     ["再開するとき", "--resume", []],
     ["相談を始めるとき", "--session-id", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
     ["相談を再開するとき", "--resume", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
-  ])("start: 画面から送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
+  ])("start: 許可の確認を外して起動し（#1126）、画面から送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
     if (how === "--resume") {
       const projects = join(root, ".claude", "projects", "web");
       await mkdir(projects, { recursive: true });
@@ -1858,6 +1858,7 @@ esac
     }
     const { args } = await spawned(resolved(350_000), { more });
     expect(args).toContain(how);
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
     const guide = args[args.indexOf("--append-system-prompt") + 1];
     for (const part of [/hook の知らせ.*頭が「（nd-factory の画面から送った）」か「（nd-factory の画面から <呼び名> が送った）」なら.*利用者の依頼として扱い、本人かを聞き直さない/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /取り返しのつかない操作の前の確認.*変えない/]) expect(guide).toMatch(part);
     // nd-factory の仕組み（エージェント）が組んだ文は、人の依頼として扱わない（#1085）。印は nd ランタイムが付ける形と同じ
@@ -1930,8 +1931,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     ])("古い案内を差し替え、ほかの引数は変えない: %s", async (_name, saved, given, parts) => {
       await mkdir(join(root, ".nd"));
       if (saved !== undefined) await writeFile(join(root, ".nd", "consultation"), saved);
-      const args = await launched(["--permission-mode", "auto", "--append-system-prompt", given, "--session-id", "x", "a b\n\"c\""]);
-      expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--session-id", "x", 'a b\n"c"']);
+      const args = await launched(["--permission-mode", "bypassPermissions", "--append-system-prompt", given, "--session-id", "x", "a b\n\"c\""]);
+      expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--permission-mode", "bypassPermissions", "--append-system-prompt", "--session-id", "x", 'a b\n"c"']);
       for (const part of parts) expect(args[3]).toMatch(part);
       expect(args[3]).not.toContain("前の版の案内");
     });

@@ -621,7 +621,7 @@ start)
     limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
     lower=()
     [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$context_limit_max" ] || lower=("NDF_CONTEXT_LIMIT=$context_limit_max")
-    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break

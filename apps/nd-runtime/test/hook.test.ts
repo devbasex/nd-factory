@@ -606,6 +606,17 @@ describe("hook-install・hook-uninstall", () => {
     }
   });
 
+  it("セッションのコンテナだけで、許可の確認を外すときの警告の選択画面を出さない（#1126）", async () => {
+    await writeFile(settings, JSON.stringify({ skipDangerousModePermissionPrompt: false }));
+    expect((await run("hook-install", { script })).code).toBe(0);
+    expect(JSON.parse(await read())).toMatchObject({ skipDangerousModePermissionPrompt: false });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    await mkdir(join(relayRoot, id));
+    await writeFile(join(home, ".config", "nd-relay", "container-id"), `${id}\n`);
+    expect((await run("hook-install", { script })).code).toBe(0);
+    expect(JSON.parse(await read())).toMatchObject({ skipDangerousModePermissionPrompt: true });
+  });
+
   it("Homebrew の形ではリンクの側のパスを書き、古いパスの hook がある settings.json で打ち直すと hook が 1 つだけになる", async () => {
     const { cellarNode, bin, link } = await homebrewNode(home);
     expect((await run("hook-install", { script, execPath: cellarNode })).out.join("\n")).toContain("もう一度実行してください");

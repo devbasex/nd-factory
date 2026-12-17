@@ -172,6 +172,12 @@ async function writeSettings(file: SettingsFile, value: Json): Promise<void> {
 const withoutIdleCompaction = (settings: Json): Json => ({ idleCompaction: false, ...settings });
 
 /**
+ * 許可の確認を外して起動する（session.sh の `start`）ときの、警告の選択画面を出さない値。出ると会話が始まらない。
+ * ほかの値では起動できないので、既にある値も書き替える。入れ直しても同じ中身になるよう、先頭に置く
+ */
+const withoutBypassWarning = ({ skipDangerousModePermissionPrompt: _before, ...settings }: Json): Json => ({ skipDangerousModePermissionPrompt: true, ...settings });
+
+/**
  * hook と statusLine を settings.json に入れる。何度打っても 1 つだけになる。読めない形なら null。返す `statusLine` は、利用者の statusLine があって入れなかったときだけ偽。
  * `ownContainer` は nd ランタイムが作ったセッションのコンテナの設定か。利用者の開発コンテナでは、hook と statusLine のほかは足さない
  */
@@ -180,7 +186,7 @@ export async function prepareHook(written: string, ownContainer: boolean, io: Io
   if (file === null) return null;
   return async (call) => {
     const settings = withHookAndStatusLine(file.value, call);
-    await writeSettings(file, ownContainer ? withoutIdleCompaction(settings) : settings);
+    await writeSettings(file, ownContainer ? withoutBypassWarning(withoutIdleCompaction(settings)) : settings);
     return { path: file.path, statusLine: !hasOtherStatusLine(file.value) };
   };
 }
