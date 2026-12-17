@@ -104,7 +104,8 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
     blocks: `screens.approvals.blocks.${about.type}`,
     issues: [],
     projectId: containerProject(item.place?.container_id),
-    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? (item.since ?? "") : "",
+    // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
+    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : "",
     approval: null,
   };
 }

@@ -418,7 +418,7 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
  * キューの項目に、今の結果と理由で初めて届いた時刻（since）を付ける。NDF は項目の時刻を返さないので、前に届いたキューに同じ項目
  * （リポジトリ・名前・結果・理由が同じ）があればその時刻を引き継ぎ、無ければ届いた時刻にする。画面は、古い失敗かを見分けるのに使う
  */
-export function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt: string): SessionQueue {
+function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt: string): SessionQueue {
   const items = queue.items.map(({ since: _sent, ...item }) => {
     const same = before?.items.find((b) => b.repo === item.repo && b.name === item.name && b.result === item.result && b.reason === item.reason);
     return { ...item, since: same?.since ?? receivedAt };
