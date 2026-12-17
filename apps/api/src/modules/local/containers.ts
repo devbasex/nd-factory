@@ -14,6 +14,7 @@ import {
   ndfValuesKey,
   sessionQueueCodec,
   sessionQueueKey,
+  type SessionQueue,
   type SessionQueueRow,
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
@@ -35,7 +36,7 @@ import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865）。持ち主の 10 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
+// セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）。持ち主の 11 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
 // 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）
 
 // 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
@@ -52,7 +53,7 @@ const readContainer = async (db: Db, machineId: string, sessionId: string): Prom
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "push" | "continued_run" | "dismissed_runs" | "resumed_at">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "push" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -120,7 +121,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, repository_facts, consultation, push, continued_run, dismissed_runs, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, repository_facts, consultation, push, continued_run, dismissed_runs, dismissed_items, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -131,6 +132,7 @@ function listHandler(deps: LocalDeps): Handler {
       consultation: consultation === undefined ? null : { ...consultation, push: push ?? null },
       continued_run: continued_run ?? null,
       dismissed_runs: dismissed_runs ?? [],
+      dismissed_items: dismissed_items ?? [],
       ...(resumed_at === undefined ? {} : { resumed_at }),
       state,
       step,
@@ -201,7 +203,7 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
   return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), ...can.checks]);
 }
 
-type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly issue?: number; readonly updated_at?: string };
+type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
 type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
@@ -315,7 +317,7 @@ const continueRun: Change = async (row, ctx, machine, item) => {
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   const now = ctx.clock.iso();
-  const out = instruct(row, { state: "running", step: "run", instruction: "run", continued_run: { issue: run.issue, run_updated_at: run.updated_at, state: "starting", problem: null, at: now } }, now);
+  const out = instruct(row, { state: "running", step: "run", instruction: "run", continued_run: { issue: run.issue, run_updated_at: run.updated_at, run_step: run.step, run_reason: run.reason, state: "starting", problem: null, at: now } }, now);
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
@@ -334,6 +336,18 @@ const dismissRun: Change = async (row, ctx, _machine, item) => {
   return accepted(row, [patched(row, { dismissed_runs: [...before.filter((d) => d.issue !== run.issue), { issue: run.issue, until }].slice(-DISMISSED_RUNS_MAX) }, now)]);
 };
 
+// 実行の無いキューの項目（リリースの失敗など）を、対処済みにして「承認待ち・問い合わせ」から外す。画面が見せた理由と今の理由が違えば、
+// 新しい失敗を見ていないので断る。同じ項目の前の印は、新しい理由のものに置き換える
+const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = null }) => {
+  const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
+  const shown = queue?.queue.items.find((item) => item.repo === repo && item.name === name) ?? null;
+  if (shown === null || shown.reason !== reason) return STATE_MISMATCH;
+  const before = row.dismissed_items ?? [];
+  if (before.some((d) => d.repo === shown.repo && d.name === shown.name && d.reason === reason)) return accepted(row);
+  const rest = before.filter((d) => d.repo !== shown.repo || d.name !== shown.name);
+  return accepted(row, [patched(row, { dismissed_items: [...rest, { repo: shown.repo, name: shown.name, reason }].slice(-DISMISSED_RUNS_MAX) }, ctx.clock.iso())]);
+};
+
 // 人が確かめた中身（confirmed）だけを渡す。マシンが数え直し、違っていれば消さずに知らせ直す
 const remove: Change = (row, ctx, _machine, item) => {
   const confirmed = item.confirmed ?? null;
@@ -350,6 +364,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_containers.delete": changeHandler(remove),
   "session_runs.continue": changeHandler(continueRun),
   "session_runs.dismiss": changeHandler(dismissRun),
+  "session_queue_items.dismiss": changeHandler(dismissItem),
   "consultations.create": consultHandler(deps),
   "consultations.push": changeHandler(push(deps)),
 });
@@ -399,13 +414,28 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
   });
 }
 
+/**
+ * キューの項目に、今の結果と理由で初めて届いた時刻（since）を付ける。NDF は項目の時刻を返さないので、前に届いたキューに同じ項目
+ * （リポジトリ・名前・結果・理由が同じ）があればその時刻を引き継ぎ、無ければ届いた時刻にする。画面は、古い失敗かを見分けるのに使う
+ */
+function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt: string): SessionQueue {
+  const items = queue.items.map(({ since: _sent, ...item }) => {
+    const same = before?.items.find((b) => b.repo === item.repo && b.name === item.name && b.result === item.result && b.reason === item.reason);
+    return { ...item, since: same?.since ?? receivedAt };
+  });
+  return { ...queue, items };
+}
+
 // 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる
 export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number): Promise<void> {
   if (queues.length === 0) return;
   const known = new Set((await readContainers(db, machineId)).map((row) => row.session_id));
   const received_at = new Date(nowMs).toISOString();
-  for (const { session_id, queue } of queues) {
+  for (const { session_id, queue: sent } of queues) {
     if (!known.has(session_id)) continue;
+    // 項目が無ければ、前のキューを読まない
+    const before = sent.items.length === 0 ? null : await readQueue(db, machineId, session_id, nowMs);
+    const queue = stampSince(sent, before?.queue ?? null, received_at);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
   }

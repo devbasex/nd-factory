@@ -77,7 +77,7 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   if (projectId === undefined && approval !== null) known.current = approval.project_id;
   const ids = useMemo(() => ({ approval_id: approvalId }), [approvalId]);
   const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload });
-  // 開いている間に待ちが解けたら、一覧・ベル・会話からも消えるように、枠の一覧を読み直す
+  // 開いている間に待ちが解けたら、一覧・入口の件数・会話からも消えるように、枠の一覧を読み直す
   const { reload: reloadFeed } = useContext(SessionFeedContext);
   const settled = useRef({ waited: false, run: () => {} });
   settled.current.run = () => {

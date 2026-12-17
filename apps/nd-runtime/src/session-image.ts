@@ -56,10 +56,13 @@ const digest = (parts: readonly (string | Uint8Array)[]): string => {
   return hash.digest("hex").slice(0, 12);
 };
 
+/** 土台と層のイメージの名前（タグの `:` の前）。nd ランタイムだけが付け、前の版を片付けるときに、この名前のものだけを消す */
+export const SESSION_IMAGE_NAMES = { base: "nd-session-base", session: "nd-session" } as const;
+
 /** 土台と層のタグ。`runtime` は、コンテナの中の hook が使う配布物 */
 export function sessionImageTags(files: SessionFiles, runtime: Uint8Array): { base: string; session: string } {
-  const base = `nd-session-base:${digest([files["base.Dockerfile"]])}`;
-  return { base, session: `nd-session:${digest([base, files.Dockerfile, files["session.sh"], files["tmux.conf"], files["nd-relay-container-setup.sh"], ...Object.values(SESSION_VERSIONS), runtime])}` };
+  const base = `${SESSION_IMAGE_NAMES.base}:${digest([files["base.Dockerfile"]])}`;
+  return { base, session: `${SESSION_IMAGE_NAMES.session}:${digest([base, files.Dockerfile, files["session.sh"], files["tmux.conf"], files["nd-relay-container-setup.sh"], ...Object.values(SESSION_VERSIONS), runtime])}` };
 }
 
 /** セッションのイメージ `session` にクラウドの CLI を重ねたイメージのタグと、組み立てる段の名前（cli.Dockerfile の最後の 3 つの段） */

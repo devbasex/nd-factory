@@ -171,9 +171,12 @@ test("ロゴはヘッダーの先頭にあって開閉で動かず、マウス�
     await expectLogoFirst(page);
     expect(await boxOf(page, ".nd-logo")).toEqual(logo);
     expect(await overlapping(page)).toEqual([]);
-    // 閉じている間も、対応を待つものの数が見え、読み上げられる
-    await expect(page.locator(".nd-bell [data-count]")).toBeVisible();
-    await expect(page.locator(".nd-bell > button")).toHaveAccessibleDescription(/\d/);
+    // 閉じている間も、細い列に「承認待ち・問い合わせ」の入口が残り、対応を待つものの数が見え、読み上げられる（#994）
+    const waiting = page.locator('.nd-side-controls [data-nav="waiting"]');
+    await expect(waiting).toBeVisible();
+    await expect(waiting.locator("[data-count]")).toBeVisible();
+    await expect(waiting).toHaveAccessibleDescription(/\d/);
+    await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
 
     await toggle(openButton(page));
     await expect(sessions(page)).toBeVisible();
@@ -216,8 +219,8 @@ test("スマートフォンの幅では、一覧へ戻るボタンを画面の�
   await expect(list).toBeVisible();
 
   await page.setViewportSize({ width: 568, height: 320 });
-  const [low, bell] = [(await list.boundingBox())!, await boxOf(page, ".nd-bell")];
-  expect(low.x).toBeGreaterThanOrEqual(bell.x + bell.width);
+  const [low, waiting] = [(await list.boundingBox())!, await boxOf(page, '.nd-header > [data-nav="waiting"]')];
+  expect(low.x).toBeGreaterThanOrEqual(waiting.x + waiting.width);
   await expectLogoFirst(page);
 
   await list.click();

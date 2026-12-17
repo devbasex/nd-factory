@@ -67,7 +67,7 @@ test("つながらないまま開き直すと、承認待ちの一覧・承認�
 });
 
 test("呼びすぎ（429）を受けた読み出しは、別のオリジンの API が公開した Retry-After の長さだけ待って送り直す", async ({ page }) => {
-  // 承認待ちの一覧と枠のベルの両方が approvals.list を読む。初めの 1.5 秒の間はどちらにも 429 を返し、待たずに送り直すと 429 を受け続ける
+  // 承認待ちの一覧と枠の入口の件数の両方が approvals.list を読む。初めの 1.5 秒の間はどちらにも 429 を返し、待たずに送り直すと 429 を受け続ける
   const asked: number[] = [];
   const passed: number[] = [];
   await stubNetwork(page, {

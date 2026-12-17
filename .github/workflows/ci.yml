@@ -87,14 +87,15 @@ jobs:
       - name: 作り物の値で合成する
         run: npm run synth
 
-  # e2e を 3 つのシャードに分けて打つ。必須のチェックは、下のまとめのジョブ `e2e` が報告する
+  # e2e を 4 つのシャードに分けて打つ。必須のチェックは、下のまとめのジョブ `e2e` が報告する。
+  # 3 つでは 1 つが 14 分ほどかかり、遅いランナーで時間切れになった。足すときは、1 つが時間切れの 3 分の 2 ほどに収まるように分ける
   e2e-shard:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

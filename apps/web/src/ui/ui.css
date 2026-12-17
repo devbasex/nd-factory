@@ -894,42 +894,7 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
-/* ヘッダーのベルと、自分の対応を待つものの一覧 */
-.nd-bell {
-  flex: none;
-}
-.nd-bell > .nd-menu-button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  background: none;
-  border: 0;
-  color: inherit;
-}
-.nd-bell > .nd-menu-panel {
-  position: fixed;
-  inset-block-start: var(--nd-top-space);
-  inset-inline-end: var(--space-2);
-}
-.nd-bell-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-body);
-}
-.nd-bell .nd-menu-panel li > a {
-  padding-block: var(--space-1);
-}
-.nd-bell-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す */
+/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す（入口はどの幅でも 1 つだけ） */
 .nd-header > .nd-waiting-link > .nd-waiting-name {
   position: absolute;
   inline-size: 1px;
@@ -1669,11 +1634,30 @@ main > [data-part="signout"] {
   }
 }
 @media (min-width: 1024px) {
+  /* 一覧・境目・右のパネルの 3 列。右のパネルは初めは一覧 2・パネル 3 の幅にし、境目で変えた幅（--nd-waiting-width、approvals.tsx が入れる）は、
+     一覧とパネルのどちらにも、補助パネルの下限（足りなければ半分）を残す範囲に収める */
   .nd-waiting[data-selected="true"] {
+    --nd-waiting-gap: var(--space-6);
+    container-type: inline-size;
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr) var(--nd-waiting-gap) auto;
     align-items: start;
+  }
+  .nd-waiting-detail {
+    --nd-waiting-min: min(var(--size-panel-min), (100cqi - var(--nd-waiting-gap)) / 2);
+    inline-size: var(--nd-waiting-width, calc((100cqi - var(--nd-waiting-gap)) * 0.6));
+    min-inline-size: var(--nd-waiting-min);
+    max-inline-size: calc(100cqi - var(--nd-waiting-gap) - var(--nd-waiting-min));
+  }
+  .nd-waiting > .nd-side-divider[data-side="right"] {
+    position: relative;
+    inset: auto;
+    align-self: stretch;
+    inline-size: auto;
+    z-index: auto;
+  }
+  .nd-waiting > .nd-side-divider[data-side="right"]::after {
+    inset-inline: calc(50% - 1px) auto;
   }
   .nd-waiting-back {
     display: none;
@@ -1733,6 +1717,17 @@ main > [data-part="signout"] {
   flex: none;
   margin-inline-start: calc(-1 * var(--space-1));
   font-variant-numeric: tabular-nums;
+}
+/* 裏の作業の文は短いので省かず、足りない分は件数と時間の側を省く */
+.nd-activity[data-activity="background"] [data-part="activity-doing"] {
+  flex: none;
+}
+.nd-activity[data-activity="background"] [data-part="activity-time"] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nd-activity > a {
   color: var(--color-text);

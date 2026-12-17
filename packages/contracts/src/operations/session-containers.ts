@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -16,6 +16,8 @@ const { read, human } = ownedBy("#617");
 const { read: readQueue } = ownedBy("#625");
 // F31: 止まった実行の続きを流す・「承認待ち・問い合わせ」から外す（#865）。キューの並びは操作しない
 const { human: humanRun } = ownedBy("#865");
+// F31: 実行の無い止まったキューの項目（リリースの失敗など）を、対処済みにして「承認待ち・問い合わせ」から外す（#974）
+const { human: humanItem } = ownedBy("#974");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
 
@@ -35,6 +37,8 @@ const sessionContainer = z.strictObject({
   continued_run: continuedRun.nullable(),
   // 「承認待ち・問い合わせ」から外した実行
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX),
+  // 「承認待ち・問い合わせ」で対処済みにした、実行の無いキューの項目
+  dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: at.optional(),
   // 今進めている段階か、失敗した段階
@@ -62,6 +66,7 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
   consultation: null,
   continued_run: null,
   dismissed_runs: [],
+  dismissed_items: [],
   state: "running",
   step: null,
   problem: null,
@@ -156,6 +161,8 @@ const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional() });
 
 // 実行 1 つを指す。updated_at は画面が見せた最終更新で、その後に動いていれば断る
 const RUN_ITEM = z.strictObject({ ...TARGET, issue: z.int().min(1), updated_at: at });
+// 実行の無いキューの項目 1 つを指す。repo・name はキューの項目の値、reason は画面が見せた理由で、理由が変われば新しい失敗として、また出す
+const QUEUE_ITEM = z.strictObject({ ...TARGET, repo: dismissedItem.shape.repo, name: dismissedItem.shape.name, reason: dismissedItem.shape.reason });
 
 const result = okItem(z.strictObject({ session_id: idOf("ses"), state: sessionContainerState }));
 // マシンとつながっていないか、マシンで Docker を使えない
@@ -231,6 +238,13 @@ export const SESSION_CONTAINER_OPERATIONS = [
   humanRun("session_runs.dismiss", ["F31"], "session_containers.list", {}, {
     item: RUN_ITEM,
     sameTarget: ["session_id", "issue"],
+    result,
+    examples: { normal: [target(1, "running")], edge: [] },
+  }),
+  // 実行の記録・Issue・PR は変えない。画面が見せたものと違う理由で止まれば、また出る
+  humanItem("session_queue_items.dismiss", ["F31"], "session_containers.list", {}, {
+    item: QUEUE_ITEM,
+    sameTarget: ["session_id", "repo", "name"],
     result,
     examples: { normal: [target(1, "running")], edge: [] },
   }),

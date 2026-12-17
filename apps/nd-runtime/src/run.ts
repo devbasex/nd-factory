@@ -1332,7 +1332,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (containers?.state === "ready") {
       ndfAuths.refresh();
       // 登録が済んで Docker を使えると分かったら、セッションと認証が待たずに済むよう、イメージを裏で用意する（#691）
-      sessionContainers.prepareImage();
+      void sessionContainers.prepareImage();
     }
     sessionContainers.refreshHooks(containers?.sessions ?? []);
     if (!muted) await checkWaits(containers?.sessions ?? []);

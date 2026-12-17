@@ -38,13 +38,10 @@
       "createProject": "Create a project in {{team}}"
     },
     "bell": {
-      "name": "Notifications",
-      "title": "Waiting for you",
       "waiting_one": "{{count}} item waiting for you",
       "waiting_other": "{{count}} items waiting for you",
       "unread": "Not loaded",
       "unreadList": "Items waiting for you are not loaded. They load once you are connected",
-      "empty": "Nothing is waiting for you",
       "where": "{{session}} · {{machine}}",
       "kinds": {
         "approval": "Approval",
@@ -437,7 +434,9 @@
         "filter": "Filter by project",
         "filterKind": "Filter by kind",
         "continueRun": "Continue the run",
-        "dismissRun": "Remove from list"
+        "dismissRun": "Remove from list",
+        "askConversation": "Ask the conversation to fix it",
+        "markDone": "Mark as handled"
       },
       "items": {
         "waiting": "Waiting for you",
@@ -477,7 +476,6 @@
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue",
-        "elsewhere": "You cannot act on this from the list. Check the run details or the conversation",
         "queue": "This Issue will not be merged or released until you answer. The conversation can continue"
       },
       "notes": {
@@ -487,6 +485,7 @@
       },
       "detail": {
         "back": "Back to the list",
+        "resize": "Right panel width",
         "gone": "This is no longer waiting",
         "conversation": "Open the conversation",
         "questionLoading": "Loading the question. If it does not appear, open the conversation to answer it",
@@ -516,7 +515,16 @@
           "sent": "Asked the machine to continue the run"
         },
         "dismissNote": "Removing it does not change the run record, the issue or the pull request. It comes back if the run moves and stops again",
-        "dismissed": "Removed from the list"
+        "dismissed": "Removed from the list",
+        "stoppedAt": "Stopped at:",
+        "askText": "\"{{title}}\" has stopped.\nReason: {{reason}}\nFind the cause and fix it.",
+        "asked": "Asked the conversation to fix it",
+        "markedDone": "Marked as handled",
+        "markDoneNote": "Marking it as handled does not change the issue, the pull request or the NDF record. It comes back if it fails again for a different reason",
+        "again": {
+          "stopped": "You continued the run, but it stopped again. Stopped at:",
+          "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
+        }
       }
     },
     "decision": {

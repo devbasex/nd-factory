@@ -13,7 +13,7 @@ import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
 // 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
-// ヘッダーのベル・会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
+// 会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
@@ -29,8 +29,10 @@ export type BellKind = (typeof BELL_KINDS)[number];
 /** 答えるまで会話が進まない種類。`ndf ask` の質問・承認・失敗・中断を待つ間は、会話を続けられる */
 export const blocksConversation = (item: Pick<BellItem, "about">): boolean => item.about.type === "question" || item.about.type === "permission" || item.about.type === "browser";
 
-/** 止まった実行 1 つ。step は止まった工程の名前 */
-export type WaitingRun = { issue: number; updatedAt: string; step: string | null };
+/** 止まった実行 1 つ。step は止まった工程の名前、stepId はその ID、reason は実行の理由（続きがまた同じ所で止まったかを見分ける） */
+export type WaitingRun = { issue: number; updatedAt: string; step: string | null; stepId: string | null; reason: string | null };
+/** 実行の無い、止まったキューの項目（リリースの失敗など）。対処済みにするときに指す */
+export type WaitingItem = { repo: string; name: string; reason: string | null };
 
 /** 答えるのに要る値。`ndf ask` の質問は、承認と同じ依頼なので approval */
 type BellAbout =
@@ -41,9 +43,9 @@ type BellAbout =
   | { type: "question"; openQuestions: readonly string[] }
   | { type: "permission" }
   | { type: "browser"; approval: BrowserApproval }
-  // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null
-  | { type: "failure"; reason: string | null; run: WaitingRun | null }
-  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null }
+  // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null。item は、run が無いときに対処済みにできるキューの項目
+  | { type: "failure"; reason: string | null; run: WaitingRun | null; item: WaitingItem | null }
+  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null; item: WaitingItem | null }
   | { type: "login" };
 
 export type BellItem = {
@@ -183,11 +185,15 @@ function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellConte
 }
 
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
-  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, continueProblem }): BellItem[] => {
+  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem }): BellItem[] => {
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
-    const run = container === undefined || issue === null || since === null || !isSessionRun(repo ?? "-", container.repository) ? null : { issue, updatedAt: since, step };
+    const run =
+      container === undefined || issue === null || stopped === null || !isSessionRun(repo ?? "-", container.repository) ? null : { issue, updatedAt: stopped.updatedAt, step, stepId: stopped.stepId, reason: stopped.reason };
     // 外した実行。もう一度動けば最終更新が進むので、また並ぶ。dismissed_runs は、前の版が端末に残した写しには無い
     if (run !== null && container?.dismissed_runs?.some((d) => d.issue === run.issue && run.updatedAt <= d.until) === true) return [];
+    // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ。dismissed_items は、前の版が端末に残した写しには無い
+    const item = run === null ? planned : null;
+    if (item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true) return [];
     const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
     const found = own.find(({ row }) => row === current);
     if (found === undefined) return [];
@@ -202,7 +208,7 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
         to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
         sessionKey: found.key,
         place: placeOf(found),
-        about: interrupted === null ? { type: "failure", reason, run } : { type: "interrupted", cause: interrupted, continueProblem, run },
+        about: interrupted === null ? { type: "failure", reason, run, item } : { type: "interrupted", cause: interrupted, continueProblem, run, item },
       },
     ];
   });
@@ -262,7 +268,7 @@ const startedAt = ({ since }: Pick<BellItem, "since">): number => (since === nul
 export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">): number => startedAt(a) - startedAt(b);
 
 /**
- * ベルの一覧。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
+ * 「承認待ち・問い合わせ」に並べるもの。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
  * PC で画面からの回答を許していない開発コンテナのものは出さない
  */
@@ -295,7 +301,7 @@ export function bellItems({ rows, machines, containers, failures, asking, settle
 }
 
 /**
- * 一覧の行の状態に、ベルに並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。
+ * 一覧の行の状態に、「承認待ち・問い合わせ」に並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。
  * 止まったコンテナの会話は、中断した実行があっても停止中のままにする（起動中の数に入れない）
  */
 export function withAttention(rows: readonly ListedSession[], items: readonly BellItem[] | null): readonly ListedSession[] {

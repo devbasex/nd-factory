@@ -11,10 +11,11 @@ import { Loading } from "../ui/loading.tsx";
 import { useKeptState } from "../sw/kept-state.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { Button } from "../ui/button.tsx";
+import { PaneDivider } from "../ui/side-divider.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince } from "./frame/bell-items.ts";
-import { KIND_KEYS, KIND_TONES } from "./frame/bell.tsx";
+import { usePanelWidth } from "./local/panel-width.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
@@ -27,7 +28,20 @@ import { ApprovalWaiting, ConversationLink, ItemWaiting, useAskedQuestions } fro
 
 // R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
 // （docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。承認と `ndf ask` の質問はこの画面がプロジェクトごとに読み
-// （読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだベルの一覧と同じ値を使う
+// （読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだ一覧（入口の件数と同じ値）を使う
+
+/** 種類の文言と色 */
+const KIND_KEYS = {
+  approval: "frame.bell.kinds.approval",
+  question: "frame.bell.kinds.question",
+  permission: "frame.bell.kinds.permission",
+  browser: "frame.bell.kinds.browser",
+  failure: "frame.bell.kinds.failure",
+  interrupted: "frame.bell.kinds.interrupted",
+  login: "frame.bell.kinds.login",
+} as const satisfies Record<BellKind, MessageKey>;
+
+const KIND_TONES = { approval: "waiting", question: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed" } as const satisfies Record<BellKind, string>;
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
@@ -46,7 +60,7 @@ function rowsOf<N extends "approvals.list" | "notices.list">(
   return (parts[op] ?? []) as ListRow<N>[];
 }
 
-/** 一覧の 1 行。承認の依頼は、この画面の読み出しとベルの一覧のどちらか先に読めた方から作る */
+/** 一覧の 1 行。承認の依頼は、この画面の読み出しと枠が読んだ一覧のどちらか先に読めた方から作る */
 type Entry = {
   key: string;
   kind: BellKind;
@@ -64,6 +78,9 @@ type Entry = {
   // 自分の PC で待っているもの。ほかの人の PC のものと、会話に結び付かない承認は null
   item: BellItem | null;
 };
+
+// 右のパネル。一覧との境目の分割線が幅を変える
+const DETAIL_ID = "waiting-detail";
 
 const BLOCK_KEYS = {
   design: "screens.approvals.blocks.design",
@@ -101,11 +118,11 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   return {
     ...base,
     badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
-    // 一覧から操作できない実行は、どこで対処するかを言う
-    blocks: isRun(about) && about.run === null ? "screens.approvals.blocks.elsewhere" : `screens.approvals.blocks.${about.type}`,
+    blocks: `screens.approvals.blocks.${about.type}`,
     issues: [],
     projectId: containerProject(item.place?.container_id),
-    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? (item.since ?? "") : "",
+    // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
+    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : "",
     approval: null,
   };
 }
@@ -241,7 +258,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   // 答えた行。読み直すまでの間、承認と一覧から外した実行は出さず、標準の質問は送ったことを添える
   const [answered, setAnswered] = useState<ReadonlyMap<string, string>>(new Map());
   const isAnswered = (entry: Entry) => answered.get(entry.key) === entry.mark;
-  // 画面から答えられない開発コンテナのものは、ベルと同じく並べない
+  // 画面から答えられない開発コンテナのものは、入口の件数と同じく並べない
   const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
   const rows = (value ?? []).filter((r) => r.state === "waiting" && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
   const listed = new Set(rows.map((entry) => entry.key));
@@ -296,6 +313,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
     void navigate({ pathname, search: hrefOf(next?.key ?? null) }, { replace: true });
   };
   const detail = useRef<HTMLElement>(null);
+  const detailWidth = usePanelWidth()("waiting");
   const opened = selected?.key ?? null;
   // 選んだ行の材料へフォーカスを移す。狭い幅では一覧と入れ替わるので、頭から見せる
   useEffect(() => {
@@ -390,7 +408,11 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
         )}
         </div>
         {selectedKey === null ? null : (
-          <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
+          // 一覧との境目。幅は ui.css が 1024 px 以上で使い、狭い幅では一覧と入れ替えるので出さない
+          <PaneDivider {...detailWidth} controls={DETAIL_ID} labelKey="screens.approvals.detail.resize" widthVar="--nd-waiting-width" />
+        )}
+        {selectedKey === null ? null : (
+          <section ref={detail} id={DETAIL_ID} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
             <p className="nd-waiting-back">
               <Link className="nd-link-block" to={{ search: hrefOf(null) }}>
                 {t("screens.approvals.detail.back")}

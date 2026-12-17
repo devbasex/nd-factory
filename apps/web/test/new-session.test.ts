@@ -51,6 +51,7 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
   consultation: null,
   continued_run: null,
   dismissed_runs: [],
+  dismissed_items: [],
   state: "running",
   step: null,
   problem: null,

@@ -80,7 +80,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([MERGE_ID, ASK_ID], { second: second({ container_id: STARTED, open_questions: [QUESTION], state: { kind: "asking", at, terminal_waiting: true, terminal_waiting_since: at } }) });
   world.replies["session_containers.list"] = listOf([
-    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, continued_run: null, dismissed_runs: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
+    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
   ]);
   const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
   world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at }]);
@@ -113,27 +113,69 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+// 一覧と右のパネルの境目（#985）。#955 の補助パネルと同じ分割線で、ドラッグとキーボードで動かし、端末に覚える
+test.describe("一覧と右のパネルの境目", () => {
+  test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
+
+  test("ドラッグとキーボードで幅が変わり、読み込み直しても残る。一覧もパネルも 280 px より狭くならない", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, worldOf([MERGE_ID, ASK_ID]), `/approvals?item=${encodeURIComponent(`approval:${MERGE_ID}`)}`);
+    const divider = page.getByRole("separator", { name: "右のパネルの幅" });
+    const list = page.locator("main .nd-waiting-list");
+    const widthOf = async (target: typeof list) => Math.round((await target.boundingBox())?.width ?? 0);
+    const dragBy = async (x: number) => {
+      const box = (await divider.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + x, box.y + 100, { steps: 4 });
+      await page.mouse.up();
+    };
+    await expect(detail(page).locator("[data-material]")).toBeVisible();
+    const start = await widthOf(detail(page));
+    // 初めは一覧 2・パネル 3
+    expect(Math.abs(start / (start + (await widthOf(list))) - 0.6)).toBeLessThan(0.02);
+
+    await dragBy(-100);
+    await expect.poll(() => widthOf(detail(page))).toBe(start + 100);
+    await page.reload();
+    await expect.poll(() => widthOf(detail(page))).toBe(start + 100);
+
+    await divider.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => widthOf(detail(page))).toBe(start + 116);
+    await page.keyboard.press("End");
+    await expect.poll(() => widthOf(list)).toBe(280);
+    await dragBy(2000);
+    await expect.poll(() => widthOf(detail(page))).toBe(280);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await divider.dblclick();
+    await expect.poll(() => widthOf(detail(page))).toBe(start);
+  });
+});
+
 // 止まった実行の対処（#865）。API の代わりに、操作の結果をコンテナの行に残す
 const STOPPED_AT = "2026-01-02T06:00:00.000Z";
-function haltedWorld(runs: Row[], over: Row = {}): { world: LocalWorld; container: Row; runs: Row[] } {
+function haltedWorld(runs: Row[], over: Row = {}, items: Row[] = []): { world: LocalWorld; container: Row; runs: Row[]; items: Row[] } {
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([], { first: first({ state: { kind: "waiting", at } }), second: second({ container_id: STARTED, state: { kind: "waiting", at }, ...(over["state"] === "stopped" ? { place_state: "stopped" } : {}) }) });
   world.chunks = [];
-  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], created_at: at, updated_at: at, ...over };
+  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([container]) });
-  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs }, received_at: at }]) });
-  for (const name of ["session_runs.continue", "session_runs.dismiss", "session_containers.resume"])
+  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at }]) });
+  for (const name of ["session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_containers.resume"])
     Object.defineProperty(world.replies, name, {
       enumerable: true,
       get: () => {
         const sent = world.calls.findLast((c) => c.name === name)!.item;
-        if (name === "session_runs.continue") container["continued_run"] = { issue: sent["issue"], run_updated_at: sent["updated_at"], state: "starting", problem: null, at: new Date().toISOString() };
+        const shown = runs.find((run) => run["issue"] === sent["issue"]);
+        if (name === "session_runs.continue") container["continued_run"] = { issue: sent["issue"], run_updated_at: sent["updated_at"], run_step: shown?.["step"] ?? null, run_reason: shown?.["reason"] ?? null, state: "starting", problem: null, at: new Date().toISOString() };
+        if (name === "session_queue_items.dismiss") container["dismissed_items"] = [...(container["dismissed_items"] as Row[]), { repo: sent["repo"], name: sent["name"], reason: sent["reason"] }];
         if (name === "session_runs.dismiss") container["dismissed_runs"] = [...(container["dismissed_runs"] as Row[]), { issue: sent["issue"], until: sent["updated_at"] }];
         if (name === "session_containers.resume") container["state"] = "resuming";
         return { ok: true, item: container };
       },
     });
-  return { world, container, runs };
+  return { world, container, runs, items };
 }
 const halted = (issue: number, over: Row = {}): Row => ({ repo: "-", issue, title: `作業 ${issue}`, result: "lost", step: "merge", reason: null, pr: 9, usd: 0.4, started_at: STOPPED_AT, updated_at: STOPPED_AT, steps: null, ...over });
 const fits = async (page: Page) => {
@@ -175,10 +217,10 @@ for (const [kind, result] of [
     await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   });
 
-test("一覧から削除すると、一覧・ベル・会話の要対応の全部から消え、ほかの端末でも消えたまま。もう一度動いて止まるとまた出る（#865）", async ({ page, browser }) => {
+test("一覧から削除すると、一覧・入口の件数・会話の要対応の全部から消え、ほかの端末でも消えたまま。もう一度動いて止まるとまた出る（#865）", async ({ page, browser }) => {
   const { world, runs } = haltedWorld([halted(12)]);
   await open(page, world, "/approvals");
-  const bell = page.locator('[data-nav="notices"] [data-count]');
+  const bell = entry(page).locator("[data-count]");
   await expect(bell).toHaveText("1");
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
   await row(page, "#12").getByRole("link").click();
@@ -199,6 +241,49 @@ test("一覧から削除すると、一覧・ベル・会話の要対応の全�
   await expect(bell).toHaveText("1");
   await expect(second.locator(".nd-local-top")).toContainText("要対応", { timeout: 15_000 });
   await other.close();
+});
+
+test("続きから実行した後にまた止まった実行には、そのことと時刻を出し、同じ工程・同じ理由なら会話に対処を頼むを主のボタンにする（#974）", async ({ page }) => {
+  // 10 秒ごとの受信を待つ
+  test.setTimeout(60_000);
+  const { world, container, runs } = haltedWorld([halted(12, { result: "stopped", step: "check", reason: "gitleaks が無い" })]);
+  await open(page, world, "/approvals");
+  await row(page, "#12").getByRole("link").click();
+  await detail(page).getByRole("button", { name: "続きから実行" }).click();
+  await expect(detail(page)).toContainText("PC で続きを始めています");
+  // 続きが動いてから、同じ所でまた止まった
+  Object.assign(container["continued_run"] as Row, { state: "started" });
+  Object.assign(runs[0]!, { updated_at: "2026-01-02T07:00:00.000Z" });
+  const again = detail(page).locator('[data-part="stopped-again"]');
+  await expect(again).toContainText("続きから実行しましたが、また止まりました", { timeout: 15_000 });
+  await expect(again.locator("time")).toHaveAttribute("datetime", "2026-01-02T07:00:00.000Z");
+  await expect(again).toContainText("原因が残っています");
+  await expect(detail(page).getByRole("button", { name: "会話に対処を頼む" })).toHaveAttribute("data-variant", "primary");
+  await expect(detail(page).getByRole("button", { name: "続きから実行" })).toBeEnabled();
+  await fits(page);
+});
+
+test("リリースの失敗は、止まった時刻と、会話に対処を頼む・対処済みにするを出す。対処済みにすると一覧と入口の件数から消え、理由の違う失敗はまた出る（#974）", async ({ page }) => {
+  const reason = "本番のブランチを戻す PR が衝突した";
+  const release: Row = { kind: "release", repo: "web", name: "patch", result: "stuck", reason, title: null, position: null, waits: null, since: "2026-01-01T09:30:00.000Z" };
+  const { world, items } = haltedWorld([], {}, [release]);
+  await open(page, world, "/approvals");
+  const bell = entry(page).locator("[data-count]");
+  await expect(bell).toHaveText("1");
+  await expect(row(page, "patch")).not.toContainText("この一覧からは操作できません");
+  await row(page, "patch").getByRole("link").click();
+  await expect(detail(page).locator('[data-part="stopped-at"] time')).toHaveAttribute("datetime", "2026-01-01T09:30:00.000Z");
+  await fits(page);
+  await detail(page).getByRole("button", { name: "会話に対処を頼む" }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => String((c.item["answers"] as string[])[0]))).toEqual([expect.stringContaining(reason)]);
+  await detail(page).getByRole("button", { name: "対処済みにする" }).click();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(bell).toHaveCount(0, { timeout: 15_000 });
+  expect(world.calls.filter((c) => c.name === "session_queue_items.dismiss").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED, repo: "web", name: "patch", reason }]);
+
+  Object.assign(items[0]!, { reason: "検査が落ちた" });
+  await expect(row(page, "patch")).toHaveCount(1, { timeout: 15_000 });
+  await expect(bell).toHaveText("1");
 });
 
 test("セッションが停止中の実行には、続きから実行の代わりに再開を出す（#865）", async ({ page }) => {
@@ -298,7 +383,7 @@ test("どの画面からも 1 回で一覧を開け、件数が見える", async
   }
 });
 
-test("一覧で答えると、会話を開かずに答えが渡って次の行へ進み、会話とベルからも消える", async ({ page }) => {
+test("一覧で答えると、会話を開かずに答えが渡って次の行へ進み、会話と入口の件数からも消える", async ({ page }) => {
   const world = worldOf([MERGE_ID, ASK_ID]);
   await open(page, world, "/approvals");
   await row(page, "請求の API の本番へのマージ").getByRole("link").click();
@@ -310,7 +395,7 @@ test("一覧で答えると、会話を開かずに答えが渡って次の行�
   await expect(page).toHaveURL(new RegExp(`item=approval%3A${ASK_ID}`));
   await expect(detail(page).getByRole("radio", { name: /足さない/ })).toBeVisible();
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
-  await expect(page.locator('[data-nav="notices"] [data-count]')).toHaveText("1");
+  await expect(entry(page).locator("[data-count]")).toHaveText("1");
 
   await page.goto(FIRST);
   await expect(page.locator(`[data-approval="${ASK_ID}"]`)).toBeVisible();
