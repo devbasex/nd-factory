@@ -177,6 +177,13 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "会話が受け持つ失敗",
+      "identifier": "handed",
+      "context": "notice",
+      "meaning": "キューの失敗のうち、nd-factory が人に聞かずにそのセッションの会話へ対処を頼み、会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。「承認待ち・問い合わせ」とベルの件数に出さない。進捗のパネルには失敗として出す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "答えられる",
       "context": "notice",
       "meaning": "人が今答えればそのまま進むこと。PR を持たない依頼か、PR の今の先頭が承認資料の先頭と同じで CI が success の依頼と、人が打てる手を持つ止まった実行。「承認待ち・問い合わせ」・その件数・通知には、答えられるものだけを出す",

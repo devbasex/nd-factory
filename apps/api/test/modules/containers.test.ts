@@ -1,12 +1,14 @@
 import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { readInputs } from "../../src/modules/local/inputs.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
+import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // セッションのコンテナの操作と、マシンとの受け渡し（machines.md の「セッションのコンテナ」）
 
@@ -491,7 +493,7 @@ describe("セッションのキュー", () => {
     await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: queueOf("#1") }, { session_id: b, queue: queueOf("#2") }], at.now.ms);
     const received = new Date(at.now.ms).toISOString();
     const stamped = { ...queueOf("#1"), items: queueOf("#1").items.map((item) => ({ ...item, since: received })) };
-    expect((await read(at, a)).items).toEqual([{ machine_id: MCH, session_id: a, queue: stamped, received_at: received }]);
+    expect((await read(at, a)).items).toEqual([{ machine_id: MCH, session_id: a, queue: stamped, received_at: received, asked: [] }]);
     expect((await read(at, b)).items).toMatchObject([{ session_id: b, queue: { items: [{ name: "#2" }] } }]);
   });
 
@@ -669,5 +671,77 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
     expect(await at.dismiss({}, human(MEMBER))).toEqual(NOT_FOUND);
     expect(await at.dismiss({}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
     expect(await at.row()).toMatchObject({ dismissed_items: [] });
+  });
+});
+
+describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
+  const REASON = "検査が 3 回落ちた";
+  const stuck = (reason: string, over: Partial<HeartbeatQueue["queue"]["items"][number]> = {}): HeartbeatQueue["queue"] => ({
+    status_version: "1",
+    state: "running",
+    concurrency: null,
+    running: null,
+    items: [{ kind: "issue", repo: "web", name: "#102", result: "stuck", reason, title: "一覧の並び順を直す", position: null, waits: null, ...over }],
+    runs: [],
+  });
+  const asking = async (options: { conversation?: boolean; container?: "running" | "stopped" } = {}) => {
+    const w = world();
+    w.session({ state: options.container ?? "running" });
+    if (options.conversation !== false) {
+      w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    }
+    const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
+    const send = (queue: HeartbeatQueue["queue"]) => queuesHeartbeat(w.db, MCH, [{ session_id: SES, queue }], w.now.ms, { clock: w.clock, audit });
+    const asks = async () => (await readInputs(w.db, MCH, w.now.ms)).map(({ container_id, session_id, question_id, answers, origin, state }) => ({ container_id, session_id, question_id, answers, origin, state }));
+    const audits = () => w.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create");
+    const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
+    return { ...w, send, asks, audits, listed };
+  };
+  const text = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n原因を調べて対処してください。`;
+
+  it("失敗が届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
+    const at = await asking();
+    await at.send(stuck(REASON));
+    at.now.ms += 60_000;
+    await at.send(stuck(REASON));
+    expect(await at.asks()).toEqual([{ container_id: SES, session_id: "organizer-1", question_id: null, answers: [text(REASON)], origin: "ask_conversation", state: "pending" }]);
+    expect(at.audits()).toHaveLength(1);
+    expect(at.audits()[0]).toMatchObject({ channel: "machine", operation: "local_inputs.create" });
+    expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, at: new Date(T0).toISOString() }]);
+  });
+
+  it("理由が変われば、新しい失敗として 1 回頼む", async () => {
+    const at = await asking();
+    await at.send(stuck(REASON));
+    await at.send(stuck("PR が衝突した"));
+    expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON), text("PR が衝突した")]);
+  });
+
+  it.each([
+    ["会話が無い", { conversation: false }],
+    ["セッションが止まっている", { container: "stopped" as const }],
+  ])("%sときは頼まず、頼んだ失敗にもしない（人に出す）", async (_name, options) => {
+    const at = await asking(options);
+    await at.send(stuck(REASON));
+    expect(await at.asks()).toEqual([]);
+    expect(at.audits()).toEqual([]);
+    expect(await at.listed()).toEqual([]);
+  });
+
+  it.each([
+    ["人が手を打てない止まり（先に終わるべき Issue を待つ）", stuck(REASON, { waits: [{ kind: "blocked_by", issues: [] }] })],
+    ["失敗でない項目", stuck(REASON, { result: "running" })],
+  ])("%sは頼まない", async (_name, queue) => {
+    const at = await asking();
+    await at.send(queue);
+    expect(await at.asks()).toEqual([]);
+  });
+
+  it("取り下げた文は、頼んだ失敗にしない", async () => {
+    const at = await asking();
+    await at.send(stuck(REASON));
+    const [input] = await readInputs(at.db, MCH, at.now.ms);
+    expect(await at.call(human(OWNER), "local_inputs.withdraw", { machine_id: MCH, input_id: input!.input_id }, false)).toMatchObject({ ok: true });
+    expect(await at.listed()).toEqual([]);
   });
 });

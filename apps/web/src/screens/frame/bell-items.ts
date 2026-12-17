@@ -206,10 +206,19 @@ function conversationOfQueue(
   };
 }
 
-function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
-  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled }): BellItem[] => {
-    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち）は出さない。承認と同じ判定を使う
-    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled })) return [];
+/**
+ * 会話が受け持っている失敗か（#1084）。API が会話へ自動で対処を頼み、その会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。
+ * 頼める会話が無かった失敗（API は頼まない）と、頼んだ後も同じ理由で止まった失敗は、人に出す
+ */
+const isHanded = (askedAt: string | null, stopped: QueueFailure["run"], live: boolean): boolean => askedAt !== null && live && !(stopped !== null && stopped.updatedAt > askedAt);
+
+function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own, answerable }: BellContext): BellItem[] {
+  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null }): BellItem[] => {
+    const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
+    if (conversation === null) return [];
+    const handed = isHanded(askedAt, stopped, answerable.some((row) => row.key === conversation.sessionKey));
+    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・会話が受け持つもの）は出さない。承認と同じ判定を使う
+    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed })) return [];
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
     const run =
       container === undefined || issue === null || stopped === null || !isSessionRun(repo ?? "-", container.repository) ? null : { issue, updatedAt: stopped.updatedAt, step, stepId: stopped.stepId, reason: stopped.reason };
@@ -218,8 +227,6 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
     // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ。dismissed_items は、前の版が端末に残した写しには無い
     const item = run === null ? planned : null;
     if (item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true) return [];
-    const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
-    if (conversation === null) return [];
     return [
       {
         kind: interrupted === null ? "failure" : "interrupted",

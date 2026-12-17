@@ -5,7 +5,7 @@ import { isAnswerable, type PullNow } from "../src/answerable.ts";
 
 const HEAD = "54f8d991aa0123456789abcdef0123456789abcd";
 const request = (asked_head: string | null, now: Partial<PullNow> | null) => isAnswerable({ kind: "request", pull: { asked_head, now: now === null ? null : { head_sha: HEAD, ci: "success", ...now } } });
-const stopped = (over: Partial<{ step: string | null; waits: string[]; settled: boolean }>) => isAnswerable({ kind: "stopped", step: null, waits: [], settled: false, ...over });
+const stopped = (over: Partial<{ step: string | null; waits: string[]; settled: boolean; handed: boolean }>) => isAnswerable({ kind: "stopped", step: null, waits: [], settled: false, ...over });
 
 describe("承認・質問の依頼", () => {
   it("PR を持たない依頼（質問・リリースの確認）は答えられる", () => {
@@ -48,6 +48,7 @@ describe("止まった実行", () => {
     ["他のマシンが受け持つ", { step: "claim" }],
     ["先に終わるべき Issue を待つだけ", { waits: ["blocked_by"] }],
     ["他のマシンの受け持ちを待つ", { waits: ["other_machine"] }],
+    ["会話へ自動で対処を頼み、会話が受け持っている（#1084）", { handed: true }],
   ])("人が打てる手を持たない止まりは答えられない: %s", (_name, over) => {
     expect(stopped(over)).toBe(false);
   });

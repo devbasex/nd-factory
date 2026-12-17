@@ -17,7 +17,7 @@ import { wakeMachines } from "./wake.ts";
 // 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えと文はログに出さない
 
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
-const INPUT_TTL_SECONDS = 86_400;
+export const INPUT_TTL_SECONDS = 86_400;
 
 // 作ってからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる
 export const WAKE_WINDOW_MS = 10_000;
@@ -40,7 +40,7 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
 }
 
 // マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く
-async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
+export async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
   const rows: LocalInputRow[] = [];
   let startKey: StoredRow | null = null;
   do {
