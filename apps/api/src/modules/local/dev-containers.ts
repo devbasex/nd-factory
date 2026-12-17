@@ -1,10 +1,13 @@
+import type { ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { type DevContainer, type DevContainerRequest, devContainersCodec, devContainersKey, type DevContainersRow, machineKey, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { readOwnerMachines } from "../machines/rows.ts";
-import { load } from "../projects/rows.ts";
+import { readOwnerMachines, teamEnabled } from "../machines/rows.ts";
+import { createProjectsOfTeams, load, loadProject, repositoriesOf } from "../projects/rows.ts";
+import { createSeatsOf } from "../teams/seats-of.ts";
+import { documentPlaceOf } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { ANY } from "./rows.ts";
@@ -20,6 +23,23 @@ export function buildDevContainersWrite(machineId: Id<"mch">, items: readonly De
 }
 
 const readList = async (db: Db, machine: Pick<MachineRow, "machine_id">): Promise<DevContainersRow | undefined> => (await load<DevContainersRow>(db, devContainersCodec, devContainersKey(machine), "local"))?.row;
+
+// 会話を表示している開発コンテナへ渡す、共有文書の置き場（shared-documents.md の「置き場をコンテナへ伝える」）。持ち主が席を持ち、このマシンで使用するチームのプロジェクトの分だけを返す。
+// nd ランタイムが会話を集めている開発コンテナ（container_id を持つもの）が無ければ、プロジェクトを読まずに null
+export async function devContainerDocumentPlaces(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, webOrigin: string): Promise<ProjectDocumentPlace[] | null> {
+  const list = await readList(db, machine);
+  if (list?.items.some((c) => c.state === "shown" && c.container_id !== undefined) !== true) return null;
+  const teams = (await createSeatsOf(db)(machine.user_id as Id<"usr">)).flatMap(({ teamId }) => (teamEnabled(machine, teamId) ? [teamId] : []));
+  const places = await Promise.all(
+    (await createProjectsOfTeams(db)(teams)).map(async ({ projectId, teamId }) => {
+      const [project, repositories] = await Promise.all([loadProject(db, projectId), repositoriesOf(db, projectId)]);
+      // 読む間にほかのチームへ移っていれば渡さない
+      return project?.row.current_team_id === teamId ? [{ ...documentPlaceOf(webOrigin, teamId, project.row), repositories: repositories.map((r) => r.row.github_repo) }] : [];
+    }),
+  );
+  // 索引の並びが変わっただけで、nd ランタイムが置き直さないようにする
+  return places.flat().sort((a, b) => (a.project_id < b.project_id ? -1 : 1));
+}
 
 // まだ一覧に現れていない、持ち主の選び。nd ランタイムが済ませるか、できない理由を知らせると null になる
 function pendingOf(container: DevContainer, request: DevContainerRequest | undefined): "show" | "hide" | null {

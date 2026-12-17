@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
-import type { SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { ProjectDocumentPlace, SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CommandResult, type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { ndDocCommand } from "../src/shared-documents.ts";
@@ -41,7 +41,7 @@ async function sh(...args: string[]): Promise<string> {
 }
 const origin = (...args: string[]) => sh("-C", join(root, "origin.git"), ...args);
 const commits = async (): Promise<number> => Number(await origin("rev-list", "--all", "--count"));
-const place = (value: SharedDocumentPlace) => writeFile(join(root, "place.json"), JSON.stringify(value));
+const place = (value: SharedDocumentPlace | readonly ProjectDocumentPlace[]) => writeFile(join(root, "place.json"), JSON.stringify(value));
 const file = async (name: string, content: string | Uint8Array): Promise<string> => {
   await writeFile(join(root, name), content);
   return join(root, name);
@@ -56,7 +56,7 @@ const ndDoc = async (args: readonly string[], home = "home-a") => {
     }
     return await git(argv, opts);
   };
-  const code = await ndDocCommand(args, io, { placeFile: join(root, "place.json"), git: watched, gh: async () => visibility });
+  const code = await ndDocCommand(args, io, { placeFile: join(root, "place.json"), cwd: root, git: watched, gh: async () => visibility });
   return { code, out, err: err.join("\n") };
 };
 const published = async (path: string, home?: string): Promise<string> => {
@@ -254,6 +254,72 @@ describe("nd-doc get・list・remove", () => {
   it("置き場のファイルが無ければ、待つよう伝える。形の違う引数は使い方を出す", async () => {
     await rm(join(root, "place.json"));
     expect((await ndDoc(["list"])).err).toContain("shared_document_place_unknown");
-    for (const args of [[], ["publish"], ["get", "a"], ["list", "a"], ["remove", "a", "--url", "b"], ["--other"]]) expect((await ndDoc(args)).code).toBe(2);
+    for (const args of [[], ["--project"], ["publish"], ["get", "a"], ["list", "a"], ["remove", "a", "--url", "b"], ["--other"]]) expect((await ndDoc(args)).code).toBe(2);
+  });
+});
+
+describe("開発コンテナの nd-doc（#863）", () => {
+  const WEB: ProjectDocumentPlace = { ...PLACE, repositories: ["acme/Web", "acme/infra"] };
+  const API: ProjectDocumentPlace = { ...PLACE, project_id: OTHER_PROJECT, repositories: ["acme/api", "acme/infra"] };
+  const originIs = async (url: string) => {
+    await sh("init", "-q", root);
+    await sh("-C", root, "remote", "add", "origin", url);
+  };
+  beforeEach(() => place([API, WEB]));
+
+  it.each([
+    "https://github.com/acme/web.git",
+    "https://github.com/ACME/web",
+    "https://x-access-token:secret@github.com/acme/web.git",
+    "git@github.com:acme/web.git",
+    "ssh://git@github.com/acme/web.git",
+    "ssh://git@ssh.github.com:443/acme/web.git",
+  ])("今いるリポジトリの origin のプロジェクトに公開し、同じ URL のまま直せる: %s", async (url) => {
+    await originIs(url);
+    const report = await file("report.html", "1");
+    const { code, out } = await ndDoc(["--dev", "publish", report]);
+    expect([code, out[0]]).toEqual([0, expect.stringContaining(`/p/${PROJECT}/docs?doc=`)]);
+    await file("report.html", "2");
+    expect(await ndDoc(["--dev", "publish", report, "--url", out[0]!])).toMatchObject({ code: 0, out });
+    expect(await stored(out[0]!)).toBe("2");
+  });
+
+  it.each<[string, string | null, string[], string[]]>([
+    ["2 つのプロジェクトにあるリポジトリ", "https://github.com/acme/infra.git", [PROJECT, OTHER_PROJECT], []],
+    ["どのプロジェクトにも無いリポジトリ", "https://github.com/acme/other.git", [PROJECT, OTHER_PROJECT], []],
+    ["GitHub でない origin", "https://token:secret@git.example.com/acme/web.git", [PROJECT, OTHER_PROJECT], ["secret"]],
+    ["origin が無い場所", null, [PROJECT, OTHER_PROJECT], []],
+  ])("プロジェクトが 1 つに決まらなければ、出さずに止まり --project を求める: %s", async (_name, url, choices, hidden) => {
+    if (url !== null) await originIs(url);
+    const report = await file("report.html", "1");
+    const { code, out, err } = await ndDoc(["--dev", "publish", report]);
+    expect([code, out, pushes]).toEqual([1, [], 0]);
+    for (const text of ["project_undetermined", "--project", ...choices]) expect(err).toContain(text);
+    for (const text of hidden) expect(err).not.toContain(text);
+    const chosen = await ndDoc(["--dev", "publish", report, "--project", OTHER_PROJECT]);
+    expect([chosen.code, chosen.out[0]]).toEqual([0, expect.stringContaining(`/p/${OTHER_PROJECT}/docs?doc=`)]);
+  });
+
+  it("使えるプロジェクトが 1 つだけでも、origin が違えば選ばずに止まる", async () => {
+    await place([WEB]);
+    await originIs("https://github.com/acme/other.git");
+    expect((await ndDoc(["--dev", "publish", await file("report.html", "1")])).err).toContain("project_undetermined");
+    expect(pushes).toBe(0);
+  });
+
+  it("渡されていないプロジェクトは、--project で指しても使えない。1 つも渡されていなければ、使用するチームの確認を求める", async () => {
+    const report = await file("report.html", "1");
+    await place([WEB]);
+    const other = await ndDoc(["--dev", "publish", report, "--project", OTHER_PROJECT]);
+    expect([other.code, other.err]).toEqual([1, expect.stringContaining("project_not_found")]);
+    await place([]);
+    expect((await ndDoc(["--dev", "list"])).err).toContain("project_unavailable");
+    expect(pushes).toBe(0);
+  });
+
+  it("セッションのコンテナでは、そのプロジェクトのほかを --project で指すと断る", async () => {
+    await place(PLACE);
+    expect((await ndDoc(["list", "--project", PROJECT])).code).toBe(0);
+    expect((await ndDoc(["list", "--project", OTHER_PROJECT])).err).toContain("project_not_found");
   });
 });
