@@ -5,6 +5,7 @@ import { DynamoDBDocumentClient, ScanCommand, TransactWriteCommand } from "@aws-
 import { TABLES } from "@nd-factory/contracts/tables";
 import { UTC_DATE_TIME } from "@nd-factory/contracts/values";
 import { readOptions } from "../lib/command-options.ts";
+import { errorName } from "../lib/error-name.ts";
 import { resourceName } from "../lib/naming.ts";
 import { planConfirmValue, planRestore, type Restore, restoredTableName, type SecretsRow, type Skipped } from "../lib/secret-store-restore.ts";
 import { loadSettingsFile } from "../lib/settings-file.ts";
@@ -63,10 +64,6 @@ function parseArgs(argv: string[]): Args | UsageError {
   if (kind === "restore" && except.length > 0) return usage("restore は --except を受けない");
   if ((kind === "copy") !== (confirm !== undefined)) return usage("--confirm は copy に要り、ほかでは受けない");
   return { kind, profile, settings, at, except, confirm };
-}
-
-function errorName(e: unknown): string {
-  return e instanceof Error ? e.name : "unknown";
 }
 
 export function secretTables(target: Target): SecretTables {
