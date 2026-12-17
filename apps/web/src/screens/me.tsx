@@ -12,6 +12,7 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
+import { openModal } from "../ui/open-modal.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -950,11 +951,8 @@ export function IssuedDialog({ issued, onClose }: { issued: Issued; onClose: () 
   const [copied, setCopied] = useState(false);
   useUnsaved(true);
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
-    dialog.querySelector<HTMLElement>("button")?.focus();
+    openModal(ref.current);
+    ref.current?.querySelector<HTMLElement>("button")?.focus();
   }, []);
   const copy = (token: string) =>
     void navigator.clipboard?.writeText(token).then(
