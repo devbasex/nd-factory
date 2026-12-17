@@ -1152,6 +1152,12 @@
       "context": "project",
       "meaning": "プロジェクトの共有文書を置く、専用の非公開リポジトリの中のフォルダ。プロジェクトの持ち主が決める。文書ビューアの「文書の置き場」とは別のもの",
       "source": "docs/nd-factory/shared-documents.md"
+    },
+    {
+      "term": "試験用アカウント",
+      "context": "identity",
+      "meaning": "開発役が検証環境の画面を確認するためだけに使う、専用の GitHub アカウントと、それでサインインする利用者。実際のチームの席と組織のリポジトリの権限を持たない。利用者の「アカウント」とは別に、nd-factory 自体の開発で使う",
+      "source": "docs/nd-factory/verification-browser.md"
     }
   ]
 }
