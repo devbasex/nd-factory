@@ -2266,7 +2266,6 @@
   "local": {
     "render": {
       "thinking": "Thinking",
-      "thinkingEmpty": "Thinking (the content was not recorded)",
       "showRest": "Show {{count}} more lines",
       "toolOk": "Succeeded",
       "toolError": "Error",
@@ -2358,6 +2357,8 @@
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "State as of",
       "toEnd": "Go to the latest message",
+      "view": "View",
+      "showDetail": "Show internal lines and thinking",
       "past": "Past conversations",
       "pastEmpty": "There are no ended conversations in the same place",
       "pastFailed": "Could not load past conversations",

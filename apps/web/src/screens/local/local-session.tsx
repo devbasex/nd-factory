@@ -8,6 +8,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
+import { shownUnits } from "../../transcript/shown.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
 import { type TranscriptStream, useTranscript } from "../../transcript/use-transcript.ts";
@@ -53,6 +54,8 @@ import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from ".
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
+import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
+import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 
 // R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「画面の置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
@@ -607,6 +610,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const hasOlder = transcript.hasOlder || s.olderMore;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
+  // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
+  const { detail, setDetail } = useTranscriptDetail();
+  const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
   const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
@@ -758,7 +764,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     />
   );
   const notices = machine === null ? [] : machineNotices(machine);
-  const items = units.map((unit) => ({
+  const items = shown.map((unit) => ({
     key: unit.key,
     mark: () => markOf(unit),
     node: (
@@ -794,6 +800,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
             reload={feed.reload}
             panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
+            detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}
           />
           <QueueBand
             queue={queueRow?.queue ?? null}
@@ -830,13 +837,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
           {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
+          <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
             <SessionRepoContext value={repo}>
               <ConversationFlow
                 label={t("local.session.flow")}
                 olderLabel={t("local.session.older")}
                 dataState="messages"
-                followKey={followKeyOf(units)}
+                followKey={followKeyOf(shown)}
                 onLoadOlder={hasOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}
@@ -883,6 +891,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               </ConversationFlow>
             </SessionRepoContext>
           </QuestionAnswersContext>
+          </TranscriptDetailContext>
           <AskDialog action={action} />
         </section>
       </div>

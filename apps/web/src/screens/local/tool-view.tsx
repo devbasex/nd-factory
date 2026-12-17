@@ -1,13 +1,15 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { shownUnits } from "../../transcript/shown.ts";
 import type { AgentCall } from "../../transcript/subagent.ts";
 import type { AssistantBlock, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
 import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
 import { foldText, looksLikeDiff } from "./text-fold.ts";
+import { TranscriptDetailContext } from "./transcript-detail.ts";
 import { UnitView } from "./unit-view.tsx";
 
 // ツールの呼び出しと結果の描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。すべて React の要素で描き、文は文字としてだけ出す
@@ -196,6 +198,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
   const [open, setOpen] = useState(false);
   const [units, setUnits] = useState<readonly DisplayUnit[] | null>(null);
   const row = subagents.find({ id: block.id, resultAgentId: block.resultAgentId });
+  const detail = useContext(TranscriptDetailContext);
 
   // 開いたときだけ読み出しを始め、閉じるか外れたら止める。行は一覧を読み直すたびに別のオブジェクトになるので、
   // 同じ会話を指す間は購読を作り直さないよう、会話を決める ID だけを依存値にする
@@ -218,7 +221,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
       {row === null ? (
         <p className="nd-note">{t("local.render.subagentMissing")}</p>
       ) : (
-        units?.map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
+        (units === null ? [] : shownUnits(units, detail)).map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
       )}
     </Disclosure>
   );
