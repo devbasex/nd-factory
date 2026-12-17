@@ -438,7 +438,7 @@
     {
       "term": "未接続のリポジトリ",
       "context": "project",
-      "meaning": "GitHub App 連携でリポジトリを選び直すとき、もう接続した GitHub App の導入のリポジトリのうち、今の接続で許していないもの（接続の後に GitHub で増えたものを含む）。画面ではチェックを外した状態で「未接続」と印を付けて出す。照らすのはリポジトリの ID",
+      "meaning": "GitHub App 連携でリポジトリを選び直すとき、もう接続した GitHub App の導入のリポジトリのうち、今の接続で許していないもの（接続の後に GitHub で増えたものを含む）。画面ではチェックを外した状態で「未接続」と印を付けて出す。比べるのはリポジトリの ID",
       "source": "docs/nd-factory/detail/users-and-teams.md"
     },
     {
