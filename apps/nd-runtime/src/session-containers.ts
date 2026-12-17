@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
-import { type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
@@ -9,6 +9,7 @@ import { type CommandResult, type CommandRunner, receiveFile } from "./command.t
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
+import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -115,6 +116,10 @@ export type SessionManagerDeps = {
   freeMemory?: () => number;
   /** 始める途中のセッションに渡すシークレットを受け取る。受け取れなければ投げる */
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
+  /** 始める途中のセッションに渡すクラウドの 1 時間の証明を受け取って置き、以後は期限の前に入れ替える。置けたら真、渡されなければ偽。受け取れなければ投げる */
+  receiveCloudTokens: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<boolean>;
+  /** クラウドの証明の入れ替えをやめる */
+  forgetCloudTokens: (sessionId: string) => void;
   /** 始めるか再開するコンテナの NDF に、ユーザーと所有PC の設定を渡す。渡せなくても、セッションは始める */
   deliverSettings: (sessionId: string, container: string) => Promise<void>;
   /** 送る知らせができた */
@@ -131,6 +136,8 @@ export type SessionManager = {
   runnerOf(sessionId: string, command: string): CommandRunner;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
   maskOf(sessionId: string): Promise<Mask | null>;
+  /** 動いているセッションのコンテナの置き場へ、クラウドの証明を書く（session.sh の `cloud`）。null なら証明を空にする。書けたら真 */
+  placeCloudTokens(sessionId: string, tokens: CloudTokens | null): Promise<boolean>;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -184,6 +191,11 @@ export type SessionManager = {
    * `places` に無いセッション（相談など）からは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/machines.md の「短いセッション ID」）。
+   * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
+   */
+  placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
    * 動いているサイドカーのメモリの上限を、止めずに今の値へ合わせ、メモリ不足の強制終了が増えていれば知らせる。
    * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
@@ -306,6 +318,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const refreshed = new Set<string>();
   /** コンテナに置いた共有文書の置き場（JSON）。置かないと決めて消したら空の文字列 */
   const documentPlaces = new Map<string, string>();
+  /** コンテナに置いた短いセッション ID の一覧（JSON）。置かないと決めて消したら空の文字列 */
+  const numberLists = new Map<string, string>();
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
@@ -526,6 +540,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (signal?.aborted !== true) deps.onProblem("session_documents_not_placed");
   };
 
+  // ---- 短いセッション ID の一覧 ----
+
+  const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
+    numberLists.set(sessionId, text);
+    const { container } = sessionNames(sessionId, machineId);
+    const command = text === "" ? ["rm", "-f", SESSION_NUMBERS_FILE] : ["sh", "-c", receiveFile("644"), "sh", SESSION_NUMBERS_FILE, String(Buffer.byteLength(text))];
+    const done = await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+    if (done) return;
+    // 待つ間に新しい一覧を置き始めていれば、その結果に任せる
+    if (numberLists.get(sessionId) === text) numberLists.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_numbers_not_placed");
+  };
+
   // ---- コンテナの中の手順・tmux の設定・NDF ----
 
   /** root のファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
@@ -685,6 +712,28 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (placed?.code !== 0) throw new SessionFailure("secrets_unavailable", placed === null ? "" : textOf(placed));
   };
 
+  /** クラウドの証明を標準入力でコンテナの置き場へ書く。証明を引数に載せない。`how` は session.sh の `cloud` の動き */
+  const cloudScript = async (container: string, how: "write" | "empty" | "remove", tokens?: CloudTokens): Promise<boolean> => {
+    const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "cloud", how], { input: tokens === undefined ? "" : JSON.stringify(tokens), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    return placed?.code === 0;
+  };
+
+  /** 渡すと決めたクラウドの証明を受け取って置く。前に置いた証明は残さない */
+  const placeCloudTokens = async (i: SessionInstruction, container: string, running: boolean): Promise<void> => {
+    // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した証明を残さない。
+    // 前の版の手順は `cloud` を知らないが、そのコンテナには証明も無いので、渡さないなら消せなくても続ける
+    if (running && i.cloud_tokens === true) await replaceScript(container).catch(() => undefined);
+    const removed = !running || (await cloudScript(container, "remove"));
+    if (i.cloud_tokens !== true) return;
+    if (!removed) throw new SessionFailure("secrets_unavailable", "");
+    const received = await deps.receiveCloudTokens({ session_id: i.session_id, generation: i.generation }).then(
+      () => true,
+      () => false,
+    );
+    if (signal?.aborted === true) throw new Superseded();
+    if (!received) throw new SessionFailure("secrets_unavailable", "");
+  };
+
   // ---- 相談のリポジトリの受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」） ----
 
   /**
@@ -735,12 +784,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } finally {
       // 途中でコンテナを作り直していれば、置いたファイルも消えている。次のハートビートで置き直す
       documentPlaces.delete(i.session_id);
+      numberLists.delete(i.session_id);
     }
   };
 
   const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
+    // 前の世代の証明は入れ替えない。渡すなら、下で受け取り直す
+    deps.forgetCloudTokens(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     step("image");
     const usable = await version();
@@ -760,7 +812,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("container");
     let found = await inspectContainer(names.container, i.session_id);
-    if (found !== null && ((i.secrets === true && !found.secrets) || clis.some((cli) => !found?.clis.includes(cli)))) {
+    if (found !== null && ((i.secrets === true && !found.secrets) || (i.cloud_tokens === true && !found.secrets) || clis.some((cli) => !found?.clis.includes(cli)))) {
       // 置き場とイメージは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
       await halt(i);
       if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
@@ -826,9 +878,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await ensureSidecar(names, i.session_id);
     }
 
-    if (i.secrets === true) step("secrets");
+    if (i.secrets === true || i.cloud_tokens === true) step("secrets");
     // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない
     if (i.secrets === true || (found?.running === true && found.secrets)) await placeSecrets(i, names.container);
+    if (i.cloud_tokens === true || (found?.running === true && found.secrets)) await placeCloudTokens(i, names.container, found?.running === true);
 
     step("claude");
     await refreshFiles(names.container);
@@ -844,6 +897,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // ---- 止める・削除する ----
 
   const halt = async (i: SessionInstruction): Promise<void> => {
+    deps.forgetCloudTokens(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
     if (found?.running === true) {
@@ -891,6 +945,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("delete");
+    deps.forgetCloudTokens(i.session_id);
     const ident = { session_id: i.session_id, generation: i.generation };
     const names = sessionNames(i.session_id, machineId);
     const container = await inspectContainer(names.container, i.session_id);
@@ -956,6 +1011,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const { cwd, ...rest } = opts;
       return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
     },
+    placeCloudTokens: async (sessionId, tokens) => await cloudScript(sessionNames(sessionId, machineId).container, tokens === null ? "empty" : "write", tokens ?? undefined),
     maskOf: async (sessionId) => {
       const known = masks.get(sessionId);
       if (known !== undefined) return known;
@@ -1034,6 +1090,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const text = place === undefined ? "" : JSON.stringify(place);
         if (state !== "running") documentPlaces.delete(session_id);
         else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, text);
+      }
+    },
+    placeSessionNumbers: (lists, sessions) => {
+      for (const { session_id, state } of sessions) {
+        const numbers = lists.find((l) => l.session_id === session_id)?.numbers;
+        const text = numbers === undefined ? "" : JSON.stringify(numbers);
+        if (state !== "running") numberLists.delete(session_id);
+        else if (numberLists.get(session_id) !== text) void placeNumbers(session_id, text);
       }
     },
     checkSidecars: async () => {

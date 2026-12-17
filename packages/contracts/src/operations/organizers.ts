@@ -107,6 +107,18 @@ const STATE_RESULT = okItem(z.strictObject({ organizer_id: idOf("org"), state: o
 // 送る・取り下げる・終える・再開するを、立てた人でない主体が呼んだときの理由（docs/nd-factory/detail/organizer.md の「呼べる主体」）。
 // プロジェクトは読めたままなので、権限の喪失を示さない印を付ける
 const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", keepsAccess: true } as const;
+// 作って動かし始めるときと、止まったものを動かし直すときに断る理由
+const START_REASONS = [
+  { code: "organizer_limit", status: 409, when: "always" },
+  { code: "project_transfer_in_progress", status: 409, when: "always" },
+  { code: "credential_rotation_in_progress", status: 409, when: "always" },
+  { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
+] as const;
+// 状態を変えた後に読み直すもの
+const STATE_AFTER = [
+  { read: "organizers.list", target: "item.organizer_id" },
+  { read: "organizers.get", target: "item.organizer_id" },
+] as const;
 
 // ---- 見本 ----
 
@@ -263,12 +275,7 @@ export const ORGANIZER_OPERATIONS = [
       { read: "organizers.list", target: "result.item.organizer_id" },
       { read: "organizers.get", target: "result.item.organizer_id" },
     ],
-    reasons: [
-      { code: "organizer_limit", status: 409, when: "always" },
-      { code: "project_transfer_in_progress", status: 409, when: "always" },
-      { code: "credential_rotation_in_progress", status: 409, when: "always" },
-      { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
-    ],
+    reasons: START_REASONS,
     examples: {
       normal: CREATED_ORGANIZERS.map((o) => one({ organizer_id: o.organizer_id, project_id: o.project_id })),
       edge: [],
@@ -280,10 +287,7 @@ export const ORGANIZER_OPERATIONS = [
     item: itemWith(CLOSE_FIELDS, STATE_ITEM),
     sameTarget: ["organizer_id"],
     result: STATE_RESULT,
-    after: [
-      { read: "organizers.list", target: "item.organizer_id" },
-      { read: "organizers.get", target: "item.organizer_id" },
-    ],
+    after: STATE_AFTER,
     reasons: [OWNER_ONLY],
     examples: { normal: [one({ organizer_id: ORG_ACTIVE, state: "ended", version: 2 })], edge: [] },
   }),
@@ -293,17 +297,8 @@ export const ORGANIZER_OPERATIONS = [
     item: z.strictObject(STATE_ITEM),
     sameTarget: ["organizer_id"],
     result: STATE_RESULT,
-    after: [
-      { read: "organizers.list", target: "item.organizer_id" },
-      { read: "organizers.get", target: "item.organizer_id" },
-    ],
-    reasons: [
-      OWNER_ONLY,
-      { code: "organizer_limit", status: 409, when: "always" },
-      { code: "project_transfer_in_progress", status: 409, when: "always" },
-      { code: "credential_rotation_in_progress", status: 409, when: "always" },
-      { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
-    ],
+    after: STATE_AFTER,
+    reasons: [OWNER_ONLY, ...START_REASONS],
     examples: { normal: [one({ organizer_id: STOPPED_SAMPLE.organizer_id, state: "active", version: STOPPED_SAMPLE.version + 1 })], edge: [] },
   }),
   read("organizer_messages.list", ["F25"], {

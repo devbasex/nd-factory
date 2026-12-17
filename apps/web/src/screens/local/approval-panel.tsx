@@ -4,7 +4,7 @@ import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/opera
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote } from "../../ui/time-text.tsx";
 import { ApprovalBody, type ApprovalClient, useApproval } from "../shared/approval-answer.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
@@ -139,11 +139,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
           <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id }) }}>
             <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
             <span>{row.title}</span>
-            {row.waiting_since === null ? null : (
-              <span className="nd-note">
-                <TimeText iso={row.waiting_since} mode="relative" />
-              </span>
-            )}
+            {row.waiting_since === null ? null : <TimeNote iso={row.waiting_since} />}
             <span>{t(row.gate === "ask" ? "local.ask.read" : "local.approval.read")}</span>
           </Link>
         </li>

@@ -5,7 +5,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
-import { acquireLock, isErrno, lockOwnerAlive, readState, writeFileAtomic } from "./state.ts";
+import { acquireLock, readTextOrNull, lockOwnerAlive, readState, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
 // どれも `run` のロック（`lock`）を取らず、`run` と別のプロセスで打てる。`run` が回ごとに書く状態の写し（`runtime-status.json`）を読んで出すだけで、
@@ -41,14 +41,8 @@ export type PauseDeps = {
 
 /** `pause-log.json` を読む。無ければ空。形が違えば投げる（読めない記録を空とみなすと、止めていた間の会話を送ってしまう） */
 export async function readPauseLog(dir: string): Promise<PauseRecord[]> {
-  let text: string;
-  try {
-    text = await readFile(join(dir, PAUSE_LOG_FILE), "utf8");
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return [];
-    throw error;
-  }
-  return pauseLog.parse(JSON.parse(text));
+  const text = await readTextOrNull(join(dir, PAUSE_LOG_FILE));
+  return text === null ? [] : pauseLog.parse(JSON.parse(text));
 }
 
 /** 記録が壊れている（JSON でない・形が違う）ための失敗か。権限などで読めないものは含めない */
@@ -91,12 +85,7 @@ export async function isPaused(dir: string, records?: readonly PauseRecord[]): P
 
 /** `paused` の中身（止めた時刻の ISO 8601）。無ければ null。読めない中身は空の文字列 */
 async function readPausedAt(dir: string): Promise<string | null> {
-  try {
-    return (await readFile(join(dir, PAUSED_FILE), "utf8")).trim();
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  return (await readTextOrNull(join(dir, PAUSED_FILE)))?.trim() ?? null;
 }
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

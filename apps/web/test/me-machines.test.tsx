@@ -639,6 +639,28 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     expect(count(calls, "machine_registrations.get")).toBe(reads);
   });
 
+  // 現状固定（#1067）
+  it.each([
+    ["expired", "コードの期限が切れました。再発行してください。"],
+    ["declined", "ターミナルでキャンセルしました。何も登録していません。"],
+    ["failed", "確認コードを 3 回間違えたので、このコードは使えなくなりました。再発行してください。"],
+  ])("登録が %s で閉じると、理由とコードの再発行を出す", async (closed, text) => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: closed }))) });
+    await until(() => expect(step()).toBe(closed));
+    expect(reg().querySelector('[data-step] [role="alert"]')!.textContent).toBe(text);
+    expect(buttonNamed(reg(), "コードを再発行")?.getAttribute("data-variant")).toBe("primary");
+  });
+
+  it("動作環境の足りないものを、直し方と並べて出す（現状固定。#1067）", async () => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: "ready", name: "acme-linux", os: "linux", containers: "docker_too_old", runtime_outdated: true }))) });
+    await until(() => expect(step()).toBe("environment"));
+    const rows = [...reg().querySelectorAll("[data-step] li")].map((li) => li.textContent!);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("Docker のバージョンが古すぎます（26 以上が必要です）。");
+    expect(rows[1]).toBe("nd ランタイム が古いバージョンです。コードを再発行して、もう一度コマンドを実行してください。 コードを再発行");
+    expect([...reg().querySelectorAll("[data-step-state]")].map((li) => li.getAttribute("data-step-state"))).toEqual(["done", "done", "open"]);
+  });
+
   it("コマンドを打つ前後に読み直しても、登録を作り直さずに待ち、見つかれば確認コードを出し直して続ける", async () => {
     let current: Row = registration({});
     const handler = machinesHandler([], getOf(() => current));

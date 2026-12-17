@@ -85,6 +85,16 @@ export async function openDeviceDb(o: { onClosed: () => void }): Promise<DeviceD
   return db;
 }
 
+/** 端末のデータベースを開いて `fn` に渡し、終わりに閉じる */
+export async function withDeviceDb<T>(openDb: () => Promise<DeviceDb>, fn: (db: DeviceDb) => Promise<T>): Promise<T> {
+  const db = await openDb();
+  try {
+    return await fn(db);
+  } finally {
+    db.close();
+  }
+}
+
 export async function readOwner(db: DeviceDb): Promise<KeyRow | null> {
   return (await db.get("keys", "main")) ?? null;
 }

@@ -7,6 +7,7 @@ import {
   approvalResponse,
   chunkRequest,
   chunkResponse,
+  cloudTokensResponse,
   heartbeatRequest,
   heartbeatResponse,
   INPUT_BATCH_MAX,
@@ -40,12 +41,14 @@ import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevConta
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
+import type { z } from "zod";
 import {
   OUTDATED_FILE,
   readOutdated,
   readSendTimes,
   REREGISTER_FLAG_FILE,
   SEND_WINDOW_MS,
+  type MachineRoute,
   sendSigned,
   type ClientContext,
   type SendResult,
@@ -114,10 +117,11 @@ import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
 import { createNdfSettingsReader, devOwnSettings, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionOwnSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
+import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, isErrno, readState, updateState, withoutHostRecords, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -238,6 +242,15 @@ function createWaker(sleep: (ms: number, signal?: AbortSignal) => Promise<void>)
   };
 }
 
+type SendFailure = Exclude<SendResult, { kind: "ok" }>;
+
+/** 2xx だが、応答の形が違う */
+const UNREADABLE: SendFailure = { kind: "retry", reason: "response_invalid" };
+/** サーバーが受けたか拒んだので、同じものをもう送らないか */
+const isSettled = (failed: SendFailure | null): boolean => failed === null || failed.kind === "rejected";
+/** サーバーの返事が無かったか。返事があれば、次のハートビートの応答が知らせるまで受け取りに行かない */
+const isUnanswered = (failed: SendFailure): boolean => failed !== UNREADABLE && failed.kind !== "rejected";
+
 async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   // 書き換えるのは、状態を持つ `run` だけにする（`install` が書くと、差し替え中の token を古い値で戻しうる）
   const initial = await updateState(dir, withoutHostRecords);
@@ -313,9 +326,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let sentStatuses: StatusRecord[] = [...(initial.status_sent ?? [])];
   let pausedRanges: PausedRange[] = [...(initial.paused_ranges ?? [])];
   let recordsChanged = false;
+  /** 入れ替えるクラウドの証明の相手か期限が変わり、まだ状態ディレクトリへ書いていない */
+  let cloudTokensChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers, dev_container_choices: [...devRelay.choices()] }));
+    cloudTokensChanged = false;
+    await updateState(dir, (state) => ({ ...state, cloud_tokens: cloudTokenKeeper.records(), transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers, dev_container_choices: [...devRelay.choices()] }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -504,6 +520,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       });
   };
   const secretReceiver = createSecretReceiver(() => waker.wake());
+  // 入れ替える相手だけを状態ディレクトリへ残し、起こし直しても入れ替えを続ける。証明は残さない
+  const cloudTokenKeeper = createCloudTokenKeeper(
+    {
+      now,
+      onDue: () => waker.wake(),
+      place: async (sessionId, tokens) => await sessionContainers.placeCloudTokens(sessionId, tokens),
+      onChange: () => {
+        cloudTokensChanged = true;
+      },
+    },
+    initial.cloud_tokens ?? [],
+  );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
   const sessionContainers = createSessionManager({
@@ -515,6 +543,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     signal,
     now,
     receiveSecrets: secretReceiver.receive,
+    receiveCloudTokens: cloudTokenKeeper.receive,
+    forgetCloudTokens: cloudTokenKeeper.forget,
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
@@ -987,6 +1017,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       sessionSecretsDue: !paused && secretReceiver.due(),
+      cloudTokensDue: !paused && cloudTokenKeeper.due(),
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
@@ -1020,7 +1051,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   type Step = { exit: number } | { exit?: undefined };
 
   /** 直前に送った要求（`lastRequestKind`）の、送れなかった結果を扱う。止めるときは終了コードを返す */
-  const handleFailure = (result: Exclude<SendResult, { kind: "ok" }>): Step => {
+  const handleFailure = (result: SendFailure): Step => {
     const at = now();
     switch (result.kind) {
       case "outdated":
@@ -1057,6 +1088,22 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         return {};
       }
     }
+  };
+
+  /** 種類を覚えて 1 回送り、応答を読む。形の違う応答は `UNREADABLE` にする */
+  const exchange = async <T>(kind: SendView["lastRequestKind"], route: MachineRoute, body: unknown, shape: z.ZodType<T>): Promise<{ data: T; failed: null } | { data: null; failed: SendFailure }> => {
+    lastRequestAtMs = now();
+    lastRequestKind = kind;
+    const result = await sendSigned(route, body, ctx);
+    if (result.kind !== "ok") return { data: null, failed: result };
+    const parsed = shape.safeParse(result.body);
+    return parsed.success ? { data: parsed.data, failed: null } : { data: null, failed: UNREADABLE };
+  };
+  /** 1 回のやり取りを終える */
+  const finish = async (failed: SendFailure | null): Promise<Step> => {
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
   };
 
   /**
@@ -1380,6 +1427,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       wantedApprovals = response.approvals_wanted ?? [];
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
       if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, containers?.sessions ?? []);
+      if (response.session_numbers !== undefined) sessionContainers.placeSessionNumbers(response.session_numbers, containers?.sessions ?? []);
       if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
       // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
       if (response.dev_containers_wanted !== undefined && devRelay.want(response.dev_containers_wanted)) {
@@ -1398,38 +1446,29 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 
   /** 画面からの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
   const doInputs = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "inputs";
     inputsDue = false;
-    const result = await sendSigned("local_inputs/list", { messages: true, interrupts: true, origins: true }, ctx);
-    const response = result.kind === "ok" ? inputsResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true }, inputsResponse);
+    if (failed !== null) {
       // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
       inputsDue = failed.kind !== "rejected";
       return handleFailure(failed);
     }
-    inputs = response.data.inputs;
-    ownerName = response.data.owner_name ?? null;
-    await afterOk();
-    return {};
+    inputs = data.inputs;
+    ownerName = data.owner_name ?? null;
+    return await finish(null);
   };
 
   /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、確定した入力と、もう渡せない入力は片付ける */
   const doResults = async (): Promise<Step> => {
     const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
-    lastRequestAtMs = now();
-    lastRequestKind = "results";
-    const result = await sendSigned("local_input_results/create", { results }, ctx);
-    const response = result.kind === "ok" ? inputResultsResponse.safeParse(result.body) : null;
-    if (response?.success !== true || response.data.results.length !== results.length) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      if (failed.kind === "rejected") inputs = [];
-      return handleFailure(failed);
+    const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse);
+    if (data?.results.length !== results.length) {
+      if (failed?.kind === "rejected") inputs = [];
+      return handleFailure(failed ?? UNREADABLE);
     }
     const ended = new Set<string>();
     for (const [index, { input_id, state }] of results.entries()) {
-      if ((state === "claimed" || state === "pending") && response.data.results[index] === "recorded") inputs = inputs.map((i) => (i.input_id === input_id ? { ...i, state } : i));
+      if ((state === "claimed" || state === "pending") && data.results[index] === "recorded") inputs = inputs.map((i) => (i.input_id === input_id ? { ...i, state } : i));
       else ended.add(input_id);
     }
     const closed = inputs.filter((i) => ended.has(i.input_id));
@@ -1459,93 +1498,67 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const doApproval = async (): Promise<Step> => {
     const request = nextApproval();
     if (request === null) return {};
-    lastRequestAtMs = now();
-    lastRequestKind = "approval";
-    const result = await sendSigned("approvals/create", request, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
+    const { failed } = await exchange("approval", "approvals/create", request, approvalResponse);
+    if (isSettled(failed)) wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
+    return await finish(failed);
   };
 
   /** 承認への答えを受け取り、裏で渡し始める */
   const doAnswers = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "answers";
     answersDue = false;
-    const result = await sendSigned("approval_answers/list", {}, ctx);
-    const response = result.kind === "ok" ? approvalAnswersResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+    const { data, failed } = await exchange("answers", "approval_answers/list", {}, approvalAnswersResponse);
+    if (failed !== null) {
       // 読めない応答と拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
-      answersDue = result.kind !== "ok" && result.kind !== "rejected";
+      answersDue = isUnanswered(failed);
       return handleFailure(failed);
     }
-    answerRunner.accept(response.data.answers);
-    await afterOk();
-    return {};
+    answerRunner.accept(data.answers);
+    return await finish(null);
   };
 
   /** 渡せなかった答えの結果を送る。閉じたと返った結果（もう答えを待っていない依頼）も、片付ける */
   const doAnswerResults = async (): Promise<Step> => {
     const results = answerRunner.results().slice(0, APPROVAL_ANSWERS_MAX);
-    lastRequestAtMs = now();
-    lastRequestKind = "answer_results";
-    const result = await sendSigned("approval_answer_results/create", { results }, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalAnswerResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") answerRunner.sent(results);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
+    const { failed } = await exchange("answer_results", "approval_answer_results/create", { results }, approvalAnswerResultsResponse);
+    if (isSettled(failed)) answerRunner.sent(results);
+    return await finish(failed);
   };
 
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "session_instructions";
     sessionInstructionsDue = false;
-    const result = await sendSigned("session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true }, ctx);
-    const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      // 答えと同じく、読めない応答と拒まれた要求は繰り返さない
-      sessionInstructionsDue = result.kind !== "ok" && result.kind !== "rejected";
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true }, sessionInstructionsResponse);
+    if (failed !== null) {
+      sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
     }
-    sessionContainers.accept(response.data.instructions, response.data.enabled_team_ids ?? []);
+    sessionContainers.accept(data.instructions, data.enabled_team_ids ?? []);
     // 再開した後に読んだ値は、止まる前と同じでも送る。画面は、再開の後に届くまで中断のまま出す
-    for (const { session_id } of response.data.instructions.filter((i) => i.kind === "start")) {
+    for (const { session_id } of data.instructions.filter((i) => i.kind === "start")) {
       sessionQueues.delete(session_id);
       sentQueues.delete(session_id);
     }
-    await afterOk();
-    return {};
+    return await finish(null);
   };
 
   /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
   const doSessionReports = async (): Promise<Step> => {
     const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
-    lastRequestAtMs = now();
-    lastRequestKind = "session_reports";
-    const result = await sendSigned("session_reports/create", { reports }, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : sessionReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") sessionContainers.sent(reports);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
+    const { failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse);
+    if (isSettled(failed)) sessionContainers.sent(reports);
+    return await finish(failed);
   };
 
   /** 始める途中のセッション 1 つに渡すシークレットを受け取る。応答の本文はログに出さない */
   const doSessionSecrets = async (): Promise<Step> => {
     lastRequestAtMs = now();
     lastRequestKind = "session_secrets";
-    let failed: Exclude<SendResult, { kind: "ok" }> | null = null;
+    let failed: SendFailure | null = null;
     await secretReceiver.exchange(async (request) => {
       const result = await sendSigned("session_secrets/list", request, ctx);
       const response = result.kind === "ok" ? sessionSecretsResponse.safeParse(result.body) : null;
       if (response?.success === true) return response.data;
-      failed = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      failed = result.kind === "ok" ? UNREADABLE : result;
       return null;
     });
     if (failed !== null) return handleFailure(failed);
@@ -1553,35 +1566,45 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
+  /** セッションに渡すクラウドの証明を 1 つ受け取るか入れ替え、期限の過ぎた証明を空にする。応答の本文はログに出さない */
+  const doCloudTokens = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "cloud_tokens";
+    let failed: SendFailure | null = null;
+    let sent = false;
+    await cloudTokenKeeper.exchange(async (request) => {
+      sent = true;
+      const result = await sendSigned("cloud_tokens/list", request, ctx);
+      const response = result.kind === "ok" ? cloudTokensResponse.safeParse(result.body) : null;
+      if (response?.success === true) return response.data;
+      failed = result.kind === "ok" ? UNREADABLE : result;
+      return null;
+    });
+    if (cloudTokensChanged) await persist();
+    if (failed !== null) return handleFailure(failed);
+    if (sent) await afterOk();
+    return {};
+  };
+
   /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
   const doAuthLogins = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "auth_logins";
     authLoginsDue = false;
-    const result = await sendSigned("auth_logins/list", { removals: true }, ctx);
-    const response = result.kind === "ok" ? authLoginsResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      authLoginsDue = result.kind !== "ok" && result.kind !== "rejected";
+    const { data, failed } = await exchange("auth_logins", "auth_logins/list", { removals: true }, authLoginsResponse);
+    if (failed !== null) {
+      authLoginsDue = isUnanswered(failed);
       return handleFailure(failed);
     }
-    ndfAuths.accept(response.data.logins, response.data.cancelled);
-    await afterOk();
-    return {};
+    ndfAuths.accept(data.logins, data.cancelled);
+    return await finish(null);
   };
 
   /** NDF の認証の知らせと状態を送る。閉じたと返った知らせ（期限切れ・取り消し）も片付ける */
   const doAuthReports = async (): Promise<Step> => {
     const reports = ndfAuths.reports().slice(0, NDF_AUTHS_MAX);
     const statuses = ndfAuths.statuses();
-    lastRequestAtMs = now();
-    lastRequestKind = "auth_reports";
-    const result = await sendSigned("auth_reports/create", { reports, ...(statuses === undefined ? {} : { statuses }) }, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : authReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") ndfAuths.sent(reports, statuses);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
+    const { failed } = await exchange("auth_reports", "auth_reports/create", { reports, ...(statuses === undefined ? {} : { statuses }) }, authReportsResponse);
+    if (isSettled(failed)) ndfAuths.sent(reports, statuses);
+    return await finish(failed);
   };
 
   /** 新しい版を受け取り、入れるなら入れ替えて起き直す */
@@ -1608,50 +1631,34 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const doSettings = async (): Promise<Step> => {
     const request = ndfSettings.due();
     if (request === null) return {};
-    lastRequestAtMs = now();
-    lastRequestKind = "settings";
-    const result = await sendSigned("ndf_setting_reports/create", request, ctx);
-    const response = result.kind === "ok" ? ndfSettingReportResponse.safeParse(result.body) : null;
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : response?.success === true ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") ndfSettings.sent(request, response?.data ?? null);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
+    const { data, failed } = await exchange("settings", "ndf_setting_reports/create", request, ndfSettingReportResponse);
+    if (isSettled(failed)) ndfSettings.sent(request, data);
+    return await finish(failed);
   };
 
   /** 画面で変えた ndf設定を受け取り、裏で書く */
   const doSettingChanges = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "setting_changes";
     settingChangesDue = false;
-    const result = await sendSigned("ndf_settings/list", {}, ctx);
-    const response = result.kind === "ok" ? ndfSettingsResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
-      settingChangesDue = result.kind !== "ok" && result.kind !== "rejected";
-      return handleFailure(result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result);
+    const { data, failed } = await exchange("setting_changes", "ndf_settings/list", {}, ndfSettingsResponse);
+    if (failed !== null) {
+      settingChangesDue = isUnanswered(failed);
+      return handleFailure(failed);
     }
-    void settingsWriter.accept(response.data);
-    void settingPulls.accept(response.data.repositories);
-    await afterOk();
-    return {};
+    void settingsWriter.accept(data);
+    void settingPulls.accept(data.repositories);
+    return await finish(null);
   };
 
   /** ndf設定の変更の結果を送る。閉じたと返った結果も片付ける */
   const doSettingResults = async (): Promise<Step> => {
     const request = settingResults();
     if (request === null) return {};
-    lastRequestAtMs = now();
-    lastRequestKind = "setting_results";
-    const result = await sendSigned("ndf_setting_results/create", request, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : ndfSettingResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") {
+    const { failed } = await exchange("setting_results", "ndf_setting_results/create", request, ndfSettingResultsResponse);
+    if (isSettled(failed)) {
       settingsWriter.sent(request);
       settingPulls.sent(request.pulls ?? []);
     }
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
+    return await finish(failed);
   };
 
   const STEPS = {
@@ -1665,6 +1672,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,
+    cloud_tokens: doCloudTokens,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,
@@ -1731,7 +1739,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const response = chunkResponse.safeParse(result.body);
     if (!response.success || response.data.results.length !== chunks.length) {
       log("response_invalid", { reason: "chunk_response" });
-      return handleFailure({ kind: "retry", reason: "response_invalid" });
+      return handleFailure(UNREADABLE);
     }
     deferredKeys.clear();
     for (const [index, item] of chunks.entries()) {
@@ -1902,11 +1910,5 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 }
 
 async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return false;
-    throw error;
-  }
+  return await orMissing(access(path).then(() => true), false);
 }
