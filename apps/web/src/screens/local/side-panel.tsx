@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { useI18n } from "../../i18n/context.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, Icon } from "../../ui/button.tsx";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
@@ -58,10 +58,10 @@ export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => voi
       onClick={toggle}
       data-part="panel-toggle"
     >
-      <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <Icon>
         <rect x="3" y="4" width="18" height="16" rx="2" />
         <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4z" />
-      </svg>
+      </Icon>
     </button>
   );
 }

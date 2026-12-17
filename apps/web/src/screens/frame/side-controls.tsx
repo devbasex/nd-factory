@@ -1,5 +1,6 @@
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import { Icon } from "../../ui/button.tsx";
 import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
 import { useShortcut } from "./shortcut.ts";
 
@@ -25,10 +26,10 @@ export function SideControls({ open, toggle, paned, ...newSession }: SideControl
   return (
     <>
       <button ref={button} type="button" className="nd-side-control" aria-label={name} title={`${name} (${shortcut})`} onClick={onToggle} data-part="side-toggle">
-        <ControlIcon>
+        <Icon>
           <rect x="3" y="4" width="18" height="16" rx="2" />
           <path d="M9 4v16" />
-        </ControlIcon>
+        </Icon>
       </button>
       {open ? null : (
         <button
@@ -40,20 +41,12 @@ export function SideControls({ open, toggle, paned, ...newSession }: SideControl
           onClick={() => setCreating(true)}
           data-part="side-new-session"
         >
-          <ControlIcon>
+          <Icon>
             <path d="M12 5v14M5 12h14" />
-          </ControlIcon>
+          </Icon>
         </button>
       )}
       <NewSessionDialog open={creating} onClose={() => setCreating(false)} {...newSession} />
     </>
-  );
-}
-
-function ControlIcon({ children }: { children: ReactNode }) {
-  return (
-    <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
-      {children}
-    </svg>
   );
 }

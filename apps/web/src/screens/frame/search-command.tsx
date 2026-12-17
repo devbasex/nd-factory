@@ -2,7 +2,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, us
 import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, Icon } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
 import { openModal } from "../../ui/open-modal.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
@@ -60,10 +60,10 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
         onClick={() => setShown("search")}
         data-nav="search"
       >
-        <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <Icon>
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-4-4" />
-        </svg>
+        </Icon>
         <span>{t("frame.search.title")}</span> <kbd>{shortcut}</kbd>
       </button>
       {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} sideOpen={side?.open ?? null} onPick={pick} onClose={close} /> : null}
