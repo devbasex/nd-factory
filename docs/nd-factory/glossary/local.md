@@ -25,6 +25,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 入力の履歴 | — | 会話の入力欄の上下キーでたどる、その会話で人が送った文の並び。読み込んだ会話と手元の入力から作り、別には保存しない | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 内部の行 | — | Claude Code が会話ログに書く、会話の発言でない記録の行（`attachment`・`data-flow-records`・`api-request` の系など）。会話の画面では既定で出さず、「内部の行と思考を表示」を入れたときだけ畳んで出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 応答の停止 | — | 画面から、手元の会話の今の応答だけを止める操作。端末の Esc と同じで、会話と裏の作業は続く。Claude セッションのコンテナを止める「停止」とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
+| ツールの実行の切れ目 | — | Claude Code の応答の途中で、一度に呼んだツールがすべて終わり、次にモデルを呼ぶ前の時点。画面から応答の途中に送った文を、応答を止めずに会話へ渡す | — | — | `docs/nd-factory/detail/machines.md` |
 | 共有ディレクトリ | — | 名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く。開発コンテナでは、そのコンテナの中の `/opt/nd-runtime/relay/` の下に作り、会話ログは移さない | — | — | `docs/nd-factory/detail/machines.md` |
 | セッションファイル | — | nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない | — | — | `docs/nd-factory/detail/machines.md` |
 | 会話ログ | — | Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは利用者の権限で読むだけで、書かない | — | — | `docs/nd-factory/detail/machines.md` |

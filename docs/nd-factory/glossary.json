@@ -701,6 +701,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "ツールの実行の切れ目",
+      "context": "local",
+      "meaning": "Claude Code の応答の途中で、一度に呼んだツールがすべて終わり、次にモデルを呼ぶ前の時点。画面から応答の途中に送った文を、応答を止めずに会話へ渡す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "共有ディレクトリ",
       "context": "local",
       "meaning": "名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く。開発コンテナでは、そのコンテナの中の `/opt/nd-runtime/relay/` の下に作り、会話ログは移さない",
