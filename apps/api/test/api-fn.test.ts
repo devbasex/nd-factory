@@ -240,6 +240,14 @@ describe("defaultApiDeps", () => {
     expect(PROJECT_OPERATIONS).toHaveLength(27);
   });
 
+  // 経路だけが抜けると、どちらの単体テストも通ったまま、画面からの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
+  // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
+  it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
+    const routed = new Set([...readFileSync(new URL("../../../infra/lib/api-operations.ts", import.meta.url), "utf8").matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]));
+    const missing = Object.keys(defaultApiDeps(env, new FakeStore().asClient()).handlers).filter((name) => !routed.has(name) && !SIGNIN_TEAM_OPERATIONS.some((op) => op === name));
+    expect(missing).toEqual(["audit_records.list"]);
+  });
+
   it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 25 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());

@@ -907,6 +907,7 @@
           "linux": "Node.js 24 or later is required. If missing, install it following https://nodejs.org/.",
           "wsl": "Node.js 24 or later is required inside WSL. If missing, install it following https://nodejs.org/."
         },
+        "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
         "waiting": "Waiting for the machine to connect. This view updates by itself.",

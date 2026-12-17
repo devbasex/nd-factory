@@ -188,7 +188,8 @@ type Exchange = {
   readonly log: Logger;
   readonly nowMs: number;
 };
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>> };
+// operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -206,7 +207,9 @@ async function commitAndReply(
 }
 
 async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, rate, auditOf, log }: Exchange): Promise<HttpResponse> {
-  const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, audit: auditOf(), log });
+  // キューの失敗を会話へ自動で頼んだ文は、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
+  const askAudit = (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds });
+  const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, audit: auditOf(), askAudit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
     log.info("ハートビートを受けた", { machine_id: auth.machineId, status: 200 });

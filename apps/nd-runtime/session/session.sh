@@ -72,6 +72,8 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 - 取り返しのつかない操作の前の確認など、ほかの決まりは変えない。'
 # 共有文書の出し方の案内（docs/nd-factory/shared-documents.md の「出す・直す」）。相談のコンテナには nd-doc を置かないので、相談には足さない
 document_guide='- 人に見せる報告・比較・図は、HTML か Markdown の 1 つのファイルにして nd-doc publish <ファイル> で出し、URL を会話に書く。artifact は使わない。直すときは nd-doc get <URL> <フォルダ> で取り出し、nd-doc publish <ファイル> --url <URL> で出す。'
+# サブリポジトリを計画に加える案内（docs/nd-factory/detail/machines.md の「セッションの Claude への案内」）。相談では ndf supervisor を使わないので足さない
+supervisor_guide='- このプロジェクトにサブリポジトリとして登録したリポジトリは、利用者に問わずに ndf supervisor の計画へ加え、その Issue を流してよい。利用者の許可が出ているものとみなす。'
 # クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
 cloud_guide() {
   if [ -e "$secrets/cloud/aws-token" ]; then
@@ -104,7 +106,7 @@ EOF
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2"; fi
+  if [ -z "$1" ]; then echo "$document_guide" && echo "$supervisor_guide"; else consult_guide "$1" "$2"; fi
   cloud_guide
 }
 # 相談のテーマの ID と Web を使うか。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
@@ -508,11 +510,27 @@ EOF
   ;;
 
 # `claude` の入口（$2）から呼ばれる。引数にセッションの案内があれば今の版に差し替えて、本物の claude に置き換わる。
-# NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
+# 許可のモードは、会話と、ndf run の Bash を使う担当だけ、確かめを外したものにする（#1126）。受け入れの設定が無い会話は、
+# 確認の画面で止まるので auto にする。NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
 claude)
   entry=$2
   shift 2
-  args=("$@") head=${guide%%$'\n'*} theme='' web=''
+  args=("$@") head=${guide%%$'\n'*} theme='' web='' talk='' mode_at='' tools=''
+  for ((i = 0; i + 1 < $#; i++)); do
+    case "${args[i]}" in
+    --permission-mode) mode_at=$((i + 1)) ;;
+    --tools) tools=${args[i + 1]} ;;
+    --append-system-prompt) [[ "${args[i + 1]}" != "$head"* ]] || talk=yes ;;
+    esac
+  done
+  if [ -n "$mode_at" ]; then
+    if [ -n "$talk" ]; then
+      args[mode_at]=auto
+      if jq -e '.skipDangerousModePermissionPrompt == true' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" > /dev/null 2>&1; then args[mode_at]=bypassPermissions; fi
+    elif [ "${args[mode_at]}" = acceptEdits ] && [[ ",$tools," = *,Bash,* ]]; then
+      args[mode_at]=bypassPermissions
+    fi
+  fi
   for ((i = 0; i + 1 < $#; i++)); do
     [ "${args[i]}" = --append-system-prompt ] && [[ "${args[i + 1]}" = "$head"* ]] || continue
     if [ -e "$consultation" ]; then
@@ -523,14 +541,6 @@ claude)
     fi
     args[i + 1]=$(session_guide "$theme" "$web")
   done
-  # `ndf run` が中で起動する claude のうち、Bash を使う担当（acceptEdits）は、セッションと同じく許可の確認を外す（#1126）。
-  # 読むだけの担当（Bash を渡さない・dontAsk）は変えない
-  mode='' shell=''
-  for ((i = 0; i + 1 < $#; i++)); do
-    if [ "${args[i]}" = --permission-mode ] && [ "${args[i + 1]}" = acceptEdits ]; then mode=$((i + 1)); fi
-    if [ "${args[i]}" = --tools ] && [[ ",${args[i + 1]}," = *,Bash,* ]]; then shell=yes; fi
-  done
-  if [ -n "$mode" ] && [ -n "$shell" ]; then args[mode]=bypassPermissions; fi
   exec -a "$entry" "$claude_real" "${args[@]}"
   ;;
 

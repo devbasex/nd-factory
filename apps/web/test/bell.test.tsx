@@ -1,4 +1,6 @@
+import { askFixText, failureTitle } from "@nd-factory/contracts/queue-failures";
 import { afterEach, describe, expect, it } from "vitest";
+import ja from "../src/i18n/ja.json";
 import type { ListRow } from "../src/app/operations.ts";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { withGivenName } from "../src/screens/local/group-sessions.ts";
@@ -490,5 +492,53 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
     expect(failuresOf(row).map((failure) => failure.name)).toEqual(["#3"]);
     const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row) }))!;
     expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#3"]]);
+  });
+});
+
+describe("会話へ自動で対処を頼んだ失敗（#1084）", () => {
+  const ASKED = "2026-01-02T12:01:00.000Z";
+  const own = (placeState = "running") => session("web", "waiting", { container_id: "ses_1", place: { name: "web" }, place_state: placeState } as never);
+  const containers = [container("ses_1", { repository: "acme/web", state: "running", problem: null })];
+  const run = (updatedAt: string) => ({ repo: "web", issue: 3, title: null, result: "stopped", step: "build", reason: "止まった", pr: null, usd: 0, started_at: AT, updated_at: updatedAt, steps: null });
+  // API の asked は、キューの失敗を項目と理由で指す
+  const queueRow = (updatedAt: string, asked: object[]) =>
+    ({ machine_id: PC, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [], runs: [run(updatedAt)] }, received_at: AT, asked }) as unknown as QueueRow;
+  const askedOf = (reason: string) => [{ repo: "web", name: "#3", reason, at: ASKED }];
+  const titles = (row: QueueRow, placeState?: string) => bellItems(sourceOf([own(placeState)], { containers, failures: failuresOf(row) }))!.map((item) => [item.kind, item.title]);
+
+  it("頼んだ失敗は「承認待ち・問い合わせ」とベルの件数に出さず、会話の一覧の行も要対応にしない", () => {
+    const source = sourceOf([own()], { containers, failures: failuresOf(queueRow(AT, askedOf("止まった"))) });
+    const items = bellItems(source)!;
+    expect(items).toEqual([]);
+    expect(withAttention(source.rows, items).map((row) => row.state)).not.toContain("attention");
+  });
+
+  it("頼める会話が無かった失敗（API が頼んでいない）は、これまでどおり出す", () => {
+    expect(titles(queueRow(AT, []))).toEqual([["failure", "web#3"]]);
+  });
+
+  it("頼んだ後にセッションが止まったら、会話が受け持てないので出す", () => {
+    expect(titles(queueRow(AT, askedOf("止まった")), "stopped")).toEqual([["failure", "web#3"]]);
+  });
+
+  it("頼んだ後に実行がまた止まった（最終更新が頼んだ時刻より後）ものは、同じ理由のままなので人に出す", () => {
+    expect(titles(queueRow("2026-01-02T12:30:00.000Z", askedOf("止まった")))).toEqual([["failure", "web#3"]]);
+  });
+
+  it("頼んだのと理由が違う失敗は、頼んだものとして扱わない", () => {
+    expect(titles(queueRow(AT, askedOf("前の理由")))).toEqual([["failure", "web#3"]]);
+  });
+
+  it("前の版が端末に残した、頼んだ時刻を持たない失敗は出す", () => {
+    const [failure] = failuresOf(queueRow(AT, askedOf("止まった")));
+    const { askedAt: _askedAt, ...old } = failure!;
+    expect(bellItems(sourceOf([own()], { containers, failures: [old] }))!.map((item) => item.kind)).toEqual(["failure"]);
+  });
+
+  it("API が会話へ送る文は、画面の「会話に対処を頼む」が日本語で送る文と同じ", () => {
+    const template = ja.screens.approvals.detail.askText;
+    const fact = { repo: "web", name: "#3", title: "絞り込み", reason: "止まった" };
+    expect(askFixText(fact)).toBe(template.replace("{{title}}", failureTitle(fact)).replace("{{reason}}", "止まった"));
+    expect(askFixText({ ...fact, reason: null })).toBe(template.replace("{{title}}", failureTitle(fact)).replace("{{reason}}", ja.screens.approvals.detail.noReason));
   });
 });
