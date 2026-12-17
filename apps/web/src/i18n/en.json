@@ -2740,6 +2740,7 @@
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
+      "releaseName": "Release ({{name}})",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
@@ -2772,7 +2773,7 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
-        "conditions_one": "{{count}} things to check",
+        "conditions_one": "{{count}} thing to check",
         "conditions_other": "{{count}} things to check",
         "answer": "Answer"
       },
