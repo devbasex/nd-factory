@@ -5,7 +5,6 @@ covers:
   - "apps/nd-runtime/helpers/**"
   - "apps/nd-runtime/scripts/**"
   - "apps/nd-runtime/session/**"
-  - "apps/nd-runtime/test/container-setup.test.ts"
   - "apps/nd-runtime/src/**"
   - "apps/api/src/modules/local/**"
   - "apps/api/src/entries/local-purge-fn.ts"
