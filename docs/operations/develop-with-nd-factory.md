@@ -33,10 +33,10 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 
 状態の正は GitHub の Issue と Pull Request である。下は 2026-12-17 の時点の順番で、済んでいれば飛ばす。
 
-1. [#956](https://github.com/devbasex/nd-factory/issues/956)（表示のみのコンテナを「その他のコンテナ」に出す）。[#952](https://github.com/devbasex/nd-factory/issues/952) のマージの後に流す。同じ判定を使うためである
+1. [#956](https://github.com/devbasex/nd-factory/issues/956)（表示のみのコンテナを「その他のコンテナ」に出す）。前工程の #952 はマージ済みで、すぐ流せる
 2. 監視役とオーナーが新しく起票したもの。順番は、Skill の「開発の優先順位」で決める
-3. [PR #747](https://github.com/devbasex/nd-factory/pull/747)（core の重複の解消）。`develop` と衝突しているので、先の 2 つが空いたときに解消する
-4. ミッションモード。[#804](https://github.com/devbasex/nd-factory/issues/804)・[#819](https://github.com/devbasex/nd-factory/issues/819) → [#805](https://github.com/devbasex/nd-factory/issues/805)・[#814](https://github.com/devbasex/nd-factory/issues/814) → #820〜#824 の順。チャットモードの Issue を優先し、スロットが空いたときだけ流す
+3. [PR #747](https://github.com/devbasex/nd-factory/pull/747)（core の重複の解消）。`develop` と衝突しているので、上の 2 つが無く、スロットが空いたときに解消する
+4. ミッションモード（[#804](https://github.com/devbasex/nd-factory/issues/804) など）は、まだ流さない。前工程に #597 の印が付いている。チャットモードが一段落したら、監視役が印を外して順番を頼む
 
 次のものは流さない。
 
