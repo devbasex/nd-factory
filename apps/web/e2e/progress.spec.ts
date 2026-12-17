@@ -177,6 +177,10 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   const group = (name: string) => body.locator(`section[data-group="${name}"]`);
   await expect(group("done").locator("summary")).toHaveText("完了 22");
   for (const [name, count] of [["approval", 1], ["failed", 1], ["running", 2], ["human_work", 3], ["paused", 1], ["blocked", 1], ["done", 22]] as const) await expect(group(name).locator("[data-entry]")).toHaveCount(count);
+  // 急がない組は、見出しと件数だけで閉じて始まる。リリースの行は、何の行か分かる（#992）
+  await expect(group("human_work").locator("summary")).toHaveText("マージ後の確認待ち 3");
+  await expect(group("human_work").locator("[data-entry]").first()).toBeHidden();
+  await expect(group("approval").locator("[data-entry]")).toContainText("リリース（patch）");
   const fits = () => page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth));
   const size = await body.evaluate((el) => ({ chars: (el as HTMLElement).innerText.replace(/\s/g, "").length, height: el.getBoundingClientRect().height }));
   info.annotations.push({ type: "進捗パネルの大きさ", description: JSON.stringify(size) });
@@ -199,6 +203,9 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await expect(group("done").locator("[data-entry]").first()).toBeVisible();
   expect(await fits()).toBe(true);
 
+  await group("human_work").locator("summary").click();
+  await expect(group("human_work").locator("[data-entry]").last()).toContainText("確認すること 1 件");
+  expect(await fits()).toBe(true);
   await group("human_work").getByRole("link", { name: /^#629/ }).click();
   const detail = page.getByRole("complementary", { name: "実行の詳細" });
   await expect(detail.locator('[data-part="run-conditions"] li')).toHaveCount(5);
@@ -206,4 +213,54 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   for (const noise of ["human:", "{{", "行の先頭を"]) await expect(detail).not.toContainText(noise);
   expect(await fits()).toBe(true);
   await info.attach("run-detail", { body: await page.screenshot(), contentType: "image/png" });
+});
+
+test("回答が要る組・失敗・実行中・急がない組の順に目立つ強さが下がり、色のほかに印の形でも見分けられ、ライトとダークの両方の配色で読める（#992 の案 A）", async ({ page }, info) => {
+  const world = await open(page, 2);
+  world.replies["session_queues.list"] = listOf([crowded()]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+  const body = panel(page).locator(".nd-panel-body");
+  await expect(body.locator('section[data-group="done"] summary')).toHaveText("完了 22");
+  const looks = () =>
+    body.evaluate((el) =>
+      Object.fromEntries(
+        ["approval", "failed", "running", "human_work", "done"].map((group) => {
+          const section = el.querySelector(`section[data-group="${group}"]`)!;
+          const head = section.querySelector(":scope > h3, :scope > details > summary")!;
+          const style = getComputedStyle(head);
+          const answer = section.querySelector('[data-part="answer"]');
+          return [
+            group,
+            {
+              line: getComputedStyle(section).borderInlineStartWidth,
+              weight: Number(style.fontWeight),
+              size: Number.parseFloat(style.fontSize),
+              color: style.color,
+              mark: getComputedStyle(head, "::before").content,
+              rowBorder: [...section.querySelectorAll("[data-entry]")].map((row) => getComputedStyle(row).borderTopWidth),
+              answer: answer === null ? null : getComputedStyle(answer).backgroundColor,
+            },
+          ];
+        }),
+      ),
+    );
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const look = await looks();
+    // 線と塗ったボタンは、回答が要る組だけ
+    expect(Object.entries(look).filter(([, l]) => l.line !== "0px").map(([group]) => group)).toEqual(["approval"]);
+    expect(look.approval!.answer).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
+    // 行は枠で囲まない
+    expect(Object.values(look).flatMap((l) => l.rowBorder).every((width) => width === "0px")).toBe(true);
+    // 見出しの濃さ: 回答が要る組と失敗は太く、実行中は普通の小さい文字、急がない組は薄い普通の文字
+    expect([look.approval!.weight, look.failed!.weight]).toEqual([600, 600]);
+    expect([look.running!.weight, look.human_work!.weight]).toEqual([400, 400]);
+    expect(look.running!.size).toBeLessThan(look.approval!.size);
+    expect(look.human_work!.color).toBe(look.running!.color);
+    expect(look.human_work!.color).not.toBe(look.approval!.color);
+    // 印の形は組ごとに違い、急がない組どうしだけが同じ
+    expect(new Set([look.approval!.mark, look.failed!.mark, look.running!.mark, look.human_work!.mark, look.done!.mark]).size).toBe(5);
+    expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+    await info.attach(`progress-panel-${colorScheme}`, { body: await page.screenshot(), contentType: "image/png" });
+  }
 });

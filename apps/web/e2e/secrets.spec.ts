@@ -32,7 +32,7 @@ async function serve(page: Page): Promise<LocalWorld> {
   const world = newWorld();
   world.replies = {
     "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
-    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]),
+    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
     "users.get": {
       ok: true,
       item: {

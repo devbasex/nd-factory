@@ -61,6 +61,20 @@ export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<Machi
   return read.row;
 }
 
+// マシンの行だけを書き換える。ハートビートと並んだら組み直す
+export function machineWrite(machine: MachineRow, actions: UpdateAction[]): TransactItem[] {
+  return [
+    {
+      table: "local",
+      op: "update",
+      key: machineKey(machine),
+      update: [...actions, { kind: "increment", path: "version", by: 1 }],
+      condition: cond.and(cond.eq("version", machine.version), cond.ne("state", "deleted")),
+      onConflict: "rebuild",
+    },
+  ];
+}
+
 export type RegisterInput = {
   readonly row: NewMachine;
   // 持ち主のマシンの数の行（読んだ値。無ければ null）

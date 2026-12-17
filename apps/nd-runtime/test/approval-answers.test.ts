@@ -5,7 +5,8 @@ import { type ApprovalAnswer, approvalAnswerResult } from "@nd-factory/contracts
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APPROVAL_ANSWERS_FILE, createAnswerRunner } from "../src/approval-answers.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { readReleases, readRunApprovals } from "../src/ndf-runs.ts";
+import { readSupervisorApprovals, readRunApprovals } from "../src/ndf-runs.ts";
+import { readSessionApprovals, waitingPlaces } from "../src/session-approvals.ts";
 
 const T0 = Date.parse("2026-12-13T15:00:00Z");
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
@@ -166,7 +167,7 @@ describe("セッションの承認へ答えを渡す", () => {
     ["request_changes", "来週にする", "まだ出さない。理由: 来週にする"],
   ] as const)("リリースの確認の答えは、要望として 1 回だけ渡す（%s）。確認が残ったままなら、待った後に失敗にする", async (word, reason, text) => {
     const ndf = fakeNdf([{ kind: "release", name: "minor", repo: "/work/web", result: "asking", reason: "2.4.0 を出しますか", pulls: [] }]);
-    const digest = (await readReleases(ndf.runner, "/work/web"))?.[0]?.digest as string;
+    const digest = (await readSupervisorApprovals(ndf.runner, "/work/web"))?.[0]?.digest as string;
     const { process, clock } = await setup(ndf.runner);
     const answer = to(digest, { issue: null, word, reason });
     expect(await process()(answer)).toEqual([]);
@@ -188,7 +189,7 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
   it("改名の前の NDF では、確認を前の名前（ndf queue）で読み、答えも前の名前で 1 回だけ効かせる（#854）", async () => {
     const ndf = fakeNdf([RELEASE]);
     const before: CommandRunner = async (args, opts) => (args.includes("supervisor") ? json(2, { cause: { kind: "invalid" } }) : await ndf.runner(args, opts));
-    const digest = (await readReleases(before, "/work/web"))?.[0]?.digest as string;
+    const digest = (await readSupervisorApprovals(before, "/work/web"))?.[0]?.digest as string;
     const { process } = await setup(before);
     expect(await process()(release(digest))).toEqual([]);
     expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=MINOR で出す"]]);
@@ -197,7 +198,7 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
   it("リリースの確認の要望を打てなければ、待たずに NDF の理由を添えて失敗にする", async () => {
     const ndf = fakeNdf([RELEASE]);
     ndf.run = async () => json(3, { cause: { kind: "precondition", detail: "キューが止まっている" } });
-    const digest = (await readReleases(ndf.runner, "/work/web"))?.[0]?.digest as string;
+    const digest = (await readSupervisorApprovals(ndf.runner, "/work/web"))?.[0]?.digest as string;
     const { process } = await setup(ndf.runner);
     expect(await process()(release(digest))).toMatchObject([{ state: "failed", issue: null, reason: "launch_failed", text: "キューが止まっている" }]);
     expect(ndf.calls).toEqual([["--output-format=json", "supervisor", "--ask=MINOR で出す"]]);
@@ -205,7 +206,7 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
 
   it("リリースの確認を待っていなければ、打たずに渡さない。打った後に待たなくなれば何も返さない", async () => {
     const ndf = fakeNdf([RELEASE]);
-    const digest = (await readReleases(ndf.runner, "/work/web"))?.[0]?.digest as string;
+    const digest = (await readSupervisorApprovals(ndf.runner, "/work/web"))?.[0]?.digest as string;
     const { process, clock } = await setup(ndf.runner);
     const answer = release(digest);
     ndf.items = [];
@@ -300,5 +301,64 @@ describe("ndf ask の質問へ回答を渡す（#629）", () => {
     const other = to({ container_id: OTHER_SESSION, answer_id: "01890a5d-ac96-774b-bcce-0000000000a2" });
     expect(await process()(other)).toEqual([expect.objectContaining({ state: "failed", reason: "launch_failed" })]);
     expect(ask.delivered).toBe(0);
+  });
+});
+
+describe("キューだけにある承認待ちへの答え（#1016）", () => {
+  // 形は NDF 12.4.4 の `ndf supervisor --status` の項目（中身は作り物）
+  const MERGE = { what: "本番へのマージ", pulls: ["https://github.com/acme/web/pull/5"], head: "0123456789abcdef0123456789abcdef01234567", into: "main へマージする", deploys_checked: [], risks: [] };
+  const APPROVAL = { kind: "issue", name: "#7", repo: CLONE, result: "asking", reason: "本番へのマージを承認するか", title: "絞り込み", approval: MERGE };
+  const QUESTION = { kind: "issue", name: "#8", repo: CLONE, result: "asking", reason: "閉じてよいか", title: "古い" };
+  const PULL = { kind: "release", name: "minor", repo: CLONE, result: "asking", reason: "版上げの PR を本番へマージするか", approval: { ...MERGE, what: "本番へのリリース", version: "2.4.0", pr: "https://github.com/acme/web/pull/31" } };
+  const answerOf = (digest: string, issue: number | null, over: Partial<RunAnswer> = {}): RunAnswer => ({ kind: "approval", container_id: SESSION, repository: "acme/web", issue, answer_id: ANSWER, digest, word: "approved", reason: null, ...over });
+  type RunAnswer = Extract<ApprovalAnswer, { kind: "approval" }>;
+  const digestOf = async (ndf: ReturnType<typeof fakeNdf>, name: string) => (await readSupervisorApprovals(ndf.runner, CLONE))?.find((a) => (a.issue === null ? name === "release" : `#${a.issue}` === name))?.digest as string;
+  const asked = (ndf: ReturnType<typeof fakeNdf>) => ndf.calls.filter((args) => args.some((arg) => arg.startsWith("--ask=")));
+  const place = (ndf: ReturnType<typeof fakeNdf>) => ({
+    container_id: SESSION,
+    run: (command: string): CommandRunner =>
+      command === "git" ? async () => ({ code: 0, stdout: "git@github.com:acme/web.git\n", stderr: "" }) : command === "sh" ? async () => ({ code: 0, stdout: "web", stderr: "" }) : ndf.runner,
+  });
+
+  it.each([
+    ["#7", APPROVAL, 7, "approved", null, "#7 を承認する"],
+    ["#7", APPROVAL, 7, "request_changes", "テストが足りない", "#7 を却下する。理由: テストが足りない"],
+    ["#8", QUESTION, 8, "request_changes", "まだ使う", "#8 を却下する。理由: まだ使う"],
+    ["release", PULL, null, "approved", null, "#31 を承認する"],
+    ["release", PULL, null, "request_changes", "来週にする", "#31 はまだ出さない。理由: 来週にする"],
+  ] as const)("%s の承認・却下を、NDF の質問が挙げる例の形でスーパーバイザーへ 1 回だけ渡す（%s・%s）", async (name, item, issue, word, reason, text) => {
+    const ndf = fakeNdf([item]);
+    const { process, clock } = await setup(ndf.runner);
+    const answer = answerOf(await digestOf(ndf, name), issue, { word, reason });
+    expect(await process()(answer)).toEqual([]);
+    clock.ms += 60_000;
+    expect(await process()(answer)).toEqual([]);
+    expect(asked(ndf)).toEqual([["--output-format=json", "supervisor", `--ask=${text}`]]);
+  });
+
+  it("承認の依頼にし、答えた後にキューが待たなくなれば、待っている承認からも消える", async () => {
+    const ndf = fakeNdf([APPROVAL, QUESTION, PULL]);
+    const before = await readSessionApprovals([place(ndf)]);
+    expect(before[0]?.approvals.map(({ issue, step }) => [issue, step])).toEqual([
+      [7, "approve_merge"],
+      [8, "supervisor_ask"],
+      [null, "release_pull"],
+    ]);
+    const { process } = await setup(ndf.runner);
+    expect(await process()(answerOf(await digestOf(ndf, "#8"), 8))).toEqual([]);
+    ndf.items = [APPROVAL, PULL];
+    expect(await process()(answerOf(await digestOf(ndf, "#8"), 8))).toEqual([]);
+    expect(waitingPlaces(await readSessionApprovals([place(ndf)]))[0]?.digests).toEqual(before[0]?.approvals.filter(({ issue }) => issue !== 8).map(({ digest }) => digest));
+  });
+
+  it("`ndf run` が同じ Issue の承認を待つときは、`ndf run` の依頼 1 つにし、答えも `ndf run` へ渡す", async () => {
+    const run = item(7, "waiting", { step: "approve_merge", pr: 5, approval: MERGE });
+    const ndf = fakeNdf([run, APPROVAL]);
+    const approvals = (await readSessionApprovals([place(ndf)]))[0]?.approvals ?? [];
+    expect(approvals.map(({ issue, pr }) => [issue, pr])).toEqual([[7, 5]]);
+    const { process } = await setup(ndf.runner);
+    expect(await process()(answerOf(approvals[0]!.digest, 7))).toEqual([]);
+    expect(ndf.calls.filter((args) => args.includes("run"))).toEqual([["--output-format=json", "run", "7", "--approve", "--detach"]]);
+    expect(asked(ndf)).toEqual([]);
   });
 });

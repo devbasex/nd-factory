@@ -4,8 +4,8 @@ import type { Stack } from "aws-cdk-lib";
 import { CfnOIDCProvider, PolicyStatement, Role, WebIdentityPrincipal } from "aws-cdk-lib/aws-iam";
 import { TAG_KEYS, pipelineResourceNames } from "./naming.ts";
 
-// 確かめのロール: 開発役のセッションが、反映の結果とシークレットの鍵の文脈の効きを確かめる（docs/nd-factory/detail/pipeline.md の
-// 「確かめのロール」）。起点のブランチの変更だけで権限を広げられないよう、人が反映するパイプラインのスタックに置く
+// 確認のロール: 開発役のセッションが、反映の結果とシークレットの鍵の文脈の効きを確かめる（docs/nd-factory/detail/pipeline.md の
+// 「確認のロール」）。起点のブランチの変更だけで権限を広げられないよう、人が反映するパイプラインのスタックに置く
 
 // 1 時間の証明の aud。AWS の汎用の OIDC の既定の値
 const AUDIENCE = "sts.amazonaws.com";

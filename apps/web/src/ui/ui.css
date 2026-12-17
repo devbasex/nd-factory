@@ -506,6 +506,14 @@ textarea {
 .nd-unit-foot > .nd-source {
   display: contents;
 }
+/* 送った文の状態。発言の吹き出しのすぐ下に、時刻と同じ小ささで並べる */
+.nd-sent-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+}
 .nd-unit-foot > .nd-source > :not(button) {
   flex-basis: 100%;
   min-inline-size: 0;
@@ -894,42 +902,7 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
-/* ヘッダーのベルと、自分の対応を待つものの一覧 */
-.nd-bell {
-  flex: none;
-}
-.nd-bell > .nd-menu-button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  background: none;
-  border: 0;
-  color: inherit;
-}
-.nd-bell > .nd-menu-panel {
-  position: fixed;
-  inset-block-start: var(--nd-top-space);
-  inset-inline-end: var(--space-2);
-}
-.nd-bell-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-body);
-}
-.nd-bell .nd-menu-panel li > a {
-  padding-block: var(--space-1);
-}
-.nd-bell-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す */
+/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す（入口はどの幅でも 1 つだけ） */
 .nd-header > .nd-waiting-link > .nd-waiting-name {
   position: absolute;
   inline-size: 1px;
@@ -1045,6 +1018,23 @@ textarea {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
 }
+/* 一覧の行の補足に出す短いセッション ID。桁が変わっても字の幅をそろえる */
+.nd-session-meta > [data-part="short-id"] {
+  font-variant-numeric: tabular-nums;
+}
+/* 会話の見出しの短いセッション ID。押すとコピーする。文字は小さく、枠を出さない */
+.nd-short-id {
+  inline-size: auto;
+  border-color: transparent;
+  background: none;
+  font-size: var(--font-size-note);
+  font-variant-numeric: tabular-nums;
+}
+/* 名前の変更の欄 */
+.nd-rename {
+  display: grid;
+  gap: var(--space-2);
+}
 .nd-control-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -1117,6 +1107,29 @@ textarea {
   cursor: pointer;
   color: var(--color-muted);
 }
+/* 過去のセッション */
+.nd-past-filters,
+.nd-past-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+  margin-block-end: var(--space-3);
+}
+.nd-past-all,
+.nd-past-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target-min);
+}
+.nd-past-check {
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+}
+.nd-sessions li:has(> .nd-past-check) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
 .nd-sessions-others {
   margin-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border);
@@ -1129,6 +1142,32 @@ textarea {
 .nd-account > .nd-menu-panel {
   inset-block-end: 100%;
   inset-inline-start: 0;
+}
+/* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
+.nd-header > .nd-account {
+  flex: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.nd-header > .nd-account > .nd-menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.nd-header > .nd-account > .nd-menu-button > .nd-count {
+  position: absolute;
+  margin: 0;
+}
+.nd-header > .nd-account > .nd-menu-panel {
+  position: fixed;
+  inset-block: var(--nd-top-space) auto;
+  inset-inline: auto var(--space-2);
 }
 
 /* 設定の区分のタブと項目の行 */
@@ -2184,23 +2223,107 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-lines > [data-line="summary"] {
   color: var(--color-muted);
 }
-.nd-run-lines strong {
-  text-decoration: underline;
-}
 .nd-run-row > .nd-link-block {
   flex: none;
 }
-[data-part="queue"] details {
-  margin-block-start: var(--space-2);
+/*
+ * 進捗の組（#992 でオーナーが選んだ案 A「余白と濃さ」。モックは docs/nd-factory/mock/progress/index.html）。
+ * 行の枠をやめ、目立つ強さを 回答が要る組 > 失敗 > 実行中 > 急がない組 の順に分ける。
+ * 回答が要る組だけに左の線と塗った「回答する」を置き、実行中は普通の文字、閉じて始まる組は薄い文字にする。
+ * 色だけに頼らないよう、組は見出しの語と印の形（◆ ✕ ▶ ◌ ✓）でも見分ける。印は読み上げない（content の代わりの文を空にする）
+ */
+.nd-queue-group {
+  margin-block-start: var(--space-3);
+  padding-inline-start: calc(var(--space-3) + 3px);
 }
-/* 組の見出しの印。利用者の回答が要る組と、急ぎでない待ちの組を、色と線の形で見分ける */
-[data-part="queue"] > section:is([data-tone="waiting"], [data-tone="pending"]) > h3 {
-  padding-inline-start: var(--space-2);
-  border-inline-start: 4px solid var(--color-tone-waiting-text);
+.nd-queue-group > h3,
+.nd-queue-group > details > summary {
+  margin-block: 0;
+  font-size: inherit;
+  font-weight: 600;
 }
-[data-part="queue"] > section[data-tone="pending"] > h3 {
-  border-inline-start-style: dashed;
-  border-inline-start-color: var(--color-tone-pending-text);
+.nd-queue-group > h3::before,
+.nd-queue-group > details > summary::before {
+  display: inline-block;
+  inline-size: 1em;
+  margin-inline-end: var(--space-1);
+  text-align: center;
+  content: "◌";
+  content: "◌" / "";
+}
+.nd-queue-group[data-group="approval"] > h3::before {
+  content: "◆";
+  content: "◆" / "";
+}
+.nd-queue-group[data-group="failed"] > h3::before {
+  content: "✕";
+  content: "✕" / "";
+}
+.nd-queue-group[data-group="running"] > h3::before {
+  content: "▶";
+  content: "▶" / "";
+}
+.nd-queue-group[data-group="done"] > details > summary::before {
+  content: "✓";
+  content: "✓" / "";
+}
+.nd-queue-group .nd-run-row {
+  padding: 0;
+  border: 0;
+}
+.nd-queue-group[data-group="approval"] {
+  padding-block: var(--space-1);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 3px solid var(--color-primary-bg);
+}
+.nd-queue-group[data-group="approval"] [data-part="answer"] {
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-base);
+  background: var(--color-primary-bg);
+  color: var(--color-primary-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.nd-queue-group[data-group="running"] > h3 {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+  font-weight: 400;
+}
+.nd-queue-group[data-group="running"] .nd-run-lines strong {
+  font-weight: 400;
+}
+/* 閉じた組の開閉の印は、実行中の ▶ と紛れないよう、既定の三角をやめて行の右端に置く */
+.nd-queue-group > details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-muted);
+  font-weight: 400;
+  list-style: none;
+  cursor: pointer;
+}
+.nd-queue-group > details > summary::before {
+  margin-inline-end: 0;
+}
+.nd-queue-group > details > summary::-webkit-details-marker {
+  display: none;
+}
+.nd-queue-group > details > summary::after {
+  margin-inline-start: auto;
+  content: "›";
+  content: "›" / "";
+}
+.nd-queue-group > details[open] > summary::after {
+  content: "⌄";
+  content: "⌄" / "";
+}
+.nd-queue-group:has(> details) ~ .nd-queue-group:has(> details) {
+  margin-block-start: 0;
+}
+/* 閉じて始まる組の先頭に 1 本だけ線を引き、人が動くものと分ける */
+.nd-queue-group:has(> details):not(.nd-queue-group:has(> details) ~ .nd-queue-group) {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
 }
 .nd-run-output {
   margin: 0;
@@ -2467,8 +2590,10 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
     inset-block-start: var(--nd-top-space);
     z-index: 1;
   }
+  /* 帯は見出しの中で動かさない。帯の全体に重ねたリンクが見出しまで広がらないよう、位置の基準は帯に残す */
   :root:not(:has(.nd-update)) .nd-queue-band[data-empty="false"] {
-    position: static;
+    position: relative;
+    inset-block-start: auto;
   }
   :root:has(.nd-local-head) {
     scroll-padding-block-start: calc(var(--nd-column-top) + 7rem);

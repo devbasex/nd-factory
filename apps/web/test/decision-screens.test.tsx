@@ -13,7 +13,7 @@ import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.ts
 
 type Row = Record<string, unknown>;
 const samplesOf = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal.map((r) => r.item);
-const [DESIGN, ISSUE_REQUEST, MERGE, RELEASE] = samplesOf(approvalsGetDoc) as [Row, Row, Row, Row];
+const [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, , RELEASE_PULL] = samplesOf(approvalsGetDoc) as [Row, Row, Row, Row, Row, Row];
 const materialOf = (row: Row, over: Row): Row => ({ ...(row["material"] as Row), ...over });
 const ANSWERED_BY = { option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
 
@@ -306,6 +306,35 @@ describe("承認の詳細（R6）", () => {
     click(buttonNamed(host, "含まれる Pull Request 1"));
     expect(host.querySelector('[data-item="included_pulls"]')?.textContent).toContain("#36");
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
+  });
+
+  it("リリースの PR の承認は、NDF が知らせた項目をすべて出し、知らせない項目だけを「対応していません」にする", async () => {
+    const { host } = screen({ rows: [{ ...RELEASE_PULL, material: materialOf(RELEASE_PULL, { on_github: "GitHub でマージする" }) }] });
+    await ready(host);
+    const { merge } = RELEASE_PULL["material"] as { merge: { pulls: string[]; head: string; into: string; deploys_checked: string[]; risks: string[] } };
+    const text = host.querySelector("[data-material]")!.textContent;
+    for (const part of ["2.4.0", "GitHub でマージする", merge.head, merge.into, ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(part);
+    expect(host.querySelector('[data-material] a[href="https://github.com/acme/api/pull/40"]')).not.toBeNull();
+    const unsupported = [...host.querySelectorAll('[data-told="unsupported"]')].map((item) => item.getAttribute("data-item"));
+    expect(unsupported).toEqual(["user_impact", "level_reason", "rollback"]);
+    click(buttonNamed(host, "含まれる Pull Request 1"));
+    expect(host.querySelector(`[data-tab="pulls"] a[href="${merge.pulls[0]!}"]`)).not.toBeNull();
+    expect(host.querySelector('[data-told="unsupported"]')).toBeNull();
+  });
+
+  it("リリースの確認とリリースの PR の承認は、区分と判断することの文で見分けられる", async () => {
+    const shown = async (row: Row) => {
+      const { host } = screen({ rows: [row] });
+      await ready(host);
+      return host.textContent;
+    };
+    const version = await shown(RELEASE);
+    expect(version).toContain("リリースの確認");
+    expect(version).toContain("このバージョンを出してよいか");
+    const pull = await shown(RELEASE_PULL);
+    expect(pull).toContain("リリースの Pull Request のマージの承認");
+    expect(pull).toContain("本番へマージしてよいか");
+    expect(pull).not.toContain("リリースの確認");
   });
 
   it("レビューを省いた設計は理由を出し、「問題なし」とは書かない", async () => {

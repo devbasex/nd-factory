@@ -15,7 +15,6 @@ import { PaneDivider } from "../ui/side-divider.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince } from "./frame/bell-items.ts";
-import { KIND_KEYS, KIND_TONES } from "./frame/bell.tsx";
 import { usePanelWidth } from "./local/panel-width.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
@@ -23,13 +22,27 @@ import { isInputRefused } from "./shared/dev-container-input.tsx";
 import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { ApprovalWaiting, ConversationLink, ItemWaiting, useAskedQuestions } from "./waiting-detail.tsx";
 
 // R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
 // （docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。承認と `ndf ask` の質問はこの画面がプロジェクトごとに読み
-// （読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだベルの一覧と同じ値を使う
+// （読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだ一覧（入口の件数と同じ値）を使う
+
+/** 種類の文言と色 */
+const KIND_KEYS = {
+  approval: "frame.bell.kinds.approval",
+  question: "frame.bell.kinds.question",
+  permission: "frame.bell.kinds.permission",
+  browser: "frame.bell.kinds.browser",
+  failure: "frame.bell.kinds.failure",
+  interrupted: "frame.bell.kinds.interrupted",
+  login: "frame.bell.kinds.login",
+} as const satisfies Record<BellKind, MessageKey>;
+
+const KIND_TONES = { approval: "waiting", question: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed" } as const satisfies Record<BellKind, string>;
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
@@ -48,7 +61,7 @@ function rowsOf<N extends "approvals.list" | "notices.list">(
   return (parts[op] ?? []) as ListRow<N>[];
 }
 
-/** 一覧の 1 行。承認の依頼は、この画面の読み出しとベルの一覧のどちらか先に読めた方から作る */
+/** 一覧の 1 行。承認の依頼は、この画面の読み出しと枠が読んだ一覧のどちらか先に読めた方から作る */
 type Entry = {
   key: string;
   kind: BellKind;
@@ -74,6 +87,7 @@ const BLOCK_KEYS = {
   design: "screens.approvals.blocks.design",
   merge: "screens.approvals.blocks.merge",
   release: "screens.approvals.blocks.release",
+  release_pull: "screens.approvals.blocks.releasePull",
   other: "screens.approvals.blocks.other",
   issue_request: "screens.approvals.blocks.issueRequest",
   ask: "screens.approvals.blocks.ask",
@@ -155,18 +169,10 @@ function useStoredNames(device: ApprovalsScreenProps["io"]["device"], rows: stri
   const [names, setNames] = useState<Names>(NO_NAMES);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("places", "places").then(
-      (found) => {
-        if (!alive) return;
-        const listed = found.kind === "value" ? (found.value as PlacesSnapshot).projects : [];
-        setNames(new Map(listed.flatMap((p) => (p.name === undefined ? [] : [[p.project_id, p.name] as const]))));
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.readSnapshot("places", "places"), (found) => {
+      const listed = found.kind === "value" ? (found.value as PlacesSnapshot).projects : [];
+      setNames(new Map(listed.flatMap((p) => (p.name === undefined ? [] : [[p.project_id, p.name] as const]))));
+    });
   }, [device, rows]);
   return names;
 }
@@ -176,16 +182,7 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
   const [targets, setTargets] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.pending().then(
-      (found) => {
-        if (alive) setTargets(new Set(found));
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.pending(), (found) => setTargets(new Set(found)));
   }, [device, rows]);
   return targets;
 }
@@ -246,7 +243,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   // 答えた行。読み直すまでの間、承認と一覧から外した実行は出さず、標準の質問は送ったことを添える
   const [answered, setAnswered] = useState<ReadonlyMap<string, string>>(new Map());
   const isAnswered = (entry: Entry) => answered.get(entry.key) === entry.mark;
-  // 画面から答えられない開発コンテナのものは、ベルと同じく並べない
+  // 画面から答えられない開発コンテナのものは、入口の件数と同じく並べない
   const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
   const rows = (value ?? []).filter((r) => r.state === "waiting" && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
   const listed = new Set(rows.map((entry) => entry.key));

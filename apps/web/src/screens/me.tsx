@@ -12,6 +12,7 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
+import { openModal } from "../ui/open-modal.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -20,12 +21,13 @@ import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { SecretList } from "./secrets.tsx";
-import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, AskConfirm, AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskConfirm, AskDialog, ReadList } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
@@ -228,7 +230,8 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
         ]}
       />
     );
-  const reload = user.reload;
+  const { reload } = user;
+  const { teams } = frame;
   const items: SettingsItem[] =
     row === null
       ? []
@@ -263,36 +266,31 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
           {
             id: "notifications",
             title: "settings.me.notifications",
-            state: notices === null ? null : notices === 0 ? "unset" : "done",
-            value: notices === null ? null : notices === 0 ? t("settings.me.notificationsNone") : t("settings.me.notificationsCount", { count: notices }),
+            ...countItem(notices, t("settings.me.notificationsNone"), (count) => t("settings.me.notificationsCount", { count })),
             body: <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} onCount={setNotices} />,
           },
           {
             id: "domains",
             title: "settings.me.domains",
-            state: domains === null ? null : domains === 0 ? "unset" : "done",
-            value: domains === null ? null : domains === 0 ? t("settings.me.domainsNone") : t("settings.me.domainsCount", { count: domains }),
+            ...countItem(domains, t("settings.me.domainsNone"), (count) => t("settings.me.domainsCount", { count })),
             body: <AllowedDomainList {...{ client, io }} onCount={setDomains} />,
           },
           {
             id: "secrets",
             title: "settings.secrets.title",
-            state: secrets === null ? null : secrets === 0 ? "unset" : "done",
-            value: secrets === null ? null : secrets === 0 ? t("settings.secrets.none") : t("settings.secrets.count", { count: secrets }),
+            ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
             body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />,
           },
           {
             id: "delegations",
             title: "settings.me.delegations",
-            state: delegations === null ? null : delegations === 0 ? "unset" : "done",
-            value: delegations === null ? null : t("settings.me.delegationsCount", { count: delegations }),
+            ...countItem(delegations, t("settings.me.delegationsCount", { count: 0 }), (count) => t("settings.me.delegationsCount", { count })),
             body: <Delegations {...{ client, io, frame, returnTo }} onCount={setDelegations} />,
           },
           {
             id: "teams",
             title: "settings.me.teams",
-            state: frame.teams === null ? null : frame.teams.length === 0 ? "unset" : "done",
-            value: frame.teams === null ? null : frame.teams.length === 0 ? t("settings.attention.noTeam") : frame.teams.map((team) => team.name).join(" ・ "),
+            ...countItem(teams?.length ?? null, t("settings.attention.noTeam"), () => (teams ?? []).map((team) => team.name).join(" ・ ")),
             body: <MyTeams client={client} io={io} frame={frame} />,
           },
           {
@@ -649,14 +647,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
   );
 
   useEffect(() => {
-    let alive = true;
-    void linkLogin.resume().then(
-      (next) => alive && settle(next),
-      () => alive && setNote("screens.me.failed"),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(linkLogin.resume(), settle, () => setNote("screens.me.failed"));
   }, [linkLogin, settle, setNote]);
 
   const run = async (send: () => Promise<void>) => {
@@ -812,44 +803,6 @@ export function Delegations({ client, io, frame, returnTo, onCount }: Delegation
   const active = rows === null ? null : rows.filter((d) => d.state === "active").length;
   useEffect(() => onCount?.(active), [active, onCount]);
   const lostActive = lost !== null && (rows ?? []).some((d) => d.delegation_id === lost && d.state === "active");
-  let list;
-  if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
-  else if (read.kind === "offline") list = <p className="nd-note">{t("state.offlineNotCached")}</p>;
-  else if (rows === null) {
-    list = (
-      <div role="alert">
-        <p>{t(reasonKey("unavailable"))}</p>
-        <Button onClick={read.reload}>{t("common.retry")}</Button>
-      </div>
-    );
-  } else if (rows.length === 0) list = <p className="nd-note">{t("screens.me.delegations.empty")}</p>;
-  else {
-    list = (
-      <ul className="nd-queue">
-        {rows.map((d) => (
-          <li key={d.delegation_id} data-delegation={d.delegation_id}>
-            <span>{d.client_name}</span>
-            <StatusBadge tone={DELEGATION_STATES[d.state].tone} labelKey={DELEGATION_STATES[d.state].key} />
-            <span className="nd-note">
-              {t(KIND_KEYS[d.kind])}・{d.project_ids.map((p) => projectNameOf(frame, p)).join("・")}
-            </span>
-            <span className="nd-note">
-              {t("screens.me.delegations.expires")} <TimeText iso={d.expires_at} mode="absolute" />
-            </span>
-            <span className="nd-note">
-              {t("screens.me.delegations.lastUsed")}{" "}
-              {d.last_used_at === null ? t("screens.me.delegations.unused") : <TimeText iso={d.last_used_at} mode="relative" />}
-            </span>
-            {d.state === "active" ? (
-              <Button needsConnection={!online} disabled={busy} onClick={() => setRevoking(d)}>
-                {t("screens.me.delegations.revoke")}
-              </Button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    );
-  }
 
   return (
     <section data-part="delegations">
@@ -869,7 +822,33 @@ export function Delegations({ client, io, frame, returnTo, onCount }: Delegation
           {t("screens.me.delegations.issue")}
         </Button>
       )}
-      {list}
+      <ReadList read={read} emptyKey="screens.me.delegations.empty">
+        {(rows) => (
+          <ul className="nd-queue">
+            {rows.map((d) => (
+              <li key={d.delegation_id} data-delegation={d.delegation_id}>
+                <span>{d.client_name}</span>
+                <StatusBadge tone={DELEGATION_STATES[d.state].tone} labelKey={DELEGATION_STATES[d.state].key} />
+                <span className="nd-note">
+                  {t(KIND_KEYS[d.kind])}・{d.project_ids.map((p) => projectNameOf(frame, p)).join("・")}
+                </span>
+                <span className="nd-note">
+                  {t("screens.me.delegations.expires")} <TimeText iso={d.expires_at} mode="absolute" />
+                </span>
+                <span className="nd-note">
+                  {t("screens.me.delegations.lastUsed")}{" "}
+                  {d.last_used_at === null ? t("screens.me.delegations.unused") : <TimeText iso={d.last_used_at} mode="relative" />}
+                </span>
+                {d.state === "active" ? (
+                  <Button needsConnection={!online} disabled={busy} onClick={() => setRevoking(d)}>
+                    {t("screens.me.delegations.revoke")}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ReadList>
       {issuing ? <IssueDialog frame={frame} now={io.clock.epochMs()} onIssue={(values) => issue(values)} onClose={() => setIssuing(false)} /> : null}
       {asked === null ? null : (
         <AskConfirm
@@ -968,11 +947,8 @@ export function IssuedDialog({ issued, onClose }: { issued: Issued; onClose: () 
   const [copied, setCopied] = useState(false);
   useUnsaved(true);
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
-    dialog.querySelector<HTMLElement>("button")?.focus();
+    openModal(ref.current);
+    ref.current?.querySelector<HTMLElement>("button")?.focus();
   }, []);
   const copy = (token: string) =>
     void navigator.clipboard?.writeText(token).then(

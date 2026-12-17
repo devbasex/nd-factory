@@ -13,7 +13,7 @@ import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
 // 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
-// ヘッダーのベル・会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
+// 会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
@@ -184,6 +184,23 @@ function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellConte
   });
 }
 
+// キューの項目を持つコンテナの今の会話と、その項目（実行があれば実行の詳細、無ければキュー）を開く URL。一覧に出す会話が無ければ null
+function conversationOfQueue(
+  own: readonly ListedSession[],
+  { machine_id, session_id, repo, issue }: Pick<QueueFailure, "machine_id" | "session_id" | "repo" | "issue">,
+): Pick<BellItem, "session" | "machine" | "to" | "sessionKey" | "place"> | null {
+  const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
+  const found = own.find(({ row }) => row === current);
+  if (found === undefined) return null;
+  return {
+    session: found.name,
+    machine: found.machine.name,
+    to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
+    sessionKey: found.key,
+    place: placeOf(found),
+  };
+}
+
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
   return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem }): BellItem[] => {
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
@@ -194,20 +211,15 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
     // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ。dismissed_items は、前の版が端末に残した写しには無い
     const item = run === null ? planned : null;
     if (item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true) return [];
-    const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
-    const found = own.find(({ row }) => row === current);
-    if (found === undefined) return [];
+    const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
+    if (conversation === null) return [];
     return [
       {
         kind: interrupted === null ? "failure" : "interrupted",
         key: `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`,
         title: `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
-        session: found.name,
-        machine: found.machine.name,
+        ...conversation,
         since,
-        to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
-        sessionKey: found.key,
-        place: placeOf(found),
         about: interrupted === null ? { type: "failure", reason, run, item } : { type: "interrupted", cause: interrupted, continueProblem, run, item },
       },
     ];
@@ -219,21 +231,16 @@ function queueAskingItems(asking: readonly QueueAsking[], known: readonly Approv
   return asking.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, since }): BellItem[] => {
     const entry = { issue, repo: repo ?? "-" };
     if (known.some((row) => row.place?.machine_id === machine_id && row.place.container_id === session_id && isSameApproval(entry, row))) return [];
-    const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
-    const found = own.find(({ row }) => row === current);
-    if (found === undefined) return [];
+    const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
+    if (conversation === null) return [];
     return [
       {
         kind: "approval",
         key: `queue:${machine_id}/${session_id}/${repo ?? ""}${name}`,
         // リリースの確認は Issue を持たないので、リポジトリと出すバージョンの種類を出す
         title: issue === null ? `${repo ?? ""} ${name}`.trim() : `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
-        session: found.name,
-        machine: found.machine.name,
+        ...conversation,
         since,
-        to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
-        sessionKey: found.key,
-        place: placeOf(found),
         about: { type: "queue", reason, release: issue === null },
       },
     ];
@@ -268,7 +275,7 @@ const startedAt = ({ since }: Pick<BellItem, "since">): number => (since === nul
 export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">): number => startedAt(a) - startedAt(b);
 
 /**
- * ベルの一覧。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
+ * 「承認待ち・問い合わせ」に並べるもの。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
  * PC で画面からの回答を許していない開発コンテナのものは出さない
  */
@@ -301,7 +308,7 @@ export function bellItems({ rows, machines, containers, failures, asking, settle
 }
 
 /**
- * 一覧の行の状態に、ベルに並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。
+ * 一覧の行の状態に、「承認待ち・問い合わせ」に並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。
  * 止まったコンテナの会話は、中断した実行があっても停止中のままにする（起動中の数に入れない）
  */
 export function withAttention(rows: readonly ListedSession[], items: readonly BellItem[] | null): readonly ListedSession[] {

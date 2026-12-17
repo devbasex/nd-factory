@@ -21,7 +21,7 @@ function build(settings: Settings) {
 
 type Statement = { Action: string | string[]; Effect: string; Resource: unknown; Condition?: { StringEquals: Record<string, string | string[]> } };
 
-describe("確かめのロール", () => {
+describe("確認のロール", () => {
   const { stack, template } = build(SETTINGS);
   const all = Object.entries(resources(template));
   const [roleId, role] = all.find(([, r]) => r.Type === "AWS::IAM::Role" && r.Properties?.RoleName === "acme-test-check")!;

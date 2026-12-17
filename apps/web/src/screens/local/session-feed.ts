@@ -6,7 +6,8 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { askingOf, failuresOf, isInterrupted, type QueueAsking, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
@@ -52,7 +53,7 @@ export type SessionFeed = {
   failedAt: number | null;
   // 下端の帯に出す今の値。今の値が分からなければ null
   facts: BarFacts | null;
-  // ヘッダーのベルに並べる、自分の対応を待つもの。読めていなければ null
+  // 「承認待ち・問い合わせ」に並べ、入口の件数にする、自分の対応を待つもの。読めていなければ null
   bell: readonly BellItem[] | null;
   reload: () => void;
 };
@@ -127,30 +128,16 @@ function useTeamPlaces({ client, io, online, teams, projects }: FeedSource, tick
   const attempt = repositories === null ? tick : 0;
   useEffect(() => {
     if (projects === null || !online) return;
-    let alive = true;
-    void readRepositories(client, projects).then(
-      (read) => {
-        if (alive && read !== null) setRepositories(read);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(readRepositories(client, projects), (read) => {
+      if (read !== null) setRepositories(read);
+    });
     // 端末のデータを開くと途中の送信が止まるので、開いた後にも読み直す
   }, [client, projects, online, device, attempt]);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("team-places", STATE_TARGET).then(
-      (found) => {
-        if (alive && found.kind === "value") setStored(found.value as TeamPlaces);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.readSnapshot("team-places", STATE_TARGET), (found) => {
+      if (found.kind === "value") setStored(found.value as TeamPlaces);
+    });
   }, [device]);
   useEffect(() => {
     if (device === null || teams === null || projects === null || repositories === null) return;
@@ -199,12 +186,7 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
   const view = useScreenRead(spec, client, io);
   const { reload } = view;
   useVisibleReload(reload, io);
-  const first = useRef(ids);
-  useEffect(() => {
-    if (first.current === ids) return;
-    first.current = ids;
-    reload();
-  }, [ids, reload]);
+  useReloadOnChange(ids, reload);
   // 読み直すたびに中身の同じ新しい配列が来るので、中身が変わったときだけ値を替える（枠を描き直し続けないため）
   const rows = ids === null ? null : valueOf(view);
   const key = rows === null ? null : JSON.stringify(rows);
@@ -333,7 +315,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
   const settled = useSettledApprovals(approvals);
   const { running: queueRunning, interrupted, failures, asking } = useQueues(client, containers, online);
-  // 答えた後に、一覧・ベル・会話から一度に消えるよう、待っている承認も読み直す
+  // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
   const reloadAll = useCallback(() => {
     reload();
     reloadApprovals();
@@ -349,7 +331,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
     const withoutSession = containersWithoutSession(source);
     const bell =
       value === null ? null : bellItems({ rows: listed, machines, containers, failures, asking, settled, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
-    // 一覧の要対応は、ベルに並ぶものと同じ値で決める
+    // 一覧の要対応は、「承認待ち・問い合わせ」に並ぶものと同じ値で決める
     const rows = withAttention(listed, bell);
     return {
       kind,

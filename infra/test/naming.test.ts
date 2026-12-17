@@ -131,6 +131,7 @@ describe("appResourceNames", () => {
   it("GitHub の仲介の関数と秘密の入れ物の名前", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
       githubIdpFunction: "acme-test-github-idp",
+      cloudOidcFunction: "acme-test-cloud-oidc",
       githubSecret: "acme/test/github-oauth",
     });
   });

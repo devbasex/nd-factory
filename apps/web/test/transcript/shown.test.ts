@@ -12,7 +12,7 @@ const id = () => `u-${(next += 1)}`;
 const human = (text: string) => JSON.stringify({ type: "user", uuid: id(), message: { role: "user", content: text } });
 const part = (messageId: string, block: object) => JSON.stringify({ type: "assistant", uuid: id(), message: { id: messageId, model: "m", content: [block] } });
 const thinking = (messageId: string, text = "") => part(messageId, { type: "thinking", thinking: text });
-const toolUse = (messageId: string, callId: string) => part(messageId, { type: "tool_use", id: callId, name: "Bash", input: { command: "ls" } });
+const toolUse = (messageId: string, callId: string, name = "Bash") => part(messageId, { type: "tool_use", id: callId, name, input: {} });
 const toolResult = (callId: string) => JSON.stringify({ type: "user", uuid: id(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: callId, content: "見本: 結果" }] } });
 const text = (messageId: string, body: string) => part(messageId, { type: "text", text: body });
 const record = (type: string, extra: object = {}) => JSON.stringify({ type, uuid: id(), ...extra });
@@ -50,8 +50,9 @@ describe("shownUnits の既定（切り替えを入れていない）", () => {
     expect(units.filter((unit) => unit.kind === "internal").length).toBeGreaterThan(14 * 6);
     const shown = shownUnits(units, false);
     const withoutRecords = fold(lines.filter((line) => classifyLine(sourceLines([line])[0]!).kind !== "internal" && !line.includes('"type":"thinking"')));
-    expect(shown.map((unit) => unit.kind)).toEqual(withoutRecords.map((unit) => unit.kind));
-    expect(shown.length).toBe(14 * (1 + 6 + 1) + 3 * 3);
+    expect(shown.map((unit) => unit.kind)).toEqual(shownUnits(withoutRecords, false).map((unit) => unit.kind));
+    // 6 回のツールの実行は 1 つにまとまる
+    expect(shown.length).toBe(14 * (1 + 1 + 1) + 3 * 3);
   });
 
   it("内部の行と思考は出ず、会話の発言・ツールの実行・裏の作業の知らせ・エラーと警告の system の行は今のまま出る", () => {
@@ -59,9 +60,9 @@ describe("shownUnits の既定（切り替えを入れていない）", () => {
     expect(shown.some((unit) => unit.kind === "internal")).toBe(false);
     expect(thinkings(shown)).toEqual([]);
     const kinds = new Set(shown.map((unit) => unit.kind));
-    expect([...kinds].sort()).toEqual(["assistant", "human", "system", "task_notice"]);
+    expect([...kinds].sort()).toEqual(["assistant", "human", "system", "task_notice", "tool_group"]);
     expect(shown.filter((unit) => unit.kind === "system").map((unit) => unit.kind === "system" && unit.level)).toEqual(["error", "warning", "error", "warning", "error", "warning"]);
-    const tools = shown.flatMap((unit) => (unit.kind === "assistant" ? unit.blocks.filter((block) => block.type === "tool_use") : []));
+    const tools = shown.flatMap((unit) => (unit.kind === "tool_group" ? unit.units.flatMap((inner) => inner.blocks) : []));
     expect(tools).toHaveLength(14 * 6);
     expect(tools.every((block) => block.type === "tool_use" && block.result !== null)).toBe(true);
   });
@@ -87,6 +88,44 @@ describe("shownUnits の既定（切り替えを入れていない）", () => {
     const summary = JSON.stringify({ type: "user", uuid: id(), isCompactSummary: true, message: { role: "user", content: "見本: 要約" } });
     const shown = shownUnits(fold([boundary, record("attachment"), summary]), false);
     expect(shown).toEqual([expect.objectContaining({ kind: "compact", summary: "見本: 要約", source: { lines: [0, 2] } })]);
+  });
+});
+
+describe("shownUnits のツールの実行のまとめ（#1035）", () => {
+  // 単位の種類と、まとまりの中のツールの名前
+  const outline = (units: readonly DisplayUnit[]) =>
+    units.map((unit) => {
+      if (unit.kind === "tool_group") return unit.units.flatMap((inner) => inner.blocks.map((block) => (block.type === "tool_use" ? block.name : block.type)));
+      if (unit.kind === "assistant") return unit.blocks.map((block) => (block.type === "tool_use" ? block.name : block.type)).join("+");
+      return unit.kind;
+    });
+
+  it("応答をまたいで続いた実行が 1 つにまとまり、返事の文は外に残って区切りになる", () => {
+    const units = fold([human("見本"), text("m1", "調べる"), toolUse("m1", "c1"), toolResult("c1"), record("mode"), toolUse("m2", "c2", "Read"), toolResult("c2"), text("m3", "分かった"), toolUse("m3", "c3")]);
+    expect(outline(shownUnits(units, false))).toEqual(["human", "text", ["Bash", "Read"], "text", ["Bash"]]);
+  });
+
+  it("サブエージェント・問い・人の発言・エラーは、まとめに入らず区切りになる", () => {
+    const lines = [toolUse("m1", "c1"), toolUse("m1", "c2", "Agent"), toolUse("m1", "c3"), toolUse("m2", "c4", "Task"), toolUse("m3", "c5"), toolUse("m4", "c6", "AskUserQuestion"), toolUse("m5", "c7"), human("見本"), toolUse("m6", "c8"), system("api_error", "error"), toolUse("m7", "c9")];
+    expect(outline(shownUnits(fold(lines), false))).toEqual([["Bash"], "Agent", ["Bash"], "Task", ["Bash"], "AskUserQuestion", ["Bash"], "human", ["Bash"], "system", ["Bash"]]);
+  });
+
+  it("分けた単位の鍵は重ならず、実行が続いてもまとまりの鍵は変わらない", () => {
+    const lines = [text("m1", "調べる"), toolUse("m1", "c1"), text("m1", "続ける"), toolUse("m1", "c2")];
+    const before = shownUnits(fold(lines), false).map((unit) => unit.key);
+    expect(new Set(before).size).toBe(4);
+    expect(shownUnits(fold([...lines, toolUse("m2", "c3")]), false).map((unit) => unit.key)).toEqual(before);
+  });
+
+  it("文と問いの間にツールの実行があって分けても、文の単位に、問いのある応答だという印が残る", () => {
+    const [body] = shownUnits(fold([text("m1", "#108 の件"), toolUse("m1", "c1"), toolUse("m1", "c2", "AskUserQuestion")]), false);
+    expect(body).toMatchObject({ kind: "assistant", asks: true, blocks: [{ type: "text" }] });
+  });
+
+  it("サブエージェントの会話の中の実行もまとまる", () => {
+    const side = (line: string) => JSON.stringify({ ...JSON.parse(line), isSidechain: true, agentId: "a1" });
+    const [shown] = shownUnits(fold([side(toolUse("s1", "c1")), side(toolUse("s2", "c2"))]), false);
+    expect(shown?.kind === "sidechain" && outline(shown.units)).toEqual([["Bash", "Bash"]]);
   });
 });
 

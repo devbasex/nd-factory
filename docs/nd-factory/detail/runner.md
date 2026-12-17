@@ -26,7 +26,7 @@ covers:
 | --- | --- |
 | 承認する | `ndf --output-format=json run <番号> --approve --detach`。番号は 1 つだけ |
 | 却下する | `ndf --output-format=json run <番号> --reject=<理由> --detach`。番号は 1 つだけ。理由まで 1 つの引数にする |
-| リリースの確認に答える | `ndf supervisor --ask=<文>`。1 回だけ打つ（[リリースの確認](decisions.md#リリースの確認)） |
+| リリースの確認と、キューだけにある承認待ちに答える | `ndf supervisor --ask=<文>`。1 回だけ打つ（[リリースの確認](decisions.md#リリースの確認)・[キューの承認待ちを依頼にする](decisions.md#キューの承認待ちを依頼にする)） |
 | `ndf ask` の質問を読む・回答する | `ndf --output-format=json ask list` と `ask answer <ID>`（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)） |
 | 進みを読む | `ndf run --status`。1 回でリポジトリの全部の Issue を読み、出力は JSON だけである |
 | キューを読む・上限を伝える | `ndf supervisor --status` と `ndf supervisor --concurrency <数> --detach`（[同時実行の上限](#同時実行の上限)） |
@@ -72,7 +72,7 @@ NDF は、コンテナの認証ボリュームの `gh` のログインを使う�
 | 打ったのに、同じ承認をまだ待っている | 1 分空けて、3 回まで打つ。それでも待っていれば `launch_failed` を返す |
 | コンテナが動いていない・クローンの `origin` が答えのリポジトリと違う | 打たずに `launch_failed` を返す |
 
-記録は新しい順に 200 件まで残す。起き直した後も、打つ回数の上限を守るためである。リリースの確認の答えは、打ち直すと同じ要望が重なるので 1 回だけ打つ。
+記録は新しい順に 200 件まで残す。起き直した後も、打つ回数の上限を守るためである。リリースの確認とキューだけにある承認待ちの答え（`ndf supervisor --ask`）は、打ち直すと同じ要望が重なるので 1 回だけ打つ。
 
 ## だれの答えを打つか
 

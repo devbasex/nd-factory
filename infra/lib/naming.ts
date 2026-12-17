@@ -81,6 +81,8 @@ export function appResourceNames(s: Naming) {
     githubAppClientSecret: secretName(s, "github-app-client-secret"),
     githubAppPrivateKey: secretName(s, "github-app-private-key"),
     githubIdpFunction: resourceName(s, "github-idp"),
+    // クラウドの 1 時間の証明の発行者の公開の端点の関数（apps/api/src/entries/cloud-oidc-fn.ts）
+    cloudOidcFunction: resourceName(s, "cloud-oidc"),
     // 通知を送る関数・Web Push の VAPID の秘密鍵の器・通知先の値を置く器の名前の頭（器は api-fn が通知先ごとに作る）
     notifyFunction: resourceName(s, "notify-fn"),
     webPushPrivateKey: secretName(s, "web-push-private-key"),

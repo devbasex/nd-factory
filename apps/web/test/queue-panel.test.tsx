@@ -84,7 +84,6 @@ describe("状態の種類ごとの表示", () => {
     const { host } = render(<QueuePanelBody queue={two} receivedAt={null} halted={false} search="" now={NOW} />, createI18n(locale, "UTC", () => NOW));
     expect(host.querySelector('section[data-group="human_work"]')?.getAttribute("aria-label")).toBe(human);
     expect([groupOf(host, "acme-app/#1"), groupOf(host, "acme-app/#2")]).toEqual(["human_work", "other"]);
-    expect(textOf(host, "acme-app/#1")).toContain("実機で確かめる");
     expect(textOf(host, "acme-app/#2")).toContain(conditions);
   });
 
@@ -500,6 +499,21 @@ describe("1 件 2 行の一覧と、詳細の理由（#950）", () => {
   });
 
   it.each([
+    ["ja", "確認すること 1 件", "リリース（patch）"],
+    ["en", "1 thing to check", "Release (patch)"],
+  ] as const)("確認の文は 1 件でも一覧に出さず実行の詳細で読め、リリースの行は何の行か分かる名前で出す（%s。#992）", (locale, count, release) => {
+    const queue = queueOf({ items: [item("#2", "human_work", { title: "画面を直す", reason: "human: 実機で押す" }), { ...item("patch", "asking"), kind: "release" }] });
+    const i18n = createI18n(locale, "UTC", () => NOW);
+    const { host } = render(body(queue), i18n);
+    expect(host.querySelector('[data-entry="acme-app/#2"] [data-line="summary"]')?.textContent?.trim()).toBe(count);
+    expect(host.innerHTML).not.toContain("実機で押す");
+    expect(conditions(detail(queue, "#2"))).toEqual(["実機で押す"]);
+    expect(host.querySelector('[data-entry="acme-app/patch"] [data-line="title"]')?.textContent?.trim()).toBe(release);
+    const opened = render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="patch" search="" />, i18n).host;
+    expect(opened.querySelector("h3")?.textContent?.trim()).toBe(release);
+  });
+
+  it.each([
     ["条件が複数", "human_work", `human: 360 px / 1280 px で見る / human: {{null}} / human: 実機で押す（理由: {{null}}）。${GUIDE}`, ["360 px / 1280 px で見る", "実機で押す（理由: ）"]],
     ["印の無い条件", "human_work", `実機で見る / 写しを貼る。${GUIDE}`, ["実機で見る", "写しを貼る"]],
     ["箇条書き", "verifying", "満たせなかった条件:\n- [ ] human: 実機で見る\n- human: 写しを貼る", ["実機で見る", "写しを貼る"]],
@@ -516,15 +530,16 @@ describe("1 件 2 行の一覧と、詳細の理由（#950）", () => {
     expect(conditions(host)).toEqual([]);
   });
 
-  it("完了・中断・前工程待ち・待機中だけを閉じて始め、値の更新で開閉が変わらない", () => {
+  it("マージ後の確認待ち・中断・待機中・前工程待ち・完了だけを見出しと件数で閉じて始め、値の更新で開閉が変わらない", () => {
     const items = ["running", "queued", "blocked", "done", "stuck", "human_work"].map((result, i) => item(`#${i + 1}`, result));
     const runs = [run(9, "lost")];
     const { host, rerender } = render(body(queueOf({ items, runs })));
     const folds = () => [...host.querySelectorAll("details")].map((d) => [d.closest("section")?.getAttribute("data-group"), d.open]);
-    expect(folds()).toEqual([["paused", false], ["waiting", false], ["blocked", false], ["done", false]]);
+    expect(folds()).toEqual([["human_work", false], ["paused", false], ["waiting", false], ["blocked", false], ["done", false]]);
+    expect(host.querySelector('section[data-group="human_work"] summary')?.textContent).toBe("マージ後の確認待ち 1");
     click(host.querySelector('section[data-group="done"] summary'));
     rerender(body(queueOf({ items: [...items, item("#7", "done")], runs })));
-    expect(folds()).toEqual([["paused", false], ["waiting", false], ["blocked", false], ["done", true]]);
+    expect(folds()).toEqual([["human_work", false], ["paused", false], ["waiting", false], ["blocked", false], ["done", true]]);
     expect(host.querySelector('section[data-group="done"] summary')?.textContent).toBe("完了 2");
   });
 
@@ -589,9 +604,9 @@ describe("マージ後の確認待ち（#984）", () => {
   it.each([
     ["ja", "マージ後の確認待ち 1", "開発は済んでいます。実機などでの確認が残っています。急ぎの対応は必要ありません"],
     ["en", "Awaiting post-merge checks 1", "Development is done. Checks such as on a real device remain. No urgent action is needed"],
-  ] as const)("見出しは確認だけが残ると分かる名前で、下に急ぎでないと 1 行添える（%s）", (locale, heading, note) => {
+  ] as const)("見出しは確認だけが残ると分かる名前で、開くと急ぎでないと 1 行添える（%s）", (locale, heading, note) => {
     const section = panel(locale).querySelector('section[data-group="human_work"]')!;
-    expect(section.querySelector("h3")?.textContent).toBe(heading);
+    expect(section.querySelector("summary")?.textContent).toBe(heading);
     expect(section.querySelector('[data-part="group-note"]')?.textContent).toBe(note);
   });
 

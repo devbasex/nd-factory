@@ -1,7 +1,8 @@
 import { approvalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { describe, expect, it } from "vitest";
+import { cut } from "../src/approvals.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { askOf, readAsks } from "../src/session-asks.ts";
+import { answerAsk, askOf, readAsks } from "../src/session-asks.ts";
 
 // `ndf ask` の質問を読み、依頼の資料にする（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）
 
@@ -87,5 +88,27 @@ describe("readAsks", () => {
     expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual([]);
     expect(await readAsks(async () => json(1, {}), "/work/web")).toBeNull();
     expect(await readAsks(async () => ({ code: 0, stdout: "壊れた出力", stderr: "" }), "/work/web")).toBeNull();
+  });
+});
+
+// 現状固定: 回答が効かなかったときに、人へ見せる理由の文
+describe("answerAsk", () => {
+  const answer = { question_id: "0123456789abcdef0123456789abcdef", option: "足す", note: null, by: "acme" };
+
+  it.each([
+    ["打てた", json(0, {}), { state: "ok", text: null }],
+    ["先に閉じていた", json(1, { summary: "止めた", cause: { kind: "precondition", detail: "取り下げ済み" } }), { state: "closed", text: "取り下げ済み" }],
+    ["要約だけがある", json(1, { summary: "止めた" }), { state: "failed", text: "止めた" }],
+    ["理由が読めない", { code: 3, stdout: "壊れた出力", stderr: "" }, { state: "failed", text: "ndf が終了コード 3 で終わった" }],
+    ["理由が長い", json(1, { summary: "あ".repeat(3_000) }), { state: "failed", text: cut("あ".repeat(3_000), 2_000) }],
+  ])("%s", async (_name, result, expected) => {
+    expect(await answerAsk(async () => result, "/work/web", answer)).toEqual(expected);
+  });
+
+  it.each([
+    ["ETIMEDOUT", "ndf が時間内に戻らなかった"],
+    ["ENOENT", "ndf を起動できなかった"],
+  ])("%s で投げたら打てなかったことにする", async (code, text) => {
+    expect(await answerAsk(async () => Promise.reject(Object.assign(new Error(code), { code })), "/work/web", answer)).toEqual({ state: "failed", text });
   });
 });

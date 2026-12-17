@@ -1971,12 +1971,24 @@
                     "name": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "shared_document_repository": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
                     "project_id",
                     "team_id",
-                    "name"
+                    "name",
+                    "shared_document_repository"
                   ],
                   "additionalProperties": false
                 }
@@ -2151,6 +2163,17 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "shared_document_repository": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "version": {
                     "type": "integer",
                     "minimum": 1,
@@ -2207,11 +2230,98 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
-                  "shared_document_repository": {
+                  "cloud_federation": {
                     "anyOf": [
                       {
-                        "type": "string",
-                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                        "type": "object",
+                        "properties": {
+                          "issuer": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "subject": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "aws": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "role_arn": {
+                                    "type": "string",
+                                    "maxLength": 600,
+                                    "pattern": "^arn:aws:iam::\\d{12}:role\\/(?:[\\x21-\\x7e]+\\/)?[\\w+=,.@-]{1,64}$"
+                                  },
+                                  "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                      "always",
+                                      "ask"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "role_arn",
+                                  "delivery"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "gcp": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "maxLength": 300,
+                                    "pattern": "^\\/\\/iam\\.googleapis\\.com\\/projects\\/\\d+\\/locations\\/global\\/workloadIdentityPools\\/[a-z0-9-]{4,32}\\/providers\\/[a-z0-9-]{4,32}$"
+                                  },
+                                  "service_account": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 254,
+                                        "pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                      "always",
+                                      "ask"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "service_account",
+                                  "delivery"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "issuer",
+                          "subject",
+                          "aws",
+                          "gcp"
+                        ],
+                        "additionalProperties": false
                       },
                       {
                         "type": "null"
@@ -2223,10 +2333,11 @@
                   "project_id",
                   "team_id",
                   "name",
+                  "shared_document_repository",
                   "version",
                   "transfer",
                   "running_sessions",
-                  "shared_document_repository"
+                  "cloud_federation"
                 ],
                 "additionalProperties": false
               }
@@ -7691,6 +7802,7 @@
                         "other",
                         "issue_request",
                         "release",
+                        "release_pull",
                         "ask"
                       ]
                     },
@@ -7984,6 +8096,7 @@
                       "other",
                       "issue_request",
                       "release",
+                      "release_pull",
                       "ask"
                     ]
                   },
@@ -8340,6 +8453,16 @@
                                 "type": "null"
                               }
                             ]
+                          },
+
+                          "version": {
+                            "type": "string",
+                            "maxLength": 64
+                          },
+
+                          "on_github": {
+                            "type": "string",
+                            "maxLength": 2000
                           },
 
                           "behavior_change": {
@@ -13679,6 +13802,19 @@
                       ]
                     },
 
+                    "short_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 999999999
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+
                     "repository_facts": {
                       "anyOf": [
                         {
@@ -14140,6 +14276,7 @@
                     "repository",
                     "branch",
                     "name",
+                    "short_id",
                     "repository_facts",
                     "consultation",
                     "state",
