@@ -30,7 +30,7 @@ function switchOver(world: LocalWorld, from: string, to: string, hour: number, l
 /** 画面から始めたセッションのコンテナ */
 const container = (session_id: string, state: "running" | "stopped") => ({
   ...{ machine_id: newWorld().machine["machine_id"], session_id, state, project_id: "prj_01935b4e-7c2a-7d10-8f3e-000000000a01", repository: "acme/web", branch: null, name: null },
-  ...{ repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, step: null, problem: null, unsaved: null },
+  ...{ short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, step: null, problem: null, unsaved: null },
   ...{ created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z" },
 });
 
