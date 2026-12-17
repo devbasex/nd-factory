@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
+import { openModal } from "../../ui/open-modal.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
@@ -96,9 +97,7 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
 
   useEffect(() => {
     const previous = document.activeElement;
-    // showModal の無い環境では open の属性で出す
-    if (typeof dialog.current?.showModal === "function") dialog.current.showModal();
-    else dialog.current?.setAttribute("open", "");
+    openModal(dialog.current);
     input.current?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();

@@ -4,6 +4,15 @@ import { formatDateTime, formatRelative } from "../i18n/format.ts";
 
 export type TimeTextProps = { iso: string; mode: "relative" | "absolute" };
 
+/** 行に添える、どれだけ前かの注記 */
+export function TimeNote({ iso }: { iso: string }) {
+  return (
+    <span className="nd-note">
+      <TimeText iso={iso} mode="relative" />
+    </span>
+  );
+}
+
 const REDRAW_MS = 60_000;
 
 export function TimeText({ iso, mode }: TimeTextProps) {

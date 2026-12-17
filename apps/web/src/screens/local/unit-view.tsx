@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
 import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
@@ -240,11 +240,7 @@ export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Pr
       </div>
       {at === null && copyText === null && !hasSource ? null : (
         <div className="nd-unit-foot">
-          {at === null ? null : (
-            <span className="nd-note">
-              <TimeText iso={at} mode="relative" />
-            </span>
-          )}
+          {at === null ? null : <TimeNote iso={at} />}
           {copyText === null ? null : <CopyButton text={copyText} labelKey="copy.message" />}
           {hasSource ? <SourceView source={source} sources={sources} /> : null}
         </div>

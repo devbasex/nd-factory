@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type SessionDocumentPlace, type SessionInstruction, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, SESSION_NUMBER_ENTRIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
@@ -441,6 +441,29 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
     const project = projects.get(project_id);
     if (seatless.has(session_id) || project === undefined || project.current_team_id !== team_id) return [];
     return [{ session_id, place: documentPlaceOf(webOrigin, team_id, project) }];
+  });
+}
+
+// 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
+const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
+
+// 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（machines.md の「短いセッション ID」）。
+// 持ち主の席が無いチームのセッションと、番号の無いセッションは返さず、一覧にも載せない
+export async function sessionNumberLists(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionNumbersOf[]> {
+  const machines = (await readOwnerMachines(db, userId)).filter((m) => m.state !== "deleted");
+  const all = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id))))
+    .flat()
+    .flatMap((row) => (row.short_id === undefined || row.state === "deleting" ? [] : [{ row, shortId: row.short_id }]))
+    .sort((a, b) => b.shortId - a.shortId);
+  const own = all.filter(({ row }) => row.machine_id === machineId && isActive(row));
+  const seatless = await seatlessSessions(db, userId, own.map(({ row }) => row));
+  return own.flatMap(({ row, shortId }) => {
+    if (seatless.has(row.session_id)) return [];
+    const sessions = all
+      .filter((other) => other.row.session_id !== row.session_id && numberGroupOf(other.row) === numberGroupOf(row))
+      .slice(0, SESSION_NUMBER_ENTRIES_MAX)
+      .map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state }));
+    return [{ session_id: row.session_id, numbers: { short_id: shortId, sessions } }];
   });
 }
 

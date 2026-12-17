@@ -17,7 +17,7 @@ import {
   sameSession,
 } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
-import { DB_NAME, type DeviceDb } from "../offline/db.ts";
+import { DB_NAME, type DeviceDb, withDeviceDb } from "../offline/db.ts";
 import type { LoginStore } from "../offline/login-store.ts";
 import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
@@ -235,12 +235,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
     log: d.log,
     async discardable() {
       if (!(await dbExists())) return [];
-      const db = await openDb();
-      try {
-        return [...(await db.getAllKeys("outbox")), ...(await db.getAllKeys("held"))].map(String);
-      } finally {
-        db.close();
-      }
+      return await withDeviceDb(openDb, async (db) => [...(await db.getAllKeys("outbox")), ...(await db.getAllKeys("held"))].map(String));
     },
   };
 }

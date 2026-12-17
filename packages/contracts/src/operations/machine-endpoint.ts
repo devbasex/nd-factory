@@ -54,6 +54,9 @@ import {
   consultation,
   sessionInstructionKind,
   sessionProblem,
+  sessionContainerState,
+  sessionName,
+  sessionNumber,
   sessionQueue,
   sessionStep,
   sessionTitle,
@@ -503,6 +506,16 @@ export type SessionDocumentPlace = z.infer<typeof sessionDocumentPlace>;
 export const projectDocumentPlace = sharedDocumentPlace.extend({ repositories: z.array(githubRepo) });
 export type ProjectDocumentPlace = z.infer<typeof projectDocumentPlace>;
 
+// セッションのコンテナの中の AI に伝える、短いセッション ID（machines.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
+// 新しい番号から SESSION_NUMBER_ENTRIES_MAX 件まで。name は人が付けた名前で、付けていなければ null
+export const SESSION_NUMBER_ENTRIES_MAX = 100;
+export const sessionNumberEntry = z.object({ short_id: sessionNumber, name: sessionName.nullable(), repository: githubRepo, branch: branchName.nullable(), state: sessionContainerState });
+export type SessionNumberEntry = z.infer<typeof sessionNumberEntry>;
+export const sessionNumbers = z.object({ short_id: sessionNumber, sessions: z.array(sessionNumberEntry).max(SESSION_NUMBER_ENTRIES_MAX) });
+export type SessionNumbers = z.infer<typeof sessionNumbers>;
+const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
+export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
+
 export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
   // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
@@ -536,6 +549,8 @@ export const heartbeatResponse = z.object({
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
   // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
   dev_container_document_places: z.array(projectDocumentPlace).optional(),
+  // 動いているセッションごとの、短いセッション ID と一覧の全部。番号の無いセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
+  session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

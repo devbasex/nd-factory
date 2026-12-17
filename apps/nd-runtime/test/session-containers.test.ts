@@ -1485,7 +1485,6 @@ describe("共有文書の置き場（#862）", () => {
     expect((await stat(entry)).mode & 0o777).toBe(0o755);
     expect(await readFile(entry, "utf8")).toBe('#!/bin/sh\nexec node "/work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs" nd-doc "$@"\n');
   });
-
   it("ハートビートの応答の置き場を、動いているセッションへ置く。相談のセッションは載らないので置かない", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
@@ -1502,6 +1501,61 @@ describe("共有文書の置き場（#862）", () => {
     for (const { args, input } of given) expect([args.includes(NAMES.container), JSON.parse(input)]).toEqual([true, place("acme/shared")]);
     expect(server.invalid).toBe(0);
   });
+});
+
+describe("短いセッション ID の一覧（#989）", () => {
+  const RUNNING = [{ session_id: SES, state: "running" as const }];
+  const NUMBERS_FILE = "/opt/nd-session/session-numbers.json";
+  const numbers = (name: string | null) => ({ short_id: 12, sessions: [{ short_id: 3, name, repository: "acme/web", branch: null, state: "stopped" as const }] });
+  const calls = (docker: FakeDocker) => docker.calls.filter((c) => c.includes(NUMBERS_FILE));
+  const placed = (docker: FakeDocker) => docker.inputs.filter((c) => c.args.includes(NUMBERS_FILE)).map((c) => (c.input === "" ? null : (JSON.parse(c.input) as unknown)));
+
+  it("変わったときだけ root で置き直し、載らなくなれば消す。止まっているコンテナには触れない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    m.placeSessionNumbers([{ session_id: SES, numbers: numbers(null) }], [{ session_id: SES, state: "stopped" }]);
+    expect(calls(docker)).toEqual([]);
+    for (const name of [null, "ログインの改善", "ログインの改善"]) m.placeSessionNumbers([{ session_id: SES, numbers: numbers(name) }], RUNNING);
+    m.placeSessionNumbers([], RUNNING);
+    expect(placed(docker)).toEqual([numbers(null), numbers("ログインの改善"), null]);
+    expect(calls(docker)[0]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+    expect(calls(docker).at(-1)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", NUMBERS_FILE]);
+  });
+
+  it("置けなければ記録に残し、次に試し直す", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    const runner: CommandRunner = async (args, opts) => {
+      const result = await docker.runner(args, opts);
+      return fail && args.includes(NUMBERS_FILE) ? bad(1, "") : result;
+    };
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    const given = [{ session_id: SES, numbers: numbers(null) }];
+    m.placeSessionNumbers(given, RUNNING);
+    await vi.waitFor(() => expect(problems).toEqual(["session_numbers_not_placed"]));
+    fail = false;
+    m.placeSessionNumbers(given, RUNNING);
+    m.placeSessionNumbers(given, RUNNING);
+    expect(calls(docker)).toHaveLength(2);
+  });
+
+  it("ハートビートの応答の一覧を、動いているセッションへ置く", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    server.sessionNumbers = [{ session_id: SES, numbers: numbers("ログインの改善") }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => placed(docker).some((given) => given !== null));
+    expect(calls(docker).every((c) => c.includes(NAMES.container))).toBe(true);
+    expect(placed(docker).filter((given) => given !== null)).toEqual([numbers("ログインの改善")]);
+    expect(server.invalid).toBe(0);
+  });
+
 });
 
 /** 手元の tmux。無いマシンでは、設定を読ませるテストを飛ばす */
