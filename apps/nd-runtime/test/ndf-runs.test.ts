@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "../src/command.ts";
-import { githubRepoOf, readReleases, readRunApprovals } from "../src/ndf-runs.ts";
+import { githubRepoOf, readSupervisorApprovals, readRunApprovals } from "../src/ndf-runs.ts";
 
 let root: string;
 let repo: string;
@@ -149,17 +149,35 @@ describe("承認資料", () => {
   it("リリースの確認は、このリポジトリの項目だけを読む。材料の無い前の版でも、含む PR を出す", async () => {
     const asking = { kind: "release", name: "minor", repo, result: "asking", reason: "2.4.0 を出しますか", since: "v2.3.0", lines: 10, pulls: [{ number: 7, title: "直した" }] };
     const level_reason = { state: "known", text: "機能の追加" };
-    const read = async (...items: unknown[]) => await readReleases(returns(output(items)), repo);
+    const read = async (...items: unknown[]) => await readSupervisorApprovals(returns(output(items)), repo);
     const [release, ...others] = (await read({ kind: "issue" }, { ...asking, repo: "/work/other" }, { ...asking, level_reason })) ?? [];
     expect(others).toEqual([]);
-    expect(release).toMatchObject({ issue: null, step: "release", what: "2.4.0 を出しますか", level: "minor", pr: null, material: { level_reason, included_pulls: { state: "known", items: asking.pulls } } });
+    expect(release).toMatchObject({ issue: null, step: "release", what: "2.4.0 を出しますか", pr: null, reply: { approved: "MINOR で出す", rejected: "まだ出さない。理由: " }, material: { level_reason, included_pulls: { state: "known", items: asking.pulls } } });
     expect(release?.material).not.toHaveProperty("rollback");
     // 測った行の数だけが変わっても、同じ確認のまま。含む PR が増えたら別の確認になる
     expect((await read({ ...asking, level_reason, lines: 99 }))?.[0]?.digest).toBe(release?.digest);
     expect((await read({ ...asking, level_reason, pulls: [] }))?.[0]?.digest).not.toBe(release?.digest);
     // 引数を知らない版は「無い」、時間切れは「読めない」
-    expect(await readReleases(returns({ code: 2, stdout: TOO_OLD, stderr: "" }), repo)).toEqual([]);
-    expect(await readReleases(fails("ETIMEDOUT"), repo)).toBeNull();
+    expect(await readSupervisorApprovals(returns({ code: 2, stdout: TOO_OLD, stderr: "" }), repo)).toEqual([]);
+    expect(await readSupervisorApprovals(fails("ETIMEDOUT"), repo)).toBeNull();
+  });
+
+  it("キューだけにある承認待ち（Issue の承認と質問・リリースの PR の承認）も読み、「版上げ」をリリースにそろえる。GitHub の上で待つものは読まない（#1016）", async () => {
+    // 形は NDF 12.4.4 の `ndf supervisor --status` の項目（中身は作り物）
+    const pull = { version: "2.4.0", what: "本番へのリリース", pr: "https://github.com/acme/app/pull/31", pulls: ["https://github.com/acme/app/pull/30"], head: MERGE.head, into: "main へマージする", deploys_checked: [], risks: [] };
+    const releasePull = { kind: "release", name: "minor", repo, result: "asking", reason: "版上げの PR https://github.com/acme/app/pull/31 を本番へマージするか", approval: pull };
+    const approval = { kind: "issue", name: "#7", repo, result: "asking", reason: "本番へのマージを承認するか", title: "絞り込み", approval: MERGE };
+    const question = { kind: "issue", name: "#8", repo, result: "asking", reason: "閉じてよいか（理由: 版上げで済んだ）", title: "古い" };
+    const onGithub = { ...approval, name: "#9", approval: { ...MERGE, on_github: { how: "PR のレビューを待つ" } } };
+    const read = (await readSupervisorApprovals(returns(output([releasePull, approval, question, onGithub, { ...question, name: "#10", repo: "/work/other" }])), repo)) ?? [];
+    expect(read.map(({ issue, step, what, pr, reply }) => ({ issue, step, what, pr, reply }))).toEqual([
+      { issue: null, step: "release_pull", what: "リリースの PR #31（バージョン 2.4.0）を本番へマージするか", pr: 31, reply: { approved: "#31 を承認する", rejected: "#31 はまだ出さない。理由: " } },
+      { issue: 7, step: "approve_merge", what: "本番へのマージ", pr: null, reply: { approved: "#7 を承認する", rejected: "#7 を却下する。理由: " } },
+      { issue: 8, step: "supervisor_ask", what: "閉じてよいか（理由: リリースで済んだ）", pr: null, reply: { approved: "#8 を承認する", rejected: "#8 を却下する。理由: " } },
+    ]);
+    // 材料は、登録された承認と同じ承認資料の項目にする
+    expect(read[0]?.material).toMatchObject({ merge: { pulls: pull.pulls, head: pull.head }, unknown_fields: [] });
+    expect(read[2]?.material).toMatchObject({ summary: "閉じてよいか（理由: リリースで済んだ）" });
   });
 
   // NDF 12.4.4 の `ndf supervisor --status` の、リリースの PR の承認待ちの項目の形（中身は作り物）
@@ -174,7 +192,7 @@ describe("承認資料", () => {
     risks: ["#8: 検証環境のデプロイの記録が無い"],
   };
   const releasePull = async (approval: unknown, reason: string | null = "リリースの PR を本番へマージするか") =>
-    (await readReleases(returns(output([{ kind: "release", name: "minor", repo, result: "asking", reason, approval, title: null }])), repo)) ?? [];
+    (await readSupervisorApprovals(returns(output([{ kind: "release", name: "minor", repo, result: "asking", reason, approval, title: null }])), repo)) ?? [];
 
   it("リリースの PR の承認は、approval の下の資料を読み、バージョンを出すかの承認と題と工程で見分ける", async () => {
     const { version, what: _what, pr: _pr, ...merge } = RELEASE_PULL;
@@ -183,8 +201,8 @@ describe("承認資料", () => {
       issue: null,
       step: "release_pull",
       what: "リリースの PR #19（バージョン 2.4.0）を本番へマージするか",
-      level: "minor",
       pr: 19,
+      reply: { approved: "#19 を承認する", rejected: "#19 はまだ出さない。理由: " },
       digest: release?.digest,
       material: { summary: null, design_review: null, diff: null, version, merge: { ...merge, reask: null }, unknown_fields: [], truncated: [] },
     });
@@ -194,12 +212,16 @@ describe("承認資料", () => {
     expect(await releasePull(null)).toEqual([]);
   });
 
-  it("バージョンの無い PR（本番のブランチを戻す PR）は NDF の文を題にし、GitHub ですることも資料に入れる", async () => {
+  it("バージョンの無い PR（本番のブランチを戻す PR）は NDF の文を題にする", async () => {
     const { pr, head } = RELEASE_PULL;
-    const how = `GitHub で人が ${pr} をマージするのを待っている（NDF はマージしない）`;
-    const [release] = await releasePull({ what: "main を develop へ戻す PR のマージ", pr, head, on_github: { wait: "merge", pr: 19, url: pr, head, how } });
-    expect(release).toMatchObject({ what: "main を develop へ戻す PR のマージ", pr: 19, material: { on_github: how, merge: { head }, unknown_fields: [] } });
+    const [release] = await releasePull({ what: "main を develop へ戻す PR のマージ", pr, head });
+    expect(release).toMatchObject({ step: "release_pull", what: "main を develop へ戻す PR のマージ", pr: 19, material: { merge: { head }, unknown_fields: [] } });
     expect(release?.material).not.toHaveProperty("version");
+  });
+
+  it("GitHub の上で待つ Issue の承認は、GitHub ですることを資料に入れる", async () => {
+    const how = "GitHub で人が PR をマージするのを待っている（NDF はマージしない）";
+    expect((await approvalsOf({ approval: { ...MERGE, on_github: { wait: "merge", how } } })).approval?.material).toMatchObject({ on_github: how, unknown_fields: [] });
   });
 
   it("承認を待っていない課題と、読めない形の承認には付けない", async () => {

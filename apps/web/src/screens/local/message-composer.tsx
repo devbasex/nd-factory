@@ -10,6 +10,7 @@ import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { DockLine } from "./dock-line.tsx";
+import { type KeptDrafts, NO_KEPT_DRAFTS } from "./kept-draft.ts";
 import { isDelayed } from "./message-delay.ts";
 import { draftOf, isMessage, moveRecall, type Recall, startRecall } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
@@ -85,18 +86,31 @@ export type MessageComposerProps = {
   alert?: ReactNode;
   // 欄の上の 1 行に、ほかに出すものが無いときだけ出すもの（動いていることなど）
   activity?: ReactNode;
+  // この会話の書きかけの置き場。欄が外れても、戻ったときに同じ文を出す（#1040）
+  kept?: KeptDrafts;
 };
 
-export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null }: MessageComposerProps) {
+/** 書きかけの置き場での、入力欄の名前 */
+const MESSAGE_DRAFT = "message";
+
+export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => {
+    const draft = kept.read(MESSAGE_DRAFT);
+    return typeof draft === "string" ? draft : "";
+  });
   const box = useRef<HTMLTextAreaElement>(null);
   useVisibleHeight();
   const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
   // 履歴をたどっている間だけ持つ
   const [recall, setRecall] = useState<Recall | null>(null);
   useDraft(text === "" ? draftOf(recall) : text);
+  // 履歴をたどっている間は、たどる前の書きかけの文を残す。送ると空（か、たどる前の文）になり、残した文も入れ替わる
+  const writing = recall === null ? text : draftOf(recall);
+  useEffect(() => {
+    kept.write(MESSAGE_DRAFT, writing === "" ? null : writing);
+  }, [kept, writing]);
   const focused = useRef<{ text: string; count: number } | null>(null);
   // append では書きかけの文を消さずに、その後ろへ足す
   useEffect(() => {

@@ -337,11 +337,12 @@ const dismissRun: Change = async (row, ctx, _machine, item) => {
 };
 
 // 実行の無いキューの項目（リリースの失敗など）を、対処済みにして「承認待ち・問い合わせ」から外す。画面が見せた理由と今の理由が違えば、
-// 新しい失敗を見ていないので断る。同じ項目の前の印は、新しい理由のものに置き換える
+// 新しい失敗を見ていないので断る。同じ項目の前の印は、新しい理由のものに置き換える。
+// 同じリポジトリ・名前の項目は 2 つ並びうる（NDF は、失敗したリリースと、同じ種別を出すかの質問を同じ名前で返す）ので、理由まで同じものを指す
 const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = null }) => {
   const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
-  const shown = queue?.queue.items.find((item) => item.repo === repo && item.name === name) ?? null;
-  if (shown === null || shown.reason !== reason) return STATE_MISMATCH;
+  const shown = queue?.queue.items.find((item) => item.repo === repo && item.name === name && item.reason === reason) ?? null;
+  if (shown === null) return STATE_MISMATCH;
   const before = row.dismissed_items ?? [];
   if (before.some((d) => d.repo === shown.repo && d.name === shown.name && d.reason === reason)) return accepted(row);
   const rest = before.filter((d) => d.repo !== shown.repo || d.name !== shown.name);

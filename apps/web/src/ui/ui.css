@@ -1095,6 +1095,32 @@ textarea {
   inset-block-end: 100%;
   inset-inline-start: 0;
 }
+/* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
+.nd-header > .nd-account {
+  flex: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.nd-header > .nd-account > .nd-menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.nd-header > .nd-account > .nd-menu-button > .nd-count {
+  position: absolute;
+  margin: 0;
+}
+.nd-header > .nd-account > .nd-menu-panel {
+  position: fixed;
+  inset-block: var(--nd-top-space) auto;
+  inset-inline: auto var(--space-2);
+}
 
 /* 設定の区分のタブと項目の行 */
 .nd-settings {
