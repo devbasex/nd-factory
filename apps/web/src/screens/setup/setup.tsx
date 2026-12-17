@@ -171,6 +171,7 @@ function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) 
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.machine.lead")}</p>
           <p className="nd-note">{t("screens.setup.steps.machine.terminal")}</p>
+          <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
           {broken === undefined
             ? go(routePath("R20"), "screens.setup.steps.machine.action")
             : go(machinePath({ machine: broken.machine_id, item: "environment" }), "screens.setup.steps.machine.fix")}

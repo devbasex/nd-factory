@@ -678,6 +678,8 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 curl -fsSLo nd-runtime.mjs '<配布物の URL>' && echo '<SHA-256>  nd-runtime.mjs' | shasum -a 256 -c - && node nd-runtime.mjs setup --api <API の URL> --code <登録コード>
 ```
 
+コマンドの上と、[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ) の「PC を登録」に、Netskope などの通信を監視するツールを、最初のセッションが始まるまでオフにする案内を出す。こうしたツールは一部の接続先の証明書を差し替えるので、コンテナの中で証明書の検証に失敗し、[セッションのイメージ](#イメージ) を組み立てられないことがある。登録そのものは通るので、失敗は NDF の認証か最初のセッションで初めて出る。
+
 Linux と WSL2 は `shasum -a 256` の代わりに `sha256sum` で照合する。応答に署名する設置では、`--distribution-key` も 1 行に入り、最初の応答から [配布キー](machine-security.md#配布キーの固定と切り替え) で検証する。
 
 ```mermaid
