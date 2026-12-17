@@ -11,6 +11,7 @@ import routesData from "@nd-factory/contracts/generated/routes.json" with { type
 import { beforeAll, describe, expect, it } from "vitest";
 import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS, EXECUTION_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
+import { MACHINE_API_ENV } from "../../packages/contracts/test/fixtures/machine-env.ts";
 import { MACHINE_API_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
@@ -738,6 +739,17 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     const expected = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => [purpose, [...(MACHINE_API_GRANTS[purpose] ?? [])].sort()]);
     expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(expected));
     expect(MACHINE_API_GRANTS).not.toHaveProperty("usage");
+  });
+
+  it("マシンの API の関数に、起点が読む必須の環境変数をすべて渡し、使わないものを渡さない（#943）", () => {
+    const given = Object.keys(variablesOf(functionNamed(built.template, "acme-test-machine-api")));
+    expect(MACHINE_API_ENV.required.filter((name) => !given.includes(name))).toEqual([]);
+    expect(given.filter((name) => ![...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional].includes(name))).toEqual([]);
+  });
+
+  it("マシンの API の関数に渡す WEB_ORIGIN は、画面の URL と同じ（#943）", () => {
+    const webUrl = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] };
+    expect(variablesOf(functionNamed(built.template, "acme-test-machine-api"))["WEB_ORIGIN"]).toEqual(webUrl);
   });
 
   it("ストリームを読む許可は、通知を送る関数だけが持つ", () => {

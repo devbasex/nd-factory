@@ -444,7 +444,8 @@ export class AppStack extends Stack {
     const apiFunction = this.addLocalFunction("MachineApiFunction", {
       functionName: names.machineApiFunction,
       entry: API_ENTRY,
-      environment: { ...environment, ...endpoint },
+      // 画面の URL は、共有文書の置き場の応答に載せる
+      environment: { ...environment, ...endpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin },
       table: local,
       key,
       audit,
