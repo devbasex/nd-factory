@@ -271,43 +271,34 @@ function valuesOf(items: readonly unknown[], classes: ReadonlyMap<string, string
 export type Definitions = { readonly version: string; readonly digest: string; readonly items: NdfSettingDefinition[] };
 type Read = { readonly reading: Omit<NdfSettingReading, "place" | "read_at">; readonly definitions: Definitions | null };
 
-/**
- * 見る場所 1 つの設定を読む。定義は、同じ版で読んだ `known` があれば読み直さない。
- * 今だけ読めないとき（時間切れ・コンテナが止まったところ・形の崩れた出力）は null で、前に届いた値を保つ
- */
-export async function readNdfSettings(run: SettingsRunner, known: Definitions | null): Promise<Read | null> {
-  const failed = (code: NdfSettingProblem["code"], version: string | null, text = ""): Read => ({
-    reading: { ndf_version: version, definitions_digest: null, problem: { code, text: reasonText(text) }, values: [], unknown: [] },
-    definitions: null,
-  });
-  const listed = await run("list");
-  if (listed.code === 126 || listed.code === 127) return failed("ndf_missing", null);
-  const list = outputOf(listed);
-  if (listed.code !== 0) {
-    // 終了コード 2 は、settings を知らない前の NDF か、設定のファイルを読めないとき。定義を読めるかで見分ける
-    if (listed.code !== 2) return null;
-    const schema = await run("schema");
-    if (schema.code === 0) return failed("unreadable", outputOf(schema)?.metrics.ndf_version ?? null, list?.cause?.detail);
-    if (schema.code !== 2) return null;
-    const version = await run("version");
-    return failed("unsupported", version.code === 0 ? (/\d+\.\d+\.\S+/.exec(version.stdout)?.[0] ?? null) : null);
-  }
-  if (list === null) return null;
-  const version = list.metrics.ndf_version ?? null;
-  if (list.metrics.format !== FORMAT) return failed("format_unknown", version);
-  let definitions = known !== null && known.version === version ? known : null;
-  if (definitions === null) {
-    const result = await run("schema");
-    const schema = result.code === 0 ? outputOf(result) : null;
-    if (schema === null) return null;
-    if (schema.metrics.format !== FORMAT) return failed("format_unknown", version);
-    const items = definitionsOf(schema.items);
-    definitions = { version: version ?? "", digest: createHash("sha256").update(JSON.stringify(items)).digest("hex"), items };
-  }
-  const classes = new Map(definitions.items.map((d) => [d.key, d.class]));
-  const unknown = parseAll(unknownItem, list.items).slice(0, NDF_SETTINGS_MAX).map(({ key, scope, path }) => ({ key, scope, path: pathOf(path) }));
-  // 値を消した後に効く値も、重ね方を計算せずに NDF に答えさせる。キーごとに独立なので、スコープごとに 1 回でそろう
-  const items = parseAll(valueItem, list.items);
+const failedRead = (code: NdfSettingProblem["code"], version: string | null, text = ""): Read => ({
+  reading: { ndf_version: version, definitions_digest: null, problem: { code, text: reasonText(text) }, values: [], unknown: [] },
+  definitions: null,
+});
+
+// 一覧の失敗の理由。終了コード 2 は、settings を知らない前の NDF か、設定のファイルを読めないとき。定義を読めるかで見分ける
+async function listFailure(run: SettingsRunner, listed: Awaited<ReturnType<SettingsRunner>>): Promise<Read | null> {
+  if (listed.code === 126 || listed.code === 127) return failedRead("ndf_missing", null);
+  const detail = outputOf(listed)?.cause?.detail;
+  if (listed.code !== 2) return null;
+  const schema = await run("schema");
+  if (schema.code === 0) return failedRead("unreadable", outputOf(schema)?.metrics.ndf_version ?? null, detail);
+  if (schema.code !== 2) return null;
+  const version = await run("version");
+  return failedRead("unsupported", version.code === 0 ? (/\d+\.\d+\.\S+/.exec(version.stdout)?.[0] ?? null) : null);
+}
+
+async function readDefinitions(run: SettingsRunner, version: string | null): Promise<Definitions | "format_unknown" | null> {
+  const result = await run("schema");
+  const schema = result.code === 0 ? outputOf(result) : null;
+  if (schema === null) return null;
+  if (schema.metrics.format !== FORMAT) return "format_unknown";
+  const items = definitionsOf(schema.items);
+  return { version: version ?? "", digest: createHash("sha256").update(JSON.stringify(items)).digest("hex"), items };
+}
+
+// 値を消した後に効く値も、重ね方を計算せずに NDF に答えさせる。キーごとに独立なので、スコープごとに 1 回でそろう
+async function readRemovals(run: SettingsRunner, items: readonly Item[]): Promise<Map<NdfWritableScope, ReadonlyMap<string, Item>>> {
   const removals = new Map<NdfWritableScope, ReadonlyMap<string, Item>>();
   for (const scope of ndfWritableScope.options) {
     if (!items.some((item) => isSetIn(item, scope))) continue;
@@ -315,6 +306,26 @@ export async function readNdfSettings(run: SettingsRunner, known: Definitions | 
     const after = result.code === 0 ? outputOf(result) : null;
     if (after?.metrics.format === FORMAT) removals.set(scope, new Map(parseAll(valueItem, after.items).map((item) => [item.key, item])));
   }
+  return removals;
+}
+
+/**
+ * 見る場所 1 つの設定を読む。定義は、同じ版で読んだ `known` があれば読み直さない。
+ * 今だけ読めないとき（時間切れ・コンテナが止まったところ・形の崩れた出力）は null で、前に届いた値を保つ
+ */
+export async function readNdfSettings(run: SettingsRunner, known: Definitions | null): Promise<Read | null> {
+  const listed = await run("list");
+  if (listed.code !== 0) return listFailure(run, listed);
+  const list = outputOf(listed);
+  if (list === null) return null;
+  const version = list.metrics.ndf_version ?? null;
+  if (list.metrics.format !== FORMAT) return failedRead("format_unknown", version);
+  const definitions = known !== null && known.version === version ? known : await readDefinitions(run, version);
+  if (definitions === null) return null;
+  if (definitions === "format_unknown") return failedRead(definitions, version);
+  const classes = new Map(definitions.items.map((d) => [d.key, d.class]));
+  const unknown = parseAll(unknownItem, list.items).slice(0, NDF_SETTINGS_MAX).map(({ key, scope, path }) => ({ key, scope, path: pathOf(path) }));
+  const removals = await readRemovals(run, parseAll(valueItem, list.items));
   return { reading: { ndf_version: version, definitions_digest: definitions.digest, problem: null, values: valuesOf(list.items, classes, removals), unknown }, definitions };
 }
 

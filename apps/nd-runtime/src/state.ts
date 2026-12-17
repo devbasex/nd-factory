@@ -79,6 +79,8 @@ const runtimeStateSchema = z.looseObject({
   dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
   /** 画面で選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
   dev_container_choices: z.array(devContainerChoiceSchema).optional().catch(undefined),
+  /** クラウドの 1 時間の証明を入れ替えるセッションと、置いた証明の期限（ミリ秒。空にしたら null）。証明は残さない（`run` が書く。session-cloud-tokens.ts） */
+  cloud_tokens: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1), expires_at_ms: z.number().nullable() })).optional().catch(undefined),
   /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
   session_titles: z.boolean().optional(),
   /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */
@@ -140,13 +142,8 @@ export function stateDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home
 
 /** `state.json` を読む。無いときと、JSON か形が違うときは null を返す */
 export async function readState(dir: string): Promise<RuntimeState | null> {
-  let text: string;
-  try {
-    text = await readFile(join(dir, STATE_FILE), "utf8");
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  const text = await readTextOrNull(join(dir, STATE_FILE));
+  if (text === null) return null;
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -293,12 +290,7 @@ async function reclaim(lockPath: string, reclaimPath: string, judgedText: string
 }
 
 async function readLockText(path: string): Promise<string | null> {
-  try {
-    return (await readFile(path, "utf8")).trim();
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  return (await readTextOrNull(path))?.trim() ?? null;
 }
 
 /** ロックのファイルがあり、その持ち主のプロセスが動いているか（`status` が `run` の動きを確かめる。ロックは取らない） */
@@ -329,11 +321,16 @@ export function isErrno(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
 }
 
-export async function readTextOrNull(path: string): Promise<string | null> {
+/** ファイルが無い失敗だけを `missing` に替える。ほかの失敗は投げる */
+export async function orMissing<T, M>(work: Promise<T>, missing: M): Promise<T | M> {
   try {
-    return await readFile(path, "utf8");
+    return await work;
   } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
+    if (isErrno(error, "ENOENT")) return missing;
     throw error;
   }
+}
+
+export async function readTextOrNull(path: string): Promise<string | null> {
+  return await orMissing(readFile(path, "utf8"), null);
 }

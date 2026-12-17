@@ -18,23 +18,24 @@ export const isMessage = (input: SentInput): boolean => input.question_id === nu
 
 /**
  * 渡した文（送った順）を、読み込んだ会話の発言と 1 対 1 で照らす。同じ中身の文は、先に送ったものから順に当てる。
- * shown は会話に見つかった文。landed は、それに、読み込んだ会話より前に載ったとみなす文を足したもの。hasOlder は、まだ読み込んでいない前の会話があるか
+ * shown は会話に見つかった文。landed は、それに、読み込んだ会話より前に載ったとみなす文を足したもの。byUnit は、見つかった発言の単位の鍵から、当てた文を引く表。hasOlder は、まだ読み込んでいない前の会話があるか
  */
-export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[], inputs: readonly T[], hasOlder: boolean): { shown: ReadonlySet<T>; landed: ReadonlySet<T> } {
-  const lines = units.flatMap((unit) => (unit.kind === "human" && unit.fromScreen ? [{ text: unit.text.trim(), at: unit.at }] : []));
+export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[], inputs: readonly T[], hasOlder: boolean): { shown: ReadonlySet<T>; landed: ReadonlySet<T>; byUnit: ReadonlyMap<string, T> } {
+  const lines = units.flatMap((unit) => (unit.kind === "human" && unit.fromScreen ? [{ key: unit.key, text: unit.text.trim(), at: unit.at }] : []));
   const first = hasOlder ? units.map((unit) => ("at" in unit ? unit.at : null)).find((at) => at !== null) : undefined;
   const isBefore = (input: T): boolean => first !== undefined && Date.parse(input.created_at) < Date.parse(first);
   const delivered = inputs.filter((input) => isMessage(input) && input.state === "delivered");
   const before = delivered.filter(isBefore);
-  const shown = new Set<T>();
+  const byUnit = new Map<string, T>();
   // 読み込んだ会話より前に送った文は後に回す。前に載った文が、後で送った同じ文の行を取らないようにする
   for (const input of [...delivered.filter((input) => !isBefore(input)), ...before]) {
     const at = lines.findIndex((line) => line.text === textOf(input).trim() && (line.at === null || Date.parse(line.at) >= Date.parse(input.created_at) - CLOCK_SKEW_MS));
     if (at === -1) continue;
-    lines.splice(at, 1);
-    shown.add(input);
+    const [line] = lines.splice(at, 1);
+    byUnit.set(line!.key, input);
   }
-  return { shown, landed: new Set([...shown, ...before]) };
+  const shown = new Set(byUnit.values());
+  return { shown, landed: new Set([...shown, ...before]), byUnit };
 }
 
 /** この会話で人が送った文を、古い順に並べる。続けて同じ文は 1 つにまとめる */

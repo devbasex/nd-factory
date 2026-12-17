@@ -37,7 +37,7 @@ afterEach(async () => {
 type Server = { confirmed: (string | null)[]; claims: unknown[]; proofsOk: boolean[] };
 
 /** 確認コードが CONFIRM なら confirmResult を返す偽のサーバー */
-async function registrationServer(over: { account?: string; claim?: (index: number) => { status: number; body: unknown } | undefined; update?: boolean } = {}): Promise<Server> {
+async function registrationServer(over: { account?: string; claim?: (index: number) => { status: number; body: unknown } | undefined; confirm?: { status: number; body: unknown }; update?: boolean } = {}): Promise<Server> {
   const seen: Server = { confirmed: [], claims: [], proofsOk: [] };
   let claims = 0;
   server = await startServer(async (req: Recorded, res) => {
@@ -64,6 +64,7 @@ async function registrationServer(over: { account?: string; claim?: (index: numb
       const code = body["confirm_code"] as string | null;
       seen.confirmed.push(code);
       if (code === null) return reply(res, 200, { result: "declined" });
+      if (over.confirm !== undefined) return reply(res, over.confirm.status, over.confirm.body);
       if (code !== CONFIRM) return reply(res, 409, { type: "about:blank", status: 409, reason: "confirm_code_mismatch", attempts_left: 2 });
       return reply(res, 200, over.update === true ? { result: "updated" } : { result: "registered", token: TOKEN });
     }
@@ -72,11 +73,11 @@ async function registrationServer(over: { account?: string; claim?: (index: numb
   return seen;
 }
 
-async function run(opts: { answers: string[]; interactive?: boolean; nodeVersion?: string }) {
+async function run(opts: { answers: string[]; interactive?: boolean; nodeVersion?: string; setup?: { api?: string; code?: string; distributionKey?: string } }) {
   const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true });
   fake.io.scriptPath = script;
   const installs: number[] = [];
-  const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux" }, fake.io, {
+  const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux", ...opts.setup }, fake.io, {
     version: "0.1.0",
     sleep: async () => undefined,
     probe: PROBE,
@@ -147,6 +148,41 @@ describe("setupCommand", () => {
     expect(result.err.join("\n")).toContain("期限切れか使用済み");
     expect(result.asked).toHaveLength(0);
     expect(await exists(dir)).toBe(false);
+  });
+
+  // 現状固定: 引数の形の違いは、何も作らず何も送らずに終了コード 2
+  it.each([
+    ["接続先", { api: "http://example.test" }, "接続先は https の URL で指定してください（--api）。画面のコマンドをそのままコピーしてください"],
+    ["登録コード", { code: "ndfr_x" }, "登録コードの形が違います（--code）。画面のコマンドをそのままコピーしてください"],
+    ["配布キー", { distributionKey: "short" }, "配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください"],
+  ])("%s の形が違えば、理由を出して止まる", async (_name, setup, text) => {
+    const result = await run({ answers: [CONFIRM], setup });
+    expect(result.code).toBe(2);
+    expect(result.err).toEqual([text]);
+    expect(await exists(dir)).toBe(false);
+  });
+
+  it("6 桁の数字でない確認コードは、送らずに聞き直す", async () => {
+    const seen = await registrationServer();
+    const result = await run({ answers: ["12ab", CONFIRM] });
+    expect(result.code).toBe(0);
+    expect(result.err).toEqual(["確認コードは 6 桁の数字です"]);
+    expect(seen.confirmed).toEqual([CONFIRM]);
+  });
+
+  // 現状固定: 確認コードを送った後に進めなければ、理由を出し、作ったものを消す
+  it.each([
+    ["期限切れの登録", { status: 410, body: { type: "about:blank", status: 410, reason: "registration_closed" } }, "この登録コードは使えません（期限切れか使用済み）。画面で「再発行」を押し、新しいコマンドを実行してください"],
+    ["形の違う応答", { status: 200, body: { result: "unknown" } }, "接続先の応答の形が違います。画面で登録をやり直してください"],
+    ["断られた応答", { status: 200, body: { result: "declined" } }, "接続先の応答の形が違います。画面で登録をやり直してください"],
+  ])("確認の後の %s で止まる", async (_name, confirm, text) => {
+    await registrationServer({ confirm });
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([text]);
+    expect(result.installs).toHaveLength(0);
+    expect(await exists(dir)).toBe(false);
+    expect(await exists(script)).toBe(false);
   });
 
   it("標準入力が端末でなければ、何も作らず何も送らない", async () => {

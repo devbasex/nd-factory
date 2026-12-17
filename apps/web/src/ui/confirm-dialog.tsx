@@ -2,6 +2,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "re
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "./button.tsx";
 import { useUnsaved } from "./draft.ts";
+import { openModal } from "./open-modal.ts";
 
 export type ConfirmProps = {
   open: boolean;
@@ -40,9 +41,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
     const dialog = ref.current;
     if (!dialog) return;
     const previous = document.activeElement;
-    // showModal の無い環境では open の属性で出す
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
+    openModal(dialog);
     (dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>("button"))?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();

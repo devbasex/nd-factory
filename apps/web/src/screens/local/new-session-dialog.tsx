@@ -12,6 +12,7 @@ import { readNdfAuths } from "../setup/setup-feed.ts";
 import { authsReady } from "../setup/setup-steps.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
@@ -33,14 +34,11 @@ function useMachineAuths(client: RouteClient<"R2">, machineIds: readonly string[
   const key = machineIds.join(",");
   useEffect(() => {
     if (!online || key === "") return;
-    let alive = true;
-    void readNdfAuths(client, key.split(",")).then(
-      (found) => alive && setRead({ key, auths: new Map([...found].map(([id, value]) => [id, authsReady(value) ? "ready" : "missing"])) }),
-      () => alive && setRead({ key, auths: new Map() }),
+    return untilCleanup(
+      readNdfAuths(client, key.split(",")),
+      (found) => setRead({ key, auths: new Map([...found].map(([id, value]) => [id, authsReady(value) ? "ready" : "missing"])) }),
+      () => setRead({ key, auths: new Map() }),
     );
-    return () => {
-      alive = false;
-    };
   }, [client, key, online]);
   if (!online) return () => "unknown";
   return (machineId) => (read?.key === key ? (read.auths.get(machineId) ?? "unknown") : "reading");
@@ -52,18 +50,15 @@ function usePublicRepository(client: RouteClient<"R2">, projectId: string | unde
   const asks = online && projectId !== undefined && repository !== "";
   useEffect(() => {
     if (!asks) return;
-    let alive = true;
-    const settle = (isPrivate: boolean) => alive && setRead({ projectId, repository, isPrivate });
-    void client.call("repositories.get", [{ project_id: projectId, repository }]).then(
+    const settle = (isPrivate: boolean) => setRead({ projectId, repository, isPrivate });
+    return untilCleanup(
+      client.call("repositories.get", [{ project_id: projectId, repository }]),
       (reply) => {
         const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
         settle(first?.ok === true && first.item.private);
       },
       () => settle(false),
     );
-    return () => {
-      alive = false;
-    };
   }, [client, asks, projectId, repository]);
   if (!asks) return true;
   return read?.projectId === projectId && read.repository === repository ? !read.isPrivate : null;
@@ -108,6 +103,8 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const [machineId, setMachineId] = useState("");
   // 選んだマシンが選べなくなったら、空きの多いマシンへ戻す
   const machine = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null);
+  // 選べるマシンがまだ無く、NDF の認証を読んでいる途中のマシンがあれば、読み終えるまで「開始」を押せなくする（押しても何も起きないため）
+  const authsReading = machine === undefined && choices.some((c) => c.block === "authReading");
   const createTeam = teamId ?? owned[0]?.team_id ?? null;
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
@@ -132,7 +129,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   };
 
   return (
-    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading} onConfirm={start} onClose={onClose}>
+    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading || authsReading} onConfirm={start} onClose={onClose}>
       <div data-part="new-session">
         {projects.length === 0 ? (
           <p className="nd-note" data-part="no-projects">

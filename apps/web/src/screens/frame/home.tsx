@@ -14,6 +14,7 @@ import { SetupContext } from "../setup/setup-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { CreateTeam } from "../team-create.tsx";
 
 // R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
@@ -32,17 +33,11 @@ function useLastOpened(device: ScreenDevice | null, opening: boolean): Opened | 
   const [read, setRead] = useState<{ device: ScreenDevice; opened: Opened | null } | null>(null);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    const done = (opened: Opened | null) => {
-      if (alive) setRead({ device, opened });
-    };
-    void device.readSnapshot("last-conversation", STATE_TARGET).then(
-      (found) => done(found.kind === "value" ? openedOf(found.value) : null),
-      () => done(null),
+    return untilCleanup(
+      device.readSnapshot("last-conversation", STATE_TARGET),
+      (found) => setRead({ device, opened: found.kind === "value" ? openedOf(found.value) : null }),
+      () => setRead({ device, opened: null }),
     );
-    return () => {
-      alive = false;
-    };
   }, [device]);
   if (device === null) return opening ? undefined : null;
   return read?.device === device ? read.opened : undefined;

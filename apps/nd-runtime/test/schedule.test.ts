@@ -29,6 +29,7 @@ function view(over: Partial<SendView> = {}): SendView {
     sessionInstructionsDue: false,
     sessionReportsDue: false,
     sessionSecretsDue: false,
+    cloudTokensDue: false,
     authLoginsDue: false,
     authReportsDue: false,
     approvalDue: false,
@@ -83,6 +84,12 @@ describe("nextSend", () => {
     const all = { paused: true, sessionReportsDue: true, sessionSecretsDue: true, sessionInstructionsDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_reports");
     expect(nextSend(view({ ...all, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_secrets");
+  });
+
+  it("クラウドの証明は、シークレットの後、次の指示より先に受け取る", () => {
+    const all = { paused: true, sessionSecretsDue: true, cloudTokensDue: true, sessionInstructionsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_secrets");
+    expect(nextSend(view({ ...all, sessionSecretsDue: false }), T0 + sec(2)).kind).toBe("cloud_tokens");
   });
 
   it("NDF の認証の知らせ・ログインは、セッションのコンテナの後、承認資料の前に、会話より先に送る", () => {

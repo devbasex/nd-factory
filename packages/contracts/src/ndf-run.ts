@@ -60,8 +60,8 @@ export const ndfListsQueuedRuns = (command: NdfSupervisorName | undefined): bool
 /** リリースの確認（`ndf supervisor` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
 export const NDF_SUPERVISOR_STATUS_ARGS = ["supervisor", "--status"] as const;
 export const ndfSupervisorAskArgs = (text: string): string[] => ["--output-format=json", "supervisor", `--ask=${text}`];
-/** `ndf supervisor --status` のうち、リリースの確認の項目 */
-export const ndfSupervisorRelease = z.looseObject({ kind: z.literal("release"), result: z.literal("asking"), repo: z.string().nullish() });
+/** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
+export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });
 
 // `ndf ask`（NDF の判断の材料を持つ質問）。回答を待つ質問を読み、回答を渡す。形は NDF の contracts/schemas/ask.schema.json の question
 export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list"] as const;

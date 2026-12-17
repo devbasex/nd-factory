@@ -103,6 +103,12 @@ function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<type
   );
 }
 
+/** 行の名前。Issue は番号、リリースの判断は何の行か分かる語にする */
+function useEntryName(): (entry: QueueEntry) => string {
+  const { t } = useI18n();
+  return ({ release, name }) => (release ? t("local.queue.releaseName", { name }) : name);
+}
+
 /** 一覧の 2 行目。組ごとに決めた 1 つの短い文だけにし、理由の全文は実行の詳細で出す */
 function useSummary(): (entry: QueueEntry, now: number) => string {
   const { t, locale, timeZone } = useI18n();
@@ -123,7 +129,7 @@ function useSummary(): (entry: QueueEntry, now: number) => string {
         return join(step?.label ?? null, place, run === null || run.started_at === null ? null : formatElapsed(run.started_at, now, { locale, timeZone }));
       case "human_work": {
         const { conditions } = reasonOf(entry);
-        return conditions.length > 1 ? t("local.queue.summary.conditions", { count: conditions.length }) : (conditions[0] ?? "");
+        return conditions.length === 0 ? "" : t("local.queue.summary.conditions", { count: conditions.length });
       }
       case "waiting":
       case "blocked": {
@@ -157,7 +163,7 @@ function Row({ id, group, name, title, repo, badge, summary, to, answer }: { id:
         )}
       </Link>
       {answer === null ? null : (
-        <Link className="nd-link-block" to={answer} aria-label={`${t("local.queue.summary.answer")} ${head}`}>
+        <Link className="nd-link-block" data-part="answer" to={answer} aria-label={`${t("local.queue.summary.answer")} ${head}`}>
           {t("local.queue.summary.answer")}
         </Link>
       )}
@@ -168,6 +174,7 @@ function Row({ id, group, name, title, repo, badge, summary, to, answer }: { id:
 function EntryRow({ entry, approval = null, mixed, search, now }: { entry: QueueEntry; approval?: ApprovalRow | null; mixed: boolean; search: string; now: number }) {
   const { t } = useI18n();
   const summary = useSummary();
+  const nameOf = useEntryName();
   const { group, issue, state } = entry;
   // 組の見出しと同じ状態は、行に繰り返さない
   const same = group === "approval" || ("key" in state && t(state.key) === t(`local.queue.group.${group}`));
@@ -176,7 +183,7 @@ function EntryRow({ entry, approval = null, mixed, search, now }: { entry: Queue
     <Row
       id={entry.key}
       group={group}
-      name={release ? null : entry.name}
+      name={release ? null : nameOf(entry)}
       title={entry.title ?? approval?.title ?? null}
       repo={mixed ? repoLabel(entry) : null}
       badge={same ? null : <StateBadge entry={entry} />}
@@ -212,7 +219,7 @@ function ApprovalRows({ rows, mixed, search, now }: { rows: readonly ApprovalEnt
 }
 
 /** 見出しと件数だけを出して閉じておく組。人がすぐに動くものでないため。開閉は details が持つので、値の更新では変わらない */
-const FOLDED: ReadonlySet<QueueGroup> = new Set(["paused", "waiting", "blocked", "done"]);
+const FOLDED: ReadonlySet<QueueGroup> = new Set(["human_work", "paused", "waiting", "blocked", "done"]);
 
 /** 見出しの下に添える 1 行。見出しだけでは、だれが何をするのか分からない組に置く */
 const GROUP_NOTES: Readonly<Partial<Record<QueueGroup, MessageKey>>> = { human_work: "local.queue.groupNote.human_work" };
@@ -221,6 +228,11 @@ function Group({ group, count, children }: { group: QueueGroup; count: number; c
   const { t } = useI18n();
   const label = t(`local.queue.group.${group}`);
   const note = GROUP_NOTES[group];
+  const head = (
+    <>
+      {label} <span className="nd-note">{count}</span>
+    </>
+  );
   const rows = (
     <>
       {note === undefined ? null : <p className="nd-note" data-part="group-note">{t(note)}</p>}
@@ -228,19 +240,15 @@ function Group({ group, count, children }: { group: QueueGroup; count: number; c
     </>
   );
   return (
-    <section data-group={group} data-tone={TONES[group]} aria-label={label}>
+    <section className="nd-queue-group" data-group={group} data-tone={TONES[group]} aria-label={label}>
       {FOLDED.has(group) ? (
         <details>
-          <summary>
-            {label} <span className="nd-note">{count}</span>
-          </summary>
+          <summary>{head}</summary>
           {rows}
         </details>
       ) : (
         <>
-          <h3>
-            {label} <span className="nd-note">{count}</span>
-          </h3>
+          <h3>{head}</h3>
           {rows}
         </>
       )}
@@ -327,6 +335,7 @@ function Reason({ entry }: { entry: QueueEntry }) {
 /** 実行の詳細の中身。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
 export function RunDetailBody({ queue, halted, repo, name, search }: { queue: SessionQueue | null; halted: boolean; repo: string | null; name: string | null; search: string }) {
   const { t } = useI18n();
+  const nameOf = useEntryName();
   const entry = findEntry(queue, repo, name, halted);
   const back = (
     <p>
@@ -347,7 +356,7 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
     <div data-part="run-detail">
       {back}
       <h3>
-        {entry.name} {entry.title ?? ""}
+        {nameOf(entry)} {entry.title ?? ""}
       </h3>
       <p className="nd-local-meta">
         {repoName === null ? null : <span className="nd-note">{repoName}</span>}

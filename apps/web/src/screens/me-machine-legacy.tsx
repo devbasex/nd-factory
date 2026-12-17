@@ -6,6 +6,7 @@ import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
+import { openModal } from "../ui/open-modal.ts";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
@@ -148,12 +149,7 @@ export function UpdateMachineDialog({ client, io, onClose }: { client: RouteClie
   const read = useScreenRead(spec, client, io);
   const download = valueOf(read)?.[0];
   useUnsaved(true);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
-  }, []);
+  useEffect(() => openModal(ref.current), []);
   let body: ReactNode;
   if (download !== undefined) {
     body = (

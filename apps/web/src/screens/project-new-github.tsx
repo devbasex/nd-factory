@@ -10,7 +10,7 @@ import { useCancel } from "./settings/settings-pane.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import type { ReadSpec } from "./shared/read.ts";
-import { AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
 // 設定の「チーム」（R9）の GitHub との接続の項目の、GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
@@ -141,18 +141,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   return (
     <section aria-label={t("screens.projectNew.github.title")} data-section="github">
       <h2>{t("screens.projectNew.github.title")}</h2>
-      {action.note === null ? null : (
-        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="github-note">
-          {t(action.note.key)}
-        </p>
-      )}
-      {action.left === null ? null : (
-        <p>
-          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={recheck}>
-            {t("write.resume.recheck")}
-          </Button>
-        </p>
-      )}
+      <ActionNotes action={{ ...action, recheck }} online={online} part="github-note" />
       {verified === null ? (
         <>
           <p>{t("screens.projectNew.github.lead")}</p>

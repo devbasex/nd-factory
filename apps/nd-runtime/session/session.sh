@@ -72,6 +72,12 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 document_guide='- 人に見せる報告・比較・図は、HTML か Markdown の 1 つのファイルにして nd-doc publish <ファイル> で出し、URL を会話に書く。artifact は使わない。直すときは nd-doc get <URL> <フォルダ> で取り出し、nd-doc publish <ファイル> --url <URL> で出す。'
 # クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
 cloud_guide() {
+  if [ -e "$secrets/cloud/aws-token" ]; then
+    echo '- AWS は、nd-factory が渡した 1 時間の証明で、--profile を付けなければ、そのまま使える。証明は自動で入れ替わる。'
+  fi
+  if [ -e "$secrets/cloud/gcp-token" ]; then
+    echo '- Google Cloud は、nd-factory が渡した 1 時間の証明で、gcloud と SDK の両方が、そのまま使える。証明は自動で入れ替わる。'
+  fi
   if command -v aws > /dev/null; then
     echo '- AWS の認証が要るときは、aws sso login --use-device-code --profile <プロファイル名> を裏で起動し、出た URL とコードを会話に出して、利用者がログインするのを待つ。プロファイル名は $AWS_CONFIG_FILE のファイルにある。'
   fi
@@ -153,14 +159,17 @@ lacks_workflow() {
   scopes=$(timeout 30 gh api --hostname github.com --include user 2> /dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:' | cut -d: -f2- | tr -d ' ') || return 1
   [ -n "$scopes" ] && [[ ",$scopes," != *,workflow,* ]]
 }
-# 渡されたシークレットを足した環境で、コマンドに置き換わる。値を引数・tmux のコマンド・ボリュームに出さない。
-# ファイルで渡す型は、環境変数にそのパスを入れる。渡されていなければ、そのまま動かす。
+# 渡されたシークレットとクラウドの証明の環境変数を足した環境で、コマンドに置き換わる。値を引数・tmux のコマンド・ボリュームに出さない。
+# ファイルで渡す型は、環境変数にそのパスを入れる。渡されていなければ、そのまま動かす。同じ名前なら、シークレットを優先する。
 # gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す
 with_secrets() {
   python3 -c '
 import json, os, sys
 root, command = sys.argv[1], sys.argv[2:]
 env = dict(os.environ)
+if os.path.exists(root + "/cloud/env.json"):
+    with open(root + "/cloud/env.json") as given:
+        env.update(json.load(given))
 if os.path.exists(root + "/secrets.json"):
     with open(root + "/secrets.json") as given:
         for s in json.load(given):
@@ -504,6 +513,38 @@ for s in given:
 with open(root + "/secrets.json.new", "w") as out:
     json.dump(given, out)
 os.replace(root + "/secrets.json.new", root + "/secrets.json")' "$secrets" || fail 1 "シークレットの置き場に書けません"
+  ;;
+
+# クラウドの 1 時間の証明（docs/nd-factory/detail/secrets.md の「渡し方」）を、メモリの上の置き場の cloud/ に置く。$2 が write なら、
+# 標準入力の証明（machine-endpoint.ts の cloudTokens）でファイルを書き替え、CLI と SDK が読む環境変数を env.json に書く。書き替えは置き換えで行い、
+# 読んでいる途中のファイルを壊さない。empty は期限の過ぎた証明を空にし（パスは残す）、remove は前に渡した分を消す
+cloud)
+  python3 -c '
+import json, os, shutil, sys
+root, how = sys.argv[1] + "/cloud", sys.argv[2]
+os.umask(0o077)
+if how == "remove":
+    shutil.rmtree(root, ignore_errors=True)
+    sys.exit(0)
+os.makedirs(root, exist_ok=True)
+def put(name, text):
+    with open(root + "/" + name + ".new", "w", newline="") as out:
+        out.write(text)
+    os.replace(root + "/" + name + ".new", root + "/" + name)
+if how == "empty":
+    for name in ("aws-token", "gcp-token"):
+        if os.path.exists(root + "/" + name):
+            put(name, "")
+    sys.exit(0)
+given, env = json.load(sys.stdin), {}
+if "aws" in given:
+    put("aws-token", given["aws"]["token"])
+    env.update(AWS_ROLE_ARN=given["aws"]["role_arn"], AWS_WEB_IDENTITY_TOKEN_FILE=root + "/aws-token", AWS_ROLE_SESSION_NAME=given["aws"]["session_name"])
+if "gcp" in given:
+    put("gcp-token", given["gcp"]["token"])
+    put("gcp-credentials.json", given["gcp"]["credentials"])
+    env.update(GOOGLE_APPLICATION_CREDENTIALS=root + "/gcp-credentials.json", CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=root + "/gcp-credentials.json")
+put("env.json", json.dumps(env))' "$secrets" "$2" || fail 1 "クラウドの証明の置き場に書けません"
   ;;
 
 # Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか

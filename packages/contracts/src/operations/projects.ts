@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../cloud-federation.ts";
 import { DEFAULT_DOC_PATHS, docBranch, docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { secretDelivery } from "../rows/secrets.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -12,6 +14,7 @@ import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 // F4〜F6: プロジェクト・GitHub App の導入・リポジトリ・割り当ての移し（受け持つ子 #5）。
 // 画面 R8・R10 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#5");
+const { human: humanCloud } = ownedBy("#1019");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
 // projects.create はプロジェクト・主リポジトリ・メインの控え・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
@@ -35,6 +38,9 @@ const projectListRow = z.strictObject({
   project_id: idOf("prj"),
   team_id: idOf("team"),
   name: z.string().min(1),
+  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null。
+  // リポジトリを選ぶ画面が、登録できないものを選ぶ前に示すために読む
+  shared_document_repository: githubRepo.nullable(),
 });
 
 // 割り当てを移す途中の状態（rows/projects.ts の transfer）。画面は移す先と状態だけを読む。
@@ -54,8 +60,16 @@ const projectDetail = z.strictObject({
   version,
   transfer: transferView.nullable(),
   running_sessions: z.int().min(0),
-  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null
-  shared_document_repository: githubRepo.nullable(),
+  // クラウドの連携（docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）。設定のファイルに cloud_federation を書かない設置では null。
+  // issuer と subject は、利用者が自分のクラウドに作る信頼の設定へ書く値。クラウドごとの値は、決めていなければ null
+  cloud_federation: z
+    .strictObject({
+      issuer: z.url(),
+      subject: z.string().min(1),
+      aws: z.strictObject({ role_arn: awsRoleArn, delivery: secretDelivery }).nullable(),
+      gcp: z.strictObject({ provider: gcpProvider, service_account: gcpServiceAccount.nullable(), delivery: secretDelivery }).nullable(),
+    })
+    .nullable(),
 });
 type ProjectDetail = z.infer<typeof projectDetail>;
 
@@ -122,8 +136,16 @@ const TRANSFER_A = `trf_${uuid(0xa201)}`;
 
 const one = <T>(item: T) => ({ ok: true, item });
 
-const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 2, shared_document_repository: null };
-const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, running_sessions: 1, shared_document_repository: null };
+// 見本の連携。値はすべて作り物
+const cloudFederation = (projectId: string, teamId: string): NonNullable<ProjectDetail["cloud_federation"]> => ({
+  issuer: "https://api.example.com/oidc/cloud",
+  subject: `${teamId}:${projectId}`,
+  aws: { role_arn: "arn:aws:iam::123456789012:role/acme-deploy", delivery: "always" },
+  gcp: null,
+});
+
+const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 2, shared_document_repository: null, cloud_federation: { ...cloudFederation(PROJECT_A, TEAM_A), aws: null } };
+const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, running_sessions: 1, shared_document_repository: null, cloud_federation: { ...cloudFederation(PROJECT_B, TEAM_B), aws: null } };
 
 const repository = (n: number, over: Partial<RepositoryListRow>): RepositoryListRow => ({
   repo_id: `repo_${uuid(0xa100 + n)}`,
@@ -168,6 +190,7 @@ const CREATED_PROJECTS: ProjectDetail[] = Array.from({ length: AFTER_ROWS }, (_,
   transfer: null,
   running_sessions: 0,
   shared_document_repository: null,
+  cloud_federation: null,
 }));
 
 // 名前を変える入力欄（R8）
@@ -175,6 +198,12 @@ const UPDATE_FIELDS = z.strictObject({ name: projectName });
 
 // 共有文書の置き場を決める入力欄（R9 のプロジェクトの項目）。null は外す
 const SHARED_DOCUMENT_PLACE_FIELDS = z.strictObject({ github_repo: githubRepo.nullable() });
+
+// クラウドの連携を決める入力欄（R9 のプロジェクトの項目）。ロールの ARN かプロバイダの名前が null なら、そのクラウドの設定を消す
+const CLOUD_FEDERATION_FIELDS = z.discriminatedUnion("cloud", [
+  z.strictObject({ cloud: z.literal("aws"), role_arn: awsRoleArn.nullable(), delivery: secretDelivery }),
+  z.strictObject({ cloud: z.literal("gcp"), provider: gcpProvider.nullable(), service_account: gcpServiceAccount.nullable(), delivery: secretDelivery }),
+]);
 
 // 作るの入力欄（R10）。主のリポジトリはちょうど 1 つ（I1）なので 1 つの欄に持ち、サブは 0 以上を別の欄に持つ
 const CREATE_FIELDS = z.strictObject({
@@ -302,14 +331,14 @@ export const PROJECT_OPERATIONS = [
         {
           ok: true,
           items: [
-            { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web" },
-            { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api" },
+            { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", shared_document_repository: null },
+            { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", shared_document_repository: null },
           ],
           next_cursor: null,
         },
       ],
-      edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200) }], next_cursor: null }],
-      after: { "projects.create": CREATED_PROJECTS.map(({ project_id, team_id, name }) => ({ project_id, team_id, name })) },
+      edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200), shared_document_repository: `${"o".repeat(39)}/${"r".repeat(100)}` }], next_cursor: null }],
+      after: { "projects.create": CREATED_PROJECTS.map(({ project_id, team_id, name, shared_document_repository }) => ({ project_id, team_id, name, shared_document_repository })) },
     },
   }),
   read("projects.get", ["F4"], {
@@ -324,6 +353,10 @@ export const PROJECT_OPERATIONS = [
           name: "p".repeat(200),
           running_sessions: 999,
           shared_document_repository: `${"o".repeat(39)}/${"r".repeat(100)}`,
+          cloud_federation: {
+            ...cloudFederation(PROJECT_A, TEAM_A),
+            gcp: { provider: "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory", service_account: null, delivery: "ask" },
+          },
           transfer: { ...transferred(PROJECT, "stopping").transfer!, to_team_name: "t".repeat(100) },
         }),
       ],
@@ -331,6 +364,7 @@ export const PROJECT_OPERATIONS = [
         "projects.create": CREATED_PROJECTS.map(one),
         "projects.update": [one({ ...PROJECT, name: "acme-web-renamed", version: 2 }), one({ ...PROJECT_OTHER, name: "acme-api-renamed", version: 2 })],
         "shared_document_places.update": [PROJECT, PROJECT_OTHER].map((p) => one({ ...p, shared_document_repository: "acme/docs", version: 2 })),
+        "cloud_federations.update": [PROJECT, PROJECT_OTHER].map((p) => one({ ...p, cloud_federation: cloudFederation(p.project_id, p.team_id), version: 2 })),
         "project_transfers.create": [one(transferred(PROJECT, "stopping")), one(transferred(PROJECT_OTHER, "stopping"))],
         "project_transfers.delete": [one(transferred(PROJECT, "withdrawn")), one(transferred(PROJECT_OTHER, "withdrawn"))],
       },
@@ -371,6 +405,17 @@ export const PROJECT_OPERATIONS = [
       // 呼び出した人に見えるプロジェクトが登録している。登録したリポジトリは、Issue とセッションの候補に出る
       { code: "repository_in_project", status: 409, when: "always" },
     ],
+    result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
+    after: [{ read: "projects.get", target: "item.project_id" }],
+    examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
+  }),
+  // クラウドの連携を決める・消す。委任から強いロールへ向け替えると、セッションに渡る権限が人の判断なしに広がるので、人だけ
+  humanCloud("cloud_federations.update", ["F44"], "projects.get", { ...OWNER_ONLY, auditKeys: ["project_id"] }, {
+    fields: CLOUD_FEDERATION_FIELDS,
+    item: itemWith(CLOUD_FEDERATION_FIELDS, { project_id: idOf("prj"), version }),
+    sameTarget: ["project_id"],
+    // 設定のファイルに cloud_federation を書かない設置
+    reasons: [{ code: "cloud_federation_unconfigured", status: 409, when: "always" }],
     result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },

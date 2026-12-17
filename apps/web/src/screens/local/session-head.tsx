@@ -6,17 +6,19 @@ import { formatDateTime } from "../../i18n/format.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote, TimeText } from "../../ui/time-text.tsx";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { dataOf, placementLabel, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
 import { conversationsOf } from "./session-chain.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
+import { canRename, RenameForm, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
 import { withoutPanel } from "./side-panel.tsx";
 
-// 会話（R17）の見出し。名前・状態・置き場・ブランチと、「過去の会話」「ターミナル」を置く
+// 会話（R17）の見出し。名前・短いセッション ID・状態・置き場・ブランチと、「名前」「過去の会話」「ターミナル」を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -34,10 +36,13 @@ export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, co
 // 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（machines.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
 
+// セッションのコンテナの中で、会話の端末へ入るコマンド。F8 でシェルに出た後に、会話へ戻るときにも打つ
+const ATTACH = "tmux -L ndf-lanes attach -t session";
+
 /** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
 export function connectCommand(row: Pick<SessionRow, "container_id" | "session_id">): { command: string; attach: boolean } {
   return SESSION_CONTAINER.test(row.container_id)
-    ? { command: `docker exec -it -e TERM=xterm-256color nd-${row.container_id} tmux -L ndf-lanes attach -t session`, attach: true }
+    ? { command: `docker exec -it -e TERM=xterm-256color nd-${row.container_id} ${ATTACH}`, attach: true }
     : { command: `claude --resume ${row.session_id}`, attach: false };
 }
 
@@ -75,14 +80,7 @@ function PastList({ client, online, machine, session, container, onPick }: PastP
   const [target] = useState({ machine, session, container });
   useEffect(() => {
     if (!online) return;
-    let alive = true;
-    readPast(client, target.machine, target.session, target.container).then(
-      (rows) => alive && setFound(rows),
-      () => alive && setFound("failed"),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(readPast(client, target.machine, target.session, target.container), setFound, () => setFound("failed"));
   }, [client, online, target]);
   if (typeof found === "string") {
     return <p className="nd-note">{t(!online ? "common.needsConnection" : found === "loading" ? "common.loading" : "local.session.pastFailed")}</p>;
@@ -96,11 +94,7 @@ function PastList({ client, online, machine, session, container, onPick }: PastP
             <span>
               <SessionName data={data} />
             </span>
-            {data.row.last_chunk_at === null ? null : (
-              <span className="nd-note">
-                <TimeText iso={data.row.last_chunk_at} mode="relative" />
-              </span>
-            )}
+            {data.row.last_chunk_at === null ? null : <TimeNote iso={data.row.last_chunk_at} />}
           </Link>
         </li>
       ))}
@@ -118,7 +112,12 @@ function Terminal({ session }: { session: SessionRow }) {
         <pre>{command}</pre>
       </div>
       <CopyButton text={command} labelKey="copy.command" />
-      {attach ? <p className="nd-note">{t("local.session.terminalSelect")}</p> : null}
+      {attach ? (
+        <>
+          <p className="nd-note">{t("local.session.terminalShell", { command: ATTACH })}</p>
+          <p className="nd-note">{t("local.session.terminalSelect")}</p>
+        </>
+      ) : null}
     </>
   );
 }
@@ -190,8 +189,12 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
         <h1>
           <SessionName data={data} />
         </h1>
+        <ShortIdCopy container={container} />
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
+          {container === null || !canRename(container) ? null : (
+            <Menu label={t("local.rename.menu")}>{() => <RenameForm client={client} io={io} container={container} shown={data.nameIsStartedAt ? "" : data.name} returnTo={sessionPath(session)} reload={reload} />}</Menu>
+          )}
           <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} container={container} onPick={close} />}</Menu>
           <Menu className="nd-terminal-menu" label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
           {control === null || control.kinds.length === 0 ? null : (

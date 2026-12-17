@@ -17,7 +17,7 @@ import {
   sameSession,
 } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
-import { DB_NAME, type DeviceDb } from "../offline/db.ts";
+import { DB_NAME, type DeviceDb, withDeviceDb } from "../offline/db.ts";
 import type { LoginStore } from "../offline/login-store.ts";
 import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
@@ -28,6 +28,7 @@ import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
 import { type DeviceProblem, DeviceUnavailable } from "./device-problem.tsx";
+import { forgetKeptDrafts } from "../screens/local/kept-draft.ts";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
@@ -221,11 +222,12 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュも消す
+    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュと、書きかけの文も消す
     forgetMemory() {
       DEVICE_PARTS.forgetDeviceMemory();
       forgetLinkCache(win.sessionStorage);
       forgetGithubFlow(win.sessionStorage);
+      forgetKeptDrafts(win.sessionStorage);
     },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),
@@ -233,12 +235,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
     log: d.log,
     async discardable() {
       if (!(await dbExists())) return [];
-      const db = await openDb();
-      try {
-        return [...(await db.getAllKeys("outbox")), ...(await db.getAllKeys("held"))].map(String);
-      } finally {
-        db.close();
-      }
+      return await withDeviceDb(openDb, async (db) => [...(await db.getAllKeys("outbox")), ...(await db.getAllKeys("held"))].map(String));
     },
   };
 }

@@ -25,6 +25,12 @@ export type SettingsItem = {
   body: ReactNode;
 };
 
+/** 件数で決まる項目の、状態と今の値。0 件なら未設定で none を、分からなければどちらも出さない */
+export function countItem(count: number | null, none: string, some: (count: number) => string): Pick<SettingsItem, "state" | "value"> {
+  if (count === null) return { state: null, value: null };
+  return count === 0 ? { state: "unset", value: none } : { state: "done", value: some(count) };
+}
+
 const STATE_KEYS: Record<ItemState, MessageKey> = { done: "settings.states.done", unset: "settings.states.unset", action: "settings.states.action" };
 const STATE_MARKS: Record<ItemState, string> = { done: "✓", unset: "○", action: "!" };
 

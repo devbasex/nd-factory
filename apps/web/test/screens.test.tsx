@@ -256,16 +256,49 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("枠のベルは、セッションの一覧と承認とチームが読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない", async () => {
+  it("枠には「承認待ち・問い合わせ」の入口を 1 つだけ置き、ベルの一覧は置かない。読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない（#994）", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const frameSend = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
     const shown = await draw(ready, { sender: () => frameSend });
-    const bell = shown.host.querySelector('[data-nav="notices"]');
-    expect(bell?.querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(bell?.querySelector("[data-count]")).toBeNull();
-    expect(document.getElementById(bell?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
+    expect(shown.host.querySelector('[data-nav="notices"]')).toBeNull();
+    const entries = shown.host.querySelectorAll('[data-nav="waiting"]');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.getAttribute("href")).toBe("/approvals");
+    expect(entries[0]?.querySelector("[data-count]")).toBeNull();
+    expect(document.getElementById(entries[0]?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
     expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get")).toEqual([]);
+    shown.done();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("アカウント欄は 1 か所だけに出す。左ペインを並べない幅ではヘッダーに、並べる幅では左ペインの下に置く（#995）", async () => {
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-side") === null ? "other" : "side") : "header"));
+    const narrow = await draw(ready);
+    expect(placesOf(narrow.host)).toEqual(["header"]);
+    narrow.done();
+
+    // jsdom は matchMedia を持たないので、横に並べる幅に当たるものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    try {
+      const wide = await draw(ready);
+      expect(placesOf(wide.host)).toEqual(["side"]);
+      expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
+      wide.done();
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
+  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」の画面を開く（#994）", async () => {
+    window.history.replaceState(null, "", "/me?open=notices");
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const shown = await draw(ready, { sender: () => async () => ({ kind: "aborted", reason: "session" }) });
+    expect(window.location.pathname).toBe("/approvals");
+    expect(window.location.search).toBe("");
+    expect(shown.host.querySelector("main h1")?.textContent).toBe("承認待ち・問い合わせ");
     shown.done();
     window.history.replaceState(null, "", "/");
   });
@@ -492,7 +525,7 @@ type Item = { project_ids?: string[] };
 const rowsByProject = (doc: unknown, item: Item) => (doc as ByProject).byProject[item.project_ids![0]!]![0].items;
 const allRows = (doc: unknown) => Object.values((doc as ByProject).byProject).flatMap((v) => v[0].items);
 const NOTICES = (noticesListDoc as unknown as { normal: [{ items: Record<string, unknown>[] }] }).normal[0].items;
-const PROJECT_ROWS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items as { project_id: string; team_id: string; name: string }[];
+const PROJECT_ROWS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items as { project_id: string; team_id: string; name: string; shared_document_repository: string | null }[];
 const WAITING = allRows(approvalsListDoc).sort(
   (a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string),
 );

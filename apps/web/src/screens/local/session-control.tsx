@@ -146,7 +146,7 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
   );
 }
 
-function UnsavedCounts({ unsaved }: { unsaved: Unsaved }) {
+export function UnsavedCounts({ unsaved }: { unsaved: Unsaved }) {
   const { t } = useI18n();
   if (unsaved.unknown) return <>{t("local.control.unsaved.unknown")}</>;
   return <>{t("local.control.unsaved.counts", { changes: String(unsaved.changes), commits: String(unsaved.commits), stashes: String(unsaved.stashes) })}</>;

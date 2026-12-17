@@ -4,12 +4,12 @@ import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/opera
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote } from "../../ui/time-text.tsx";
 import { ApprovalBody, type ApprovalClient, useApproval } from "../shared/approval-answer.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isAboutIssue, isAtSession } from "./session-place.ts";
@@ -48,12 +48,7 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
   useVisibleReload(reload, io);
-  const first = useRef(ids);
-  useEffect(() => {
-    if (first.current === ids) return;
-    first.current = ids;
-    reload();
-  }, [ids, reload]);
+  useReloadOnChange(ids, reload);
   // 枠の一覧で承認が増減したら、次の間隔を待たずに読み直す。ほかの所で答えたものが、会話にだけ残らない
   const { bell } = useContext(SessionFeedContext);
   const listed = bell === null ? null : bell.flatMap((item) => (item.about.type === "approval" ? [item.key] : [])).join();
@@ -144,11 +139,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
           <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id }) }}>
             <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
             <span>{row.title}</span>
-            {row.waiting_since === null ? null : (
-              <span className="nd-note">
-                <TimeText iso={row.waiting_since} mode="relative" />
-              </span>
-            )}
+            {row.waiting_since === null ? null : <TimeNote iso={row.waiting_since} />}
             <span>{t(row.gate === "ask" ? "local.ask.read" : "local.approval.read")}</span>
           </Link>
         </li>

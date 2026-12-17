@@ -56,8 +56,10 @@ test("状態ごとにボタンが替わる。文があればいつも「送る�
 
 test("送信待ちは、応答中でも取り下げが先で、最後の 1 つから欄へ戻る。文の下に取り下げるボタンは無い", async ({ page }) => {
   const world = await openChat(page, "working", [messageOf(1, "一つ目"), messageOf(2, "二つ目\n続き")]);
-  await expect(page.locator(".nd-sent-messages [data-message]")).toHaveCount(2);
-  await expect(page.locator(".nd-sent-messages button")).toHaveCount(0);
+  // 送信待ちの文は会話の末尾の行に出し、行に取り下げるボタンは置かない（#1044）
+  const rows = page.locator('main .nd-chat-flow li').filter({ has: page.locator('[data-part="sent-state"]') });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.getByRole("button", { name: "送信を取り下げる" })).toHaveCount(0);
   world.replies["local_inputs.withdraw"] = { ok: true, item: { input_id: messageOf(2, "").input_id } };
   await expect(button(page, "送信を取り下げる")).toBeEnabled();
   world.replies["local_inputs.list"] = listOf([messageOf(1, "一つ目"), messageOf(2, "二つ目\n続き", "withdrawn")]);
@@ -65,7 +67,7 @@ test("送信待ちは、応答中でも取り下げが先で、最後の 1 つ�
   await expect(field(page)).toHaveValue("二つ目\n続き");
   await expect(field(page)).toBeFocused();
   expect(called(world, "local_inputs.withdraw")).toMatchObject([{ input_id: messageOf(2, "").input_id }]);
-  await expect(page.locator(".nd-sent-messages [data-message]")).toHaveCount(1);
+  await expect(rows).toHaveCount(1);
   await expect(button(page, "送る")).toBeEnabled();
   await field(page).fill("");
   await expect(button(page, "送信を取り下げる")).toBeEnabled();
@@ -103,7 +105,7 @@ test("キーボードで応答を止めると、止まるまで「止めてい�
   await field(page).fill("続けて");
   await button(page, "送る").click();
   await expect(field(page)).toHaveValue("");
-  expect(called(world, "local_inputs.create")).toMatchObject([{ answers: ["続けて"] }]);
+  await expect.poll(() => called(world, "local_inputs.create")).toMatchObject([{ answers: ["続けて"] }]);
 });
 
 test("応答がもう終わっていたら、そう出す。画面から始めていない会話には、止めるボタンを出さない", async ({ page }) => {

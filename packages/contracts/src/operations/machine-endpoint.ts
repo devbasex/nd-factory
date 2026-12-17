@@ -54,6 +54,9 @@ import {
   consultation,
   sessionInstructionKind,
   sessionProblem,
+  sessionContainerState,
+  sessionName,
+  sessionNumber,
   sessionQueue,
   sessionStep,
   sessionTitle,
@@ -63,6 +66,7 @@ import {
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
 import { secretKind, secretName } from "../rows/secrets.ts";
+import { awsRoleArn } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -81,6 +85,7 @@ const { self: selfAuth } = ownedBy("#626");
 const { self: selfUpdate } = ownedBy("#700");
 const { self: selfSettings } = ownedBy("#752");
 const { self: selfSecret } = ownedBy("#754");
+const { self: selfCloud } = ownedBy("#1019");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -102,6 +107,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfSettings("machine", "machine.ndf_setting_results.create", "write"),
   // どのセッションへどのシークレットを渡したかを、操作の記録に残す
   selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
+  selfCloud("machine", "machine.cloud_tokens.list", "write", { auditKeys: ["machine_id", "session_id", "project_id", "token_ids"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -393,12 +399,14 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // secrets は、シークレットを受け取れる nd ランタイムだけが付ける。付けない前の版には、渡すシークレットのある start を返さず、失敗にして更新を案内する
 // runs は、止まった実行の続きを流せる nd ランタイムだけが付ける。付けない前の版には run を返さない
 // clis は、クラウドの CLI を入れられる nd ランタイムだけが付ける。付けない前の版には clis を載せず、CLI の無いまま始めさせる
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional() });
+// cloud_tokens は、クラウドの 1 時間の証明を受け取って入れ替えられる nd ランタイムだけが付ける。付けない前の版には cloud_tokens を載せず、連携を渡さない
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
-// clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), issue: z.int().min(1).optional() });
+// clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
+// cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), issue: z.int().min(1).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -408,7 +416,9 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない
   z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional() }),
-  z.strictObject({ ...containerIdent, kind: z.enum(["stopped", "deleted", "pushed", "run_started"]) }),
+  // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない
+  z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional() }),
+  z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
 ]);
@@ -424,6 +434,19 @@ export const sessionSecrets = z.array(z.strictObject({ name: secretName, kind: s
 export type SessionSecrets = z.infer<typeof sessionSecrets>;
 // 渡せなければ null。理由も名前も返さない
 export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nullable(), request_interval_seconds: requestIntervalSeconds });
+
+// 始める途中か動いているセッション 1 つに渡す、クラウドの 1 時間の証明の受け取り（docs/nd-factory/detail/secrets.md の「渡し方」）。
+// 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
+export const cloudTokensRequest = z.strictObject(sessionSecretsRequest.shape);
+export const cloudTokensResponse = z.strictObject(sessionSecretsResponse.shape);
+// 包む前の平文（JSON）。証明はこの中にだけある
+export const cloudTokens = z.strictObject({
+  expires_at: utcDateTime,
+  aws: z.strictObject({ token: z.string().min(1), role_arn: awsRoleArn, session_name: idOf("ses") }).optional(),
+  // credentials は、外部アカウントの設定のファイルの中身（JSON の文）
+  gcp: z.strictObject({ token: z.string().min(1), credentials: z.string().min(1) }).optional(),
+});
+export type CloudTokens = z.infer<typeof cloudTokens>;
 
 // ハートビートに載せる、このマシンにある自分の作ったコンテナ。sessions は Docker に聞けた回だけ載せる
 export const heartbeatContainers = z.strictObject({
@@ -483,6 +506,16 @@ export type SessionDocumentPlace = z.infer<typeof sessionDocumentPlace>;
 export const projectDocumentPlace = sharedDocumentPlace.extend({ repositories: z.array(githubRepo) });
 export type ProjectDocumentPlace = z.infer<typeof projectDocumentPlace>;
 
+// セッションのコンテナの中の AI に伝える、短いセッション ID（machines.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
+// 新しい番号から SESSION_NUMBER_ENTRIES_MAX 件まで。name は人が付けた名前で、付けていなければ null
+export const SESSION_NUMBER_ENTRIES_MAX = 100;
+export const sessionNumberEntry = z.object({ short_id: sessionNumber, name: sessionName.nullable(), repository: githubRepo, branch: branchName.nullable(), state: sessionContainerState });
+export type SessionNumberEntry = z.infer<typeof sessionNumberEntry>;
+export const sessionNumbers = z.object({ short_id: sessionNumber, sessions: z.array(sessionNumberEntry).max(SESSION_NUMBER_ENTRIES_MAX) });
+export type SessionNumbers = z.infer<typeof sessionNumbers>;
+const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
+export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
+
 export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
   // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
@@ -516,6 +549,8 @@ export const heartbeatResponse = z.object({
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
   // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
   dev_container_document_places: z.array(projectDocumentPlace).optional(),
+  // 動いているセッションごとの、短いセッション ID と一覧の全部。番号の無いセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
+  session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

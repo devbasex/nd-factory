@@ -399,6 +399,64 @@
         "issue_request": null,
         "answer": null
       }
+    },
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+        "gate": "release_pull",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+        "organizer_id": null,
+        "organizer_title": null,
+        "issues": [],
+        "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+        "state": "waiting",
+        "waiting_since": "2026-01-02T02:40:00.000Z",
+        "version": 1,
+        "place": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "dev-1-a1b2c3",
+          "repository": "acme/api"
+        },
+        "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
+        "can_answer": true,
+        "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+        "material": {
+          "summary": null,
+          "design_review": null,
+          "diff": null,
+          "merge": {
+            "pulls": [
+              "https://github.com/acme/api/pull/36"
+            ],
+            "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+            "into": "承認すると main へマージし、本番へ反映され得る",
+            "deploys_checked": [
+              "検証環境で確かめた結果は無い（理由は risks）"
+            ],
+            "risks": [
+              "#36: 検証環境のデプロイの記録が無い"
+            ],
+            "reask": null
+          },
+          "unknown_fields": [],
+          "truncated": [],
+          "version": "2.4.0"
+        },
+        "pull_request": {
+          "url": "https://github.com/acme/api/pull/40",
+          "github": {
+            "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+            "changed_files": 3,
+            "changed_lines": 12,
+            "ci": "success"
+          }
+        },
+        "issue_request": null,
+        "answer": null
+      }
     }
   ],
 
@@ -937,6 +995,71 @@
       {
         "ok": true,
         "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+          "gate": "release_pull",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "#36: 検証環境のデプロイの記録が無い"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [],
+            "truncated": [],
+            "version": "2.4.0"
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/40",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 3,
+              "changed_lines": 12,
+              "ci": "success"
+            }
+          },
+          "issue_request": null,
+          "answer": {
+            "word": "approved",
+            "reason": null,
+            "option": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
           "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -1414,6 +1537,71 @@
             "truncated": []
           },
           "pull_request": null,
+          "issue_request": null,
+          "answer": {
+            "word": "request_changes",
+            "reason": "作り物の指摘",
+            "option": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+          "gate": "release_pull",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "#36: 検証環境のデプロイの記録が無い"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [],
+            "truncated": [],
+            "version": "2.4.0"
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/40",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 3,
+              "changed_lines": 12,
+              "ci": "success"
+            }
+          },
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -1919,6 +2107,71 @@
       {
         "ok": true,
         "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+          "gate": "release_pull",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "#36: 検証環境のデプロイの記録が無い"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [],
+            "truncated": [],
+            "version": "2.4.0"
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/40",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 3,
+              "changed_lines": 12,
+              "ci": "success"
+            }
+          },
+          "issue_request": null,
+          "answer": {
+            "word": "rejected",
+            "reason": null,
+            "option": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
           "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -2396,6 +2649,71 @@
             "truncated": []
           },
           "pull_request": null,
+          "issue_request": null,
+          "answer": {
+            "word": "reply",
+            "reason": null,
+            "option": "足さない",
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+          "gate": "release_pull",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "#36: 検証環境のデプロイの記録が無い"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [],
+            "truncated": [],
+            "version": "2.4.0"
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/40",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 3,
+              "changed_lines": 12,
+              "ci": "success"
+            }
+          },
           "issue_request": null,
           "answer": {
             "word": "reply",
