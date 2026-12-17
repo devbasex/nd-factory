@@ -9,7 +9,8 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
-import { type AuthTarget, matchesTarget, type MissingAuth, missingAuths, type SetupRun, setupStep } from "./me-ndf-auth-steps.ts";
+import { AddAccountForm, AddAccountResult } from "./me-ndf-auth-add.tsx";
+import { accountToAdd, type AuthTarget, connected, type MachineAuths, matchesTarget, type MissingAuth, missingAuths, type SetupRun, setupStep, withTried } from "./me-ndf-auth-steps.ts";
 import { canStopUsing, KIND_KEYS, LoginResult, type NdfAuths, OPEN_STATES, OpenLogin, POLL_MS, saveUnused, titleOf } from "./me-ndf-auths.tsx";
 import { readNdfAuths } from "./setup/setup-feed.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -20,8 +21,6 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 // 認証は PC ごとのままで、ログインの部品と操作は R19 の「NDF の認証」（me-ndf-auths.tsx）と同じものを使う。認証の状態は端末に残さない
 
 type Machine = ListRow<"machines.list">;
-/** PC 1 台の認証。value は読めていなければ null、missing はその PC に足りない認証 */
-type MachineAuths = { machine: Machine; value: NdfAuths | null; missing: readonly MissingAuth[] };
 export type AuthSetup = {
   // 枠の PC の一覧を読めたか
   feed: SessionFeed["kind"];
@@ -95,7 +94,9 @@ export function missingCount({ machines }: AuthSetup): number | null {
   return machines.reduce((sum, m) => sum + m.missing.length, 0);
 }
 
-const connected = (machine: Machine): boolean => machine.state === "online";
+// Claude アカウントの追加の段（#927）。画面を開いている間だけ持つ。読み直した後は、足りない認証から続ける。
+// form は名前と PC を選ぶ、run は選んだ PC を前から 1 台ずつ許可する。passed は終えたか飛ばした PC の数
+type Adding = { kind: "form" } | { kind: "run"; name: string; machineIds: readonly string[]; passed: number };
 
 type PanelProps = { client: RouteClient<"R14">; io: ScreenIo; setup: AuthSetup };
 
@@ -116,6 +117,14 @@ export function AuthSetupPanel({ client, io, setup }: PanelProps) {
       { replace: true },
     );
   };
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const opener = useRef<HTMLDivElement>(null);
+  const wasAdding = useRef(false);
+  // 追加を閉じたら、開いたボタンへフォーカスを戻す
+  useEffect(() => {
+    if (adding === null && wasAdding.current) opener.current?.querySelector("button")?.focus();
+    wasAdding.current = adding !== null;
+  }, [adding]);
   const chosen = setup.machines.find((m) => m.machine.machine_id === search.get("machine"));
   let body;
   if (!io.online()) body = <p className="nd-note">{t("state.offlineNotCached")}</p>;
@@ -133,13 +142,22 @@ export function AuthSetupPanel({ client, io, setup }: PanelProps) {
         </Link>
       </>
     );
+  } else if (adding?.kind === "form") {
+    body = <AddAccountForm {...{ client, io, setup }} onStart={(name, machineIds) => setAdding({ kind: "run", name, machineIds, passed: 0 })} onClose={() => setAdding(null)} />;
+  } else if (adding?.kind === "run") {
+    body = <AddAccountRun {...{ client, io, setup }} run={adding} onPassed={(passed) => setAdding({ ...adding, passed })} onAgain={() => setAdding({ kind: "form" })} onClose={() => setAdding(null)} />;
   } else {
     body = (
-      <ul className="nd-auth-rows">
-        {setup.machines.map((m) => (
-          <MachineLine key={m.machine.machine_id} {...{ client, io }} reload={setup.reload} auths={m} settled={setup.settled} onStart={() => show(m.machine.machine_id)} />
-        ))}
-      </ul>
+      <>
+        <ul className="nd-auth-rows">
+          {setup.machines.map((m) => (
+            <MachineLine key={m.machine.machine_id} {...{ client, io }} reload={setup.reload} auths={m} settled={setup.settled} onStart={() => show(m.machine.machine_id)} />
+          ))}
+        </ul>
+        <div ref={opener}>
+          <Button onClick={() => setAdding({ kind: "form" })}>{t("settings.machines.auth.addAccount")}</Button>
+        </div>
+      </>
     );
   }
   return (
@@ -147,6 +165,24 @@ export function AuthSetupPanel({ client, io, setup }: PanelProps) {
       <p className="nd-note">{t("settings.machines.auth.lead")}</p>
       {body}
     </div>
+  );
+}
+
+type AddRunProps = PanelProps & { run: Extract<Adding, { kind: "run" }>; onPassed: (passed: number) => void; onAgain: () => void; onClose: () => void };
+
+// 選んだ PC を前から 1 台ずつ、続けて許可と同じ部品で許可する（#927）。順は戻らないので、途中でつながった PC が、進んでいるログインに割り込まない
+function AddAccountRun({ client, io, setup, run: { name, machineIds, passed }, onPassed, onAgain, onClose }: AddRunProps) {
+  const { t } = useI18n();
+  const at = machineIds.findIndex((id, i) => i >= passed && setup.machines.some((m) => m.machine.machine_id === id && m.value !== null));
+  const auths = setup.machines.find((m) => m.machine.machine_id === machineIds[at]);
+  if (auths === undefined || auths.value === null) return <AddAccountResult name={name} machines={setup.machines.filter((m) => machineIds.includes(m.machine.machine_id))} {...{ onAgain, onClose }} />;
+  return (
+    <>
+      <p className="nd-note" data-part="auth-add-progress">
+        {t("settings.authSetup.addProgress", { name, at: at + 1, total: machineIds.length })}
+      </p>
+      <Wizard key={auths.machine.machine_id} {...{ client, io, setup, auths, onClose }} value={auths.value} startNow adding={{ name, onNext: () => onPassed(at + 1) }} />
+    </>
   );
 }
 
@@ -181,8 +217,9 @@ function UnusedAuths({ client, io, machineId, value, reload }: Pick<PanelProps, 
 type LineProps = Pick<PanelProps, "client" | "io"> & { auths: MachineAuths; settled: boolean; reload: () => void; onStart: () => void };
 
 // PC 1 台の行。足りない件数と名前・「続けて許可」・その PC の設定へのリンク・使わない認証
-function MachineLine({ client, io, auths: { machine, value, missing }, settled, reload, onStart }: LineProps) {
+function MachineLine({ client, io, auths, settled, reload, onStart }: LineProps) {
   const { t } = useI18n();
+  const { machine, value, missing } = auths;
   const working = value?.logins.some((login) => !login.removal && OPEN_STATES.has(login.state)) === true;
   const names = missing.map((auth) => (auth.relogin ? t("settings.authSetup.reloginName", { name: titleOf(t, auth) }) : titleOf(t, auth)));
   return (
@@ -204,11 +241,11 @@ function MachineLine({ client, io, auths: { machine, value, missing }, settled, 
                 ? t("settings.authSetup.none")
                 : t("settings.authSetup.missingNames", { names: names.join(t("screens.setup.separator")) })}
           </p>
-          {missing.length > 0 && !connected(machine) ? <p>{t("settings.authSetup.notConnected")}</p> : null}
+          {missing.length > 0 && !connected(auths) ? <p>{t("settings.authSetup.notConnected")}</p> : null}
         </div>
         <div className="nd-auth-actions">
           {missing.length === 0 ? null : (
-            <Button variant="primary" disabled={!connected(machine)} onClick={onStart}>
+            <Button variant="primary" disabled={!connected(auths)} onClick={onStart}>
               {working ? t("settings.authSetup.resume") : t("settings.authSetup.start", { count: missing.length })}
             </Button>
           )}
@@ -222,21 +259,26 @@ function MachineLine({ client, io, auths: { machine, value, missing }, settled, 
   );
 }
 
-type WizardProps = PanelProps & { auths: MachineAuths; value: NdfAuths; startNow: boolean; onClose: () => void };
+type WizardProps = PanelProps & { auths: MachineAuths; value: NdfAuths; startNow: boolean; onClose: () => void; adding?: AddingHere };
+// Claude アカウントの追加で、この PC に足す名前。onNext は、この PC が済むか、飛ばすか、つながっていないときに呼ぶ
+type AddingHere = { name: string; onNext: () => void };
 
 // 1 台の PC の続けて許可。今の段は setupStep が決め、ここはログインを始めることと、画面を開いている間の進みだけを持つ
-function Wizard({ client, io, setup, auths: { machine, missing }, value, startNow, onClose }: WizardProps) {
+function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: WizardProps) {
   const { t } = useI18n();
+  const { machine } = auths;
   const machineId = machine.machine_id;
   const returnTo = authSetupPath(machineId);
   const { reload, follow } = setup;
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
   const [run, setRun] = useState<SetupRun>({ running: startNow, tried: [], skipped: [] });
+  const account = adding?.name;
+  const missing = useMemo(() => withTried(account === undefined ? auths.missing : accountToAdd(value, account), value, run.tried), [account, auths.missing, value, run.tried]);
   // 始めたログイン。一覧に載るまで、次を決めずに待つ
   const [created, setCreated] = useState<string | null>(null);
   const waiting = created !== null && !value.logins.some((login) => login.login_id === created);
   const step = setupStep(missing, value, run);
-  const canStart = connected(machine);
+  const canStart = connected(auths);
   const ready = canStart && !action.busy && !waiting;
 
   const start = ({ kind, name }: AuthTarget) => {
@@ -268,6 +310,14 @@ function Wizard({ client, io, setup, auths: { machine, missing }, value, startNo
     if (next !== null) startRef.current(next);
     // 始めると tried に入り、段が start でなくなる。同じ認証を 2 度始めない
   }, [next]);
+
+  // 追加では、この PC が済むか飛ばすと次の PC へ進む。つながっていない PC も飛ばすが、進んでいるログインは残さない
+  const passing = adding !== undefined && !action.busy && !waiting && (step.kind === "finished" || (!canStart && step.kind !== "login"));
+  const nextRef = useRef(adding?.onNext);
+  nextRef.current = adding?.onNext;
+  useEffect(() => {
+    if (passing) nextRef.current?.();
+  }, [passing]);
 
   const current = step.kind === "login" ? step.login : step.kind === "finished" ? null : step.target;
   const skipped = (auth: MissingAuth) => run.skipped.some((target) => matchesTarget(auth, target));
@@ -318,6 +368,7 @@ function Wizard({ client, io, setup, auths: { machine, missing }, value, startNo
         body = null;
     }
   }
+  if (passing) return null;
   return (
     <section data-part="auth-setup-wizard" data-machine={machineId} data-step={step.kind}>
       <h3>{t("settings.authSetup.heading", { name: machine.name })}</h3>
@@ -325,7 +376,7 @@ function Wizard({ client, io, setup, auths: { machine, missing }, value, startNo
         <p role="status">{missing.length === 0 ? t("settings.authSetup.complete", { name: machine.name }) : t("settings.authSetup.left", { count: missing.length })}</p>
       ) : (
         <>
-          <p className="nd-note">{t("settings.authSetup.missing", { count: missing.length })}</p>
+          {adding === undefined ? <p className="nd-note">{t("settings.authSetup.missing", { count: missing.length })}</p> : null}
           <ol className="nd-auth-unused">
             {missing.map((auth) => (
               <li key={`${auth.kind}:${auth.name ?? ""}`} aria-current={current !== null && matchesTarget(auth, current) ? "step" : undefined}>

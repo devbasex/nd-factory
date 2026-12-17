@@ -18,6 +18,7 @@ type Row = Record<string, unknown>;
 type Auths = { statuses: Row[]; logins: Row[]; unused: Row[] };
 const HOME = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const WORK = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+const SPARE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e203";
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 
 const status = (kind: string, name: string | null = null, state = "ready"): Row => ({ kind, name, state, usage_percent: null, resets_at: null });
@@ -45,6 +46,8 @@ const ALL = [status("github"), status("claude", "main"), status("claude", "sub")
 function serverOf(machines: Record<string, Partial<Auths>>) {
   const auths = new Map(Object.entries(machines).map(([id, a]) => [id, { statuses: a.statuses ?? [], logins: a.logins ?? [], unused: a.unused ?? [] }]));
   const created: string[] = [];
+  // created と同じ順の、始めた PC
+  const createdOn: string[] = [];
   const handle = (name: string, item: Row): unknown => {
     const own = auths.get(String(item["machine_id"]));
     switch (name) {
@@ -54,6 +57,7 @@ function serverOf(machines: Record<string, Partial<Auths>>) {
         const id = `aul_${created.length + 1}`;
         const account = (item["name"] as string | undefined) ?? null;
         created.push(account === null ? String(item["kind"]) : `${String(item["kind"])}:${account}`);
+        createdOn.push(String(item["machine_id"]));
         own!.logins = [login(id, String(item["kind"]), account), ...own!.logins];
         return { ok: true, item: { login_id: id, state: "requested" } };
       }
@@ -81,7 +85,7 @@ function serverOf(machines: Record<string, Partial<Auths>>) {
     own.logins = own.logins.map((l) => (l === open ? { ...l, state: problem === null ? "succeeded" : "failed", problem, url: null, user_code: null } : l));
     if (problem === null) own.statuses = [...own.statuses.filter((s) => s["kind"] !== open["kind"] || s["name"] !== open["name"]), status(String(open["kind"]), open["name"] as string | null)];
   };
-  return { client, created, settle };
+  return { client, created, createdOn, unusedOf: (id: string) => auths.get(id)!.unused, settle };
 }
 
 const device = {
@@ -105,7 +109,7 @@ const ioOf = (online: boolean): ScreenIo => ({
 const feedOf = (states: Record<string, string>): SessionFeed => ({
   ...NO_FEED,
   kind: "ready",
-  machines: Object.entries(states).map(([machine_id, state]) => ({ machine_id, name: machine_id === HOME ? "自宅" : "会社", state })) as unknown as SessionFeed["machines"],
+  machines: Object.entries(states).map(([machine_id, state]) => ({ machine_id, name: machine_id === HOME ? "自宅" : machine_id === WORK ? "会社" : "予備", state })) as unknown as SessionFeed["machines"],
 });
 
 type Options = { at?: string; online?: boolean; states?: Record<string, string> };
@@ -345,5 +349,155 @@ describe("この PC では使わない（#896）", () => {
     click(buttonNamed(item(host, "Claude アカウント main"), "このPCでは使わない"));
     await until(() => expect(wizard(host)?.getAttribute("data-step")).toBe("name"));
     expect(server.created).toEqual([]);
+  });
+});
+
+describe("Claude アカウントを追加（#927）", () => {
+  // 文言の出典: i18n/ja.json の settings.machines.auth.addAccount と settings.authSetup の add*
+  const ADD = "Claude アカウントを追加";
+  const START = "追加を始める";
+  const form = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="auth-add"]');
+  const result = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="auth-add-result"]');
+  const box = (host: HTMLElement, id: string) => form(host)!.querySelector<HTMLInputElement>(`[data-machine="${id}"] input`)!;
+  const missingOn = (host: HTMLElement, id: string) => line(host, id)?.querySelector(".nd-badge")?.textContent;
+  const three = () => serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: ALL }, [SPARE]: { statuses: ALL } });
+  const states = (over: Record<string, string> = {}) => ({ [HOME]: "online", [WORK]: "online", [SPARE]: "online", ...over });
+
+  async function open(host: HTMLElement, name: string) {
+    await until(() => expect(missingOn(host, HOME)).toContain("設定済み"));
+    click(buttonNamed(host, ADD));
+    typeInto(form(host)!.querySelector("input"), name);
+  }
+
+  it("認証がすべてそろっていても出て、PC はすべて選ばれ、始める前に許可の件数を示す", async () => {
+    const server = three();
+    const host = panel(server, { states: states() });
+    await open(host, "third");
+    expect([HOME, WORK, SPARE].map((id) => box(host, id).checked)).toEqual([true, true, true]);
+    expect(form(host)!.querySelector('[data-part="auth-add-count"]')?.textContent).toContain("3 件");
+    expect(buttonNamed(form(host)!, START)?.disabled).toBe(false);
+    await passes();
+    expect(server.created).toEqual([]);
+  });
+
+  it("名前を 1 回入れると、選んだ PC の順に 1 件ずつ、前が済んでから始まる", async () => {
+    const server = three();
+    const host = panel(server, { states: states() });
+    await open(host, "third");
+    click(buttonNamed(form(host)!, START));
+    const order = [HOME, WORK, SPARE];
+    for (let n = 1; n <= order.length; n++) {
+      await until(() => expect(code(host)).toBe(`CODE-aul_${n}`));
+      await passes();
+      expect(server.createdOn).toEqual(order.slice(0, n));
+      server.settle(order[n - 1]!);
+    }
+    await until(() => expect(result(host)?.textContent).toContain("認証がそろいました"));
+    expect(server.created).toEqual(["claude:third", "claude:third", "claude:third"]);
+    click(buttonNamed(result(host)!, "もう 1 つ追加"));
+    expect(form(host)!.querySelector("input")!.value).toBe("");
+  });
+
+  it("1 台目の途中で読み直すと続きへ戻れ、済んだ後は残りの PC から続けられる", async () => {
+    const server = three();
+    let host = panel(server, { states: states() });
+    await open(host, "third");
+    click(buttonNamed(form(host)!, START));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+
+    unmountAll();
+    host = panel(server, { states: states() });
+    await until(() => expect(buttonNamed(line(host, HOME)!, "続きから許可")).toBeDefined());
+    server.settle(HOME);
+
+    unmountAll();
+    host = panel(server, { states: states() });
+    await until(() => expect(missingOn(host, WORK)).toContain("あと 1 件"));
+    expect(missingOn(host, HOME)).toContain("設定済み");
+    click(buttonNamed(line(host, WORK)!, "1 件を続けて許可"));
+    await until(() => expect(server.createdOn).toEqual([HOME, WORK]));
+    expect(server.created).toEqual(["claude:third", "claude:third"]);
+  });
+
+  it("読み直した後に 1 台目の追加が失敗したら、そろったとは出さず、止まってやり直せる", async () => {
+    const server = three();
+    const before = panel(server, { states: states() });
+    await open(before, "third");
+    click(buttonNamed(form(before)!, START));
+    await until(() => expect(code(before)).toBe("CODE-aul_1"));
+    unmountAll();
+    const host = panel(server, { at: `/me?item=auth&machine=${HOME}`, states: states() });
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    server.settle(HOME, "expired");
+    await until(() => expect(buttonNamed(wizard(host)!, "やり直す")).toBeDefined());
+  });
+
+  it("チェックを外した PC は「使わない」になり、ログインを始めず、足りない件数にも入らない", async () => {
+    const server = three();
+    const host = panel(server, { states: states() });
+    await open(host, "third");
+    click(box(host, WORK));
+    expect(form(host)!.querySelector('[data-part="auth-add-count"]')?.textContent).toContain("2 件");
+    click(buttonNamed(form(host)!, START));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    // 印は、1 台目の許可より先に付いている
+    expect(server.unusedOf(WORK)).toEqual([unused("claude", "third")]);
+    server.settle(HOME);
+    await until(() => expect(code(host)).toBe("CODE-aul_2"));
+    server.settle(SPARE);
+    await until(() => expect(result(host)).not.toBeNull());
+    expect(server.createdOn).toEqual([HOME, SPARE]);
+    click(buttonNamed(result(host)!, "閉じる"));
+    await until(() => expect(missingOn(host, WORK)).toContain("設定済み"));
+  });
+
+  it("前に「使わない」にした名前でも、選んだ PC では「使う」に戻して追加する", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL, unused: [unused("claude", "third")] } });
+    const host = panel(server, { states: { [HOME]: "online" } });
+    await open(host, "third");
+    click(buttonNamed(form(host)!, START));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    expect(server.unusedOf(HOME)).toEqual([]);
+  });
+
+  it("つながっていない PC は理由を出して飛ばし、残りの PC へ進む", async () => {
+    const server = three();
+    const host = panel(server, { states: states({ [HOME]: "offline" }) });
+    await open(host, "third");
+    expect(form(host)!.querySelector(`[data-machine="${HOME}"]`)?.textContent).toContain("接続されていない");
+    click(buttonNamed(form(host)!, START));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    server.settle(WORK);
+    await until(() => expect(code(host)).toBe("CODE-aul_2"));
+    server.settle(SPARE);
+    await until(() => expect(result(host)?.textContent).toContain("自宅: 接続されていません"));
+    expect(server.createdOn).toEqual([WORK, SPARE]);
+    click(buttonNamed(result(host)!, "閉じる"));
+    await until(() => expect(missingOn(host, HOME)).toContain("あと 1 件"));
+  });
+
+  it("失敗で止まり、「飛ばす」と次の PC へ進む", async () => {
+    const server = three();
+    const host = panel(server, { states: states() });
+    await open(host, "third");
+    click(buttonNamed(form(host)!, START));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    server.settle(HOME, "expired");
+    await until(() => expect(buttonNamed(wizard(host)!, "飛ばす")).toBeDefined());
+    await passes();
+    expect(server.createdOn).toEqual([HOME]);
+    click(buttonNamed(wizard(host)!, "飛ばす"));
+    await until(() => expect(server.createdOn).toEqual([HOME, WORK]));
+  });
+
+  it.each([
+    ["既にある名前", "main", "既にあります"],
+    ["使えない文字の名前", "Third", "英小文字"],
+  ])("%sは、始める前に知らせて始めさせない", async (_title, name, words) => {
+    const server = three();
+    const host = panel(server, { states: states() });
+    await open(host, name);
+    expect(form(host)!.querySelector(".nd-error")?.textContent).toContain(words);
+    expect(buttonNamed(form(host)!, START)?.disabled).toBe(true);
   });
 });
