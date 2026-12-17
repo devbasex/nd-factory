@@ -6,7 +6,7 @@ import { Button } from "../../ui/button.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 
 // セッションの名前（タイトル）の変更と、短いセッション ID の表示とコピー（docs/nd-factory/detail/local-conversation.md の「名前と短いセッション ID」）。
 // 枠の一覧の行の「⋯」と、会話（R17）の見出しが使う。名前はマシンへ指示を送らずに変わるので、止めたセッションとマシンがつながっていないセッションも変えられる
@@ -44,35 +44,39 @@ export function RenameForm<R extends "R2" | "R17">({ client, io, container, show
   const trimmed = name.trim();
   const ids = { machine_id: container.machine_id, session_id: container.session_id };
   const disabled = action.busy || !canRename(container);
+  // 照合できない間の押下を聞くダイアログは、欄の送信に巻き込まないよう form の外に置く
   return (
-    <form
-      className="nd-rename"
-      data-part="rename"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (trimmed === "" || trimmed === initial) return;
-        action.run("session_containers.rename", { name: trimmed }, { ids }, "local.rename.saved");
-      }}
-    >
-      <TextField label={t("local.rename.label")} value={name} onChange={setName} saved={initial} maxLength={SESSION_NAME_MAX} />
-      <div className="nd-control-buttons">
-        <Button type="submit" variant="primary" needsConnection={!online} disabled={disabled || trimmed === "" || trimmed === initial}>
-          {t("local.rename.save")}
-        </Button>
-        {container.name === null ? null : (
-          <Button
-            type="button"
-            data-part="rename-auto"
-            needsConnection={!online}
-            disabled={disabled}
-            onClick={() => action.run("session_containers.rename", { name: null }, { ids }, "local.rename.automatic", () => setName(""))}
-          >
-            {t("local.rename.auto")}
+    <>
+      <form
+        className="nd-rename"
+        data-part="rename"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (trimmed === "" || trimmed === initial) return;
+          action.run("session_containers.rename", { name: trimmed }, { ids }, "local.rename.saved");
+        }}
+      >
+        <TextField label={t("local.rename.label")} value={name} onChange={setName} saved={initial} maxLength={SESSION_NAME_MAX} />
+        <div className="nd-control-buttons">
+          <Button type="submit" variant="primary" needsConnection={!online} disabled={disabled || trimmed === "" || trimmed === initial}>
+            {t("local.rename.save")}
           </Button>
-        )}
-      </div>
-      <p className="nd-note">{t("local.rename.hint")}</p>
-      <ActionNotes action={action} online={online} />
-    </form>
+          {container.name === null ? null : (
+            <Button
+              type="button"
+              data-part="rename-auto"
+              needsConnection={!online}
+              disabled={disabled}
+              onClick={() => action.run("session_containers.rename", { name: null }, { ids }, "local.rename.automatic", () => setName(""))}
+            >
+              {t("local.rename.auto")}
+            </Button>
+          )}
+        </div>
+        <p className="nd-note">{t("local.rename.hint")}</p>
+        <ActionNotes action={action} online={online} />
+      </form>
+      <AskDialog action={action} />
+    </>
   );
 }
