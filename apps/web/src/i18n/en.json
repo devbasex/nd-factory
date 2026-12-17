@@ -791,7 +791,7 @@
         "showDetails": "Show details",
         "hideDetails": "Hide details",
         "showDetailsTitle": "Show details?",
-        "detailsRisk": "With details on, notifications include the project name and the issue title. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get the kind and the issue number",
+        "detailsRisk": "With details on, notifications include the project name, the issue title, and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
         "detailsShown": "Details will appear from the next notification",
         "detailsHidden": "Details will be hidden from the next notification",
         "remove": "Remove",
