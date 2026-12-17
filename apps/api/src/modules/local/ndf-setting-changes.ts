@@ -301,7 +301,9 @@ export async function ndfSettingsForMachine(db: Db, machine: Owned, nowMs: numbe
 // 変更の結果と、ユーザーの設定を受け取った結果を残す。渡していないか、もう結果を受けた変更は closed
 export async function ndfSettingResultsCreate(db: Db, machine: Pick<Owned, "machine_id" | "user_id">, request: NdfSettingResultsRequest, nowMs: number): Promise<("recorded" | "closed")[]> {
   const { user } = request;
-  if (user !== undefined) {
+  const before = user === undefined ? null : await readReceipt(db, machine.machine_id);
+  // 同じ結果の知らせ直しでは、反映した時刻（reported_at）を進めない。進めると、画面が読み直すまで反映済みの変更を反映前に戻す（#967）
+  if (user !== undefined && !(before?.settings_version === user.version && before.problem === user.problem)) {
     const item = rowToCreate(ndfUserReceiptCodec, { version: 1, machine_id: machine.machine_id, settings_version: user.version, problem: user.problem, reported_at: new Date(nowMs).toISOString() });
     await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }]);
   }

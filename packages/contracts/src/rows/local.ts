@@ -790,7 +790,8 @@ export const ndfUserSettingsRow = overwriteRow(1, { user_id: idOf("usr"), values
 export type NdfUserSettingsRow = z.infer<typeof ndfUserSettingsRow>;
 export const ndfUserSettingsKey = (row: Pick<NdfUserSettingsRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "NDF_SETTINGS" });
 
-// PC がユーザーの設定を受け取った結果の行（MACHINE#<マシン> / NDF_USER）。settings_version は最後に試した版で、problem は書けなかった理由（書けたら null）
+// PC がユーザーの設定を受け取った結果の行（MACHINE#<マシン> / NDF_USER）。settings_version は最後に試した版で、problem は書けなかった理由（書けたら null）。
+// reported_at はその結果を最初に知らせた時刻で、同じ結果の知らせ直しでは進めない（#967）
 export const ndfUserReceiptRow = overwriteRow(1, { machine_id: idOf("mch"), settings_version: z.int().min(1), problem: z.string().max(NDF_SETTING_TEXT_MAX).nullable(), reported_at: utcDateTime });
 export type NdfUserReceiptRow = z.infer<typeof ndfUserReceiptRow>;
 export const ndfUserReceiptKey = (row: Pick<NdfUserReceiptRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_USER" });
