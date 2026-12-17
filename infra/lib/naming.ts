@@ -135,6 +135,7 @@ export function pipelineResourceNames(s: Naming) {
     notifyTopic: resourceName(s, "notify"),
     failedRule: resourceName(s, "pipeline-failed"),
     settingsParameter: settingsParameterName(s),
+    checkRole: resourceName(s, "check"),
   };
 }
 

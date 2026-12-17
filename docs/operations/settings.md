@@ -27,6 +27,9 @@
 | `pipeline.repository` | `pipeline` があれば必須 | 起点のリポジトリ（`<組織>/<名前>`） | 同上 |
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
 | `pipeline.notify_emails` | 任意 | 実行の失敗の通知の宛先 | 同上 |
+| `pipeline.check_role` | 任意 | 開発役のセッションが反映の結果を読む[確かめのロール](../nd-factory/detail/pipeline.md#確かめのロール)を作る。無ければ作らない。本番の環境には書かない。1 時間の証明の発行者が公開されてから書く | 同上 |
+| `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
+| `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |
 | `network.vpc_cidr` | 任意 | VPC の IPv4 の CIDR。接頭辞の長さは 16〜20 で、ホストの部分を 0 にする。無ければ `10.80.0.0/16` | アプリのスタック（ネットワーク） |
 | `progress_db.max_acu` | 任意 | 進行表の DB（Aurora Serverless v2）の最大 ACU。1〜16 の 0.5 刻み。無ければ `2` | アプリのスタック（進行表の DB） |
 | `budget.monthly_usd` | 任意 | 月の予算の額（ドル）。1〜100,000 の整数。無ければ `30` | アプリのスタック（費用の見張り） |

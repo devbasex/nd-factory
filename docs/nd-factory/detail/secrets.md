@@ -569,7 +569,7 @@ Docker Desktop（arm64、Docker Engine 29.4.3）で、作り物の値を使っ�
 | Linux の Docker Engine での tmpfs への書き込み | 置き場の形を決め直す |
 | 本物の `ndf relay spawn` が起動する Claude Code と、再開したスーパーバイザーへの環境変数の引き継ぎ | 起動の手順で読み込む場所を変える |
 | サイドカーの Docker での、compose の `environment` の引き継ぎ。`/run/nd-secrets` はサイドカーから見えない | `docker compose` のテストに値が届かない |
-| 別の行へ写した暗号文を、本物の KMS が復号しないこと。検証環境で確かめる | 暗号化の文脈に入れる項目を見直す |
+| 別の行へ写した暗号文を、本物の KMS が復号しないこと。検証環境で、[確かめのロール](pipeline.md#確かめのロール) を使って確かめる | 暗号化の文脈に入れる項目を見直す |
 | 本物のアカウントでの、`aws sso login` から `aws sts get-caller-identity` までと、ADC での `gcloud` と SDK の読み取り | ログインの案内か、設定の渡し方を直す |
 | `aws` と `gcloud` が、入れ替わった証明のファイルを読み直すか | 1 時間を超える作業の途中で認証が切れる |
 | 値を見せない渡し方の、Linux の Docker Engine・本物の推論・WebSocket・長い応答・セッションの数だけ増えるネットワーク | 作ると決めたときに、中継の置き方を見直す |

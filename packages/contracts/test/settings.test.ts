@@ -103,6 +103,17 @@ describe("parseSettings", () => {
     ).toBe(false);
   });
 
+  it("確かめのロールの発行者は末尾の / の無い https の URL、sub はチームとプロジェクトの ID の組に限る", () => {
+    const ISSUER = "https://api.example.com/oidc/cloud";
+    const UUID = "01890000-0000-7000-8000-000000000001";
+    const SUBJECT = `team_${UUID}:prj_${UUID}`;
+    const ok = (check_role: unknown) => parseSettings({ ...base(), pipeline: { repository: "example-org/example-app", branch: "main", check_role } }).ok;
+    expect(ok({ issuer_url: ISSUER, subject: SUBJECT })).toBe(true);
+    for (const issuer_url of ["http://api.example.com/oidc/cloud", `${ISSUER}/`, `${ISSUER}?a=1`]) expect(ok({ issuer_url, subject: SUBJECT })).toBe(false);
+    for (const subject of ["*", `team_${UUID}:*`, `team_${UUID}`, `prj_${UUID}`]) expect(ok({ issuer_url: ISSUER, subject })).toBe(false);
+    expect(ok({ issuer_url: ISSUER })).toBe(false);
+  });
+
   it("オブジェクトでない入力を最上位の誤りにする", () => {
     expect(parseSettings([])).toEqual({ ok: false, issues: [expect.stringMatching(/^\(最上位\): /)] });
   });
