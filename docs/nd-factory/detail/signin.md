@@ -2,6 +2,7 @@
 covers:
   - "apps/api/src/entries/github-idp-fn.ts"
   - "apps/api/src/modules/github-idp/**"
+  - "apps/api/src/modules/oidc-signing/**"
   - "apps/api/src/modules/users/cognito-admin.ts"
   - "apps/api/src/modules/users/link.ts"
   - "apps/api/src/modules/users/move.ts"
@@ -30,6 +31,7 @@ Google か GitHub でサインインし、2 つを同じ利用者につなぐ・
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | GitHub の仲介 | `modules/github-idp/` | GitHub の OAuth を、Cognito が受けられる OIDC に翻訳する |
+| ID token の署名の部品 | `modules/oidc-signing/` | KMS の署名（`kms-signer.ts`）・公開鍵の JWK への変換（`keys.ts`）・JWS の組み立て（`id-token.ts`）。仲介と [1 時間の証明（OIDC）](secrets.md#1-時間の証明oidc) が使う。キー・発行者・端点は使う側が持つ |
 | ログインとセッション | `modules/users/` | 利用者を作る・ログインをつなぐ・外す・セッションを止める |
 | つなぐ相手の確認 | `auth/verify-login-link.ts` | つなぐ先のログインが本人のものかを確かめる |
 | 画面の起動 | `apps/web/src/app/boot.ts` ほか | サインインから最初の画面まで、サインアウト、つなぐ流れ |

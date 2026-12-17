@@ -19,7 +19,7 @@ const run = (issue: number) => ({
 const queue = { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [run(86), run(539), run(529)] };
 const container = {
   machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null,
-  unsaved: null, repository_facts: null, continued_run: null, dismissed_runs: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
+  unsaved: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
 };
 const status = () => ({
   schema: 1,
@@ -80,7 +80,7 @@ test("いつもの入力欄のまわりは、裏の作業の 1 行・入力欄�
   await open(page);
   expect(await rows(page)).toEqual(["nd-activity", "nd-composer-box", "nd-status"]);
   const line = page.locator(".nd-activity");
-  await expect(line).toHaveText(/裏で作業しています（3 件・1 時間 24 分）$/);
+  await expect(line).toHaveText(/裏で作業中（3 件・1 時間 24 分）$/);
   expect((await line.boundingBox())!.height).toBeLessThanOrEqual(44);
   await expect(page.locator(".nd-status [data-cell]").filter({ visible: true })).toHaveText(["Opus 5.5", "コンテキスト 252k"]);
   // 送信のキーは、ボタンのツールチップと読み上げの説明で分かる

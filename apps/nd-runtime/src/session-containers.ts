@@ -9,7 +9,7 @@ import { type CommandResult, type CommandRunner, receiveFile } from "./command.t
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
-import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
+import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
@@ -49,6 +49,8 @@ const PREPARE_RETRY_MS = 30 * 60_000;
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
 const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
+/** 前の版を片付けるイメージの名前 */
+const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 /** イメージに入れた配布物。会話を起動する手順（session.sh の `start`）が、ここから hook を入れ直す */
@@ -167,9 +169,10 @@ export type SessionManager = {
   authHolds(): Promise<string[] | null>;
   /**
    * イメージを裏で用意する（machines.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
-   * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）
+   * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）。
+   * 用意が済んだら、どのコンテナも使っていない前の版のイメージを消す。返す Promise は、この呼び出しで始めた用意と片付けが済むと解け、失敗しても投げない
    */
-  prepareImage(): void;
+  prepareImage(): Promise<void>;
   /**
    * 動いているセッションのコンテナの hook を、今の版に入れ替える。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
    * 設定に足りない statusLine も入れる（Claude Code は設定の変更を見て読み直す）。
@@ -472,6 +475,25 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const building = cliImages.get(key) ?? buildCliImage(session, clis).finally(() => cliImages.delete(key));
     cliImages.set(key, building);
     return await building;
+  };
+
+  /**
+   * 前の版のイメージを片付ける（machines.md の「使われなくなったイメージの片付け」）。消すのは、nd ランタイムの付けた名前（`nd-session` と `nd-session-base`）のタグだけで、
+   * 今の版のタグ（クラウドの CLI を重ねたものを含む）と、停止中を含むどれかのコンテナが使っているイメージのタグは残す。タグで消すので、ほかの名前の付いた同じイメージには触れない
+   */
+  const pruneImages = async (): Promise<void> => {
+    const current = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+    const listed = await must("image_failed", ["image", "ls", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}", ...OWN_IMAGES.flatMap((name) => ["--filter", `reference=${name}`])]);
+    const ids = (await must("image_failed", ["ps", "--all", "--no-trunc", "--quiet"])).stdout.split("\n").filter((id) => id !== "");
+    const used = new Set(ids.length === 0 ? [] : (await must("image_failed", ["container", "inspect", "--format", "{{.Image}}", ...ids])).stdout.split("\n"));
+    const old = listed.stdout.split("\n").flatMap((line) => {
+      const [tag = "", id = ""] = line.split(" ");
+      const name = tag.slice(0, tag.lastIndexOf(":"));
+      const mine = OWN_IMAGES.includes(name) && !tag.endsWith(":<none>");
+      const kept = tag === current.base || tag === current.session || tag.startsWith(`${current.session}-`) || used.has(id);
+      return mine && !kept ? [tag] : [];
+    });
+    if (old.length > 0) await must("image_failed", ["rmi", ...old]);
   };
 
   // ---- 動いているコンテナの hook ----
@@ -975,19 +997,25 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await Promise.all(tails.values());
     },
     busy: () => working.size > 0 || prepared === "running",
-    prepareImage: () => {
+    prepareImage: async () => {
       if (prepared === "running" || prepared?.ok === true || (prepared !== null && now() - prepared.at < PREPARE_RETRY_MS)) return;
       prepared = "running";
-      void (async () => {
-        try {
-          if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
-          await ensureImage();
-          prepared = { at: now(), ok: true };
-        } catch {
-          prepared = { at: now(), ok: false };
-          if (signal?.aborted !== true) deps.onProblem("image_prepare_failed");
-        }
-      })();
+      try {
+        if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
+        await ensureImage();
+      } catch {
+        prepared = { at: now(), ok: false };
+        if (signal?.aborted !== true) deps.onProblem("image_prepare_failed");
+        return;
+      }
+      try {
+        await pruneImages();
+      } catch {
+        // 消せなくても、セッションと更新は止めない。次に起き直したときに試し直す
+        if (signal?.aborted !== true) deps.onProblem("image_prune_failed");
+      } finally {
+        prepared = { at: now(), ok: true };
+      }
     },
     refreshHooks: (sessions) => {
       for (const { session_id, state } of sessions) {

@@ -1,13 +1,11 @@
 import { publicJwkOf } from "./keys.ts";
 import type { SignerPort } from "./ports.ts";
 
-// 仲介が利用者プールへ渡す ID token。署名は署名のポート（KMS の Sign）で作り、秘密鍵は KMS の外へ出ない
+// OIDC の ID token。署名は署名のポート（KMS の Sign）で作り、秘密鍵は KMS の外へ出ない
 
 export type IdTokenClaims = {
   readonly iss: string;
-  // GitHub の数値の利用者 ID の 10 進の文字列
   readonly sub: string;
-  // GitHub の client ID
   readonly aud: string;
   readonly iat: number;
   readonly exp: number;

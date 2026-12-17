@@ -361,7 +361,9 @@ describe("セッションのキュー", () => {
     const a = (await at.running()) as Id<"ses">;
     const b = (await at.running()) as Id<"ses">;
     await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: queueOf("#1") }, { session_id: b, queue: queueOf("#2") }], at.now.ms);
-    expect((await read(at, a)).items).toEqual([{ machine_id: MCH, session_id: a, queue: queueOf("#1"), received_at: new Date(at.now.ms).toISOString() }]);
+    const received = new Date(at.now.ms).toISOString();
+    const stamped = { ...queueOf("#1"), items: queueOf("#1").items.map((item) => ({ ...item, since: received })) };
+    expect((await read(at, a)).items).toEqual([{ machine_id: MCH, session_id: a, queue: stamped, received_at: received }]);
     expect((await read(at, b)).items).toMatchObject([{ session_id: b, queue: { items: [{ name: "#2" }] } }]);
   });
 
@@ -373,6 +375,20 @@ describe("セッションのキュー", () => {
     expect((await read(at, unknown)).items).toEqual([]);
     expect((await read(at, a, human(MEMBER))).items).toEqual([]);
     expect((await read(at, a)).items).toHaveLength(1);
+  });
+
+  it("項目には、今の結果と理由で初めて届いた時刻を付ける。同じ項目が届き続ける間は動かさず、理由が変わると新しい時刻にする（#974）", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    const release = (reason: string): HeartbeatQueue["queue"] => ({ ...queueOf("#1"), items: [{ kind: "release", repo: "web", name: "patch", result: "stuck", reason, title: null, position: null, waits: null }] });
+    const since = async () => ((await read(at, a)).items[0]!["queue"] as { items: { since?: string }[] }).items[0]!.since;
+    const first = new Date(at.now.ms).toISOString();
+    await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: release("PR が衝突した") }], at.now.ms);
+    at.now.ms += 3_600_000;
+    await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: release("PR が衝突した") }], at.now.ms);
+    expect(await since()).toBe(first);
+    await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: release("検査が落ちた") }], at.now.ms);
+    expect(await since()).toBe(new Date(at.now.ms).toISOString());
   });
 
   it("セッションを削除すると、キューも消える", async () => {
@@ -404,7 +420,7 @@ describe("止まった実行の対処（#865）", () => {
     expect(await at.act("continue")).toMatchObject({ ok: true, item: { state: "running" } });
     expect(await at.act("continue")).toMatchObject({ ok: true });
     expect(await at.instructions()).toEqual([{ session_id: at.session, generation: 2, kind: "run", repository: "acme/Web", branch: null, confirmed: null, issue: 567 }]);
-    expect(await at.row()).toMatchObject({ state: "running", continued_run: { issue: 567, run_updated_at: AT, state: "starting" } });
+    expect(await at.row()).toMatchObject({ state: "running", continued_run: { issue: 567, run_updated_at: AT, run_step: "merge", run_reason: null, state: "starting" } });
     // 扱えない前の版の nd ランタイムには渡さない
     expect((await sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: false, withClis: false, nowMs: at.now.ms })).instructions).toEqual([]);
     expect(await at.report(at.session, { kind: "run_started" })).toEqual(["recorded"]);
@@ -468,5 +484,47 @@ describe("止まった実行の対処（#865）", () => {
       expect(await at.act(verb, {}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
     }
     expect(await at.row()).toMatchObject({ continued_run: null, dismissed_runs: [] });
+  });
+});
+
+describe("実行の無い止まった項目を対処済みにする（#974）", () => {
+  const REASON = "本番のブランチを戻す PR が衝突した";
+  const releaseOf = (reason: string) => ({ kind: "release", repo: "web", name: "patch", result: "stuck", reason, title: null, position: null, waits: null });
+  const failed = async () => {
+    const at = setup();
+    const session = (await at.running()) as Id<"ses">;
+    const send = (reason: string) => queuesHeartbeat(at.db, MCH, [{ session_id: session, queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [releaseOf(reason)], runs: [] } }], at.now.ms);
+    await send(REASON);
+    const dismiss = (item: object = {}, principal = human(OWNER)) => at.call(principal, "session_queue_items.dismiss", { machine_id: MCH, session_id: session, repo: "web", name: "patch", reason: REASON, ...item }, false);
+    const row = async () => (await at.list())[0] as Record<string, unknown>;
+    return { ...at, session, send, dismiss, row };
+  };
+
+  it("項目と理由を持ち主の一覧に返し、同じ項目の 2 回目は何も変えない。理由が変わって外し直すと、新しい理由に替わる", async () => {
+    const at = await failed();
+    expect(await at.row()).toMatchObject({ dismissed_items: [] });
+    expect(await at.dismiss()).toMatchObject({ ok: true, item: { state: "running" } });
+    expect(await at.dismiss()).toMatchObject({ ok: true });
+    expect(await at.row()).toMatchObject({ state: "running", dismissed_items: [{ repo: "web", name: "patch", reason: REASON }] });
+    expect(await at.instructions()).toEqual([]);
+    await at.send("検査が落ちた");
+    await at.dismiss({ reason: "検査が落ちた" });
+    expect(await at.row()).toMatchObject({ dismissed_items: [{ repo: "web", name: "patch", reason: "検査が落ちた" }] });
+  });
+
+  it.each([
+    ["画面が見た後に理由が変わった項目", { reason: "検査が落ちた" }],
+    ["無い項目", { name: "minor" }],
+  ])("%sは外さない", async (_name, item) => {
+    const at = await failed();
+    expect(await at.dismiss(item)).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.row()).toMatchObject({ dismissed_items: [] });
+  });
+
+  it("持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {
+    const at = await failed();
+    expect(await at.dismiss({}, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.dismiss({}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await at.row()).toMatchObject({ dismissed_items: [] });
   });
 });

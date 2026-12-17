@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { Bell } from "../src/screens/frame/bell.tsx";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
-import { click, render, unmountAll } from "./support/render.tsx";
+import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
+import { render, unmountAll } from "./support/render.tsx";
 
-// ヘッダーのベル: 自分の対応を待つもの（承認・質問・再ログイン）の決め方と描き方
+// 自分の対応を待つもの（承認・質問・再ログイン）の決め方と、「承認待ち・問い合わせ」の入口の描き方
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -149,7 +149,7 @@ describe("ベルに並べるもの", () => {
 
   it("キューで失敗した Issue を、そのセッションの会話に結び付けて並べる（#763）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", interrupted: null, step: null, since: AT } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", interrupted: null, step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: "テストが落ちた" }, item: null } as BellSource["failures"][number];
     const [item, ...rest] = bellItems(sourceOf([own], { failures: [failure], containers: [container("ses_1", { state: "running", problem: null })] }))!;
     expect(rest).toEqual([]);
     expect(item).toMatchObject({ kind: "failure", session: "web", about: { type: "failure", reason: "テストが落ちた" } });
@@ -158,19 +158,35 @@ describe("ベルに並べるもの", () => {
 
   it("一覧から削除した実行を並べず、もう一度動いて止まる（最終更新が進む）とまた並べる。ほかのリポジトリの実行は操作できない（#865）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, continueProblem: "tmux" } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, run: { updatedAt: AT, stepId: "check", reason: null }, item: null, continueProblem: "tmux" } as BellSource["failures"][number];
     const items = (failures: BellSource["failures"], until: string | null) =>
       bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_runs: until === null ? [] : [{ issue: 7, until }] })] }))!.map((item) => item.about);
-    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査" } }]);
+    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査", stepId: "check", reason: null }, item: null }]);
     expect(items([failure], AT)).toEqual([]);
     expect(items([{ ...failure, issue: 8, name: "#8" }], AT)).toHaveLength(1);
-    expect(items([{ ...failure, since: "2026-01-02T12:30:00.000Z" }], AT)).toHaveLength(1);
+    expect(items([{ ...failure, run: { ...failure.run!, updatedAt: "2026-01-02T12:30:00.000Z" } }], AT)).toHaveLength(1);
     expect(items([{ ...failure, repo: "other" }], AT)).toMatchObject([{ run: null }]);
+  });
+
+  it("実行の無いリリースの失敗は、失敗した時刻を持ち、対処済みにするとベルから外れる。理由の違う新しい失敗は、また並ぶ（#974）", () => {
+    const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
+    const failed = "2026-01-02T09:30:00.000Z";
+    const release = {
+      machine_id: PC, session_id: "ses_1", repo: "web", name: "patch", title: null, issue: null, reason: "本番のブランチを戻す PR が衝突した", interrupted: null, step: null, since: failed, run: null,
+      item: { repo: "web", name: "patch", reason: "本番のブランチを戻す PR が衝突した" }, continueProblem: null,
+    } as BellSource["failures"][number];
+    const items = (failures: BellSource["failures"], dismissed: { repo: string; name: string; reason: string | null }[]) =>
+      bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
+    expect(items([release], [])).toMatchObject([{ kind: "failure", since: failed, about: { type: "failure", run: null, item: { repo: "web", name: "patch" } } }]);
+    const done = [{ repo: "web", name: "patch", reason: "本番のブランチを戻す PR が衝突した" }];
+    expect(items([release], done)).toEqual([]);
+    const next = { ...release, reason: "検査が落ちた", item: { repo: "web", name: "patch", reason: "検査が落ちた" } };
+    expect(items([next], done)).toHaveLength(1);
   });
 
   it("止まったコンテナの中断した実行も並べるが、会話の一覧の行は停止中のままにする（#865）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" }, place_state: "stopped" } as never);
-    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "stop", step: null, since: AT } as BellSource["failures"][number];
+    const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "stop", step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: null }, item: null } as BellSource["failures"][number];
     const source = sourceOf([own], { failures: [failure], containers: [container("ses_1", { repository: "acme/web", state: "stopped", problem: null })] });
     const items = bellItems(source)!;
     expect(items).toMatchObject([{ kind: "interrupted", session: "web" }]);
@@ -201,7 +217,7 @@ describe("ベルに並べるもの", () => {
 // NOTE: 現状固定（#801 のリファクタリングの前に、ベルの行の鍵と結び付く一覧の行、重ねて読んだ承認、結び付かない失敗と再ログインを固定する）。根拠は仕様でなく今の出力
 describe("ベルの行の鍵と結び付け（現状固定）", () => {
   const failure = (over: Partial<BellSource["failures"][number]> = {}) =>
-    ({ machine_id: PC, session_id: "dev-0", repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: "2026-01-02T11:00:00.000Z", ...over }) as BellSource["failures"][number];
+    ({ machine_id: PC, session_id: "dev-0", repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: "2026-01-02T11:00:00.000Z", run: { updatedAt: "2026-01-02T11:00:00.000Z", stepId: null, reason: "落ちた" }, item: null, ...over }) as BellSource["failures"][number];
 
   it("重ねて読んだ承認は 1 つにし、会話の無い失敗とほかの人のマシンの再ログインは並べない。鍵と結び付く一覧の行を持つ", () => {
     const items = bellItems(
@@ -336,43 +352,30 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   ...over,
 });
 
-describe("ベルの描き方", () => {
-  const button = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-nav="notices"]')!;
-  const description = (host: HTMLElement) => document.getElementById(button(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+describe("「承認待ち・問い合わせ」の入口の描き方（#994）", () => {
+  const link = (host: HTMLElement) => host.querySelector<HTMLAnchorElement>('[data-nav="waiting"]')!;
+  const description = (host: HTMLElement) => document.getElementById(link(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+  const BELL_MARK = "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0";
 
-  it("件数は 0 と読めないときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
-    const zero = render(<Bell items={[]} />).host;
-    expect(zero.querySelector("[data-count]")).toBeNull();
-    expect(description(zero)).toBeNull();
-    const unread = render(<Bell items={null} />).host;
-    expect(unread.querySelector("[data-count]")).toBeNull();
-    expect(description(unread)).toBe("読み込めていません");
-    const many = render(<Bell items={Array.from({ length: 100 }, (_, n) => item(n))} />).host;
-    expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
-    const three = render(<Bell items={[item(1), item(2), item(3)]} />).host;
-    expect(button(three).querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(description(three)).toContain("3 件");
+  it.each(["header", "side"] as const)("%s に置いても、印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとその画面を開く", (place) => {
+    const { host } = render(<WaitingLink items={[item(1)]} place={place} />);
+    expect(link(host).querySelector("svg path")?.getAttribute("d")).toBe(BELL_MARK);
+    expect(link(host).querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(link(host).querySelector(".nd-waiting-name")?.textContent).toBe("承認待ち・問い合わせ");
+    expect(link(host).getAttribute("href")).toBe("/approvals");
   });
 
-  it("押すと一覧を開き、何を・どのセッションで・いつからかと開く場所を出す。読めていない間はありませんと出さない", () => {
-    const { host } = render(<Bell items={[item(1), item(2, { kind: "login", title: null, session: "acme/api", to: `/m/${PC}/c/ses_1/sessions/ses_1`, sessionKey: null })]} />);
-    expect(host.querySelector("[data-bell-item]")).toBeNull();
-    click(button(host));
-    const links = [...host.querySelectorAll("[data-bell-item]")];
-    expect(links.map((link) => [link.getAttribute("data-bell-item"), link.getAttribute("href")])).toEqual([
-      ["approval", `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_1`],
-      ["login", `/m/${PC}/c/ses_1/sessions/ses_1`],
-    ]);
-    expect(links[0]?.textContent).toContain("承認");
-    expect(links[0]?.textContent).toContain("題 1");
-    expect(links[0]?.textContent).toContain("web ・ acme-pc");
-    expect(links[0]?.querySelector("time")?.getAttribute("datetime")).toBe(AT);
-    expect(links[1]?.textContent).toContain("再ログイン");
-
-    const unread = render(<Bell items={null} open />).host;
-    expect(unread.querySelector('[data-bell="unread"]')).not.toBeNull();
-    expect(unread.querySelector('[data-bell="empty"]')).toBeNull();
-    expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')).not.toBeNull();
+  it("件数は 0 のときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
+    const zero = render(<WaitingLink items={[]} place="header" />).host;
+    expect(zero.querySelector("[data-count]")).toBeNull();
+    const unread = render(<WaitingLink items={null} place="header" />).host;
+    expect(unread.querySelector("[data-count]")).toBeNull();
+    expect(description(unread)).toBe("読み込めていません");
+    const many = render(<WaitingLink items={Array.from({ length: 100 }, (_, n) => item(n))} place="header" />).host;
+    expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
+    const three = render(<WaitingLink items={[item(1), item(2), item(3)]} place="header" />).host;
+    expect(three.querySelector("[data-count]")?.textContent).toBe("3");
+    expect(description(three)).toContain("3 件");
   });
 });
 
