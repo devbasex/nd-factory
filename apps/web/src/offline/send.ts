@@ -28,6 +28,15 @@ type SendDecision =
 
 type Answered = Exclude<ApiReply, { kind: "aborted" }>;
 
+type Refused = Extract<SendDecision, { kind: "reject" | "unknown" }>;
+
+// 拒否か結果未確認の件を、保留へ移すか消すか
+function refusedOutcome(decision: Refused) {
+  if (decision.kind === "unknown") return { kind: "hold" as const, reason: "unknown-result" as const, result: decision.result };
+  if (decision.hold) return { kind: "hold" as const, reason: "rejected" as const, result: decision.result };
+  return { kind: "remove" as const };
+}
+
 /** @internal */
 export function classifyResult(input: {
   cls: OperationClass;
@@ -350,44 +359,36 @@ export function createSender(d: SendDeps): QueueSender {
     return result === "committed";
   }
 
-  async function apply(
-    round: Round,
-    item: OutboxItem,
-    decision: SendDecision,
-    reply: Answered,
-    waitSeen: Uint8Array | null,
-  ): Promise<Next> {
-    if (decision.kind === "auth" || decision.kind === "retry") {
-      // 処理の前の拒否は実行していないと分かるので、キーの無い操作は印を戻す
-      const refused = decision.kind === "auth" || decision.unsent;
-      if (refused && !idempotentOf(item.operation) && !item.sendStarted) {
-        const found = await d.outbox.find(item.answerTag);
-        if (found !== null && !found.held) await d.outbox.unmarkSendStarted(found.item);
-      }
-      if (decision.kind === "auth") round.onAuth(reply.owner);
-      else if (decision.rateLimited && reply.kind === "response") await rateLimit(round, reply.retryAfter, reply.date);
-      return "stop";
+  // 処理の前の拒否（401・429・一時の失敗）。件を残して回を止める
+  async function stopUnsettled(round: Round, item: OutboxItem, decision: Extract<SendDecision, { kind: "auth" | "retry" }>, reply: Answered): Promise<Next> {
+    // 処理の前の拒否は実行していないと分かるので、キーの無い操作は印を戻す
+    const refused = decision.kind === "auth" || decision.unsent;
+    if (refused && !idempotentOf(item.operation) && !item.sendStarted) {
+      const found = await d.outbox.find(item.answerTag);
+      if (found !== null && !found.held) await d.outbox.unmarkSendStarted(found.item);
     }
-    if (decision.kind === "done") {
-      const result = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-      const itemId = (result as { item?: { message_id?: string } } | undefined)?.item?.message_id;
-      // 件の反映と待機の解除は、この応答を受けたセッションの照合と同じトランザクションで行う。
-      // 照合が外れたら、どちらも変えずに回を止める
-      const settled =
-        item.operation === CREATE && itemId !== undefined
-          ? await created(round, item, itemId, waitSeen)
-          : await removeSent(round, item, waitSeen);
-      if (!settled) return "stop";
-      if (item.kind === "confirm") report(round, item, "confirmed");
-      return "next";
-    }
+    if (decision.kind === "auth") round.onAuth(reply.owner);
+    else if (decision.rateLimited && reply.kind === "response") await rateLimit(round, reply.retryAfter, reply.date);
+    return "stop";
+  }
 
-    const outcome =
-      decision.kind === "unknown"
-        ? { kind: "hold" as const, reason: "unknown-result" as const, result: decision.result }
-        : decision.hold
-          ? { kind: "hold" as const, reason: "rejected" as const, result: decision.result }
-          : { kind: "remove" as const };
+  async function settleDone(round: Round, item: OutboxItem, reply: Answered, waitSeen: Uint8Array | null): Promise<Next> {
+    const result = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+    const itemId = (result as { item?: { message_id?: string } } | undefined)?.item?.message_id;
+    // 件の反映と待機の解除は、この応答を受けたセッションの照合と同じトランザクションで行う。
+    // 照合が外れたら、どちらも変えずに回を止める
+    const settled =
+      item.operation === CREATE && itemId !== undefined
+        ? await created(round, item, itemId, waitSeen)
+        : await removeSent(round, item, waitSeen);
+    if (!settled) return "stop";
+    if (item.kind === "confirm") report(round, item, "confirmed");
+    return "next";
+  }
+
+  // 拒否か結果未確認。件を保留へ移すか消し、対象の表示の保留と知らせを行う
+  async function settleRefused(round: Round, item: OutboxItem, decision: Refused): Promise<Next> {
+    const outcome = refusedOutcome(decision);
     const denied = item.transfer?.teamId ?? item.projectId;
     const deny = decision.deny && denied !== null && !OWN_SETTINGS.has(item.operation);
     if (deny) {
@@ -410,6 +411,12 @@ export function createSender(d: SendDeps): QueueSender {
     }
     if (deny) await round.reconfirm();
     return decision.kind === "unknown" && decision.stop ? "stop" : "next";
+  }
+
+  function apply(round: Round, item: OutboxItem, decision: SendDecision, reply: Answered, waitSeen: Uint8Array | null): Promise<Next> {
+    if (decision.kind === "auth" || decision.kind === "retry") return stopUnsettled(round, item, decision, reply);
+    if (decision.kind === "done") return settleDone(round, item, reply, waitSeen);
+    return settleRefused(round, item, decision);
   }
 
   async function sendOne(round: Round, original: OutboxItem): Promise<Next> {
