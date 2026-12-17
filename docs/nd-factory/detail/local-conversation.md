@@ -2,10 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/test/local-render.test.tsx"
-  - "apps/web/test/message-history.test.ts"
-  - "apps/web/test/sent-rows.test.ts"
-  - "apps/web/test/transcript/classify.test.ts"
 ---
 # 手元の会話の画面
 
