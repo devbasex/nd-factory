@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 署名のポートの中身は KMS の SDK を直に使う（#86 の詳細設計。横断の部品に KMS の呼び出しは無い）
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 署名のポートの中身は KMS の SDK を直に使う（#86 の詳細設計・#1017。横断の部品に KMS の呼び出しは無い）
 import { GetPublicKeyCommand, SignCommand, type KMSClient } from "@aws-sdk/client-kms";
 import type { SignerPort, SigningKeySlot } from "./ports.ts";
 

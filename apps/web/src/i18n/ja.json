@@ -2899,7 +2899,7 @@
       "disconnected": "接続が切れています。最後に届いたのは {{at}}",
       "say": {
         "working": "Claude が作業しています",
-        "background": "裏で作業しています",
+        "background": "裏で作業中",
         "disconnected": "接続が切れています",
         "done": "作業が終わりました"
       }

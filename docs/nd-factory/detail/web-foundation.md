@@ -22,12 +22,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/e2e/confirm.spec.ts"
-  - "apps/web/e2e/layout.spec.ts"
-  - "apps/web/e2e/side-pane.spec.ts"
-  - "apps/web/e2e/waiting-entry.spec.ts"
-  - "apps/web/test/bell.test.tsx"
-  - "apps/web/test/ui.test.tsx"
 ---
 # 画面の土台
 

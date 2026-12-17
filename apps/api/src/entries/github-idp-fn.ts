@@ -9,8 +9,8 @@ import { createCodeMarks } from "../modules/github-idp/code-marks.ts";
 import { readGithubIdpConfig } from "../modules/github-idp/config.ts";
 import { createGithubClient } from "../modules/github-idp/github-client.ts";
 import { createGithubIdpHandler } from "../modules/github-idp/index.ts";
-import { createKmsSigner } from "../modules/github-idp/kms-signer.ts";
 import type { GithubIdpDeps } from "../modules/github-idp/ports.ts";
+import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 
 // GitHub のサインインの仲介の関数（Lambda）の起点。設定とポートの中身を組み、createGithubIdpHandler の結果を出す。
 // GitHub の client secret は利用者プールが token の要求に載せて送るため、秘密の値の置き場を読むクライアントを作らない

@@ -20,7 +20,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | セッションの状態 | — | 手元の会話の、今のモデル・effort・コンテキストの量・利用上限・費用（従量のセッションだけ）など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 従量のセッション | — | Claude の使った分だけを払うセッション。API キーか、Bedrock などのクラウドの接続で動く。月額固定（Claude のサブスクリプション）のセッションと分け、費用のドルは従量のセッションにだけ出す。どちらか分からなければ、従量としない | — | — | `docs/nd-factory/detail/machines.md` |
 | トークン量 | — | `ndf run` の実行が使った token の累計。入力・出力・キャッシュの書き込みの和で示し、桁の違うキャッシュの読み取りは分けて添える。会話を切り替える目安のコンテキストの量とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 裏の作業 | — | Claude Code が応答を終えた後も動き続ける、背景のコマンドやサブエージェント。nd ランタイムは数と、初めて見つけた時刻だけを会話の状態に添える。画面の「裏で作業しています」は、これと、セッションのキューで実行中の実行の両方に出す | — | — | `docs/nd-factory/detail/machines.md` |
+| 裏の作業 | — | Claude Code が応答を終えた後も動き続ける、背景のコマンドやサブエージェント。nd ランタイムは数と、初めて見つけた時刻だけを会話の状態に添える。画面の「裏で作業中」は、これと、セッションのキューで実行中の実行の両方に出す | — | — | `docs/nd-factory/detail/machines.md` |
 | 手元の入力 | — | 画面から手元の会話へ渡す答えか会話か、応答の停止。渡す先は役割がオーガナイザーの手元の会話だけ | — | — | `docs/nd-factory/detail/machines.md` |
 | 入力の履歴 | — | 会話の入力欄の上下キーでたどる、その会話で人が送った文の並び。読み込んだ会話と手元の入力から作り、別には保存しない | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 内部の行 | — | Claude Code が会話ログに書く、会話の発言でない記録の行（`attachment`・`data-flow-records`・`api-request` の系など）。会話の画面では既定で出さず、「内部の行と思考を表示」を入れたときだけ畳んで出す | — | — | `docs/nd-factory/detail/local-conversation.md` |

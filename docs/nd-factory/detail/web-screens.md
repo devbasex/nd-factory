@@ -20,8 +20,6 @@ covers:
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/settings-parts.tsx"
   - "apps/web/src/screens/setup/**"
-  - "apps/web/e2e/waiting.spec.ts"
-  - "apps/web/test/screens.test.tsx"
 ---
 # 業務の画面
 

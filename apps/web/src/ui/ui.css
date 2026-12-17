@@ -1718,6 +1718,17 @@ main > [data-part="signout"] {
   margin-inline-start: calc(-1 * var(--space-1));
   font-variant-numeric: tabular-nums;
 }
+/* 裏の作業の文は短いので省かず、足りない分は件数と時間の側を省く */
+.nd-activity[data-activity="background"] [data-part="activity-doing"] {
+  flex: none;
+}
+.nd-activity[data-activity="background"] [data-part="activity-time"] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nd-activity > a {
   color: var(--color-text);
   cursor: pointer;
