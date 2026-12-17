@@ -31,8 +31,10 @@ const held = (n: number, days: number, over: Row = {}) =>
 const SESSIONS = [talk("recent", sesOf(1), 1), talk("old", sesOf(2), 20), talk("dirty", sesOf(3), 20), talk("gone", sesOf(4), 1), talk("devc", "dev-1-a1b2c3", 1)];
 const CONTAINERS = [held(1, 1), held(2, 20), held(3, 20, { unsaved: UNSAVED })];
 
-function feedOf(sessions: SessionRow[] = SESSIONS, containers: ContainerRow[] = CONTAINERS, state = "online"): SessionFeed {
-  const machines = [{ machine_id: MACHINE, name: "acme-pc", state, paused: false, places: [], runtime_outdated: false, containers: "ready" }] as never;
+const machineOf = (machine_id: string, name: string, state: string) => ({ machine_id, name, state, paused: false, places: [], runtime_outdated: false, containers: "ready" });
+
+function feedOf(sessions: SessionRow[] = SESSIONS, containers: ContainerRow[] = CONTAINERS, state = "online", others: Row[] = []): SessionFeed {
+  const machines = [machineOf(MACHINE, "acme-pc", state), ...others] as never;
   return { ...NO_FEED, kind: "ready", machines, containers, rows: listSessions({ machines, sessions, containers, now: NOW }), withoutSession: containersWithoutSession({ machines, sessions, containers }) };
 }
 
@@ -128,8 +130,8 @@ describe("左ペインに残す停止中のセッション", () => {
     expect(side.querySelector('[data-group="stopped"] summary')!.textContent).toBe("停止中 2 件 ・ 未保存の変更あり 1 件");
     expect(rowOf(side, "dirty").querySelector('[data-part="unsaved"]')!.textContent).toBe("未保存の変更があります");
     const entry = side.querySelector('[data-part="past-sessions"]')!;
-    expect([entry.textContent, entry.getAttribute("href")]).toEqual(["過去のセッション（5 件）", "/sessions"]);
-    expect(idsIn(main).sort()).toEqual(["devc", "dirty", "gone", "old", "recent"]);
+    expect([entry.textContent, entry.getAttribute("href")]).toEqual(["過去のセッション（3 件）", "/sessions"]);
+    expect(idsIn(main).sort()).toEqual(["dirty", "old", "recent"]);
   });
 
   it("7 日を過ぎたら外れ、動いているものは古くても出す", async () => {
@@ -153,13 +155,13 @@ describe("左ペインに残す停止中のセッション", () => {
   it("過去のセッションから固定すると先頭に残り、開き直しても残る。解除すると外れる", async () => {
     const device = fakeDevice();
     const first = await show({ device });
-    menu(first.main, "gone", "左ペインに固定");
-    expect(idsIn(first.side)).toEqual(["gone", "recent", "dirty"]);
-    expect(rowOf(first.side, "gone").querySelector('[data-part="pinned"]')!.textContent).toBe("固定");
+    menu(first.main, "old", "左ペインに固定");
+    expect(idsIn(first.side)).toEqual(["old", "recent", "dirty"]);
+    expect(rowOf(first.side, "old").querySelector('[data-part="pinned"]')!.textContent).toBe("固定");
     unmountAll();
     const again = await show({ device });
-    expect(idsIn(again.side)).toEqual(["gone", "recent", "dirty"]);
-    menu(again.side, "gone", "固定を解除");
+    expect(idsIn(again.side)).toEqual(["old", "recent", "dirty"]);
+    menu(again.side, "old", "固定を解除");
     expect(idsIn(again.side)).toEqual(["recent", "dirty"]);
   });
 
@@ -176,12 +178,37 @@ describe("左ペインに残す停止中のセッション", () => {
 });
 
 describe("過去のセッション", () => {
+  it("コンテナが残る停止中のセッションだけを 1 コンテナ 1 行で並べ、どの行の選ぶ欄も押せる", async () => {
+    // 同じコンテナの前の会話・コンテナの無い会話の記録・開発コンテナの会話・削除の途中・動いているものは並べない（#1104）
+    const sessions = [...SESSIONS, talk("before", sesOf(1), 3), talk("leaving", sesOf(5), 1), talk("live", sesOf(6), 1, { state: { kind: "waiting", at: daysAgo(1) } })];
+    const containers = [...CONTAINERS, held(5, 1, { state: "deleting" }), held(6, 1, { state: "running" })];
+    const { main } = await show({ feed: feedOf(sessions, containers) });
+    expect(idsIn(main).sort()).toEqual(["dirty", "old", "recent"]);
+    expect(["recent", "old", "dirty"].map((id) => boxOf(main, id).disabled)).toEqual([false, false, false]);
+    expect(main.querySelector('[data-part="past-unreachable"]')).toBeNull();
+  });
+
+  it("つながっていない PC のコンテナは行にせず、PC ごとに件数を 1 行で出す", async () => {
+    const OTHER = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+    const away = { ...held(7, 2), machine_id: OTHER } as ContainerRow;
+    const sessions = [...SESSIONS, { ...talk("far", sesOf(7), 2), machine_id: OTHER } as SessionRow];
+    const at = (state: string) => feedOf(sessions, [...CONTAINERS, away], state, [machineOf(OTHER, "beta-pc", "offline")]);
+    const unreachable = (main: Element) => [...main.querySelectorAll('[data-part="past-unreachable"]')].map((line) => line.textContent);
+    const { side, main, update } = await show({ feed: at("online") });
+    expect(idsIn(main).sort()).toEqual(["dirty", "old", "recent"]);
+    expect(unreachable(main)).toEqual(["PC beta-pc に接続できません（1 件）。接続できると、ここに表示して削除できます。"]);
+    expect(side.querySelector('[data-part="past-sessions"]')!.textContent).toBe("過去のセッション（4 件）");
+    update(at("offline"));
+    expect(idsIn(main)).toEqual([]);
+    expect(unreachable(main)).toEqual(["PC acme-pc に接続できません（3 件）。接続できると、ここに表示して削除できます。", "PC beta-pc に接続できません（1 件）。接続できると、ここに表示して削除できます。"]);
+  });
+
   it("検索と絞り込みで探せ、分け方ごとの件数を出す。行は会話の URL を開く", async () => {
     const { main } = await show();
-    expect([...main.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["すべて（5 件）", "再開できるセッション（3 件）", "未保存の変更があるもの（1 件）", "再開できない会話の記録（1 件）", "その他のコンテナと PC の会話（1 件）"]);
-    filterBy(main, "record");
-    expect(idsIn(main)).toEqual(["gone"]);
-    expect(rowOf(main, "gone").querySelector("a")!.getAttribute("href")).toBe(`/m/${MACHINE}/c/${sesOf(4)}/sessions/gone`);
+    expect([...main.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["すべて（3 件）", "未保存の変更があるもの（1 件）"]);
+    filterBy(main, "unsaved");
+    expect(idsIn(main)).toEqual(["dirty"]);
+    expect(rowOf(main, "dirty").querySelector("a")!.getAttribute("href")).toBe(`/m/${MACHINE}/c/${sesOf(3)}/sessions/dirty`);
     filterBy(main, "all");
     typeInto(main.querySelector('input[type="search"]'), "ACME-PC old");
     expect(idsIn(main)).toEqual(["old"]);
@@ -191,7 +218,6 @@ describe("過去のセッション", () => {
 
   it("複数を選び、未保存の変更がある件数と数を確かめてから、見せた数を添えて削除する", async () => {
     const { main, deleted } = await show();
-    expect(["gone", "devc"].map((id) => boxOf(main, id).disabled)).toEqual([true, true]);
     click(main.querySelector(".nd-past-all input"));
     click(boxOf(main, "recent"));
     click(buttonNamed(main, "選んだセッションを削除（2 件）"));
@@ -216,13 +242,10 @@ describe("過去のセッション", () => {
     expect(["recent", "old"].map((id) => boxOf(main, id).checked)).toEqual([true, false]);
   });
 
-  it("絞り込みで隠れたものは、選んであっても削除に数えない。つながらない PC のものは選べない", async () => {
-    const { main, update } = await show();
+  it("絞り込みで隠れたものは、選んであっても削除に数えない", async () => {
+    const { main } = await show();
     for (const id of ["recent", "old"]) click(boxOf(main, id));
     typeInto(main.querySelector('input[type="search"]'), "old");
     expect(buttonNamed(main, "選んだセッションを削除（1 件）")).toBeDefined();
-    update(feedOf(SESSIONS, CONTAINERS, "offline"));
-    expect(boxOf(main, "old").disabled).toBe(true);
-    expect(buttonNamed(main, "選んだセッションを削除（0 件）")!.disabled).toBe(true);
   });
 });
