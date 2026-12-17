@@ -42,7 +42,6 @@ const ALLOWED: AuthzRecord = {
 function setup(items: HeldItem[], over: Partial<HeldListProps> & { record?: AuthzRecord | null } = {}) {
   let rows = items;
   const store: HeldStore = {
-    count: async () => rows.length,
     list: async () => rows,
     discard: vi.fn(async (tag: string) => {
       rows = rows.filter((r) => r.answerTag !== tag);
