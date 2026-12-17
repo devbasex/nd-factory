@@ -11,9 +11,10 @@ export const deliveryState = z.enum(["pending", "delivering", "delivered", "fail
 // 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
 export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
-// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認・`ndf ask` の質問
+// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
+// リリースの PR のマージの承認・`ndf ask` の質問
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
-export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "ask"]);
+export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "release_pull", "ask"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
 // 答えの語。rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが使う。
 // drop（この課題を外す）は、廃止したスプリントの課題だけが使った（#632）。前の答えを読むためだけに残し、新しい答えには使わない
@@ -138,6 +139,10 @@ export const approvalMaterial = z.strictObject({
       reask: materialLine.nullable(),
     })
     .nullable(),
+  // リリースの PR が出すバージョン
+  version: z.string().max(64).optional(),
+  // GitHub の上の承認かマージを待つとき、人がすること（NDF の文）
+  on_github: materialLine.optional(),
   ...z.object(toldMaterial).partial().shape,
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),
@@ -163,7 +168,7 @@ export const approvalRow = overwriteRow(1, {
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),
-  // Issue の Pull Request の番号。まだ無ければ無い
+  // Issue の Pull Request か、リリースの PR の番号。まだ無ければ無い
   pr: z.int().min(1).optional(),
   material_digest: sha256Hex,
   state: decisionState,

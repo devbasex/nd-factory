@@ -17,6 +17,7 @@ import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
+import { canRename, RenameForm, ShortIdCopy } from "./session-rename.tsx";
 import { byMachine, byState, currentConversation, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { withoutPanel } from "./side-panel.tsx";
 
@@ -205,9 +206,10 @@ function Row({ session, feed, team, badge }: { session: ListedSession; feed: Ses
   return (
     <li data-local-session={row.session_id} data-state={state}>
       <SessionLink session={session} team={team} badge={badge} lastAgo={ago(row.last_chunk_at)} asOfAgo={ago(asOf)} />
+      <ShortIdCopy container={container} />
       {container === null || writer === null ? null : (
         <Menu className="nd-session-menu" label="⋯" name={i18n.t("local.control.menuOf", { name: nameOf(session, i18n) })}>
-          {() => <RowControl {...writer} container={container} machine={machine} feed={feed} returnTo={sessionPath(row)} />}
+          {() => <RowControl {...writer} container={container} machine={machine} feed={feed} shown={session.nameIsStartedAt ? "" : session.name} returnTo={sessionPath(row)} />}
         </Menu>
       )}
     </li>
@@ -295,12 +297,13 @@ function Ago({ iso, text }: { iso: string; text: string | null }) {
   );
 }
 
-// 行の操作。開いたときだけ置く
-function RowControl({ client, io, container, machine, feed, returnTo }: { client: RouteClient<"R2">; io: ScreenIo; container: ContainerRow; machine: ListedSession["machine"]; feed: SessionFeed; returnTo: string }) {
+// 行の操作。開いたときだけ置く。shown は今出している名前
+function RowControl({ client, io, container, machine, feed, shown, returnTo }: { client: RouteClient<"R2">; io: ScreenIo; container: ContainerRow; machine: ListedSession["machine"]; feed: SessionFeed; shown: string; returnTo: string }) {
   const teamId = feed.projects.find((project) => project.project_id === container.project_id)?.team_id ?? null;
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo, reload: feed.reload });
   return control === null ? null : (
     <>
+      {canRename(container) ? <RenameForm client={client} io={io} container={container} shown={shown} returnTo={returnTo} reload={feed.reload} /> : null}
       <ControlButtons control={control} only={["stop", "resume", "delete"]} />
       <ControlNotices control={control} />
     </>

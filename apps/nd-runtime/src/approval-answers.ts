@@ -3,8 +3,8 @@ import { join } from "node:path";
 import type { ApprovalAnswer, ApprovalAnswerResult } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
-import type { Approval, ReleaseApproval } from "./approvals.ts";
-import { answerRelease, type NdfCommandResult, ndfTakesAnswers, readReleases, readRunApprovals, runNdfCommand } from "./ndf-runs.ts";
+import type { Approval, SupervisorApproval } from "./approvals.ts";
+import { answerSupervisor, type NdfCommandResult, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "./ndf-runs.ts";
 import { cloneOf, type SessionPlace } from "./session-approvals.ts";
 import { answerAsk } from "./session-asks.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
@@ -19,8 +19,8 @@ const RECORDS_MAX = 200;
 type Retry = { readonly waitMs: number; readonly tries: number };
 /** 同じ承認か質問をまだ待っているときは、60 秒ごとに 3 回まで打つ */
 const ANSWER_RETRY: Retry = { waitMs: 60_000, tries: 3 };
-/** リリースの確認の答えは、`ndf supervisor` の次の判断が読むまで待つ。打ち直すと同じ要望が重なるので、1 回だけ打つ */
-const RELEASE_RETRY: Retry = { waitMs: 15 * 60_000, tries: 1 };
+/** スーパーバイザーが待つもの（リリースの確認など）の答えは、`ndf supervisor` の次の判断が読むまで待つ。打ち直すと同じ要望が重なるので、1 回だけ打つ */
+const SUPERVISOR_RETRY: Retry = { waitMs: 15 * 60_000, tries: 1 };
 
 /** `at` は最後に打つ前の時刻。`text` は答えを打ったときの NDF の理由 */
 const recordSchema = z.object({ answer_id: z.string(), at: z.int(), tries: z.int(), text: z.string().nullable().optional() });
@@ -108,30 +108,30 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     return ran;
   };
 
-  /** リリースの確認の答え（issue が null）と、Issue の承認の答えで違うところ */
+  /** スーパーバイザーが待つもの（`reply` を持つ）と、`ndf run` が待つ Issue の承認で、答えの渡し方が違うところ */
   type AnswerRoute = {
     readonly retry: Retry;
-    readonly read: () => Promise<readonly (Approval | ReleaseApproval)[] | null>;
     /** 答えを打ってよい NDF か */
     readonly usable: () => Promise<boolean>;
-    readonly run: (waiting: Approval | ReleaseApproval) => Promise<NdfCommandResult>;
+    readonly run: () => Promise<NdfCommandResult>;
     /** 打てなかったと分かれば、待たずに理由を返すか */
     readonly failFast: boolean;
   };
-  const routeOf = (i: RunAnswer, place: { path: string; ndf: CommandRunner }): AnswerRoute => {
-    const { issue } = i;
-    if (issue === null) {
-      return {
-        retry: RELEASE_RETRY,
-        read: () => readReleases(place.ndf, place.path, signal),
-        usable: async () => true,
-        run: (waiting) => answerRelease(place.ndf, place.path, "level" in waiting ? waiting.level : "", i, signal),
-        failFast: true,
-      };
+  type Waiting = Approval | SupervisorApproval;
+  /** 今待っているもの。`ndf run` が待つ Issue を先に見て、無ければスーパーバイザーが待つものを見る。リリース（issue が null）はスーパーバイザーだけが待つ */
+  const readWaiting = async (i: RunAnswer, place: { path: string; ndf: CommandRunner }): Promise<readonly Waiting[] | null> => {
+    const runs = i.issue === null ? [] : await readRunApprovals(place.ndf, place.path, signal);
+    if (runs === null) return null;
+    if (runs.some((a) => a.issue === i.issue && a.digest === i.digest)) return runs;
+    return await readSupervisorApprovals(place.ndf, place.path, signal);
+  };
+  const routeOf = (i: RunAnswer, place: { path: string; ndf: CommandRunner }, waiting: Waiting): AnswerRoute => {
+    if ("reply" in waiting) {
+      return { retry: SUPERVISOR_RETRY, usable: async () => true, run: () => answerSupervisor(place.ndf, place.path, waiting.reply, i, signal), failFast: true };
     }
+    const issue = waiting.issue ?? 0;
     return {
       retry: ANSWER_RETRY,
-      read: () => readRunApprovals(place.ndf, place.path, signal),
       // 古い NDF は、落ちて起動し直すときに答えを付け直し、読んでいない次の承認を通しうる（I5）
       usable: () => ndfTakesAnswers(place.ndf, signal),
       run: () => runNdfCommand(place.ndf, place.path, i.word === "approved" ? { kind: "approve", issue } : { kind: "reject", issue, reason: i.reason ?? "" }, signal),
@@ -143,18 +143,18 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
   const answerRun = async (i: RunAnswer): Promise<ApprovalAnswerResult | null> => {
     const place = await placeOf(i);
     if (typeof place === "string") return failed(i, "launch_failed", place);
-    const route = routeOf(i, place);
-    const approvals = await route.read();
+    const approvals = await readWaiting(i, place);
     if (approvals === null) return null;
     const waiting = approvals.find((a) => a.issue === i.issue && a.digest === i.digest);
     const before = await recordOf(i);
     // 打った後に待たなくなったか、別の承認を待つようになったら、渡っている。届いたことは、待っている承認の知らせを受けた API が決める
     if (waiting === undefined) return before === undefined ? failed(i, "approval_changed", null) : null;
+    const route = routeOf(i, place, waiting);
     const next = retryOf(before, route.retry);
     if (next === "wait") return null;
     if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
     if (!(await route.usable())) return failed(i, "answer_unavailable", null);
-    const ran = await recorded(i, before, () => route.run(waiting));
+    const ran = await recorded(i, before, route.run);
     // 打てなかったと分かれば、待たずに理由を返す
     return route.failFast && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
   };

@@ -177,6 +177,10 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   const group = (name: string) => body.locator(`section[data-group="${name}"]`);
   await expect(group("done").locator("summary")).toHaveText("完了 22");
   for (const [name, count] of [["approval", 1], ["failed", 1], ["running", 2], ["human_work", 3], ["paused", 1], ["blocked", 1], ["done", 22]] as const) await expect(group(name).locator("[data-entry]")).toHaveCount(count);
+  // 急がない組は、見出しと件数だけで閉じて始まる。リリースの行は、何の行か分かる（#992）
+  await expect(group("human_work").locator("summary")).toHaveText("マージ後の確認待ち 3");
+  await expect(group("human_work").locator("[data-entry]").first()).toBeHidden();
+  await expect(group("approval").locator("[data-entry]")).toContainText("リリース（patch）");
   const fits = () => page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth));
   const size = await body.evaluate((el) => ({ chars: (el as HTMLElement).innerText.replace(/\s/g, "").length, height: el.getBoundingClientRect().height }));
   info.annotations.push({ type: "進捗パネルの大きさ", description: JSON.stringify(size) });
@@ -199,6 +203,9 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await expect(group("done").locator("[data-entry]").first()).toBeVisible();
   expect(await fits()).toBe(true);
 
+  await group("human_work").locator("summary").click();
+  await expect(group("human_work").locator("[data-entry]").last()).toContainText("確認すること 1 件");
+  expect(await fits()).toBe(true);
   await group("human_work").getByRole("link", { name: /^#629/ }).click();
   const detail = page.getByRole("complementary", { name: "実行の詳細" });
   await expect(detail.locator('[data-part="run-conditions"] li')).toHaveCount(5);

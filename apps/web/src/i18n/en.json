@@ -428,6 +428,7 @@
         "other": "Approval",
         "issueRequest": "Issue request",
         "release": "Release confirmation",
+        "releasePull": "Release pull request merge approval",
         "ask": "Question"
       },
       "actions": {
@@ -467,6 +468,7 @@
         "design": "Work on this issue does not start until you answer",
         "merge": "This change is not merged until you answer",
         "release": "The release does not go out until you answer",
+        "releasePull": "The release pull request is not merged to production until you answer",
         "other": "The work behind this request does not continue until you answer",
         "issueRequest": "The issue is not created until you answer",
         "ask": "Only the work behind this question is stopped. The conversation can continue",
@@ -521,6 +523,7 @@
         "asked": "Asked the conversation to fix it",
         "markedDone": "Marked as handled",
         "markDoneNote": "Marking it as handled does not change the issue, the pull request or the NDF record. It comes back if it fails again for a different reason",
+        "markDoneChanged": "Not marked as handled: the reason for this failure changed after it was shown, or it is no longer in the queue on the machine. The list was reloaded. Check what it shows now and press again",
         "again": {
           "stopped": "You continued the run, but it stopped again. Stopped at:",
           "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
@@ -571,6 +574,8 @@
         "pulls": "Pull requests included",
         "head": "Head commit",
         "into": "Merge target",
+        "version": "Version",
+        "onGithub": "What to do on GitHub",
         "deploysChecked": "Staging results",
         "risks": "Unverified risks",
         "reask": "Why approval was requested again",
@@ -645,7 +650,8 @@
         "design": "Decide whether coding can start with this design.",
         "merge": "Decide whether this change can be merged to production.",
         "other": "Decide whether this step can go ahead.",
-        "release": "Decide whether to release with these contents.",
+        "release": "Decide whether to release this version.",
+        "releasePull": "Decide whether this release pull request can be merged to production.",
         "ask": "Answer the question to decide how the conversation continues."
       },
       "tabs": {
@@ -2281,6 +2287,10 @@
       "toolOk": "Succeeded",
       "toolError": "Error",
       "toolWaiting": "Waiting for the result",
+      "toolGroup": "Tool calls: {{count}} ({{tools}})",
+      "toolGroupSeparator": ", ",
+      "toolGroupRunning": "Running",
+      "toolGroupFailed": "{{count}} failed",
       "toolInput": "Input",
       "toolResult": "Result",
       "editBefore": "Before",
@@ -2374,7 +2384,8 @@
       "pastEmpty": "There are no ended conversations in the same place",
       "pastFailed": "Could not load past conversations",
       "terminal": "Terminal",
-      "terminalAttach": "Run this command in a terminal on the machine to attach to this session. To detach, press Ctrl+B and then D",
+      "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
+      "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
       "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
       "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
       "stopped": "Stopped"
@@ -2739,6 +2750,7 @@
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
+      "releaseName": "Release ({{name}})",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
@@ -2771,7 +2783,7 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
-        "conditions_one": "{{count}} things to check",
+        "conditions_one": "{{count}} thing to check",
         "conditions_other": "{{count}} things to check",
         "answer": "Answer"
       },
@@ -2903,6 +2915,16 @@
         "disconnected": "Disconnected",
         "done": "Finished working"
       }
+    },
+    "rename": {
+      "menu": "Name",
+      "label": "Session name",
+      "save": "Save name",
+      "auto": "Use automatic title",
+      "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
+      "saved": "Name changed",
+      "automatic": "Switched back to the automatic title",
+      "copyShortId": "Copy short session ID {{id}}"
     }
   },
   "externalLink": {

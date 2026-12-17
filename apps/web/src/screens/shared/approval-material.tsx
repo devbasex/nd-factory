@@ -24,6 +24,7 @@ export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
   other: "screens.approvals.kinds.other",
   issue_request: "screens.approvals.kinds.issueRequest",
   release: "screens.approvals.kinds.release",
+  release_pull: "screens.approvals.kinds.releasePull",
   ask: "screens.approvals.kinds.ask",
 };
 
@@ -32,6 +33,7 @@ const DECIDE_KEYS: Record<Exclude<Approval["gate"], "issue_request">, MessageKey
   merge: "screens.approvalDetail.decide.merge",
   other: "screens.approvalDetail.decide.other",
   release: "screens.approvalDetail.decide.release",
+  release_pull: "screens.approvalDetail.decide.releasePull",
   ask: "screens.approvalDetail.decide.ask",
 };
 
@@ -53,6 +55,8 @@ export const issueOf = (ref: string) => {
   const [repository = "", number = ""] = ref.split("#");
   return { ref, repository, number: Number(number), href: `https://github.com/${repository}/issues/${number}` };
 };
+
+const isRelease = (gate: Approval["gate"]): boolean => gate === "release" || gate === "release_pull";
 
 function External({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -117,9 +121,12 @@ function Unverified({ material }: { material: RunMaterial | null }) {
   return (
     <section>
       <h3>{t("screens.approvalDetail.items.unverified")}</h3>
-      <ToldItem name="unverified" told={told}>
-        {() => null}
-      </ToldItem>
+      {/* 未検証のリスクだけを知らせる承認（リリースの PR）では、知らせが無いとは出さない */}
+      {told === undefined && risks.length > 0 ? null : (
+        <ToldItem name="unverified" told={told}>
+          {() => null}
+        </ToldItem>
+      )}
       {found.length === 0 ? null : (
         <ul>
           {found.map((item, index) => (
@@ -235,7 +242,8 @@ function Related({ approval }: { approval: Approval }) {
           ...(approval.gate === "release"
             ? []
             : [{ name: "Pull Request", value: pr === null ? t("screens.approvalDetail.items.noPullRequest") : <External href={pr.url}>{pr.url}</External> }]),
-          ...(pulls.length === 0 ? [] : [{ name: t("screens.approvalDetail.items.pulls"), value: <Lines lines={pulls} /> }]),
+          // リリースの PR の承認では、含まれる PR を別の見出しに出す
+          ...(pulls.length === 0 || approval.gate === "release_pull" ? [] : [{ name: t("screens.approvalDetail.items.pulls"), value: <Lines lines={pulls} /> }]),
         ]}
       />
     </section>
@@ -254,9 +262,11 @@ function Overview({ approval }: { approval: Approval }) {
   const { material, gate } = approval;
   const merge = material?.merge ?? null;
   const target = [
+    ...(material?.version === undefined ? [] : [{ name: t("screens.approvalDetail.items.version"), value: material.version }]),
     ...(merge === null || merge.into === null ? [] : [{ name: t("screens.approvalDetail.items.into"), value: merge.into }]),
     ...(merge === null || merge.head === null ? [] : [{ name: t("screens.approvalDetail.items.head"), value: <code>{merge.head}</code> }]),
     ...(merge === null || merge.reask === null ? [] : [{ name: t("screens.approvalDetail.items.reask"), value: merge.reask }]),
+    ...(material?.on_github === undefined ? [] : [{ name: t("screens.approvalDetail.items.onGithub"), value: material.on_github }]),
   ];
   return (
     <>
@@ -278,8 +288,9 @@ function Overview({ approval }: { approval: Approval }) {
           <DocumentBody markdown={material.summary} links="app-or-github" />
         </section>
       )}
-      {gate === "release" ? <ReleaseReason material={material} /> : <ChangeReason material={material} />}
+      {isRelease(gate) ? <ReleaseReason material={material} /> : <ChangeReason material={material} />}
       <Unverified material={material} />
+      {gate === "release_pull" ? <DeploysChecked material={material} /> : null}
       <section>
         <h3>{t("screens.approvalDetail.items.rollback")}</h3>
         <ToldItem name="rollback" told={material?.rollback}>
@@ -329,6 +340,9 @@ function Diff({ approval }: { approval: Approval }) {
 }
 
 function IncludedPulls({ material }: { material: RunMaterial | null }) {
+  const pulls = material?.merge?.pulls ?? [];
+  // リリースの PR の承認は、含まれる PR を URL の並びで知らせる
+  if (material?.included_pulls === undefined && pulls.length > 0) return <Lines lines={pulls} />;
   return (
     <ToldItem name="included_pulls" told={material?.included_pulls}>
       {(pulls) => (
@@ -379,10 +393,20 @@ function DesignReview({ review }: { review: NonNullable<RunMaterial["design_revi
   );
 }
 
+function DeploysChecked({ material }: { material: RunMaterial | null }) {
+  const { t } = useI18n();
+  const deploys = material?.merge?.deploys_checked ?? [];
+  return deploys.length === 0 ? null : (
+    <section>
+      <h3>{t("screens.approvalDetail.items.deploysChecked")}</h3>
+      <Lines lines={deploys} />
+    </section>
+  );
+}
+
 function Checks({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const { material, pull_request: pr } = approval;
-  const deploys = material?.merge?.deploys_checked ?? [];
   return (
     <>
       <section>
@@ -437,12 +461,7 @@ function Checks({ approval }: { approval: Approval }) {
         </ToldItem>
       </section>
       {material === null || material.design_review === null ? null : <DesignReview review={material.design_review} />}
-      {deploys.length === 0 ? null : (
-        <section>
-          <h3>{t("screens.approvalDetail.items.deploysChecked")}</h3>
-          <Lines lines={deploys} />
-        </section>
-      )}
+      <DeploysChecked material={material} />
     </>
   );
 }
@@ -474,14 +493,16 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
   const size = material?.change_size;
   const files = size?.state === "known" ? size.files : pr?.github?.changed_files;
   const included = material?.included_pulls;
+  // NDF が「見つからなかった」と書いた行は数えない
+  const pulls = material?.merge?.pulls.filter((line) => /^https:/.test(line)).length;
   const counted = (label: string, count: number | undefined) => (count === undefined ? label : `${label} ${count}`);
   const overview = { id: "overview", label: t("screens.approvalDetail.tabs.overview"), body: <Overview approval={approval} /> };
   return (
     <>
       <Tabs
         tabs={
-          gate === "release"
-            ? [overview, { id: "pulls", label: counted(t("screens.approvalDetail.tabs.pulls"), included?.state === "known" ? included.items.length : undefined), body: <IncludedPulls material={material} /> }]
+          isRelease(gate)
+            ? [overview, { id: "pulls", label: counted(t("screens.approvalDetail.tabs.pulls"), included?.state === "known" ? included.items.length : pulls), body: <IncludedPulls material={material} /> }]
             : [
                 overview,
                 { id: "diff", label: counted(t("screens.approvalDetail.tabs.diff"), files), body: <Diff approval={approval} /> },

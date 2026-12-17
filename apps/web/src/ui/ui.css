@@ -1004,11 +1004,25 @@ textarea {
   background: var(--color-selected);
   box-shadow: inset 3px 0 0 var(--color-primary-bg);
 }
-/* 行の操作。一覧の列は狭く、重ねると端が切れるので、開いた中身は行の下に並べる */
-.nd-sessions li:has(> .nd-session-menu) {
+/* 行の操作。一覧の列は狭く、重ねると端が切れるので、開いた中身は行の下に並べる。短いセッション ID は、行の名前と操作の間に置く */
+.nd-sessions li:has(> .nd-session-menu),
+.nd-sessions li:has(> .nd-short-id) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: start;
+}
+/* 短いセッション ID。押すとコピーする。文字は小さく、枠を出さない */
+.nd-short-id {
+  inline-size: auto;
+  border-color: transparent;
+  background: none;
+  font-size: var(--font-size-note);
+  font-variant-numeric: tabular-nums;
+}
+/* 名前の変更の欄 */
+.nd-rename {
+  display: grid;
+  gap: var(--space-2);
 }
 .nd-control-buttons {
   display: flex;
@@ -1094,6 +1108,32 @@ textarea {
 .nd-account > .nd-menu-panel {
   inset-block-end: 100%;
   inset-inline-start: 0;
+}
+/* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
+.nd-header > .nd-account {
+  flex: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.nd-header > .nd-account > .nd-menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.nd-header > .nd-account > .nd-menu-button > .nd-count {
+  position: absolute;
+  margin: 0;
+}
+.nd-header > .nd-account > .nd-menu-panel {
+  position: fixed;
+  inset-block: var(--nd-top-space) auto;
+  inset-inline: auto var(--space-2);
 }
 
 /* 設定の区分のタブと項目の行 */
@@ -2158,14 +2198,10 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 [data-part="queue"] details {
   margin-block-start: var(--space-2);
 }
-/* 組の見出しの印。利用者の回答が要る組と、急ぎでない待ちの組を、色と線の形で見分ける */
-[data-part="queue"] > section:is([data-tone="waiting"], [data-tone="pending"]) > h3 {
+/* 利用者の回答が要る組の見出しの印。急がない組は閉じて始まり、印を付けない */
+[data-part="queue"] > section[data-tone="waiting"] > h3 {
   padding-inline-start: var(--space-2);
   border-inline-start: 4px solid var(--color-tone-waiting-text);
-}
-[data-part="queue"] > section[data-tone="pending"] > h3 {
-  border-inline-start-style: dashed;
-  border-inline-start-color: var(--color-tone-pending-text);
 }
 .nd-run-output {
   margin: 0;

@@ -37,6 +37,7 @@ import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { panelOf, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { usePanelWidth } from "./panel-width.ts";
+import { keptDrafts } from "./kept-draft.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
@@ -91,6 +92,7 @@ function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "syst
       return "human";
     case "assistant":
       return "assistant";
+    case "tool_group":
     case "tool_result":
       return "tool";
     case "system":
@@ -119,7 +121,8 @@ export function markOf(unit: DisplayUnit): string {
 function followKeyOf(units: readonly DisplayUnit[]): string | null {
   const last = units.at(-1);
   if (last === undefined) return null;
-  const size = last.kind === "assistant" ? last.blocks.length + last.blocks.filter((b) => b.type === "tool_use" && b.result !== null).length : 0;
+  const blocks = last.kind === "assistant" ? last.blocks : last.kind === "tool_group" ? last.units.flatMap((unit) => unit.blocks) : [];
+  const size = blocks.length + blocks.filter((b) => b.type === "tool_use" && b.result !== null).length;
   return `${units.length}:${last.key}:${size}`;
 }
 
@@ -524,10 +527,10 @@ function runTarget(search: string): { repo: string | null; name: string | null }
   return { repo: params.get("repo"), name: issue === null ? params.get("name") : `#${issue}` };
 }
 
-type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string };
+type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null };
 
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
-export function LocalSession({ client, io, frame, machineId, containerId, sessionId }: LocalSessionProps) {
+export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null }: LocalSessionProps) {
   const { t, locale, timeZone } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
@@ -593,6 +596,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }, [stopListed]);
   // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
+  // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
+  const kept = useMemo(() => keptDrafts(window.sessionStorage, self, `${machineId}/${containerId}/${sessionId}`), [self, machineId, containerId, sessionId]);
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer" || refused) return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
@@ -602,11 +607,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       inputs: s.inputs,
       online,
       busy: action.busy,
-      send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent"),
+      send: (questionId, values, onSent) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent", onSent),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
       draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
+      kept,
     };
-  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused]);
+  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept]);
   const hasOlder = transcript.hasOlder || s.olderMore;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
@@ -761,6 +767,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       statusLine={statusLine}
       alert={alert}
       activity={activityLine}
+      kept={kept}
     />
   );
   const notices = machine === null ? [] : machineNotices(machine);
@@ -917,11 +924,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 }
 
 /** ルートの値から R17 の画面を組む */
-export function LocalSessionScreen({ client, io, frame, params }: RouteScreenProps<"R17">) {
+export function LocalSessionScreen({ client, io, frame, self, params }: RouteScreenProps<"R17">) {
   const machineId = params["machineId"] ?? "";
   const containerId = params["containerId"] ?? "";
   const sessionId = params["sessionId"] ?? "";
   // 始めたばかりで会話がまだ無いセッションは、置き場と会話の両方がセッションのコンテナの ID になる
   if (containerId === sessionId && containerId.startsWith("ses_")) return <SessionPreparing key={`${machineId}/${sessionId}`} client={client} io={io} machineId={machineId} sessionId={sessionId} />;
-  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} />;
+  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} self={self} />;
 }

@@ -146,8 +146,8 @@ const advance = (ms: number) =>
     await vi.advanceTimersByTimeAsync(ms);
   });
 
-async function open(world: World, online = true, device: ScreenDevice | null = null) {
-  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />);
+async function open(world: World, online = true, device: ScreenDevice | null = null, self: string | null = null) {
+  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" self={self} />);
   await advance(0);
   await advance(0);
   return view;
@@ -201,6 +201,7 @@ beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
   window.localStorage.clear();
+  window.sessionStorage.clear();
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
 });
 afterEach(() => {
@@ -822,6 +823,36 @@ describe("手元の問いに画面から答える（#400）", () => {
     expect(buttonNamed(host, "回答を送信")).toBeDefined();
   });
 
+  describe("書きかけを残す（#1040）", () => {
+    const openAs = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice, SESSION.userId);
+
+    it("選びと書いた答えは、画面が外れて戻っても残る", async () => {
+      const world = asking();
+      const first = await openAs(world);
+      click(option(first.host, "案 B"));
+      typeInto(texts(first.host)[1]!, "補足");
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(option(host, "案 B")?.checked).toBe(true);
+      expect((texts(host)[1] as HTMLInputElement).value).toBe("補足");
+    });
+
+    it("送った答えを取り下げて欄が戻っても、送る前の選びは出ない", async () => {
+      const world = asking();
+      const first = await openAs(world);
+      click(option(first.host, "案 A"));
+      click(option(first.host, "API"));
+      await press(first.host, "回答を送信");
+      expect(sent(world)).toHaveLength(1);
+      world.inputs = world.inputs.map((input) => ({ ...input, state: "withdrawn" }));
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(buttonNamed(host, "回答を送信")).toBeDefined();
+      expect(option(host, "案 A")?.checked).toBe(false);
+      expect(option(host, "API")?.checked).toBe(false);
+    });
+  });
+
   it("手元の端末で先に答えると、答える欄が消える。押すのが間に合っても、閉じたことを言って受け付けない", async () => {
     const world = asking();
     const { host } = await openWith(world);
@@ -917,6 +948,72 @@ describe("会話の文", () => {
     await advance(0);
     expect(text(offline.host)).toContain("発言 1");
     expect(text(offline.host)).not.toContain("発言 2");
+  });
+
+  describe("書きかけを残す（#1040）", () => {
+    const openAs = (world: World, self: string | null = SESSION.userId) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice, self);
+
+    it("書きかけの文は、会話の画面が外れて戻っても欄に残る", async () => {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const first = await openAs(world);
+      typeInto(textarea(first.host), "書きかけの文");
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(textarea(host)?.value).toBe("書きかけの文");
+    });
+
+    it("会話を替えると、それぞれの会話の書きかけが出る", async () => {
+      const worlds: Record<string, World> = {
+        "organizer-1": worldOf({ main: chunks([human(1)], 1000) }),
+        "organizer-2": worldOf({ main: chunks([human(2)], 1000), session: sessionRow({ session_id: "organizer-2" }) }),
+      };
+      const withRecords = { ...deviceOf().device, records } as unknown as ScreenDevice;
+      const show = (sessionId: string) => (
+        <LocalSessionScreen client={clientOf(worlds[sessionId]!)} io={io(true, withRecords)} params={{ machineId: MACHINE, containerId: "dev-0", sessionId }} frame={FRAME} self={SESSION.userId} {...({} as Pick<RouteScreenProps<"R17">, "role">)} />
+      );
+      const view = render(show("organizer-1"));
+      await advance(0);
+      await advance(0);
+      typeInto(textarea(view.host), "1 つ目の会話へ");
+      view.rerender(show("organizer-2"));
+      await advance(0);
+      await advance(0);
+      expect(text(view.host)).toContain("発言 2");
+      expect(textarea(view.host)?.value).toBe("");
+      typeInto(textarea(view.host), "2 つ目の会話へ");
+      view.rerender(show("organizer-1"));
+      await advance(0);
+      await advance(0);
+      expect(textarea(view.host)?.value).toBe("1 つ目の会話へ");
+      view.rerender(show("organizer-2"));
+      await advance(0);
+      await advance(0);
+      expect(textarea(view.host)?.value).toBe("2 つ目の会話へ");
+    });
+
+    it("送った文は、画面が外れて戻っても欄に残らない", async () => {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const first = await openAs(world);
+      typeInto(textarea(first.host), "送る文");
+      await press(first.host, "送る");
+      expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(true);
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(textarea(host)?.value).toBe("");
+    });
+
+    it("ほかの利用者でサインインし直したタブでは、前の人の書きかけを出さない", async () => {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const first = await openAs(world);
+      typeInto(textarea(first.host), "前の人の書きかけ");
+      unmountAll();
+      const other = await openAs(world, "usr_example-b");
+      expect(textarea(other.host)?.value).toBe("");
+      unmountAll();
+      // 次の人が開いた時点で消えるので、前の人に戻っても出ない
+      const again = await openAs(world);
+      expect(textarea(again.host)?.value).toBe("");
+    });
   });
 
   it("開き直しても前に送った文が出て、渡す前なら取り下げて欄へ戻せる。渡し始めた文は取り下げられない", async () => {
@@ -1176,6 +1273,14 @@ describe("R17: セッションのキュー（#625）", () => {
     session_id,
     queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [{ kind: "issue", repo: "acme-app", name, result, reason: null, title: null, position: null, waits: null }], runs: [] },
     received_at: "2026-01-02T00:00:00.000Z",
+  });
+
+  it("「ターミナル」は、端末へつなぐコマンドに、F8 でのシェルへの出方と、会話への戻り方を添える（#1071）", async () => {
+    const { host } = await openSession([]);
+    click(buttonNamed(host, "ターミナル"));
+    const menu = text(host.querySelector(".nd-local-actions")!);
+    expect(menu).toMatch(/F8 を押すと、会話を動かしたまま.*会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します/);
+    expect(menu).toContain("Ctrl+B の後に D を押すと、接続を切ります");
   });
 
   it("「ターミナル」は、端末へつなぐコマンドに、文字の選択のしかたを添える（#844）", async () => {

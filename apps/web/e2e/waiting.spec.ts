@@ -80,7 +80,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([MERGE_ID, ASK_ID], { second: second({ container_id: STARTED, open_questions: [QUESTION], state: { kind: "asking", at, terminal_waiting: true, terminal_waiting_since: at } }) });
   world.replies["session_containers.list"] = listOf([
-    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
+    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
   ]);
   const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
   world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at }]);
@@ -159,7 +159,7 @@ function haltedWorld(runs: Row[], over: Row = {}, items: Row[] = []): { world: L
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([], { first: first({ state: { kind: "waiting", at } }), second: second({ container_id: STARTED, state: { kind: "waiting", at }, ...(over["state"] === "stopped" ? { place_state: "stopped" } : {}) }) });
   world.chunks = [];
-  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
+  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([container]) });
   Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at }]) });
   for (const name of ["session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_containers.resume"])

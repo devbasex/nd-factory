@@ -47,6 +47,7 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
   repository: "acme/web",
   branch: null,
   name: null,
+  short_id: null,
   repository_facts: null,
   consultation: null,
   continued_run: null,

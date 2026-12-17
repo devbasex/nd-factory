@@ -105,7 +105,10 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 
+  // 画面の外の発言は見積もりの高さで置かれ、中身が隣の発言に重なって見える。実際の高さで置いて測り、終わったら戻す
+  const real = await page.addStyleTag({ content: ".nd-chat-flow > li { content-visibility: visible !important; }" });
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  await real.evaluate((style) => (style as Element).remove());
 
   await closePanel(page);
   await expect(panel).toHaveCount(0);
@@ -159,7 +162,11 @@ test("離れて読んでいる間だけ下へ戻るボタンを出し、押す�
   await expect.poll(atEnd).toBe(true);
   await expect(down).toHaveCount(0);
 
-  const tool = flow(page).locator('[data-tool="Bash"]').last();
+  const group = flow(page).locator('[data-tool="group"]').last();
+  expect((await group.boundingBox())!.height).toBeLessThanOrEqual(48);
+  await expect(group).toContainText("実行中");
+  await group.getByRole("button", { name: "ツールの実行 1 件（Bash 1）" }).click();
+  const tool = group.locator('[data-tool="Bash"]');
   expect((await tool.boundingBox())!.height).toBeLessThanOrEqual(48);
   await tool.getByRole("button").first().click();
   await expect(tool.locator(".nd-code")).toContainText("long-argument-");
@@ -180,6 +187,20 @@ test("見出しの「過去の会話」と「ターミナル」が、どの幅�
     expect(await fits(page)).toBe(true);
     await page.keyboard.press("Escape");
   }
+});
+
+test("セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（#1071）", async ({ page }) => {
+  const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+  await serveLocal(page, newWorld({ session: sessionRow({ container_id }) }));
+  await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
+  const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
+  await page.locator(".nd-local-actions").getByRole("button", { name: "ターミナル" }).click();
+  await expect(panel).toContainText("F8 を押すと");
+  const at = (await panel.boundingBox())!;
+  expect(at.x).toBeGreaterThanOrEqual(0);
+  expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
 });
 
 test("届いていない文に理由が出て、端末が回答を待っていれば、送った文が無くても上の帯の回答待ちに出る（#764）", async ({ page }) => {

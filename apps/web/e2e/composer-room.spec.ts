@@ -19,7 +19,7 @@ const run = (issue: number) => ({
 const queue = { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [run(86), run(539), run(529)] };
 const container = {
   machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null,
-  unsaved: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
+  unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
 };
 const status = () => ({
   schema: 1,
@@ -257,4 +257,14 @@ test.describe("幅の狭い画面", () => {
     await page.getByRole("button", { name: "消す" }).click();
     await expect.poll(() => called("local_inputs.withdraw")).toBe(1);
   });
+});
+
+test("書きかけの文は、承認待ち・問い合わせへ移って戻っても、入力欄に残る（#1040）", async ({ page }) => {
+  await open(page, {}, [], {}, { idle: true });
+  await field(page).fill("書きかけの文");
+  await page.locator('[data-nav="waiting"]').filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/approvals/);
+  await expect(field(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(field(page)).toHaveValue("書きかけの文");
 });
