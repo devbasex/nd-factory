@@ -664,12 +664,12 @@ describe("チーム（R9）のチームの切り替え", () => {
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     chooseTeam(host, TEAM_B);
-    expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか");
+    expect(dialog(host)?.textContent).toContain("入力内容を破棄しますか");
     click(dialogButton(host, "キャンセル"));
     expect(dialog(host)).toBeNull();
     expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
     chooseTeam(host, TEAM_B);
-    click(dialogButton(host, "捨てて切り替える"));
+    click(dialogButton(host, "破棄して切り替える"));
     await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
   });
 
@@ -678,7 +678,7 @@ describe("チーム（R9）のチームの切り替え", () => {
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     pick({ teamId: TEAM_B, count: 1 });
-    await until(() => expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか"));
+    await until(() => expect(dialog(host)?.textContent).toContain("入力内容を破棄しますか"));
     click(dialogButton(host, "キャンセル"));
     expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
     expect(select).toHaveBeenLastCalledWith(TEAM_ID);

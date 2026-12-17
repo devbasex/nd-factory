@@ -255,7 +255,7 @@ describe("登録で選ぶツール", () => {
     click(exact(dialog(host)!, "入力を続ける"));
     expect(field(host, "値")!.value).toBe(VALUE);
     click(exact(host, "ツールを選び直す"));
-    click(exact(dialog(host)!, "入力を捨てる"));
+    click(exact(dialog(host)!, "入力を破棄"));
     click(exact(host, "OpenAI API"));
     expect(field(host, "値")!.value).toBe("");
   });

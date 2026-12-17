@@ -647,7 +647,10 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     await rowsReady(host);
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "キャンセル"));
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("書きかけの入力を捨てますか");
+    // 文言の出典: i18n/ja.json の settings.cancel（#1066）
+    const dialog = host.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("入力内容を破棄しますか");
+    expect([...dialog!.querySelectorAll("button")].map((b) => b.textContent)).toContain("入力を破棄");
   });
 
   // 枠が読んだ、チームのプロジェクトとそのメイン

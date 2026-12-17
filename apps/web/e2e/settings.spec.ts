@@ -330,12 +330,12 @@ test("作成の欄は「作成」と「キャンセル」を並べ、入力の�
   expect(await noSideScroll(page)).toBe(true);
   await button(page, "キャンセル").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("書きかけの入力を捨てますか");
+  await expect(dialog).toContainText("入力内容を破棄しますか");
   await page.screenshot({ path: testInfo.outputPath("project-new-discard.png") });
   await dialog.getByRole("button", { name: "入力を続ける", exact: true }).click();
   await expect(project.getByLabel("名前")).toHaveValue("acme-new");
   await button(page, "キャンセル").click();
-  await dialog.getByRole("button", { name: "入力を捨てる", exact: true }).click();
+  await dialog.getByRole("button", { name: "入力を破棄", exact: true }).click();
   await expect(page).toHaveURL(projectsUrl);
   await expect(dialog).toHaveCount(0);
   await expect(opener(page, "new")).toBeFocused();
