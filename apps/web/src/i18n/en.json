@@ -3297,7 +3297,23 @@
       "later": "Continue later",
       "complete": "All sign-ins for {{name}} are set up",
       "left_one": "{{count}} skipped sign-in is left. You can continue later.",
-      "left_other": "{{count}} skipped sign-ins are left. You can continue later."
+      "left_other": "{{count}} skipped sign-ins are left. You can continue later.",
+      "addInvalid": "Use up to 32 lowercase letters, digits, - and _, starting with a letter or digit",
+      "addExists": "A Claude account with this name already exists. Enter another name. To add it to other machines, go back and approve the missing sign-ins",
+      "addMachines": "Machines to add it to",
+      "addExcluded": "It will be marked as not used on this machine. You can switch back later.",
+      "addNotConnected": "Not connected, so this machine is skipped. Start it and you can continue later.",
+      "addCount_one": "Each machine needs its own approval. You will approve {{count}} sign-in.",
+      "addCount_other": "Each machine needs its own approval. You will approve {{count}} sign-ins one at a time.",
+      "addNoMachine": "Choose at least one connected machine.",
+      "addStart": "Start adding",
+      "addProgress": "Adding Claude account {{name}} (machine {{at}} of {{total}})",
+      "addComplete": "Sign-ins for Claude account {{name}} are all set up",
+      "addLeft": "Claude account {{name}} was added. Go back to approve the missing sign-ins on the remaining machines.",
+      "addNone": "Claude account {{name}} was not added to any machine. Try adding it again.",
+      "addLeftNotConnected": "{{machine}}: not connected",
+      "addLeftSkipped": "{{machine}}: not approved yet",
+      "addAnother": "Add another"
     }
   },
   "copy": {

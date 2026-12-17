@@ -13,6 +13,7 @@ covers:
   - "apps/web/src/screens/me-dev-containers.tsx"
   - "apps/web/src/screens/me-machine-legacy.tsx"
   - "apps/web/src/screens/me-machine-setup.tsx"
+  - "apps/web/src/screens/me-ndf-auth-add.tsx"
   - "apps/web/src/screens/me-ndf-auth-setup.tsx"
   - "apps/web/src/screens/me-ndf-auth-steps.ts"
   - "apps/web/src/screens/me-ndf-auths.tsx"
@@ -50,7 +51,7 @@ covers:
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・画面の 3 つの側。前の手順の画面は `me-machine-legacy.tsx` |
 | 会話を塞ぐ待ち | `src/terminal.ts`・`src/browser-approval.ts` | 端末の選択画面と、コマンドが待つブラウザーでの承認を見つける（[会話の状態](#会話の状態)） |
-| NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`me-ndf-auth-setup.tsx`・`me-ndf-auth-steps.ts`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
+| NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`me-ndf-auth-setup.tsx`・`me-ndf-auth-add.tsx`・`me-ndf-auth-steps.ts`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
 | nd ランタイムの更新 | `src/runtime-update.ts`・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [画面からの更新](#画面からの更新) の端末・API・画面の 3 つの側 |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
 | 会話と進み具合の保存と読み出し | `modules/local/` | 続きの照合・量の上限・だれに見えるか |
@@ -1460,6 +1461,16 @@ CLI は、認証ボリュームだけをマウントした一時のコンテナ�
 - 足りない認証があっても、この項目（R14）は「未設定」にし、要対応に数えない。セッションを始められる条件も変えない
 - PC の一覧は枠が読んだ値を使い、状態は PC ごとに `ndf_auths.get` で読む。間隔ごとに読み直すのは、ログインか削除の途中の PC だけである。ほかの PC は、画面が見えている間の [共通の間隔](web-data.md#つながったときのそろえ方) で読み直す
 - ログインの途中の部品は R19 の「NDF の認証」と同じものを使う
+
+### Claude アカウントをまとめて追加する
+
+R14 の「NDF の認証」の「Claude アカウントを追加」は、名前を 1 回入れ、選んだ PC へ 1 台ずつ追加する。決まりと理由は [設計](../account-auth.md#claude-アカウントをまとめて追加する) にある。API と nd ランタイムは変えず、`ndf_auths.update` と `ndf_auth_logins.*` だけを使う。
+
+- 始める前の入力と終わった後の結果は `me-ndf-auth-add.tsx`、PC を順に回す所は `me-ndf-auth-setup.tsx` が持つ。1 台の許可は、続けて許可と同じ部品に、足す名前だけを渡して進める
+- 始めると、まず「この PC では使わない」の印を 1 台ずつそろえる。途中で失敗したら、ログインを始めずに入力の画面に留まる。付け終えた印は残り、もう一度始めると、残りだけをそろえる
+- 順は前から後ろへだけ進む。飛ばした PC が途中でつながっても戻らず、足りない認証から続ける
+- 読めていない PC は選べない。名前が既にあるかを、その PC では確かめられないためである。「この PC では使わない」の印も付けないので、ほかの PC で設定が済むと、足りない認証に出る
+- 足す名前は、その PC で失敗しても、画面を開いている間は残して「やり直す」と「飛ばす」を出す。1 台も済まなければ、どの PC の足りない認証にも出ないので、追加からやり直してもらう
 
 ### この PC では使わない
 

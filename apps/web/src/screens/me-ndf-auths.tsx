@@ -108,8 +108,8 @@ export const isUnused = (value: NdfAuths, target: RowKey): boolean => value.unus
 export const canStopUsing = ({ kind, name }: RowKey): boolean => kind !== "github" && (kind !== "claude" || name !== null);
 
 /** 「この PC では使わない」の印を付けるか外す */
-export const saveUnused = (action: SettingsAction, machineId: string, { kind, name }: RowKey, unused: boolean): void =>
-  action.run("ndf_auths.update", { kind, ...(name === null ? {} : { name }), unused }, { ids: { machine_id: machineId } }, unused ? "settings.machines.auth.unusedOn" : "settings.machines.auth.unusedOff");
+export const saveUnused = (action: SettingsAction, machineId: string, { kind, name }: RowKey, unused: boolean, onConfirmed?: () => void): void =>
+  action.run("ndf_auths.update", { kind, ...(name === null ? {} : { name }), unused }, { ids: { machine_id: machineId } }, unused ? "settings.machines.auth.unusedOn" : "settings.machines.auth.unusedOff", onConfirmed);
 
 const ready = (value: NdfAuths, kind: Kind) => value.statuses.some((s) => s.kind === kind && s.state === "ready");
 
