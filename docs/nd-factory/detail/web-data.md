@@ -23,7 +23,6 @@ covers:
   - "apps/web/src/offline/revocation.ts"
   - "apps/web/src/offline/send.ts"
   - "apps/web/src/offline/send-wait.ts"
-  - "apps/web/test/offline/send.test.ts"
   - "apps/web/src/offline/snapshot-kinds.ts"
   - "apps/web/src/offline/sync.ts"
   - "apps/web/src/sw/**"
