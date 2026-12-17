@@ -65,7 +65,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await signIn(page, `${PROD}${urlOf()}`);
     await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
     await main(page).locator(".nd-composer textarea").fill(WORDS);
-    const run = await begin(page, main(page).locator('.nd-dock-line[data-part="sent"]').filter({ hasText: WORDS }));
+    const run = await begin(page, main(page).locator(".nd-chat-flow li").filter({ has: page.locator('[data-part="sent-state"]'), hasText: WORDS }));
     await run.tap(page.getByRole("button", { name: "送る" }));
     return run;
   },

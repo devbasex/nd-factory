@@ -138,7 +138,8 @@ const CASES: readonly Case[] = [
   { name: "質問待ち", gates: ["ask"], idle: true, answers: 1, line: undefined },
   { name: "承認待ち", gates: ["merge"], idle: true, answers: 1, line: undefined },
   { name: "質問と承認の両方を待ち、裏で作業中", gates: ["merge", "ask"], answers: 2, line: "background" },
-  { name: "処理中の送信待ち", state: working, inputs: [input("pending")], answers: 0, line: "sent" },
+  // 送信待ちの文は会話の末尾の行に出すので、欄の上は動いていることのまま（#1044）
+  { name: "処理中の送信待ち", state: working, inputs: [input("pending")], answers: 0, line: "thinking" },
   { name: "送信の失敗", inputs: [input("failed", { failure: "not_delivered" }), input("failed", { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e305" })], gates: ["merge"], answers: 1, line: "sent" },
   { name: "コンテキストの上限", context: full, answers: 0, line: "context-limit" },
 ];
@@ -216,7 +217,7 @@ test.describe("幅の狭い画面", () => {
     const world = await open(page);
     world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
     await field(page).focus();
-    await expect(field(page)).toHaveAttribute("placeholder", /処理の後に届きます/);
+    await expect(field(page)).toHaveAttribute("placeholder", /区切りで読まれます/);
     // 幅 360 でも切れない
     await page.setViewportSize({ width: 360, height: 500 });
     const cut = await field(page).evaluate((el: HTMLTextAreaElement) => {
