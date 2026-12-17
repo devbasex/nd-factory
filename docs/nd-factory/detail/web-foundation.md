@@ -19,7 +19,6 @@ covers:
   - "apps/web/src/app/service-version.ts"
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
-  - "apps/web/test/i18n.test.ts"
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
