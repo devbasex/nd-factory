@@ -1043,7 +1043,14 @@
         "linked": "GitHub App connected",
         "cancelled": "The confirmation on GitHub was not completed. Start again",
         "requested": "An organization admin has been asked to approve the GitHub App. After approval, choose “Connect an installed App”",
-        "failed": "The GitHub App could not be connected"
+        "failed": "The GitHub App could not be connected",
+        "unlinked": "Not connected",
+        "losing": {
+          "title": "Remove repositories in use",
+          "body": "Unchecked repositories can no longer be used in this team. The following are affected",
+          "repository": "{{repository}}: a repository of the project “{{project}}”",
+          "shared_documents": "{{repository}}: the location for shared documents of the project “{{project}}”"
+        }
       }
     },
     "team": {

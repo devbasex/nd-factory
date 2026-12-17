@@ -424,11 +424,14 @@ test("チームの GitHub との接続から GitHub へ移って App を入れ�
   await expect(github.locator('[data-link-installation="acme"] input')).toHaveCount(4);
   await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}?item=github`);
   expect(await smallTargets(page)).toEqual([]);
-  await github.getByLabel("acme/api").uncheck();
+  // 見本のチームは acme/web と acme/ui を結んであるので、その 2 件だけを選んで出す（#969）
+  await expect(github.getByLabel("acme/ui")).toBeChecked();
+  await expect(github.getByLabel("acme/api")).not.toBeChecked();
+  await github.getByLabel("acme/api").check();
   // 選びかけのキャンセルは、捨ててよいかを確かめる（#776）
   await button(page, "キャンセル").click();
   await page.getByRole("dialog").getByRole("button", { name: "入力を続ける", exact: true }).click();
-  await expect(github.getByLabel("acme/api")).not.toBeChecked();
+  await expect(github.getByLabel("acme/api")).toBeChecked();
   await button(page, "選んだリポジトリを接続").click();
   await expect(github.locator('[data-part="github-note"]')).toHaveText("GitHub App に接続しました");
 });

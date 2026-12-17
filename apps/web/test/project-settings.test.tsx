@@ -698,7 +698,28 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
     const github = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-section="github"]')!;
     const note = (host: HTMLElement) => github(host).querySelector('[data-part="github-note"]')?.textContent;
-    const VERIFIED = { state: STATE, installations: [{ installation_id: 1001, account: "acme", repositories: [{ repository_id: 2001, name: "acme/web" }, { repository_id: 2002, name: "acme/ui" }] }] };
+    const repo = (repository_id: number, name: string, linked = false, uses: { project: string; as: "repository" | "shared_documents" }[] = []) => ({ repository_id, name, linked, uses });
+    const VERIFIED = { state: STATE, installations: [{ installation_id: 1001, account: "acme", linked: false, repositories: [repo(2001, "acme/web"), repo(2002, "acme/ui")] }] };
+    // 5 件のうち 2 件（web と ui）を結んだチーム。web はプロジェクトのリポジトリ、ui は共有文書の置き場に使っている。new は結んだ後に GitHub で増えたもの
+    const RELINKED = {
+      state: STATE,
+      installations: [
+        {
+          installation_id: 1001,
+          account: "acme",
+          linked: true,
+          repositories: [
+            repo(2001, "acme/web", true, [{ project: "acme-web", as: "repository" }]),
+            repo(2002, "acme/ui", true, [{ project: "acme-web", as: "shared_documents" }]),
+            repo(2003, "acme/docs"),
+            repo(2004, "acme/api"),
+            repo(2005, "acme/new"),
+          ],
+        },
+      ],
+    };
+    const checked = (host: HTMLElement) => [...github(host).querySelectorAll<HTMLInputElement>("input")].filter((i) => i.checked).map((i) => i.value);
+    const unlinkedMarks = (host: HTMLElement) => [...github(host).querySelectorAll('[data-part="unlinked"]')].map((m) => m.closest("label")!.querySelector("input")!.value);
     const returned = (search: string) => {
       saveGithubFlow(sessionStorage, TEAM_A, STATE);
       expect(keepGithubReturn(sessionStorage, search)).toBe(`/t/${TEAM_A}?item=github`);
@@ -727,6 +748,82 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       expect(host.querySelector('[role="dialog"]')).toBeNull();
       expect(document.activeElement).toBe(buttonNamed(github(host), "GitHub App インストール"));
       expect(named("github_installations.link")).toHaveLength(0);
+    });
+
+    it("接続し直すと、接続済みのリポジトリだけをオンで出し、ほかはオフで「未接続」と分かる（#969）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: RELINKED }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(5));
+      expect(checked(host)).toEqual(["acme/web", "acme/ui"]);
+      expect(unlinkedMarks(host)).toEqual(["acme/docs", "acme/api", "acme/new"]);
+      expect(github(host).querySelector('[data-part="unlinked"]')?.textContent).toBe("未接続");
+    });
+
+    it("初めて接続する導入は、すべてオンで出し、「未接続」の印を付けない（#969）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
+      expect(checked(host)).toEqual(["acme/web", "acme/ui"]);
+      expect(unlinkedMarks(host)).toEqual([]);
+    });
+
+    it("導入ごとに判定し、接続済みの導入と初めての導入を並べて出す（#969）", async () => {
+      returned(`?code=acme-code&state=${STATE}`);
+      const both = { state: STATE, installations: [...RELINKED.installations, { installation_id: 1002, account: "other", linked: false, repositories: [repo(3001, "other/app")] }] };
+      const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: both }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(6));
+      expect(checked(host)).toEqual(["acme/web", "acme/ui", "other/app"]);
+    });
+
+    it("1 件足して保存すると、前の 2 件と合わせた 3 件を送り、確認を出さない（#969）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const { host, named } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: RELINKED }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(5));
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/new"]')!);
+      click(buttonNamed(github(host), "選んだリポジトリを接続"));
+      await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
+      expect(named("github_installations.link")[0]!.item).toMatchObject({ installation_id: 1001, repository_ids: [2001, 2002, 2005] });
+    });
+
+    it("使っているリポジトリを外すと、保存の前に使えなくなるものを出し、やめれば送らない（#969）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const { host, named } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: RELINKED }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(5));
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/web"]')!);
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/ui"]')!);
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/docs"]')!);
+      click(buttonNamed(github(host), "選んだリポジトリを接続"));
+      const losing = () => [...host.querySelectorAll('[role="dialog"] [data-part="losing"] li')].map((li) => li.textContent);
+      expect(losing()).toEqual(["acme/web: プロジェクト「acme-web」のリポジトリ", "acme/ui: プロジェクト「acme-web」の共有文書の置き場"]);
+      expect(named("github_installations.link")).toHaveLength(0);
+      click(dialogButton(host, "キャンセル"));
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      expect(named("github_installations.link")).toHaveLength(0);
+      click(buttonNamed(github(host), "選んだリポジトリを接続"));
+      click(dialogButton(host, "選んだリポジトリを接続"));
+      await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
+      expect(named("github_installations.link")[0]!.item).toMatchObject({ repository_ids: [2003] });
+    });
+
+    it("接続済みの導入を変えずにキャンセルすると確認を出さず、変えたときだけ確かめる（#969）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: RELINKED }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(5));
+      // 一度変えて戻したものは、変えていないと数える
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/new"]')!);
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/new"]')!);
+      click(buttonNamed(github(host), "キャンセル"));
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      expect(buttonNamed(github(host), "GitHub App に接続")).toBeDefined();
+    });
+
+    it("接続済みの導入で選びを変えてキャンセルすると、捨ててよいかを確かめる（#969）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: RELINKED }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(5));
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/new"]')!);
+      click(buttonNamed(github(host), "キャンセル"));
+      expect(host.querySelector('[role="dialog"]')).not.toBeNull();
     });
 
     it("端末のデータを開いている途中は確かめを始めず、戻りの値を残す", async () => {

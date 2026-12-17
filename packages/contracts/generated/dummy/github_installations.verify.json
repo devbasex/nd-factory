@@ -9,22 +9,36 @@
           {
             "installation_id": 1001,
             "account": "acme",
+            "linked": true,
             "repositories": [
               {
                 "repository_id": 2001,
-                "name": "acme/web"
+                "name": "acme/web",
+                "linked": true,
+                "uses": [
+                  {
+                    "project": "acme-web",
+                    "as": "repository"
+                  }
+                ]
               },
               {
                 "repository_id": 2002,
-                "name": "acme/ui"
+                "name": "acme/ui",
+                "linked": true,
+                "uses": []
               },
               {
                 "repository_id": 2003,
-                "name": "acme/docs"
+                "name": "acme/docs",
+                "linked": false,
+                "uses": []
               },
               {
                 "repository_id": 2004,
-                "name": "acme/api"
+                "name": "acme/api",
+                "linked": false,
+                "uses": []
               }
             ]
           }
@@ -33,7 +47,29 @@
     }
   ],
   "empty": null,
-  "edge": [],
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "state": "01935b4e-7c2a-7d10-8f3e-00000000a401",
+        "installations": [
+          {
+            "installation_id": 1001,
+            "account": "acme",
+            "linked": false,
+            "repositories": [
+              {
+                "repository_id": 2001,
+                "name": "acme/web",
+                "linked": false,
+                "uses": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "failures": [
     {
       "ok": false,

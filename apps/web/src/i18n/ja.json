@@ -1043,7 +1043,14 @@
         "linked": "GitHub App に接続しました",
         "cancelled": "GitHub での確認が完了していません。始め直してください",
         "requested": "組織の管理者に GitHub App の承認を依頼しました。承認の後に「GitHub App に接続」を押してください",
-        "failed": "GitHub App に接続できませんでした"
+        "failed": "GitHub App に接続できませんでした",
+        "unlinked": "未接続",
+        "losing": {
+          "title": "使っているリポジトリを接続から除きます",
+          "body": "チェックをオフにしたリポジトリは、このチームで使えなくなります。次のものに影響があります",
+          "repository": "{{repository}}: プロジェクト「{{project}}」のリポジトリ",
+          "shared_documents": "{{repository}}: プロジェクト「{{project}}」の共有文書の置き場"
+        }
       }
     },
     "team": {
