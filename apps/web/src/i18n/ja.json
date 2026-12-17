@@ -2709,7 +2709,7 @@
       },
       "group": {
         "approval": "承認待ち",
-        "human_work": "人の作業待ち",
+        "human_work": "マージ後の確認待ち",
         "failed": "失敗",
         "running": "実行中",
         "paused": "中断",
@@ -2717,6 +2717,9 @@
         "blocked": "前工程待ち",
         "other": "そのほかの状態",
         "done": "完了"
+      },
+      "groupNote": {
+        "human_work": "開発は済んでいます。実機などでの確認が残っています。急ぎの対応は必要ありません"
       },
       "slots": "実行中 {{running}} / {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
@@ -2737,7 +2740,7 @@
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
         "asking": "承認待ち",
-        "human_work": "人の作業待ち",
+        "human_work": "マージ後の確認待ち",
         "waiting_on": "着手の条件待ち",
         "release": "リリースの判断待ち",
         "stuck": "失敗",
@@ -2781,7 +2784,8 @@
         "pr": "PR #{{pr}}",
         "notFound": "この実行は、このセッションにありません",
         "place": "{{at}} / {{total}}",
-        "conditions": "確認すること"
+        "conditions": "確認すること",
+        "conditionsDone": "確認したら、Issue の本文でその条件の行を「- [x]」にするか、本文の「進行」に結果を書くと、済みになります"
       },
       "step": {
         "done": "完了",

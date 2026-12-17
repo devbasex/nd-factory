@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
@@ -22,8 +23,11 @@ function Label({ label }: { label: StateLabel }) {
   return <>{"key" in label ? t(label.key) : label.text}</>;
 }
 
-/** 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける */
-const TONES: Readonly<Record<QueueGroup, Tone>> = { approval: "waiting", human_work: "waiting", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+/**
+ * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。マージ後の確認待ちは、利用者の回答が要る承認待ちと
+ * 見分けられるよう、急ぎでない待ちの印にする
+ */
+const TONES: Readonly<Record<QueueGroup, Tone>> = { approval: "waiting", human_work: "pending", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -210,12 +214,21 @@ function ApprovalRows({ rows, mixed, search, now }: { rows: readonly ApprovalEnt
 /** 見出しと件数だけを出して閉じておく組。人がすぐに動くものでないため。開閉は details が持つので、値の更新では変わらない */
 const FOLDED: ReadonlySet<QueueGroup> = new Set(["paused", "waiting", "blocked", "done"]);
 
+/** 見出しの下に添える 1 行。見出しだけでは、だれが何をするのか分からない組に置く */
+const GROUP_NOTES: Readonly<Partial<Record<QueueGroup, MessageKey>>> = { human_work: "local.queue.groupNote.human_work" };
+
 function Group({ group, count, children }: { group: QueueGroup; count: number; children: ReactNode }) {
   const { t } = useI18n();
   const label = t(`local.queue.group.${group}`);
-  const rows = <ul className="nd-local-rows">{children}</ul>;
+  const note = GROUP_NOTES[group];
+  const rows = (
+    <>
+      {note === undefined ? null : <p className="nd-note" data-part="group-note">{t(note)}</p>}
+      <ul className="nd-local-rows">{children}</ul>
+    </>
+  );
   return (
-    <section data-group={group} aria-label={label}>
+    <section data-group={group} data-tone={TONES[group]} aria-label={label}>
       {FOLDED.has(group) ? (
         <details>
           <summary>
@@ -304,6 +317,7 @@ function Reason({ entry }: { entry: QueueEntry }) {
               </li>
             ))}
           </ul>
+          {entry.group === "human_work" ? <p className="nd-note" data-part="run-conditions-done">{t("local.queue.run.conditionsDone")}</p> : null}
         </section>
       )}
     </>
