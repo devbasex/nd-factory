@@ -520,7 +520,8 @@ $cloud"
   # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
   printf '%s\n' "$id" > "$HOME/.config/nd-relay/container-id"
-  sh /opt/nd-session/nd-relay-container-setup.sh > /dev/null
+  # アカウントの置き場は同じ PC のセッションで共有するので、アカウントの projects は自分の置き場へのリンクにしない
+  ND_RELAY_SHARED_ACCOUNTS=1 sh /opt/nd-session/nd-relay-container-setup.sh > /dev/null
   node /opt/nd-session/nd-runtime.mjs hook-install > /dev/null
 
   # 端末の画面。中身（メールアドレスなど）は標準エラーへ出さない。失敗の理由としてサービスへ送られる

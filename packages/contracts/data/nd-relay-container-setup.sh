@@ -55,16 +55,31 @@ fi
 ln -sfn "$dir/projects" "$link"
 
 # NDF の relay のアカウントのうち、アカウントだけの projects（実のディレクトリ）を持つものも、ボリュームの中へ向ける。
-# ~/.claude/projects へのリンクを持つアカウントは、上のリンクをたどってボリュームに着くので触らない
+# ~/.claude/projects へのリンクを持つアカウントは、上のリンクをたどってボリュームに着くので触らない。
+# ND_RELAY_SHARED_ACCOUNTS=1（セッションのコンテナ）: アカウントの置き場は同じ PC のすべてのセッションが共有し、
+# $root/<ID> は自分のコンテナにしか無い。共有の置き場には $HOME/.claude/projects へのリンクを書き、
+# 各コンテナで自分の置き場に着くようにする。前に書いた $root の下へのリンク（別のセッションの置き場かもしれない）も向け直す
+shared="${ND_RELAY_SHARED_ACCOUNTS:-}"
 for acct in "$HOME"/.claude/ndf/accounts/*/; do
   [ -d "$acct" ] || continue
   a=$(printf '%s' "$(basename "$acct")" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_.-' '-' | cut -c1-64)
   p="${acct}projects"
-  [ -d "$p" ] && [ ! -L "$p" ] || continue
+  if [ -L "$p" ]; then
+    if [ "$shared" = 1 ]; then
+      case "$(readlink "$p")" in
+        "$root"/*)
+          ln -sfn "$link" "$p"
+          echo "アカウント $a の projects を $link へ向け直しました"
+          ;;
+      esac
+    fi
+    continue
+  fi
+  [ -d "$p" ] || continue
   mkdir -p "$dir/accounts/$a/projects"
   cp -a "$p/." "$dir/accounts/$a/projects/"
   mv "$p" "$p.before-nd-relay.$(date +%Y%m%d%H%M%S)"
-  ln -sfn "$dir/accounts/$a/projects" "$p"
+  if [ "$shared" = 1 ]; then ln -sfn "$link" "$p"; else ln -sfn "$dir/accounts/$a/projects" "$p"; fi
   echo "アカウント $a の会話ログをボリュームへコピーしました（元は $p.before-nd-relay.<日時> に残しています）"
 done
 echo "コンテナの ID: $id"
