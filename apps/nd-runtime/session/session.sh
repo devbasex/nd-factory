@@ -508,11 +508,27 @@ EOF
   ;;
 
 # `claude` の入口（$2）から呼ばれる。引数にセッションの案内があれば今の版に差し替えて、本物の claude に置き換わる。
-# NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
+# 許可のモードは、会話と、ndf run の Bash を使う担当だけ、確かめを外したものにする（#1126）。受け入れの設定が無い会話は、
+# 確認の画面で止まるので auto にする。NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
 claude)
   entry=$2
   shift 2
-  args=("$@") head=${guide%%$'\n'*} theme='' web=''
+  args=("$@") head=${guide%%$'\n'*} theme='' web='' talk='' mode_at='' tools=''
+  for ((i = 0; i + 1 < $#; i++)); do
+    case "${args[i]}" in
+    --permission-mode) mode_at=$((i + 1)) ;;
+    --tools) tools=${args[i + 1]} ;;
+    --append-system-prompt) [[ "${args[i + 1]}" != "$head"* ]] || talk=yes ;;
+    esac
+  done
+  if [ -n "$mode_at" ]; then
+    if [ -n "$talk" ]; then
+      args[mode_at]=auto
+      if jq -e '.skipDangerousModePermissionPrompt == true' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" > /dev/null 2>&1; then args[mode_at]=bypassPermissions; fi
+    elif [ "${args[mode_at]}" = acceptEdits ] && [[ ",$tools," = *,Bash,* ]]; then
+      args[mode_at]=bypassPermissions
+    fi
+  fi
   for ((i = 0; i + 1 < $#; i++)); do
     [ "${args[i]}" = --append-system-prompt ] && [[ "${args[i + 1]}" = "$head"* ]] || continue
     if [ -e "$consultation" ]; then
@@ -621,7 +637,7 @@ start)
     limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
     lower=()
     [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$context_limit_max" ] || lower=("NDF_CONTEXT_LIMIT=$context_limit_max")
-    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode auto --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
