@@ -8,6 +8,7 @@ import { byNameOrder } from "../local/group-sessions.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
 import { sessionPath, STATE_BADGES } from "../local/session-nav.tsx";
+import { itemServed } from "../settings/served-items.ts";
 
 // 検索・コマンドの候補と絞り込みの決め方（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
 // 枠が読み終えた値か、端末の写しだけから作り、探すたびに API へ送らない
@@ -40,8 +41,10 @@ export type CandidateSource = {
   search: string;
 };
 
+const servedOnly = (items: readonly { id: string; title: MessageKey }[]) => items.filter(({ id }) => itemServed(id));
+
 /** 設定の「アカウント」（R14）の項目。id は ?item= の値 */
-const ME_ITEMS: readonly { id: string; title: MessageKey }[] = [
+const ME_ITEMS = servedOnly([
   { id: "profile", title: "settings.me.profile" },
   { id: "logins", title: "settings.me.logins" },
   { id: "notifications", title: "settings.me.notifications" },
@@ -49,10 +52,10 @@ const ME_ITEMS: readonly { id: string; title: MessageKey }[] = [
   { id: "delegations", title: "settings.me.delegations" },
   { id: "teams", title: "settings.me.teams" },
   { id: "work", title: "settings.me.work" },
-];
+]);
 
 /** 設定の「チーム」（R9）の項目。メンバーにも見られる項目だけを出すので、どのチームにも出す */
-const TEAM_ITEMS: readonly { id: string; title: MessageKey }[] = [
+const TEAM_ITEMS = servedOnly([
   { id: "name", title: "settings.team.name" },
   { id: "members", title: "settings.team.members" },
   { id: "github", title: "settings.team.github" },
@@ -60,7 +63,7 @@ const TEAM_ITEMS: readonly { id: string; title: MessageKey }[] = [
   { id: "secrets", title: "settings.secrets.title" },
   { id: "usage", title: "settings.team.usage" },
   { id: "audit", title: "settings.team.audit" },
-];
+]);
 
 const withQuery = (path: string, query: Readonly<Record<string, string>>): string => `${path}?${new URLSearchParams(query)}`;
 

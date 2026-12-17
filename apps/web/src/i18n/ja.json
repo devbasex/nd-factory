@@ -275,7 +275,7 @@
       "invitation_accepted": "この招待は、すでに使われています",
       "invitation_withdrawn": "この招待は、取り下げられています",
       "invitation_expired": "この招待は、期限が切れています",
-      "delegation_ended": "専用の委任が切れたため止まりました",
+      "delegation_ended": "専用の Personal Access Token が切れたため止まりました",
       "creator_lost_access": "作成者がプロジェクトを見られなくなったため止まりました",
       "project_transferred": "プロジェクトが別のチームへ移管されたため止まりました",
       "usage_limit": "利用量の上限で止まりました",
@@ -694,7 +694,7 @@
           "teams": "チーム",
           "machines": "PC",
           "logins": "ほかのサインイン方法",
-          "delegations": "委任",
+          "delegations": "Personal Access Token",
           "notices": "通知と通知先",
           "other": "そのほかのデータ"
         },
@@ -703,22 +703,23 @@
         "refused": "連携できませんでした。もう一度連携をやり直してください"
       },
       "delegations": {
-        "title": "委任",
-        "empty": "委任はまだありません",
-        "issue": "委任を発行する",
-        "issueTitle": "委任を発行する",
-        "issueBody": "操作の種類・プロジェクト・期限を選び、クライアント名を入力してください。トークンは発行の直後に 1 度だけ表示します",
+        "title": "Personal Access Token",
+        "lead": "AI などの外部のツールが、あなたの代わりに nd-factory を操作するためのものです",
+        "empty": "Personal Access Token はまだありません",
+        "issue": "Personal Access Token を発行",
+        "issueTitle": "Personal Access Token を発行",
+        "issueBody": "操作の種類・プロジェクト・期限を選び、クライアント名を入力してください。値は発行の直後に 1 度だけ表示します",
         "issueConfirm": "発行する",
-        "issuedTitle": "委任を発行しました",
-        "issuedBody": "トークンはこの 1 回だけ表示します。閉じる前にコピーしてください",
+        "issuedTitle": "Personal Access Token を発行しました",
+        "issuedBody": "値はこの 1 回だけ表示します。閉じる前にコピーしてください",
         "copy": "コピー",
         "copied": "コピーしました",
-        "tokenLost": "発行は済みましたが、トークンを表示できません。この委任を取り消してから発行し直してください",
-        "lostNote": "トークンを表示できなかった委任があります。取り消してから発行し直してください",
+        "tokenLost": "発行は済みましたが、値を表示できません。この Personal Access Token を取り消してから発行し直してください",
+        "lostNote": "値を表示できなかった Personal Access Token があります。取り消してから発行し直してください",
         "revoke": "取り消す",
-        "revokeTitle": "委任を取り消す",
-        "revokeBody": "{{name}} の委任を取り消します。取り消した委任は戻せません",
-        "revoked": "委任を取り消しました",
+        "revokeTitle": "Personal Access Token を取り消す",
+        "revokeBody": "{{name}} の Personal Access Token を取り消します。取り消すと元に戻せません",
+        "revoked": "Personal Access Token を取り消しました",
         "expires": "期限",
         "lastUsed": "最終使用",
         "unused": "まだ使っていません",
@@ -1243,7 +1244,7 @@
       "items": {
         "system": "サービス",
         "noName": "表示名がありません",
-        "delegation": "{{name}} の委任（{{client}}）"
+        "delegation": "{{name}} の Personal Access Token（{{client}}）"
       },
       "actions": {
         "older": "以前の記録を読み込む"
@@ -2233,7 +2234,7 @@
         "logins_create": "前に押していると、同じサインイン方法を 2 回連携しようとします。送りますか",
         "notification_targets_create": "前に押していると、同じ通知先が 2 つできます。送りますか",
         "notification_targets_test": "前に押していると、テスト通知が 2 回届きます。送りますか",
-        "delegations_create": "前に押していると、同じ委任が 2 つできます。送りますか",
+        "delegations_create": "前に押していると、同じ Personal Access Token が 2 つできます。送りますか",
         "model_keys_create": "前に押していると、同じキーが 2 つ登録されます。送りますか",
         "machines_create": "前に押していると、同じ PC が 2 つ登録されます。送りますか",
         "machine_registrations_create": "前に押していると、登録のコードが 2 つ出ます。新しいコードを使ってください。送りますか",
@@ -2320,7 +2321,8 @@
       "withdrawn": "回答を取り下げました",
       "actionFailed": "送れませんでした",
       "ask": "質問する",
-      "askDraft": "「{{question}}」について質問です。"
+      "askDraft": "「{{question}}」について質問です。",
+      "onTerminal": "回答は PC のターミナルで行います"
     },
     "session": {
       "flow": "セッション",
@@ -2665,6 +2667,12 @@
       "approval": "承認資料",
       "question": "判断資料"
     },
+    "sidePanel": {
+      "name": "補助パネル",
+      "open": "補助パネルを開く",
+      "close": "補助パネルを閉じる",
+      "resize": "補助パネルの幅"
+    },
     "approval": {
       "card": "承認の依頼: {{title}}",
       "read": "承認資料を読む",
@@ -2699,8 +2707,8 @@
         "other": "そのほかの状態",
         "done": "完了"
       },
-      "slots": "同時実行 {{running}} / {{limit}}",
-      "slotsNoLimit": "同時実行 {{running}}",
+      "slots": "実行中 {{running}} / {{limit}}",
+      "slotsNoLimit": "実行中 {{running}}",
       "over": "再開した Issue があるため、一時的に上限を超えています",
       "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、待機中に表示されます",
       "unread": "このセッションのキューか実行を取得できませんでした。ここに無い Issue があるかもしれません。次の読み取りで、もう一度試します",
@@ -2738,6 +2746,13 @@
         "paused": "中断中",
         "other_machine": "ほかの PC が実行中"
       },
+      "summary": {
+        "stoppedAt": "{{step}} で停止",
+        "blockedBy": "{{issues}} の完了を待っています",
+        "conditions_one": "確認すること {{count}} 件",
+        "conditions_other": "確認すること {{count}} 件",
+        "answer": "回答する"
+      },
       "run": {
         "back": "進捗へ戻る",
         "tokens": "{{used}} トークン（ほかにキャッシュの読み取り {{cached}}）",
@@ -2755,7 +2770,7 @@
         "pr": "PR #{{pr}}",
         "notFound": "この実行は、このセッションにありません",
         "place": "{{at}} / {{total}}",
-        "elapsed": "経過 {{time}}"
+        "conditions": "確認すること"
       },
       "step": {
         "done": "完了",
@@ -2916,9 +2931,9 @@
       "domainsNone": "外部のリンクは、開く前に毎回行き先を確認します",
       "domainsCount_one": "{{count}} 件のドメインを確認せずに開きます",
       "domainsCount_other": "{{count}} 件のドメインを確認せずに開きます",
-      "delegations": "委任",
-      "delegationsCount_one": "有効な委任 {{count}} 件",
-      "delegationsCount_other": "有効な委任 {{count}} 件",
+      "delegations": "Personal Access Token",
+      "delegationsCount_one": "有効な Personal Access Token {{count}} 件",
+      "delegationsCount_other": "有効な Personal Access Token {{count}} 件",
       "teams": "所属チーム",
       "teamsLead": "チームを作成するか、招待リンクから参加してください。",
       "manage": "管理",
@@ -3135,7 +3150,7 @@
       "count_other": "{{count}} 件登録済み"
     },
     "ndf": {
-      "lead": "NDF の設定のうち、選んだ場所で今効いている値と、その値を決めたスコープです。ユーザー・所有PC・コンテナの値は、行を開くと変更できます。",
+      "lead": "NDF の設定のうち、選んだ場所で今効いている値と、その値を決めたスコープです。行を開くと変更できます。リポジトリの値は、Pull Request で変更します。",
       "place": "表示する場所",
       "pcOnly": "PC だけ",
       "sessionPlace": "ndfコンテナ: {{name}}",
@@ -3151,7 +3166,14 @@
         "launch": "起動ごとの値"
       },
       "search": "設定を検索",
-      "onlyScope": "{{scope}}に値がある設定だけ",
+      "onlySettable": "{{scope}}で設定可能な項目だけ",
+      "shown_one": "{{count}} 件",
+      "shown_other": "{{count}} 件",
+      "hiddenMore_one": "ほかに設定できない項目 {{count}} 件",
+      "hiddenMore_other": "ほかに設定できない項目 {{count}} 件",
+      "hiddenOnly_one": "設定できない項目に {{count}} 件あります",
+      "hiddenOnly_other": "設定できない項目に {{count}} 件あります",
+      "noneSettable": "{{scope}}で設定可能な項目はありません。",
       "noMatch": "当てはまる設定はありません",
       "group": "{{group}} の設定",
       "decided": "{{scope}}で決定",
@@ -3245,14 +3267,15 @@
         "concurrency": "所有PC の「同時実行の上限」を開く",
         "unavailable": "変更できる値を読み込めませんでした。画面を読み込み直してください。",
         "blocked": {
-          "later": "{{scope}}の値は、まだこの画面で変更できません。その場所のターミナルで ndf settings set --scope {{word}} を実行してください。",
           "unknown": "この場所の NDF に定義がないため、変更できません。",
           "notAllowed": "この設定は、{{scope}}には置けません。別のスコープを選択してください。",
           "noContainer": "「PC だけ」にはコンテナがありません。表示する場所で、変更するコンテナを選択してください。",
+          "noRepository": "{{scope}}の値は、セッションを選ぶと変更できます。表示する場所で、相談でないセッションを選択してください。",
           "managed": "この設定は、nd-factory が所有PC の「同時実行の上限」から決めます。",
           "pending": "NDF がまだ使わない設定のため、変更できません。",
           "runtime": "変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
           "runtimeContainer": "コンテナの値を変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
+          "runtimeRepository": "リポジトリの値を変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
           "class": "コマンドの実行や守りに関わる設定のため、この画面では変更できません。PC かリポジトリの設定ファイルを直接変更してください。",
           "form": "この設定は、1 つの入力欄で表せない形のため、この画面では変更できません。PC かリポジトリの設定ファイルを直接変更してください。"
         }
@@ -3272,6 +3295,47 @@
           "expired": "期限切れ"
         },
         "count": "反映済み {{done}} / {{total}} 台"
+      },
+      "repo": {
+        "lead": "{{repository}} の .ndf/ を Pull Request で変更します。マージすると効きます。",
+        "add": "変更に加える",
+        "again": "変更に加え直す",
+        "undo": "取り消す",
+        "draft": "Pull Request の作成前",
+        "draftSet": "{{value}} への変更を、まだ Pull Request にしていません。画面を閉じると消えます。",
+        "draftRemove": "値の削除を、まだ Pull Request にしていません。画面を閉じると消えます。",
+        "setting": "{{value}} に変更",
+        "removing": "値を削除",
+        "bar": "Pull Request にする変更",
+        "count_one": "リポジトリの変更 {{count}} 件",
+        "count_other": "リポジトリの変更 {{count}} 件",
+        "create": "Pull Request を作成",
+        "created": "変更を受け付けました。PC が Pull Request を作成します"
+      },
+      "pulls": {
+        "title": "リポジトリの変更",
+        "set": "{{key}} を {{value}} に変更",
+        "remove": "{{key}} を削除",
+        "status": {
+          "waiting": "Pull Request を作成中",
+          "open": "Pull Request で変更中",
+          "merged": "マージ済み",
+          "closed": "マージせずに終了",
+          "unchanged": "リポジトリの値が同じため作成なし",
+          "conflict": "変更前に値が変わったため未作成",
+          "failed": "Pull Request を作成できませんでした",
+          "withdrawn": "取り下げ",
+          "expired": "期限切れ"
+        },
+        "problems": {
+          "github_login_required": "PC の GitHub のログインが必要です。設定の「NDF の認証」で GitHub を許可してください。",
+          "repo_not_writable": "GitHub のログインに、このリポジトリへ書き込む権限がありません。",
+          "repo_not_allowed": "このリポジトリは、今はこのPC で使えません。プロジェクトの登録と、このPC で使用するチームを確認してください。",
+          "clone_failed": "リポジトリを取得できませんでした。",
+          "push_refused": "GitHub がブランチへの push を断りました。リポジトリのルールを確認してください。",
+          "setting_refused": "NDF が変更を断りました。",
+          "pull_request_failed": "GitHub で Pull Request を作成できませんでした。"
+        }
       }
     },
     "authSetup": {

@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
-import { commitSha, utcDateTime } from "../values.ts";
+import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 import { secretName } from "./secrets.ts";
 
@@ -21,6 +21,8 @@ export const CONTAINER_ID_PATTERN = /^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const containerId = z.string().regex(CONTAINER_ID_PATTERN);
 // nd ランタイムが作るセッションのコンテナの ID か。ほかの会話のコンテナは、利用者の開発コンテナ
 export const isSessionContainer = (id: string): boolean => idOf("ses").safeParse(id).success;
+// 会話へ、画面から送信と回答ができるか。開発コンテナの会話は、持ち主が PC で許したときだけ（machines.md の「開発コンテナへの送信と回答」）。API の断りと、画面の要対応・件数・答える欄が使う
+export const acceptsScreenInput = (machine: { readonly dev_container_input?: boolean | undefined }, containerId: string): boolean => isSessionContainer(containerId) || machine.dev_container_input === true;
 // 保存した行のコンテナの ID。PC のシェルの会話の行（host）が期限で消えるまでは読めるようにする。形に合わない行にすると、行の移行が止まる。
 // 最小の版を 0.3.0 に上げた反映から 30 日たったら containerId に戻し、apps/api の isPcConversation と一緒に HOST_CONTAINER_ID の除外を消す
 const storedContainerId = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/);
@@ -145,10 +147,16 @@ export const unusableAuthKind = ndfAuthKind.exclude(["github"]);
 export const unusedAuth = z.strictObject({ kind: unusableAuthKind, name: ndfAccountName.nullable() });
 export type UnusedAuth = z.infer<typeof unusedAuth>;
 
+// 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
+// 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
+const ownerName = z.string().min(1).max(32).optional();
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
   machine_id: idOf("mch"),
+  // 登録した時点の、持ち主の呼び名。最初のハートビートの応答に載せる
+  owner_name: ownerName,
   name: z.string().min(1).max(64),
   fingerprint: z.string().min(1).max(128),
   key_storage: keyStorage.optional(),
@@ -227,6 +235,8 @@ export const registrationRow = overwriteRow(1, {
   code_sha256: sha256Hex,
   confirm_sha256: sha256Hex,
   state: registrationState,
+  // 登録コードを作った時点の、持ち主の呼び名
+  owner_name: ownerName,
   // 見つかった後の値。端末キーのフィンガープリント・マシンの名前・OS
   fingerprint: z.string().min(1).max(128).optional(),
   name: z.string().min(1).max(64).optional(),
@@ -424,6 +434,8 @@ export const localInputRow = overwriteRow(1, {
   answers: inputAnswers,
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // 会話の文にだけ付く、送った時点の持ち主の呼び名
+  owner_name: ownerName,
   state: localInputState,
   // 渡せなかった会話の文にだけ付く。0.10.1 までの nd ランタイムが返した結果には無い
   failure: inputFailure.optional(),
@@ -759,8 +771,11 @@ export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk
 // PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ
 export const ndfPcFileScope = z.enum(["user", "pc"]);
 export type NdfPcFileScope = z.infer<typeof ndfPcFileScope>;
-// 画面から変えられるスコープ。リポジトリは、まだ変えられない
-export const ndfWritableScope = z.enum([...ndfPcFileScope.options, "container"]);
+// 1 つのキーずつ、PC かコンテナに書くスコープ
+export const ndfHostScope = z.enum([...ndfPcFileScope.options, "container"]);
+export type NdfHostScope = z.infer<typeof ndfHostScope>;
+// 画面から変えられるスコープ。リポジトリの変更は、まとめて Pull Request にする
+export const ndfWritableScope = z.enum([...ndfHostScope.options, "repo"]);
 export type NdfWritableScope = z.infer<typeof ndfWritableScope>;
 // 画面から書く値（値の JSON の文字列）の上限
 export const NDF_WRITTEN_VALUE_MAX = 1_000;
@@ -809,6 +824,40 @@ export const ndfChangeKey = (row: Pick<NdfChangeRow, "change_id" | "user_id" | "
   pk: row.machine_id === null ? `USER#${row.user_id}` : `MACHINE#${row.machine_id}`,
   sk: `${row.place === undefined ? "NDF_CHANGE" : "NDF_CHANGE_IN"}#${row.change_id}`,
 });
+
+// リポジトリの変更 1 回分の行（MACHINE#<マシン> / NDF_PULL#<変更の ID>）。まとめて 1 つの Pull Request にする。place は、値を見ていたセッション。
+// pending 渡す前・handed PC に渡した（結果待ち）・open Pull Request が開いている・merged マージした・closed マージせずに閉じた・unchanged 宛て先の値がもう同じ・
+// conflict 宛て先の値が画面で見ていた値と違う（conflicts に今の値）・failed 作れなかった・withdrawn 取り下げた。updated_at は、open の間は最後に GitHub で確かめた時刻
+export const NDF_PULL_CHANGES_MAX = 50;
+export const ndfRepositoryChange = z.strictObject({ key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: seenValue });
+export type NdfRepositoryChange = z.infer<typeof ndfRepositoryChange>;
+export const ndfPullState = z.enum(["pending", "handed", "open", "merged", "closed", "unchanged", "conflict", "failed", "withdrawn"]);
+export type NdfPullState = z.infer<typeof ndfPullState>;
+export const ndfPullProblem = z.enum(["github_login_required", "repo_not_writable", "repo_not_allowed", "clone_failed", "push_refused", "setting_refused", "pull_request_failed"]);
+export type NdfPullProblem = z.infer<typeof ndfPullProblem>;
+// PC が返す中身。number は Pull Request の番号（無ければ null）、text は失敗の理由
+export const ndfPullOutcome = {
+  number: z.int().min(1).nullable(),
+  conflicts: z.array(z.strictObject({ key: ndfSettingKey, current: seenValue })).max(NDF_PULL_CHANGES_MAX),
+  problem: ndfPullProblem.nullable(),
+  text: z.string().max(NDF_SETTING_TEXT_MAX),
+};
+export const ndfPullRow = overwriteRow(1, {
+  change_id: idOf("nsc"),
+  user_id: idOf("usr"),
+  machine_id: idOf("mch"),
+  project_id: idOf("prj"),
+  place: idOf("ses"),
+  repository: githubRepo,
+  changes: z.array(ndfRepositoryChange).min(1).max(NDF_PULL_CHANGES_MAX),
+  state: ndfPullState,
+  ...ndfPullOutcome,
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type NdfPullRow = z.infer<typeof ndfPullRow>;
+export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_PULL#${row.change_id}` });
 
 // ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
 
@@ -959,6 +1008,7 @@ export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow 
 export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
+export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

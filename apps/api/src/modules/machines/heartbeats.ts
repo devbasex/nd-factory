@@ -1,7 +1,5 @@
 import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/machine-endpoint";
-import { readRow } from "@nd-factory/contracts/row-codec";
 import { PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
-import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
@@ -60,18 +58,6 @@ export type HeartbeatContext = {
   readonly audit: TransactItem;
   readonly log: Logger;
 };
-
-// 持ち主の呼び名。読めなければ無し（最初の応答の owner_name は省く）
-export async function ownerNameOf(deps: Pick<MachineEndpointDeps, "db">, auth: Pick<MachineAuthOk, "userId">): Promise<string | null> {
-  try {
-    const raw = await deps.db.get("users", { pk: `USER#${auth.userId}`, sk: "USER" }, false);
-    if (raw === null) return null;
-    const read = readRow(userCodec, raw);
-    return read.ok && read.row.display_name.length > 0 ? read.row.display_name : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
   const parsed = heartbeatRequest.safeParse(body);
@@ -162,7 +148,6 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     context.log.error("共有文書の置き場を読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
 
-  const ownerName = first ? await ownerNameOf(deps, auth) : null;
   const [interval, hasInputs, hasAuthLogins, settingsViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
     local.hasInputs(deps.db, auth.machineId, nowMs),
@@ -176,7 +161,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       request_interval_seconds: interval,
       token,
       ...(deps.socketUrl === null ? {} : { socket_url: deps.socketUrl }),
-      ...(first && ownerName !== null ? { owner_name: ownerName } : {}),
+      ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
       ...(hasInputs ? { has_inputs: true } : {}),
       ...approvalsReply,
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),

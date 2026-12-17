@@ -113,7 +113,6 @@ test("設定の 4 つの区分をタブで行き来し、今の区分に印を�
 test("やめた設定の URL は、設定の「チーム」の項目へ移して開く（#621）", async ({ page }) => {
   const opened = (item: string) => page.locator(`[data-item="${item}"] > button`);
   for (const [old, item] of [
-    [`/t/${TEAM_A}/usage`, "usage"],
     [`/t/${TEAM_A}/audit`, "audit"],
     [`/t/${TEAM_A}/projects/new`, "projects"],
     [`/p/${PROJECT_A}/settings`, "projects"],
@@ -122,6 +121,9 @@ test("やめた設定の URL は、設定の「チーム」の項目へ移して
     await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?.*item=${item}`));
     await expect(opened(item)).toHaveAttribute("aria-expanded", "true");
   }
+  // 利用量と上限は、サーバーの側ができるまで項目を出さない（#958）。移す先の URL は変えない
+  await page.goto(`${DUMMY}/t/${TEAM_A}/usage`);
+  await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}?item=usage`);
   await page.goto(`${DUMMY}/t/${TEAM_A}/execution`);
   await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}`);
 });

@@ -56,7 +56,6 @@ async function serve(page: Page): Promise<LocalWorld> {
       },
     },
     "notification_targets.list": listOf([]),
-    "delegations.list": listOf([]),
     "machine_downloads.list": listOf([]),
     "repositories.list": listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/web", primary: true, added_at: CREATED_AT, doc_branch: null, doc_paths: ["docs"] }]),
     "documents.list": listOf([

@@ -6,6 +6,7 @@
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
         "container_writable": true,
+        "repository_writable": true,
         "user_values": [
           {
             "key": "relay.context_limit",
@@ -57,6 +58,25 @@
             "created_at": "2026-01-02T23:58:00.000Z",
             "updated_at": "2026-01-02T23:58:30.000Z"
           }
+        ],
+        "pulls": [
+          {
+            "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e606",
+            "repository": "acme/web",
+            "changes": [
+              {
+                "key": "relay.context_limit",
+                "value": "350000"
+              }
+            ],
+            "state": "open",
+            "number": 42,
+            "conflicts": [],
+            "problem": null,
+            "text": "",
+            "created_at": "2026-01-02T23:58:00.000Z",
+            "updated_at": "2026-01-02T23:58:30.000Z"
+          }
         ]
       }
     }
@@ -72,9 +92,11 @@
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
         "container_writable": false,
+        "repository_writable": false,
         "user_values": [],
         "user_problems": [],
-        "changes": []
+        "changes": [],
+        "pulls": []
       }
     },
     {
@@ -82,6 +104,7 @@
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
         "container_writable": true,
+        "repository_writable": true,
         "user_values": [],
         "user_problems": [
           {
@@ -114,6 +137,47 @@
             "current": null,
             "text": "",
             "delivered": null,
+            "created_at": "2026-01-02T23:58:00.000Z",
+            "updated_at": "2026-01-02T23:58:30.000Z"
+          }
+        ],
+        "pulls": [
+          {
+            "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e607",
+            "repository": "acme/web",
+            "changes": [
+              {
+                "key": "relay.context_limit",
+                "value": "350000"
+              }
+            ],
+            "state": "conflict",
+            "number": null,
+            "conflicts": [
+              {
+                "key": "relay.context_limit",
+                "current": "300000"
+              }
+            ],
+            "problem": null,
+            "text": "",
+            "created_at": "2026-01-02T23:58:00.000Z",
+            "updated_at": "2026-01-02T23:58:30.000Z"
+          },
+          {
+            "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e608",
+            "repository": "acme/web",
+            "changes": [
+              {
+                "key": "relay.context_limit",
+                "value": "350000"
+              }
+            ],
+            "state": "failed",
+            "number": null,
+            "conflicts": [],
+            "problem": "push_refused",
+            "text": "remote rejected",
             "created_at": "2026-01-02T23:58:00.000Z",
             "updated_at": "2026-01-02T23:58:30.000Z"
           }

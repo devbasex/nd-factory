@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { clampSideWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
+import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 
 // 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）。
 // 端末ごとの見え方だけの値で秘密を含まないので、localStorage に置き、サインアウトでも消さない
@@ -18,7 +18,7 @@ export function savedSidePane(storage: () => PaneStorage): Saved {
     const value = JSON.parse(storage().getItem(SIDE_PANE_KEY) ?? "null") as { open?: unknown; width?: unknown } | null;
     return {
       open: typeof value?.open === "boolean" ? value.open : INITIAL.open,
-      width: typeof value?.width === "number" ? clampSideWidth(value.width) : INITIAL.width,
+      width: typeof value?.width === "number" ? clampWidth(SIDE_WIDTH, value.width) : INITIAL.width,
     };
   } catch {
     return INITIAL;

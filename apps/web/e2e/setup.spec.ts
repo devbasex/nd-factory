@@ -66,6 +66,9 @@ test("最初の 1 人は、5 つのステップを今の状態から進め、終
   await page.getByRole("dialog", { name: "チームを作成" }).getByRole("button", { name: "作成" }).click();
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(page).toHaveURL(/\/setup$/);
+  // 持ち主のチームができても、サーバーの側の無い月間上限額の入口は「あとで設定できること」に出さない（#958）
+  await expect(page.locator(".nd-setup-later")).toContainText("メンバーを招待");
+  await expect(page.locator(".nd-setup-later")).not.toContainText("月間上限額");
 
   // 2. GitHub と接続。承認を待つ間も、マシンの登録へ進める。最初のセッションは待つ
   await expect(step(page, "github")).toHaveAttribute("data-step-state", "open");

@@ -699,8 +699,9 @@ describe("手元の問いに画面から答える（#400）", () => {
   const openWith = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice);
   const sent = (world: World) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
 
-  it("PC で許していない開発コンテナの会話では、答える欄も入力欄も出さず、質問の文と PC で打つコマンドを出す。許すと欄が出る（#794）", async () => {
-    const world = asking();
+  it("PC で許していない開発コンテナの会話では、答える欄も入力欄も出さず、質問の文と、答える場所と、PC で打つコマンドを出す。見出しも帯も回答待ちと出さない。許すと欄が出る（#794・#952）", async () => {
+    const at = new Date(Date.now()).toISOString();
+    const world = asking({ state: { kind: "asking", at } });
     world.machine = machineRow({ dev_container_input: false });
     const { host } = await openWith(world);
     expect(host.textContent).toContain("どちらにしますか");
@@ -708,11 +709,16 @@ describe("手元の問いに画面から答える（#400）", () => {
     expect(host.querySelector(".nd-composer")).toBeNull();
     expect(option(host, "案 A")).toBeFalsy();
     expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+    expect(host.querySelector('[data-part="answer-place"]')?.textContent).toBe("回答は PC のターミナルで行います");
+    expect(host.querySelector(".nd-local-top")!.textContent).not.toContain("要対応");
+    expect(host.querySelector(".nd-activity, [data-activity]")).toBeNull();
     world.machine = machineRow();
     await advance(2000);
     expect(host.querySelector('[data-part="dev-container-input"]')).toBeNull();
     expect(host.querySelector(".nd-composer")).not.toBeNull();
     expect(option(host, "案 A")).toBeTruthy();
+    expect(host.querySelector('[data-part="answer-place"]')).toBeNull();
+    expect(host.querySelector(".nd-local-top")!.textContent).toContain("要対応");
   });
 
   it("開いている問いのカードに選択肢と答える欄が出て、選んで送ると、問いの順の答えが手元へ渡す前として出る", async () => {
@@ -1236,6 +1242,43 @@ describe("R17: セッションのキュー（#625）", () => {
     await act(async () => second.host.querySelector<HTMLElement>('[data-part="queue-band"] a')!.click());
     expect(panel(second.host)).not.toBeNull();
     expect(panel((await openSession(rows)).host)).not.toBeNull();
+  });
+
+  const toggleOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-part="panel-toggle"]')!;
+  const kindOf = (host: HTMLElement) => host.querySelector(".nd-panel")?.getAttribute("data-panel") ?? null;
+  const pressToggle = async (host: HTMLElement) => {
+    const toggle = toggleOf(host);
+    toggle.focus();
+    await act(async () => toggle.click());
+    expect(document.activeElement).toBe(toggle);
+    expect(toggleOf(host)).toBe(toggle);
+    return [toggle.getAttribute("aria-expanded"), kindOf(host)];
+  };
+
+  it("見出しのボタンで進捗を開閉し、フォーカスはボタンに残り、読み上げに開閉の状態を伝える。閉じたことを覚え、押すと戻る（#955）", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const { host } = await openSession(rows);
+    expect([toggleOf(host).getAttribute("aria-label"), toggleOf(host).getAttribute("aria-expanded")]).toEqual(["補助パネル", "true"]);
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    const again = (await openSession(rows)).host;
+    expect(kindOf(again)).toBeNull();
+    expect(await pressToggle(again)).toEqual(["true", "queue"]);
+    expect(kindOf((await openSession(rows)).host)).toBe("queue");
+  });
+
+  it("資料を閉じると、進捗に替わらずに閉じ、もう一度押すと同じ資料を開く。ほかの会話では進捗を開く（#955）", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const { host } = await openSession(rows, "/?panel=question&id=apr_1&tab=evidence");
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    expect(await pressToggle(host)).toEqual(["true", "question"]);
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    expect(await pressToggle((await openSession(rows)).host)).toEqual(["true", "queue"]);
+  });
+
+  it("進捗の帯の無い開発コンテナの会話にも、同じボタンを出す（#955）", async () => {
+    const { host } = await open(worldOf());
+    expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
+    expect(await pressToggle(host)).toEqual(["true", "queue"]);
   });
 
   it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {

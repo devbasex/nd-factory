@@ -35,6 +35,7 @@ const machineRow = (over: Row = {}): Row => ({
   machine_id: MACHINE,
   name: "acme-pc",
   state: "online",
+  dev_container_input: true,
   last_heartbeat_at: "2026-01-02T23:59:00.000Z",
   key_storage: "secure_enclave",
   collector_state: "running",

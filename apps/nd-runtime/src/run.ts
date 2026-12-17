@@ -27,6 +27,7 @@ import {
   type HeartbeatRequest,
   type HeartbeatSession,
   type InputResult,
+  type NdfSettingResultsRequest,
   type MachineInput,
   type MessageState,
   type QuestionState,
@@ -108,6 +109,7 @@ import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type Ses
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
+import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
 import { createNdfSettingsReader, devOwnSettings, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionOwnSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
@@ -621,6 +623,27 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted !== true) log("ndf_settings_not_written", { reason: "error" });
     },
   });
+  /** リポジトリの変更を Pull Request にする。PC とコンテナへの書き込みを待たせないよう、別に進める */
+  const settingPulls = createNdfSettingPulls({
+    docker: collector.docker,
+    argsOf: () => sessionContainers.settingsPullArgs(),
+    runner: async () => {
+      const argsOf = await sessionContainers.settingsArgs();
+      return argsOf === null ? null : pcSettingsRunner(collector.docker, argsOf, {}, signal);
+    },
+    now,
+    signal,
+    onResult: () => waker.wake(),
+    onProblem: () => {
+      if (signal?.aborted !== true) log("ndf_settings_not_written", { reason: "pull" });
+    },
+  });
+  /** まだ送っていない、ndf設定の変更の結果。無ければ null */
+  const settingResults = (): NdfSettingResultsRequest | null => {
+    const written = settingsWriter.results();
+    const pulls = settingPulls.results();
+    return pulls.length === 0 ? written : { results: [], ...written, pulls: [...pulls] };
+  };
   let settingChangesDue = false;
   /** 読める場所。先に PC の設定を渡してから読む。コンテナと「PC だけ」（イメージがまだ無い間は出さない） */
   const settingsPlaces = async (): Promise<SettingsPlace[]> => {
@@ -970,7 +993,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       settingsDue: !paused && ndfSettings.due() !== null,
       settingsAsked: !paused && settingsAsked,
       settingChangesDue: !paused && settingChangesDue,
-      settingResultsDue: !paused && settingsWriter.results() !== null,
+      settingResultsDue: !paused && settingResults() !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -1608,19 +1631,23 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       return handleFailure(result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result);
     }
     void settingsWriter.accept(response.data);
+    void settingPulls.accept(response.data.repositories);
     await afterOk();
     return {};
   };
 
   /** ndf設定の変更の結果を送る。閉じたと返った結果も片付ける */
   const doSettingResults = async (): Promise<Step> => {
-    const request = settingsWriter.results();
+    const request = settingResults();
     if (request === null) return {};
     lastRequestAtMs = now();
     lastRequestKind = "setting_results";
     const result = await sendSigned("ndf_setting_results/create", request, ctx);
     const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : ndfSettingResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") settingsWriter.sent(request);
+    if (failed === null || failed.kind === "rejected") {
+      settingsWriter.sent(request);
+      settingPulls.sent(request.pulls ?? []);
+    }
     if (failed !== null) return handleFailure(failed);
     await afterOk();
     return {};

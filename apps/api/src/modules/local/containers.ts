@@ -73,22 +73,30 @@ function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" 
   return accepted({ ...row, ...next }, [patched(row, next, now)]);
 }
 
+// 使ってよいリポジトリ。持ち主が今席を持ち、このマシンで使用するチームの、プロジェクトに登録したものだけ
+type AllowedRepository = { readonly teamId: string; readonly repository: RepositoryRow };
+export async function allowedRepository(db: Db, machine: Pick<MachineRow, "user_id" | "enabled_team_ids">, projectId: string, repository: string): Promise<AllowedRepository | { readonly status: number; readonly reason: string }> {
+  const project = await loadProject(db, projectId);
+  const teamId = project?.row.current_team_id;
+  if (project === null || teamId === undefined || (await seatOf(db, teamId as Id<"team">, machine.user_id as Id<"usr">)) === null) return { status: 404, reason: "not_found" };
+  if (project.row.transfer_in_progress !== undefined) return { status: 409, reason: "project_transfer_in_progress" };
+  if (!teamEnabled(machine, teamId)) return { status: 409, reason: "team_not_enabled" };
+  const registered = (await loadAll(db, repositoryCodec, projectPk(projectId), "REPO#")).find((r) => r.row.github_repo.toLowerCase() === repository.toLowerCase());
+  return registered === undefined ? { status: 409, reason: "repo_not_in_project" } : { teamId, repository: registered.row };
+}
+
 type Startable = { readonly teamId: string; readonly repository: RepositoryRow; readonly checks: readonly TransactItem[] };
 
-// 始める・再開するときの照らし。使ってよいのは、持ち主が今席を持ち、このマシンで使用するチームの、プロジェクトに登録したリポジトリだけ。
+// 始める・再開するときの照らし。
 // 確定のときも同じであることを、トランザクションの条件にする。projectVersion を渡すと、並んだ 2 つの開始の片方だけが通る
 async function startable(ctx: HandlerContext, machine: MachineRow, projectId: string, repository: string, projectVersion?: number): Promise<Startable | HandlerOutput> {
-  const project = await loadProject(ctx.db, projectId);
-  const teamId = project?.row.current_team_id;
-  if (project === null || teamId === undefined || (await seatOf(ctx.db, teamId as Id<"team">, machine.user_id as Id<"usr">)) === null) return NOT_FOUND;
-  if (project.row.transfer_in_progress !== undefined) return refuse(409, "project_transfer_in_progress");
-  if (!teamEnabled(machine, teamId)) return refuse(409, "team_not_enabled");
-  const registered = (await loadAll(ctx.db, repositoryCodec, projectPk(projectId), "REPO#")).find((r) => r.row.github_repo.toLowerCase() === repository.toLowerCase());
-  if (registered === undefined) return refuse(409, "repo_not_in_project");
+  const allowed = await allowedRepository(ctx.db, machine, projectId, repository);
+  if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
+  const { teamId } = allowed;
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true || machine.containers !== "ready") return refuse(409, "containers_unavailable");
   return {
     teamId,
-    repository: registered.row,
+    repository: allowed.repository,
     checks: [
       // 版を上げて、プロジェクトを永久にアーカイブする操作と並んで通らないようにする（アーカイブする側は、動いているセッションを数えた後の版を条件にする）
       { table: "projects", op: "update", key: { pk: projectPk(projectId), sk: "PROJECT" }, update: [{ kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress"), ...(projectVersion === undefined ? [] : [cond.eq("version", projectVersion)])), onConflict: "rebuild" },

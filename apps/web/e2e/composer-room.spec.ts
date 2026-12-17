@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 
 // 会話の入力欄のまわりの情報と、本文を読める高さ（#883）。裏で ndf run を 3 件流している会話で測る
 
@@ -170,7 +171,7 @@ test("上の帯の「回答待ち」を 1 回押すと、待っている承認�
   await open(page, {}, [], {}, { gates: ["merge"], idle: false });
   await page.locator('.nd-queue-band [data-group="running"]').click({ force: true });
   await expect(page).toHaveURL(/panel=queue/);
-  await page.getByRole("complementary", { name: "進捗" }).getByRole("button", { name: "閉じる" }).click();
+  await closePanel(page);
   await page.getByRole("link", { name: "回答待ち 1" }).click();
   await expect(page).toHaveURL(/\/approvals\?item=approval/);
   await expect(page.locator('main [data-part="detail"]').getByRole("button", { name: "承認", exact: true })).toBeVisible();

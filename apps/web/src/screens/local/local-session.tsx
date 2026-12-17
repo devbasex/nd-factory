@@ -34,7 +34,8 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
-import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
+import { panelOf, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { usePanelWidth } from "./panel-width.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
@@ -514,10 +515,10 @@ function useSessionQueue(client: LocalClient, machineId: string, containerId: st
 }
 
 /** パネルの URL の値の、実行の詳細を指す値 */
-function runTarget(search: string): { repo: string | null; issue: number | null } {
+function runTarget(search: string): { repo: string | null; name: string | null } {
   const params = new URLSearchParams(search);
   const issue = params.get("issue");
-  return { repo: params.get("repo"), issue: issue !== null && /^\d+$/.test(issue) ? Number(issue) : null };
+  return { repo: params.get("repo"), name: issue === null ? params.get("name") : `#${issue}` };
 }
 
 type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string };
@@ -541,7 +542,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     return withEarlier(s.session, rows.slice(0, Math.max(at, 0)));
   }, [s.session, rows]);
   const currentId = session?.session_id ?? sessionId;
-  const approvals = useSessionApprovals({ client, io, frame, session });
+  const refused = isInputRefused(machine, containerId);
+  // 承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作られない。画面から答えられない会話では読まない
+  const approvals = useSessionApprovals({ client, io, frame, session: refused ? null : session });
   const queueRow = useSessionQueue(client, machineId, containerId);
   const isSession = SESSION_CONTAINER.test(containerId);
 
@@ -576,7 +579,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const container = session === null ? null : containerOfRow(session, feed.containers);
   const stopped = session !== null && isSessionStopped(machine, session, container);
-  const refused = isInputRefused(machine, containerId);
   // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
   // 最後に送った応答の停止。一覧に出るまでの間も、止めている途中とする
@@ -611,12 +613,27 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
   const panel = requested ?? (pane.open && !narrow ? "queue" : null);
+  const panelWidth = usePanelWidth();
+  // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
+  const seenPanel = useRef("");
+  useEffect(() => {
+    if (panel !== null) seenPanel.current = requested === null ? "" : location.search;
+  }, [panel, requested, location.search]);
   const now = useStatusNow(io.clock);
+  // 閉じたことを覚えるのは、会話の横に並ぶ幅だけ。狭い幅では、会話へ戻るのに必ず閉じる
+  const rememberClosed = (closed: boolean) => {
+    if (!narrow) pane.setClosed(closed);
+  };
   const closePanel = () => {
-    // 閉じたことを覚えるのは、会話の横に並ぶ幅だけ。狭い幅では、会話へ戻るのに必ず閉じる
-    if (!narrow && (panel === "queue" || panel === "run")) pane.setClosed(true);
+    rememberClosed(true);
     void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
   };
+  // 開閉のボタンで横に開いたときは、もう一度押せば戻せるよう、フォーカスをボタンに残す。会話を覆う幅ではボタンが隠れるので、パネルへ移す
+  const openPanel = () => {
+    rememberClosed(false);
+    void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) }, { state: { stay: !narrow } });
+  };
+  const stay = requested === null || (location.state as { stay?: unknown } | null)?.stay === true;
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
     setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
@@ -657,6 +674,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     containerStopped,
     container: isCurrent ? container : null,
     queueRunning: (queueCounts(queueRow?.queue ?? null, halted || beforeResume)?.running ?? 0) > 0,
+    refused,
   });
   // つながりを見分けられなかった切り替えの、前の会話。同じセッションで別の会話が動いているので、止まったものとして再開を勧めない
   const running = isSession && stopped && session.role === "organizer" && current !== null && !isCurrent && !isSessionStopped(machine, current, container) ? current : null;
@@ -689,9 +707,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       // 途中と結果は、入力欄が読み直した値から出す
       action.setNote(null);
     });
-  const onOpenQueue = () => {
-    if (!narrow) pane.setClosed(false);
-  };
+  const onOpenQueue = () => rememberClosed(false);
   // 確定したことは画面の変わりで分かるので、読み上げだけで伝える
   const settled = action.note !== null && SETTLED_NOTES.has(action.note.key);
   const alert =
@@ -777,6 +793,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             container={container}
             teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
             reload={feed.reload}
+            panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
           />
           <QueueBand
             queue={queueRow?.queue ?? null}
@@ -856,6 +873,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                   </p>
                 ) : null}
                 <ApprovalLines approvals={approvals} />
+                {refused && !stopped && (session.open_questions ?? []).length > 0 ? (
+                  <p className="nd-note" data-part="answer-place">
+                    {t("local.answer.onTerminal")}
+                  </p>
+                ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
               </ConversationFlow>
@@ -865,13 +887,13 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         </section>
       </div>
       {panel === null ? null : (
-        <SidePanel key={panel} kind={panel} auto={requested === null} onClose={closePanel}>
+        <SidePanel key={panel} kind={panel} stay={stay} width={panelWidth(panel)} onClose={closePanel}>
           {panel === "approval" || panel === "question" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} now={now} /> : null}
+              queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} now={now} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel

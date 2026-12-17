@@ -15,6 +15,10 @@ import {
   NDF_SETTING_VALUE_MAX,
   NDF_SETTINGS_MAX,
   ndfDefinitions,
+  NDF_PULL_CHANGES_MAX,
+  ndfPullOutcome,
+  ndfPullState,
+  ndfRepositoryChange,
   ndfSettingKey,
   ndfSettingReading,
   ndfWrittenSetting,
@@ -143,9 +147,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（machines.md の「使える機能の知らせ」）。
 // runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き、
 // container_settings は ndf設定のコンテナの変更の受け取り（知らせない版は place を知らず、応答の全体を読めない）。
+// repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -555,10 +560,15 @@ export const ndfSettingsRequest = z.strictObject({});
 // 変更 1 つ。place があれば、そのコンテナのスコープ、無ければ所有PC のスコープの変更。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
 export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), place: containerId.optional(), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
+// リポジトリの変更。number が null なら、changes をまとめて Pull Request にする。番号があれば、その Pull Request がまだ開いているかだけを確かめる
+export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX) });
+export type MachineNdfPull = z.infer<typeof machineNdfPull>;
 // user はユーザーの設定の全体と版。画面から 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({
   user: z.strictObject({ version: z.int().min(1), values: z.array(ndfWrittenSetting).max(NDF_SETTINGS_MAX) }).nullable(),
   changes: z.array(machineNdfChange).max(NDF_CHANGE_BATCH_MAX),
+  // リポジトリの変更と、この PC で使用するチーム。渡すものが無いときと、受け取れない前の nd ランタイムには付けない
+  repositories: z.strictObject({ enabled_team_ids: z.array(idOf("team")), pulls: z.array(machineNdfPull).min(1).max(NDF_CHANGE_BATCH_MAX) }).optional(),
   request_interval_seconds: requestIntervalSeconds,
 });
 export type NdfSettingsResponse = z.infer<typeof ndfSettingsResponse>;
@@ -571,9 +581,11 @@ export const ndfChangeResult = z.strictObject({
   text: z.string().max(NDF_SETTING_TEXT_MAX),
 });
 export type NdfChangeResult = z.infer<typeof ndfChangeResult>;
+export const ndfPullResult = z.strictObject({ change_id: idOf("nsc"), state: ndfPullState.exclude(["pending", "handed", "withdrawn"]), ...ndfPullOutcome });
+export type NdfPullResult = z.infer<typeof ndfPullResult>;
 export const ndfSettingResultsRequest = z
-  .strictObject({ results: z.array(ndfChangeResult).max(NDF_CHANGE_BATCH_MAX), user: z.strictObject({ version: z.int().min(1), problem: z.string().max(NDF_SETTING_TEXT_MAX).nullable() }).optional() })
-  .refine((v) => v.results.length > 0 || v.user !== undefined, { message: "results か user のどちらかを載せる" });
+  .strictObject({ results: z.array(ndfChangeResult).max(NDF_CHANGE_BATCH_MAX), user: z.strictObject({ version: z.int().min(1), problem: z.string().max(NDF_SETTING_TEXT_MAX).nullable() }).optional(), pulls: z.array(ndfPullResult).min(1).max(NDF_CHANGE_BATCH_MAX).optional() })
+  .refine((v) => v.results.length > 0 || v.user !== undefined || v.pulls !== undefined, { message: "results・user・pulls のどれかを載せる" });
 export type NdfSettingResultsRequest = z.infer<typeof ndfSettingResultsRequest>;
 export const ndfSettingResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_CHANGE_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 

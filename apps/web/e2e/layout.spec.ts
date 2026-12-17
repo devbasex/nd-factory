@@ -1,3 +1,4 @@
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { expect, type Locator, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 
@@ -104,8 +105,9 @@ for (const width of [390, 1280]) {
     await page.goto(`${DUMMY}/me?item=notifications`);
     await page.getByRole("button", { name: "Slack を追加", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator("label").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+    if (UNSERVED_OPERATIONS.some((op) => op === "delegations.list")) return; // 選択の欄が最後のダイアログは、サーバーの側ができるまで出ない（#11）
     await page.goto(`${DUMMY}/me?item=delegations`);
-    await page.locator("main").getByRole("button", { name: "委任を発行する", exact: true }).click();
+    await page.locator("main").getByRole("button", { name: "Personal Access Token を発行", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator("select").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
   });
 }

@@ -64,6 +64,15 @@ describe("ja の文言の言葉（#690）", () => {
     expect(JSON.stringify(en)).not.toMatch(/dev containers?\b/i);
   });
 
+  it("委任は、日本語でも英語でも Personal Access Token の名前で出し、前の名前を残さない（#958）", () => {
+    expect([t("settings.me.delegations"), t("screens.me.delegations.title"), t("screens.me.link.remaining.delegations")]).toEqual(Array(3).fill("Personal Access Token"));
+    expect([t("screens.me.delegations.issue"), t("screens.me.delegations.revokeTitle")]).toEqual(["Personal Access Token を発行", "Personal Access Token を取り消す"]);
+    expect([en.settings.me.delegations, en.screens.me.delegations.title]).toEqual(Array(2).fill("Personal access tokens"));
+    expect(t("screens.audit.items.delegation", { name: "acme", client: "acme-ci" })).toBe("acme の Personal Access Token（acme-ci）");
+    const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
+    expect(texts(en).filter((text) => /delegat/i.test(text))).toEqual([]);
+  });
+
   it("オーナーが決めた名前で出す", () => {
     expect([t("screens.team.roles.owner"), t("settings.team.roles.owner")]).toEqual(["オーナー", "オーナー"]);
     expect([t("screens.projectNew.github.title"), t("settings.team.github"), t("screens.setup.steps.github.title")]).toEqual(["GitHub App 連携", "GitHub App 連携", "GitHub App 連携"]);

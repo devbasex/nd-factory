@@ -1,6 +1,7 @@
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { isAboutIssue, sameRepository } from "./session-place.ts";
 
 // セッションのキューと実行を、進捗のパネルの組と帯の件数に分ける（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // NDF の状態の語は nd ランタイムが訳さずに送るので、ここで知っている語だけを言い換え、知らない語は NDF の文をそのまま出す。
@@ -13,13 +14,13 @@ export type QueueItem = SessionQueue["items"][number];
 /** @internal テストが行を作るのに使う */
 export type QueueRun = SessionQueue["runs"][number];
 
-/** パネルの組。並びはパネルに出す順 */
-export const GROUPS = ["approval", "human_work", "failed", "running", "paused", "waiting", "blocked", "other", "done"] as const;
-type QueueGroup = (typeof GROUPS)[number];
+/** パネルの組。並びはパネルに出す順で、人が動くと変わるものを先にする */
+export const GROUPS = ["approval", "failed", "running", "human_work", "paused", "waiting", "blocked", "other", "done"] as const;
+export type QueueGroup = (typeof GROUPS)[number];
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
-/** 待つ理由の出し方。issues は blocked by の相手 */
+/** 待つ理由の出し方。issues は blocked by の相手で、同じリポジトリなら番号だけ */
 export type WaitLabel = { key: MessageKey; issues: string } | { text: string };
 
 export type QueueEntry = {
@@ -92,10 +93,10 @@ const PAUSED_STATES = new Set(["paused", "pausing"]);
 
 const issueOf = (name: string): number | null => (/^#\d+$/.test(name) ? Number(name.slice(1)) : null);
 
-function waitOf(wait: NonNullable<QueueItem["waits"]>[number]): WaitLabel {
+function waitOf(wait: NonNullable<QueueItem["waits"]>[number], repo: string): WaitLabel {
   const key = WAIT_KEYS[wait.kind];
   if (key === undefined) return { text: wait.kind };
-  return { key, issues: wait.issues.map((i) => `${i.repo}#${i.number}`).join("・") };
+  return { key, issues: wait.issues.map((i) => `${sameRepository(i.repo, repo) ? "" : i.repo}#${i.number}`).join("・") };
 }
 
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
@@ -116,7 +117,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     state: running && paused ? { key: "local.queue.result.paused" } : state,
     reason: resumed ? run.reason : item.reason,
     position: item.position ?? run?.position ?? null,
-    waits: (item.waits ?? []).map(waitOf),
+    waits: (item.waits ?? []).map((wait) => waitOf(wait, item.repo)),
     run,
     interrupted: null,
   };
@@ -242,11 +243,11 @@ export function stepNow(run: QueueRun): { label: string; place: { at: number; to
 /** リポジトリの名前。キューに無い実行では分からない（nd ランタイムが `-` を送る）ので null */
 export const repoLabel = (entry: QueueEntry): string | null => (entry.repo === "-" ? null : entry.repo);
 
-/** 実行の詳細に出す 1 件。キューにも実行にも無ければ null */
-export function findEntry(queue: SessionQueue | null, repo: string | null, issue: number | null, halted = false): QueueEntry | null {
-  if (queue === null || issue === null) return null;
+/** 実行の詳細に出す 1 件。name は Issue なら `#番号`。キューにも実行にも無ければ null */
+export function findEntry(queue: SessionQueue | null, repo: string | null, name: string | null, halted = false): QueueEntry | null {
+  if (queue === null || name === null) return null;
   const { groups } = queueView(queue, halted);
-  return GROUPS.flatMap((g) => groups[g]).find((e) => e.issue === issue && (repo === null || e.repo === repo)) ?? null;
+  return GROUPS.flatMap((g) => groups[g]).find((e) => e.name === name && (repo === null || e.repo === repo)) ?? null;
 }
 
 /** 工程の状態（`step_progress[].state`）の文言。知らない語は NDF の語をそのまま */
@@ -262,3 +263,31 @@ export const stepLabel = (state: string): StateLabel => (STEP_KEYS[state] === un
 
 /** かかった時間を分と秒に分ける */
 export const minutesOf = (seconds: number): { m: number; s: number } => ({ m: Math.floor(seconds / 60), s: seconds % 60 });
+
+export type ApprovalRow = ListRow<"approvals.list">;
+/** 「承認待ち」の組の 1 行。キューの行と承認の依頼の、どちらかだけのこともある */
+export type ApprovalEntry = { entry: QueueEntry; approval: ApprovalRow | null } | { entry: null; approval: ApprovalRow };
+
+/** キューの承認待ちの行に、同じ Issue かリリースの承認の依頼を結ぶ。同じ依頼を 2 行にせず、キューに無い依頼は先に並べる */
+export function approvalEntries(entries: readonly QueueEntry[], waiting: readonly ApprovalRow[]): ApprovalEntry[] {
+  const left = [...waiting];
+  const paired = entries.map((entry) => {
+    const at = left.findIndex((row) => (entry.issue === null ? row.gate === "release" && sameRepository(row.place?.repository, entry.repo) : isAboutIssue(row, entry.repo, entry.issue)));
+    return { entry, approval: at < 0 ? null : left.splice(at, 1)[0]! };
+  });
+  return [...left.map((approval) => ({ entry: null, approval })), ...paired];
+}
+
+/** 中身の無い差し込みの跡（`{{null}}` など）と、NDF が添える、条件の行に印を付ける案内の 1 文。画面で読む人には要らない */
+const NOISE = /\{\{[^{}]*\}\}|[^。\n]*行の先頭を[^。\n]*。?/g;
+/** 人の作業の条件の頭。前の条件との区切り（` / ` か箇条の印）も含む */
+const HUMAN_HEAD = /(?:\s+\/\s+|\s*[-*]\s+(?:\[[ xX]\]\s+)?)?\bhuman:/;
+
+/** 実行の詳細に出す理由。NDF の文から、人がすること（conditions）を 1 件ずつに分け、残りを text にする */
+export function reasonOf({ group, reason }: Pick<QueueEntry, "group" | "reason">): { text: string | null; conditions: string[] } {
+  const [lead = "", ...rest] = (reason ?? "").replace(NOISE, "").split(HUMAN_HEAD);
+  // 人の作業待ちの理由は、条件を ` / ` でつないだ文。`human:` の無い条件は、その区切りだけで分ける
+  const split = group === "human_work" ? [...lead.split(" / "), ...rest] : rest;
+  const conditions = split.map((text) => text.trim().replace(/。$/, "")).filter((text) => text !== "");
+  return { text: group === "human_work" || lead.trim() === "" ? null : lead.trim(), conditions };
+}

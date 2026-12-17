@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
 // 会話のどこを見ていても見える、ndf run と ndf supervisor の進み（#761）。広い幅は右のパネル、狭い幅は上に留めた帯で確かめる
@@ -62,7 +63,7 @@ test("会話の末尾を見ている状態で、実行中の件数と今の工�
   const world = await open(page, 2);
   await expect(band(page)).toContainText("実行中 1");
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
-  const step = isWide(page) ? row(page).locator('[data-part="run-progress"]') : band(page).locator('[data-part="band-step"]');
+  const step = isWide(page) ? row(page).locator('[data-line="summary"]') : band(page).locator('[data-part="band-step"]');
   await expect(step).toContainText("コードを書く");
   await expect(step).toContainText("2 / 4");
   await expect(step).toBeInViewport({ ratio: 1 });
@@ -98,8 +99,8 @@ for (const [name, at, label] of [["今の NDF", 2, "コードを書く"], ["工�
     if (!isWide(page)) await band(page).click();
     await expect(row(page)).toContainText("#569");
     await expect(row(page)).toContainText("一覧の並び順を直す");
-    await expect(row(page)).toContainText(`今の工程: ${label}`);
-    await expect(row(page)).toContainText("経過 12 分");
+    await expect(row(page)).toContainText(label);
+    await expect(row(page)).toContainText("12 分");
     expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
     await row(page).getByRole("link").click();
     const detail = page.getByRole("complementary", { name: "実行の詳細" });
@@ -113,14 +114,14 @@ for (const [name, at, label] of [["今の NDF", 2, "コードを書く"], ["工�
 test("右のパネルを閉じると、読み直しても閉じたままで、帯からもう一度開ける", async ({ page }) => {
   test.skip(!isWide(page), "初めから開くのは、会話の横に並ぶ幅だけ");
   await open(page, 2);
-  await panel(page).getByRole("button", { name: "閉じる" }).click();
+  await closePanel(page);
   await expect(panel(page)).toHaveCount(0);
   await page.reload();
   await expect(band(page)).toContainText("実行中 1");
   await expect(panel(page)).toHaveCount(0);
   await band(page).click();
   await expect(row(page)).toBeVisible();
-  await panel(page).getByRole("button", { name: "閉じる" }).click();
+  await closePanel(page);
   await band(page).click();
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1`);
   await expect(row(page)).toBeVisible();
@@ -141,4 +142,68 @@ test("古い版の知らせが留まっている間も、会話の末尾で、�
       return [box(".nd-header").top, box(".nd-update").top - box(".nd-header").bottom, box(".nd-queue-band").top - box(".nd-update").bottom].map(Math.round);
     });
   await expect.poll(edges).toEqual([0, 0, 0]);
+});
+
+// 測ったときと同じ構成（#950）。題と理由は、実物と同じくらい長い作り物
+const TITLE = "見積で支払いの組み合わせを選んだときに合計が合わないので、明細ごとに丸めてから足すようにする";
+const WHY = "human: 検証環境で、スマートフォンの幅の画面を開き、行が折り返さないことを目で確かめる（写しを Issue に貼る）";
+const GUIDE = "済んだら、その行の先頭を `- [x]` にするか、本文の `## 進行` に結果を書く";
+
+function crowded(doneCount = 22) {
+  const base = runOnly(3);
+  const runOf = (issue: number, result: string) => ({ ...base.queue.runs[0]!, repo: "acme-app", issue, result, title: TITLE, started_at: new Date(Date.now() - 3.5 * 3_600_000).toISOString() });
+  const item = (n: number, result: string, over = {}) => ({ kind: "issue", repo: "acme-app", name: `#${n}`, result, reason: null, title: TITLE, position: null, waits: null, ...over });
+  const human = (count: number) => ({ reason: `${Array(count).fill(WHY).join(" / ")} / human: {{null}}。${GUIDE}` });
+  const items = [
+    { ...item(0, "asking", { reason: "0.0.2 を出すか。".repeat(20), title: null }), kind: "release", name: "patch" },
+    item(629, "human_work", human(5)),
+    item(630, "human_work", human(3)),
+    item(631, "human_work", human(1)),
+    item(29, "stuck", { reason: "検査が 3 回落ちた。".repeat(20) }),
+    item(406, "running"),
+    item(407, "running"),
+    item(88, "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/acme-app", number: 87 }] }] }),
+    ...Array.from({ length: doneCount }, (_, i) => item(1000 + i, i % 5 === 0 ? "verifying" : "done", { reason: WHY })),
+  ];
+  return { ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", items, runs: [runOf(29, "stopped"), runOf(406, "running"), runOf(407, "running"), runOf(50, "lost")] } };
+}
+
+test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、どの行も 2 行で、全文は詳細で読める（#950）", async ({ page }, info) => {
+  const world = await open(page, 2);
+  if (isWide(page)) await page.setViewportSize({ width: 1280, height: 800 });
+  world.replies["session_queues.list"] = listOf([crowded()]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+  const body = panel(page).locator(".nd-panel-body");
+  const group = (name: string) => body.locator(`section[data-group="${name}"]`);
+  await expect(group("done").locator("summary")).toHaveText("完了 22");
+  for (const [name, count] of [["approval", 1], ["failed", 1], ["running", 2], ["human_work", 3], ["paused", 1], ["blocked", 1], ["done", 22]] as const) await expect(group(name).locator("[data-entry]")).toHaveCount(count);
+  const fits = () => page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth));
+  const size = await body.evaluate((el) => ({ chars: (el as HTMLElement).innerText.replace(/\s/g, "").length, height: el.getBoundingClientRect().height }));
+  info.annotations.push({ type: "進捗パネルの大きさ", description: JSON.stringify(size) });
+  expect(size.chars).toBeLessThanOrEqual(600);
+  expect(size.height).toBeLessThanOrEqual(900);
+  expect(await fits()).toBe(true);
+  await info.attach("progress-panel", { body: await page.screenshot(), contentType: "image/png" });
+  // 省略した行は折り返さず、1 行の高さのまま
+  const lines = body.locator("[data-line]:visible");
+  expect(await lines.evaluateAll((all) => all.every((el) => el.getBoundingClientRect().height < 2 * Number.parseFloat(getComputedStyle(el).fontSize) * 1.3))).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+
+  // キーボードで開け、次の読み取りで件数が変わっても閉じない
+  await group("done").locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(group("done").locator("[data-entry]").first()).toBeVisible();
+  world.replies["session_queues.list"] = listOf([crowded(23)]);
+  await expect(group("done").locator("summary")).toHaveText("完了 23", { timeout: 15_000 });
+  await expect(group("done").locator("[data-entry]").first()).toBeVisible();
+  expect(await fits()).toBe(true);
+
+  await group("human_work").getByRole("link", { name: /^#629/ }).click();
+  const detail = page.getByRole("complementary", { name: "実行の詳細" });
+  await expect(detail.locator('[data-part="run-conditions"] li')).toHaveCount(5);
+  await expect(detail).toContainText("写しを Issue に貼る");
+  for (const noise of ["human:", "{{", "行の先頭を"]) await expect(detail).not.toContainText(noise);
+  expect(await fits()).toBe(true);
+  await info.attach("run-detail", { body: await page.screenshot(), contentType: "image/png" });
 });

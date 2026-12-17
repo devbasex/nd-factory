@@ -5,7 +5,7 @@ import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, KeyCondition } from "@nd-factory/core/db";
-import { dispatch, type DispatchDeps, type DispatchResult, type OperationCall } from "@nd-factory/core/dispatch";
+import { dispatch, type DispatchDeps, type DispatchResult, type HandlerContext, type OperationCall } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { createLocalHandlers, localTargetOf } from "../../src/modules/local/index.ts";
@@ -1648,11 +1648,11 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect([1, 2, 3].map((n) => stateOf(s.e, n))).toEqual(["delivered", "failed", "withdrawn"]);
   });
 
-  it("会話の文は、受け取れる版の nd ランタイムにだけ、会話ごとに最も古い 1 つを持ち主の呼び名と返す。渡らなかった文は渡す前に戻せる", async () => {
-    const s = await online({ grants: mh.OWNER_NAME_GRANTS });
+  it("会話の文は、受け取れる版の nd ランタイムにだけ、会話ごとに最も古い 1 つを、最も新しい文の持ち主の呼び名と返す。渡らなかった文は渡す前に戻せる", async () => {
+    const s = await online();
     seedInput(s.e, 1);
-    for (const n of [2, 3]) seedInput(s.e, n, { question_id: null });
-    seedInput(s.e, 4, { question_id: null, session_id: "organizer-2" });
+    for (const n of [2, 3]) seedInput(s.e, n, { question_id: null, owner_name: "acme-before" });
+    seedInput(s.e, 4, { question_id: null, session_id: "organizer-2", owner_name: "acme-owner" });
     const list = async (body: Record<string, unknown>) => (await s.step(INPUTS_PATH, body)).body as { inputs: { input_id: string }[]; owner_name?: string };
     const ids = (body: { inputs: { input_id: string }[] }) => body.inputs.map((i) => i.input_id);
     const old = await list({});
@@ -1667,6 +1667,24 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await report("delivered")).toEqual(["recorded"]);
     expect(await report("pending")).toEqual(["closed"]);
     expect(ids(await list({ messages: true }))).toEqual([1, 3, 4].map(inputId));
+  });
+
+  it("画面の操作で送った会話の文は、持ち主の呼び名と一緒に渡る。応答の停止だけなら呼び名を付けない（#944）", async () => {
+    const s = await online();
+    expect(await s.heartbeat({ sessions: [{ ...MAIN, name: "acme-organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" }], dev_container_input: true })).toBe(200);
+    const ctx = { principal: human(OWNER), db: s.e.userDb, clock: s.e.deps.clock } as unknown as HandlerContext;
+    const create = async (operation: "local_inputs.create" | "local_inputs.interrupt", over: Record<string, unknown>) => {
+      const out = await createLocalHandlers({})[operation]!({ machine_id: mh.MCH, container_id: MAIN.container_id, session_id: MAIN.session_id, ...over }, ctx);
+      expect(out.result).toMatchObject({ ok: true });
+      expect((await writeAtomically(s.e.userDb, out.writes)).ok).toBe(true);
+    };
+    const list = async () => (await s.step(INPUTS_PATH, { messages: true, interrupts: true })).body;
+    await create("local_inputs.interrupt", {});
+    const interrupt = await list();
+    expect(interrupt["inputs"]).toHaveLength(1);
+    expect(interrupt).not.toHaveProperty("owner_name");
+    await create("local_inputs.create", { question_id: null, answers: ["続けて"] });
+    expect(await list()).toMatchObject({ owner_name: "acme-owner", inputs: [{ interrupt: true }, { answers: ["続けて"] }] });
   });
 
   it("応答の停止は、受け取れる版の nd ランタイムにだけ、待っている文があっても返す。90 秒を過ぎたものは返さない。結果は渡す前から直に移る（#765）", async () => {

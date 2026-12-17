@@ -51,6 +51,7 @@ export type AuditEntry = {
   readonly itemIndex: number | null;
   // ndf設定の変更の要素だけが持つ
   readonly setting?: AuditSetting;
+  readonly settings?: readonly AuditSetting[];
 };
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
@@ -134,6 +135,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.projectId === null ? {} : { project_id: entry.projectId }),
     ...(entry.itemIndex === null ? {} : { item_index: entry.itemIndex }),
     ...(entry.setting === undefined ? {} : { setting: entry.setting }),
+    ...(entry.settings === undefined ? {} : { settings: entry.settings }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,

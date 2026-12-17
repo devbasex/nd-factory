@@ -352,20 +352,22 @@ test("`ndf ask` の質問に答えていない間も、会話に送った文が�
   await expect(band).toHaveText("回答待ち 1");
 });
 
-test("PC で許していない開発コンテナの質問は、質問の文と PC で打つコマンドだけを出し、答える欄を出さない。会話でも入力欄を出さない（#794）", async ({ page }) => {
-  const world = worldOf([], { second: second({ open_questions: [QUESTION], state: { kind: "asking", at: new Date().toISOString() } }) });
+test("PC で許していない開発コンテナの質問は、件数にも一覧にも入れない。会話では質問と答える場所を出し、許すと一覧に入る（#794・#952）", async ({ page }) => {
+  const world = worldOf([], { first: first({ state: { kind: "waiting", at: new Date().toISOString() } }), second: second({ open_questions: [QUESTION], state: { kind: "asking", at: new Date().toISOString() } }) });
   world.machine["dev_container_input"] = false;
-  await open(page, world, "/approvals");
-  await row(page, "請求書の一覧の並び順は").getByRole("link").click();
-  await expect(detail(page)).toContainText("請求書の一覧の並び順は");
-  const note = page.locator('[data-part="dev-container-input"]:visible');
-  await expect(note).toContainText("dev-containers input on");
-  await expect(detail(page).getByRole("button", { name: "回答を送信" })).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  await detail(page).getByRole("link", { name: "会話を開く" }).click();
-  await expect(note).toContainText("dev-containers input on");
+  await open(page, world, SECOND);
+  await expect(page.locator(".nd-chat-flow")).toContainText("請求書の一覧の並び順は");
+  await expect(page.locator('[data-part="answer-place"]')).toHaveText("回答は PC のターミナルで行います");
+  await expect(page.locator('[data-part="dev-container-input"]:visible')).toContainText("dev-containers input on");
+  await expect(page.getByRole("button", { name: "回答を送信" })).toHaveCount(0);
   await expect(page.locator(".nd-composer")).toHaveCount(0);
+  await expect(page.locator(".nd-local-top")).not.toContainText("要対応");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await entry(page).click();
+  await expect(page.locator('main [data-state="empty"]')).toBeVisible();
+  await expect(entry(page).locator("[data-count]")).toHaveCount(0);
+  world.machine["dev_container_input"] = true;
+  await expect(row(page, "請求書の一覧の並び順は")).toHaveCount(1, { timeout: 15_000 });
 });
 
 for (const storage of ["secure_enclave", "file"]) {

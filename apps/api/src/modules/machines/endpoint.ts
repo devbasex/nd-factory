@@ -5,7 +5,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { ApprovalMachineRoutes } from "../decisions/session.ts";
-import { heartbeatsCreate, ownerNameOf } from "./heartbeats.ts";
+import { heartbeatsCreate } from "./heartbeats.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine } from "./rows.ts";
@@ -217,10 +217,9 @@ async function inputsExchange(operation: string, auth: MachineAuthOk, json: unkn
   let body: Record<string, unknown>;
   let writes: readonly TransactItem[] = [];
   if (operation === INPUTS_OPERATION) {
-    const inputs = await local.inputsList(deps.db, auth.machineId, json, nowMs);
-    if (inputs === null) return problem(400, "body_invalid");
-    const ownerName = inputs.some((input) => input.question_id === null && input.interrupt !== true) ? await ownerNameOf(deps, auth) : null;
-    body = { inputs, ...(ownerName === null ? {} : { owner_name: ownerName }) };
+    const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs);
+    if (listed === null) return problem(400, "body_invalid");
+    body = listed;
   } else {
     const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
     if (recorded === null) return problem(400, "body_invalid");

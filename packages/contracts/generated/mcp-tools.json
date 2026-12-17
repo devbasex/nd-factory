@@ -16235,7 +16235,9 @@
 
   {
     "name": "ndf_setting_changes.get",
+
     "description": "get ndf_setting_changes",
+
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -16262,8 +16264,10 @@
         "items"
       ]
     },
+
     "outputSchema": {
       "type": "array",
+
       "items": {
         "oneOf": [
           {
@@ -16281,6 +16285,9 @@
                     "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
                   "container_writable": {
+                    "type": "boolean"
+                  },
+                  "repository_writable": {
                     "type": "boolean"
                   },
                   "user_values": {
@@ -16472,14 +16479,167 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "pulls": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "change_id": {
+                          "type": "string",
+                          "pattern": "^nsc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        },
+                        "repository": {
+                          "type": "string"
+                        },
+                        "changes": {
+                          "maxItems": 50,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "value": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 1000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "handed",
+                            "open",
+                            "merged",
+                            "closed",
+                            "unchanged",
+                            "conflict",
+                            "failed",
+                            "withdrawn",
+                            "expired"
+                          ]
+                        },
+                        "number": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "conflicts": {
+                          "maxItems": 50,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "current": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "current"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "problem": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "github_login_required",
+                                "repo_not_writable",
+                                "repo_not_allowed",
+                                "clone_failed",
+                                "push_refused",
+                                "setting_refused",
+                                "pull_request_failed"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "change_id",
+                        "repository",
+                        "changes",
+                        "state",
+                        "number",
+                        "conflicts",
+                        "problem",
+                        "text",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [
                   "machine_id",
                   "container_writable",
+                  "repository_writable",
                   "user_values",
                   "user_problems",
-                  "changes"
+                  "changes",
+                  "pulls"
                 ],
                 "additionalProperties": false
               }
@@ -16490,6 +16650,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {
@@ -16584,6 +16745,7 @@
         ]
       }
     },
+
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": false,

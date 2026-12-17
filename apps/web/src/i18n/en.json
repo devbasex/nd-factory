@@ -275,7 +275,7 @@
       "invitation_accepted": "This invitation has already been accepted",
       "invitation_withdrawn": "This invitation has been withdrawn",
       "invitation_expired": "This invitation has expired",
-      "delegation_ended": "Stopped because its delegation ended",
+      "delegation_ended": "Stopped because its personal access token ended",
       "creator_lost_access": "Stopped because the person who started it can no longer view the project",
       "project_transferred": "Stopped because the project was transferred",
       "usage_limit": "Stopped at the usage limit",
@@ -694,7 +694,7 @@
           "teams": "Teams",
           "machines": "PCs",
           "logins": "Other sign-in methods",
-          "delegations": "Delegations",
+          "delegations": "Personal access tokens",
           "notices": "Notifications and destinations",
           "other": "Other data"
         },
@@ -703,22 +703,23 @@
         "refused": "Could not connect the account. Start connecting again"
       },
       "delegations": {
-        "title": "Delegations",
-        "empty": "No delegations yet",
-        "issue": "Issue a delegation",
-        "issueTitle": "Issue a delegation",
+        "title": "Personal access tokens",
+        "lead": "Lets external tools such as AI agents operate nd-factory on your behalf",
+        "empty": "No personal access tokens yet",
+        "issue": "Issue a personal access token",
+        "issueTitle": "Issue a personal access token",
         "issueBody": "Choose the operation type, projects, and expiry, then enter the client name. The token is shown once right after issuing",
         "issueConfirm": "Issue",
-        "issuedTitle": "Delegation issued",
+        "issuedTitle": "Personal access token issued",
         "issuedBody": "The token is shown only this once. Copy it before closing",
         "copy": "Copy",
         "copied": "Copied",
-        "tokenLost": "The delegation was issued, but the token cannot be shown. Revoke this delegation and issue it again",
-        "lostNote": "A delegation's token could not be shown. Revoke it and issue it again",
+        "tokenLost": "The personal access token was issued, but its value cannot be shown. Revoke it and issue it again",
+        "lostNote": "The value of a personal access token could not be shown. Revoke it and issue it again",
         "revoke": "Revoke",
-        "revokeTitle": "Revoke a delegation",
-        "revokeBody": "Revoke the delegation for {{name}}. A revoked delegation cannot be restored",
-        "revoked": "The delegation was revoked",
+        "revokeTitle": "Revoke a personal access token",
+        "revokeBody": "Revoke the personal access token for {{name}}. A revoked token cannot be restored",
+        "revoked": "The personal access token was revoked",
         "expires": "Expires",
         "lastUsed": "Last used",
         "unused": "Not used yet",
@@ -1243,7 +1244,7 @@
       "items": {
         "system": "Service",
         "noName": "No display name",
-        "delegation": "{{name}}'s delegation ({{client}})"
+        "delegation": "{{name}}'s personal access token ({{client}})"
       },
       "actions": {
         "older": "Read older records"
@@ -2233,7 +2234,7 @@
         "logins_create": "If you pressed this before, the same login will be linked twice. Send?",
         "notification_targets_create": "If you pressed this before, the same notification target will be added twice. Send?",
         "notification_targets_test": "If you pressed this before, the test notification will arrive twice. Send?",
-        "delegations_create": "If you pressed this before, the same delegation will be created twice. Send?",
+        "delegations_create": "If you pressed this before, the same personal access token will be created twice. Send?",
         "model_keys_create": "If you pressed this before, the same key will be registered twice. Send?",
         "machines_create": "If you pressed this before, the same machine will be registered twice. Send?",
         "machine_registrations_create": "If you pressed this before, two registration codes will be issued. Use the new one. Send?",
@@ -2320,7 +2321,8 @@
       "withdrawn": "Answer withdrawn",
       "actionFailed": "Could not send",
       "ask": "Ask about it",
-      "askDraft": "A question about \"{{question}}\": "
+      "askDraft": "A question about \"{{question}}\": ",
+      "onTerminal": "Answer in the terminal on your machine"
     },
     "session": {
       "flow": "Local conversation",
@@ -2665,6 +2667,12 @@
       "approval": "Approval material",
       "question": "Decision material"
     },
+    "sidePanel": {
+      "name": "Side panel",
+      "open": "Open the side panel",
+      "close": "Close the side panel",
+      "resize": "Side panel width"
+    },
     "approval": {
       "card": "Approval request: {{title}}",
       "read": "Read the approval material",
@@ -2699,8 +2707,8 @@
         "other": "Other states",
         "done": "Done"
       },
-      "slots": "Running at once {{running}} / {{limit}}",
-      "slotsNoLimit": "Running at once {{running}}",
+      "slots": "Running {{running}} / {{limit}}",
+      "slotsNoLimit": "Running {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
       "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Waiting",
       "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
@@ -2738,6 +2746,13 @@
         "paused": "Paused",
         "other_machine": "Running on another machine"
       },
+      "summary": {
+        "stoppedAt": "Stopped at {{step}}",
+        "blockedBy": "Waiting for {{issues}} to finish",
+        "conditions_one": "{{count}} things to check",
+        "conditions_other": "{{count}} things to check",
+        "answer": "Answer"
+      },
       "run": {
         "back": "Back to progress",
         "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
@@ -2755,7 +2770,7 @@
         "pr": "PR #{{pr}}",
         "notFound": "This run is not in this session",
         "place": "{{at}} / {{total}}",
-        "elapsed": "{{time}} elapsed"
+        "conditions": "To check"
       },
       "step": {
         "done": "Done",
@@ -2916,9 +2931,9 @@
       "domainsNone": "You confirm the destination every time you open an external link",
       "domainsCount_one": "{{count}} domain opens without asking",
       "domainsCount_other": "{{count}} domains open without asking",
-      "delegations": "Delegations",
-      "delegationsCount_one": "{{count}} active delegation",
-      "delegationsCount_other": "{{count}} active delegations",
+      "delegations": "Personal access tokens",
+      "delegationsCount_one": "{{count}} active personal access token",
+      "delegationsCount_other": "{{count}} active personal access tokens",
       "teams": "Your teams",
       "teamsLead": "Create a team, or join one from an invitation link.",
       "manage": "Manage",
@@ -3135,7 +3150,7 @@
       "count_other": "{{count}} registered"
     },
     "ndf": {
-      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change its User, Machine or Container value.",
+      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change it. Repository values are changed through a pull request.",
       "place": "Place",
       "pcOnly": "Machine only",
       "sessionPlace": "ndf container: {{name}}",
@@ -3151,7 +3166,14 @@
         "launch": "This launch"
       },
       "search": "Search settings",
-      "onlyScope": "Only settings with a value in {{scope}}",
+      "onlySettable": "Only settings you can set in {{scope}}",
+      "shown_one": "{{count}} setting",
+      "shown_other": "{{count}} settings",
+      "hiddenMore_one": "{{count}} more that can't be set",
+      "hiddenMore_other": "{{count}} more that can't be set",
+      "hiddenOnly_one": "{{count}} match in settings that can't be set",
+      "hiddenOnly_other": "{{count}} matches in settings that can't be set",
+      "noneSettable": "There are no settings you can set in {{scope}}.",
       "noMatch": "No matching settings",
       "group": "{{group}} settings",
       "decided": "Set by {{scope}}",
@@ -3245,14 +3267,15 @@
         "concurrency": "Open the concurrency limits of your machine",
         "unavailable": "Could not load the values you can change. Reload the page.",
         "blocked": {
-          "later": "{{scope}} values cannot be changed on this screen yet. Run ndf settings set --scope {{word}} in a terminal at that place.",
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
           "noContainer": "Machine only has no container. Choose the container to change under Place.",
+          "noRepository": "To change {{scope}} values, choose a session that is not a consultation under Place.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
           "runtimeContainer": "To change Container values, update the nd runtime on the machine to the latest version.",
+          "runtimeRepository": "To change Repository values, update the nd runtime on the machine to the latest version.",
           "class": "This setting affects commands or safeguards, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository.",
           "form": "This setting does not fit in a single field, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository."
         }
@@ -3272,6 +3295,47 @@
           "expired": "Expired"
         },
         "count": "Applied on {{done}} of {{total}} machines"
+      },
+      "repo": {
+        "lead": "Changes .ndf/ in {{repository}} through a pull request. The change takes effect after the merge.",
+        "add": "Add to changes",
+        "again": "Add to changes again",
+        "undo": "Undo",
+        "draft": "Not in a pull request yet",
+        "draftSet": "The change to {{value}} is not in a pull request yet. It is lost if you close this screen.",
+        "draftRemove": "The removal is not in a pull request yet. It is lost if you close this screen.",
+        "setting": "Change to {{value}}",
+        "removing": "Remove value",
+        "bar": "Changes for a pull request",
+        "count_one": "{{count}} repository change",
+        "count_other": "{{count}} repository changes",
+        "create": "Create pull request",
+        "created": "Changes accepted. Your machine will create the pull request"
+      },
+      "pulls": {
+        "title": "Repository changes",
+        "set": "Change {{key}} to {{value}}",
+        "remove": "Remove {{key}}",
+        "status": {
+          "waiting": "Creating pull request",
+          "open": "In a pull request",
+          "merged": "Merged",
+          "closed": "Closed without merging",
+          "unchanged": "Not created: the repository already has the value",
+          "conflict": "Not created: the value changed first",
+          "failed": "Could not create the pull request",
+          "withdrawn": "Withdrawn",
+          "expired": "Expired"
+        },
+        "problems": {
+          "github_login_required": "The machine needs a GitHub sign-in. Approve GitHub under NDF sign-ins in Settings.",
+          "repo_not_writable": "The GitHub sign-in cannot write to this repository.",
+          "repo_not_allowed": "This repository cannot be used on this machine now. Check the project registration and the teams this machine is used for.",
+          "clone_failed": "Could not get the repository.",
+          "push_refused": "GitHub refused the push to the branch. Check the repository rules.",
+          "setting_refused": "NDF refused the change.",
+          "pull_request_failed": "Could not create the pull request on GitHub."
+        }
       }
     },
     "authSetup": {

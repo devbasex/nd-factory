@@ -5,6 +5,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 
 // 会話の承認の行と、承認資料のパネル（#623）。4 つの入口・資料が変わったとき・狭い幅での答え・つながらないとき
 
@@ -50,7 +51,6 @@ async function open(page: Page, world: LocalWorld, path = SESSION): Promise<void
 
 const card = (page: Page) => page.locator("[data-approval]");
 const panel = (page: Page) => page.getByRole("complementary", { name: "承認資料" });
-const close = (page: Page) => panel(page).getByRole("button", { name: "閉じる" }).click();
 const button = (page: Page, name: string) => panel(page).getByRole("button", { name, exact: true });
 const answers = (world: LocalWorld) => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item);
 
@@ -62,7 +62,7 @@ const answered = (word: string, reason: string | null = null): Row => ({
   answer: { word, reason, option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
-test("会話の行・キューの承認待ちの行・実行の詳細・通知の 4 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
+test("会話の行・キューの承認待ちの行から開く実行の詳細・通知の 3 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
   const world = worldOf();
   await open(page, world);
 
@@ -82,17 +82,13 @@ test("会話の行・キューの承認待ちの行・実行の詳細・通知�
   };
   await card(page).getByRole("link", { name: "承認資料を読む" }).click();
   await same();
-  await close(page);
+  await closePanel(page);
 
-  // キューの承認待ちの行
+  // キューの承認待ちの行は、同じ依頼を 1 行にまとめ、答える所と、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await queue.locator('[data-section="waiting"]').getByRole("link").click();
-  await same();
-  await close(page);
-
-  // 実行の詳細
-  await page.locator('[data-part="queue-band"]').click();
+  await expect(queue.locator('section[data-group="approval"] [data-entry]')).toHaveCount(1);
+  await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
   await queue.getByRole("link", { name: /^#34/ }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
   await same();
@@ -143,7 +139,7 @@ test("どの幅でも資料を読み、下端から承認できる。答えた�
   await expect(panel(page).locator("[data-material]")).toBeVisible();
   expect(answers(world)).toHaveLength(1);
   // 会話の行からは回答のリンクが消え、資料だけを読み返せる
-  await close(page);
+  await closePanel(page);
   await expect(card(page)).toHaveAttribute("data-waiting", "false");
   await expect(card(page).getByRole("link", { name: "一覧で回答する" })).toHaveCount(0);
 });

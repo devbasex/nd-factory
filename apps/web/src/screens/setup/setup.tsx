@@ -13,6 +13,7 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
 import { machineNeedsAction } from "../settings/attention.ts";
+import { itemServed } from "../settings/served-items.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
@@ -101,7 +102,7 @@ function Steps({ progress, setup, feed, frame, action, online }: StepsProps) {
         {owned[0] === undefined ? null : (
           <>
             <Later title="screens.setup.later.members" lead="screens.setup.later.membersLead" to={teamPath(owned[0].team_id, "members")} />
-            <Later title="screens.setup.later.spendCap" lead="screens.setup.later.spendCapLead" to={teamPath(owned[0].team_id, "usage")} />
+            {itemServed("usage") ? <Later title="screens.setup.later.spendCap" lead="screens.setup.later.spendCapLead" to={teamPath(owned[0].team_id, "usage")} /> : null}
           </>
         )}
         <Later title="screens.setup.later.logins" lead="screens.setup.later.loginsLead" to={`${routePath("R14")}?item=logins`} />

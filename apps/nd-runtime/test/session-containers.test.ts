@@ -629,6 +629,21 @@ describe("ndf設定を読む一時のコンテナ（#752）", () => {
   });
 });
 
+describe("ndf設定のリポジトリの変更を Pull Request にする一時のコンテナ（#752）", () => {
+  it("GitHub のログインだけを渡し、セッションの作業場所とほかの認証情報は渡さない。イメージがまだ無ければ null にして組み立てない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    expect(await m.settingsPullArgs()).toBeNull();
+    expect(docker.calls.some((c) => c[0] === "build")).toBe(false);
+    await m.authArgs(["status"], true);
+    const args = (await m.settingsPullArgs())?.(["settings-pull", "acme/web", "nd-factory/ndf-settings-1"]) ?? [];
+    const mounts = args.filter((_, i) => args[i - 1] === "--mount");
+    expect(mounts).toEqual([expect.stringContaining("volume-subpath=gh")]);
+    expect(args.join(" ")).toContain("--interactive --cap-drop ALL");
+    expect(args.slice(-5)).toEqual(["bash", "/opt/nd-session/session.sh", "settings-pull", "acme/web", "nd-factory/ndf-settings-1"]);
+  });
+});
+
 describe("Claude アカウントのログインの待ちのコンテナ（#705）", () => {
   it("待ちのコンテナは、認証ボリュームだけをマウントして裏で起動し、期限で自ら終わって消える。1 段目と 2 段目は、そこへ標準入力を渡せる docker exec で打つ", async () => {
     const m = manager(fakeDocker());
@@ -1664,9 +1679,9 @@ case "$*" in
 "relay ls") echo '{"items":[{"name":"session","running":true}]}' ;;
 "run --status") cat "${root}/status.json" ;;
 "run --stop "*) [ ! -e "${root}/after-stop.json" ] || cp "${root}/after-stop.json" "${root}/status.json" ;;
-"run 8 --detach") echo "$*" >> "${root}/ran"; echo '{"status":"stopped","cause":{"kind":"unavailable","detail":"tmux がない"}}'; exit 1 ;;
+"run 8 --detach") echo "$*" >> "${root}/ran"; [ ! -e "${root}/after-fail.json" ] || cp "${root}/after-fail.json" "${root}/status.json"; echo '{"status":"stopped","cause":{"kind":"unavailable","detail":"tmux がない"}}'; exit 1 ;;
 "run "*" --detach") echo "$*" >> "${root}/ran" ;;
-*) echo '{"items":[],"metrics":{"state":"paused","repos":[],"runner":null}}' ;;
+*) [ -e "${root}/supervisor.json" ] && cat "${root}/supervisor.json" || echo '{"items":[],"metrics":{"state":"paused","repos":[],"runner":null}}' ;;
 esac
 `;
       await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
@@ -1716,6 +1731,44 @@ esac
       expect((await ran()).sort()).toEqual(["run 7 --detach", "run 8 --detach"]);
       const marks = (await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as object);
       expect(marks.filter((mark) => "problem" in mark)).toEqual([{ name: "#8", updated_at: AT, problem: "tmux がない" }]);
+    });
+
+    describe("スロットの空きを待っていた実行（#946）", () => {
+      const LATER = "2026-12-16T13:00:00+00:00";
+
+      it("停止のときに待っていた実行を、再開で 1 回だけ待ちに戻す。キューの実行と、停止の前に人が止めた実行は戻さない", async () => {
+        await prepare();
+        await writeFile(join(root, "supervisor.json"), JSON.stringify({ items: [{ kind: "issue", name: "#4", repo: join(root, "web"), result: "queued" }], metrics: { state: "paused", repos: [join(root, "web")], runner: null } }));
+        await status("status.json", { 4: ["queued"], 5: ["stopped_by_user"], 6: ["queued"], 7: ["queued"] });
+        await step("stop", "acme/web", "1");
+        expect(await ran()).toEqual([]);
+        // 待たせていたプロセスが消え、記録の無い 6 は行が消え、前の回の記録がある 7 はその行（待ち始める前の最終更新）に戻る
+        await status("status.json", { 5: ["stopped_by_user"], 7: ["stopped", "2026-12-16T12:00:00+00:00"] });
+        await step("start", SES, "acme/web");
+        expect(await ran()).toEqual(["run 6 --detach", "run 7 --detach"]);
+        await step("start", SES, "acme/web");
+        expect(await ran()).toEqual(["run 6 --detach", "run 7 --detach"]);
+      });
+
+      it("待ち始めた後に人が止めた実行は戻さない", async () => {
+        await prepare();
+        await status("status.json", { 6: ["queued"] });
+        await step("stop", "acme/web", "1");
+        await status("status.json", { 6: ["stopped_by_user", LATER] });
+        await step("start", SES, "acme/web");
+        expect(await ran()).toEqual([]);
+      });
+
+      it("戻せなければ、始められなかった後の行の最終更新で理由を残し、セッションは続ける", async () => {
+        await prepare();
+        await status("status.json", { 8: ["queued"] });
+        await step("stop", "acme/web", "1");
+        await status("status.json", {});
+        await status("after-fail.json", { 8: ["stopped", LATER] });
+        await step("start", SES, "acme/web");
+        expect(await ran()).toEqual(["run 8 --detach"]);
+        expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe(`${JSON.stringify({ name: "#8", updated_at: LATER, problem: "tmux がない" })}\n`);
+      });
     });
   });
 
