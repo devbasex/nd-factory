@@ -11,7 +11,7 @@ type ContainerRow = ListRow<"session_containers.list">;
 
 const AT = "2026-01-02T12:00:00.000Z";
 const NOW = Date.parse(AT);
-const machine = (id: string, over: Partial<MachineRow> = {}) => ({ machine_id: id, name: id, state: "online", paused: false, places: [], ...over }) as unknown as MachineRow;
+const machine = (id: string, over: Partial<MachineRow> = {}) => ({ machine_id: id, name: id, state: "online", paused: false, places: [], dev_container_input: true, ...over }) as unknown as MachineRow;
 const session = (id: string, over: Partial<SessionRow> = {}) =>
   ({ machine_id: "pc", container_id: "dev-0", place: { name: "dev-0" }, place_state: "running", session_id: id, agent_id: null, name: id, role: "organizer", started_at: AT, last_chunk_at: AT, status: null, state: null, ...over }) as unknown as SessionRow;
 const inState = (kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) => session(kind, { state: { kind, at: AT }, ...over });

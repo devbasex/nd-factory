@@ -2,6 +2,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder, dataOf, isPlaceStopped, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
 import { type Conversation, conversationsOf, withEarlier } from "./session-chain.ts";
 import { isStale } from "./session-status.ts";
+import { isInputRefused } from "../shared/dev-container-input.tsx";
 
 // 枠のセッションの一覧と、チームの切り替え・下端の帯の中身の決め方（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。
 // 描く側（session-list-view.tsx など）は、ここで決めた行と数を出すだけにする
@@ -50,14 +51,17 @@ export type StateFacts = {
   container: ContainerRow | null;
   // そのコンテナのキューに実行中の Issue があるか
   queueRunning: boolean;
+  // PC で画面からの回答を許していない開発コンテナの会話か
+  refused: boolean;
 };
 
-/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする */
-export function listStateOf(row: SessionRow, { containerStopped, container, queueRunning }: StateFacts): ListState {
+/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする。画面から答えられない問いは要対応にしない */
+export function listStateOf(row: SessionRow, { containerStopped, container, queueRunning, refused }: StateFacts): ListState {
   if (containerStopped) return "stopped";
   const known = STATE_OF[stateKindOf(row)];
   // 次の指示を待っていても、裏の作業が残っていれば動いている
   const state = known === "idle" && row.state?.background !== undefined ? "running" : known;
+  if (state === "attention" && refused) return "idle";
   if (container === null || state === "attention") return state;
   if (queueRunning || isStarting(container)) return "running";
   // コンテナは動いているので、会話が終わっていても停止中にしない
@@ -145,7 +149,7 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
         containerStopped,
         container,
         queueRunning: queueIsRunning,
-        state: listStateOf(row, { containerStopped, container: isCurrent ? container : null, queueRunning: queueIsRunning }),
+        state: listStateOf(row, { containerStopped, container: isCurrent ? container : null, queueRunning: queueIsRunning, refused: isInputRefused(machine, row.container_id) }),
         asOf: containerStopped ? null : stateAsOf(machine, row, now),
         teamId: teamOf(row.status?.workspace?.repository),
         earlier,
@@ -188,8 +192,8 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       state: { kind: "waiting", at: updated_at },
       continues: null,
     };
-    const facts = { containerStopped: STOPPED_STATES.includes(container.state), container, queueRunning: queueRunning.has(containerKey(container)) };
-    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, ...facts, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];
+    const facts = { containerStopped: STOPPED_STATES.includes(container.state), container, queueRunning: queueRunning.has(containerKey(container)), refused: false };
+    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, containerStopped: facts.containerStopped, container, queueRunning: facts.queueRunning, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];
   });
 }
 

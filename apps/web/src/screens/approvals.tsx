@@ -17,6 +17,7 @@ import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince } from "
 import { KIND_KEYS, KIND_TONES } from "./frame/bell.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
+import { isInputRefused } from "./shared/dev-container-input.tsx";
 import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
@@ -240,7 +241,9 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   // 答えた行。読み直すまでの間、承認と一覧から外した実行は出さず、標準の質問は送ったことを添える
   const [answered, setAnswered] = useState<ReadonlyMap<string, string>>(new Map());
   const isAnswered = (entry: Entry) => answered.get(entry.key) === entry.mark;
-  const rows = (value ?? []).filter((r) => r.state === "waiting").map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
+  // 画面から答えられない開発コンテナのものは、ベルと同じく並べない
+  const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
+  const rows = (value ?? []).filter((r) => r.state === "waiting" && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
   const listed = new Set(rows.map((entry) => entry.key));
   const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
     .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnswered(entry))

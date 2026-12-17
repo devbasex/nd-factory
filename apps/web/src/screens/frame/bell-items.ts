@@ -10,13 +10,14 @@ import type { QueueFailure } from "../local/queue-view.ts";
 import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
 import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
+import { isInputRefused } from "../shared/dev-container-input.tsx";
 
 // 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
 // ヘッダーのベル・会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
-type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name">;
+type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "dev_container_input">;
 
 /**
  * 並べる種類。この 7 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、permission は端末で選ぶ許可など、
@@ -102,20 +103,22 @@ type BellContext = {
   readonly machineName: ReadonlyMap<string, string>;
   // 見えるプロジェクトのうち、席のあるチームのものか
   readonly heldProject: (projectId: string) => boolean;
-  // 答えを渡せる自分のマシンの会話（席の無いチームのコンテナの会話を除く）
+  // PC で画面からの回答を許していない開発コンテナか
+  readonly isRefused: (machineId: string, containerId: string) => boolean;
+  // 答えを渡せる自分のマシンの会話（own のうち、コンテナが動いているもの）
   readonly answerable: readonly ListedSession[];
-  // 止まったコンテナの会話も含めた、自分のマシンの会話
+  // 止まったコンテナの会話も含めた、自分のマシンの会話（席の無いチームのコンテナと、回答を許していない開発コンテナの会話を除く）
   readonly own: readonly ListedSession[];
   // 今の時刻。期限の切れたブラウザーでの承認を外す
   readonly now: number;
 };
 
 // 自分で答えられる待っている承認。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする
-function openApprovals(approvals: readonly ApprovalRow[], { machineName, heldProject }: BellContext): (ApprovalRow & { place: NonNullable<ApprovalRow["place"]> })[] {
+function openApprovals(approvals: readonly ApprovalRow[], { machineName, heldProject, isRefused }: BellContext): (ApprovalRow & { place: NonNullable<ApprovalRow["place"]> })[] {
   return [...new Map(approvals.map((row) => [row.approval_id, row])).values()].flatMap((approval) => {
     const place = approval.place;
     // ほかの人のマシンの承認は、自分では答えられないので数えない
-    if (approval.state !== "waiting" || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id)) return [];
+    if (approval.state !== "waiting" || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id) || isRefused(place.machine_id, place.container_id)) return [];
     return [{ ...approval, place }];
   });
 }
@@ -228,7 +231,8 @@ export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">):
 
 /**
  * ベルの一覧。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
- * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）は出さない
+ * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
+ * PC で画面からの回答を許していない開発コンテナのものは出さない
  */
 export function bellItems({ rows, machines, containers, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
@@ -239,9 +243,11 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
   const heldProject = (projectId: string): boolean => held.has(projectTeam.get(projectId) ?? "");
   // 画面から始めたセッションは、コンテナの行がプロジェクトを持つ。席の無いチームのコンテナの会話は出さない
   const lostContainers = new Set(containers.filter((c) => !heldProject(c.project_id)).map((c) => `${c.machine_id}/${c.session_id}`));
-  const own = rows.filter((row) => machineName.has(row.machine.machine_id) && !lostContainers.has(`${row.row.machine_id}/${row.row.container_id}`));
+  const machineOf = new Map(machines.map((machine) => [machine.machine_id, machine]));
+  const isRefused = (machineId: string, containerId: string): boolean => isInputRefused(machineOf.get(machineId), containerId);
+  const own = rows.filter((row) => machineName.has(row.machine.machine_id) && !isRefused(row.row.machine_id, row.row.container_id) && !lostContainers.has(`${row.row.machine_id}/${row.row.container_id}`));
   const answerable = live(own);
-  const context: BellContext = { machineName, heldProject, answerable, own, now };
+  const context: BellContext = { machineName, heldProject, isRefused, answerable, own, now };
   const approvalsOpen = openApprovals(approvals, context);
   const asked = new Set(
     approvalsOpen.filter((approval) => approval.gate === "ask").flatMap((approval) => answerable.filter(({ row }) => isAtSession(approval.place, row)).map((row) => row.key)),
@@ -256,7 +262,7 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
 }
 
 /**
- * 一覧の行の状態に、ベルに並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームのもの）は要対応にしない。
+ * 一覧の行の状態に、ベルに並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。
  * 止まったコンテナの会話は、中断した実行があっても停止中のままにする（起動中の数に入れない）
  */
 export function withAttention(rows: readonly ListedSession[], items: readonly BellItem[] | null): readonly ListedSession[] {

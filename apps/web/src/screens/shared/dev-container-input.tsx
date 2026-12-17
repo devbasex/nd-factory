@@ -1,4 +1,4 @@
-import { isSessionContainer } from "@nd-factory/contracts/rows/local";
+import { acceptsScreenInput } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
@@ -14,9 +14,9 @@ const COMMANDS = [
 ] as const;
 
 /** 会話への送信と回答を、PC で許していないか。マシンをまだ読めていなければ、許していないとは言わない（サーバーが断る） */
-export const isInputRefused = (machine: MachineRow | null | undefined, containerId: string): boolean =>
+export const isInputRefused = (machine: Pick<MachineRow, "dev_container_input"> | null | undefined, containerId: string): boolean =>
   // 端末に残した古い写しには項目が無い。無ければ、許していないものとする
-  machine != null && !isSessionContainer(containerId) && machine.dev_container_input !== true;
+  machine != null && !acceptsScreenInput(machine, containerId);
 
 /** 許すために PC で打つコマンド。キーの保存先から OS が分かれば、その OS の分だけを出す */
 export function DevContainerInputCommands({ machine }: { machine: MachineRow }) {
@@ -36,7 +36,7 @@ export function DevContainerInputCommands({ machine }: { machine: MachineRow }) 
   });
 }
 
-/** 入力欄と答える欄の代わりに出す案内 */
+/** 入力欄の代わりに出す案内 */
 export function DevContainerInputNote({ machine }: { machine: MachineRow }) {
   const { t } = useI18n();
   return (
