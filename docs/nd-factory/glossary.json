@@ -533,6 +533,12 @@
       "source": "docs/nd-factory/detail/secrets.md"
     },
     {
+      "term": "確認のロール",
+      "context": "project",
+      "meaning": "開発役のセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ",
+      "source": "docs/nd-factory/detail/pipeline.md"
+    },
+    {
       "term": "シークレットの中継",
       "context": "execution",
       "meaning": "セッションのコンテナに偽の値だけを渡し、登録した宛先への要求にだけ本物のシークレットを差し込む、セッションごとの別のコンテナ。設計だけがあり、作っていない。NDF の会話の中継（`ndf relay`）とは別のもの",
