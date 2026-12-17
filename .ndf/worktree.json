@@ -5,6 +5,5 @@
     "run": [
       "npm ci --no-audit --no-fund"
     ]
-  },
-  "follow_branch": false
+  }
 }
