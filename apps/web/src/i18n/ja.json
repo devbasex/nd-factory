@@ -38,13 +38,10 @@
       "createProject": "{{team}} にプロジェクトを作成"
     },
     "bell": {
-      "name": "通知",
-      "title": "承認待ち・問い合わせ",
       "waiting_one": "回答や対処を待っているもの {{count}} 件",
       "waiting_other": "回答や対処を待っているもの {{count}} 件",
       "unread": "読み込めていません",
       "unreadList": "一覧を読み込めていません。オンラインになると表示できます",
-      "empty": "回答や対処を待っているものはありません",
       "where": "{{session}} ・ {{machine}}",
       "kinds": {
         "approval": "承認",
@@ -303,6 +300,7 @@
       "repository_already_added": "このリポジトリは既に登録されています",
       "organizers_not_ended": "終わっていないオーガナイザーがあるため、アーカイブできません。先に終えてください",
       "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用担当者に依頼してください",
+      "cloud_federation_unconfigured": "このサービスには、クラウドの連携の設定がありません。運用担当者に依頼してください",
       "github_flow_invalid": "GitHub App 連携の操作が無効になりました。始め直してください",
       "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
       "github_installation_not_visible": "あなたの GitHub アカウントで使えるインストールが見つかりません。GitHub App をインストールしてから始め直してください",
@@ -431,6 +429,7 @@
         "other": "承認",
         "issueRequest": "起票の依頼",
         "release": "リリースの確認",
+        "releasePull": "リリースの Pull Request のマージの承認",
         "ask": "質問"
       },
       "actions": {
@@ -470,6 +469,7 @@
         "design": "回答するまで、この Issue の実装が始まりません",
         "merge": "回答するまで、この変更はマージされません",
         "release": "回答するまで、リリースされません",
+        "releasePull": "回答するまで、リリースの Pull Request は本番へマージされません",
         "other": "回答するまで、この依頼の作業が進みません",
         "issueRequest": "回答するまで、Issue は作成されません",
         "ask": "この質問に関わる作業だけが止まっています。会話は続けられます",
@@ -524,6 +524,7 @@
         "asked": "会話に対処を頼みました",
         "markedDone": "対処済みにしました",
         "markDoneNote": "対処済みにしても、Issue・PR・NDF の記録は変わりません。違う理由でまた失敗すると、もう一度表示します",
+        "markDoneChanged": "この失敗は、表示した後に理由が変わったか、PC のキューから消えたので、対処済みにしませんでした。一覧を読み直したので、今の表示を確認してから押し直してください",
         "again": {
           "stopped": "続きから実行しましたが、また止まりました。止まった時刻:",
           "same": "前と同じ工程で、同じ理由で止まりました。原因が残っています。会話に対処を頼んでください"
@@ -574,6 +575,8 @@
         "pulls": "含まれる Pull Request",
         "head": "先頭のコミット",
         "into": "マージ先",
+        "version": "バージョン",
+        "onGithub": "GitHub ですること",
         "deploysChecked": "検証環境の結果",
         "risks": "未検証のリスク",
         "reask": "もう一度承認を求めた理由",
@@ -648,7 +651,8 @@
         "design": "この設計で、コードを書き始めてよいかを決めます。",
         "merge": "この変更を、本番へマージしてよいかを決めます。",
         "other": "この工程を、先へ進めてよいかを決めます。",
-        "release": "この内容で、リリースしてよいかを決めます。",
+        "release": "このバージョンを出してよいかを決めます。",
+        "releasePull": "このリリースの Pull Request を、本番へマージしてよいかを決めます。",
         "ask": "質問に回答して、会話の続きを決めます。"
       },
       "tabs": {
@@ -1710,6 +1714,27 @@
       "connect": "GitHub App を接続して、リポジトリを選ぶ",
       "connectMore": "一覧に無いリポジトリを追加する",
       "new": "非公開のリポジトリを GitHub で作成する"
+    },
+    "cloudFederation": {
+      "title": "クラウドの連携",
+      "lead": "保管するキーを使わずに、セッションから自分の AWS や Google Cloud を使えるようにします。渡すのは期限 1 時間の証明だけです。変更は、次にセッションを開始するか再開したときから反映されます",
+      "risk": "セッションの中の AI とコードは、ここで指定したロールの権限をすべて使えます。読み取りだけの権限から始めてください",
+      "none": "設定されていません",
+      "clouds": {
+        "aws": "AWS",
+        "gcp": "Google Cloud"
+      },
+      "guide": "クラウド側の準備の手順",
+      "guides": {
+        "aws": "AWS のアカウントで、次のコマンドを上から順に実行します。<…> は自分の値に置き換えてください。2 つ目のコマンドが出す ARN を、下の欄に入力します",
+        "gcp": "Google Cloud で、次のコマンドを上から順に実行します。<…> は自分の値に置き換えてください。最後のコマンドが出す名前を、下の欄に入力します"
+      },
+      "save": "保存",
+      "remove": "設定を削除",
+      "saved": "クラウドの連携を保存しました",
+      "removed": "クラウドの連携の設定を削除しました",
+      "removeNote": "設定を削除しても、クラウド側のロールと信頼の設定は残ります。不要なら、クラウド側でも削除してください",
+      "transferNote": "クラウドの連携の設定は引き継がれません。クラウド側のロールと信頼の設定は残ります"
     }
   },
   "fields": {
@@ -2211,6 +2236,30 @@
         "required": "リポジトリを選んでください",
         "invalid": "リポジトリを選び直してください"
       }
+    },
+    "cloud_federations_update": {
+      "role_arn": {
+        "label": "ロールの ARN",
+        "required": "ロールの ARN を入力してください",
+        "tooLong": "ロールの ARN が長すぎます",
+        "invalid": "arn:aws:iam:: で始まるロールの ARN を入力してください"
+      },
+      "provider": {
+        "label": "プロバイダの名前",
+        "required": "プロバイダの名前を入力してください",
+        "tooLong": "プロバイダの名前が長すぎます",
+        "invalid": "//iam.googleapis.com/projects/ で始まる名前を、プロジェクトの番号で入力してください"
+      },
+      "service_account": {
+        "label": "サービスアカウント（任意）",
+        "tooLong": "サービスアカウントが長すぎます",
+        "invalid": "サービスアカウントのメールアドレスを入力してください"
+      },
+      "delivery": {
+        "label": "渡すとき",
+        "required": "渡すときを選んでください",
+        "invalid": "渡すときを選び直してください"
+      }
     }
   },
   "write": {
@@ -2284,6 +2333,10 @@
       "toolOk": "成功",
       "toolError": "エラー",
       "toolWaiting": "結果を待っています",
+      "toolGroup": "ツールの実行 {{count}} 件（{{tools}}）",
+      "toolGroupSeparator": "・",
+      "toolGroupRunning": "実行中",
+      "toolGroupFailed": "失敗 {{count}}",
       "toolInput": "入力",
       "toolResult": "結果",
       "editBefore": "変更前",
@@ -2377,7 +2430,8 @@
       "pastEmpty": "同じ場所の終わった会話はありません",
       "pastFailed": "過去の会話を読み込めませんでした",
       "terminal": "ターミナル",
-      "terminalAttach": "PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します。抜けるときは Ctrl+B の後に D を押します",
+      "terminalAttach": "PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します",
+      "terminalShell": "F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで {{command}} を実行します。Ctrl+B の後に D を押すと、接続を切ります",
       "terminalSelect": "文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします",
       "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。PC のターミナルで動いている間は、実行せずにそのターミナルを使ってください",
       "stopped": "停止中"
@@ -2742,6 +2796,7 @@
       "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
       "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
+      "releaseName": "リリース（{{name}}）",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
       "result": {
@@ -2906,6 +2961,16 @@
         "disconnected": "接続が切れています",
         "done": "作業が終わりました"
       }
+    },
+    "rename": {
+      "menu": "名前",
+      "label": "セッションの名前",
+      "save": "名前を保存",
+      "auto": "自動に戻す",
+      "hint": "人が付けた名前は、自動のタイトルで上書きしません。「自動に戻す」で、会話の状況から付くタイトルに戻ります。",
+      "saved": "名前を変更しました",
+      "automatic": "自動のタイトルに戻しました",
+      "copyShortId": "短いセッション ID {{id}} をコピー"
     }
   },
   "externalLink": {

@@ -42,7 +42,7 @@ export function StoppedWaiting({ client, io, item, onDismissed }: StoppedProps) 
         </p>
       )}
       {about.run === null ? (
-        <ItemWaiting action={action} io={io} place={place} item={about.item} ask={ask} onDismissed={onDismissed} />
+        <ItemWaiting client={client} action={action} io={io} place={place} item={about.item} ask={ask} onDismissed={onDismissed} />
       ) : (
         <RunWaiting client={client} io={io} action={action} place={place} run={about.run} ask={ask} onDismissed={onDismissed} />
       )}
@@ -51,27 +51,36 @@ export function StoppedWaiting({ client, io, item, onDismissed }: StoppedProps) 
   );
 }
 
-type ItemWaitingProps = { action: SettingsAction; io: ScreenIo; place: Place; item: WaitingItem | null; ask: () => void; onDismissed: () => void };
+type ItemWaitingProps = { client: RouteClient<"R16">; action: SettingsAction; io: ScreenIo; place: Place; item: WaitingItem | null; ask: () => void; onDismissed: () => void };
+
+/** 対処済みにするが断られた理由の文言。見せた後に理由が変わったか項目が消えたら（state_mismatch）、そう言い、押し直し方を添える */
+const markDoneRefusal = (_status: number, reason: string) => (reason === "state_mismatch" ? "screens.approvals.detail.markDoneChanged" : reasonKey(reason));
 
 /** 実行の無い項目（リリースの失敗・セッションのリポジトリでない実行）。続きは流せないので、会話に頼むか、対処済みにする */
-function ItemWaiting({ action, io, place, item, ask, onDismissed }: ItemWaitingProps) {
+function ItemWaiting({ client, action, io, place, item, ask, onDismissed }: ItemWaitingProps) {
   const { t } = useI18n();
+  const feed = useContext(SessionFeedContext);
+  // 会話に頼むと別に持ち、断られた理由を対処済みにするの文言で出す
+  const done = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: feed.reload, rejectedKey: markDoneRefusal });
   const online = io.online();
   const ids = { machine_id: place.machine_id, session_id: place.container_id };
+  const busy = action.busy || done.busy;
   return (
     <div data-part="run-actions">
       <div className="nd-control-buttons">
-        <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={ask}>
+        <Button variant="primary" needsConnection={!online} disabled={busy} onClick={ask}>
           {t("screens.approvals.actions.askConversation")}
         </Button>
         {item === null ? null : (
-          <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("session_queue_items.dismiss", item, { ids }, "screens.approvals.detail.markedDone", onDismissed)}>
+          <Button needsConnection={!online} disabled={busy} onClick={() => done.run("session_queue_items.dismiss", item, { ids }, "screens.approvals.detail.markedDone", onDismissed)}>
             {t("screens.approvals.actions.markDone")}
           </Button>
         )}
       </div>
       {item === null ? null : <p className="nd-note">{t("screens.approvals.detail.markDoneNote")}</p>}
       <ActionNotes action={action} online={online} />
+      <ActionNotes action={done} online={online} />
+      <AskDialog action={done} />
     </div>
   );
 }

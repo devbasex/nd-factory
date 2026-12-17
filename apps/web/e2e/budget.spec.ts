@@ -76,7 +76,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     const [team, project] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "prj_01935b4e-7c2a-7d10-8f3e-00000000a101"];
     const machine = SESSION.split("/")[2];
     const at = "2026-01-02T23:59:00.000Z";
-    const container = { machine_id: machine, session_id: created, project_id: project, repository: "acme/web", branch: null, name: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "preparing", step: "image", problem: null, unsaved: null, created_at: at, updated_at: at };
+    const container = { machine_id: machine, session_id: created, project_id: project, repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "preparing", step: "image", problem: null, unsaved: null, created_at: at, updated_at: at };
     world.replies["teams.list"] = listOf([{ team_id: team, name: "acme", my_role: "owner" }]);
     world.replies["projects.list"] = listOf([{ project_id: project, team_id: team, name: "acme-web" }]);
     world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
@@ -95,11 +95,11 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await run.tap(page.getByRole("dialog", { name: "新しいセッション" }).getByRole("button", { name: "開始" }));
     return run;
   },
-  // Web アプリを開くと、最後に開いたセッションの会話とベルの件数が読める
+  // Web アプリを開くと、最後に開いたセッションの会話と、「承認待ち・問い合わせ」の入口の件数が読める
   "S2 いま": async (page) => {
     await page.goto(CHAT);
     await expect.poll(() => snapshotKinds(page)).toContain("last-conversation");
-    const run = await begin(page, page.locator('[data-nav="notices"] [data-count]'), async () => {
+    const run = await begin(page, page.locator('[data-nav="waiting"]:visible [data-count]'), async () => {
       await expect(page).toHaveURL(CHAT);
       await expect(main(page).locator(".nd-chat-flow > li").first()).toBeVisible();
     });
@@ -196,8 +196,7 @@ test("終わりの表示が出る前に数を返さず、利用者の操作で�
   });
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   expect(settled).toBe(false);
-  // 「承認待ち・問い合わせ」へは、ベルの一覧の下のリンクから移る
-  await counter.tap(page.locator('[data-nav="notices"]'));
-  await counter.tap(page.locator('.nd-bell [data-nav="approvals"]'));
-  expect(await result).toEqual({ actions: 3, pages: 2 });
+  // 「承認待ち・問い合わせ」へは、入口を押して移る
+  await counter.tap(page.locator('[data-nav="waiting"]:visible'));
+  expect(await result).toEqual({ actions: 2, pages: 2 });
 });

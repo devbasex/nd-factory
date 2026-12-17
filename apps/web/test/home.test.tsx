@@ -186,6 +186,31 @@ describe("アカウント欄", () => {
     const settings = [...host.querySelectorAll("a")].find((a) => a.getAttribute("href") === "/me")!;
     expect(settings.textContent).toBe("設定2要対応 2 件");
   });
+
+  it("ヘッダーに置くと、マークと要対応の件数だけを見せ、名前は読み上げに回し、同じ行き先を開く（#995）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} attention={2} signout={<button type="button">サインアウト</button>} place="header" />);
+    const button = host.querySelector(".nd-account > button")!;
+    expect(button.getAttribute("data-nav")).toBe("account");
+    expect(button.querySelector("svg")).not.toBeNull();
+    expect(button.querySelector('[data-count="settings"]')!.textContent).toBe("2");
+    expect(button.querySelector(".nd-visually-hidden")!.textContent).toBe("acme");
+    // 所属の数の行は、ヘッダーのマークには出さない
+    expect(button.textContent).not.toContain("チームに所属");
+    click(button);
+    expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["設定2要対応 2 件", "/me"],
+      ["所有PC", "/me/machines"],
+      ["ndf設定", "/me/ndf-settings"],
+      ["acme-lab", "/t/team_a"],
+    ]);
+    expect(buttonNamed(host, "サインアウト")).toBeDefined();
+  });
+
+  it("ヘッダーのマークは、要対応が 0 件なら件数を出さない", () => {
+    const { host } = render(<AccountMenu name={null} teams={null} attention={0} signout={null} place="header" />);
+    expect(host.querySelector("[data-count]")).toBeNull();
+    expect(host.querySelector(".nd-account > button")!.textContent).toBe("アカウント");
+  });
 });
 
 describe("下端の帯", () => {

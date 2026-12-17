@@ -73,6 +73,18 @@
 | --- | --- | --- | --- | --- |
 | — | `github_repo` | 文字列（形の決まり） か null | 必須 | — |
 
+## `cloud_federations.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| `cloud` = `"aws"` | `cloud` | 定数 `"aws"` | 必須 | — |
+| `cloud` = `"aws"` | `role_arn` | 文字列（形の決まり） か null | 必須 | 600 字まで |
+| `cloud` = `"aws"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+| `cloud` = `"gcp"` | `cloud` | 定数 `"gcp"` | 必須 | — |
+| `cloud` = `"gcp"` | `provider` | 文字列（形の決まり） か null | 必須 | 300 字まで |
+| `cloud` = `"gcp"` | `service_account` | 文字列（形の決まり） か null | 必須 | 254 字まで |
+| `cloud` = `"gcp"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
+
 ## `repositories.add`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
@@ -271,6 +283,12 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
+
+## `session_containers.rename`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `name` | 文字列 か null | 必須 | 1〜64 字 |
 
 ## `session_containers.delete`
 

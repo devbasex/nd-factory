@@ -59,13 +59,7 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
   expect(await fits(page)).toBe(true);
 
-  // アカウント欄から設定を開く。スマートフォンの幅では、先に一覧へ戻る
-  if (widthOf(page) < 640) {
-    await page.locator(".nd-skip").focus();
-    await tabTo(page, page.locator('[data-nav="list"]'));
-    await page.keyboard.press("Enter");
-    await expect(rows(page)).toHaveCount(4);
-  }
+  // アカウント欄から設定を開く。スマートフォンの幅では、会話の画面のままヘッダーのマークから開く（#995）
   await page.locator(".nd-skip").focus();
   await tabTo(page, account(page).locator("> button"));
   await page.keyboard.press("Enter");
@@ -139,6 +133,49 @@ test("スマートフォンの幅では、ヘッダーが 1 行に収まり、�
     const tops = await page.locator(".nd-header > *:visible").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2)));
     expect(Math.max(...tops) - Math.min(...tops), `幅 ${width}px ${tops.join("・")}`).toBeLessThanOrEqual(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `幅 ${width}px`).toBe(width);
+  }
+});
+
+test("スマートフォンの幅では、会話・セッションの一覧・承認待ち・問い合わせのどれからも、ヘッダーのアカウントのマークを押して 2 回で設定を開く（#995）", async ({ page }) => {
+  test.skip(widthOf(page) >= 640, "スマートフォンの幅だけで見る");
+  // 問い合わせは、承認待ち・問い合わせの画面で質問を 1 つ開いた所
+  await page.goto(`${DUMMY}/approvals`);
+  await page.getByLabel("種類で絞る").selectOption({ label: "質問" });
+  await page.locator("main [data-row] a").first().click();
+  await expect(page).toHaveURL(/\/approvals\?item=/);
+  const question = new URL(page.url());
+  const paths = ["/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1", "/", "/approvals", `${question.pathname}${question.search}`];
+  for (const path of paths) {
+    await page.goto(`${DUMMY}${path}`);
+    await expect(page.locator("main h1")).toBeVisible();
+    // 入口はヘッダーの 1 か所だけで、一覧の末尾の名前の欄は出さない
+    await expect(account(page)).toHaveCount(1);
+    const mark = page.locator('.nd-header > .nd-account > button[data-nav="account"]');
+    await expect(mark, path).toBeVisible();
+    await mark.click();
+    const panel = account(page).locator(".nd-menu-panel");
+    // サインアウトは見本のデータでは出さない（ヘッダーに置いたときも出すことは home.test.tsx が見る）
+    await expect(panel.getByRole("link")).toHaveText([/^設定/, "所有PC", "ndf設定", "acme", "acme-lab"]);
+    await panel.getByRole("link", { name: /^設定/ }).click();
+    await expect(page, path).toHaveURL(`${DUMMY}/me`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
+  }
+});
+
+test("幅 360 px のヘッダーは横にはみ出さず、アカウントのマークを含むどのマークも 44 px 以上で押せる（#995）", async ({ page }) => {
+  test.skip(widthOf(page) >= 640, "スマートフォンの幅だけで見る");
+  await page.setViewportSize({ width: 360, height: 780 });
+  for (const path of ["/", "/approvals", "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1"]) {
+    await page.goto(`${DUMMY}${path}`);
+    await expect(page.locator('.nd-header [data-nav="account"]')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(360);
+    const sizes = await page.locator(".nd-header :is(a, button):visible").evaluateAll((all) =>
+      all.map((e) => ({ nav: e.getAttribute("data-nav") ?? e.className, right: e.getBoundingClientRect().right, width: e.getBoundingClientRect().width, height: e.getBoundingClientRect().height })),
+    );
+    for (const size of sizes) {
+      expect(Math.min(size.width, size.height), `${path} ${size.nav}`).toBeGreaterThanOrEqual(44);
+      expect(size.right, `${path} ${size.nav}`).toBeLessThanOrEqual(360);
+    }
   }
 });
 
