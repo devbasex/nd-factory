@@ -6,6 +6,7 @@ import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfer
 import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
+import secretsDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import usersDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
@@ -228,6 +229,19 @@ beforeEach(() => {
 });
 afterEach(() => {
   unmountAll();
+});
+
+describe("項目の行の状態と今の値（現状固定。#1067）", () => {
+  const rowsOf = (host: HTMLElement) => ["github", "secrets"].map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
+  const every = (answer: () => unknown) => ({ "github_installations.list": answer, "secrets.list": answer });
+  it.each<[string, Replies, unknown[]]>([
+    ["0 件", every(() => list([])), [["unset", "プロジェクトの作成に必要です"], ["unset", "API キーや接続情報を登録できます"]]],
+    ["読めない", every(() => ({ ok: false, status: 503, reason: "unavailable" })), [["unknown", null], ["unknown", null]]],
+    ["1 件以上", { "secrets.list": () => list(normalItems(secretsDoc)) }, [["done", "acme"], ["done", "2 件登録済み"]]],
+  ])("%s", async (_name, over, expected) => {
+    const { host } = screen(handlerOf(over));
+    await until(() => expect(rowsOf(host)).toEqual(expected));
+  });
 });
 
 describe("サーバーの側の無い操作（#958）", () => {
