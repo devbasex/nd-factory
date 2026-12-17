@@ -12,7 +12,6 @@ covers:
   - "infra/lib/node-function.ts"
   - "infra/lib/tasks.ts"
   - "infra/**/web-rewrite*.ts"
-  - "infra/test/support.ts"
 ---
 # AWS のスタック
 
