@@ -15,6 +15,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
+import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
 import { FakeStore } from "./fake-store.ts";
 
 // DynamoDB と IdP には触れない。表は偽の文書のクライアントの上の createDb、人は偽の Cognito の照らしと偽の対応の行の読み手で決める
@@ -294,6 +295,18 @@ describe("defaultApiDeps", () => {
       expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {})).toEqual({ kind: "none" });
     }
     expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" })).toBeNull();
+  });
+
+  it("起点が読む環境変数は、infra のテストがスタックと照らす表にすべてある（#943）", () => {
+    const read = new Set<string>();
+    const recorded = new Proxy<Record<string, string | undefined>>(env, {
+      get(target, name) {
+        read.add(String(name));
+        return target[String(name)];
+      },
+    });
+    defaultApiDeps(recorded, new FakeStore().asClient());
+    expect([...read].sort()).toEqual([...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional, ...MACHINE_API_ENV.userOnly].sort());
   });
 
   it("環境変数の量の上限が読めなければ起動で投げる", () => {

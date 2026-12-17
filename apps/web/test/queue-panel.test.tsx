@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
 import { failuresOf, isInterrupted, isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
 import { createI18n } from "../src/i18n/context.ts";
-import { render, unmountAll } from "./support/render.tsx";
+import { click, render, unmountAll } from "./support/render.tsx";
 
 // 進捗の帯・パネル・実行の詳細（#625・#761）。値はどれも作り物
 
@@ -49,32 +49,29 @@ describe("状態の種類ごとの表示", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
     expect(["#1", "#2", "#3", "#4", "#5", "#6", "#7", "#9"].map((n) => groupOf(host, `acme-app/${n}`))).toEqual(["running", "waiting", "blocked", "waiting", "failed", "approval", "done", "other"]);
     expect(groupOf(host, "acme-app/minor")).toBe("approval");
-    expect(textOf(host, "acme-app/#1")).toContain("実行中");
     expect(textOf(host, "acme-app/#1")).toContain("ログインを直す");
-    expect(textOf(host, "acme-app/#2")).toContain("待機中スロットが空けば開始");
     expect(textOf(host, "acme-app/#2")).toContain("2 番目");
-    expect(textOf(host, "acme-app/#3")).toContain("前工程待ち前工程: acme/app#2");
+    expect(textOf(host, "acme-app/#3")).toContain("acme/app#2 の完了を待っています");
+    // 組の見出しと同じ状態は行に繰り返さず、違う状態だけを出す
+    for (const n of ["#1", "#2", "#3", "#5", "#6"]) expect(host.querySelector(`[data-entry="acme-app/${n}"] .nd-badge`)).toBeNull();
     expect(textOf(host, "acme-app/#4")).toContain("ほかの PC が実行中");
-    expect(textOf(host, "acme-app/#5")).toContain("検査が 3 回落ちた");
-    expect(textOf(host, "acme-app/#6")).toContain("承認待ち");
     expect(textOf(host, "acme-app/#7")).toContain("確認待ち");
     expect(textOf(host, "acme-app/minor")).toContain("リリースの判断待ち");
   });
 
   it.each([
-    ["ja", "待機中", "前工程待ち", "スロットが空けば開始", "前工程: acme/app#2"],
-    ["en", "Waiting", "Blocked", "Waiting for a free slot", "Blocked by acme/app#2"],
-  ] as const)("スロットの空きを待つ Issue と前工程を待つ Issue は、組・状態・理由・帯の件数が別の語になる（%s。#853）", (locale, waiting, blocked, slot, by) => {
-    const two = queueOf({ items: [item("#2", "queued", { waits: [{ kind: "slot", issues: [] }] }), item("#3", "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/app", number: 2 }] }] })] });
+    ["ja", "待機中", "前工程待ち", "1 番目", "acme/app#2 の完了を待っています"],
+    ["en", "Waiting", "Blocked", "No. 1", "Waiting for acme/app#2 to finish"],
+  ] as const)("スロットの空きを待つ Issue と前工程を待つ Issue は、組・2 行目・帯の件数が別の語になる（%s。#853）", (locale, waiting, blocked, slot, by) => {
+    const two = queueOf({ items: [item("#2", "queued", { position: 1, waits: [{ kind: "slot", issues: [] }] }), item("#3", "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/app", number: 2 }] }] })] });
     const i18n = createI18n(locale, "UTC", () => NOW);
     const { host } = render(<QueuePanelBody queue={two} receivedAt={null} halted={false} search="" now={NOW} />, i18n);
     const shown = (group: string) => {
       const section = host.querySelector(`section[data-group="${group}"]`);
-      return [section?.getAttribute("aria-label"), section?.querySelector(".nd-badge")?.textContent, section?.querySelector("[data-wait]")?.textContent];
+      return [section?.getAttribute("aria-label"), section?.querySelector('[data-line="summary"]')?.textContent?.trim()];
     };
-    // 状態は、印の後に語が付く
-    expect(shown("waiting")).toEqual([waiting, expect.stringMatching(new RegExp(`${waiting}$`)), slot]);
-    expect(shown("blocked")).toEqual([blocked, expect.stringMatching(new RegExp(`${blocked}$`)), by]);
+    expect(shown("waiting")).toEqual([waiting, slot]);
+    expect(shown("blocked")).toEqual([blocked, by]);
     const band = render(<QueueBand halted={false} queue={two} search="" session={true} onOpen={() => {}} />, i18n).host;
     expect(["waiting", "blocked"].map((group) => band.querySelector(`[data-group="${group}"]`)?.textContent)).toEqual([`${waiting} 1`, `${blocked} 1`]);
   });
@@ -82,20 +79,21 @@ describe("状態の種類ごとの表示", () => {
   it.each([
     ["ja", "人の作業待ち", "着手の条件待ち"],
     ["en", "Awaiting human work", "Waiting for start conditions"],
-  ] as const)("人の作業を待つ Issue は専用の組に、着手の条件を待つ Issue はそのほかの状態に、訳した語と理由で出す（%s。#912）", (locale, human, conditions) => {
+  ] as const)("人の作業を待つ Issue は専用の組に、着手の条件を待つ Issue はそのほかの状態に、訳した語で出す（%s。#912）", (locale, human, conditions) => {
     const two = queueOf({ items: [item("#1", "human_work", { reason: "実機で確かめる" }), item("#2", "waiting_on", { reason: "acme/app#3 が閉じる" })] });
     const { host } = render(<QueuePanelBody queue={two} receivedAt={null} halted={false} search="" now={NOW} />, createI18n(locale, "UTC", () => NOW));
     expect(host.querySelector('section[data-group="human_work"]')?.getAttribute("aria-label")).toBe(human);
     expect([groupOf(host, "acme-app/#1"), groupOf(host, "acme-app/#2")]).toEqual(["human_work", "other"]);
-    for (const part of [human, "実機で確かめる"]) expect(textOf(host, "acme-app/#1")).toContain(part);
-    for (const part of [conditions, "acme/app#3 が閉じる"]) expect(textOf(host, "acme-app/#2")).toContain(part);
+    expect(textOf(host, "acme-app/#1")).toContain("実機で確かめる");
+    expect(textOf(host, "acme-app/#2")).toContain(conditions);
   });
 
-  it("知らない種類は NDF の文をそのまま出す", () => {
+  it("知らない種類は NDF の語をそのまま出し、文は実行の詳細に出す", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
     expect(textOf(host, "acme-app/#9")).toContain("brand_new_state");
-    expect(textOf(host, "acme-app/#9")).toContain("NDF の新しい状態の文");
-    expect(textOf(host, "acme-app/#8")).toContain("brand_new_wait");
+    const detail = (name: string) => render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name={name} search="" />).host.textContent;
+    expect(detail("#9")).toContain("NDF の新しい状態の文");
+    expect(detail("#8")).toContain("brand_new_wait");
   });
 
   it("待機中は並び順に並べ、組の順は承認待ち・失敗・実行中・待機中・前工程待ちの順", () => {
@@ -120,8 +118,9 @@ describe("状態の種類ごとの表示", () => {
   it("Issue の行を押すと、実行の詳細を開く", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
     expect(host.querySelector('[data-entry="acme-app/#5"] a')?.getAttribute("href")).toBe("/?panel=run&repo=acme-app&issue=5");
-    // Issue でない行は開かない
-    expect(host.querySelector('[data-entry="acme-app/minor"] a')).toBeNull();
+    // Issue でない行も、理由を読めるよう名前で開く
+    expect(host.querySelector('[data-entry="acme-app/minor"] a')?.getAttribute("href")).toBe("/?panel=run&repo=acme-app&name=minor");
+    expect(render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="minor" search="" />).host.textContent).toContain("minor で出すか");
   });
 });
 
@@ -130,7 +129,7 @@ describe("同時実行の数と上限", () => {
     const queue = queueOf({ items: [item("#1", "running"), item("#2", "asking"), item("#3", "stuck"), item("#4", "queued")] });
     expect(queueView(queue).slots).toEqual({ running: 1, limit: 2, over: false });
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
-    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toContain("同時実行 1 / 2");
+    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toContain("実行中 1 / 2");
     expect(host.querySelector('[data-part="queue-over"]')).toBeNull();
   });
 
@@ -138,7 +137,7 @@ describe("同時実行の数と上限", () => {
     const queue = queueOf({ items: [item("#1", "running"), item("#2", "running"), item("#3", "running")] });
     expect(queueView(queue).slots).toEqual({ running: 3, limit: 2, over: true });
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
-    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toContain("同時実行 3 / 2");
+    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toContain("実行中 3 / 2");
     expect(host.querySelector('[data-part="queue-over"]')?.textContent).toContain("再開した Issue があるため");
   });
 
@@ -149,7 +148,7 @@ describe("同時実行の数と上限", () => {
   ])("%sでは、NDF の数でなく実行中の行を、二重に数えず漏れなく数える（#912）", (_name, over, running) => {
     const queue = queueOf(over);
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
-    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toBe(`同時実行 ${running} / 2`);
+    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toBe(`実行中 ${running} / 2`);
     expect(host.querySelectorAll('section[data-group="running"] [data-entry]')).toHaveLength(running);
     expect(queueCounts(queue)?.running).toBe(running);
   });
@@ -175,7 +174,7 @@ describe("新しい項目の無い古い NDF", () => {
 
   it("今の ndf run --status の範囲（状態・工程）で出す", () => {
     const { host } = render(<QueuePanelBody queue={old} receivedAt={null} halted={false} search="" now={NOW} />);
-    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toContain("同時実行 1");
+    expect(host.querySelector('[data-part="queue-slots"]')?.textContent).toContain("実行中 1");
     expect(host.querySelector('[data-part="queue-slots"]')?.textContent).not.toContain("/");
     expect(groupOf(host, "acme-app/#2")).toBe("waiting");
     // キューに無い実行も、実行の状態で組に入る
@@ -184,7 +183,7 @@ describe("新しい項目の無い古い NDF", () => {
   });
 
   it("実行の詳細は、工程ごとの経過の代わりに今の工程を出す。トークン量が無ければ欄ごと出さず、API 換算のドルも出さない（#884）", () => {
-    const { host } = render(<RunDetailBody halted={false} queue={old} repo="acme-app" issue={9} search="?panel=run&repo=acme-app&issue=9" />);
+    const { host } = render(<RunDetailBody halted={false} queue={old} repo="acme-app" name="#9" search="?panel=run&repo=acme-app&issue=9" />);
     const text = host.textContent ?? "";
     expect(text).toContain("今の工程: check");
     expect(text).not.toMatch(/\$|トークン|費用/);
@@ -230,7 +229,7 @@ describe("実行の詳細", () => {
         }),
       ],
     });
-    const { host } = render(<RunDetailBody halted={false} queue={queue} repo="acme-app" issue={5} search="?panel=run" />);
+    const { host } = render(<RunDetailBody halted={false} queue={queue} repo="acme-app" name="#5" search="?panel=run" />);
     const steps = [...host.querySelectorAll("[data-step]")].map((s) => [s.getAttribute("data-step"), s.getAttribute("data-step-state")]);
     expect(steps).toEqual([
       ["build", "done"],
@@ -251,14 +250,14 @@ describe("実行の詳細", () => {
 
   it("従量で払った実行では、トークン量に加えて、払った額だけを費用に出す（#884）", () => {
     const queue = queueOf({ runs: [run(5, "done", { usd: 2, usd_metered: 0.12, tokens: { used: 950_000, cache_read: 0 } })] });
-    const text = render(<RunDetailBody halted={false} queue={queue} repo="acme-app" issue={5} search="?panel=run" />).host.textContent;
+    const text = render(<RunDetailBody halted={false} queue={queue} repo="acme-app" name="#5" search="?panel=run" />).host.textContent;
     expect(text).toContain("950k トークン（ほかにキャッシュの読み取り 0）");
     expect(text).toContain("費用 $0.12");
     expect(text).not.toContain("$2.00");
   });
 
   it("キューに無い実行を指したら、無いと出す", () => {
-    const { host } = render(<RunDetailBody halted={false} queue={queueOf()} repo="acme-app" issue={404} search="" />);
+    const { host } = render(<RunDetailBody halted={false} queue={queueOf()} repo="acme-app" name="#404" search="" />);
     expect(host.textContent).toContain("このセッションにありません");
   });
 });
@@ -271,32 +270,27 @@ describe("行と帯の進み（#761）", () => {
 
   it("キューに無い実行の行に、題・今の工程・工程の進み・経過時間を出す", () => {
     const text = textOf(panel(runOnly(run(9, "running", { title: "一覧を直す", step: "check", steps }))), "-/#9");
-    for (const part of ["#9", "一覧を直す", "今の工程: 検査する", "2 / 3", "経過 1 時間"]) expect(text).toContain(part);
+    for (const part of ["#9", "一覧を直す", "検査する", "2 / 3", "1 時間"]) expect(text).toContain(part);
     expect(text).not.toContain("-");
   });
 
   it("工程ごとの経過を返さない版でも、今の工程と経過時間を出す", () => {
     const text = textOf(panel(runOnly(run(9, "running", { started_at: "2026-01-02T23:18:00.000Z" }))), "-/#9");
-    expect(text).toContain("今の工程: build");
-    expect(text).toContain("経過 12 分");
+    expect(text).toContain("build ・ 12 分");
     expect(text).not.toContain("/");
   });
 
-  it("終わった・止まった・人を待つ実行は、印が違い、経過時間が最後に変わった時刻で止まる", () => {
-    const at = { started_at: "2026-01-02T22:50:00.000Z" };
-    const host = panel(runOnly(run(1, "running", at), run(2, "waiting", at), run(3, "stopped", at), run(4, "done", at)));
-    const tone = (n: number) => host.querySelector(`[data-entry="-/#${n}"] .nd-badge`)?.getAttribute("data-tone");
-    expect([1, 2, 3, 4].map(tone)).toEqual(["running", "waiting", "failed", "done"]);
-    expect(textOf(host, "-/#1")).toContain("経過 40 分");
-    for (const n of [2, 3, 4]) expect(textOf(host, `-/#${n}`)).toContain("経過 10 分");
-    expect(textOf(host, "-/#3")).toContain("停止した工程: build");
-    expect(textOf(host, "-/#4")).not.toContain("工程");
+  it("経過時間は実行中だけに出し、失敗と中断には停止した工程を出す", () => {
+    const at = { started_at: "2026-01-02T22:50:00.000Z", step: "check", steps };
+    const host = panel(runOnly(run(1, "running", at), run(2, "waiting", at), run(3, "stopped", at), run(4, "done", at), run(5, "lost", at)));
+    const summary = (n: number) => host.querySelector(`[data-entry="-/#${n}"] [data-line="summary"]`)?.textContent?.trim();
+    expect([1, 2, 3, 4, 5].map(summary)).toEqual(["検査する ・ 2 / 3 ・ 40 分", "検査する", "検査する で停止 ・ 2 / 3", undefined, "検査する で停止"]);
   });
 
-  it("同時実行の空きを待つ実行は、待機中に置き、理由を出す（#854）", () => {
-    const host = panel(runOnly(run(9, "queued", { step: null, started_at: null, reason: "同時に流す数のスロットが空くのを待っている（1 番目）" })));
-    expect(groupOf(host, "-/#9")).toBe("waiting");
-    for (const part of ["待機中", "1 番目"]) expect(textOf(host, "-/#9")).toContain(part);
+  it("同時実行の空きを待つ実行は、待機中に置き、理由を実行の詳細に出す（#854）", () => {
+    const queue = runOnly(run(9, "queued", { step: null, started_at: null, reason: "同時に流す数のスロットが空くのを待っている（1 番目）" }));
+    expect(groupOf(panel(queue), "-/#9")).toBe("waiting");
+    expect(render(<RunDetailBody queue={queue} halted={false} repo="-" name="#9" search="" />).host.textContent).toContain("1 番目");
   });
 
   it("ndf run に上限より多く渡した Issue は、待機中に番号・題・並び順付きで出て、帯の件数も同じになる（#869）", () => {
@@ -359,8 +353,7 @@ describe("失敗と中断（#865）", () => {
     const queue = queueOf({ runs: [run(1, "lost"), run(2, "stopped_by_user", { interrupted: true }), run(3, "stopped"), run(4, "stopped_by_user"), run(6, "running")] });
     expect(found(queue)).toEqual([["#3", null], ["#1", "lost"], ["#2", "stop"]]);
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
-    expect(textOf(host, "acme-app/#1")).toContain("中断");
-    expect(textOf(host, "acme-app/#1")).not.toContain("失敗");
+    expect(groupOf(host, "acme-app/#1")).toBe("paused");
   });
 
   it("セッションのコンテナが止まっていれば、最後に実行中と届いた実行も中断とする。キューの分は再開で続くので除く", () => {
@@ -372,8 +365,8 @@ describe("失敗と中断（#865）", () => {
     const queue = queueOf({ runs: [run(1, "stopped_by_user", { interrupted: true, steps }), run(2, "stopped_by_user", { interrupted: true }), run(3, "stopped_by_user", { steps })] });
     expect(failuresOf(rowOf(queue), true).map((f) => [f.name, f.interrupted, f.step])).toEqual([["#1", "stop", "AI がコードを書く"], ["#2", "stop", "build"]]);
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={true} search="" now={NOW} />);
-    expect(textOf(host, "acme-app/#1")).toContain("今の工程: AI がコードを書く");
-    expect(textOf(host, "acme-app/#2")).toContain("今の工程: build");
+    expect(textOf(host, "acme-app/#1")).toContain("AI がコードを書く で停止");
+    expect(textOf(host, "acme-app/#2")).toContain("build で停止");
   });
 
   // 帯・パネル・一覧が、同じ値から出すもの
@@ -389,18 +382,17 @@ describe("失敗と中断（#865）", () => {
     ["停止の前（running のまま）", run(1, "running", { steps })],
     ["止めた直後（stopped_by_user と停止の印）", run(1, "stopped_by_user", { steps, interrupted: true })],
     ["プロセスが消えた後（lost）", run(1, "lost", { steps })],
-  ])("停止中は、最後の読み取りが%sでも、帯・パネル・一覧がそろって中断と出し、経過時間を進めない（#900）", (_name, last) => {
+  ])("停止中は、最後の読み取りが%sでも、帯・パネル・一覧がそろって中断と出し、経過時間を出さない（#900）", (_name, last) => {
     const { band, panel, list } = places(queueOf({ command: "supervisor", state: null, concurrency: null, runs: [last] }), true);
     expect(band.textContent).toContain("中断 1");
     expect(band.textContent).not.toContain("実行中");
     expect(band.querySelector('[data-part="band-step"]')).toBeNull();
     expect(groupOf(panel, "acme-app/#1")).toBe("paused");
-    expect(panel.textContent).not.toContain("実行中");
-    expect(panel.querySelector('[data-part="queue-slots"]')?.textContent).toContain("同時実行 0");
-    // NOW は開始から 1 時間 30 分後、最終更新は 1 時間後
-    expect(textOf(panel, "acme-app/#1")).toMatch(/経過 1 時間(?! ?30)/);
+    expect(panel.querySelector('section[data-group="running"]')).toBeNull();
+    expect(panel.querySelector('[data-part="queue-slots"]')?.textContent).toContain("実行中 0");
+    expect(textOf(panel, "acme-app/#1")).not.toContain("時間");
     expect(list).toEqual([["#1", last.result === "lost" ? "lost" : "stop"]]);
-    const detail = render(<RunDetailBody queue={queueOf({ runs: [last] })} halted={true} repo="acme-app" issue={1} search="" />).host;
+    const detail = render(<RunDetailBody queue={queueOf({ runs: [last] })} halted={true} repo="acme-app" name="#1" search="" />).host;
     expect(detail.textContent).toContain("中断");
     expect(detail.textContent).not.toContain("実行中");
   });
@@ -414,7 +406,7 @@ describe("失敗と中断（#865）", () => {
     });
     const { band, panel, list } = places(queue, true);
     expect(["#1", "#2", "#3", "#4", "#5", "#6", "#7"].map((n) => groupOf(panel, `acme-app/${n}`))).toEqual(["paused", "paused", "paused", "paused", "paused", "approval", "done"]);
-    for (const part of ["実行中", "待機中", "前工程", "番目", "スロット"]) expect(panel.textContent).not.toContain(part);
+    for (const part of ["待機中", "前工程", "番目", "スロット"]) expect(panel.textContent).not.toContain(part);
     expect(band.textContent).toContain("中断 5");
     // 待つ Issue を返さない版でも、止まっていれば待つものは無い
     expect(queueCounts({ ...queue, command: "queue" }, true)).toMatchObject({ paused: 5, waiting: 0 });
@@ -445,7 +437,7 @@ describe("失敗と中断（#865）", () => {
     const queue = queueOf({ runs: [run(1, "stopped_by_user", { interrupted: true, reason: "止めた", continue_problem: "tmux がない" })] });
     const { panel } = places(queue, false);
     expect(groupOf(panel, "acme-app/#1")).toBe("paused");
-    expect(textOf(panel, "acme-app/#1")).toContain("tmux がない");
+    expect(render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="#1" search="" />).host.textContent).toContain("tmux がない");
     expect(failuresOf(rowOf(queue))).toMatchObject([{ name: "#1", interrupted: "stop", continueProblem: "tmux がない" }]);
   });
 
@@ -479,5 +471,82 @@ describe("失敗と中断（#865）", () => {
     const queue = queueOf({ items: [item("#1", "stuck")], runs: [run(1, "running")] });
     expect(found(queue)).toEqual([]);
     expect(queueCounts(queue)).toMatchObject({ failed: 0, running: 1 });
+  });
+});
+
+describe("1 件 2 行の一覧と、詳細の理由（#950）", () => {
+  const GUIDE = "済んだら、その行の先頭を `- [x]` にするか、本文の `## 進行` に結果を書く";
+  const body = (queue: SessionQueue, waiting?: Parameters<typeof QueuePanelBody>[0]["waiting"]) => <QueuePanelBody queue={queue} waiting={waiting ?? []} receivedAt={null} halted={false} search="" now={NOW} />;
+  const detail = (queue: SessionQueue, name: string) => render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name={name} search="" />).host;
+  const conditions = (host: HTMLElement) => [...host.querySelectorAll('[data-part="run-conditions"] li')].map((li) => li.textContent);
+  const approval = (over: object) =>
+    ({ approval_id: "apr_1", gate: "merge", project_id: "prj_1", organizer_id: null, organizer_title: null, issues: ["acme/acme-app#6"], title: "本番へのマージ", state: "waiting", waiting_since: null, version: 1, place: { machine_id: "mch_1", container_id: "ses_1", repository: "acme/acme-app" }, ...over }) as NonNullable<Parameters<typeof QueuePanelBody>[0]["waiting"]>[number];
+
+  it("どの組の行も番号と題・短い文の 2 行までで、理由の全文を出さない", () => {
+    const results = ["running", "queued", "blocked", "locked", "stuck", "asking", "verifying", "human_work", "waiting_on", "repeated", "brand_new_state"];
+    const queue = queueOf({ items: results.map((result, i) => item(`#${i + 1}`, result, { title: `題 ${i + 1}`, reason: `human: 長い理由 ${i + 1} / human: 続き。${GUIDE}` })) });
+    const { host } = render(body(queue));
+    const rows = [...host.querySelectorAll("[data-entry]")];
+    expect(rows).toHaveLength(results.length);
+    for (const row of rows) expect(row.querySelectorAll("[data-line]").length).toBeLessThanOrEqual(2);
+    expect(host.textContent).not.toContain("長い理由");
+    expect(textOf(host, "acme-app/#8")).toContain("確認すること 2 件");
+  });
+
+  it.each([
+    ["条件が複数", "human_work", `human: 360 px / 1280 px で見る / human: {{null}} / human: 実機で押す（理由: {{null}}）。${GUIDE}`, ["360 px / 1280 px で見る", "実機で押す（理由: ）"]],
+    ["印の無い条件", "human_work", `実機で見る / 写しを貼る。${GUIDE}`, ["実機で見る", "写しを貼る"]],
+    ["箇条書き", "verifying", "満たせなかった条件:\n- [ ] human: 実機で見る\n- human: 写しを貼る", ["実機で見る", "写しを貼る"]],
+  ])("実行の詳細は、条件を 1 件ずつの箇条書きにし、NDF のための語と中身の無い値を出さない（%s）", (_name, result, reason, expected) => {
+    const host = detail(queueOf({ items: [item("#1", result, { reason })] }), "#1");
+    expect(conditions(host)).toEqual(expected);
+    for (const noise of ["human:", "{{", "行の先頭を"]) expect(host.textContent).not.toContain(noise);
+  });
+
+  it("条件でない理由は、全文をそのまま出す", () => {
+    const reason = "検査が 3 回落ちた。\n  expected 1 / received 2";
+    const host = detail(queueOf({ items: [item("#1", "stuck", { reason })] }), "#1");
+    expect(host.querySelector(".nd-run-reason")?.textContent).toBe(`理由: ${reason}`);
+    expect(conditions(host)).toEqual([]);
+  });
+
+  it("完了・中断・前工程待ち・待機中だけを閉じて始め、値の更新で開閉が変わらない", () => {
+    const items = ["running", "queued", "blocked", "done", "stuck", "human_work"].map((result, i) => item(`#${i + 1}`, result));
+    const runs = [run(9, "lost")];
+    const { host, rerender } = render(body(queueOf({ items, runs })));
+    const folds = () => [...host.querySelectorAll("details")].map((d) => [d.closest("section")?.getAttribute("data-group"), d.open]);
+    expect(folds()).toEqual([["paused", false], ["waiting", false], ["blocked", false], ["done", false]]);
+    click(host.querySelector('section[data-group="done"] summary'));
+    rerender(body(queueOf({ items: [...items, item("#7", "done")], runs })));
+    expect(folds()).toEqual([["paused", false], ["waiting", false], ["blocked", false], ["done", true]]);
+    expect(host.querySelector('section[data-group="done"] summary')?.textContent).toBe("完了 2");
+  });
+
+  it("リポジトリの名前は、2 つ以上が混ざるときだけ出す", () => {
+    const one = [item("#1", "running"), item("#2", "stuck")];
+    expect(render(body(queueOf({ items: one }))).host.textContent).not.toContain("acme-app");
+    expect(textOf(render(body(queueOf({ items: [...one, item("#3", "running", { repo: "acme-api" })] }))).host, "acme-api/#3")).toContain("acme-api");
+  });
+
+  it("同じリポジトリの前工程は番号だけで出す", () => {
+    const { host } = render(body(queueOf({ items: [item("#3", "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/acme-app", number: 87 }] }] })] })));
+    expect(host.querySelector('[data-entry="acme-app/#3"] [data-line="summary"]')?.textContent?.trim()).toBe("#87 の完了を待っています");
+  });
+
+  it("同じ承認の依頼は 1 行にまとめ、何の承認かと、承認待ちの画面への「回答する」を出す", () => {
+    const queue = queueOf({ items: [item("#6", "asking", { title: "請求を直す" }), { ...item("minor", "asking"), kind: "release" }] });
+    const waiting = [approval({}), approval({ approval_id: "apr_2", gate: "release", issues: [], title: "0.0.2 のリリース" }), approval({ approval_id: "apr_3", gate: "ask", issues: [], title: "環境を足すか" })];
+    const { host } = render(body(queue, waiting));
+    const section = host.querySelector('section[data-group="approval"]')!;
+    expect(section.querySelector("h3")?.textContent).toBe("承認待ち 3");
+    expect([...section.querySelectorAll("[data-entry]")].map((row) => [...row.querySelectorAll("a")].map((a) => a.getAttribute("href")))).toEqual([
+      ["/?panel=question&id=apr_3", "/approvals?item=approval%3Aapr_3"],
+      ["/?panel=run&repo=acme-app&issue=6", "/approvals?item=approval%3Aapr_1"],
+      ["/?panel=approval&id=apr_2", "/approvals?item=approval%3Aapr_2"],
+    ]);
+    expect(textOf(host, "acme-app/minor")).toContain("0.0.2 のリリース");
+    expect(host.textContent?.split("0.0.2 のリリース")).toHaveLength(2);
+    // キューの無いセッションでも、承認待ちは出す
+    expect(render(body(queueOf({ state: null }), waiting)).host.querySelectorAll("[data-entry]")).toHaveLength(3);
   });
 });

@@ -5,10 +5,10 @@ import { type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, t
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
-import type { CommandResult, CommandRunner } from "./command.ts";
+import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
-import { DOCUMENT_PLACE_FILE } from "./shared-documents.ts";
+import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -53,8 +53,6 @@ const IMAGE_DIR = "session-image";
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 /** イメージに入れた配布物。会話を起動する手順（session.sh の `start`）が、ここから hook を入れ直す */
 const IMAGE_RUNTIME = "/opt/nd-session/nd-runtime.mjs";
-/** 標準入力の中身で `$1` のファイルを置き換えるシェルの文。`$2` は中身のバイト数で、途中で切れたら変えずに 1 で終わる */
-const receiveFile = (mode: string): string => `new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod ${mode} "$new" && mv -f "$new" "$1" || { rm -f "$new"; exit 1; }`;
 /** 写しを入れ替え、その写しで設定（hook と statusLine など）を入れ直す。まだ写しが無ければ変えない */
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
 /** コンテナの tmux の設定。tmux のサーバーが起動するときに読む */
@@ -63,10 +61,7 @@ const TMUX_CONF = "/etc/tmux.conf";
 const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
 
 /** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
-const DOCUMENT_ENTRY = "/usr/local/bin/nd-doc";
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
-/** 共有文書の置き場を書いたファイルと `nd-doc` の入口を、root のものとして置く */
-const PLACE_DOCUMENTS = `${receiveFile("644")}; printf '%s\\n' "$4" > "$3.new" && chmod 755 "$3.new" && mv -f "$3.new" "$3"`;
 
 /** 渡したシークレットの一覧を読む。渡していなければ何も出さない */
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
@@ -500,7 +495,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const placeDocument = async (sessionId: string, place: string): Promise<void> => {
     documentPlaces.set(sessionId, place);
     const { container } = sessionNames(sessionId, machineId);
-    const command = place === "" ? ["rm", "-f", DOCUMENT_PLACE_FILE, DOCUMENT_ENTRY] : ["sh", "-c", PLACE_DOCUMENTS, "sh", DOCUMENT_PLACE_FILE, String(Buffer.byteLength(place)), DOCUMENT_ENTRY, DOCUMENT_ENTRY_TEXT];
+    const command = place === "" ? ["rm", "-f", DOCUMENT_PLACE_FILE, DOCUMENT_ENTRY] : ["sh", ...placeDocumentsArgs(DOCUMENT_PLACE_FILE, place, DOCUMENT_ENTRY_TEXT)];
     const done = await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: place, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
     if (done) return;
     // 待つ間に新しい置き場を置き始めていれば、その結果に任せる

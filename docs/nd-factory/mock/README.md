@@ -94,6 +94,8 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | PC がつながっていない | `?state=away` |
 | オフライン | `?state=offline` |
 
+[Claude アカウントをまとめて追加する画面](../account-auth.md#claude-アカウントをまとめて追加する) は、このモックに無い。
+
 点線の枠の「モックの操作」は、相手の画面での許可の代わりで、実際の画面には出さない。期限切れも、ここから起こせる。
 
 モックを直したら、`node docs/nd-factory/mock/account-auth/check.mjs http://127.0.0.1:8000/account-auth/index.html` を打つ。360・768・1280 px と明暗と状態の組ではみ出さないこと、続けて許可を最後まで押せること、「この PC では使わない」が件数に効くことを確認する。最後の行が `NG 0 errors []` なら通っている。末尾にディレクトリを足すと、画面の写しをそこへ書く。

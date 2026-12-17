@@ -13,6 +13,7 @@ covers:
   - "apps/web/src/screens/me-dev-containers.tsx"
   - "apps/web/src/screens/me-machine-legacy.tsx"
   - "apps/web/src/screens/me-machine-setup.tsx"
+  - "apps/web/src/screens/me-ndf-auth-add.tsx"
   - "apps/web/src/screens/me-ndf-auth-setup.tsx"
   - "apps/web/src/screens/me-ndf-auth-steps.ts"
   - "apps/web/src/screens/me-ndf-auths.tsx"
@@ -40,7 +41,7 @@ covers:
 | 答えの受け渡し | `src/approval-answers.ts` | 画面からの承認と質問の答えを、コンテナの中の NDF へ渡す。決まりは [ランナー](runner.md) にある |
 | 会話へ送る文 | `src/messages.ts`・`src/message-landing.ts`・`modules/local/inputs.ts` | 会話が止まっているかの見分けと、文の受け渡し。会話ログに載ったかの確かめ |
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](#セッションのコンテナ) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを持つ |
-| 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
+| 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡し、リポジトリの値は Pull Request にする |
@@ -50,7 +51,7 @@ covers:
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・画面の 3 つの側。前の手順の画面は `me-machine-legacy.tsx` |
 | 会話を塞ぐ待ち | `src/terminal.ts`・`src/browser-approval.ts` | 端末の選択画面と、コマンドが待つブラウザーでの承認を見つける（[会話の状態](#会話の状態)） |
-| NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`me-ndf-auth-setup.tsx`・`me-ndf-auth-steps.ts`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
+| NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`me-ndf-auth-setup.tsx`・`me-ndf-auth-add.tsx`・`me-ndf-auth-steps.ts`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
 | nd ランタイムの更新 | `src/runtime-update.ts`・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [画面からの更新](#画面からの更新) の端末・API・画面の 3 つの側 |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
 | 会話と進み具合の保存と読み出し | `modules/local/` | 続きの照合・量の上限・だれに見えるか |
@@ -952,7 +953,7 @@ sequenceDiagram
 | --- | --- |
 | 置き場を伝える | ハートビートの応答の `shared_document_places` に、始めるか動いているセッションごとの置き場・プロジェクトとチームの ID・画面の URL を載せる。nd ランタイムは、変わったときだけ root で `/opt/nd-session/nd-doc.json` と `/usr/local/bin/nd-doc` を置く。動いている間に置き場を決めても、次のハートビートで届く |
 | 伝えない相手 | 相談のセッション・席を失ったチーム・ほかのチームへ移ったプロジェクト。応答の一覧に載せず、nd ランタイムは載っていないコンテナから消す |
-| 伝えられないとき | API が置き場を読めないか、画面の URL の設定が無ければ、一覧そのものを応答に載せない。nd ランタイムは、前に置いたものを残す。コンテナに置けなければ、記録に `session_documents_not_placed` を残し、次のハートビートで試し直す |
+| 伝えられないとき | API が置き場を読めないか、API の関数に画面の URL の環境変数が無いか形が違えば、一覧だけを応答から省き、ほかの項目は返す。nd ランタイムは、前に置いたものを残す。画面の URL が原因のときは、応答だけでは設定の誤りに気づけないので、API が関数の実行環境ごとに 1 回、エラーのログを残す。コンテナに置けなければ、記録に `session_documents_not_placed` を残し、次のハートビートで試し直す |
 | 出す・消す | GitHub に `private` かを聞き、本文を除いた浅い clone を一時の場所に作り、その文書のフォルダだけを替えたコミットを push する。ぶつかったら `private` の確かめからやり直し、3 回まで出し直す |
 | 上書きを止める | `get` か `publish` で持った版を、コンテナの `~/.local/state/nd-doc/<文書の ID>` に残す。今の版と違うか、一度も取り出していなければ `document_changed` で止める。比べるのはフォルダの中身の値（Git のツリー）なので、ほかの文書の push では変わらない |
 | 一覧 | 本文を除いた履歴を取り込み、題に要る本文だけをまとめて取り寄せる |
@@ -967,6 +968,21 @@ sequenceDiagram
 | # | 守り方 | 確かめるテスト |
 | --- | --- | --- |
 | I40 | push の前に毎回、GitHub へ公開の範囲を聞く。`private` のほかと、聞けなかったときは、出す・直す・消すのどれも push しない | `apps/nd-runtime/test/shared-documents.test.ts`。GitHub の応答を `public`・`internal`・失敗に替え、出し直す間に変わる場合も試す |
+
+#### 開発コンテナから出す
+
+[画面に表示している開発コンテナ](#開発コンテナを作り直さずに表示する) にも、作り直さずに同じ `nd-doc` を置く。違うのは次の点である。
+
+| 決まり | 中身と理由 |
+| --- | --- |
+| 渡すもの | 持ち主が席を持ち、そのマシンで使用するチームのプロジェクトごとの、置き場と登録したリポジトリの一覧。開発コンテナは、どのプロジェクトのものかが決まっていないためである。ハートビートの応答の `dev_container_document_places` に載せ、表示している開発コンテナが無ければ載せない |
+| 置く場所 | `/opt/nd-runtime/nd-doc.json` と `/usr/local/bin/nd-doc`。置く前に、今も自分のものかを確かめ直す。置けなければ、記録の `dev_container_problem` に `documents_not_placed` を残し、次のハートビートで試し直す。「表示を終了する」を押すと消す |
+| プロジェクトの選び方 | 今いるリポジトリの `origin` と、登録したリポジトリの名前を比べる。当たるプロジェクトが 1 つでなければ、使えるものが 1 つだけのときも `project_undetermined` で止め、候補の ID とリポジトリを出して `--project <プロジェクトの ID>` を求める。別のチームへ黙って出さないためである |
+| ログイン | そのコンテナの `gh` のログインを使う。利用者の git の設定に無くても使えるよう、`nd-doc` が打つ git にだけ `gh auth git-credential` を足す。コミットの作者は、利用者の git の設定の `user.name` と `user.email` である |
+| Node.js が見つからないとき | 1 で終わる。同じ起動のスクリプトを使う hook は、会話を止めないよう何もせずに 0 で終わるが、`nd-doc` まで 0 にすると、AI が公開できたと取り違える |
+| 持った版 | 利用者のホームに残す。ホームを共有するコンテナの間では、持った版も共有する |
+
+[前の手順で設置した開発コンテナ](#前の手順で設置した開発コンテナ) には置かない。開発コンテナの会話には [案内](#セッションの-claude-への案内) が届かないので、`nd-doc` で出すよう会話で頼む。
 
 ### セッションの端末
 
@@ -1308,9 +1324,10 @@ sequenceDiagram
 | nd ランタイムの写しと、使える Node.js で起動するスクリプト、会話のコンテナの ID | `/opt/nd-runtime/` |
 | 共有ディレクトリ。会話ログは移さず、hook が書くセッションファイルと、会話ログの置き場へのリンクだけが入る | `/opt/nd-runtime/relay/<利用者の番号>/<コンテナの ID>/` |
 | hook の設定 | `/etc/claude-code/managed-settings.d/50-nd-runtime.json` |
+| 共有文書を出す `nd-doc` と、[その置き場](#開発コンテナから出す) | `/usr/local/bin/nd-doc`・`/opt/nd-runtime/nd-doc.json` |
 
 - 共有ディレクトリを `/nd-relay` に置かないのは、前の手順のボリュームがそこにマウントされたコンテナで、ほかのコンテナと混ざるためである
-- 「表示を終了する」を押すと、`/opt/nd-runtime` と hook の設定を消す。届いた会話は期限まで読めるが、まだ送っていない分は送らない。動いている会話が覚えている hook は、呼ぶものが無ければ何もせずに終わる
+- 「表示を終了する」を押すと、`/opt/nd-runtime` と hook の設定と `nd-doc` を消す。届いた会話は期限まで読めるが、まだ送っていない分は送らない。動いている会話が覚えている hook は、呼ぶものが無ければ何もせずに終わる
 - 登録を解除しても、`uninstall` を打っても、置いたものは残る。先に「表示を終了する」を押す
 
 #### 動いている会話への反映
@@ -1460,6 +1477,16 @@ CLI は、認証ボリュームだけをマウントした一時のコンテナ�
 - 足りない認証があっても、この項目（R14）は「未設定」にし、要対応に数えない。セッションを始められる条件も変えない
 - PC の一覧は枠が読んだ値を使い、状態は PC ごとに `ndf_auths.get` で読む。間隔ごとに読み直すのは、ログインか削除の途中の PC だけである。ほかの PC は、画面が見えている間の [共通の間隔](web-data.md#つながったときのそろえ方) で読み直す
 - ログインの途中の部品は R19 の「NDF の認証」と同じものを使う
+
+### Claude アカウントをまとめて追加する
+
+R14 の「NDF の認証」の「Claude アカウントを追加」は、名前を 1 回入れ、選んだ PC へ 1 台ずつ追加する。決まりと理由は [設計](../account-auth.md#claude-アカウントをまとめて追加する) にある。API と nd ランタイムは変えず、`ndf_auths.update` と `ndf_auth_logins.*` だけを使う。
+
+- 始める前の入力と終わった後の結果は `me-ndf-auth-add.tsx`、PC を順に回す所は `me-ndf-auth-setup.tsx` が持つ。1 台の許可は、続けて許可と同じ部品に、足す名前だけを渡して進める
+- 始めると、まず「この PC では使わない」の印を 1 台ずつそろえる。途中で失敗したら、ログインを始めずに入力の画面に留まる。付け終えた印は残り、もう一度始めると、残りだけをそろえる
+- 順は前から後ろへだけ進む。飛ばした PC が途中でつながっても戻らず、足りない認証から続ける
+- 読めていない PC は選べない。名前が既にあるかを、その PC では確かめられないためである。「この PC では使わない」の印も付けないので、ほかの PC で設定が済むと、足りない認証に出る
+- 足す名前は、その PC で失敗しても、画面を開いている間は残して「やり直す」と「飛ばす」を出す。1 台も済まなければ、どの PC の足りない認証にも出ないので、追加からやり直してもらう
 
 ### この PC では使わない
 

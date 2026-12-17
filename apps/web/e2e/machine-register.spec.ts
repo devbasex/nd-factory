@@ -385,3 +385,53 @@ test("「このPCでは使わない」は、アカウントと所有PC のどち
   await expect(row.getByRole("button", { name: "このPCでは使わない" })).toBeVisible();
   await check("ndf-auths", "machine-choose");
 });
+
+// Claude アカウントをまとめて追加する画面（#927）。どの段でも、ボタンは 1 行で出て、横にはみ出さない
+for (const locale of ["ja", "en"] as const) {
+  test(`アカウントの「NDF の認証」で Claude アカウントを追加する間、ボタンは 1 行で横にはみ出さない（${locale}・#927）`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "幅は試験の中で 1280・360 px に変える");
+    const words = { ja: ["Claude アカウントを追加", "追加を始める"], en: ["Add Claude account", "Start adding"] }[locale] as [string, string];
+    const w = world();
+    const logins = [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }];
+    w.replies["users.get"] = { ok: true, item: { user_id: USER_ID, display_name: "acme", locale, time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins, version: 1 } };
+    w.machine = { ...w.machine, name: "acme-very-long-machine-name-for-the-office-laptop" };
+    const NAME = "account-with-a-very-long-name-01";
+    const ready = (kind: string, name: string | null = null) => ({ kind, name, state: "ready", usage_percent: null, resets_at: null });
+    const statuses = [ready("github"), ready("claude", "main")];
+    w.replies["ndf_auths.get"] = auths({ statuses });
+    w.replies["ndf_auth_logins.create"] = { ok: true, item: { login_id: LOGIN, state: "requested" } };
+    await serveLocal(page, w);
+    await signIn(page, "/me?item=auth");
+    const setup = page.locator('main [data-part="auth-setup"]');
+    const check = async (name: string) => {
+      for (const width of [1280, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await fits(page), `${name} ${width}`).toBe(true);
+        expect(await smallTargets(page), `${name} ${width}`).toEqual([]);
+        for (const button of await setup.locator("button, a.nd-button").all()) expect(await textLines(button), `${name} ${width} ${await button.textContent()}`).toBe(1);
+        await page.screenshot({ path: testInfo.outputPath(`auth-add-${name}-${width}.png`), fullPage: true });
+      }
+      const { violations } = await new AxeBuilder({ page }).include('main [data-part="auth-setup"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+      expect(violations.map((v) => v.id), name).toEqual([]);
+    };
+    const add = setup.getByRole("button", { name: words[0], exact: true });
+    await expect(add).toBeEnabled();
+    await check("list");
+    await add.click();
+    await expect(setup.getByRole("textbox")).toBeFocused();
+    await page.keyboard.type("main");
+    await expect(setup.getByRole("button", { name: words[1] })).toBeDisabled();
+    await check("exists");
+    await setup.getByRole("textbox").fill(NAME);
+    await check("form");
+    await setup.getByRole("button", { name: words[1] }).click();
+    await expect.poll(() => w.calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: NAME });
+    const login = githubLogin({ kind: "claude", name: NAME, user_code: null, public_key: `B${"A".repeat(86)}` });
+    w.replies["ndf_auths.get"] = auths({ statuses, logins: [login] });
+    await expect(setup.locator('[data-part="ndf-auth-login"][data-state="waiting"]')).toBeVisible({ timeout: 10_000 });
+    await check("login");
+    w.replies["ndf_auths.get"] = auths({ statuses: [...statuses, ready("claude", NAME)], logins: [{ ...login, state: "succeeded", url: null, public_key: null }] });
+    await expect(setup.locator('[data-part="auth-add-result"]')).toBeVisible({ timeout: 10_000 });
+    await check("finished");
+  });
+}

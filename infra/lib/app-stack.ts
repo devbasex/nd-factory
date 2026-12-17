@@ -444,7 +444,8 @@ export class AppStack extends Stack {
     const apiFunction = this.addLocalFunction("MachineApiFunction", {
       functionName: names.machineApiFunction,
       entry: API_ENTRY,
-      environment: { ...environment, ...endpoint },
+      // 画面の URL は、共有文書の置き場の応答に載せる
+      environment: { ...environment, ...endpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin },
       table: local,
       key,
       audit,
@@ -467,6 +468,9 @@ export class AppStack extends Stack {
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
     if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
+    // 表示している開発コンテナへ、持ち主が見られるプロジェクトの共有文書の置き場を渡す（apps/api/src/modules/local の devContainerDocumentPlaces）。席とプロジェクトを索引で引き、登録したリポジトリを読む
+    const [teamsArn, projectsArn] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teamsArn}/index/*`, projectsArn, `${projectsArn}/index/*`] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));

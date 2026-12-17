@@ -6,6 +6,7 @@ export const API_ENV_NAMES = Object.freeze({
   appClientId: "COGNITO_APP_CLIENT_ID",
   authorizeUrl: "COGNITO_AUTHORIZE_URL",
   tokenUrl: "COGNITO_TOKEN_URL",
+  // 画面の URL。マシンの API の関数（共有文書の置き場）と、通知を送る関数も読む
   webOrigin: "WEB_ORIGIN",
   idpNames: "IDP_NAMES",
   enabledIdps: "ENABLED_IDPS",

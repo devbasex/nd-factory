@@ -290,6 +290,7 @@ describe("AppStack の画面の配信の資源（domain あり）", () => {
     const env = (id: string) => (b.resources[id]!.Properties!.Environment as { Variables: Record<string, unknown> }).Variables;
     expect(env("ApiFunctionCE271BD4").WEB_ORIGIN).toBe(ORIGIN);
     expect(env("NotifyFunction0D8C391B").WEB_ORIGIN).toBe(ORIGIN);
+    expect(env("MachineApiFunctionB4726929").WEB_ORIGIN).toBe(ORIGIN);
     for (const id of ["ApiFunctionCE271BD4", "MachineApiFunctionB4726929"]) {
       expect(String(env(id).ND_RUNTIME_DOWNLOAD_URL)).toMatch(/^https:\/\/nd\.example\.com\/downloads\/nd-runtime-[0-9a-f]{12}\.mjs$/);
     }

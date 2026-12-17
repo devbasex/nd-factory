@@ -15,7 +15,7 @@ export const MACHINE_API_GRANTS: TableGrants = {
   decisions: [...READ_WRITE, "QueryIndex"],
   audit: ["PutItem"],
   notices: ["PutItem"],
-  teams: ["GetItem", "Query"],
-  projects: ["GetItem", "UpdateItem", "ConditionCheckItem"],
+  teams: ["GetItem", "Query", "QueryIndex"],
+  projects: ["GetItem", "Query", "QueryIndex", "UpdateItem", "ConditionCheckItem"],
   secrets: ["GetItem", "Query"],
 };

@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import type { CollectResponse } from "@nd-factory/contracts/machine-endpoint";
+import type { CollectResponse, ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { collectDevCommand, collectUserCommand, type CollectResult, type RunAsUser } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
@@ -17,6 +18,7 @@ import { jsonlLine } from "./fixtures/sessions.ts";
 const ME = 1000;
 const idOf = (n: number): string => n.toString(16).padStart(64, "0");
 const labels = (project: string): Record<string, string> => ({ "com.docker.compose.project": project, "com.docker.compose.service": "dev", "com.docker.compose.container-number": "1", "com.docker.compose.project.working_dir": "/home/me/web" });
+const PLACE_FILE = "/opt/nd-runtime/nd-doc.json";
 const EMPTY: CollectResult = { op: "collect", containers: [], sessions: [], statuses: [], reads: [] };
 
 type Box = { id: string; name: string; owner?: number; startedAt?: string; labels: Record<string, string> };
@@ -32,7 +34,7 @@ afterEach(async () => {
 
 /** 偽の docker の上で動かす。`ran` に、持ち主を確かめた後に中で打ったもの（調べるコマンドを除く）を残す */
 function setup(boxes: Box[], choices: readonly DevContainerChoice[] = []) {
-  const world = { boxes, owner: ME, code: 0, answer: EMPTY as CollectResponse, ran: [] as { id: string; kind: "install" | "uninstall" | "collect"; args: readonly string[]; input: string }[], recreated: [] as string[], problems: [] as string[] };
+  const world = { boxes, owner: ME, code: 0, answer: EMPTY as CollectResponse, ran: [] as { id: string; kind: "install" | "uninstall" | "collect" | "documents"; args: readonly string[]; input: string }[], recreated: [] as string[], problems: [] as string[] };
   const docker: CommandRunner = async (args, opts) => {
     const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
     if (args[0] === "ps") return ok(world.boxes.map((b) => `${b.id}\n`).join(""));
@@ -47,7 +49,7 @@ function setup(boxes: Box[], choices: readonly DevContainerChoice[] = []) {
       return { ...ok(JSON.stringify(world.answer)), code: world.code };
     }
     if (!args.includes("--interactive")) return ok("claude\nv24.1.0 /usr/bin/node\nend\n");
-    world.ran.push({ id, kind: opts?.input === "" ? "uninstall" : "install", args, input: String(opts?.input) });
+    world.ran.push({ id, kind: args.includes(PLACE_FILE) ? "documents" : opts?.input === "" ? "uninstall" : "install", args, input: String(opts?.input) });
     return { ...ok(""), code: world.code };
   };
   const deps = { docker, uid: ME, collectorName: "nd-relay-collector", ownerOf: async (path: string) => (path === "/home/me/web" ? world.owner : 0) };
@@ -214,6 +216,68 @@ describe("読む", () => {
     const [after] = await at.relay.collect(new Set(), [], undefined);
     expect(after).toMatchObject({ fresh: false, result: { sessions: before!.result.sessions } });
     expect(at.world.problems).toEqual(["not_read"]);
+  });
+});
+
+describe("共有文書の置き場（#863）", () => {
+  const places = (github_repo: string | null): ProjectDocumentPlace[] => [{ web_origin: "https://nd.example.com", team_id: "team_01890a5d-ac96-774b-bcce-000000000001", project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo, repositories: ["acme/web"] }];
+  const documents = (at: ReturnType<typeof setup>) => at.world.ran.filter((r) => r.kind === "documents").map((r) => [r.id, JSON.parse(r.input) as unknown]);
+  const shown = async (boxes = [WEB, API]) => {
+    const at = setup(boxes);
+    at.want(WEB.id, true);
+    await at.pass();
+    return at;
+  };
+
+  it("表示しているコンテナにだけ、作り直さずに置く。変わったときだけ置き直し、使えるプロジェクトが無くなれば空にする", async () => {
+    const at = await shown();
+    for (const given of [places(null), places("acme/shared"), places("acme/shared"), []]) await at.relay.placeDocuments(new Set(), given);
+    expect(documents(at)).toEqual([[WEB.id, places(null)], [WEB.id, places("acme/shared")], [WEB.id, []]]);
+  });
+
+  it("今は自分のものでないコンテナと、表示を終了したコンテナには置かない", async () => {
+    const at = await shown();
+    at.world.owner = 2000;
+    await at.relay.placeDocuments(new Set(), places(null));
+    at.world.owner = ME;
+    at.want(WEB.id, false);
+    await at.pass();
+    await at.relay.placeDocuments(new Set(), places(null));
+    expect(documents(at)).toEqual([]);
+    expect(at.world.ran.find((r) => r.kind === "uninstall")!.args.at(-1)).toContain("/usr/local/bin/nd-doc");
+  });
+
+  it("置けなければ記録に残し、次に試し直す。作り直したコンテナにも置く", async () => {
+    const at = await shown();
+    at.world.code = 1;
+    await at.relay.placeDocuments(new Set(), places(null));
+    expect(at.world.problems).toEqual(["documents_not_placed"]);
+    at.world.code = 0;
+    await at.relay.placeDocuments(new Set(), places(null));
+    at.world.boxes = [{ ...WEB, id: idOf(5) }];
+    await at.pass();
+    await at.relay.placeDocuments(new Set(), places(null));
+    expect(documents(at).map(([id]) => id)).toEqual([WEB.id, WEB.id, idOf(5)]);
+  });
+
+  it("置いた nd-doc は、開発コンテナの印を付けて nd ランタイムを呼ぶ。使える Node.js が無ければ、hook と違って失敗にする", async () => {
+    const at = await shown();
+    await at.relay.placeDocuments(new Set(), places("acme/shared"));
+    const ran = (kind: string) => at.world.ran.find((r) => r.kind === kind)!;
+    // コンテナの中のパスを、一時のディレクトリに置き換えて打つ
+    const local = (text: string) => text.replaceAll("/opt/nd-runtime", tmp).replaceAll("/usr/local/bin/nd-doc", join(tmp, "nd-doc"));
+    const { args, input } = ran("documents");
+    expect(spawnSync("sh", args.slice(args.indexOf("sh") + 1).map(local), { input }).status).toBe(0);
+    expect(JSON.parse(await readFile(join(tmp, "nd-doc.json"), "utf8"))).toEqual(places("acme/shared"));
+    expect((await stat(join(tmp, "nd-doc"))).mode & 0o777).toBe(0o755);
+    const launcher = local(ran("install").args.at(-2)!);
+    await writeFile(join(tmp, "nd-runtime.mjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
+    await writeFile(join(tmp, "run"), launcher.replace("/usr/bin/node", process.execPath));
+    const called = spawnSync(join(tmp, "nd-doc"), ["publish", "a b.html"], { encoding: "utf8" });
+    expect([called.status, called.stdout]).toEqual([0, '["nd-doc","--dev","publish","a b.html"]\n']);
+    await writeFile(join(tmp, "run"), launcher.replace("/usr/bin/node", "/no-such-node"));
+    expect(spawnSync(join(tmp, "nd-doc"), ["list"]).status).toBe(1);
+    expect(spawnSync("sh", [join(tmp, "run"), "hook"]).status).toBe(0);
   });
 });
 

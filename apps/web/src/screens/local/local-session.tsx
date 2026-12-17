@@ -513,10 +513,10 @@ function goToAnswer(terminalWaiting: boolean): void {
 }
 
 /** パネルの URL の値の、実行の詳細を指す値 */
-function runTarget(search: string): { repo: string | null; issue: number | null } {
+function runTarget(search: string): { repo: string | null; name: string | null } {
   const params = new URLSearchParams(search);
   const issue = params.get("issue");
-  return { repo: params.get("repo"), issue: issue !== null && /^\d+$/.test(issue) ? Number(issue) : null };
+  return { repo: params.get("repo"), name: issue === null ? params.get("name") : `#${issue}` };
 }
 
 type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string };
@@ -841,7 +841,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} now={now} /> : null}
+              queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} now={now} /> : null}
             />
           ) : panel === "run" ? (
             <RunPanel

@@ -487,6 +487,22 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     return { response, logged: lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "エンドポイント machine の処理が投げた") };
   };
 
+  it.each([
+    ["無ければ、置き場を載せずに応答し、エラーのログに 1 回だけ残す", null, 1],
+    ["有れば、置き場を載せ、エラーのログに残さない", "https://nd.example.com", 0],
+  ])("画面の URL の環境変数が%s（#943）", async (_name, webOrigin, errors) => {
+    const e = await newEnv();
+    const lines: string[] = [];
+    const deps = { ...e.deps, webOrigin, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
+    const at = { ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), approvalMachineRoutes) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
+    expect("shared_document_places" in bodyOf(second)).toBe(webOrigin !== null);
+    const logged = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["env"] === "WEB_ORIGIN");
+    expect(logged.map((line) => line["level"])).toEqual(Array(errors).fill("error"));
+  });
+
   it("変換の例外は 503 にせず 422 を返し、操作の名前と例外の名前をログに出す", async () => {
     const { response, logged } = await failing(new WriteConversionError("書く値を変換できない", { cause: new RangeError("値") }));
     expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([422, "content_rejected"]);
