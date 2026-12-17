@@ -1,9 +1,6 @@
 ---
 covers:
   - "apps/web/src/screens/local/**"
-  - "apps/web/e2e/approval-panel.spec.ts"
-  - "apps/web/e2e/progress.spec.ts"
-  - "apps/web/test/queue-panel.test.tsx"
   - "apps/web/src/transcript/**"
 ---
 # 手元の会話の画面

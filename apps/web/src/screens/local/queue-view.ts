@@ -23,8 +23,7 @@ export type QueueGroup = (typeof GROUPS)[number];
  * パネルのカード（#1103）。yours は人が今答えれば進むもの（承認待ちと、人が手を打てる止まり）、moving は実行中と待機中、later はほかのすべて。
  * 人が手を打てるかは「承認待ち・問い合わせ」と同じ isAnswerable だけで決め、カードごとの例外を足さない
  */
-export const CARDS = ["yours", "moving", "later"] as const;
-export type QueueCard = (typeof CARDS)[number];
+export type QueueCard = "yours" | "moving" | "later";
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
