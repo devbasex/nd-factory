@@ -50,7 +50,7 @@ covers:
 | 収集の役 | `src/collect.ts` | 収集コンテナの中で、ボリュームを使うすべてのコンテナの会話と問いをまとめて読み、答えと文を置く。会話を表示している開発コンテナでは、そのコンテナの中で同じことをする |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・画面の 3 つの側。前の手順の画面は `me-machine-legacy.tsx` |
-| 会話を塞ぐ待ち | `src/terminal.ts`・`src/browser-approval.ts` | 端末の選択画面と、コマンドが待つブラウザーでの承認を見つける（[会話の状態](#会話の状態)） |
+| 会話を塞ぐ待ち | `src/terminal.ts`・`src/browser-approval.ts` | 端末の選択画面（閉じてよいお知らせは Esc で閉じる）と、コマンドが待つブラウザーでの承認を見つける（[会話の状態](#会話の状態)） |
 | NDF の認証 | `src/ndf-auths.ts`・`modules/local/ndf-auths.ts`・`apps/web/src/screens/me-ndf-auths.tsx`・`me-ndf-auth-setup.tsx`・`me-ndf-auth-add.tsx`・`me-ndf-auth-steps.ts`・`packages/core/src/sealed-code.ts` | [画面からの認証](#画面からの認証) の端末・API・画面と、認証コードの暗号化 |
 | nd ランタイムの更新 | `src/runtime-update.ts`・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [画面からの更新](#画面からの更新) の端末・API・画面の 3 つの側 |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
@@ -154,6 +154,14 @@ NDF の中継（`ndf relay`）が同じセッションの中で新しい会話�
 | プロセスの無くなった会話は、終わったと 1 度だけ知らせ、その後のハートビートには載せない。[再開の途中で止まった会話](#再開の途中で止まった会話) だけは知らせ直す | セッションファイルは残り続けるので、1 回に載せられる 50 件を埋める |
 
 `working` か `waiting` の会話には、**端末が選択画面の答えを待っている印**（`terminal_waiting`）を添えることがある。Claude Code のお知らせや許可の確認は会話の入力を塞ぐが、会話ログにも hook にも出ない。nd ランタイムはハートビートごとに、セッションのコンテナの tmux の画面を読み、最後の `❯` が番号の付いた選択肢を指しているか、番号の無い選択肢を指していて、下に「enter to confirm」などの決めるキーの案内が続けば印を付ける（`src/terminal.ts`）。番号の無いものは、Claude Code 2.1.349 のフォルダの信頼の画面で確かめた。画面の文字は送らず、ログにも書かない。読めなければ付けない。番号もキーの案内も無い画面と、開発コンテナの端末は見分けられない。印には、選択画面を初めて見つけた時刻（`terminal_waiting_since`）を添える。選択画面が続く間は変えず、nd ランタイムを起こし直しても、最後に知らせた時刻を保つ。問いの選択肢も選択画面に見えるので、問いが開いている間の時刻は引き継がない。問いの直後に出た許可の確認が、問いの分まで長く待っているように見えるのを防ぐためである。
+
+ただし、Claude Code の版ごとのお知らせ（「Autocompact now defaults to 400k tokens」など）は、印を付けずに nd ランタイムが Esc を 1 回送って閉じる。閉じると選ばずに今の設定のままで進むので、人が答える要は無い。閉じないと、新しいセッションが端末の操作を待って入力欄まで進まない。
+
+| 決まり | 理由 |
+| --- | --- |
+| 閉じるのは、決めるキーの案内が「esc to close」の選択画面だけ。文言では見分けない | 版で増えたお知らせも閉じられる。ツールの許可とフォルダの信頼の確認は「esc to cancel」で、これには自動で答えない |
+| 「esc to close」でも、入力欄の罫線から下の選択画面に許可・信頼の語（trust・permission・allow・approve・proceed・do you want）があれば閉じない | 迷う画面は人へ回す。誤って閉じると、許す・断るを人の代わりに決めてしまう |
+| 送った後に画面を読み直し、まだ選択画面か読めなければ印を付ける。Esc を送れなかったときも印を付ける | 閉じられなかったお知らせを、待っていないと出さない |
 
 #### 再開の途中で止まった会話
 

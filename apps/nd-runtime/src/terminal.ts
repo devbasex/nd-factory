@@ -3,7 +3,7 @@ import { RELAY_ROOT } from "./collect.ts";
 import type { CommandRunner } from "./command.ts";
 import { type SessionNotice, workingPath } from "./sessions.ts";
 
-// セッションのコンテナの端末が、人の選ぶ答えを待っているか（Claude Code のお知らせ・許可の確認など）を見る部分と、応答を Esc で止める部分。
+// セッションのコンテナの端末が、人の選ぶ答えを待っているか（Claude Code のお知らせ・許可の確認など）を見る部分と、閉じてよいお知らせを Esc で閉じる部分と、応答を Esc で止める部分。
 // 画面の文字は端末の中身なので、判断にだけ使い、送らず、ログにも書かない
 
 /** NDF が Claude Code を動かす tmux（session.sh の `wrapper` と同じ名前） */
@@ -30,10 +30,53 @@ export function awaitsChoice(screen: string): boolean {
   return keys !== -1 && !below.slice(0, keys).some((line) => RULE.test(line));
 }
 
+/** 閉じてよい案内の、決めるキーの案内。Claude Code の版ごとのお知らせ（「Autocompact now defaults to 400k tokens」など）は Esc で閉じる。許可と信頼の確認は「esc to cancel」 */
+const CLOSE_KEY = /\besc to close\b/i;
+/** 選択画面に出れば、閉じずに人へ回す語（ツールの許可・フォルダの信頼の確認）。迷う画面は閉じない */
+const GUARDED = /\b(trust|permission|allow|approve|proceed|do you want)/i;
+
+/**
+ * 端末の選択画面が、Esc で閉じてよい案内か。決めるキーの案内が「esc to close」で、選択画面（入力欄の罫線の下から、キーの案内まで）に許可・信頼の語が無いものだけ。
+ * 閉じると選ばずに今の設定のままで進む。許可と信頼の確認は、人が端末で答える
+ */
+export function closableNotice(screen: string): boolean {
+  if (!awaitsChoice(screen)) return false;
+  const lines = screen.split("\n").map((line) => line.replace(/^[\s│|]+/, ""));
+  const at = lines.findLastIndex((line) => line.startsWith("❯"));
+  const keys = lines.findIndex((line, i) => i > at && CHOICE_KEYS.test(line));
+  if (keys === -1 || !CLOSE_KEY.test(lines[keys] ?? "")) return false;
+  const top = lines.findLastIndex((line, i) => i < at && RULE.test(line)) + 1;
+  return !lines.slice(top, keys + 1).some((line) => GUARDED.test(line));
+}
+
+const capture = async (tmux: CommandRunner): Promise<string | null> => {
+  const result = await tmux(CAPTURE, { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
+  return result?.code === 0 ? result.stdout : null;
+};
+
 /** 端末が答えを待っているか。画面を読めなければ偽（分からないのに、待っていると出さない） */
 export async function terminalAwaitsChoice(tmux: CommandRunner): Promise<boolean> {
-  const result = await tmux(CAPTURE, { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
-  return result?.code === 0 && awaitsChoice(result.stdout);
+  const screen = await capture(tmux);
+  return screen !== null && awaitsChoice(screen);
+}
+
+/** Esc を送ってから、画面を読み直すまでの間 */
+const CLOSE_SETTLE_MS = 500;
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 閉じてよい案内（closableNotice）が出ていれば Esc を 1 回送って閉じ、そのうえで端末が人の答えを待っているかを返す（#973）。
+ * 閉じられなかった案内は、待っているとして人へ回す。画面を読めなければ偽
+ */
+export async function settleTerminal(tmux: CommandRunner, wait: (ms: number) => Promise<void> = pause): Promise<boolean> {
+  const screen = await capture(tmux);
+  if (screen === null) return false;
+  if (!closableNotice(screen)) return awaitsChoice(screen);
+  const sent = await tmux(["-L", "ndf-lanes", "send-keys", "-t", "session", "Escape"], { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
+  if (sent?.code !== 0) return true;
+  await wait(CLOSE_SETTLE_MS);
+  const after = await capture(tmux);
+  return after === null || awaitsChoice(after);
 }
 
 /** 会話の作業の印が無いときの、下の手順の終了コード */

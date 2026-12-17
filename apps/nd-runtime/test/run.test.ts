@@ -2003,16 +2003,35 @@ describe("runCommand: 会話の状態", () => {
     const fake = fakeDocker(root, { ps: ["d9 running"] });
     const alive = (pid: number, started: string): void => void fake.processes.set("d9", [`${pid} (claude) S ${"0 ".repeat(18)}${started} 0`]);
     alive(CLAUDE.pid, CLAUDE.started);
-    const terminal = { screen: "❯ " };
+    // Esc を送ると、閉じてよいお知らせだけが入力欄に変わる
+    const terminal = { screen: "❯ ", keys: [] as string[] };
     const sessionDocker: CommandRunner = async (args) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${SES_ID} running`, stderr: "" };
+      if (args.includes("send-keys")) {
+        terminal.keys.push(args.at(-1)!);
+        if (terminal.screen.includes("esc to close")) terminal.screen = "❯ ";
+        return { code: 0, stdout: "", stderr: "" };
+      }
       return args.includes("capture-pane") ? { code: 0, stdout: terminal.screen, stderr: "" } : { code: 1, stdout: "", stderr: "" };
     };
     h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
     return { harness: h, place, log, terminal, alive };
   };
   const isWaitingTerminal = (harness: Harness): boolean => (statesOf(harness).at(-1) as { terminal_waiting?: true } | undefined)?.terminal_waiting === true;
+
+  it("新しいセッションの始めに出たお知らせは、端末で答えなくても閉じて入力欄まで進み、止まっているとは知らせない。許可の確認には何も送らない（#973）", async () => {
+    const { harness, terminal } = await sessionHarness();
+    terminal.screen = ["Autocompact now defaults to 400k tokens", "❯ Apply (all models)", "  Apply (Opus 5.5 only)", "  Keep 1M", "enter to confirm · esc to close"].join("\n");
+    await harness.runUntil(() => kind(harness) === "waiting" && terminal.screen === "❯ ");
+    await harness.runFor(130_000);
+    expect(terminal.keys).toEqual(["Escape"]);
+    expect(harness.server.heartbeats.some((beat) => JSON.stringify(beat).includes("terminal_waiting"))).toBe(false);
+    terminal.screen = DIALOG;
+    await harness.runUntil(() => isWaitingTerminal(harness));
+    expect(terminal.keys).toEqual(["Escape"]);
+    expect(harness.server.invalid).toBe(0);
+  });
 
   it("再開した会話が始まる前に選択画面で止まったら、終わった会話を、端末の答えを待っている会話として知らせ直す。解けると元の決まりに戻る（#903）", async () => {
     const { harness, place, terminal, alive } = await sessionHarness();
