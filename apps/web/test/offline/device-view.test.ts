@@ -3,6 +3,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeviceView, type DeviceViewDeps, STATE_TARGET } from "../../src/app/device-view.ts";
 import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
+import { lockNameOf } from "../../src/offline/direct-records.ts";
 import type { ListResult, ScreenRead } from "../../src/offline/sync.ts";
 import { NOW, OPS, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
@@ -24,6 +25,8 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
   const channel = new Set<() => void>();
   const posted: number[] = [];
   const storage = new Map<string, string>();
+  // どれかのタブが持つ直の送信の記録のロックの名前
+  const heldLocks = new Set<string>();
   const deps: DeviceViewDeps = {
     db: t.db,
     clock: { ...createClock(), epochMs: () => t.state.wall },
@@ -56,6 +59,7 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => void storage.set(key, value),
     })),
+    locks: { query: async () => ({ held: [...heldLocks].map((name) => ({ name, mode: "exclusive" as const, clientId: "tab" })), pending: [] }) },
   };
   const view = createDeviceView(deps);
   const draft = (targetId: string, operation = "project_transfers.create") =>
@@ -71,7 +75,7 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
     for (const fn of listeners) fn();
     await view.idle();
   };
-  return { ...t, view, deps, draft, connect, channel, storage, posted };
+  return { ...t, view, deps, draft, connect, channel, storage, posted, heldLocks };
 }
 
 const approval: Extract<ScreenRead, { kind: "ok" }> = {
@@ -337,6 +341,59 @@ describe("画面の読み書きの入口", () => {
     await t.view.idle();
     expect(t.view.snapshot().held).toBe(0);
     stop();
+    t.db.close();
+  });
+
+  // 直に送る書き込みの送信中の記録（画面の書き込みの部品が記録のロックを取ってから置く）
+  const sendingWrite = (userId: string) => ({
+    id: "local-1",
+    operation: "teams.create",
+    userId,
+    target: JSON.stringify([]),
+    projectId: null,
+    input: { name: "carul" },
+    sentAt: null,
+    phase: "sending" as const,
+  });
+
+  it("ほかのタブが送っている最中の記録は、保留の件数にも一覧にも入れず、結果が分からないまま止めたら入れる", async () => {
+    const t = await setup();
+    const stop = t.view.start();
+    await t.connect(true);
+    const write = sendingWrite(t.owner.userId);
+    // 送っているタブが記録のロックを持つ
+    t.heldLocks.add(await lockNameOf(write));
+    await expect(t.view.screen.records.claim(write, false)).resolves.toEqual({ kind: "created" });
+    await t.view.idle();
+    expect(t.view.snapshot().held).toBe(0);
+    await expect(t.view.readHeld()).resolves.toEqual([]);
+    // 送り直しの上限か期限を過ぎ、結果が分からないまま止めた
+    await t.view.screen.records.update({ ...write, phase: "stopped" });
+    await t.view.idle();
+    expect(t.view.snapshot().held).toBe(1);
+    await expect(t.view.readHeld()).resolves.toMatchObject([{ holdReason: "unknown-result", operation: "teams.create" }]);
+    stop();
+    t.db.close();
+  });
+
+  it("送っている途中で画面を閉じて残った記録は、開き直すと保留の件数と一覧に出る", async () => {
+    const t = await setup();
+    const stop = t.view.start();
+    await t.connect(true);
+    const write = sendingWrite(t.owner.userId);
+    t.heldLocks.add(await lockNameOf(write));
+    await t.view.screen.records.claim(write, false);
+    await t.view.idle();
+    expect(t.view.snapshot().held).toBe(0);
+    stop();
+    // 画面を閉じるとロックが放される。記録は送信中のまま残る
+    t.heldLocks.clear();
+    const reopened = createDeviceView(t.deps);
+    const stopAgain = reopened.start();
+    await reopened.idle();
+    expect(reopened.snapshot().held).toBe(1);
+    await expect(reopened.readHeld()).resolves.toMatchObject([{ holdReason: "unknown-result", operation: "teams.create" }]);
+    stopAgain();
     t.db.close();
   });
 
