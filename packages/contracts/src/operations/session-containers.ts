@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
@@ -149,6 +150,9 @@ const QUEUE: SessionQueue = {
 
 // 渡すシークレット。指定すると、その通りに渡す（渡せないものを含めば state_mismatch）。省くと、非公開のリポジトリの「いつも渡す」だけを渡す
 const secretIds = z.array(idOf("sec")).max(SESSION_SECRETS_MAX);
+// 1 時間の証明を渡すクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。決め方は secret_ids と同じで、指定すると、その通りに渡す（設定の無いクラウドを含めば state_mismatch）。
+// 省くと、非公開のリポジトリの「いつも渡す」だけを渡す。相談には渡さない
+const clouds = z.array(cloudName).max(cloudName.options.length);
 
 const CREATE_FIELDS = z.strictObject({
   machine_id: idOf("mch"),
@@ -157,11 +161,12 @@ const CREATE_FIELDS = z.strictObject({
   branch: branchName.optional(),
   name: sessionName.optional(),
   secret_ids: secretIds.optional(),
+  clouds: clouds.optional(),
 });
 const NO_FIELDS = z.strictObject({});
 // null で、人の決めた名前を外し、nd ランタイムが決める会話のタイトルへ戻す
 const RENAME_FIELDS = z.strictObject({ name: sessionName.nullable() });
-const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional() });
+const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional(), clouds: clouds.optional() });
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional() });
 

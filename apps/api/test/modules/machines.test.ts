@@ -497,6 +497,12 @@ describe("machineView", () => {
     expect(view({ runtime_version: "0.10.0" }, NOW, { ...LIMITS, minRuntimeVersion: "0.9.9" }).runtime_outdated).toBe(false);
   });
 
+  it("nd ランタイムがクラウドの 1 時間の証明を受け取れると知らせたマシンだけを cloud_tokens にする", () => {
+    expect(view({ runtime_version: "1.0.0", runtime_features: ["cloud_tokens"] }).cloud_tokens).toBe(true);
+    expect(view({ runtime_version: "1.0.0", runtime_features: ["consultation"] }).cloud_tokens).toBe(false);
+    expect(view({ runtime_version: "0.13.0" }).cloud_tokens).toBe(false);
+  });
+
   it("まだ版を送っていないマシン（登録待ち）は runtime_outdated にしない", () => {
     expect(view({ state: "pending", runtime_version: undefined, last_heartbeat_at: undefined }).runtime_outdated).toBe(false);
   });
