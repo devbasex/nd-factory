@@ -2,6 +2,8 @@
 covers:
   - "tools/checks/leak-scan.sh"
   - "tools/checks/leak_scan/**"
+  - "tools/test/leak-scan-relay.integration.test.ts"
+  - "tools/test/fixtures/leak-scan-relay-cases.py"
 ---
 # 漏れの検査の 1 回の探し
 
