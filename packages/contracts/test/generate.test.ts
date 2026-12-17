@@ -54,6 +54,7 @@ const GENERATED = [
   `${DUMMY_DIR}/github_installations.verify.json`,
   `${DUMMY_DIR}/github_installations.link.json`,
   `${DUMMY_DIR}/repositories.list.json`,
+  `${DUMMY_DIR}/repositories.get.json`,
   `${DUMMY_DIR}/repositories.add.json`,
   `${DUMMY_DIR}/repositories.update.json`,
   `${DUMMY_DIR}/repositories.remove.json`,

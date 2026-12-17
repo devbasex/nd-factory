@@ -7,11 +7,12 @@ import { createByteCache } from "./byte-cache.ts";
 import { issueCandidatesListHandler } from "./candidates.ts";
 import { createDocumentHandlers } from "./documents.ts";
 import { executionSettingsGetHandler, executionSettingsUpdateHandler } from "./execution-settings.ts";
+import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { GithubApp } from "./github-app.ts";
 import { installationsLinkHandler, installationsListHandler, installationsStartHandler, installationsVerifyHandler } from "./installations.ts";
 import { projectsCreateHandler, projectsGetHandler, projectsListHandler, projectsUpdateHandler } from "./projects.ts";
 import { projectsArchiveHandler, transfersAcceptHandler, transfersCreateHandler, transfersDeleteHandler, transfersListHandler } from "./transfers.ts";
-import { repositoriesAddHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
+import { repositoriesAddHandler, repositoriesGetHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
 import { withSharedDocuments } from "./shared-documents.ts";
 import { sharedDocumentPlacesUpdateHandler } from "./shared-document-place.ts";
 import { createThemeHandlers } from "./themes.ts";
@@ -28,6 +29,8 @@ export type ProjectModuleDeps = {
   readonly webOrigin: string;
   // 主体から見えるプロジェクト（認可と同じ読み手で求める）
   readonly visibleProjects: (principal: Principal) => Promise<readonly ProjectId[]>;
+  // リポジトリが非公開と確かめられたときだけ真
+  readonly isPrivateRepository: PrivateRepositoryCheck;
   readonly log?: Logger;
 };
 
@@ -47,6 +50,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "github_installations.verify": installationsVerifyHandler(deps),
     "github_installations.link": installationsLinkHandler(deps),
     "repositories.list": repositoriesListHandler(deps),
+    "repositories.get": repositoriesGetHandler(deps),
     "repositories.add": repositoriesAddHandler(deps),
     "repositories.update": repositoriesUpdateHandler,
     "repositories.remove": repositoriesRemoveHandler(deps),

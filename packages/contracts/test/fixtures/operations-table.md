@@ -40,6 +40,7 @@
 | `github_installations.verify` | `/v1/github_installations/verify` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `github_installations.link` | `/v1/github_installations/link` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `repositories.list` | `/v1/repositories/list` | F5 | ツール | — | 読む（read） |
+| `repositories.get` | `/v1/repositories/get` | F5 | ツール | — | 読む（read） |
 | `repositories.add` | `/v1/repositories/add` | F5 | ツール | — | 書く（manage、全部か無か） |
 | `repositories.update` | `/v1/repositories/update` | F5・F38 | ツール | — | 書く（manage） |
 | `repositories.remove` | `/v1/repositories/remove` | F5 | ツール | — | 書く（manage） |

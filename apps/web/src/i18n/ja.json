@@ -291,7 +291,7 @@
       "inference_not_allowed": "このモデルの利用方法は使えません",
       "currency_mismatch": "利用額と上限額の通貨が違います",
       "local_readonly": "Issue の実行の会話は閲覧のみできます",
-      "local_machine_read_only": "この開発コンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
+      "local_machine_read_only": "このndfコンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
       "question_closed": "この質問は、PC のターミナルで先に回答したか、閉じられています",
       "input_closed": "この回答は、渡せなかったか、すでに取り下げられています",
       "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
@@ -502,7 +502,8 @@
         "openLogin": "準備の画面を開く",
         "interrupted": {
           "stop": "セッションの停止で中断しました。続きから再開できます",
-          "lost": "実行していたプロセスが途中で終わり、中断しました。続きから再開できます"
+          "lost": "実行していたプロセスが途中で終わり、中断しました。続きから再開できます",
+          "notContinued": "セッションの再開で、続きを始められませんでした"
         },
         "resumeFirst": "セッションが停止しています。続きを実行するには、先にセッションを再開してください",
         "continued": {
@@ -2327,7 +2328,7 @@
       "lastReceived": "最終受信",
       "lastRead": "最終読み込み",
       "readOnly": "Issue の実行の会話は閲覧のみできます",
-      "devContainerReadOnly": "この開発コンテナの会話は表示のみです。画面から送信と回答もするには、PC（{{machine}}）のターミナルで次のコマンドを 1 回実行してください",
+      "devContainerReadOnly": "このndfコンテナの会話は表示のみです。画面から送信と回答もするには、PC（{{machine}}）のターミナルで次のコマンドを 1 回実行してください",
       "empty": "まだ発言がありません",
       "older": "以前のメッセージを読み込む",
       "olderFailed": "以前のメッセージを読み込めませんでした",
@@ -2703,6 +2704,7 @@
       "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、待機中に表示されます",
       "unread": "このセッションのキューか実行を取得できませんでした。ここに無い Issue があるかもしれません。次の読み取りで、もう一度試します",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
+      "beforeResume": "セッションを再開しました。次の読み取りまで、停止したときの状態を表示しています",
       "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
       "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
@@ -3024,17 +3026,23 @@
         "removingValue": "削除中",
         "add": "追加"
       },
-      "containers": "コンテナ",
+      "containers": "ndfコンテナ",
+      "containersLead": "nd-factory で会話を扱うコンテナです。新しいセッションごとに自動で作成されるものと、自分で作成して設定したものがあります。",
+      "ownContainer": "自分で作成",
       "containersNone": "セッションを開始すると、自動で作成されます",
-      "containersCount_one": "収集元 {{count}} 件",
-      "containersCount_other": "収集元 {{count}} 件",
+      "containersSummary": "{{total}} 件 ・ うち自分で作成 {{own}} 件",
       "devContainers": {
-        "title": "開発コンテナ",
-        "summary": "会話を表示中 {{shown}} ・ 未設置 {{notInstalled}}",
-        "none": "Claude Code の入った開発コンテナはありません",
+        "title": "その他のコンテナ",
+        "summary": "未設定 {{total}} 件",
+        "none": "Claude Code の入った、未設定のコンテナはありません",
         "notReported": "PC からまだ届いていません",
         "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを最新のバージョンに更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
-        "lead": "このPCで、自分で作成した開発コンテナです。コンテナを再作成せずに、中の Claude Code の会話を表示できます。",
+        "lead": "このPCで、自分で作成したコンテナです。設定すると「ndfコンテナ」になり、nd-factory で会話を扱えます。コンテナの再作成は不要です。",
+        "steps": {
+          "read": "「会話を表示する」を押すと「ndfコンテナ」になり、中の Claude Code の会話を読めます。",
+          "send": "続けて、PC のターミナルで次のコマンドを 1 回実行すると、画面からの送信と回答もできます（nd ランタイムが古いときは、先に最新のバージョンに更新してください）。",
+          "sendAllowed": "このPCでは許可済みなので、画面からの送信と回答もできます。"
+        },
         "states": {
           "not_installed": "起動中 ・ 会話は表示していません",
           "shown": "起動中 ・ 会話を表示しています",
@@ -3045,14 +3053,15 @@
         },
         "missing": "一覧に無いコンテナがあるとき",
         "missingHelp": "Claude Code の無いコンテナと、自分のものと確認できないコンテナは表示しません。PC で `nd-runtime dev-containers` を実行すると、理由を確認できます。",
+        "stoppedChosen": "停止中 ・ 起動すると表示を続けます",
         "shownCount": "起動中 ・ 会話 {{count}} 件を表示中",
         "shownNone": "起動中 ・ 会話はまだありません。次の発言から表示します",
         "canSend": "送信できます",
         "viewOnly": "表示のみ",
         "show": "会話を表示する",
         "hide": "表示を終了する",
-        "showRequested": "PC に表示の開始を伝えました",
-        "hideRequested": "PC に表示の終了を伝えました",
+        "showRequested": "PC に表示の開始を伝えました。このコンテナは「ndfコンテナ」に表示します",
+        "hideRequested": "PC に表示の終了を伝えました。このコンテナは「その他のコンテナ」に戻ります",
         "requested": {
           "show": "準備しています…（終わらないときは、nd ランタイムを最新のバージョンに更新し、PC が一時停止中でないかを確認してください）",
           "hide": "表示を終了しています…"
@@ -3128,8 +3137,8 @@
       "lead": "NDF の設定のうち、選んだ場所で今効いている値と、その値を決めたスコープです。行を開くと変更できます。リポジトリの値は、Pull Request で変更します。",
       "place": "表示する場所",
       "pcOnly": "PC だけ",
-      "sessionPlace": "セッション: {{name}}",
-      "devPlace": "開発コンテナ: {{name}}",
+      "sessionPlace": "ndfコンテナ: {{name}}",
+      "devPlace": "ndfコンテナ（自分で作成）: {{name}}",
       "scope": "スコープ",
       "scopes": {
         "default": "既定",

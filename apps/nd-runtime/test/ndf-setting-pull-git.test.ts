@@ -56,6 +56,8 @@ let root: string;
 const run = async (file: string, args: readonly string[], more: Record<string, string> = {}, input = ""): Promise<{ code: number; out: string; err: string }> =>
   await new Promise((resolve) => {
     const child = execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), GIT_CONFIG_NOSYSTEM: "1", ROOT: root, ...more } }, (error, out, err) => resolve({ code: error === null ? 0 : Number(error.code), out, err }));
+    // 標準入力を読まずに終わるコマンドでは、書き込みが EPIPE になる。成否は終了コードで見る
+    child.stdin?.on("error", () => {});
     child.stdin?.end(input);
   });
 const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };

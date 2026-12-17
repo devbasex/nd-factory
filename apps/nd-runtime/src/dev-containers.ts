@@ -261,8 +261,8 @@ export async function devContainersInputCommand(dir: string, input: boolean, io:
   await writeDevContainerChoices(dir, { ...(await readDevContainerChoices(dir)), input });
   io.out(
     input
-      ? "開発コンテナの会話への、画面からの送信と回答を許可しました。止めるには dev-containers input off を実行してください"
-      : "開発コンテナの会話への、画面からの送信と回答を止めました。会話の表示は続けます",
+      ? "自分で作成したコンテナの会話への、画面からの送信と回答を許可しました。止めるには dev-containers input off を実行してください"
+      : "自分で作成したコンテナの会話への、画面からの送信と回答を止めました。会話の表示は続けます",
   );
   return 0;
 }
@@ -321,7 +321,7 @@ export async function devContainersCommand(dir: string, add: string | null, io: 
   // 調べている間に input を打たれていることがあるので、書く直前に読む
   const { input } = await readDevContainerChoices(dir);
   await writeDevContainerChoices(dir, { added, rechecked_at: (over.nowMs ?? createClock().epochMs)(), input });
-  io.out("画面に出す開発コンテナ:");
+  io.out("画面に出すコンテナ（設定の「所有PC」の「ndfコンテナ」か「その他のコンテナ」）:");
   if (found.listed.length === 0) io.out("  （なし）");
   for (const { name, state } of found.listed) io.out(`  ${name}: ${STATE_LABELS[state]}`);
   io.out("画面に出さないコンテナ（この一覧は PC の中だけに出し、サービスへは送りません）:");

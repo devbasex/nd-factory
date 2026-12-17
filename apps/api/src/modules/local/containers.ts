@@ -52,7 +52,7 @@ const readContainer = async (db: Db, machineId: string, sessionId: string): Prom
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "push" | "continued_run" | "dismissed_runs">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "push" | "continued_run" | "dismissed_runs" | "resumed_at">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -65,7 +65,7 @@ const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactI
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない
-function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "push" | "continued_run">, now: string): HandlerOutput {
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "push" | "continued_run" | "resumed_at">, now: string): HandlerOutput {
   // push の間に別の指示を出すと、push の知らせは受けない。終わっていても、同じコミットの push はやり直せる
   const interrupted = row.instruction === "push" && row.push !== undefined ? { push: { ...row.push, state: "failed" as const, problem: { code: "push_failed" as const, text: "" } } } : {};
   const run = row.instruction === "run" && row.continued_run !== undefined ? { continued_run: { ...row.continued_run, state: "failed" as const, problem: { code: "run_not_started" as const, text: "" }, at: now } } : {};
@@ -120,7 +120,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, repository_facts, consultation, push, continued_run, dismissed_runs, state, step, problem, unsaved, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, repository_facts, consultation, push, continued_run, dismissed_runs, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -131,6 +131,7 @@ function listHandler(deps: LocalDeps): Handler {
       consultation: consultation === undefined ? null : { ...consultation, push: push ?? null },
       continued_run: continued_run ?? null,
       dismissed_runs: dismissed_runs ?? [],
+      ...(resumed_at === undefined ? {} : { resumed_at }),
       state,
       step,
       problem,
@@ -252,7 +253,8 @@ const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: can.teamId }, can.repository, row.consultation === undefined ? item.secret_ids : [], deps.isPrivateRepository);
   if (!secrets.ok) return refuse(409, secrets.reason);
   // 止めている間にプロジェクトのチームが移ることがある
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: secrets.ids }, ctx.clock.iso());
+  const now = ctx.clock.iso();
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: secrets.ids, resumed_at: now }, now);
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 

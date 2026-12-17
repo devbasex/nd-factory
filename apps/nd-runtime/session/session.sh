@@ -17,13 +17,30 @@ supervisor_name() {
   if [ "$code" = 2 ]; then echo queue; else echo supervisor; fi
 }
 # 停止で止めた実行を、最終更新と一緒に runs-interrupted へ残す。画面が、人が止めたものと見分けて「中断」と出す（session-queues.ts）。
-# runs-stopping は、止める前に書く番号。書き終えるまで残すので、途中で読んでも打ち切られても見分けられる。まだ動いている実行があれば、次の起動で残す
+# runs-stopping は、止める前に書く番号。書き終えるまで残すので、途中で読んでも打ち切られても見分けられる。まだ動いている実行があれば、次の起動で残す。
+# runs-to-continue は、次の再開で続ける実行。止まりを確かめる前に落ちたもの（lost）も、人が止めたのではないので続ける
 settle_stopping() {
   local file="$work/.nd/runs-stopping" status names
   [ -s "$file" ] || return 0
   names=$(jq -cs 'map(.name)' "$file") && status=$(ndf run --status) || return 0
+  jq -c --argjson names "$names" '.items[] | select((.result | IN("stopped_by_user", "lost")) and (.name | IN($names[]))) | {name, updated_at}' <<< "$status" >> "$work/.nd/runs-to-continue" || return 0
   jq -c --argjson names "$names" '.items[] | select(.result == "stopped_by_user" and (.name | IN($names[]))) | {name, updated_at}' <<< "$status" >> "$work/.nd/runs-interrupted" || return 0
   jq -e --argjson names "$names" 'any(.items[]; .result == "running" and (.name | IN($names[])))' <<< "$status" > /dev/null || rm -f "$file"
+}
+# 停止の手順で区切った実行を、止まった工程から続ける。その後に動いたものと、終わったものは続けない。始められなければ、理由を runs-interrupted に残す
+continue_stopped() {
+  local file="$work/.nd/runs-to-continue" status runs run number problem
+  [ -s "$file" ] || return 0
+  status=$(ndf run --status) && runs=$(jq -c --slurpfile stopped "$file" '.items[] | select(.result | IN("stopped_by_user", "lost")) | {name, updated_at} | select(IN($stopped[]))' <<< "$status") || return 0
+  while IFS= read -r run; do
+    [ -n "$run" ] || continue
+    number=$(jq -r '.name | ltrimstr("#")' <<< "$run")
+    with_secrets ndf run "$number" --detach > "$work/.nd/run.log" 2>&1 < /dev/null && continue
+    problem=$(tail -n 1 "$work/.nd/run.log" | jq -r '.cause.detail // empty' 2> /dev/null || true)
+    [ -n "$problem" ] || problem=$(tail -c 800 "$work/.nd/run.log")
+    jq -c --arg problem "$problem" '. + {$problem}' <<< "$run" >> "$work/.nd/runs-interrupted"
+  done <<< "$runs"
+  rm -f "$file"
 }
 # 中継（ndf relay）の運用上限の、上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替えるよう、これより大きければ下げる
 context_limit_max=350000
@@ -525,6 +542,7 @@ $cloud"
     with_secrets ndf "$supervisor" --resume --detach > "$work/.nd/queue.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
     rm -f "$work/.nd/queue-paused"
   fi
+  continue_stopped
   ;;
 
 # 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す

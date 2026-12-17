@@ -35,6 +35,8 @@ const sessionContainer = z.strictObject({
   continued_run: continuedRun.nullable(),
   // 「承認待ち・問い合わせ」から外した実行
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX),
+  // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
+  resumed_at: at.optional(),
   // 今進めている段階か、失敗した段階
   step: sessionStep.nullable(),
   // 失敗の種類と、コマンドの出力の末尾

@@ -94,6 +94,7 @@ import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.js
 import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.update.json";
 import sharedDocumentPlacesUpdate from "@nd-factory/contracts/generated/dummy/shared_document_places.update.json";
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
+import repositoriesGet from "@nd-factory/contracts/generated/dummy/repositories.get.json";
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
 import repositoriesUpdate from "@nd-factory/contracts/generated/dummy/repositories.update.json";
@@ -190,6 +191,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "github_installations.start": githubInstallationsStart as DummyDoc,
   "github_installations.verify": githubInstallationsVerify as DummyDoc,
   "github_installations.link": githubInstallationsLink as DummyDoc,
+  "repositories.get": repositoriesGet as DummyDoc,
   "repositories.list": repositoriesList as DummyDoc,
   "repositories.add": repositoriesAdd as DummyDoc,
   "repositories.update": repositoriesUpdate as DummyDoc,

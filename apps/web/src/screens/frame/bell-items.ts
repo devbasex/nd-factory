@@ -40,7 +40,7 @@ type BellAbout =
   | { type: "browser"; approval: BrowserApproval }
   // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null
   | { type: "failure"; reason: string | null; run: WaitingRun | null }
-  | { type: "interrupted"; cause: "stop" | "lost"; run: WaitingRun | null }
+  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null }
   | { type: "login" };
 
 export type BellItem = {
@@ -174,7 +174,7 @@ function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellConte
 }
 
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
-  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since }): BellItem[] => {
+  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, continueProblem }): BellItem[] => {
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
     const run = container === undefined || issue === null || since === null || !isSessionRun(repo ?? "-", container.repository) ? null : { issue, updatedAt: since, step };
     // 外した実行。もう一度動けば最終更新が進むので、また並ぶ。dismissed_runs は、前の版が端末に残した写しには無い
@@ -193,7 +193,7 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
         to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
         sessionKey: found.key,
         place: placeOf(found),
-        about: interrupted === null ? { type: "failure", reason, run } : { type: "interrupted", cause: interrupted, run },
+        about: interrupted === null ? { type: "failure", reason, run } : { type: "interrupted", cause: interrupted, continueProblem, run },
       },
     ];
   });

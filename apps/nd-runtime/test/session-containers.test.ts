@@ -1000,6 +1000,24 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
+  it("再開したセッションのキューは、止まる前と同じ値でも送り直す（#932）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set(NAMES.container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const runner: CommandRunner = async (args, opts) => (args[0] === "exec" && args.includes("supervisor") ? ok(JSON.stringify({ items: [], metrics: { status_version: 1, state: "running", repos: ["/work/web"] } })) : docker.runner(args, opts));
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const sent = () => server.heartbeats.filter((beat) => beat.queues !== undefined).length;
+    await h.runUntil(() => sent() === 1);
+    await h.runFor(180_000);
+    expect(sent()).toBe(1);
+    server.sessionInstructions = [instruction({ generation: 2 })];
+    await h.runUntil(() => sent() === 2);
+    expect(server.invalid).toBe(0);
+  });
+
   it("nd ランタイムを起動すると、動いているサイドカーの上限を合わせ、その後に増えた強制終了をログに残す（#930）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const docker = fakeDocker();
@@ -1648,6 +1666,72 @@ esac
     expect(await run(["stop", "acme/web", "0"], "")).toBe(0);
     expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
     await expect(readFile(join(root, ".nd", "runs-stopping"), "utf8")).rejects.toThrow();
+  });
+
+  describe("stop・start: 停止の手順で区切った実行を、再開で続ける（#932）", () => {
+    const AT = "2026-12-16T12:28:00+00:00";
+    type Status = Record<string, [result: string, updatedAt?: string]>;
+    const prepare = async () => {
+      for (const dir of [join(root, "bin"), join(root, "web"), join(root, ".nd")]) await mkdir(dir, { recursive: true });
+      for (const name of ["sh", "node"]) await writeFile(join(root, "bin", name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+      const ndf = `#!/bin/bash
+case "$*" in
+"relay ls") echo '{"items":[{"name":"session","running":true}]}' ;;
+"run --status") cat "${root}/status.json" ;;
+"run --stop "*) [ ! -e "${root}/after-stop.json" ] || cp "${root}/after-stop.json" "${root}/status.json" ;;
+"run 8 --detach") echo "$*" >> "${root}/ran"; echo '{"status":"stopped","cause":{"kind":"unavailable","detail":"tmux がない"}}'; exit 1 ;;
+"run "*" --detach") echo "$*" >> "${root}/ran" ;;
+*) echo '{"items":[],"metrics":{"state":"paused","repos":[],"runner":null}}' ;;
+esac
+`;
+      await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
+    };
+    const status = (file: string, runs: Status) => writeFile(join(root, file), JSON.stringify({ items: Object.entries(runs).map(([number, [result, updated_at = AT]]) => ({ kind: "issue", name: `#${number}`, result, updated_at })) }));
+    const step = async (...args: string[]) => expect(await run(args, "", undefined, { HOME: root, ND_RELAY: root, ND_SECRETS: join(root, "none") })).toBe(0);
+    const ran = async () => (await readFile(join(root, "ran"), "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
+
+    it("区切った実行だけを 1 回続ける。人が止めた実行と、止まる前に終わった実行は続けない", async () => {
+      await prepare();
+      await status("status.json", { 5: ["stopped_by_user"], 6: ["done"], 7: ["running"], 9: ["running"] });
+      await status("after-stop.json", { 5: ["stopped_by_user"], 6: ["done"], 7: ["stopped_by_user"], 9: ["done"] });
+      await step("stop", "acme/web", "1");
+      expect(await ran()).toEqual([]);
+      await step("start", SES, "acme/web");
+      expect(await ran()).toEqual(["run 7 --detach"]);
+      await step("start", SES, "acme/web");
+      expect(await ran()).toEqual(["run 7 --detach"]);
+    });
+
+    it("止まりを確かめる前にコンテナが止まった実行も、再開で続ける", async () => {
+      await prepare();
+      await status("status.json", { 7: ["running"] });
+      await step("stop", "acme/web", "1");
+      await status("status.json", { 7: ["lost"] });
+      await step("start", SES, "acme/web");
+      expect(await ran()).toEqual(["run 7 --detach"]);
+    });
+
+    it("止めた後に動いて、人が止め直した実行は続けない", async () => {
+      await prepare();
+      await status("status.json", { 7: ["running"] });
+      await status("after-stop.json", { 7: ["stopped_by_user"] });
+      await step("stop", "acme/web", "1");
+      await status("status.json", { 7: ["stopped_by_user", "2026-12-16T13:00:00+00:00"] });
+      await step("start", SES, "acme/web");
+      expect(await ran()).toEqual([]);
+    });
+
+    it("始められなければ理由を残し、ほかの実行とセッションは続ける", async () => {
+      await prepare();
+      await status("status.json", { 7: ["running"], 8: ["running"] });
+      await status("after-stop.json", { 7: ["stopped_by_user"], 8: ["stopped_by_user"] });
+      await step("stop", "acme/web", "1");
+      await status("status.json", { 8: ["stopped_by_user"], 7: ["stopped_by_user"] });
+      await step("start", SES, "acme/web");
+      expect((await ran()).sort()).toEqual(["run 7 --detach", "run 8 --detach"]);
+      const marks = (await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as object);
+      expect(marks.filter((mark) => "problem" in mark)).toEqual([{ name: "#8", updated_at: AT, problem: "tmux がない" }]);
+    });
   });
 
   it("hold: 渡した秒だけ待って終わる", async () => {

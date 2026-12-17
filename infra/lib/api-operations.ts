@@ -80,6 +80,7 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "github_installations.verify",
   "github_installations.link",
   "repositories.list",
+  "repositories.get",
   "repositories.add",
   "repositories.update",
   "repositories.remove",

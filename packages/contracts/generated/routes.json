@@ -225,6 +225,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/repositories/get",
+    "operation": "repositories.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/repositories/add",
     "operation": "repositories.add",
     "endpoint": "user"

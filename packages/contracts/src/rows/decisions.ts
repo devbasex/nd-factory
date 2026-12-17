@@ -226,6 +226,9 @@ export const answerRow = overwriteRow(1, {
   material_digest: sha256Hex.optional(),
   head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   answered_by: answeredBy,
+  // 質問に回答した人の、答えた時点の呼び名。マシンの API の関数は利用者のテーブルを読めないので、答えと一緒に残す（#939）。
+  // 呼び名の無い人の答え・前に書いた行・質問でない答えには無い
+  answered_by_name: z.string().min(1).max(100).optional(),
   answered_at: utcDateTime,
   claimed_generation: z.int().min(0).optional(),
   ndf_event_seqs: z.array(z.int().min(0)).optional(),

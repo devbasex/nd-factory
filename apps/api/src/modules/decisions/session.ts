@@ -4,11 +4,10 @@ import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import { type Id, newId } from "@nd-factory/core/ids";
+import { newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
-import { displayNameOf } from "../teams/seats.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { readMaterial } from "./material.ts";
 import { loadApproval } from "./waiting.ts";
@@ -21,8 +20,10 @@ const ASK_STEP = "ask";
 
 type Open = { readonly open: Loaded<OpenApprovalRow>; readonly approval: Loaded<ApprovalRow> | null };
 
+const openRows = (db: Db, machineId: string): Promise<Loaded<OpenApprovalRow>[]> => loadAll<OpenApprovalRow>(db, openApprovalCodec, `MACHINE#${machineId}`, "OPEN#", "decisions");
+
 async function openApprovals(db: Db, machineId: string): Promise<Open[]> {
-  const rows = await loadAll<OpenApprovalRow>(db, openApprovalCodec, `MACHINE#${machineId}`, "OPEN#", "decisions");
+  const rows = await openRows(db, machineId);
   return await Promise.all(rows.map(async (open) => ({ open, approval: await loadApproval(db, open.row.project_id, open.row.approval_id) })));
 }
 
@@ -111,29 +112,42 @@ async function answeredOf(db: Db, row: ApprovalRow): Promise<Answered | null> {
   return question === undefined ? null : { answer, word, questionId: question.question_id };
 }
 
-/** 答えを、マシンへ渡す指示にする */
-async function instructionOf(db: Db, row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, { answer, word, questionId }: Answered): Promise<ApprovalAnswer> {
+/** 答えを、マシンへ渡す指示にする。利用者のテーブルは読まない（マシンの API の関数に権限が無い）。呼び名の無い行は、利用者の ID で渡す */
+function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, { answer, word, questionId }: Answered): ApprovalAnswer {
   const { answer_id = "", issue, material_digest: digest } = row;
   const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest };
   if (word !== "reply") return { ...place, kind: "approval", word, reason: answer.row.reason ?? null };
-  const by = (await displayNameOf(db, answer.row.answered_by.user_id as Id<"usr">)) || answer.row.answered_by.user_id;
-  return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by: by.slice(0, 100) };
+  const { answered_by, answered_by_name: by = answered_by.user_id } = answer.row;
+  return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by };
 }
 
-/** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す */
+/** 1 件の依頼の答え。渡す答えが無ければ null。渡すときは、渡し中にしてから返す */
+async function deliverAnswer(db: Db, open: OpenApprovalRow, log: Logger): Promise<ApprovalAnswer | null> {
+  const approval = await loadApproval(db, open.project_id, open.approval_id);
+  const origin = approval?.row.origin;
+  if (approval === null || origin === undefined || !undelivered(approval.row)) return null;
+  const answered = await answeredOf(db, approval.row);
+  if (answered === null) return null;
+  if (approval.row.delivery === "pending") {
+    const next: ApprovalRow = { ...approval.row, delivery: "delivering" };
+    if (!(await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" })], log)).ok) return null;
+  }
+  return instructionOf(approval.row, origin, answered);
+}
+
+/** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す。作れない答えは飛ばし、ほかの答えを止めない（次のハートビートがまた知らせる） */
 async function approvalAnswers(db: Db, machineId: string, log: Logger): Promise<ApprovalAnswer[]> {
   const out: ApprovalAnswer[] = [];
-  for (const { approval } of await openApprovals(db, machineId)) {
-    const origin = approval?.row.origin;
-    if (approval === null || origin === undefined || !undelivered(approval.row)) continue;
-    const answered = await answeredOf(db, approval.row);
-    if (answered === null) continue;
-    if (approval.row.delivery === "pending") {
-      const next: ApprovalRow = { ...approval.row, delivery: "delivering" };
-      if (!(await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" })], log)).ok) continue;
+  const failures: { approval_id: string; error: string }[] = [];
+  for (const { row } of await openRows(db, machineId)) {
+    try {
+      const answer = await deliverAnswer(db, row, log);
+      if (answer !== null) out.push(answer);
+    } catch (error) {
+      failures.push({ approval_id: row.approval_id, error: error instanceof Error ? error.name : "unknown" });
     }
-    out.push(await instructionOf(db, approval.row, origin, answered));
   }
+  if (failures.length > 0) log.error("マシンへ渡す答えを作れない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
   return out.slice(0, APPROVAL_ANSWERS_MAX);
 }
 

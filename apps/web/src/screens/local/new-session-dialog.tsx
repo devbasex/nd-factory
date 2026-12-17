@@ -46,6 +46,29 @@ function useMachineAuths(client: RouteClient<"R2">, machineIds: readonly string[
   return (machineId) => (read?.key === key ? (read.auths.get(machineId) ?? "unknown") : "reading");
 }
 
+// 選んだリポジトリを公開とみなすか。読んでいる間だけ null で、読めなければ公開とみなす
+function usePublicRepository(client: RouteClient<"R2">, projectId: string | undefined, repository: string, online: boolean): boolean | null {
+  const [read, setRead] = useState<{ projectId: string; repository: string; isPrivate: boolean } | null>(null);
+  const asks = online && projectId !== undefined && repository !== "";
+  useEffect(() => {
+    if (!asks) return;
+    let alive = true;
+    const settle = (isPrivate: boolean) => alive && setRead({ projectId, repository, isPrivate });
+    void client.call("repositories.get", [{ project_id: projectId, repository }]).then(
+      (reply) => {
+        const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+        settle(first?.ok === true && first.item.private);
+      },
+      () => settle(false),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, asks, projectId, repository]);
+  if (!asks) return true;
+  return read?.projectId === projectId && read.repository === repository ? !read.isPrivate : null;
+}
+
 export type NewSessionDialogProps = {
   open: boolean;
   onClose: () => void;
@@ -88,6 +111,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const createTeam = teamId ?? owned[0]?.team_id ?? null;
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
+  const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
   const secrets = useSecretChoice(client, project?.project_id, repo, online);
 
   const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
@@ -132,8 +156,18 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
                 {t("local.start.repository")}: {repo}
               </p>
             )}
+            {repo !== "" && publicRepository === true ? (
+              <p className="nd-note" data-part="public-note">
+                {t("local.start.publicNote")}
+              </p>
+            ) : null}
           </>
         )}
+        {known.ndf === false ? (
+          <p className="nd-note" data-part="ndf-missing">
+            {t("local.start.ndfMissing")}
+          </p>
+        ) : null}
         {existing === null ? null : (
           <div className="nd-existing" role="status" data-part="existing-session" data-existing={existing.kind}>
             <p>{t(`local.start.existing.${existing.kind}.note`, { name: nameOf(existing.container) })}</p>
@@ -145,11 +179,6 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
             <Link className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: createTeam })}?item=projects&new=1`} onClick={onClose}>
               {t("local.start.createProject")}
             </Link>
-          </p>
-        ) : null}
-        {known.ndf === false ? (
-          <p className="nd-note" data-part="ndf-missing">
-            {t("local.start.ndfMissing")}
           </p>
         ) : null}
         <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
@@ -194,9 +223,6 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
           </p>
         ) : null}
         {secrets.part}
-        <p className="nd-note" data-part="public-note">
-          {t("local.start.publicNote")}
-        </p>
         <ActionNotes action={action} online={online} />
         <AskDialog action={action} />
       </div>

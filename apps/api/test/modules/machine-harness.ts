@@ -13,6 +13,8 @@ import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
+import { MACHINE_API_GRANTS, type TableGrants } from "../../../../packages/contracts/test/fixtures/machine-tables.ts";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 
 // エンドポイント machine と WebSocket の $connect のテストが共有する道具。端末キーの代わりに WebCrypto の P-256 のキーを作り、本物の proof を組む。
@@ -68,6 +70,8 @@ export function fakeConnections(): FakeConnections {
 
 export type Env = {
   readonly table: FakeTable;
+  // 人の操作を受ける api-fn の Db。deps.db と同じ表を、権限で絞らずに触る
+  readonly userDb: Db;
   readonly deps: MachineEndpointDeps;
   readonly localDeps: LocalDeps;
   readonly connections: FakeConnections;
@@ -98,8 +102,13 @@ export function machineRowOf(key: KeyPair, secret: string, over: Partial<Machine
   };
 }
 
+// 持ち主の呼び名（ownerNameOf）が読む範囲。スタックは許していないので、本番では呼び名が空か無しになり、要求は通る。
+// 呼び名が入った応答の形を見るテストだけが、grants に渡す
+export const OWNER_NAME_GRANTS: TableGrants = { users: ["GetItem"] };
+
+// 表は、スタックがマシンの API の関数に許した範囲でだけ触れる（外れると本番と同じく 503 になる）。grants は、許す範囲を足すテストだけが渡す。
 // 状態 pending のマシンの行（登録の token と端末キーのフィンガープリントを結んだもの）と持ち主の行を置いた環境
-export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps> } = {}): Promise<Env> {
+export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps>; grants?: TableGrants } = {}): Promise<Env> {
   const table = fakeTable();
   const key = await makeKey();
   const secret = newTokenSecret();
@@ -127,14 +136,14 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     responseChain: null,
     release: null,
     connections,
-    db,
+    db: grantedDb(db, { ...MACHINE_API_GRANTS, ...over.grants }),
     clock: createClock(() => clock.ms),
     logFor: (context) => createLogger(context, () => {}),
     socketUrl: SOCKET_URL,
     webOrigin: WEB_ORIGIN,
   };
   const localDeps: LocalDeps = { connections, ...over.local };
-  const built: Env = { table, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), approvalMachineRoutes), key, secret, clock, afterMachineRead: null };
+  const built: Env = { table, userDb: db, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), approvalMachineRoutes), key, secret, clock, afterMachineRead: null };
   env.current = built;
   return built;
 }

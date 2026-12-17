@@ -132,7 +132,7 @@ function runEntry(run: QueueRun): QueueEntry {
     title: run.title ?? null,
     group: known?.group ?? "other",
     state: known === undefined ? { text: run.result } : { key: known.key },
-    reason: run.reason,
+    reason: run.continue_problem ?? run.reason,
     position: run.position ?? null,
     waits: [],
     run,
@@ -155,7 +155,7 @@ function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
 
 /**
  * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中と前工程待ちは並び順に並べる。halted は、セッションのコンテナが
- * 止まっているか（session-list.ts の isHalted）。帯・パネル・「承認待ち・問い合わせ」の一覧は、どれもここで決めた組と状態を使う
+ * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の一覧は、どれもここで決めた組と状態を使う
  */
 export function queueView(queue: SessionQueue, halted = false): QueueView {
   const paused = queue.state !== null && PAUSED_STATES.has(queue.state);
@@ -185,7 +185,7 @@ export function queueCounts(queue: SessionQueue | null, halted = false): { appro
 }
 
 /** 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は実行の最終更新 */
-export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & { machine_id: string; session_id: string; repo: string | null; step: string | null; since: string | null };
+export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & { machine_id: string; session_id: string; repo: string | null; step: string | null; since: string | null; continueProblem: string | null };
 
 /**
  * そのキューの、失敗したか中断して人の対処を待つ Issue。halted は queueView と同じ。Issue が閉じたか PR がマージされたものは除く
@@ -204,6 +204,7 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted =
     interrupted: entry.interrupted,
     step: entry.run === null ? null : (stepNow(entry.run)?.label ?? null),
     since: entry.run?.updated_at ?? null,
+    continueProblem: entry.run?.continue_problem ?? null,
   }));
 }
 
@@ -223,9 +224,9 @@ export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
 }
 
 /** 進みが見えるよう、パネルを初めから開いておくか。動いている・人を待つ実行か、動いているキューの待ちがあるとき */
-export function isQueueActive(queue: SessionQueue | null): boolean {
+export function isQueueActive(queue: SessionQueue | null, halted = false): boolean {
   if (queue === null) return false;
-  const { groups, paused } = queueView(queue);
+  const { groups, paused } = queueView(queue, halted);
   return groups.running.length > 0 || groups.approval.length > 0 || (queue.state !== null && !paused && groups.waiting.length + groups.blocked.length > 0);
 }
 

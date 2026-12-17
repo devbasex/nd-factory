@@ -58,6 +58,12 @@ describe("ja の文言の言葉（#690）", () => {
     expect(keys(ja).flatMap((key) => retiredWordsIn(text(key)).map((hit) => `${key}: ${hit}`))).toEqual([]);
   });
 
+  it("所有PC のコンテナは「ndfコンテナ」と「その他のコンテナ」で出し、英語にも古い名前が残らない（#931）", () => {
+    expect([t("settings.machines.containers"), t("settings.machines.devContainers.title")]).toEqual(["ndfコンテナ", "その他のコンテナ"]);
+    expect([en.settings.machines.containers, en.settings.machines.devContainers.title]).toEqual(["ndf containers", "Other containers"]);
+    expect(JSON.stringify(en)).not.toMatch(/dev containers?\b/i);
+  });
+
   it("オーナーが決めた名前で出す", () => {
     expect([t("screens.team.roles.owner"), t("settings.team.roles.owner")]).toEqual(["オーナー", "オーナー"]);
     expect([t("screens.projectNew.github.title"), t("settings.team.github"), t("screens.setup.steps.github.title")]).toEqual(["GitHub App 連携", "GitHub App 連携", "GitHub App 連携"]);
