@@ -19,8 +19,6 @@ covers:
   - "apps/web/src/screens/me-ndf-auths.tsx"
   - "apps/web/src/screens/shared/runtime-update.tsx"
   - "apps/web/src/screens/shared/dev-container-input.tsx"
-  - "apps/api/test/modules/session-clouds.test.ts"
-  - "apps/nd-runtime/test/client.test.ts"
 ---
 # 手元のマシンと nd ランタイム
 
