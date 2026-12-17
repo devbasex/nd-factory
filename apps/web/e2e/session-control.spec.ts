@@ -24,7 +24,7 @@ const container = (over: Record<string, unknown>) => ({
   problem: null,
   unsaved: null,
   name: null,
-  repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [],
+  short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [],
   consultation: null,
   created_at: "2026-01-02T23:00:00.000Z",
   updated_at: new Date(Date.now() + (rewritten += 1)).toISOString(),
@@ -157,4 +157,42 @@ test("一覧の行からも、停止・再開・削除ができる", async ({ pa
   await row.getByRole("button", { name: "再開" }).click();
   await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/${SES}$`));
   expect(["stop", "delete", "resume"].map((name) => sent(world, name).length)).toEqual([1, 1, 1]);
+});
+
+test("見出しの「名前」から名前を変えると見出しと一覧に出て、「自動に戻す」で戻せる。短いセッション ID は見出しと一覧に出て、検索・コマンドで S12 と入れると移れる（#989）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { short_id: 12 });
+  const head = page.locator(".nd-local-head");
+  await expect(head.getByRole("button", { name: "短いセッション ID S12 をコピー" })).toHaveText("S12", { timeout: 10_000 });
+
+  // 止めたセッションも、マシンへの指示なしに変えられる
+  become(world, { short_id: 12, state: "stopped" });
+  await head.getByRole("button", { name: "名前", exact: true }).click();
+  await head.getByLabel("セッションの名前").fill("ログインの改善");
+  world.replies["session_containers.rename"] = { ok: true, item: { session_id: SES, state: "stopped" } };
+  become(world, { short_id: 12, state: "stopped", name: "ログインの改善" });
+  await head.getByRole("button", { name: "名前を保存" }).click();
+  await expect(head.locator('[data-part="note"]')).toHaveText("名前を変更しました");
+  await expect.poll(() => sent(world, "rename")).toEqual([{ machine_id: MACHINE, session_id: SES, name: "ログインの改善" }]);
+  await expect(head.locator("h1")).toHaveText("ログインの改善");
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
+    await expect(row.locator(".nd-session-name")).toHaveText("ログインの改善", { timeout: 10_000 });
+    // 止めたセッションは畳んだ停止中の中にある
+    await expect(row.locator(".nd-short-id")).toHaveText("S12");
+  }
+
+  // 自動に戻す
+  become(world, { short_id: 12, state: "stopped" });
+  await head.getByRole("button", { name: "自動に戻す" }).click();
+  await expect.poll(() => sent(world, "rename").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, name: null });
+  await expect(head.locator("h1")).not.toHaveText("ログインの改善", { timeout: 10_000 });
+
+  // 検索・コマンドで短いセッション ID を入れると、そのセッションへ移る
+  await page.goto("/me");
+  await page.getByRole("button", { name: "検索・コマンド" }).click();
+  await page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" }).fill("S12");
+  await expect(page.getByRole("listbox", { name: "候補" }).getByRole("option", { selected: true })).toContainText("S12");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
 });

@@ -38,13 +38,10 @@
       "createProject": "Create a project in {{team}}"
     },
     "bell": {
-      "name": "Notifications",
-      "title": "Waiting for you",
       "waiting_one": "{{count}} item waiting for you",
       "waiting_other": "{{count}} items waiting for you",
       "unread": "Not loaded",
       "unreadList": "Items waiting for you are not loaded. They load once you are connected",
-      "empty": "Nothing is waiting for you",
       "where": "{{session}} · {{machine}}",
       "kinds": {
         "approval": "Approval",
@@ -434,6 +431,7 @@
         "other": "Approval",
         "issueRequest": "Issue request",
         "release": "Release confirmation",
+        "releasePull": "Release pull request merge approval",
         "ask": "Question"
       },
       "actions": {
@@ -473,6 +471,7 @@
         "design": "Work on this issue does not start until you answer",
         "merge": "This change is not merged until you answer",
         "release": "The release does not go out until you answer",
+        "releasePull": "The release pull request is not merged to production until you answer",
         "other": "The work behind this request does not continue until you answer",
         "issueRequest": "The issue is not created until you answer",
         "ask": "Only the work behind this question is stopped. The conversation can continue",
@@ -527,6 +526,7 @@
         "asked": "Asked the conversation to fix it",
         "markedDone": "Marked as handled",
         "markDoneNote": "Marking it as handled does not change the issue, the pull request or the NDF record. It comes back if it fails again for a different reason",
+        "markDoneChanged": "Not marked as handled: the reason for this failure changed after it was shown, or it is no longer in the queue on the machine. The list was reloaded. Check what it shows now and press again",
         "again": {
           "stopped": "You continued the run, but it stopped again. Stopped at:",
           "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
@@ -577,6 +577,8 @@
         "pulls": "Pull requests included",
         "head": "Head commit",
         "into": "Merge target",
+        "version": "Version",
+        "onGithub": "What to do on GitHub",
         "deploysChecked": "Staging results",
         "risks": "Unverified risks",
         "reask": "Why approval was requested again",
@@ -651,7 +653,8 @@
         "design": "Decide whether coding can start with this design.",
         "merge": "Decide whether this change can be merged to production.",
         "other": "Decide whether this step can go ahead.",
-        "release": "Decide whether to release with these contents.",
+        "release": "Decide whether to release this version.",
+        "releasePull": "Decide whether this release pull request can be merged to production.",
         "ask": "Answer the question to decide how the conversation continues."
       },
       "tabs": {
@@ -2752,6 +2755,7 @@
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
+      "releaseName": "Release ({{name}})",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
@@ -2784,7 +2788,7 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
-        "conditions_one": "{{count}} things to check",
+        "conditions_one": "{{count}} thing to check",
         "conditions_other": "{{count}} things to check",
         "answer": "Answer"
       },
@@ -2940,6 +2944,16 @@
         "body": "This deletes the containers and the work in them, and cannot be undone. A session whose unsaved changes differ from the counts shown here is kept.",
         "unsaved": "Sessions with unsaved changes that will also be deleted: {{count}}. The following changes will be lost."
       }
+    },
+    "rename": {
+      "menu": "Name",
+      "label": "Session name",
+      "save": "Save name",
+      "auto": "Use automatic title",
+      "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
+      "saved": "Name changed",
+      "automatic": "Switched back to the automatic title",
+      "copyShortId": "Copy short session ID {{id}}"
     }
   },
   "externalLink": {

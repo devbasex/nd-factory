@@ -47,9 +47,9 @@ describe("消した問いの操作", () => {
 });
 
 describe("見本", () => {
-  it("approvals.get の normal は、設計の承認を先頭に、起票の依頼・本番へのマージの承認・リリースの確認・ndf ask の質問を持つ", () => {
+  it("approvals.get の normal は、設計の承認を先頭に、起票の依頼・本番へのマージの承認・リリースの確認・ndf ask の質問・リリースの PR のマージの承認を持つ", () => {
     const [first, ...rest] = normalOf("approvals.get");
     expect(first).toMatchObject({ gate: "design", state: "waiting" });
-    expect(rest.map((item) => item["gate"])).toEqual(["issue_request", "merge", "release", "ask"]);
+    expect(rest.map((item) => item["gate"])).toEqual(["issue_request", "merge", "release", "ask", "release_pull"]);
   });
 });

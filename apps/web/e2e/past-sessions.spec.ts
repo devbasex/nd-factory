@@ -13,7 +13,7 @@ const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOStri
 const sesOf = (n: number) => `ses_01935b4e-7c2a-7d10-8f3e-00000000e41${n}`;
 
 const container = (n: number, days: number, over: Record<string, unknown> = {}) => ({
-  machine_id: MACHINE, session_id: sesOf(n), project_id: PROJECT, repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null,
+  machine_id: MACHINE, session_id: sesOf(n), project_id: PROJECT, repository: "acme/web", branch: null, name: null, short_id: n, repository_facts: null, consultation: null,
   continued_run: null, dismissed_runs: [], dismissed_items: [], state: "stopped", step: null, problem: null, unsaved: null, created_at: ago(days), updated_at: ago(days), ...over,
 });
 const talk = (id: string, n: number, days: number) => sessionRow({ container_id: sesOf(n), place: { name: "web" }, place_state: "stopped", session_id: id, title: id, started_at: ago(days), last_chunk_at: ago(days) });
@@ -35,6 +35,9 @@ test("古いものは過去のセッションにだけ並び、固定すると�
   await expect(main.locator("[data-local-session]")).toHaveCount(3);
   await expect(side).toHaveCount(2);
   expect(await smallTargets(page)).toEqual([]);
+  // 選ぶ欄・短いセッション ID・「⋯」は、同じ行に並ぶ
+  const topOf = async (name: string) => (await row("old").getByRole("button", { name }).boundingBox())?.y;
+  expect(await topOf("old の操作")).toBe(await topOf("短いセッション ID S2 をコピー"));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await row("old").getByRole("button", { name: "old の操作" }).click();

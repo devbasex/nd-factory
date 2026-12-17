@@ -61,11 +61,12 @@ const failedRun = (reason: string, stepId = "check"): BellItem => ({
   about: { type: "failure", reason, run: { issue: 12, updatedAt: STOPPED_AT, step: "検査する", stepId, reason }, item: null },
 });
 
-function screen(item: BellItem, over: Partial<ContainerRow> = {}) {
+function screen(item: BellItem, over: Partial<ContainerRow> = {}, refused: Record<string, unknown> = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
       calls.push({ name, item: items[0]! });
+      if (Object.hasOwn(refused, name)) return reply([refused[name]]);
       return reply([{ ok: true, item: name === "local_inputs.create" ? { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e763" } : { session_id: SES, state: "running" } }]);
     },
   } as unknown as RouteClient<"R16">;
@@ -117,6 +118,14 @@ describe("リリースの失敗（実行の無い項目）", () => {
     click(buttonNamed(host, "対処済みにする"));
     await until(() => expect(dismissed()).toBe(1));
     expect(calls("session_queue_items.dismiss")).toEqual([expect.objectContaining({ machine_id: PC, session_id: SES, repo: "web", name: "patch", reason: RELEASE_REASON })]);
+  });
+
+  it("「対処済みにする」が断られたら、一覧から外さず、見せた後に理由が変わったか消えたので対処済みにしなかったことと、押し直し方を出す（#1042）", async () => {
+    const { host, calls, dismissed } = screen(release(), {}, { "session_queue_items.dismiss": { ok: false, status: 409, reason: "state_mismatch" } });
+    click(buttonNamed(host, "対処済みにする"));
+    await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe(ja.screens.approvals.detail.markDoneChanged));
+    expect(calls("session_queue_items.dismiss")).toHaveLength(1);
+    expect(dismissed()).toBe(0);
   });
 
   it("止まった時刻を日時で出し、古い失敗だと分かる", () => {

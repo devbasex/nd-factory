@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -27,7 +27,10 @@ const sessionContainer = z.strictObject({
   project_id: idOf("prj"),
   repository: githubRepo,
   branch: branchName.nullable(),
+  // 人が決めた名前（タイトル）。決めていなければ null で、画面は nd ランタイムが決めた会話のタイトルを出す
   name: sessionName.nullable(),
+  // 短いセッション ID の番号（画面と会話では S<番号>）。持ち主ごとの連番で変わらない。付ける前に作ったセッションは、持ち主のマシンの次のハートビートまで null
+  short_id: sessionNumber.nullable(),
   // マシンがクローンして確かめた、NDF の設定の有無とブランチ。まだ知らせていなければ null
   repository_facts: repositoryFacts.nullable(),
   // 相談のセッションなら、そのテーマと最後の push。ふつうのセッションなら null
@@ -62,6 +65,7 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
   repository: "acme/web",
   branch: null,
   name: null,
+  short_id: 0x10 + n,
   repository_facts: null,
   consultation: null,
   continued_run: null,
@@ -80,7 +84,7 @@ const CONTAINERS: SessionContainer[] = [
   container(1, { name: "ログインの改善", repository_facts: { ndf: true, branches: ["main", "feature/login"] } }),
   container(2, { state: "preparing", step: "repository", branch: "feature/login" }),
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
-  container(4, { state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
+  container(4, { state: "stopped", short_id: null, unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
 ];
 const CONSULTING = container(5, { repository: "acme/notes", consultation: { theme_id: THEME, web: false, push: { commit: COMMIT, state: "failed", problem: { code: "push_conflict", text: "" } } } });
 
@@ -155,6 +159,8 @@ const CREATE_FIELDS = z.strictObject({
   secret_ids: secretIds.optional(),
 });
 const NO_FIELDS = z.strictObject({});
+// null で、人の決めた名前を外し、nd ランタイムが決める会話のタイトルへ戻す
+const RENAME_FIELDS = z.strictObject({ name: sessionName.nullable() });
 const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional() });
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional() });
@@ -217,6 +223,14 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result,
     reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
     examples: { normal: [target(4, "resuming")], edge: [] },
+  }),
+  // 名前（タイトル）を変える。マシンへの指示を残さないので、止めたセッションとマシンがつながっていないセッションも変えられる。削除の途中は断る
+  human("session_containers.rename", ["F30"], "session_containers.list", {}, {
+    fields: RENAME_FIELDS,
+    item: itemWith(RENAME_FIELDS, TARGET),
+    sameTarget: ["session_id"],
+    result,
+    examples: { normal: [target(1, "running")], edge: [target(4, "stopped")] },
   }),
   // 保存していないものが見つかると、消さずに list の unsaved で知らせる。人が確かめた unsaved を confirmed に渡すと消す
   human("session_containers.delete", ["F30"], "session_containers.list", {}, {

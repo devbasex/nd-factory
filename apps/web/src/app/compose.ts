@@ -28,6 +28,7 @@ import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
 import { type DeviceProblem, DeviceUnavailable } from "./device-problem.tsx";
+import { forgetKeptDrafts } from "../screens/local/kept-draft.ts";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
@@ -221,11 +222,12 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュも消す
+    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュと、書きかけの文も消す
     forgetMemory() {
       DEVICE_PARTS.forgetDeviceMemory();
       forgetLinkCache(win.sessionStorage);
       forgetGithubFlow(win.sessionStorage);
+      forgetKeptDrafts(win.sessionStorage);
     },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),

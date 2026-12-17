@@ -319,6 +319,16 @@ describe("セッションの承認", () => {
     expect(await answerTo(w, row?.["approval_id"], { answer: "approved" })).toMatchObject({ ok: true });
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "approval", issue: null, word: "approved" })]);
   });
+
+  it("リリースの PR の承認は、リリースの確認と別の区分にし、バージョンと GitHub ですること・PR を資料に残す", async () => {
+    const w = sessionWorld();
+    const told = { version: "2.4.0", on_github: "GitHub で人がマージするのを待っている" };
+    const material: ApprovalMaterial = { ...MATERIAL, summary: null, design_review: null, diff: null, ...told };
+    expect(await w.requestApproval(merging({ issue: null, pr: 19, step: "release_pull", what: "リリースの PR を本番へマージするか", material }))).toBe("recorded");
+    const [row] = await listed(w);
+    expect(row).toMatchObject({ gate: "release_pull", issues: [] });
+    expect(await detail(w, row?.["approval_id"] as string)).toMatchObject({ material: told, pull_request: { url: expect.stringMatching(/\/pull\/19$/) as string } });
+  });
 });
 
 describe("ndf ask の質問（#629）", () => {

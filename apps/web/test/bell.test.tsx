@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { Bell } from "../src/screens/frame/bell.tsx";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
+import { withGivenName } from "../src/screens/local/group-sessions.ts";
+import { askingOf, failuresOf, type QueueRow } from "../src/screens/local/queue-view.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
-import { click, render, unmountAll } from "./support/render.tsx";
+import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
+import { render, unmountAll } from "./support/render.tsx";
 
-// ヘッダーのベル: 自分の対応を待つもの（承認・質問・再ログイン）の決め方と描き方
+// 自分の対応を待つもの（承認・質問・再ログイン）の決め方と、「承認待ち・問い合わせ」の入口の描き方
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -66,6 +68,10 @@ const container = (id: string, over: Partial<ContainerRow> = {}) =>
     ...over,
   }) as unknown as ContainerRow;
 
+/** NDF 12.4.4 のリリースが、本番のブランチを開発のブランチへ戻せずに止まったときの理由の形（src/ndf/domains/run/release.py の _sync_back）。値は作り物 */
+const NDF_RELEASE_REASON =
+  'リリースに失敗した: main を develop へ戻せない（https://github.com/acme/plugins/pull/10。直して同じコマンドを実行し直すと続きから進む）: PR をマージできない: gh: 405 merge conflicts (HTTP 405)\n{"message":"405 merge conflicts","documentation_url":"https://docs.github.com/rest/pulls/pulls#merge-a-pull-request","status":"405"}';
+
 const TEAMS = [{ team_id: "team_a" }];
 const PROJECTS = [
   { project_id: "prj_a", team_id: "team_a" },
@@ -91,6 +97,17 @@ describe("ベルに並べるもの", () => {
       ["approval", "題 apr_1", "work", "acme-pc", "2026-01-02T10:00:00.000Z", `/m/${PC}/c/dev-0/sessions/work?panel=approval&id=apr_1`],
       ["question", null, "ask", "acme-pc", null, `/m/${PC}/c/dev-1/sessions/ask`],
     ]);
+  });
+
+  it("人が変えたセッションの名前を、自動のタイトルより先に出す。承認待ちの一覧も同じ項目を使う（#989）", () => {
+    const SES = "ses_00000000-0000-4000-8000-0000000000e1";
+    const asked = session("ask", "asking", { container_id: SES, place: { name: "web" }, title: "自動のタイトル" } as never);
+    const named = [container(SES, { state: "running", step: null, problem: null, name: "ログインの改善" } as never)];
+    const shown = (containers: ContainerRow[]) =>
+      bellItems(sourceOf([withGivenName(asked, containers)], { containers, approvals: [approval("apr_1", { place: { machine_id: PC, container_id: SES, repository: "acme/web" } } as never)] }))!.map((item) => [item.kind, item.session]);
+    expect(shown(named)).toEqual([["approval", "ログインの改善"], ["question", "ログインの改善"]]);
+    // 自動に戻すと、nd ランタイムのタイトルに戻る
+    expect(shown([{ ...named[0]!, name: null }])).toEqual([["approval", "自動のタイトル"], ["question", "自動のタイトル"]]);
   });
 
   it("端末の許可とブラウザーでの承認を並べ、期限の切れた承認と `ndf run` の会話の印は並べない（#763）", () => {
@@ -182,6 +199,21 @@ describe("ベルに並べるもの", () => {
     expect(items([release], done)).toEqual([]);
     const next = { ...release, reason: "検査が落ちた", item: { repo: "web", name: "patch", reason: "検査が落ちた" } };
     expect(items([next], done)).toHaveLength(1);
+  });
+
+  it("NDF 12.4.4 の、別のリポジトリのリリースの失敗を、届いたキューから並べ、送った項目で対処済みにするとベルから外れる。同じ名前の質問は残る（#1042）", () => {
+    const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
+    // `ndf supervisor --status` のリリースの質問（asking）と失敗したリリース（stuck）。どちらもリポジトリと版の種別の名前を持ち、Issue を持たない
+    const item = (result: string, reason: string) => ({ kind: "release", repo: "plugins", name: "patch", result, reason, title: null, position: null, waits: null, since: "2026-01-02T09:30:00.000Z" });
+    const queue = { status_version: "1", state: "running", concurrency: null, running: null, items: [item("asking", "patch を出すか"), item("stuck", NDF_RELEASE_REASON)], runs: [] };
+    const row = { machine_id: PC, session_id: "ses_1", queue, received_at: AT } as unknown as QueueRow;
+    const items = (dismissed: { repo: string; name: string; reason: string | null }[]) =>
+      bellItems(sourceOf([own], { failures: failuresOf(row), asking: askingOf(row), containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
+    const failure = items([]).find((found) => found.kind === "failure");
+    expect(failure).toMatchObject({ title: "pluginspatch", about: { type: "failure", reason: NDF_RELEASE_REASON, run: null, item: { repo: "plugins", name: "patch", reason: NDF_RELEASE_REASON } } });
+    // 対処済みにするが送る項目を、API はそのままコンテナの行に残す（apps/api の containers.test.ts の #1042）
+    const sent = (failure!.about as { item: { repo: string; name: string; reason: string | null } }).item;
+    expect(items([sent]).map((found) => found.kind)).toEqual(["approval"]);
   });
 
   it("止まったコンテナの中断した実行も並べるが、会話の一覧の行は停止中のままにする（#865）", () => {
@@ -352,43 +384,30 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   ...over,
 });
 
-describe("ベルの描き方", () => {
-  const button = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-nav="notices"]')!;
-  const description = (host: HTMLElement) => document.getElementById(button(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+describe("「承認待ち・問い合わせ」の入口の描き方（#994）", () => {
+  const link = (host: HTMLElement) => host.querySelector<HTMLAnchorElement>('[data-nav="waiting"]')!;
+  const description = (host: HTMLElement) => document.getElementById(link(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+  const BELL_MARK = "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0";
 
-  it("件数は 0 と読めないときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
-    const zero = render(<Bell items={[]} />).host;
-    expect(zero.querySelector("[data-count]")).toBeNull();
-    expect(description(zero)).toBeNull();
-    const unread = render(<Bell items={null} />).host;
-    expect(unread.querySelector("[data-count]")).toBeNull();
-    expect(description(unread)).toBe("読み込めていません");
-    const many = render(<Bell items={Array.from({ length: 100 }, (_, n) => item(n))} />).host;
-    expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
-    const three = render(<Bell items={[item(1), item(2), item(3)]} />).host;
-    expect(button(three).querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(description(three)).toContain("3 件");
+  it.each(["header", "side"] as const)("%s に置いても、印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとその画面を開く", (place) => {
+    const { host } = render(<WaitingLink items={[item(1)]} place={place} />);
+    expect(link(host).querySelector("svg path")?.getAttribute("d")).toBe(BELL_MARK);
+    expect(link(host).querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(link(host).querySelector(".nd-waiting-name")?.textContent).toBe("承認待ち・問い合わせ");
+    expect(link(host).getAttribute("href")).toBe("/approvals");
   });
 
-  it("押すと一覧を開き、何を・どのセッションで・いつからかと開く場所を出す。読めていない間はありませんと出さない", () => {
-    const { host } = render(<Bell items={[item(1), item(2, { kind: "login", title: null, session: "acme/api", to: `/m/${PC}/c/ses_1/sessions/ses_1`, sessionKey: null })]} />);
-    expect(host.querySelector("[data-bell-item]")).toBeNull();
-    click(button(host));
-    const links = [...host.querySelectorAll("[data-bell-item]")];
-    expect(links.map((link) => [link.getAttribute("data-bell-item"), link.getAttribute("href")])).toEqual([
-      ["approval", `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_1`],
-      ["login", `/m/${PC}/c/ses_1/sessions/ses_1`],
-    ]);
-    expect(links[0]?.textContent).toContain("承認");
-    expect(links[0]?.textContent).toContain("題 1");
-    expect(links[0]?.textContent).toContain("web ・ acme-pc");
-    expect(links[0]?.querySelector("time")?.getAttribute("datetime")).toBe(AT);
-    expect(links[1]?.textContent).toContain("再ログイン");
-
-    const unread = render(<Bell items={null} open />).host;
-    expect(unread.querySelector('[data-bell="unread"]')).not.toBeNull();
-    expect(unread.querySelector('[data-bell="empty"]')).toBeNull();
-    expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')).not.toBeNull();
+  it("件数は 0 のときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
+    const zero = render(<WaitingLink items={[]} place="header" />).host;
+    expect(zero.querySelector("[data-count]")).toBeNull();
+    const unread = render(<WaitingLink items={null} place="header" />).host;
+    expect(unread.querySelector("[data-count]")).toBeNull();
+    expect(description(unread)).toBe("読み込めていません");
+    const many = render(<WaitingLink items={Array.from({ length: 100 }, (_, n) => item(n))} place="header" />).host;
+    expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
+    const three = render(<WaitingLink items={[item(1), item(2), item(3)]} place="header" />).host;
+    expect(three.querySelector("[data-count]")?.textContent).toBe("3");
+    expect(description(three)).toContain("3 件");
   });
 });
 

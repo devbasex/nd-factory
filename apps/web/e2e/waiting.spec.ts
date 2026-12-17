@@ -80,7 +80,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([MERGE_ID, ASK_ID], { second: second({ container_id: STARTED, open_questions: [QUESTION], state: { kind: "asking", at, terminal_waiting: true, terminal_waiting_since: at } }) });
   world.replies["session_containers.list"] = listOf([
-    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
+    { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
   ]);
   const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
   world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at }]);
@@ -159,7 +159,7 @@ function haltedWorld(runs: Row[], over: Row = {}, items: Row[] = []): { world: L
   const at = "2026-01-02T05:00:00.000Z";
   const world = worldOf([], { first: first({ state: { kind: "waiting", at } }), second: second({ container_id: STARTED, state: { kind: "waiting", at }, ...(over["state"] === "stopped" ? { place_state: "stopped" } : {}) }) });
   world.chunks = [];
-  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
+  const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([container]) });
   Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at }]) });
   for (const name of ["session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_containers.resume"])
@@ -217,10 +217,10 @@ for (const [kind, result] of [
     await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   });
 
-test("一覧から削除すると、一覧・ベル・会話の要対応の全部から消え、ほかの端末でも消えたまま。もう一度動いて止まるとまた出る（#865）", async ({ page, browser }) => {
+test("一覧から削除すると、一覧・入口の件数・会話の要対応の全部から消え、ほかの端末でも消えたまま。もう一度動いて止まるとまた出る（#865）", async ({ page, browser }) => {
   const { world, runs } = haltedWorld([halted(12)]);
   await open(page, world, "/approvals");
-  const bell = page.locator('[data-nav="notices"] [data-count]');
+  const bell = entry(page).locator("[data-count]");
   await expect(bell).toHaveText("1");
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
   await row(page, "#12").getByRole("link").click();
@@ -263,12 +263,12 @@ test("続きから実行した後にまた止まった実行には、そのこ�
   await fits(page);
 });
 
-test("リリースの失敗は、止まった時刻と、会話に対処を頼む・対処済みにするを出す。対処済みにすると一覧とベルから消え、理由の違う失敗はまた出る（#974）", async ({ page }) => {
+test("リリースの失敗は、止まった時刻と、会話に対処を頼む・対処済みにするを出す。対処済みにすると一覧と入口の件数から消え、理由の違う失敗はまた出る（#974）", async ({ page }) => {
   const reason = "本番のブランチを戻す PR が衝突した";
   const release: Row = { kind: "release", repo: "web", name: "patch", result: "stuck", reason, title: null, position: null, waits: null, since: "2026-01-01T09:30:00.000Z" };
   const { world, items } = haltedWorld([], {}, [release]);
   await open(page, world, "/approvals");
-  const bell = page.locator('[data-nav="notices"] [data-count]');
+  const bell = entry(page).locator("[data-count]");
   await expect(bell).toHaveText("1");
   await expect(row(page, "patch")).not.toContainText("この一覧からは操作できません");
   await row(page, "patch").getByRole("link").click();
@@ -383,7 +383,7 @@ test("どの画面からも 1 回で一覧を開け、件数が見える", async
   }
 });
 
-test("一覧で答えると、会話を開かずに答えが渡って次の行へ進み、会話とベルからも消える", async ({ page }) => {
+test("一覧で答えると、会話を開かずに答えが渡って次の行へ進み、会話と入口の件数からも消える", async ({ page }) => {
   const world = worldOf([MERGE_ID, ASK_ID]);
   await open(page, world, "/approvals");
   await row(page, "請求の API の本番へのマージ").getByRole("link").click();
@@ -395,7 +395,7 @@ test("一覧で答えると、会話を開かずに答えが渡って次の行�
   await expect(page).toHaveURL(new RegExp(`item=approval%3A${ASK_ID}`));
   await expect(detail(page).getByRole("radio", { name: /足さない/ })).toBeVisible();
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
-  await expect(page.locator('[data-nav="notices"] [data-count]')).toHaveText("1");
+  await expect(entry(page).locator("[data-count]")).toHaveText("1");
 
   await page.goto(FIRST);
   await expect(page.locator(`[data-approval="${ASK_ID}"]`)).toBeVisible();

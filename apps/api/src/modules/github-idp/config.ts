@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { signingKeysEnv } from "../oidc-signing/config.ts";
 import type { SigningKeySlot } from "../oidc-signing/ports.ts";
 
 // 仲介の設定。環境変数はアプリのスタックだけが書き、ここだけが読む（docs/nd-factory/detail/signin.md の「GitHub の仲介の端点」）
@@ -17,26 +18,12 @@ export type GithubIdpConfig = {
 const text = z.string().min(1);
 const httpsUrl = z.string().startsWith("https://");
 
-const signingKeys = z
-  .array(z.object({ slot: text, key_arn: text }))
-  .min(1)
-  .max(2)
-  .refine((keys) => new Set(keys.map((key) => key.slot)).size === keys.length);
-
-function parseJson(value: string): unknown {
-  try {
-    return JSON.parse(value);
-  } catch {
-    return undefined;
-  }
-}
-
 const environment = z
   .object({
     GITHUB_IDP_ISSUER: httpsUrl,
     GITHUB_CLIENT_ID: text,
     GITHUB_IDP_REDIRECT_URI: httpsUrl,
-    GITHUB_SIGNING_KEYS: z.string().transform(parseJson).pipe(signingKeys),
+    GITHUB_SIGNING_KEYS: signingKeysEnv,
     GITHUB_ACTIVE_SIGNING_KEY: text,
     USERS_TABLE: text,
   })
@@ -50,7 +37,7 @@ export function readGithubIdpConfig(env: Readonly<Record<string, string | undefi
     issuer: read.data.GITHUB_IDP_ISSUER,
     clientId: read.data.GITHUB_CLIENT_ID,
     redirectUri: read.data.GITHUB_IDP_REDIRECT_URI,
-    signingKeys: read.data.GITHUB_SIGNING_KEYS.map((key) => ({ slot: key.slot, keyArn: key.key_arn })),
+    signingKeys: read.data.GITHUB_SIGNING_KEYS,
     activeSlot: read.data.GITHUB_ACTIVE_SIGNING_KEY,
     usersTable: read.data.USERS_TABLE,
   };
