@@ -698,8 +698,9 @@ describe("手元の問いに画面から答える（#400）", () => {
   const openWith = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice);
   const sent = (world: World) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
 
-  it("PC で許していない開発コンテナの会話では、答える欄も入力欄も出さず、質問の文と PC で打つコマンドを出す。許すと欄が出る（#794）", async () => {
-    const world = asking();
+  it("PC で許していない開発コンテナの会話では、答える欄も入力欄も出さず、質問の文と、答える場所と、PC で打つコマンドを出す。見出しも帯も回答待ちと出さない。許すと欄が出る（#794・#952）", async () => {
+    const at = new Date(Date.now()).toISOString();
+    const world = asking({ state: { kind: "asking", at } });
     world.machine = machineRow({ dev_container_input: false });
     const { host } = await openWith(world);
     expect(host.textContent).toContain("どちらにしますか");
@@ -707,11 +708,16 @@ describe("手元の問いに画面から答える（#400）", () => {
     expect(host.querySelector(".nd-composer")).toBeNull();
     expect(option(host, "案 A")).toBeFalsy();
     expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+    expect(host.querySelector('[data-part="answer-place"]')?.textContent).toBe("回答は PC のターミナルで行います");
+    expect(host.querySelector(".nd-local-top")!.textContent).not.toContain("要対応");
+    expect(host.querySelector(".nd-activity, [data-activity]")).toBeNull();
     world.machine = machineRow();
     await advance(2000);
     expect(host.querySelector('[data-part="dev-container-input"]')).toBeNull();
     expect(host.querySelector(".nd-composer")).not.toBeNull();
     expect(option(host, "案 A")).toBeTruthy();
+    expect(host.querySelector('[data-part="answer-place"]')).toBeNull();
+    expect(host.querySelector(".nd-local-top")!.textContent).toContain("要対応");
   });
 
   it("開いている問いのカードに選択肢と答える欄が出て、選んで送ると、問いの順の答えが手元へ渡す前として出る", async () => {

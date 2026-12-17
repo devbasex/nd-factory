@@ -3123,6 +3123,69 @@
       }
     ],
 
+    "ndf_setting_pulls.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_invalid",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_changed",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_not_read",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      }
+    ],
+
     "secrets.list": [
       {
         "code": "item_invalid",

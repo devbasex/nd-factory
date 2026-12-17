@@ -11,7 +11,7 @@ export type NdfSettingRefusal = "ndf_setting_not_allowed" | "ndf_setting_invalid
 const WRITABLE_CLASS = "normal";
 
 /** そのスコープで、このキーを画面から変えられるか。定義に無いキーは変えられない */
-export function isNdfSettingWritable(definition: NdfSettingDefinition | undefined, scope: string): definition is NdfSettingDefinition & { rule: NdfSettingRule } {
+export function isNdfSettingWritable(definition: NdfSettingDefinition | undefined, scope: NdfWritableScope): definition is NdfSettingDefinition & { rule: NdfSettingRule } {
   return definition !== undefined && definition.class === WRITABLE_CLASS && definition.settable === true && definition.rule !== undefined && definition.managed === undefined && !definition.pending && definition.scopes.includes(scope);
 }
 

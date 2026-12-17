@@ -126,7 +126,8 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 ヘッダーのベルを押すと、[承認待ち・問い合わせ](#承認待ち問い合わせ) と同じものの短い一覧を開く。どの画面からも開き、`?open=notices` を付けた URL では開いて描く。選ぶと、待っているものの場所（会話の横の承認資料・実行の詳細のパネル・会話・準備の画面）が開く。会話の残っていない承認は R6 を開く。通知の URL（R6）から開いたときと同じ場所である。一覧の下に R16 へのリンクを置く。
 
-- **件数・R16 の一覧・一覧の要対応を、同じ値から決める**。枠のセッションの一覧と同じ読み出し（R2 の操作）の値から並べるものを決め、並べたものが結び付くセッションを、一覧で要対応にする。実行中のセッションも、承認や、失敗・中断の対処を待っていれば要対応になる。答えられない問い（席の無いチームのコンテナの会話）は、一覧でも要対応にしない
+- **件数・R16 の一覧・一覧の要対応を、同じ値から決める**。枠のセッションの一覧と同じ読み出し（R2 の操作）の値から並べるものを決め、並べたものが結び付くセッションを、一覧で要対応にする。実行中のセッションも、承認や、失敗・中断の対処を待っていれば要対応になる。答えられない問い（席の無いチームのコンテナの会話と、次の開発コンテナの会話）は、一覧でも要対応にしない
+- **画面から答えられない開発コンテナのものは出さない**。PC で [送信と回答を許していない](machines.md#開発コンテナへの送信と回答) 間は、質問・承認・ツールの許可・ブラウザーでの承認・失敗と中断のどれも、件数・R16 の一覧・要対応に入れない。開いても答えられず、件数だけが残って、答えられるものを埋もれさせるためである。判定は `packages/contracts` の `acceptsScreenInput` の 1 か所に置き、API の断りと同じものを使う。知らせの元になる承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作らないので、開発コンテナの会話からは送られない
 - **席の無いチームのものは出さない**。承認はプロジェクトの、コンテナはコンテナのプロジェクトの、チームの席で絞る。見えないプロジェクトのものも出さない（I2）
 - **読めていない間は、件数を出さず、一覧にも「読み込めていません」と出す**。待っている承認かチームが読めていなければ、0 件と見せない
 - **対応が済めば一覧から消える**。会話の状態は枠の一覧と同じ 5 秒ごと、待っている承認は画面が見えている間 30 秒ごとに読み直すので、ほかの端末で答えたものも消える。この端末で答えたものは、すぐに読み直す
@@ -183,7 +184,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・ndfコンテナ・その他のコンテナ・同時実行の上限・登録の解除を項目に並べる | F18・F27・F34・F35・F40 | `machines.list`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_runtime.update`・`machine_auto_update.update`・`machine_downloads.list`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel`・`dev_containers.list`・`dev_containers.update` | 読める |
 | R20 `/me/machines/new` | マシンの登録。コマンド・接続の確認・動作環境・完了の順に進み、読み直しても `?machine=<登録の ID>` の続きが出る。前の手順の登録は `?legacy=<段>` で開く | F18・F33 | `machine_downloads.list`・`machines.create`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | 読めない |
 | R22 `/p/:projectId/docs` | プロジェクトの文書と [共有文書](documents.md#共有文書)。枠の左の列を文書の一覧に替える。中身は [文書ビューア](documents.md) | F38 | `repositories.list`・`documents.list`・`documents.get`・`documents.search`・`documents.history` | 読めない |
-| R23 `/me/ndf-settings` | 設定の「ndf設定」。見る場所を 1 つ選び、NDF の今効いている値と決めたスコープを読み、ユーザー・所有PC・コンテナの値を変える。中身は [ndf設定](ndf-settings.md) | F39 | `ndf_settings.list`・`ndf_setting_changes.get`・`ndf_setting_changes.create`・`ndf_setting_changes.withdraw` | 読める |
+| R23 `/me/ndf-settings` | 設定の「ndf設定」。見る場所を 1 つ選び、NDF の今効いている値と決めたスコープを読み、値を変える。リポジトリの値は Pull Request で変える。中身は [ndf設定](ndf-settings.md) | F39 | `ndf_settings.list`・`ndf_setting_changes.get`・`ndf_setting_changes.create`・`ndf_setting_changes.withdraw`・`ndf_setting_pulls.create` | 読める |
 | R24 `/p/:projectId/themes/:themeId` | 仕事のリポジトリのテーマ。テーマの文書の節と、ほかの文書の一覧を出す。中身は [自分の仕事](work-repository.md) | F43 | `themes.get` | 読める |
 
 ルートの行に無い操作を画面が呼ぶと、型の検査と実行の両方で落ちる。設計に無い操作を画面が黙って増やせない。1 つの操作を足すときは、この表と contracts の操作の定義の両方に足す。機能の列も、その行の操作が受け持つ機能と合うことをテストが確かめる。

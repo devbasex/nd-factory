@@ -18,7 +18,7 @@ const AT = "2026-01-02T12:00:00.000Z";
 const NOW = Date.parse(AT);
 const PC = "mch_00000000-0000-4000-8000-000000000001";
 const OTHER_PC = "mch_00000000-0000-4000-8000-000000000002";
-const machine = (id: string, name: string) => ({ machine_id: id, name, state: "online", paused: false, places: [] }) as unknown as MachineRow;
+const machine = (id: string, name: string, input = true) => ({ machine_id: id, name, state: "online", paused: false, places: [], dev_container_input: input }) as unknown as MachineRow;
 const session = (id: string, kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) =>
   ({
     machine_id: PC,
@@ -237,6 +237,58 @@ describe("席を失ったチーム", () => {
     const source = sourceOf([lostSession], { containers: [container("ses_lost", { project_id: "prj_x", state: "running", problem: null })] });
     const rows = withAttention(source.rows, bellItems(source));
     expect(rows.map((row) => [row.row.session_id, row.state])).toEqual([["lost", "idle"]]);
+  });
+});
+
+describe("画面から答えられない開発コンテナ（#952）", () => {
+  const everything = (id: string, containerId: string) =>
+    session(id, "asking", {
+      container_id: containerId,
+      place: { name: containerId },
+      open_questions: ["q_1"],
+      state: { kind: "asking", at: AT, terminal_waiting: true, browser_approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at: "2026-01-02T12:10:00.000Z" } },
+    } as never);
+  const failure = (containerId: string) =>
+    ({ machine_id: PC, session_id: containerId, repo: "acme/web", name: "#7", title: null, issue: 7, reason: "落ちた", interrupted: null, step: null, since: AT }) as BellSource["failures"][number];
+  const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e952";
+  // 同じ PC の、同じものを待つ会話 1 つの、ベルの種類と一覧の状態
+  const seen = (containerId: string, input: boolean | undefined, over: Partial<BellSource> = {}) => {
+    const machines = [{ ...machine(PC, "acme-pc"), dev_container_input: input } as MachineRow];
+    const rows = listSessions({ machines, sessions: [everything("one", containerId)], now: NOW });
+    const place = { machine_id: PC, container_id: containerId, repository: "acme/web" };
+    const items = bellItems(
+      sourceOf([], {
+        rows,
+        machines,
+        approvals: [approval("apr_1", { place }), approval("apr_ask", { gate: "ask", place } as never)],
+        failures: [failure(containerId)],
+        containers: containerId === SES ? [container(SES, { repository: "acme/web", state: "running", problem: null })] : [],
+        ...over,
+      }),
+    );
+    return { kinds: items?.map((item) => item.kind).sort() ?? null, state: withAttention(rows, items)[0]?.state };
+  };
+  const ALL = ["approval", "browser", "failure", "permission", "question", "question"];
+
+  it.each([false, undefined])("許していない（%s）と、質問・承認・許可・失敗のどれがあっても 0 件で、一覧はアイドルになる", (input) => {
+    expect(seen("dev-0", input)).toEqual({ kinds: [], state: "idle" });
+  });
+
+  it("許すと入り、やめると外れる", () => {
+    expect([true, false, true].map((input) => seen("dev-0", input))).toEqual([
+      { kinds: ALL, state: "attention" },
+      { kinds: [], state: "idle" },
+      { kinds: ALL, state: "attention" },
+    ]);
+  });
+
+  it("セッションのコンテナの会話は、許しによらず数える", () => {
+    expect(seen(SES, false)).toEqual({ kinds: ALL, state: "attention" });
+    expect(seen(SES, false)).toEqual(seen(SES, true));
+  });
+
+  it("承認を読めていない間も、一覧の要対応に出さない", () => {
+    expect(seen("dev-0", false, { approvals: null })).toEqual({ kinds: null, state: "idle" });
   });
 });
 

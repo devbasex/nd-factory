@@ -106,6 +106,7 @@
   "ndf_setting_changes.get": "ndf_setting_changes.get.json",
   "ndf_setting_changes.create": "ndf_setting_changes.create.json",
   "ndf_setting_changes.withdraw": "ndf_setting_changes.withdraw.json",
+  "ndf_setting_pulls.create": "ndf_setting_pulls.create.json",
   "secrets.list": "secrets.list.json",
   "secrets.create": "secrets.create.json",
   "secrets.update": "secrets.update.json",

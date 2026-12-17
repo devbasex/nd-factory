@@ -1,12 +1,12 @@
 import { INPUT_BATCH_MAX, inputResultsRequest, inputsRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { isSessionContainer, localInputCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { acceptsScreenInput, localInputCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import { record } from "../machines/registry.ts";
-import { readMachine } from "../machines/rows.ts";
+import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
 import { isExpired, isPcConversation, readSession } from "./rows.ts";
@@ -110,7 +110,7 @@ async function createInput(item: unknown, ctx: HandlerContext, input: SessionInp
   if (session === null || isExpired(session.expire_at, nowMs)) return { result: NOT_FOUND, writes: [] };
   if (session.role !== "organizer") return { result: { ok: false, status: 403, reason: "local_readonly" }, writes: [] };
   // 開発コンテナは PC の Docker まで操作できることがあるので、持ち主が PC で許すまで受けない（machines.md の「開発コンテナの守り」）
-  if (!isSessionContainer(session.container_id) && machine.dev_container_input !== true) return { result: { ok: false, status: 409, reason: "local_machine_read_only" }, writes: [] };
+  if (!acceptsScreenInput(machine, session.container_id)) return { result: { ok: false, status: 409, reason: "local_machine_read_only" }, writes: [] };
   const refused = await check(session, machine);
   if (refused !== null) return { result: refused, writes: [] };
   const inputId = newId("inp", ctx.clock);
@@ -121,6 +121,7 @@ async function createInput(item: unknown, ctx: HandlerContext, input: SessionInp
     container_id: session.container_id,
     session_id: session.session_id,
     ...input,
+    ...(input.question_id === null && input.interrupt !== true ? await ownerNameColumn(ctx.db, machine.user_id as Id<"usr">) : {}),
     state: "pending",
     created_at: ctx.clock.iso(),
     expire_at: Math.floor(nowMs / 1000) + INPUT_TTL_SECONDS,
@@ -179,13 +180,13 @@ export async function hasInputs(db: Db, machineId: Id<"mch">, nowMs: number): Pr
   }
 }
 
-// マシンへ渡す入力の一覧。本文の形が違えば null
-export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<MachineInput[] | null> {
+// マシンへ渡す入力の一覧と、会話の文の頭に添える持ち主の呼び名。呼び名は 1 つだけ返せるので、最も新しい文のものにする。本文の形が違えば null
+export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly inputs: readonly MachineInput[]; readonly owner_name?: string } | null> {
   const parsed = inputsRequest.safeParse(body);
   if (!parsed.success) return null;
   // 会話の文は 1 つずつ渡すので、次の文は前の文が確定してから返す（作業の終わりを待つ文で、問いへの答えの枠を埋めない）
   const waiting = new Set<string>();
-  return (await activeInputs(db, machineId, nowMs))
+  const rows = (await activeInputs(db, machineId, nowMs))
     .filter((row) => {
       if (row.interrupt === true) return parsed.data.interrupts === true;
       if (row.question_id !== null) return true;
@@ -194,8 +195,10 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       waiting.add(key);
       return true;
     })
-    .slice(0, INPUT_BATCH_MAX)
-    .map(({ input_id, container_id, session_id, question_id, answers, interrupt, state }) => ({ input_id, container_id, session_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state }));
+    .slice(0, INPUT_BATCH_MAX);
+  const ownerName = rows.findLast((row) => row.owner_name !== undefined)?.owner_name;
+  const inputs = rows.map(({ input_id, container_id, session_id, question_id, answers, interrupt, state }) => ({ input_id, container_id, session_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state }));
+  return { inputs, ...(ownerName === undefined ? {} : { owner_name: ownerName }) };
 }
 
 // 受けた結果に移れる今の状態。pending は、渡らなかったと分かった会話の文を渡す前に戻す。claimed と確定の送り直しは、書かずに記録済みとして返す

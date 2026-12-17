@@ -1,6 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { STATE_FRESH_MS } from "./group-sessions.ts";
+import { isInputRefused } from "../shared/dev-container-input.tsx";
 import { queueView, type SessionQueue } from "./queue-view.ts";
 
 // 会話の末尾の、動いていることを示す 1 行の決め方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）。
@@ -89,7 +90,10 @@ export function activityOf({ online, machine, session, stopped, queue, approvals
   if (!online || (machine !== null && machine.state !== "online") || now - at > STATE_FRESH_MS) return { kind: "disconnected", at };
   // ブラウザーでの承認を待つコマンドは、裏の作業にも数えられる。人を待っていることを先に出す。期限が切れたら数えない
   const browser = state.browser_approval !== undefined && Date.parse(state.browser_approval.expires_at) > now;
-  if (state.kind === "asking" || state.terminal_waiting === true || browser) return { kind: "asking" };
+  if (state.kind === "asking" || state.terminal_waiting === true || browser) {
+    // 画面から答えられない開発コンテナの会話は、回答待ちと言わない
+    return isInputRefused(machine, session.container_id) ? background : { kind: "asking" };
+  }
   if (state.kind === "working") return { ...workOf(session, units), background: background?.count ?? 0 };
   // 待っている承認があっても、ほかの実行が動いていれば、動いていることを出す
   return background ?? (approvalsWaiting ? { kind: "asking" } : null);

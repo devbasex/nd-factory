@@ -750,6 +750,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/ndf_setting_pulls/create",
+    "operation": "ndf_setting_pulls.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/secrets/list",
     "operation": "secrets.list",
     "endpoint": "user"

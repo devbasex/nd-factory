@@ -540,7 +540,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     return withEarlier(s.session, rows.slice(0, Math.max(at, 0)));
   }, [s.session, rows]);
   const currentId = session?.session_id ?? sessionId;
-  const approvals = useSessionApprovals({ client, io, frame, session });
+  const refused = isInputRefused(machine, containerId);
+  // 承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作られない。画面から答えられない会話では読まない
+  const approvals = useSessionApprovals({ client, io, frame, session: refused ? null : session });
   const queueRow = useSessionQueue(client, machineId, containerId);
   const isSession = SESSION_CONTAINER.test(containerId);
 
@@ -575,7 +577,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const container = session === null ? null : containerOfRow(session, feed.containers);
   const stopped = session !== null && isSessionStopped(machine, session, container);
-  const refused = isInputRefused(machine, containerId);
   // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
   // 最後に送った応答の停止。一覧に出るまでの間も、止めている途中とする
@@ -656,6 +657,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     containerStopped,
     container: isCurrent ? container : null,
     queueRunning: (queueCounts(queueRow?.queue ?? null, halted || beforeResume)?.running ?? 0) > 0,
+    refused,
   });
   // つながりを見分けられなかった切り替えの、前の会話。同じセッションで別の会話が動いているので、止まったものとして再開を勧めない
   const running = isSession && stopped && session.role === "organizer" && current !== null && !isCurrent && !isSessionStopped(machine, current, container) ? current : null;
@@ -826,6 +828,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                   </p>
                 ) : null}
                 <ApprovalLines approvals={approvals} />
+                {refused && !stopped && (session.open_questions ?? []).length > 0 ? (
+                  <p className="nd-note" data-part="answer-place">
+                    {t("local.answer.onTerminal")}
+                  </p>
+                ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
               </ConversationFlow>

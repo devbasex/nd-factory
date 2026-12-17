@@ -13,7 +13,6 @@ import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
-import { MACHINE_API_GRANTS, type TableGrants } from "../../../../packages/contracts/test/fixtures/machine-tables.ts";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 
@@ -102,13 +101,9 @@ export function machineRowOf(key: KeyPair, secret: string, over: Partial<Machine
   };
 }
 
-// 持ち主の呼び名（ownerNameOf）が読む範囲。スタックは許していないので、本番では呼び名が空か無しになり、要求は通る。
-// 呼び名が入った応答の形を見るテストだけが、grants に渡す
-export const OWNER_NAME_GRANTS: TableGrants = { users: ["GetItem"] };
-
-// 表は、スタックがマシンの API の関数に許した範囲でだけ触れる（外れると本番と同じく 503 になる）。grants は、許す範囲を足すテストだけが渡す。
+// 表は、スタックがマシンの API の関数に許した範囲でだけ触れる（外れると本番と同じく 503 になる）。
 // 状態 pending のマシンの行（登録の token と端末キーのフィンガープリントを結んだもの）と持ち主の行を置いた環境
-export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps>; grants?: TableGrants } = {}): Promise<Env> {
+export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps> } = {}): Promise<Env> {
   const table = fakeTable();
   const key = await makeKey();
   const secret = newTokenSecret();
@@ -136,7 +131,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     responseChain: null,
     release: null,
     connections,
-    db: grantedDb(db, { ...MACHINE_API_GRANTS, ...over.grants }),
+    db: grantedDb(db),
     clock: createClock(() => clock.ms),
     logFor: (context) => createLogger(context, () => {}),
     socketUrl: SOCKET_URL,

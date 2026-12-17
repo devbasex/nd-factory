@@ -1026,7 +1026,7 @@
     {
       "term": "ndf設定",
       "context": "local",
-      "meaning": "NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面（今、変えられるのはユーザー・所有PC・コンテナ）。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの",
+      "meaning": "NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。リポジトリの値だけは Pull Request で変える。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの",
       "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
