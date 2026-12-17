@@ -470,18 +470,22 @@ export function OpenLogin<R extends "R14" | "R19">({ login, client, io, machineI
             <>
               <p className="nd-note">{t("settings.machines.auth.pasteLead")}</p>
               <TextField label={t("settings.machines.auth.code")} value={code} onChange={setCode} secret />
-              <Button variant="primary" needsConnection={!online} disabled={action.busy || sealing || code.trim() === ""} onClick={() => void send()}>
-                {t("settings.machines.auth.sendCode")}
-              </Button>
               <p className="nd-note">{t("settings.machines.auth.sealedNote")}</p>
             </>
           )}
         </>
       ) : null}
       {stage === "checking" ? <WorkingNote label={t("settings.machines.auth.checking")} /> : null}
-      <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("ndf_auth_logins.cancel", {}, { ids }, "settings.machines.auth.cancelled")}>
-        {t("common.cancel")}
-      </Button>
+      <div className="nd-auth-actions">
+        {login.state === "waiting" && url !== null && login.public_key !== null ? (
+          <Button variant="primary" needsConnection={!online} disabled={action.busy || sealing || code.trim() === ""} onClick={() => void send()}>
+            {t("settings.machines.auth.sendCode")}
+          </Button>
+        ) : null}
+        <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("ndf_auth_logins.cancel", {}, { ids }, "settings.machines.auth.cancelled")}>
+          {t("common.cancel")}
+        </Button>
+      </div>
       {dialog}
       <AskDialog action={action} />
     </section>
