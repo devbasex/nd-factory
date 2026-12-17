@@ -33,7 +33,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | コマンド | 確かめること | 通った印 |
 | --- | --- | --- |
 | `node docs/nd-factory/mock/ui-v12/setup-shot.mjs <URL>` | サインイン直後の 2 つの道順を最後まで押せる。狭い幅ではみ出さない | 「はみ出し」「開かない」の行が無く、`errors []` |
-| `node docs/nd-factory/mock/ui-v12/flow.mjs <URL>` | 承認・回答・設定の結果が、ほかの画面にも出る。ndf設定の追加・変更・削除・オフライン・Pull Request を押せ、その他のコンテナの会話の表示を始めると「ndfコンテナ」へ移り、終了すると戻り、送信の許可も押せ、狭い幅ではみ出さない | `NG 0 errors []` |
+| `node docs/nd-factory/mock/ui-v12/flow.mjs <URL>` | 承認・回答・設定の結果が、ほかの画面にも出る。ndf設定の追加・変更・削除・オフライン・Pull Request を押せ、その他のコンテナの会話の表示を始めると表示のみで残り、送信を許可すると「ndfコンテナ」へ移り、終了すると戻り、狭い幅ではみ出さない | `NG 0 errors []` |
 | `node docs/nd-factory/mock/ui-v12/audit.mjs <URL>` | 各画面の文字を書き出す。件数と名前の食い違いを読んで探す | `errors []` |
 
 `<URL>` は `http://127.0.0.1:8000/ui-v12/index.html` である。

@@ -420,7 +420,21 @@ export const PROJECT_OPERATIONS = [
           z.strictObject({
             installation_id: githubId,
             account: z.string().min(1).max(39),
-            repositories: z.array(z.strictObject({ repository_id: githubId, name: githubRepo })).max(REPOSITORIES_PER_INSTALLATION_MAX),
+            // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽なら画面は候補をすべて選んで出す
+            linked: z.boolean(),
+            repositories: z
+              .array(
+                z.strictObject({
+                  repository_id: githubId,
+                  name: githubRepo,
+                  // 今の結びで許したリポジトリか。ID で照らすので、名前を変えても外れない
+                  linked: z.boolean(),
+                  // このチームのプロジェクトのうち呼び出した人に見えるものが、このリポジトリを登録しているか（repository）、
+                  // 共有文書の置き場にしているか（shared_documents）。結びから外すときに、何が使えなくなるかを示す
+                  uses: z.array(z.strictObject({ project: projectName, as: z.enum(["repository", "shared_documents"]) })),
+                }),
+              )
+              .max(REPOSITORIES_PER_INSTALLATION_MAX),
           }),
         ),
       }),
@@ -429,10 +443,23 @@ export const PROJECT_OPERATIONS = [
       normal: [
         one({
           state: FLOW_ID,
-          installations: [{ installation_id: 1001, account: "acme", repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"].map((name, k) => ({ repository_id: 2001 + k, name })) }],
+          installations: [
+            {
+              installation_id: 1001,
+              account: "acme",
+              linked: true,
+              repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"].map((name, k) => ({
+                repository_id: 2001 + k,
+                name,
+                linked: k < 2,
+                uses: k === 0 ? [{ project: "acme-web", as: "repository" as const }] : [],
+              })),
+            },
+          ],
         }),
       ],
-      edge: [],
+      // このチームへ初めて結ぶ導入
+      edge: [one({ state: FLOW_ID, installations: [{ installation_id: 1001, account: "acme", linked: false, repositories: [{ repository_id: 2001, name: "acme/web", linked: false, uses: [] }] }] })],
     },
   }),
   // 取引に控えた候補の中から、チームに許すリポジトリを選んで結ぶ。候補の外が 1 つでもあれば結ばない

@@ -131,7 +131,7 @@ import {
   type SnapshotSession,
 } from "./status.ts";
 import { watchFiles } from "./tail.ts";
-import { interruptResponse, terminalAwaitsChoice } from "./terminal.ts";
+import { interruptResponse, settleTerminal, terminalAwaitsChoice } from "./terminal.ts";
 import { createTitleManager, type TitleLog } from "./titles.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
 
@@ -821,13 +821,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       }),
     );
   };
-  /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答えと、コマンドのブラウザーでの承認 */
+  /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答え（閉じてよいお知らせは閉じる）と、コマンドのブラウザーでの承認 */
   const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
     const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
     // 問いの選択肢も選択画面に見えるので、問いが開いている間の時刻は、次に出る選択画面へ引き継がない
     const sinceOf = (id: string): string => (questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals.get(id)) ?? new Date(now()).toISOString();
     const [terminals, approvals] = await Promise.all([
-      Promise.all(running.map(async (id) => ((await terminalAwaitsChoice(sessionContainers.runnerOf(id, "tmux"))) ? [[id, sinceOf(id)] as const] : []))),
+      Promise.all(running.map(async (id) => ((await settleTerminal(sessionContainers.runnerOf(id, "tmux"))) ? [[id, sinceOf(id)] as const] : []))),
       Promise.all(
         running.map(async (id) => {
           const found = await readBrowserApproval(sessionContainers.runnerOf(id, "sh"), now());

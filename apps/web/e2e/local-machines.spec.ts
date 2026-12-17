@@ -288,9 +288,9 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   await expect(page.locator(".nd-teams > button")).toHaveText("acme");
 });
 
-test("R19 の ndfコンテナとその他のコンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792・#931）", async ({ page }) => {
+test("R19 の ndfコンテナとその他のコンテナは、どの状態も、切れ目の無い長い名前でも横にはみ出さない（#792・#931・#956）", async ({ page }) => {
   const world = newWorld();
-  // PC で打つコマンド（#794）も出す
+  // 送信と回答を許すまでは、表示しているコンテナも「その他のコンテナ」に出し、その行に PC で打つコマンド（#794）を出す
   world.machine["dev_container_input"] = false;
   const container = (name: string, state: string) => ({
     docker_container_id: name.charAt(0).repeat(64),
@@ -311,18 +311,24 @@ test("R19 の ndfコンテナとその他のコンテナは、どの状態も、
   };
   await signIn(page, "/me/machines?item=dev-containers");
   const others = page.locator('[data-part="dev-containers"]');
-  await expect(others.locator("[data-dev-container]:visible")).toHaveCount(4);
-  await expect(others).toContainText("設定すると「ndfコンテナ」になり");
+  await expect(others.locator("[data-dev-container]:visible")).toHaveCount(6);
+  await expect(others).toContainText("次の 2 段で「ndfコンテナ」になり");
+  const viewOnly = others.locator("[data-view-only]");
+  await expect(viewOnly).toHaveCount(2);
+  await expect(viewOnly.first()).toContainText("会話を表示中（表示のみ）");
+  await expect(viewOnly.getByRole("button", { name: "表示を終了する" })).toHaveCount(2);
   await others.getByRole("button", { name: "会話を表示する" }).first().click();
   await expect(others.getByText("コンテナは再作成しません")).toBeVisible();
   await others.getByText("一覧に無いコンテナがあるとき").click();
   await expect(others.getByText("理由を確認できます")).toBeVisible();
-  await expect(others.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
+  await expect(viewOnly.locator('[data-part="dev-container-input"]').first()).toContainText("dev-containers input on");
   await fitsIn(others);
+  // 送信と回答を許すと、表示しているコンテナは「ndfコンテナ」へ移る
+  world.machine["dev_container_input"] = true;
   await page.goto("/me/machines?item=containers");
   const ndf = page.locator('[data-part="ndf-containers"]');
   await expect(ndf.locator("[data-dev-container]:visible")).toHaveCount(2);
   await expect(ndf.getByRole("button", { name: "表示を終了する" })).toHaveCount(2);
-  await expect(ndf.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input on");
+  await expect(ndf.locator('[data-part="dev-container-input"]')).toContainText("dev-containers input off");
   await fitsIn(ndf);
 });

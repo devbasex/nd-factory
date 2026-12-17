@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { githubSettingsPath } from "../app/github-flow.ts";
 import type { RouteScreenProps } from "../app/operations.ts";
@@ -31,7 +31,8 @@ const CREATE = "projects.create";
 
 type Values = { name: string; primary_repository?: string; sub_repositories?: string[] };
 
-export function ProjectNewScreen({ client, io, role, frame, params }: RouteScreenProps<"R9">) {
+// onChanged は、書いた後に、この欄を埋め込んだ画面の一覧を読み直す
+export function ProjectNewScreen({ client, io, role, frame, params, onChanged }: RouteScreenProps<"R9"> & { onChanged?: () => void }) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
@@ -42,7 +43,12 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
 
   const spec = useMemo(() => installationsSpec(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload: read.reload });
+  const reloadInstallations = read.reload;
+  const reload = useCallback(() => {
+    reloadInstallations();
+    onChanged?.();
+  }, [reloadInstallations, onChanged]);
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload });
 
   const [name, setName] = useState("");
   const [primary, setPrimary] = useState("");

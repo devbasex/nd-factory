@@ -64,6 +64,15 @@ describe("ja の文言の言葉（#690）", () => {
     expect(JSON.stringify(en)).not.toMatch(/dev containers?\b/i);
   });
 
+  it("表示のみのコンテナを「ndfコンテナ」と呼ぶ文を、日本語にも英語にも残さない（#956）", () => {
+    const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
+    expect(texts(ja).filter((text) => text.includes("ndfコンテナ") && text.includes("表示のみ"))).toEqual([]);
+    expect(texts(en).filter((text) => /ndf container/i.test(text) && /view only/i.test(text))).toEqual([]);
+    expect(t("local.session.devContainerReadOnly", { machine: "acme-pc" })).toMatch(/^このコンテナの会話は表示のみです/);
+    expect(t("errors.reason.local_machine_read_only")).toMatch(/^このコンテナの会話は表示のみです/);
+    expect(t("settings.machines.devContainers.steps.read")).not.toContain("ndfコンテナ");
+  });
+
   it("委任は、日本語でも英語でも Personal Access Token の名前で出し、前の名前を残さない（#958）", () => {
     expect([t("settings.me.delegations"), t("screens.me.delegations.title"), t("screens.me.link.remaining.delegations")]).toEqual(Array(3).fill("Personal Access Token"));
     expect([t("screens.me.delegations.issue"), t("screens.me.delegations.revokeTitle")]).toEqual(["Personal Access Token を発行", "Personal Access Token を取り消す"]);
