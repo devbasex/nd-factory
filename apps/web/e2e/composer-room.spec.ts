@@ -80,7 +80,7 @@ test("いつもの入力欄のまわりは、裏の作業の 1 行・入力欄�
   await open(page);
   expect(await rows(page)).toEqual(["nd-activity", "nd-composer-box", "nd-status"]);
   const line = page.locator(".nd-activity");
-  await expect(line).toHaveText(/裏で作業しています（3 件・1 時間 24 分）$/);
+  await expect(line).toHaveText(/裏で作業中（3 件・1 時間 24 分）$/);
   expect((await line.boundingBox())!.height).toBeLessThanOrEqual(44);
   await expect(page.locator(".nd-status [data-cell]").filter({ visible: true })).toHaveText(["Opus 5.5", "コンテキスト 252k"]);
   // 送信のキーは、ボタンのツールチップと読み上げの説明で分かる

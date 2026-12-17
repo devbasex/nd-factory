@@ -1241,7 +1241,7 @@ describe("R17: セッションのキュー（#625）", () => {
     const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue", { container: "running", kind: "waiting", at: new Date().toISOString(), resumed_at });
     expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain(count);
     expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')?.getAttribute("data-group")).toBe(group);
-    expect(host.textContent?.includes("裏で作業しています")).toBe(background);
+    expect(host.textContent?.includes("裏で作業中")).toBe(background);
   });
 
   it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {
