@@ -95,11 +95,10 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 });
 
 test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めて送る", async ({ page, context }) => {
-  // 承認待ちの一覧（R16）へは、ベルの一覧の下のリンクから画面を読み直さずに移る
+  // 承認待ちの一覧（R16）へは、「承認待ち・問い合わせ」の入口から画面を読み直さずに移る
   const bell = {
     click: async () => {
-      await page.locator('[data-nav="notices"]').click();
-      await page.locator('.nd-bell [data-nav="approvals"]').click();
+      await page.locator('[data-nav="waiting"]:visible').click();
     },
   };
   const unread = (id: string) => waitingRow(page, id).locator("[data-unread]");

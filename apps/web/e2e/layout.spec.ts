@@ -16,7 +16,9 @@ for (const [width, narrow] of [
     await page.goto(`${DUMMY}/approvals`);
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
-    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "search", "waiting", "notices", "list"] : ["home", "search", "notices"]);
+    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "search", "waiting", "account", "list"] : ["home", "search"]);
+    // 「承認待ち・問い合わせ」の入口は、どの幅でも 1 か所だけにする（#994）
+    await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
     const header = (await page.locator("header").first().boundingBox())!;
     expect([header.x, header.y, header.width]).toEqual([0, 0, width]);
     const side = page.locator(".nd-side");

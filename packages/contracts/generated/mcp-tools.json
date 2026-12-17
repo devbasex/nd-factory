@@ -7691,6 +7691,7 @@
                         "other",
                         "issue_request",
                         "release",
+                        "release_pull",
                         "ask"
                       ]
                     },
@@ -7984,6 +7985,7 @@
                       "other",
                       "issue_request",
                       "release",
+                      "release_pull",
                       "ask"
                     ]
                   },
@@ -8340,6 +8342,16 @@
                                 "type": "null"
                               }
                             ]
+                          },
+
+                          "version": {
+                            "type": "string",
+                            "maxLength": 64
+                          },
+
+                          "on_github": {
+                            "type": "string",
+                            "maxLength": 2000
                           },
 
                           "behavior_change": {
