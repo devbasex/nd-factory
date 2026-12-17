@@ -554,8 +554,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, onChanged }: 
           <h2>{t("settings.secrets.title")}</h2>
           <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} />
         </section>
-        {/* 配り直しの途中の前の版の API は、項目ごと返さない */}
-        {project.cloud_federation == null ? null : <CloudFederationSection project={project} federation={project.cloud_federation} owner={owner} action={action} online={online} />}
+        {project.cloud_federation === null ? null : <CloudFederationSection project={project} federation={project.cloud_federation} owner={owner} action={action} online={online} />}
         <AssignmentSection
           read={{ client, io, returnTo }}
           project={project}
