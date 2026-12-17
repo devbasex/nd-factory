@@ -340,6 +340,17 @@ describe("readSessionQueue", () => {
       ]);
     });
 
+    it("再開で待ちに戻せなかった実行（始められずに失敗の行になった）にも、理由を添える（#946）", async () => {
+      const { docker } = fakeDocker((_c, command) => {
+        if (command.some((part) => part.includes("runs-interrupted"))) return { code: 0, stdout: `${JSON.stringify({ name: "#3", updated_at: LAST, problem: "tmux がない" })}\n`, stderr: "" };
+        if (isQueue(command) || command.includes("queue")) return refused;
+        const issue = detailOf(command);
+        return ok({ items: [{ ...stopped("#3", LAST), result: "stopped", ...(issue === null ? {} : { step_progress }) }] });
+      });
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(queue?.runs.map((r) => [r.issue, r.result, r.interrupted === true, r.continue_problem])).toEqual([[3, "stopped", false, "tmux がない"]]);
+    });
+
     it("印を読む前にコンテナが止まれば送らず、前の値（実行中）を保つ", async () => {
       expect(await read({ code: 1, stdout: "", stderr: "container is not running" })).toBeNull();
     });

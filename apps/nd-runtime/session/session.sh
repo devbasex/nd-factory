@@ -27,19 +27,35 @@ settle_stopping() {
   jq -c --argjson names "$names" '.items[] | select(.result == "stopped_by_user" and (.name | IN($names[]))) | {name, updated_at}' <<< "$status" >> "$work/.nd/runs-interrupted" || return 0
   jq -e --argjson names "$names" 'any(.items[]; .result == "running" and (.name | IN($names[])))' <<< "$status" > /dev/null || rm -f "$file"
 }
-# 停止の手順で区切った実行を、止まった工程から続ける。その後に動いたものと、終わったものは続けない。始められなければ、理由を runs-interrupted に残す
-continue_stopped() {
-  local file="$work/.nd/runs-to-continue" status runs run number problem
-  [ -s "$file" ] || return 0
-  status=$(ndf run --status) && runs=$(jq -c --slurpfile stopped "$file" '.items[] | select(.result | IN("stopped_by_user", "lost")) | {name, updated_at} | select(IN($stopped[]))' <<< "$status") || return 0
+# 記録した実行（1 行に {name, updated_at}）を 1 件ずつ `ndf run <番号> --detach` で始める。始められなければ、理由を runs-interrupted に残す。
+# 印の最終更新は、始められなかった後の行の最終更新が新しければそれにし、画面がその行に理由を添えられるようにする
+start_recorded() {
+  local runs=$1 run number problem now
   while IFS= read -r run; do
     [ -n "$run" ] || continue
     number=$(jq -r '.name | ltrimstr("#")' <<< "$run")
     with_secrets ndf run "$number" --detach > "$work/.nd/run.log" 2>&1 < /dev/null && continue
     problem=$(tail -n 1 "$work/.nd/run.log" | jq -r '.cause.detail // empty' 2> /dev/null || true)
     [ -n "$problem" ] || problem=$(tail -c 800 "$work/.nd/run.log")
-    jq -c --arg problem "$problem" '. + {$problem}' <<< "$run" >> "$work/.nd/runs-interrupted"
+    now=$(ndf run --status 2> /dev/null || echo '{"items":[]}')
+    jq -c --arg problem "$problem" --argjson now "$now" '. as $run | ([.updated_at, ($now.items[]? | select(.name == $run.name) | .updated_at)] | max) as $at | . + {updated_at: $at, $problem}' <<< "$run" >> "$work/.nd/runs-interrupted"
   done <<< "$runs"
+}
+# 停止の手順で区切った実行を、止まった工程から続ける。その後に動いたものと、終わったものは続けない
+continue_stopped() {
+  local file="$work/.nd/runs-to-continue" status runs
+  [ -s "$file" ] || return 0
+  status=$(ndf run --status) && runs=$(jq -c --slurpfile stopped "$file" '.items[] | select(.result | IN("stopped_by_user", "lost")) | {name, updated_at} | select(IN($stopped[]))' <<< "$status") || return 0
+  start_recorded "$runs"
+  rm -f "$file"
+}
+# 停止のときにスロットの空きを待っていた（queued）実行を、待ちに戻す。待たせていたプロセスは停止で消え、`ndf run --status` から行が消えるか、
+# 前の回の行に戻る。その行が待ち始めた時刻より後に変わったもの（人が止めた・流し直した）は戻さない
+requeue_waiting() {
+  local file="$work/.nd/runs-queued" status runs
+  [ -s "$file" ] || return 0
+  status=$(ndf run --status) && runs=$(jq -c -s --argjson status "$status" 'unique[] | . as $w | select(all($status.items[]; .name != $w.name or .updated_at <= $w.updated_at))' "$file") || return 0
+  start_recorded "$runs"
   rm -f "$file"
 }
 # 中継（ndf relay）の運用上限の、上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替えるよう、これより大きければ下げる
@@ -449,6 +465,7 @@ $cloud"
     rm -f "$work/.nd/queue-paused"
   fi
   continue_stopped
+  requeue_waiting
   ;;
 
 # 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す
@@ -473,8 +490,11 @@ stop)
     done
   fi
   # キューの外で流している ndf run。キューの分は再開で続くので、--stop で止めない（止めると、人が止めたものとして続かなくなる）
+  # スロットの空きを待つ実行は、停止で待たせていたプロセスが消えるので、止めずに待ち始めた時刻と一緒に runs-queued へ残し、再開で待ちに戻す
   queued=$(ndf "$supervisor" --status | jq -c --arg dir "$dir" '[.items[]? | select(.kind == "issue" and .repo == $dir) | .name]' || true)
-  mapfile -t issues < <(ndf run --status | jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")')
+  runs=$(ndf run --status) || runs='{"items":[]}'
+  jq -c --argjson queued "${queued:-[]}" '.items[] | select(.result == "queued" and (.name | IN($queued[]) | not)) | {name, updated_at}' <<< "$runs" >> "$work/.nd/runs-queued" || true
+  mapfile -t issues < <(jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")' <<< "$runs")
   if [ "${#issues[@]}" != 0 ]; then
     printf '{"name":"#%s"}\n' "${issues[@]}" >> "$work/.nd/runs-stopping"
     timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
