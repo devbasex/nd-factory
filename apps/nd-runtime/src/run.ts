@@ -86,7 +86,7 @@ import {
   type PendingItem,
 } from "./conversations.ts";
 import type { Io } from "./io.ts";
-import { loadSigner, type KeyDeps } from "./keystore.ts";
+import { loadSigner, SigningError, type KeyDeps } from "./keystore.ts";
 import { openLog, type RuntimeLogger } from "./logs.ts";
 import {
   addRange,
@@ -352,6 +352,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後に 2xx を受けた時刻と、量の上限の待ち（状態の写しに載せる） */
   let lastOkAtMs: number | null = null;
   let limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null = null;
+  /** 端末キーで署名できなかった最後の失敗（状態の写しに載せる）。要求が通ったら消す */
+  let signingFailed: RuntimeSnapshot["signing_failed"] = null;
   let stopReason = "signal";
   /** 一時停止の間か（`paused` か、再開の時刻の無い記録）。回ごとに読み直す */
   let paused = false;
@@ -1046,6 +1048,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     retryDelayMs = REQUEST_SPACING_MS;
     backoffs.delete(lastRequestKind);
     lastOkAtMs = now();
+    signingFailed = null;
   };
 
   type Step = { exit: number } | { exit?: undefined };
@@ -1826,6 +1829,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       limited: limited !== null && limited.untilMs > at ? { kind: limited.kind, until: new Date(limited.untilMs).toISOString() } : null,
       last_request_at: iso(lastRequestAtMs),
       last_ok_at: iso(lastOkAtMs),
+      signing_failed: signingFailed,
       sessions: snapshotSessions(),
       collector: collectorState,
       containers: lastPlaces.map((p): SnapshotContainer => ({
@@ -1890,8 +1894,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           break;
         }
       } catch (error) {
-        // 想定の外の失敗で止まらない。種類だけを出して、少し待つ
-        log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+        if (error instanceof SigningError) {
+          // 端末キーで署名できない。ほかの想定外の失敗と分け、保管庫と理由（秘密を含まない標準エラーの先頭）を記録と状態の写しに残す（#1129）
+          signingFailed = { at: new Date(now()).toISOString(), key_storage: error.keyStorage, detail: error.detail };
+          log("run_error", { reason: "signing_failed", key_storage: error.keyStorage, detail: error.detail });
+        } else {
+          // 想定の外の失敗で止まらない。種類だけを出して、少し待つ
+          log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+        }
         await waker.wait(REQUEST_SPACING_MS);
       }
     }

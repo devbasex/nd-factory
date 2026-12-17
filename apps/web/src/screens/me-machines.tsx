@@ -23,7 +23,7 @@ import { NdfContainersPanel, NdfContainersSummary, OtherContainersPanel, OtherCo
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
 import { type MissingAuth, missingAuths } from "./me-ndf-auth-steps.ts";
 import { type NdfAuths, NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
-import { machineNeedsAction } from "./settings/attention.ts";
+import { environmentState } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
@@ -193,7 +193,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       {
         id: "environment",
         title: "settings.machines.environment",
-        state: machineNeedsAction(machine) ? "action" : "done",
+        state: environmentState(machine),
         value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
         body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} />,
       },
