@@ -18,4 +18,4 @@ export function createDecisionHandlers(deps: DecisionModuleDeps): Readonly<Recor
 }
 
 export { approvalTargetOf } from "./reads.ts";
-export { approvalMachineRoutes, closeMachineApprovals } from "./session.ts";
+export { closeMachineApprovals, createApprovalMachineRoutes } from "./session.ts";

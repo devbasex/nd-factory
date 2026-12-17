@@ -30,6 +30,9 @@ const waitingRow = {
   version,
   // 待っている実行の置き場。マシンの持ち主本人にだけ返し、会話と結びつけるのに使う
   place: z.strictObject({ machine_id: idOf("mch"), container_id: containerId, repository: githubRepo }).nullable(),
+  // 人が今答えればそのまま進むか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。待っていない依頼は偽。
+  // 「承認待ち・問い合わせ」の一覧・ベル・通知は、真の行だけを出す
+  answerable: z.boolean(),
 };
 const approvalListRow = z.strictObject({ approval_id: idOf("apr"), gate: approvalGate, ...waitingRow });
 type ApprovalListRow = z.infer<typeof approvalListRow>;
@@ -109,6 +112,7 @@ const waiting = (over: Partial<ApprovalListRow>) => ({
   waiting_since: "2026-01-02T02:00:00.000Z",
   version: 1,
   place: null,
+  answerable: true,
   ...over,
 });
 // 待っている実行の置き場。手元の会話の見本（local.ts）の、開発コンテナの会話と同じ所

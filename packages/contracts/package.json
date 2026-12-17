@@ -21,6 +21,7 @@
     "./local-question": "./src/local-question.ts",
     "./local-session-status": "./src/local-session-status.ts",
     "./ndf-run": "./src/ndf-run.ts",
+    "./answerable": "./src/answerable.ts",
     "./data": "./src/data.ts",
     "./secret-tools": "./src/secret-tools.ts",
     "./data/nd-relay-container-setup.sh": "./data/nd-relay-container-setup.sh",

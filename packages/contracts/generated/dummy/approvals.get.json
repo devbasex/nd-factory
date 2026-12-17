@@ -18,6 +18,7 @@
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
         "place": null,
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -62,6 +63,7 @@
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
         "place": null,
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -103,6 +105,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -250,6 +253,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -311,6 +315,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -418,6 +423,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -494,6 +500,8 @@
         "version": 1,
 
         "place": null,
+
+        "answerable": true,
 
         "delivery": null,
 
@@ -572,6 +580,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -623,6 +632,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -674,6 +684,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -828,6 +839,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -896,6 +908,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1010,6 +1023,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1073,6 +1087,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1128,6 +1143,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1179,6 +1195,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -1230,6 +1247,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1384,6 +1402,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1452,6 +1471,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1566,6 +1586,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1629,6 +1650,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1684,6 +1706,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1735,6 +1758,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -1786,6 +1810,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1940,6 +1965,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2008,6 +2034,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2122,6 +2149,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2185,6 +2213,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2240,6 +2269,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2291,6 +2321,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -2342,6 +2373,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2496,6 +2528,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2564,6 +2597,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2678,6 +2712,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2741,6 +2776,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,

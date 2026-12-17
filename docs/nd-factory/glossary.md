@@ -8,7 +8,7 @@
 | プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て | 21 | `docs/nd-factory/glossary/project.md` |
 | 実行（`execution`） | キュー・Issue の実行・実行の場所・推論の手段・進捗の事象 | 38 | `docs/nd-factory/glossary/execution.md` |
 | 人の判断（`judgment`） | 承認の依頼・答え・承認資料 | 11 | `docs/nd-factory/glossary/judgment.md` |
-| 通知（`notice`） | 通知・通知先・既読 | 3 | `docs/nd-factory/glossary/notice.md` |
+| 通知（`notice`） | 通知・通知先・既読 | 4 | `docs/nd-factory/glossary/notice.md` |
 | 利用量と費用（`usage`） | 料金プラン・利用量・月間上限額・費用の記録 | 0 | `docs/nd-factory/glossary/usage.md` |
 | 監査ログ（`audit`） | 監査ログ（操作の記録）・実行者（主体）・操作元（入口） | 2 | `docs/nd-factory/glossary/audit.md` |
 | プラットフォーム（`platform`） | 画面・状態の保存先・スキーマの正本など、コンテキストをまたいで使う共通の仕組み | 40 | `docs/nd-factory/glossary/platform.md` |

@@ -7900,6 +7900,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "answerable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -7913,7 +7916,8 @@
                     "state",
                     "waiting_since",
                     "version",
-                    "place"
+                    "place",
+                    "answerable"
                   ],
                   "additionalProperties": false
                 }
@@ -8203,6 +8207,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+
+                  "answerable": {
+                    "type": "boolean"
                   },
 
                   "delivery": {
@@ -9929,6 +9937,7 @@
                   "waiting_since",
                   "version",
                   "place",
+                  "answerable",
                   "delivery",
                   "delivery_reason",
                   "delivery_text",

@@ -20,6 +20,7 @@ const ORIGIN = "https://app.example.com";
 const SLACK_URL = ["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/");
 const VAPID = generateVAPIDKeys();
 const ISSUE_TITLE = "社外に出せない課題の題";
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
 
 // この端末の購読。受けた暗号文をブラウザーと同じに解く（RFC 8291・8188）
 function device() {
@@ -65,7 +66,10 @@ function setup() {
       },
     },
   });
+  // Issue 12 の PR 80 の今の先頭と CI。既定は資料と同じ先頭で CI が通ったもの（人が今答えられる）
+  const pull: { head_sha: string; ci: "success" | "failure" | "pending" | "none" } = { head_sha: HEAD, ci: "success" };
   const w = world({
+    pullRequest: async () => ({ ...pull, changed_files: 1, changed_lines: 1 }),
     notices: { send, secrets: { put: async (name, value) => void secrets.set(name, value), remove: async (name) => void secrets.delete(name) } },
   });
   const rows = (head = "NOTICE#") => w.table.rows("notices").filter((r) => String(r["sk"]).startsWith(head));
@@ -79,13 +83,13 @@ function setup() {
   // Issue 12 が設計の承認で止まり、マシンが承認の依頼を作る
   const requestApproval = async (machineId = MCH, owner = OWNER) => {
     w.session({ machine_id: machineId });
-    const material = { summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: null, unknown_fields: [], truncated: [] };
+    const material = { summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: { pulls: [], head: HEAD.slice(0, 8), into: null, deploys_checked: [], risks: [], reask: null }, unknown_fields: [], truncated: [] };
     const request = { container_id: SES, repository: "acme/web", issue: 12, pr: 80, step: "approve_design", what: ISSUE_TITLE, digest: "a".repeat(64), material };
     const recorded = await w.requestApproval(request, machineId, owner);
     return { recorded, again: () => w.requestApproval(request, machineId, owner) };
   };
   const leave = (user: string) => w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${user}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
-  return { w, secrets, sent, status, lines, rows, add, slack, deliver, requestApproval, leave };
+  return { w, pull, secrets, sent, status, lines, rows, add, slack, deliver, requestApproval, leave };
 }
 
 describe("人を待つものを知らせる（S5-1）", () => {
@@ -169,6 +173,45 @@ describe("人を待つものを知らせる（S5-1）", () => {
     await s.deliver();
     expect(s.sent).toEqual([]);
     expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "skipped", attempts: 0 }]);
+  });
+});
+
+describe("人が今答えられる承認だけを知らせる（#1107）", () => {
+  // マシンは 60 秒ごとに、同じ承認を待っていると知らせる
+  const heartbeat = (s: ReturnType<typeof setup>) => s.w.waits([{ container_id: SES, repository: "acme/web", digests: ["a".repeat(64)] }]);
+  const answerable = async (s: ReturnType<typeof setup>) => (await s.w.read(human(OWNER), "approvals.list", { state: "waiting" })).items.map((row) => row["answerable"]);
+
+  it.each([
+    ["CI が動いている", { ci: "pending" as const }],
+    ["CI が落ちた", { ci: "failure" as const }],
+    ["先頭が資料と違う", { head_sha: "f".repeat(40) }],
+  ])("%s承認は、作ってもハートビートが来ても知らせない", async (_name, now) => {
+    const s = setup();
+    Object.assign(s.pull, now);
+    await s.slack();
+    expect((await s.requestApproval()).recorded).toBe("recorded");
+    await heartbeat(s);
+    await s.deliver();
+    expect(s.rows()).toEqual([]);
+    expect(s.sent).toEqual([]);
+    expect(await answerable(s)).toEqual([false]);
+  });
+
+  it("CI が通ったら一覧に出て、次のハートビートで 1 回だけ知らせる", async () => {
+    const s = setup();
+    s.pull.ci = "pending";
+    await s.slack();
+    await s.requestApproval();
+    await heartbeat(s);
+    expect(s.rows()).toEqual([]);
+
+    s.pull.ci = "success";
+    expect(await answerable(s)).toEqual([true]);
+    await heartbeat(s);
+    await heartbeat(s);
+    await s.deliver();
+    expect(s.rows()).toMatchObject([{ user_id: OWNER, kind: "approval", issue_numbers: [12] }]);
+    expect(s.sent).toHaveLength(1);
   });
 });
 

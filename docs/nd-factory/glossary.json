@@ -177,6 +177,12 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "答えられる",
+      "context": "notice",
+      "meaning": "人が今答えればそのまま進むこと。PR を持たない依頼か、PR の今の先頭が承認資料の先頭と同じで CI が success の依頼と、人が打てる手を持つ止まった実行。「承認待ち・問い合わせ」・その件数・通知には、答えられるものだけを出す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "ブラウザーでの承認",
       "context": "local",
       "meaning": "会話のコマンド（`gh auth login`・`gh auth refresh`）が、コードと URL を出して待つ承認。nd ランタイムが見つけて会話の状態に添え、承認されるか期限が切れると消える",
