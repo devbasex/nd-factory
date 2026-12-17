@@ -220,24 +220,35 @@ describe("枠のセッションの一覧", () => {
     const talk = inContainer(SES, "web", { session_id: "talk", title: "自動のタイトル", state: { kind: "waiting", at: AT } });
     const row = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-local-session="talk"]')!;
 
-    it("人が付けた名前を自動のタイトルより先に出し、短いセッション ID を押すとコピーできる", async () => {
-      const written: string[] = [];
-      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void written.push(text) } });
+    it("人が付けた名前を自動のタイトルより先に出し、短いセッション ID は補足の行に文字だけで出す（#1083）", async () => {
       const { host } = show({ sessions: [talk], containers: [held()] });
       await until(() => expect(row(host).querySelector(".nd-session-name")?.textContent).toBe("ログインの改善"));
-      const copy = row(host).querySelector<HTMLButtonElement>(".nd-short-id")!;
-      expect([copy.textContent, copy.getAttribute("aria-label")]).toEqual(["S12", "短いセッション ID S12 をコピー"]);
-      click(copy);
-      await until(() => expect(written).toEqual(["S12"]));
+      expect(row(host).querySelector('.nd-session-meta > [data-part="short-id"]')?.textContent).toBe("S12");
+      // 行の名前と「⋯」の間に、ボタンの列を置かない。行の外に置くのは「⋯」だけ
+      expect(row(host).querySelector(".nd-short-id")).toBeNull();
+      expect([...row(host).children].map((child) => child.className)).toEqual(["nd-session", "nd-menu nd-session-menu"]);
       // 名前を外すと、自動のタイトルに戻る
       const auto = show({ sessions: [talk], containers: [held({ name: null })] });
       await until(() => expect(row(auto.host).querySelector(".nd-session-name")?.textContent).toBe("自動のタイトル"));
     });
 
-    it("短いセッション ID の無い前からのセッションには、ボタンを出さない", async () => {
+    it("行の「⋯」から短いセッション ID をコピーできる（#1083）", async () => {
+      const written: string[] = [];
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void written.push(text) } });
+      const { host } = show({ sessions: [talk], containers: [held()] });
+      await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(host).querySelector(".nd-session-menu button"));
+      const copy = buttonNamed(row(host).querySelector<HTMLElement>(".nd-session-menu")!, "短いセッション ID S12 をコピー")!;
+      click(copy);
+      await until(() => expect(written).toEqual(["S12"]));
+    });
+
+    it("短いセッション ID の無い前からのセッションには、補足の行にも「⋯」にも出さない", async () => {
       const { host } = show({ sessions: [talk], containers: [held({ short_id: null })] });
       await until(() => expect(row(host).querySelector(".nd-session-name")?.textContent).toBe("ログインの改善"));
-      expect(row(host).querySelector(".nd-short-id")).toBeNull();
+      expect(row(host).querySelector('[data-part="short-id"]')).toBeNull();
+      click(row(host).querySelector(".nd-session-menu button"));
+      expect(row(host).querySelector(".nd-session-menu")!.textContent).not.toContain("短いセッション ID");
     });
 
     it.each([
