@@ -1819,7 +1819,7 @@ esac
     const at = args.indexOf("--append-system-prompt");
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
-    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /サブリポジトリ.*問わずに ndf supervisor の計画へ加え/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
   it.each([
@@ -1925,7 +1925,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     };
 
     it.each([
-      ["相談でない", undefined, old, [/端末で打った文と同じく利用者の依頼として扱い/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /nd-doc publish/]],
+      ["相談でない", undefined, old, [/端末で打った文と同じく利用者の依頼として扱い/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /nd-doc publish/, /サブリポジトリ/]],
       ["控えのある相談", "thm_new no\n", oldConsult, [/端末で打った文と同じく利用者の依頼として扱い/, /テーマ thm_new の相談/, /Web を使わない/]],
     ])("古い案内を差し替え、ほかの引数は変えない: %s", async (_name, saved, given, parts) => {
       await mkdir(join(root, ".nd"));
@@ -1934,6 +1934,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--session-id", "x", 'a b\n"c"']);
       for (const part of parts) expect(args[3]).toMatch(part);
       expect(args[3]).not.toContain("前の版の案内");
+      // 相談では ndf supervisor を使わないので、サブリポジトリを計画に加える案内を足さない
+      if (saved !== undefined) expect(args[3]).not.toContain("サブリポジトリ");
     });
 
     it.each([
