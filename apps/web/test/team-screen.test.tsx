@@ -799,6 +799,8 @@ describe("アプリに組み込んだチーム（R9）", () => {
     });
     const link = () => [...host.querySelectorAll<HTMLAnchorElement>('[data-setup-step="github"] a')].find((a) => a.textContent === "GitHub App 連携を設定する");
     await shown(() => expect(link()).toBeDefined());
+    // 同じ画面の「PC を登録」に、通信を監視するツールをオフにする案内も出る
+    expect(host.querySelector('[data-setup-step="machine"]')?.textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
     act(() => link()!.click());
     await shown(() => expect(buttonNamed(host, "GitHub App インストール")).toBeDefined());
     click(buttonNamed(host, "GitHub App インストール"));

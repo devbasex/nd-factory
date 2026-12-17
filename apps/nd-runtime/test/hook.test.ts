@@ -592,6 +592,17 @@ describe("hook-install・hook-uninstall", () => {
     }
   });
 
+  it("セッションのコンテナでは、許可の確かめを外したモードの受け入れの画面を出さない（#1126）", async () => {
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    await mkdir(join(relayRoot, id));
+    await writeFile(join(home, ".config", "nd-relay", "container-id"), `${id}\n`);
+    for (const before of [{}, { skipDangerousModePermissionPrompt: false }]) {
+      await writeFile(settings, JSON.stringify(before));
+      expect((await run("hook-install", { script })).code).toBe(0);
+      expect(JSON.parse(await read())).toMatchObject({ skipDangerousModePermissionPrompt: true });
+    }
+  });
+
   it("セッションのコンテナでは、空いている間の自動要約を止める。利用者が書いた値は変えない（#810）", async () => {
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     await mkdir(join(relayRoot, id));

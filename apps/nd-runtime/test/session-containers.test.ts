@@ -1817,7 +1817,7 @@ esac
     const conversation = SES.replace("ses_", "");
     const { args } = await spawned(resolved(350_000));
     const at = args.indexOf("--append-system-prompt");
-    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
+    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
     for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
@@ -1944,7 +1944,37 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       expect(await launched(args)).toEqual(args);
     });
 
+    describe("許可のモード（#1126）", () => {
+      const accept = async (value: unknown): Promise<void> => {
+        await mkdir(join(root, ".claude"), { recursive: true });
+        await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: value }));
+      };
+      const modeOf = (args: readonly string[]): string | undefined => args[args.indexOf("--permission-mode") + 1];
+
+      it.each([
+        ["前の版が auto で始めた中継も、許可の確かめを外す", true, "auto", old, "bypassPermissions"],
+        ["控えの無い相談も同じ", true, "auto", oldConsult, "bypassPermissions"],
+        ["受け入れの設定が無ければ、確認の画面で止まらないよう auto にする", false, "bypassPermissions", old, "auto"],
+      ])("会話: %s", async (_name, accepted, mode, given, expected) => {
+        await accept(accepted);
+        expect(modeOf(await launched(["--permission-mode", mode, "--append-system-prompt", given, "--resume", "x"]))).toBe(expected);
+      });
+
+      it.each([
+        ["Bash を使う担当は、確かめを外す", ["--tools", "Read,Edit,Bash", "--permission-mode", "acceptEdits", "依頼"], "bypassPermissions"],
+        ["読むだけの担当は変えない", ["--tools", "Read,Grep,Glob", "--permission-mode", "acceptEdits", "依頼"], "acceptEdits"],
+        ["読める場所を限った担当は変えない", ["--tools", "Read,Bash", "--restricted", "--permission-mode", "dontAsk", "依頼"], "dontAsk"],
+        ["使える道具を限らない起動は変えない", ["--allowed-tools", "Bash", "--permission-mode", "acceptEdits", "依頼"], "acceptEdits"],
+      ])("ndf run の起動: %s", async (_name, args, expected) => {
+        const got = await launched(["-p", ...args]);
+        expect(modeOf(got)).toBe(expected);
+        expect(got.filter((arg) => arg !== expected)).toEqual(["-p", ...args].filter((arg) => arg !== modeOf(args)));
+      });
+    });
+
     it("start が渡す案内は、差し替えても同じになる（相談のテーマと Web も）", async () => {
+      await mkdir(join(root, ".claude"), { recursive: true });
+      await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
       const { args } = await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
       const given = args.slice(args.indexOf("--") + 1);
       expect(await launched(given)).toEqual(given);

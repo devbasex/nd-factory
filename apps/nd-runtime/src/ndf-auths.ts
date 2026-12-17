@@ -356,10 +356,12 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       // 違うコードは refused、待ちが無いか期限切れは precondition で止まる
       const read = readNdf(result);
       if (read.status === "stopped") throw stopped(read);
-      report({ login_id: login.login_id, kind: "succeeded" });
     } finally {
       await stopContainer(login.login_id);
     }
+    // デバイスの形と同じく、新しい状態を先に読む。画面は成功を見ると読み直しを止めるので、逆だと「未設定」のまま残る
+    await readStatuses(true);
+    report({ login_id: login.login_id, kind: "succeeded" });
   };
 
   // デバイスの形。URL とコードが出たら知らせ、終わるまで（10 分まで）待つ
@@ -432,10 +434,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       if (signal.aborted) return;
       if (!(error instanceof LoginFailure)) deps.onProblem("ndf_auth_error");
       fail(login.login_id, error instanceof LoginFailure ? error.problem : "cli_failed");
-      return;
     }
-    // Claude アカウントの 2 段目は、終わったら状態を読み直す（デバイスの形は、成功を知らせる前に読んでいる）
-    if (login.kind === "claude" && login.state === "sent") await readStatuses(true);
   };
 
   // 画面で取り消したログインを止める。コンテナは nd ランタイムを起こし直した後にも残るので、進めていなくても消す。

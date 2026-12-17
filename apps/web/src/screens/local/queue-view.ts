@@ -248,14 +248,18 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
   waits: readonly string[];
   /** Issue が閉じたか PR がマージされたか */
   settled: boolean;
+  /** 会話へ自動で対処を頼んだ時刻（API の asked。#1084）。頼んでいなければ null。前の版が端末に残した写しには無い */
+  askedAt?: string | null;
 };
 
 /**
  * そのキューの、失敗したか中断した Issue。halted は queueView と同じ。手を打てない失敗は queueView が失敗の組から外してある。
- * 中断の行に人が手を打てるかは、「承認待ち・問い合わせ」が同じ isAnswerable で決める
+ * 中断の行に人が手を打てるかと、会話へ頼んだ失敗を人に出すかは、「承認待ち・問い合わせ」が同じ isAnswerable で決める
  */
-export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted = false): QueueFailure[] {
+export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueRow, halted = false): QueueFailure[] {
   const { groups } = queueView(queue, halted);
+  // API が会話へ頼んだ失敗は、項目と理由で指す。理由が変われば別の失敗
+  const askedAt = (entry: QueueEntry): string | null => asked.find((a) => a.repo === entry.repo && a.name === entry.name && a.reason === entry.reason)?.at ?? null;
   const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)];
   return waiting.map((entry) => ({
     machine_id,
@@ -273,6 +277,7 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted =
     continueProblem: entry.run?.continue_problem ?? null,
     waits: entry.waitKinds,
     settled: entry.run?.settled === true,
+    askedAt: entry.interrupted === null ? askedAt(entry) : null,
   }));
 }
 

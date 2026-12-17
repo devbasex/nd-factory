@@ -8,8 +8,9 @@ export type PullNow = { readonly head_sha: string; readonly ci: "success" | "fai
 export type Waiting =
   // 承認・質問の依頼。pull は、PR を持たなければ null。asked_head は承認資料の先頭（資料に無ければ null）、now は PR の今の値（読めなければ null）
   | { readonly kind: "request"; readonly pull: { readonly asked_head: string | null; readonly now: PullNow | null } | null }
-  // 止まった実行。step は止まった工程の ID、waits は待つ理由の種類、settled は Issue が閉じたか PR がマージされたか
-  | { readonly kind: "stopped"; readonly step: string | null; readonly waits: readonly string[]; readonly settled: boolean };
+  // 止まった実行。step は止まった工程の ID、waits は待つ理由の種類、settled は Issue が閉じたか PR がマージされたか。
+  // handed は、会話へ自動で対処を頼み、その会話が受け持っている失敗か（#1084）。頼んだ後に同じ理由でまた止まったものは偽にして渡す
+  | { readonly kind: "stopped"; readonly step: string | null; readonly waits: readonly string[]; readonly settled: boolean; readonly handed?: boolean };
 
 // 人が手を打たなくても、待てば進む理由。blocked_by は先に終わるべき Issue、other_machine は他のマシンの受け持ち
 const ONLY_WAIT: ReadonlySet<string> = new Set(["blocked_by", "other_machine"]);
@@ -26,10 +27,10 @@ const sameHead = (asked: string, now: string): boolean => {
 
 /**
  * 答えられるか。PR を持たない依頼は答えられる。PR を持つ依頼は、CI が success で、資料の先頭が今の先頭と同じときだけ答えられる
- * （資料が先頭を持たなければ CI だけで決める）。止まった実行は、済んだもの・待てば進むもの・他のマシンの受け持ちを除いて答えられる
+ * （資料が先頭を持たなければ CI だけで決める）。止まった実行は、済んだもの・待てば進むもの・他のマシンの受け持ち・会話が受け持つものを除いて答えられる
  */
 export function isAnswerable(waiting: Waiting): boolean {
-  if (waiting.kind === "stopped") return !waiting.settled && !waiting.waits.some((kind) => ONLY_WAIT.has(kind)) && !NOT_OURS_STEPS.has(waiting.step ?? "");
+  if (waiting.kind === "stopped") return waiting.handed !== true && !waiting.settled && !waiting.waits.some((kind) => ONLY_WAIT.has(kind)) && !NOT_OURS_STEPS.has(waiting.step ?? "");
   const { pull } = waiting;
   if (pull === null) return true;
   if (pull.now === null || pull.now.ci !== "success") return false;

@@ -2413,6 +2413,10 @@ summary.nd-run-line::after {
   padding-inline-start: var(--space-3);
   border-inline-start: 2px solid var(--color-border);
 }
+/* 入力欄や説明の下のボタンの行を、上にくっつけない */
+.nd-auth-progress > .nd-auth-actions {
+  margin-block-start: var(--space-3);
+}
 /* 続けて許可には名前の列が無いので、左端から出す（#895） */
 [data-part="auth-setup-wizard"] .nd-auth-progress {
   margin-inline-start: 0;

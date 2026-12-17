@@ -876,6 +876,26 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return { session_id: i.session_id, generation: i.generation, kind: "running" };
   };
 
+  /** 使えるコンテナを作るか見つけて起こす。running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
+  const bringUpContainer = async (i: SessionInstruction, names: Names, clis: readonly string[], image: string): Promise<{ running: boolean; keepsValues: boolean }> => {
+    const found = await usableContainer(i, names, clis);
+    if (found === null) await createContainer(i, names, clis, image);
+    const running = found?.running === true;
+    if (!running) {
+      // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
+      if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("container_failed", ["stop", names.sidecar]);
+      await must("container_failed", ["start", names.container]);
+    }
+    return { running, keepsValues: running && found.secrets };
+  };
+
+  /** シークレットとクラウドの証明を置く。止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない */
+  const placeValues = async (i: SessionInstruction, container: string, running: boolean, keepsValues: boolean, step: Step): Promise<void> => {
+    if (i.secrets === true || i.cloud_tokens === true) step("secrets");
+    if (i.secrets === true || keepsValues) await placeSecrets(i, container);
+    if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, container, running);
+  };
+
   const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
@@ -893,14 +913,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await prepareAccess(i, names, tag);
 
     step("container");
-    const found = await usableContainer(i, names, clis);
-    if (found === null) await createContainer(i, names, clis, sessionImage);
-    const running = found?.running === true;
-    if (!running) {
-      // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
-      if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("container_failed", ["stop", names.sidecar]);
-      await must("container_failed", ["start", names.container]);
-    }
+    const { running, keepsValues } = await bringUpContainer(i, names, clis, sessionImage);
 
     step("repository");
     if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
@@ -910,11 +923,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await ensureSidecar(names, i.session_id);
     }
 
-    if (i.secrets === true || i.cloud_tokens === true) step("secrets");
-    // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない
-    const keepsValues = running && found.secrets;
-    if (i.secrets === true || keepsValues) await placeSecrets(i, names.container);
-    if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, names.container, running);
+    await placeValues(i, names.container, running, keepsValues, step);
 
     step("claude");
     await refreshContainer(i, names.container);

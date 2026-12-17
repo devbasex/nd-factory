@@ -85,9 +85,10 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 
 [1 時間の証明](../nd-factory/detail/secrets.md#1-時間の証明oidc) の 4 段（[#1020](https://github.com/devbasex/nd-factory/issues/1020) まで）が検証環境と PC に届いてから行う。
 
-1. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `develop` に入った後に行う
-2. 画面のプロジェクトの設定の AWS の連携に、ロール `<prefix>-<environment>-check` の ARN を入れ、渡し方を `ask` にする
-3. プロジェクトのシークレットに、環境変数 `ND_CHECK_INSTALLATION`（`<prefix>-<environment>`）と `AWS_REGION` を登録する。名前をリポジトリに書かずに渡すためである
+1. 設定のファイルに `cloud_federation` が無ければ先に足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でアプリのスタックまで反映する。発行者の URL（API の端点の下の `/oidc/cloud`）に `/.well-known/openid-configuration` を足した所が 200 を返せば、公開されている
+2. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `develop` に入った後に行う
+3. 画面のプロジェクトの設定の AWS の連携に、ロール `<prefix>-<environment>-check` の ARN を入れ、渡し方を `ask` にする
+4. プロジェクトのシークレットに、環境変数 `CHECK_INSTALLATION`（`<prefix>-<environment>`）と `AWS_REGION` を登録する。名前をリポジトリに書かずに渡すためである。`ND_` で始まる名前は[登録できない](../nd-factory/detail/secrets.md#登録する操作)
 
 ### 反映の結果を見る
 
@@ -95,16 +96,16 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 
 ```bash
 # 新しい順に 5 件の実行と、その状態
-aws codepipeline list-pipeline-executions --pipeline-name "$ND_CHECK_INSTALLATION-pipeline" --max-items 5 \
+aws codepipeline list-pipeline-executions --pipeline-name "$CHECK_INSTALLATION-pipeline" --max-items 5 \
   --query 'pipelineExecutionSummaries[].[pipelineExecutionId,status,sourceRevisions[0].revisionId]'
 
 # 1 つの実行の段ごとの結果。externalExecutionId は <プロジェクトの名前>:<記録の名前>
-aws codepipeline list-action-executions --pipeline-name "$ND_CHECK_INSTALLATION-pipeline" \
+aws codepipeline list-action-executions --pipeline-name "$CHECK_INSTALLATION-pipeline" \
   --filter pipelineExecutionId=<実行の ID> \
   --query 'actionExecutionDetails[].[stageName,status,output.executionResult.externalExecutionId]'
 
 # 失敗した段の記録（反映なら deploy、準備なら prepare）
-aws logs filter-log-events --log-group-name "/aws/codebuild/$ND_CHECK_INSTALLATION-deploy" \
+aws logs filter-log-events --log-group-name "/aws/codebuild/$CHECK_INSTALLATION-deploy" \
   --log-stream-names <記録の名前> --query 'events[].message' --output text
 ```
 
@@ -113,7 +114,7 @@ aws logs filter-log-events --log-group-name "/aws/codebuild/$ND_CHECK_INSTALLATI
 ### 別の行の暗号文を復号できないと確かめる
 
 ```bash
-key="$(aws cloudformation list-stack-resources --stack-name "$ND_CHECK_INSTALLATION-app" --output text \
+key="$(aws cloudformation list-stack-resources --stack-name "$CHECK_INSTALLATION-app" --output text \
   --query "StackResourceSummaries[?ResourceType=='AWS::KMS::Key' && starts_with(LogicalResourceId, 'SecretsKey')].PhysicalResourceId" | tr -d '[:space:]')"
 work="$(mktemp -d)"
 printf 'check' > "$work/plain"

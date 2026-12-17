@@ -1,10 +1,13 @@
 import { type HeartbeatContainers, type HeartbeatQueue, SESSION_NUMBER_ENTRIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
+import { queueFailures } from "@nd-factory/contracts/queue-failures";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
   branchName,
   DISMISSED_RUNS_MAX,
+  type LocalInputRow,
+  type LocalSessionRow,
   type MachineRow,
   type QueueRun,
   SESSION_CONTAINERS_MAX,
@@ -21,6 +24,7 @@ import {
 } from "@nd-factory/contracts/rows/local";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
@@ -32,7 +36,9 @@ import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } 
 import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
-import { ownMachine } from "./inputs.ts";
+import { ownMachine, readInputs } from "./inputs.ts";
+import { type AskAudit, askedFailures, autoAskWrites } from "./queue-asks.ts";
+import { readSessions } from "./rows.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
@@ -168,9 +174,12 @@ const queuesListHandler: Handler = async (raw, ctx) => {
   const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
   const sessionId = parseId("ses", item.session_id);
   if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return empty;
-  const row = await readQueue(ctx.db, machine.machine_id, sessionId, ctx.clock.epochMs());
+  const nowMs = ctx.clock.epochMs();
+  const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
   if (row === null) return empty;
-  return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at }], next_cursor: null }, writes: [] };
+  // 会話へ対処を頼んだ失敗。失敗が無ければ、会話への文を読まない
+  const asked = queueFailures(row.queue).length === 0 ? [] : askedFailures(sessionId, row.queue, await readInputs(ctx.db, machine.machine_id, nowMs));
+  return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at, asked }], next_cursor: null }, writes: [] };
 };
 
 type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[] };
@@ -489,18 +498,30 @@ function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt
   return { ...queue, items };
 }
 
-// 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる
-export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number): Promise<void> {
+/** キューの失敗を会話へ自動で頼むのに要るもの（#1084）。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
+export type QueueAsk = { readonly clock: Clock; readonly audit: AskAudit };
+
+// 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる。
+// ask があれば、キューの失敗のうちまだ頼んでいないものを、そのセッションの会話へ頼む（queue-asks.ts）。頼めなくてもキューは書く
+export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number, ask?: QueueAsk): Promise<void> {
   if (queues.length === 0) return;
-  const known = new Set((await readContainers(db, machineId)).map((row) => row.session_id));
+  const containers = await readContainers(db, machineId);
   const received_at = new Date(nowMs).toISOString();
+  // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
+  let read: { sessions: readonly LocalSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
   for (const { session_id, queue: sent } of queues) {
-    if (!known.has(session_id)) continue;
+    const container = containers.find((row) => row.session_id === session_id);
+    if (container === undefined) continue;
     // 項目が無ければ、前のキューを読まない
     const before = sent.items.length === 0 ? null : await readQueue(db, machineId, session_id, nowMs);
     const queue = stampSince(sent, before?.queue ?? null, received_at);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+    if (ask === undefined || queueFailures(queue).length === 0) continue;
+    read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };
+    const writes = autoAskWrites({ machineId, container, queue, ...read, ...ask });
+    // 書けなければ、次のハートビートで同じ失敗をまた頼む
+    if (writes.length > 0) await writeAtomically(db, writes);
   }
 }
 

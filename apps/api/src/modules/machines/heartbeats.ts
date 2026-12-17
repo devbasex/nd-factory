@@ -4,6 +4,7 @@ import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
+import type { AskAudit } from "../local/queue-asks.ts";
 import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
@@ -56,6 +57,8 @@ export type HeartbeatContext = {
   readonly rate: RatePatch;
   // 要求 1 回の操作の記録の行（同じトランザクションで書く）
   readonly audit: TransactItem;
+  // キューの失敗を会話へ自動で頼んだときの、操作の記録の行を作る（#1084）
+  readonly askAudit: AskAudit;
   readonly log: Logger;
 };
 
@@ -131,7 +134,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   }
   // 一時停止の間は載らない（要求の形が断る）
   try {
-    await local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs);
+    await local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit });
   } catch (error) {
     context.log.error("セッションのキューを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
