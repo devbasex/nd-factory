@@ -1152,6 +1152,18 @@
       "context": "project",
       "meaning": "プロジェクトの共有文書を置く、専用の非公開リポジトリの中のフォルダ。プロジェクトの持ち主が決める。文書ビューアの「文書の置き場」とは別のもの",
       "source": "docs/nd-factory/shared-documents.md"
+    },
+    {
+      "term": "検証用の利用者",
+      "context": "identity",
+      "meaning": "開発役が実機の確かめにだけ使う、検証環境の利用者。検証用の PC と検証用のリポジトリだけを持ち、ほかのチームに入らない。オーナーの利用者とは別のもの",
+      "source": "docs/nd-factory/verification-machines.md"
+    },
+    {
+      "term": "検証用の PC",
+      "context": "local",
+      "meaning": "検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確かめ専用の PC（Linux と macOS）",
+      "source": "docs/nd-factory/verification-machines.md"
     }
   ]
 }
