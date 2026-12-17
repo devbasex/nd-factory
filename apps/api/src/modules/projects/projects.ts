@@ -1,4 +1,4 @@
-import { assignmentCodec, projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
+import { assignmentCodec, projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
@@ -15,12 +15,14 @@ import { transferViewOf } from "./transfers.ts";
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
+const placeNameOf = (row: ProjectRow): string | null => row.shared_documents?.github_repo ?? null;
+
 export const projectsListHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const page = pageOf(await deps.visibleProjects(ctx.principal), (id) => id, raw as { limit?: number; cursor?: string });
     const projects = await Promise.all(page.items.map((id) => loadProject(ctx.db, id)));
-    const items = projects.flatMap((p) => (p?.row.current_team_id === undefined ? [] : [{ project_id: p.row.project_id, team_id: p.row.current_team_id, name: p.row.name }]));
+    const items = projects.flatMap((p) => (p?.row.current_team_id === undefined ? [] : [{ project_id: p.row.project_id, team_id: p.row.current_team_id, name: p.row.name, shared_document_repository: placeNameOf(p.row) }]));
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
@@ -31,7 +33,7 @@ export const projectsGetHandler =
     if (project?.row.current_team_id === undefined) return refuse(404, "not_found");
     const { row } = project;
     const running = (await activeSessions(ctx.db, row)).length;
-    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row, running), running_sessions: running, shared_document_repository: row.shared_documents?.github_repo ?? null, cloud_federation: cloudFederationView(deps, row, project.row.current_team_id) } }, writes: [] };
+    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row, running), running_sessions: running, shared_document_repository: placeNameOf(row), cloud_federation: cloudFederationView(deps, row, project.row.current_team_id) } }, writes: [] };
   };
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };

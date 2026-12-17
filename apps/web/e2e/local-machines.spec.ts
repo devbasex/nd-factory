@@ -277,7 +277,7 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   const project = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
   world.session = sessionRow({ status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "web", branch: "run/7" } } });
   world.replies["teams.list"] = listOf([team]);
-  world.replies["projects.list"] = listOf([{ project_id: project, team_id: team.team_id, name: "acme-web" }]);
+  world.replies["projects.list"] = listOf([{ project_id: project, team_id: team.team_id, name: "acme-web", shared_document_repository: null }]);
   world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a101", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
   await serveLocal(page, world);
   await signIn(page, "/");

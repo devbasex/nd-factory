@@ -7,12 +7,14 @@
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-          "name": "acme-web"
+          "name": "acme-web",
+          "shared_document_repository": null
         },
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
           "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
-          "name": "acme-api"
+          "name": "acme-api",
+          "shared_document_repository": null
         }
       ],
       "next_cursor": null
@@ -30,7 +32,8 @@
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "shared_document_repository": "ooooooooooooooooooooooooooooooooooooooo/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
         }
       ],
       "next_cursor": null
@@ -59,27 +62,32 @@
       {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a301",
         "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-1"
+        "name": "acme-new-1",
+        "shared_document_repository": null
       },
       {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a302",
         "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-2"
+        "name": "acme-new-2",
+        "shared_document_repository": null
       },
       {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a303",
         "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-3"
+        "name": "acme-new-3",
+        "shared_document_repository": null
       },
       {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a304",
         "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-4"
+        "name": "acme-new-4",
+        "shared_document_repository": null
       },
       {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a305",
         "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-5"
+        "name": "acme-new-5",
+        "shared_document_repository": null
       }
     ]
   },

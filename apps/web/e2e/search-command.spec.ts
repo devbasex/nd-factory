@@ -90,7 +90,7 @@ test.describe("つながらないとき", () => {
 
   test("端末の写しから候補を出し、選んだセッションを開ける", async ({ page }) => {
     await stubNetwork(page, { loginReady: true, finishLogin: true });
-    const project = { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011", team_id: TEAM, name: "acme-portal" };
+    const project = { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011", team_id: TEAM, name: "acme-portal", shared_document_repository: null };
     const world = newWorld({
       session: sessionRow({ status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "acme/acme-app", branch: "main" } } }),
       replies: {

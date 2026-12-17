@@ -20,7 +20,7 @@ const talk = (id: string, n: number, days: number) => sessionRow({ container_id:
 
 test("古いものは過去のセッションにだけ並び、固定すると読み直しても左ペインに残り、まとめて削除できる", async ({ page }) => {
   const world = newWorld({ session: talk("recent", 1, 1), others: [talk("old", 2, 20), talk("dirty", 3, 20)] });
-  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["repositories.list"] = listOf([]);
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner", version: 1 }]);
   world.replies["session_queues.list"] = listOf([]);

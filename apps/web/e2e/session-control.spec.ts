@@ -42,7 +42,7 @@ const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.na
 async function openTalk(page: Page): Promise<LocalWorld> {
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
-  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["session_queues.list"] = listOf([]);
   world.replies["issue_candidates.list"] = listOf([]);
   become(world, {});
