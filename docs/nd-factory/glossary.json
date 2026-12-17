@@ -1191,6 +1191,18 @@
       "source": "docs/nd-factory/shared-documents.md"
     },
     {
+      "term": "検証用の利用者",
+      "context": "identity",
+      "meaning": "開発役が実機の PC での確認にだけ使う、検証環境の利用者。検証用の PC と検証用のリポジトリだけを持ち、ほかのチームに入らない。オーナーの利用者とは別のもの",
+      "source": "docs/nd-factory/verification-machines.md"
+    },
+    {
+      "term": "検証用の PC",
+      "context": "local",
+      "meaning": "検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確認専用の PC（Linux と macOS）",
+      "source": "docs/nd-factory/verification-machines.md"
+    },
+    {
       "term": "試験用アカウント",
       "context": "identity",
       "meaning": "開発役が検証環境の画面を確認するためだけに使う、専用の GitHub アカウントと、それでサインインする利用者。実際のチームの席と組織のリポジトリの権限を持たない。利用者の「アカウント」とは別に、nd-factory 自体の開発で使う",
