@@ -246,7 +246,7 @@ NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持�
 | Git | 2.40 | `git --version` |
 | gitleaks（隣に既定の設定のファイル `gitleaks.default.toml` を置く） | 固定の版（`tools/checks/install-gitleaks.sh` の `GITLEAKS_VERSION`） | `gitleaks version` |
 
-版が足りないと、`leak-scan.sh` は起動時に `leak-scan: tomllib を読み込める python3（3.11 以上）が無い` と入れ方の行か、`leak-scan: git が 2.40 より古い` を出して終了コード `1` で終える（Git の版は履歴の探しでだけ確かめる）。この終了は当たりの有無を判定していないので、道具を新しくしてから打ち直す。gitleaks は、手で探す手順では `install-gitleaks.sh` を打って固定の版を置く。commit の時点の検査では、Linux の x86_64 なら自動で置かれる。
+版が足りないと、`leak-scan.sh` は起動時に `leak-scan: tomllib を読み込める python3（3.11 以上）が無い` と入れ方の行か、`leak-scan: git が 2.40 より古い` を出して終了コード `1` で終える（Git の版は履歴の探しでだけ確かめる）。この終了は当たりの有無を判定していないので、道具を新しくしてから打ち直す。gitleaks は、手で探す手順では `install-gitleaks.sh` を打って固定の版を置く。commit の時点の検査では、Linux の x86_64 と aarch64 なら自動で置かれる。
 
 ## commit の時点の手元の検査
 
@@ -286,7 +286,7 @@ NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持�
 | --- | --- |
 | `leak-scan: 当たり <規則> <ファイル>:<行>` の行と、続く `staged-leak-scan: <規則のパス> の探しが終了コード 1 で終わった…` | ステージした内容に当たりがある。当たった値は出ない。出たファイルの出た行を直してステージし直す。正当な当たりは「正当な当たりを規則単位で外す」に従う |
 | `staged-leak-scan: …の探しが終了コード 2 で終わった…` | `.gitleaksignore` をステージしたか、規則のファイルが無い。`.gitleaksignore` は使えないので、ステージから外す |
-| `staged-leak-scan: gitleaks が PATH に無いので、固定のバージョン <固定の版> を <置く先> に置く` | Linux の x86_64 での初めての commit で出る。取得と要約値の照合が通れば、そのまま検査が動く。することは無い |
+| `staged-leak-scan: gitleaks が PATH に無いので、固定のバージョン <固定の版> を <置く先> に置く` | Linux の x86_64 か aarch64 での初めての commit で出る。取得と要約値の照合が通れば、そのまま検査が動く。することは無い |
 | `staged-leak-scan: gitleaks を自動で置けなかった` | 取得か要約値の照合に失敗した。理由は前の行に出る。ネットワークを確かめて commit し直すか、続く入れ方の行に従う。`<置く先> に置けない` と出たら、そのディレクトリを消して commit し直す |
 | `staged-leak-scan: gitleaks が PATH に無い`・`gitleaks の隣（…）に gitleaks.default.toml が無い`・`tomllib を読み込める python3（3.11 以上）が無い` と、`…の入れ方:` の行 | 検査の道具が足りない。足りないものはすべて 1 回で出る。Python の行は、`python3` にも `PATH` の `python3.<番号>` にも 3.11 以上が無いときだけ出る。入れ方の行に従って入れてから commit し直す |
 | `staged-leak-scan: gitleaks <手元の版> は固定のバージョン <固定の版> と違う…` | 警告で、commit は止まらない。当たり方が Pull Request の検査とずれることがあるので、固定の版へそろえる |
@@ -294,9 +294,9 @@ NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持�
 | `staged-leak-scan: ステージした変更を読めない`・`ステージした内容を書き出せない` | index が壊れているか、一時のディレクトリ（`$TMPDIR`、無ければ `/tmp`）に空きが無い。git の状態か空きを直して commit し直す |
 | `pre-commit: 手元の検査の本体が無い: <パス>` | `.githooks` があり、本体の無い古いコミットを取り出している。正しいブランチへ切り替える |
 
-gitleaks は、Linux の x86_64（WSL2 を含む）では手で入れなくてよい。`PATH` に無ければ、commit のときに検査が固定の版を `~/.cache/nd-factory/gitleaks/<版>` に置き、次からはそれを使う。自動で置けないときは、`tools/checks/install-gitleaks.sh <置く先>`（置く先は、好きなディレクトリ）で置き、置く先を `PATH` に足す。
+gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では手で入れなくてよい。`PATH` に無ければ、commit のときに検査が固定の版を `~/.cache/nd-factory/gitleaks/<linux_x64 か linux_arm64>/<版>` に置き、次からはそれを使う。自動で置けないときは、`tools/checks/install-gitleaks.sh <置く先>`（置く先は、好きなディレクトリ）で置き、置く先を `PATH` に足す。
 
-自動で置かない環境では、手で入れる。macOS（arm64・x86_64）と Linux の arm64 は、gitleaks のリリースから手元に合う `gitleaks_<版>_<darwin か linux>_<arm64 か x64>.tar.gz` と `gitleaks_<版>_checksums.txt` を取ってチェックサムを照合し、`gitleaks` を取り出す。同じタグの `config/gitleaks.toml` を、`gitleaks.default.toml` の名前で `gitleaks` と同じディレクトリに置き、そのディレクトリを `PATH` に足す。それ以外の OS と CPU では手元の検査が動かないので、WSL2 か Linux か macOS で commit する。
+自動で置かない環境では、手で入れる。macOS（arm64・x86_64）は、gitleaks のリリースから手元に合う `gitleaks_<版>_darwin_<arm64 か x64>.tar.gz` と `gitleaks_<版>_checksums.txt` を取ってチェックサムを照合し、`gitleaks` を取り出す。同じタグの `config/gitleaks.toml` を、`gitleaks.default.toml` の名前で `gitleaks` と同じディレクトリに置き、そのディレクトリを `PATH` に足す。それ以外の OS と CPU では手元の検査が動かないので、WSL2 か Linux か macOS で commit する。
 
 急ぐときは `git commit --no-verify` で検査を飛ばせるが、当たりのある内容は Pull Request の `leak-check` で止まり、途中のコミットを書き直すための承認が要る。飛ばす前に、当たりが正当かを確かめる。
 
