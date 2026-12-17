@@ -598,6 +598,8 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     expect(count(calls, "machine_registrations.create")).toBe(1);
     expect(reg().textContent).toContain(`linux-setup ${REG_CODE}`);
     expect(reg().textContent).not.toContain(CONFIRM);
+    // 通信を監視するツールが証明書を差し替えると、登録の後のセッションの準備が失敗する
+    expect(reg().textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
     // 長いコマンドを手で選ばずに写せる
     expect(reg().querySelector(".nd-command + .nd-copy")?.getAttribute("aria-label")).toContain("コピー");
     click(buttonNamed(reg(), "macOS"));
