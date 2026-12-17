@@ -2,7 +2,7 @@ import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { useEffect, useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import type { MessageKey } from "../i18n/translate.ts";
+import type { MessageKey, Translator } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
@@ -17,8 +17,9 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 の「ndfコンテナ」と「その他のコンテナ」の項目（#792・#931。machines.md の「開発コンテナの一覧」）。
-// 開発コンテナは、会話の表示を選ぶまで「その他のコンテナ」に、選んだら「ndfコンテナ」に出す。PC が自分のものと確かめたコンテナだけが届く。
+// R19 の「ndfコンテナ」と「その他のコンテナ」の項目（#792・#931・#956。machines.md の「開発コンテナの一覧」）。
+// 開発コンテナは、会話の表示を選び、PC で送信と回答を許したら「ndfコンテナ」に出す。ほかは「その他のコンテナ」に出し、表示だけのものには次にすることを添える。
+// PC が自分のものと確かめたコンテナだけが届く。
 // 外したコンテナがあることは分からないので、件数を出さず、PC で打つコマンドを案内する。
 // 画面からの送信と回答（#794）は、PC で許す。ここからは許せない。
 // 会話の表示を始める・やめる（#793）は、押した後に PC が済ませるまで「準備しています」と出し、短い間隔で読み直す
@@ -71,16 +72,27 @@ function isChosen(container: DevContainer, machine: Machine): boolean {
   return container.state === "shown" || container.state === "install_failed";
 }
 
-/** 会話の置き場と開発コンテナを、「ndfコンテナ」と「その他のコンテナ」に分ける。やめたコンテナの前の会話の置き場は、「ndfコンテナ」に出さない */
-export function splitContainers(machine: Machine, places: readonly PlacementData[], items: readonly DevContainer[]): { readonly ndf: readonly NdfContainer[]; readonly others: readonly DevContainer[] } {
+/**
+ * 会話の置き場と開発コンテナを、「ndfコンテナ」と「その他のコンテナ」に分ける。
+ * 「ndfコンテナ」は、画面から送信と回答もできるものだけにする（#956）。表示を選んでも PC で許していなければ、表示のみとして「その他のコンテナ」に出す。
+ * 「その他のコンテナ」のコンテナの会話の置き場は、「ndfコンテナ」に出さない。
+ * 一覧に無いコンテナの置き場（一覧が届かない古い nd ランタイム・つながらずに開いたとき）は、どこにも出なくならないよう「ndfコンテナ」に残す
+ */
+export function splitContainers(
+  machine: Machine,
+  places: readonly PlacementData[],
+  items: readonly DevContainer[],
+): { readonly ndf: readonly NdfContainer[]; readonly others: readonly DevContainer[]; readonly viewOnly: readonly DevContainer[] } {
   const chosen = items.filter((c) => isChosen(c, machine));
-  const others = items.filter((c) => !chosen.includes(c));
+  const ndfItems = machine.dev_container_input === true ? chosen : [];
+  const viewOnly = chosen.filter((c) => !ndfItems.includes(c));
+  const others = items.filter((c) => !ndfItems.includes(c));
   const placed = places
     .filter((place) => !others.some((c) => isPlaceOf(place, c)))
-    .map((place): NdfContainer => ({ place, container: chosen.find((c) => isPlaceOf(place, c)) ?? null }));
+    .map((place): NdfContainer => ({ place, container: ndfItems.find((c) => isPlaceOf(place, c)) ?? null }));
   // 会話がまだ無いもの（設定したばかりのもの）を先に出す
-  const silent = chosen.filter((c) => !placed.some((row) => row.container === c)).map((container): NdfContainer => ({ place: null, container }));
-  return { ndf: [...silent, ...placed], others };
+  const silent = ndfItems.filter((c) => !placed.some((row) => row.container === c)).map((container): NdfContainer => ({ place: null, container }));
+  return { ndf: [...silent, ...placed], others, viewOnly };
 }
 
 /** マシンの開発コンテナを読む。PC が済ませるのを待つ間は、短い間隔で読み直す。マシンがまだ無ければ読まない */
@@ -119,12 +131,13 @@ export function NdfContainersSummary({ rows }: { rows: readonly NdfContainer[] }
 }
 
 /** 「その他のコンテナ」の行に出す値 */
-export function OtherContainersSummary({ value, others }: Pick<DevContainersRead, "value"> & { others: readonly DevContainer[] }) {
+export function OtherContainersSummary({ value, others, viewOnly }: Pick<DevContainersRead, "value"> & { others: readonly DevContainer[]; viewOnly: readonly DevContainer[] }) {
   const { t } = useI18n();
   if (value === undefined) return null;
   if (value === null) return <>{t("settings.machines.devContainers.notReported")}</>;
   if (others.length === 0) return <>{t("settings.machines.devContainers.none")}</>;
-  return <>{t("settings.machines.devContainers.summary", { total: others.length })}</>;
+  if (viewOnly.length === 0) return <>{t("settings.machines.devContainers.summary", { total: others.length })}</>;
+  return <>{t("settings.machines.devContainers.summaryViewOnly", { total: others.length, viewOnly: viewOnly.length })}</>;
 }
 
 // 自分で作成したコンテナか。ほかは、新しいセッションごとに作られたもの
@@ -141,7 +154,8 @@ type PanelProps = {
 function useShowAction({ machine, client, io, reload }: PanelProps) {
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const send = (container: DevContainer, show: boolean) => {
-    const done = show ? "settings.machines.devContainers.showRequested" : "settings.machines.devContainers.hideRequested";
+    const shown = machine.dev_container_input ? "settings.machines.devContainers.showRequested" : "settings.machines.devContainers.showRequestedViewOnly";
+    const done = show ? shown : "settings.machines.devContainers.hideRequested";
     action.run(UPDATE, { show }, { ids: { machine_id: machine.machine_id, docker_container_id: container.docker_container_id } }, done);
   };
   return { action, send };
@@ -149,25 +163,35 @@ function useShowAction({ machine, client, io, reload }: PanelProps) {
 
 const sourceText = ({ source }: DevContainer): string => (source === null ? "" : `${source.kind} ・ ${source.name} ・ `);
 
+// このマシンの会話の数を、会話のコンテナの ID で数える
+type Conversations = (containerId: string) => number;
+
+// 会話の表示を選んだコンテナの状態の文
+function chosenStateText(t: Translator, container: DevContainer, conversations: Conversations): string {
+  if (container.requested) return t(`settings.machines.devContainers.requested.${container.requested}`);
+  if (container.state === "stopped") return t("settings.machines.devContainers.stoppedChosen");
+  if (container.state !== "shown") return t(STATE_KEYS[container.state]);
+  const count = container.container_id === undefined ? null : conversations(container.container_id);
+  return count === null ? t(STATE_KEYS.shown) : count === 0 ? t("settings.machines.devContainers.shownNone") : t("settings.machines.devContainers.shownCount", { count });
+}
+
+// 画面から表示を終了できるか。前の手順で設置したもの（会話のコンテナの ID が無い）はやめられない
+const canHide = (container: DevContainer): boolean => !container.requested && (container.container_id !== undefined || container.state === "install_failed");
+
 type NdfPanelProps = PanelProps & {
   readonly rows: readonly NdfContainer[];
-  // このマシンの会話の数を、会話のコンテナの ID で数える
-  readonly conversations: (containerId: string) => number;
+  readonly conversations: Conversations;
 };
 
-/** 「ndfコンテナ」の中身。開発コンテナの行には、状態・表示のみか送信もできるか・表示の終了を添える */
+/** 「ndfコンテナ」の中身。開発コンテナの行には、状態・送信できること・表示の終了を添える */
 export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelProps) {
   const { t } = useI18n();
-  const { machine, io } = panel;
+  const { io } = panel;
   const { action, send } = useShowAction(panel);
   const online = io.online();
   const stateText = (container: DevContainer): string => {
-    if (container.requested) return t(`settings.machines.devContainers.requested.${container.requested}`);
-    if (container.state === "stopped") return t("settings.machines.devContainers.stoppedChosen");
-    if (container.state !== "shown") return t(STATE_KEYS[container.state]);
-    const count = container.container_id === undefined ? null : conversations(container.container_id);
-    const shown = count === null ? t(STATE_KEYS.shown) : count === 0 ? t("settings.machines.devContainers.shownNone") : t("settings.machines.devContainers.shownCount", { count });
-    return `${shown} ・ ${t(machine.dev_container_input ? "settings.machines.devContainers.canSend" : "settings.machines.devContainers.viewOnly")}`;
+    const text = chosenStateText(t, container, conversations);
+    return container.requested || container.state !== "shown" ? text : `${text} ・ ${t("settings.machines.devContainers.canSend")}`;
   };
   return (
     <div className="nd-machine-item" data-part="ndf-containers">
@@ -179,7 +203,6 @@ export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelPr
         <ul>
           {rows.map((row) => {
             const { place, container } = row;
-            const canHide = container !== null && !container.requested && (container.container_id !== undefined || container.state === "install_failed");
             return (
               <li key={place?.containerId ?? container?.docker_container_id} data-place={place?.containerId} data-dev-container={container?.name} data-state={container?.state}>
                 <strong>{container?.name ?? (place === null ? "" : placementLabel(place.containerId, place.name))}</strong>
@@ -201,7 +224,7 @@ export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelPr
                     </span>
                   </>
                 )}
-                {canHide ? (
+                {container !== null && canHide(container) ? (
                   <p>
                     <Button needsConnection={!online} disabled={action.busy} onClick={() => send(container, false)}>
                       {t("settings.machines.devContainers.hide")}
@@ -216,8 +239,7 @@ export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelPr
       {rows.some(({ container }) => container !== null) ? (
         <section data-part="dev-container-input">
           <h3>{t("settings.machines.devContainers.input.title")}</h3>
-          <p>{t(machine.dev_container_input ? "settings.machines.devContainers.input.on" : "settings.machines.devContainers.input.off")}</p>
-          {machine.dev_container_input ? null : <DevContainerInputCommands machine={machine} />}
+          <p>{t("settings.machines.devContainers.input.on")}</p>
         </section>
       ) : null}
       <AskDialog action={action} />
@@ -225,8 +247,16 @@ export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelPr
   );
 }
 
-/** 「その他のコンテナ」の中身。まだ設定していない開発コンテナと、設定すると「ndfコンテナ」になることと、その方法を出す */
-export function OtherContainersPanel({ value, kind, others, ...panel }: PanelProps & DevContainersRead & { readonly others: readonly DevContainer[] }) {
+type OtherPanelProps = PanelProps &
+  DevContainersRead & {
+    readonly others: readonly DevContainer[];
+    // others のうち、会話を表示しているが送信と回答を許していないもの
+    readonly viewOnly: readonly DevContainer[];
+    readonly conversations: Conversations;
+  };
+
+/** 「その他のコンテナ」の中身。「ndfコンテナ」でない開発コンテナと、2 段で「ndfコンテナ」になることと、その方法を出す。表示のみの行には、次にすること（PC で打つコマンド）と表示の終了を添える */
+export function OtherContainersPanel({ value, kind, others, viewOnly, conversations, ...panel }: OtherPanelProps) {
   const { t } = useI18n();
   const { machine, io, reload } = panel;
   const { action, send } = useShowAction(panel);
@@ -242,10 +272,7 @@ export function OtherContainersPanel({ value, kind, others, ...panel }: PanelPro
       <p>{t("settings.machines.devContainers.lead")}</p>
       <ol data-part="dev-container-steps">
         <li>{t("settings.machines.devContainers.steps.read")}</li>
-        <li data-part="dev-container-input">
-          {t(machine.dev_container_input ? "settings.machines.devContainers.steps.sendAllowed" : "settings.machines.devContainers.steps.send")}
-          {machine.dev_container_input ? null : <DevContainerInputCommands machine={machine} />}
-        </li>
+        <li>{t(machine.dev_container_input ? "settings.machines.devContainers.steps.sendAllowed" : "settings.machines.devContainers.steps.send")}</li>
       </ol>
       <ActionNotes action={action} online={online} />
       {others.length === 0 ? (
@@ -254,15 +281,32 @@ export function OtherContainersPanel({ value, kind, others, ...panel }: PanelPro
         <ul>
           {others.map((container) => {
             const id = container.docker_container_id;
+            const shown = viewOnly.includes(container);
             return (
-              <li key={id} data-dev-container={container.name} data-state={container.state}>
+              <li key={id} data-dev-container={container.name} data-state={container.state} data-view-only={shown ? "" : undefined}>
                 <strong>{container.name}</strong>
+                {shown ? <span data-part="view-only"> ・ {t("settings.machines.devContainers.viewOnly")}</span> : null}
                 <br />
                 <span className="nd-note">
                   {sourceText(container)}
-                  {t(container.requested ? `settings.machines.devContainers.requested.${container.requested}` : STATE_KEYS[container.state])}
+                  {shown ? chosenStateText(t, container, conversations) : t(container.requested ? `settings.machines.devContainers.requested.${container.requested}` : STATE_KEYS[container.state])}
                 </span>
-                {container.requested || asking === id ? null : (
+                {shown ? (
+                  <>
+                    <div data-part="dev-container-input">
+                      <p>{t("settings.machines.devContainers.next")}</p>
+                      <DevContainerInputCommands machine={machine} />
+                    </div>
+                    {canHide(container) ? (
+                      <p>
+                        <Button needsConnection={!online} disabled={action.busy} onClick={() => send(container, false)}>
+                          {t("settings.machines.devContainers.hide")}
+                        </Button>
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+                {shown || container.requested || asking === id ? null : (
                   <p>
                     <Button needsConnection={!online} disabled={action.busy || container.state !== "not_installed"} onClick={() => setAsking(id)}>
                       {t("settings.machines.devContainers.show")}

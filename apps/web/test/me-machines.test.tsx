@@ -1140,7 +1140,7 @@ describe("R19 の NDF の認証（#626）", () => {
   });
 });
 
-describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#931）", () => {
+describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#931・#956）", () => {
   const container = (name: string, state: string, source: Row | null = null, over: Row = {}): Row => ({ docker_container_id: name, name, source, state, requested: null, ...over });
   const listOfContainers = (items: Row[] | null) => () => list(items === null ? [] : [{ machine_id: MACHINE, items, reported_at: "2026-01-02T23:59:00.000Z" }]);
   const opened = (items: Row[] | null, o: { machine?: Row; sessions?: Row[]; at?: string } = {}) =>
@@ -1156,14 +1156,17 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
   const placeRow = (over: Row = {}): Row => ({ container_id: "web-dev-1-a1b2c3", container_name: "web-dev-1", state: "running", last_seen_at: "2026-01-02T22:00:00.000Z", removed_at: null, ...over });
   const sessionIn = (id: string, name: string): Row => ({ ...containerSession(), container_id: id, place: { kind: "container", name } });
 
-  it("まだ設定していないものだけを「その他のコンテナ」に、理由と一緒に並べる。表示できないものは、ボタンを押せない", async () => {
-    const { host } = opened([
-      container("batch-dev-1", "not_installed", { kind: "compose", name: "batch" }),
-      container("legacy-dev-1", "node_missing"),
-      container("tools-dev-1", "stopped"),
-      container("web-dev-1", "shown"),
-      container("broken-dev-1", "install_failed"),
-    ]);
+  it("送信と回答を許したマシンでは、まだ設定していないものだけを「その他のコンテナ」に、理由と一緒に並べる。表示できないものは、ボタンを押せない", async () => {
+    const { host } = opened(
+      [
+        container("batch-dev-1", "not_installed", { kind: "compose", name: "batch" }),
+        container("legacy-dev-1", "node_missing"),
+        container("tools-dev-1", "stopped"),
+        container("web-dev-1", "shown"),
+        container("broken-dev-1", "install_failed"),
+      ],
+      { machine: { dev_container_input: true } },
+    );
     await until(() => expect(names(others(host))).toEqual(["batch-dev-1", "legacy-dev-1", "tools-dev-1"]));
     const text = (name: string) => row(others(host), name)!.textContent;
     expect(text("batch-dev-1")).toContain("compose ・ batch ・ 起動中 ・ 会話は表示していません");
@@ -1171,15 +1174,56 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     expect(text("tools-dev-1")).toContain("停止中 ・ 起動すると表示できます");
     expect(["batch-dev-1", "legacy-dev-1", "tools-dev-1"].map((name) => buttonNamed(row(others(host), name)!, "会話を表示する")?.disabled)).toEqual([false, true, true]);
     expect(names(ndf(host))).toEqual(["web-dev-1", "broken-dev-1"]);
-    expect([head(ndf(host)), head(others(host))]).toEqual([expect.stringContaining("ndfコンテナ2 件 ・ うち自分で作成 2 件"), expect.stringContaining("その他のコンテナ未設定 3 件")]);
+    expect([head(ndf(host)), head(others(host))]).toEqual([expect.stringContaining("ndfコンテナ2 件 ・ うち自分で作成 2 件"), expect.stringContaining("その他のコンテナ3 件")]);
+    expect(head(others(host))).not.toContain("表示のみ");
   });
 
-  it("設定すると「ndfコンテナ」になることと、会話を読む方法・送信と回答を許す方法を分けて出す", async () => {
+  it("送信と回答を許していなければ、表示しているコンテナも「その他のコンテナ」に「会話を表示中（表示のみ）」と出し、「ndfコンテナ」に出さない", async () => {
+    const PLACE = "web-dev-1-a1b2c3";
+    const { host } = opened(
+      [container("batch-dev-1", "not_installed"), container("web-dev-1", "shown", null, { container_id: PLACE }), container("broken-dev-1", "install_failed")],
+      { machine: { places: [placeRow()] }, sessions: [sessionIn(PLACE, "web-dev-1")] },
+    );
+    await until(() => expect(names(others(host))).toEqual(["batch-dev-1", "web-dev-1", "broken-dev-1"]));
+    expect(names(ndf(host))).toEqual([]);
+    expect(ndf(host).querySelector(`[data-place="${PLACE}"]`)).toBeNull();
+    expect(row(others(host), "web-dev-1")!.textContent).toContain("会話を表示中（表示のみ）");
+    expect(row(others(host), "web-dev-1")!.textContent).toContain("会話 1 件を表示中");
+    expect(row(others(host), "batch-dev-1")!.textContent).not.toContain("表示のみ");
+    expect(head(others(host))).toContain("3 件 ・ うち表示のみ 2 件");
+  });
+
+  it("表示のみの行には、次にすること（送信と回答を許すコマンド）と「表示を終了する」を出し、「会話を表示する」は出さない", async () => {
+    const { host } = opened([container("batch-dev-1", "not_installed"), container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })]);
+    await until(() => expect(row(others(host), "web-dev-1")).not.toBeNull());
+    const viewOnly = row(others(host), "web-dev-1")!;
+    expect(viewOnly.querySelector('[data-part="dev-container-input"]')!.textContent).toContain("次にすること");
+    expect(viewOnly.querySelector('[data-part="dev-container-input"] pre')!.textContent).toContain("dev-containers input on");
+    expect(buttonNamed(viewOnly, "表示を終了する")).toBeDefined();
+    expect(buttonNamed(viewOnly, "会話を表示する")).toBeUndefined();
+    // コマンドは、段 1 が済んだ行のそばだけに出す
+    expect(row(others(host), "batch-dev-1")!.querySelector('[data-part="dev-container-input"]')).toBeNull();
+    expect(others(host).querySelectorAll('[data-part="dev-container-input"]')).toHaveLength(1);
+  });
+
+  it.each([
+    ["許す", true, ["web-dev-1"], []],
+    ["やめる", false, [], ["web-dev-1"]],
+  ])("PC で送信と回答を%sと、表示しているコンテナは%sの項目へ移る", async (_name, input, inNdf, inOthers) => {
+    const { host } = opened([container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })], { machine: { dev_container_input: input, places: [placeRow()] } });
+    await until(() => expect(names(ndf(host)).length + names(others(host)).length).toBe(1));
+    expect([names(ndf(host)), names(others(host))]).toEqual([inNdf, inOthers]);
+    expect(ndf(host).querySelectorAll('[data-place="web-dev-1-a1b2c3"]')).toHaveLength(inNdf.length);
+  });
+
+  it("2 段で「ndfコンテナ」になることを、会話を読む段と送信と回答を許す段に分けて出す", async () => {
     const { host } = opened([]);
-    await until(() => expect(others(host).textContent).toContain("設定すると「ndfコンテナ」になり"));
+    await until(() => expect(others(host).textContent).toContain("次の 2 段で「ndfコンテナ」になり"));
     const [read, send] = others(host).querySelectorAll('[data-part="dev-container-steps"] > li');
-    expect(read!.textContent).toContain("「会話を表示する」を押すと");
+    expect(read!.textContent).toContain("「会話を表示する」を押すと、中の Claude Code の会話を読めます");
+    expect(read!.textContent).not.toContain("ndfコンテナ");
     expect(send!.textContent).toContain("dev-containers input on");
+    expect(send!.textContent).toContain("「ndfコンテナ」になります");
     expect(others(host).textContent).toContain("nd-runtime dev-containers");
   });
 
@@ -1187,16 +1231,16 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     const before = opened(null);
     await until(() => expect(others(before.host).textContent).toContain("PC から一覧がまだ届いていません"));
     const none = opened([]);
-    await until(() => expect(others(none.host).textContent).toContain("未設定のコンテナはありません"));
+    await until(() => expect(others(none.host).textContent).toContain("Claude Code の入ったコンテナはありません"));
     expect(others(none.host).textContent).not.toContain("PC から一覧がまだ届いていません");
   });
 
-  it("「会話を表示する」を押したコンテナは「ndfコンテナ」へ移り、「表示を終了する」で「その他のコンテナ」へ戻る", async () => {
+  it("送信と回答を許したマシンで「会話を表示する」を押したコンテナは「ndfコンテナ」へ移り、「表示を終了する」で「その他のコンテナ」へ戻る", async () => {
     const ID = "a".repeat(64);
     const PLACE = "batch-dev-1-a1b2c3";
     let current = container("batch-dev-1", "not_installed", null, { docker_container_id: ID });
     const { host, calls } = machinesScreen({
-      handler: machinesHandler([machineRow({ places: [] })], {
+      handler: machinesHandler([machineRow({ places: [], dev_container_input: true })], {
         "dev_containers.list": () => listOfContainers([current])(),
         // 前にも表示していたので、会話の置き場が残っている
         "local_sessions.list": () => list([sessionIn(PLACE, "batch-dev-1")]),
@@ -1225,7 +1269,7 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
 
     current = { ...current, state: "shown", container_id: PLACE, requested: null };
     const after = machinesScreen({
-      handler: machinesHandler([machineRow({ places: [] })], {
+      handler: machinesHandler([machineRow({ places: [], dev_container_input: true })], {
         "dev_containers.list": () => listOfContainers([current])(),
         "local_sessions.list": () => list([sessionIn(PLACE, "batch-dev-1")]),
         "dev_containers.update": (item) => {
@@ -1235,9 +1279,8 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
       }),
       at: "/me/machines?item=containers",
     });
-    await until(() => expect(row(ndf(after.host), "batch-dev-1")?.textContent).toContain("会話 1 件を表示中 ・ 表示のみ"));
+    await until(() => expect(row(ndf(after.host), "batch-dev-1")?.textContent).toContain("会話 1 件を表示中 ・ 送信できます"));
     expect(row(ndf(after.host), "batch-dev-1")!.getAttribute("data-place")).toBe(PLACE);
-    expect(ndf(after.host).querySelector('[data-part="dev-container-input"]')!.textContent).toContain("dev-containers input on");
     click(buttonNamed(row(ndf(after.host), "batch-dev-1")!, "表示を終了する"));
     await until(() => expect(row(others(after.host), "batch-dev-1")?.textContent).toContain("表示を終了しています"));
     expect(ndf(after.host).querySelectorAll("li")).toHaveLength(0);
@@ -1249,7 +1292,7 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
 
   it("「ndfコンテナ」に、新しいセッションごとのものと自分で作成したものを見分けて出す", async () => {
     const SES = "ses_01935b4e-7c2a-7d10-8f3e-000000000001";
-    const { host } = opened([container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })], { machine: { places: [placeRow()] }, sessions: [sessionIn(SES, "web-dev-1")], at: "containers" });
+    const { host } = opened([container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })], { machine: { places: [placeRow()], dev_container_input: true }, sessions: [sessionIn(SES, "web-dev-1")], at: "containers" });
     await until(() => expect(names(ndf(host))).toEqual(["web-dev-1"]));
     const own = [...ndf(host).querySelectorAll("[data-place]")].map((li) => [li.getAttribute("data-place"), li.querySelector('[data-part="own-container"]') !== null]);
     expect(own).toEqual(expect.arrayContaining([[SES, false], ["web-dev-1-a1b2c3", true]]));
@@ -1261,7 +1304,7 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     ["表示を続けるもの", "stopped", ["web-dev-1"], []],
     ["表示をやめたもの", "removed", [], ["web-dev-1"]],
   ])("停止中のコンテナは、PC が置き場を知らせ続けているかで分ける: %s", async (_name, state, inNdf, inOthers) => {
-    const { host } = opened([container("web-dev-1", "stopped")], { machine: { places: [placeRow({ state })] } });
+    const { host } = opened([container("web-dev-1", "stopped")], { machine: { places: [placeRow({ state })], dev_container_input: true } });
     await until(() => expect(names(ndf(host)).length + names(others(host)).length).toBe(1));
     expect([names(ndf(host)), names(others(host))]).toEqual([inNdf, inOthers]);
     expect(ndf(host).querySelectorAll("[data-place]")).toHaveLength(inNdf.length);
@@ -1274,5 +1317,6 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     expect(input.textContent).toContain("input off");
     expect(input.querySelectorAll("button")).toHaveLength(0);
     expect(others(host).textContent).toContain("許可済み");
+    expect(others(host).querySelector('[data-part="dev-container-input"]')).toBeNull();
   });
 });
