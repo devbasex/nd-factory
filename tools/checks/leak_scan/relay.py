@@ -16,6 +16,8 @@ _HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _COMMIT = re.compile(rb"^commit ([0-9a-f]{40,64})(?: \(from ([0-9a-f]{40,64})\))?")
 _AUTHOR = re.compile(rb"^Author: .*<(\d+)@leak-scan\.invalid>$")
 _ESCAPES = {b"a": 7, b"b": 8, b"f": 12, b"n": 10, b"r": 13, b"t": 9, b"v": 11, b'"': 34, b"\\": 92}
+# hunk の中身の行の頭ごとに、旧と新の残りの行から引く数。`\` は「末尾に改行が無い」の印で、どちらにも数えない
+_BODY_STEPS = {b" ": (1, 1), b"-": (1, 0), b"+": (0, 1), b"\\": (0, 0)}
 
 
 class RelayError(Exception):
@@ -47,6 +49,44 @@ def _side(line: bytes, prefix: bytes) -> str | None:
     if not path.startswith(prefix):
         raise RelayError("読めない見出し")
     return path[len(prefix) :].decode("utf-8", "surrogateescape")
+
+
+def _count_body(line: bytes, old_left: int, new_left: int) -> tuple[int, int]:
+    """hunk の中身の 1 行を数え、旧と新の残りの行の数を返す。"""
+    step = _BODY_STEPS.get(line[:1])
+    if step is None or old_left < step[0] or new_left < step[1]:
+        raise RelayError("hunk の行の数が合わない")
+    return old_left - step[0], new_left - step[1]
+
+
+def _hunk_span(line: bytes) -> tuple[int, int, int, int] | None:
+    """`@@ ` の見出しの（旧の始め・旧の行の数・新の始め・新の行の数）。読めなければ None。"""
+    hunk = _HUNK.match(line)
+    if hunk is None:
+        return None
+    old_start, old_count, new_start, new_count = hunk.groups()
+    return int(old_start), 1 if old_count is None else int(old_count), int(new_start), 1 if new_count is None else int(new_count)
+
+
+def _last_line(start: int, count: int) -> int:
+    """hunk の片側の最後の行の番号。行が無ければ始めの番号。"""
+    return start + count - 1 if count else start
+
+
+def _commit_of(line: bytes) -> tuple[str, str]:
+    """commit の行の（コミット・親）。親が無ければ "none"。"""
+    found = _COMMIT.match(line)
+    if found is None:
+        raise RelayError("読めない commit の行")
+    return found.group(1).decode(), found.group(2).decode() if found.group(2) else "none"
+
+
+def _original_of(line: bytes, rewrite: dict) -> str | None:
+    """写しの探しの Author の行から、元のコミットを引く。表に無ければ None。"""
+    found = _AUTHOR.match(line.rstrip(b"\n"))
+    if found is None:
+        raise RelayError("写しの番号を引けない")
+    return rewrite.get(found.group(1).decode()) or None
 
 
 class _File:
@@ -107,56 +147,36 @@ def rewrite_log(source: BinaryIO, sink: BinaryIO, state: dict) -> None:
             if not line.endswith(b"\n"):
                 raise RelayError("途中で切れた出力")
             if old_left > 0 or new_left > 0:
-                head = line[:1]
-                if head == b" ":
-                    old_left -= 1
-                    new_left -= 1
-                elif head == b"-":
-                    old_left -= 1
-                elif head == b"+":
-                    new_left -= 1
-                elif head != b"\\":
-                    raise RelayError("hunk の行の数が合わない")
-                if old_left < 0 or new_left < 0:
-                    raise RelayError("hunk の行の数が合わない")
+                old_left, new_left = _count_body(line, old_left, new_left)
                 emit(line)
                 continue
             if held:
                 held.append(line)
                 if line.startswith(b"Author:"):
-                    found = _AUTHOR.match(line.rstrip(b"\n"))
-                    if found is None:
-                        raise RelayError("写しの番号を引けない")
-                    original = rewrite.get(found.group(1).decode())
-                    if original:
+                    original = _original_of(line, rewrite)
+                    if original is not None:
                         held[0] = b"commit " + original.encode() + b"\n"
                         commit = original
                     sink.writelines(held)
                     held = []
                 continue
             if line.startswith(b"@@ "):
-                hunk = _HUNK.match(line)
-                if hunk is None or current is None:
+                span = _hunk_span(line)
+                if span is None or current is None:
                     raise RelayError("読めない hunk の見出し")
-                old_start, new_start = int(hunk.group(1)), int(hunk.group(3))
-                old_left = 1 if hunk.group(2) is None else int(hunk.group(2))
-                new_left = 1 if hunk.group(4) is None else int(hunk.group(4))
+                old_start, old_left, new_start, new_left = span
                 if current.deciding:
                     settle()
                 current.has_hunk = True
-                current.old_end = old_start + old_left - 1 if old_left else old_start
-                current.new_end = new_start + new_left - 1 if new_left else new_start
+                current.old_end = _last_line(old_start, old_left)
+                current.new_end = _last_line(new_start, new_left)
                 emit(line)
             elif line.startswith(b"diff --git "):
                 finish()
                 current = _File(line)
             elif line.startswith(b"commit "):
                 finish()
-                found = _COMMIT.match(line)
-                if found is None:
-                    raise RelayError("読めない commit の行")
-                commit = found.group(1).decode()
-                parent = found.group(2).decode() if found.group(2) else "none"
+                commit, parent = _commit_of(line)
                 if rewrite is None:
                     sink.write(line)
                 else:
