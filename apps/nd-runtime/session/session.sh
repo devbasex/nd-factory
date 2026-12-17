@@ -523,6 +523,14 @@ claude)
     fi
     args[i + 1]=$(session_guide "$theme" "$web")
   done
+  # `ndf run` が中で起動する claude のうち、Bash を使う担当（acceptEdits）は、セッションと同じく許可の確認を外す（#1126）。
+  # 読むだけの担当（Bash を渡さない・dontAsk）は変えない
+  mode='' shell=''
+  for ((i = 0; i + 1 < $#; i++)); do
+    if [ "${args[i]}" = --permission-mode ] && [ "${args[i + 1]}" = acceptEdits ]; then mode=$((i + 1)); fi
+    if [ "${args[i]}" = --tools ] && [[ ",${args[i + 1]}," = *,Bash,* ]]; then shell=yes; fi
+  done
+  if [ -n "$mode" ] && [ -n "$shell" ]; then args[mode]=bypassPermissions; fi
   exec -a "$entry" "$claude_real" "${args[@]}"
   ;;
 

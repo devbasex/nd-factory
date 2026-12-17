@@ -954,7 +954,7 @@ sequenceDiagram
 
 ### 許可の確認を外して起動する
 
-セッションの Claude Code は、始めるときも再開するときも、相談でも、`--permission-mode bypassPermissions` で起動する。`ndf run` が中で起動する `claude -p` のモードは NDF が決めるので、ここでは変えない。
+セッションの Claude Code は、始めるときも再開するときも、相談でも、`--permission-mode bypassPermissions` で起動する。`ndf run` が中で起動する `claude -p` のうち、`Bash` を渡して編集を受ける（`acceptEdits`）担当も、`session.sh` の `claude` の入口が `bypassPermissions` に替える。読むだけの担当（`Bash` を渡さない担当と、読める場所を限った `dontAsk` の担当）は変えない。NDF の側の引数は変えず、セッションのコンテナの入口だけで替える。
 
 **外す理由**: 確認が残ると、持ち主が頼んだ操作まで止まる。[会話の文では許可を渡せない](#画面から会話へ文を送る) ので、持ち主が画面から「許可します」と送っても通らず、ターミナルへ接続して打つしかない。Claude Code が自動で判定するモード（`auto`）も、判定が操作を止めると同じことになるので選ばない。
 

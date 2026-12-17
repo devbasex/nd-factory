@@ -1945,6 +1945,24 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       expect(await launched(args)).toEqual(args);
     });
 
+    // 形は NDF の claude -p の起動（full と、Tool を渡す担当）と同じ
+    const full = ["-p", "--output-format", "json", "--permission-mode", "acceptEdits", "--tools", "Read,Edit,Write,Bash,Grep,Glob", "--allowed-tools", "Read", "Bash", "--append-system-prompt", "あなたは開発者です。"];
+    it.each([
+      ["Skill を回す担当", full, [...full.slice(0, 4), "bypassPermissions", ...full.slice(5)]],
+      ["Bash を渡す担当", ["-p", "--tools", "Read,Bash", "--allowed-tools", "Read,Bash", "--permission-mode", "acceptEdits"], ["-p", "--tools", "Read,Bash", "--allowed-tools", "Read,Bash", "--permission-mode", "bypassPermissions"]],
+    ])("ndf run の中の Bash を使う担当は、許可の確認を外して起動する: %s（#1126）", async (_name, given, expected) => {
+      expect(await launched(given)).toEqual(expected);
+    });
+
+    it.each([
+      ["Bash を渡さない担当", ["-p", "--tools", "Read,Grep", "--allowed-tools", "Read,Grep", "--permission-mode", "acceptEdits"]],
+      ["読める場所を限った担当", ["-p", "--tools", "Read,Bash", "--allowed-tools", "Read,Bash", "--restricted", "--add-dir", "/x", "--permission-mode", "dontAsk"]],
+      ["Tool を使わない判断", ["-p", "--tools", "", "--permission-mode", "acceptEdits"]],
+      ["BashOutput だけを渡す担当", ["-p", "--tools", "Read,BashOutput", "--permission-mode", "acceptEdits"]],
+    ])("読むだけの担当の許可のモードは変えない: %s（#1126）", async (_name, args) => {
+      expect(await launched(args)).toEqual(args);
+    });
+
     it("start が渡す案内は、差し替えても同じになる（相談のテーマと Web も）", async () => {
       const { args } = await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
       const given = args.slice(args.indexOf("--") + 1);
