@@ -1816,7 +1816,7 @@ describe("session.sh", () => {
       ["相談", { metrics: { ...RUNNING, repos: ["<root>/web"] } }, { consultation: true }],
       ["計画が無い", { metrics: { state: "running", repos: [], runner: null } }, {}],
       ["計画を中断している", { metrics: { state: "paused", repos: ["<root>/web"], runner: { pid: 7 } } }, {}],
-      ["計画を回すプロセスが立ち上がらない", { metrics: { state: "running", repos: ["<root>/web"], runner: null } }, {}],
+      ["スーパーバイザーが立ち上がらない", { metrics: { state: "running", repos: ["<root>/web"], runner: null } }, {}],
       ["公開で、だれの Issue でも流す設定", { metrics: { ...RUNNING, repos: ["<root>/web"] } }, { gh: "echo false", public: true }],
     ])("project: %sなら、計画へ加えない", async (_name, status, more) => {
       if ("public" in more) for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".ndf"), { recursive: true }).then(() => writeFile(join(root, name, ".ndf", "release.json"), JSON.stringify(ALL)));
