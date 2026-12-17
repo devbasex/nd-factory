@@ -20,6 +20,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
 import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
+import { CloudFederationSection } from "./cloud-federation.tsx";
 import { SecretList } from "./secrets.tsx";
 import { PaneHeading } from "./settings/settings-pane.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
@@ -30,7 +31,7 @@ import { PrivateRepositoryChoice } from "./shared/private-repository.tsx";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・共有文書の置き場・シークレット・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
+// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・共有文書の置き場・シークレット・クラウドの連携・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・永久にアーカイブするは
 // 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
@@ -407,6 +408,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
         onClose={() => setConfirming(null)}
       >
         {project.shared_document_repository === null ? null : <p data-part="lost-place">{t("screens.sharedDocuments.transferNote")}</p>}
+        {project.cloud_federation?.aws || project.cloud_federation?.gcp ? <p data-part="lost-cloud">{t("screens.cloudFederation.transferNote")}</p> : null}
         {lostSecrets(project, read)}
       </ConfirmDialog>
       <ConfirmDialog
@@ -552,6 +554,8 @@ export function ProjectSettingsScreen({ client, io, frame, params, onChanged }: 
           <h2>{t("settings.secrets.title")}</h2>
           <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} />
         </section>
+        {/* 配り直しの途中の前の版の API は、項目ごと返さない */}
+        {project.cloud_federation == null ? null : <CloudFederationSection project={project} federation={project.cloud_federation} owner={owner} action={action} online={online} />}
         <AssignmentSection
           read={{ client, io, returnTo }}
           project={project}

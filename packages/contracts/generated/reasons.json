@@ -851,6 +851,33 @@
       }
     ],
 
+    "cloud_federations.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "cloud_federation_unconfigured",
+        "status": 409
+      }
+    ],
+
     "github_installations.list": [
       {
         "code": "item_invalid",
@@ -4320,6 +4347,29 @@
     ],
 
     "machine.session_secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.cloud_tokens.list": [
       {
         "code": "item_invalid",
         "status": 400

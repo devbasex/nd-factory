@@ -26,6 +26,7 @@
   "projects.create": "projects.create.json",
   "projects.update": "projects.update.json",
   "shared_document_places.update": "shared_document_places.update.json",
+  "cloud_federations.update": "cloud_federations.update.json",
   "github_installations.list": "github_installations.list.json",
   "github_installations.start": "github_installations.start.json",
   "github_installations.verify": "github_installations.verify.json",
@@ -155,5 +156,6 @@
   "machine.ndf_settings.list": null,
   "machine.ndf_setting_results.create": null,
   "machine.session_secrets.list": null,
+  "machine.cloud_tokens.list": null,
   "machine.organizer_wipes.create": null
 }
