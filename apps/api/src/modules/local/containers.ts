@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, SESSION_NUMBER_ENTRIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { queueFailures } from "@nd-factory/contracts/queue-failures";
@@ -33,6 +33,7 @@ import { stateOf } from "../machines/limits.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
+import { readSessionSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
@@ -461,6 +462,38 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
     if (seatless.has(session_id) || project === undefined || project.current_team_id !== team_id) return [];
     return [{ session_id, place: documentPlaceOf(webOrigin, team_id, project) }];
   });
+}
+
+// 始めるか動いているセッションごとの、プロジェクトの設定の写し（machines.md の「プロジェクトの設定の写し」）。秘密の値は読まない。
+// シークレットとクラウドは、そのセッションに渡すと決めたものだけを載せる。持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
+export async function sessionProjects(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionProjectOf[]> {
+  const rows = (await readContainers(db, machineId)).filter(isActive);
+  const seatless = await seatlessSessions(db, userId, rows);
+  const projectIds = [...new Set(rows.map((row) => row.project_id))];
+  const projects = new Map(await Promise.all(projectIds.map(async (id) => [id, { project: (await loadProject(db, id))?.row, repositories: (await repositoriesOf(db, id)).map(({ row }) => row) }] as const)));
+  const listed = rows.flatMap((row) => {
+    const { project, repositories = [] } = projects.get(row.project_id) ?? {};
+    return seatless.has(row.session_id) || project === undefined || project.current_team_id !== row.team_id || repositories.length === 0 ? [] : [{ row, name: project.name, repositories }];
+  });
+  return await Promise.all(
+    listed.map(async ({ row, name, repositories }) => {
+      const given = row.secret_ids ?? [];
+      const secrets = given.length === 0 ? [] : (await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id })).filter(({ row: secret }) => given.includes(secret.secret_id));
+      return {
+        session_id: row.session_id,
+        project: {
+          name,
+          consultation: row.consultation !== undefined,
+          repositories: [...repositories]
+            .sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at))
+            .slice(0, SESSION_PROJECT_REPOSITORIES_MAX)
+            .map(({ github_repo, primary }) => ({ github_repo, primary })),
+          secrets: secrets.map(({ row: { name: secretName, kind, description } }) => ({ name: secretName, kind, description: description ?? null })),
+          clouds: row.clouds ?? [],
+        },
+      };
+    }),
+  );
 }
 
 // 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない

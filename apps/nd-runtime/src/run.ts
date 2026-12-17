@@ -1431,6 +1431,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
       if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, containers?.sessions ?? []);
       if (response.session_numbers !== undefined) sessionContainers.placeSessionNumbers(response.session_numbers, containers?.sessions ?? []);
+      if (response.session_projects !== undefined) sessionContainers.placeSessionProjects(response.session_projects, containers?.sessions ?? []);
       if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
       // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
       if (response.dev_containers_wanted !== undefined && devRelay.want(response.dev_containers_wanted)) {

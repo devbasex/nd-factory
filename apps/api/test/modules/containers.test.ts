@@ -3,7 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
-import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
@@ -414,6 +414,54 @@ describe("ハートビート", () => {
     for (const [project, team] of [[PRJ, TEAM], [OTHER_PRJ, OTHER_TEAM]] as const) at.project(project, team, { shared_documents: { github_repo: "acme/shared", installation_id: 1001 } });
     seed(at);
     expect(await sessionDocumentPlaces(at.db, OWNED, "https://nd.example.com")).toEqual([]);
+  });
+
+  it("動いているセッションに、値を含まないプロジェクトの設定の写しを返す。シークレットとクラウドは、そのセッションに渡すものだけ（#1143）", async () => {
+    const at = setup({ encrypt: async (value) => new Uint8Array(Buffer.from(value)) });
+    const secret = async (name: string, value: string) => (await at.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "env", delivery: "ask", value, description: "社内のレジストリ" })).item["secret_id"] as never;
+    const given = await secret("ACME_TOKEN", "acme-secret-value-1");
+    await secret("ACME_OTHER", "acme-secret-value-2");
+    at.session({ secret_ids: [given], clouds: ["aws"] });
+    const projects = await sessionProjects(at.db, OWNED);
+    expect(projects).toEqual([
+      {
+        session_id: SES,
+        project: {
+          name: "acme-web",
+          consultation: false,
+          repositories: [
+            { github_repo: "acme/Web", primary: true },
+            { github_repo: "acme/api", primary: false },
+            { github_repo: "acme/docs", primary: false },
+          ],
+          secrets: [{ name: "ACME_TOKEN", kind: "env", description: "社内のレジストリ" }],
+          clouds: ["aws"],
+        },
+      },
+    ]);
+    expect(JSON.stringify(projects)).not.toContain("acme-secret-value");
+  });
+
+  it("相談のセッションにも写しを返し、相談であることを載せる（#1143）", async () => {
+    const at = setup();
+    at.session({ consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false } as never });
+    expect(await sessionProjects(at.db, OWNED)).toMatchObject([{ session_id: SES, project: { consultation: true, secrets: [], clouds: [] } }]);
+  });
+
+  it.each<[string, (at: ReturnType<typeof setup>) => unknown]>([
+    ["止まっているセッション", (at) => at.session({ state: "stopped" })],
+    ["持ち主の席が無いチーム", (at) => at.session({ project_id: OTHER_PRJ, team_id: OTHER_TEAM })],
+    [
+      "ほかのチームへ移ったプロジェクト",
+      (at) => {
+        at.project(PRJ, OTHER_TEAM);
+        at.session();
+      },
+    ],
+  ])("設定の写しを返さない: %s（#1143）", async (_name, seed) => {
+    const at = setup();
+    seed(at);
+    expect(await sessionProjects(at.db, OWNED)).toEqual([]);
   });
 
   it("動いているセッションに、自分の短いセッション ID と、同じチームの持ち主のセッション（ほかのマシンの分も）を新しい番号から返す（#989）", async () => {

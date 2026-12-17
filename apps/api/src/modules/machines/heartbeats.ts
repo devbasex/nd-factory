@@ -157,6 +157,13 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   } catch (error) {
     context.log.error("短いセッション ID の一覧を読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
+  // 読めなければ載せない。nd ランタイムは、前に置いた写しを残す
+  let sessionProjects: Awaited<ReturnType<typeof local.sessionProjects>> | null = null;
+  try {
+    if (!request.paused) sessionProjects = await local.sessionProjects(deps.db, auth);
+  } catch (error) {
+    context.log.error("プロジェクトの設定の写しを読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -181,6 +188,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(documentPlaces === null ? {} : { shared_document_places: documentPlaces }),
       ...(devDocumentPlaces === null ? {} : { dev_container_document_places: devDocumentPlaces }),
       ...(sessionNumbers === null ? {} : { session_numbers: sessionNumbers }),
+      ...(sessionProjects === null ? {} : { session_projects: sessionProjects }),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...(runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),
