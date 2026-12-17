@@ -38,6 +38,7 @@ import {
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, NDF_PC_PLACE, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import type { z } from "zod";
@@ -959,8 +960,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const placeInputs = async (): Promise<void> => {
     const plan = inputPlan();
     for (const input of plan.messages) {
-      // この 1 行の形は、画面も会話ログから読み分ける（packages/contracts/src/hook-notice.ts の SCREEN_MARK）
-      const from = `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
+      // この 1 行の形は、画面も会話ログから読み分ける。エージェントが組んだ文には人の印を付けない（packages/contracts/src/hook-notice.ts）
+      const from = inputMark(ownerName, input.origin);
       if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
     }
     for (const input of plan.answers) {
@@ -1446,7 +1447,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 画面からの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
   const doInputs = async (): Promise<Step> => {
     inputsDue = false;
-    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true }, inputsResponse);
+    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true }, inputsResponse);
     if (failed !== null) {
       // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
       inputsDue = failed.kind !== "rejected";

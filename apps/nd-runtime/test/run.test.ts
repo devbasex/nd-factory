@@ -1207,11 +1207,11 @@ describe("runCommand: 画面から会話へ送る文", () => {
     await become(relay, "busy");
     return message;
   };
-  const started = async (phase: "idle" | "busy"): Promise<{ harness: Harness; relay: string }> => {
+  const started = async (phase: "idle" | "busy", inputs: MachineInput[] = [inputOf(1)]): Promise<{ harness: Harness; relay: string }> => {
     h = await createHarness();
     await addSession(h, "w-org", { content: jsonlLine(1) });
     await become(h.fake.relay, phase);
-    h.server.inputs = [inputOf(1)];
+    h.server.inputs = inputs;
     h.start();
     return { harness: h, relay: h.fake.relay };
   };
@@ -1230,6 +1230,14 @@ describe("runCommand: 画面から会話へ送る文", () => {
     expect(states(harness)).toEqual(["claimed", "delivered"]);
     expect(await readdir(join(relay, "messages"))).toEqual(["w-org.busy"]);
     expect(harness.server.invalid).toBe(0);
+  });
+
+  it("「会話に対処を頼む」の文は、人の印でなく、nd-factory が送った依頼と出所と押した人を書いた 1 行を付けて渡す（#1085）", async () => {
+    const { harness, relay } = await started("idle", [inputOf(1, { answers: ["見本: 止まっています"], origin: "ask_conversation" })]);
+    await harness.runUntil(() => placed(relay));
+    const { text } = (await take(relay)) as { text: string };
+    expect(text).toBe("（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）\n見本: 止まっています");
+    expect(text).not.toContain("nd-factory の画面から");
   });
 
   it("hook が受け取っても会話ログに載らない文は、渡したとせず、待つ長さを過ぎたら渡せなかったと返し、次の文を渡せる（#841）", async () => {

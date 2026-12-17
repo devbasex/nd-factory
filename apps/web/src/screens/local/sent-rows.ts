@@ -1,3 +1,4 @@
+import type { InputOrigin } from "@nd-factory/contracts/rows/local";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import type { StatusBadgeProps } from "../../ui/status-badge.tsx";
@@ -14,8 +15,8 @@ export type Sending = { key: string; text: string; at: string; inputId: string |
 /** 行に添える状態と、小さな注記（無ければ null） */
 export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 
-/** まだ会話に載っていない文の行。会話の末尾に並べる */
-type SentRow = { key: string; text: string; at: string; mark: SentMark };
+/** まだ会話に載っていない文の行。会話の末尾に並べる。origin は、nd-factory の仕組み（エージェント）が組んだ文の出所 */
+type SentRow = { key: string; text: string; at: string; origin?: InputOrigin; mark: SentMark };
 
 export type SentPlacement = {
   /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表 */
@@ -62,6 +63,12 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
   };
   return {
     byUnit: new Map([...byUnit].map(([unitKey, input]) => [unitKey, { key: keyOf(input.input_id), mark: { badge: BADGES.delivered, note: null } }])),
-    tail: all.map(({ key, text, at, input }, i) => ({ key, text, at, mark: { badge: input === null ? SENDING : badgeOf(input), note: i === all.length - 1 ? noteOf(input) : null } })),
+    tail: all.map(({ key, text, at, input }, i) => ({
+      key,
+      text,
+      at,
+      ...(input?.origin === undefined ? {} : { origin: input.origin }),
+      mark: { badge: input === null ? SENDING : badgeOf(input), note: i === all.length - 1 ? noteOf(input) : null },
+    })),
   };
 }

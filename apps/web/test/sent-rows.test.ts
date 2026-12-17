@@ -32,6 +32,11 @@ describe("placeSent", () => {
     expect(listed.tail.map((row) => row.key)).toEqual(["sent:new-1"]);
   });
 
+  it("「会話に対処を頼む」の文は、末尾の行にも出所を持ち、人の文には持たせない（#1085）", () => {
+    const asked = { ...input(1, "pending"), origin: "ask_conversation" } as LocalInput;
+    expect(placeSent([], [asked, input(2, "pending")], false, null, context()).tail.map((row) => row.origin)).toEqual(["ask_conversation", undefined]);
+  });
+
   it("会話に載った文は末尾に並べず、載った発言に同じ鍵と読んだ印を添える", () => {
     const keys = new Map([["inp_1", "sent:new-1"]]);
     const placed = placeSent([screenUnit("文 1")], [input(1, "delivered")], false, null, context({ keys }));

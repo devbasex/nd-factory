@@ -107,7 +107,8 @@ describe("リリースの失敗（実行の無い項目）", () => {
     click(buttonNamed(host.querySelector("dialog")!, "送る"));
     await until(() => expect(calls("local_inputs.create")).toHaveLength(1));
     const [sent] = calls("local_inputs.create");
-    expect(sent).toMatchObject({ machine_id: PC, container_id: SES, session_id: "organizer-1", question_id: null });
+    // 決まった文は人が書いた文ではないので、出所を付けて送る（#1085）
+    expect(sent).toMatchObject({ machine_id: PC, container_id: SES, session_id: "organizer-1", question_id: null, origin: "ask_conversation" });
     expect((sent!["answers"] as string[])[0]).toContain("webpatch");
     expect((sent!["answers"] as string[])[0]).toContain(RELEASE_REASON);
     await until(() => expect(host.textContent).toContain("会話に対処を頼みました"));

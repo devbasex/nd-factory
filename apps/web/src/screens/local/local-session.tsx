@@ -1,4 +1,5 @@
-import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import type { AgentSender } from "@nd-factory/contracts/hook-notice";
+import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -87,9 +88,14 @@ function pageOf<T>(reply: Awaited<ReturnType<LocalClient["call"]>>, index = 0): 
 
 const newestOf = (rows: readonly MessageRow[]): number | null => (rows.length === 0 ? null : Math.max(...rows.map((r) => r.seq)));
 
-function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "system" | "other" {
+/** 送った文の行の送り手。出所のある文は nd-factory の仕組み（エージェント）が組んだ文で、人の印を付けない。押した人の呼び名は会話に載るまで分からない */
+const senderOf = (origin: InputOrigin | undefined): { fromScreen: true } | { agent: AgentSender } => (origin === undefined ? { fromScreen: true } : { agent: { origin, by: null } });
+
+function unitLabelKey(unit: DisplayUnit): "human" | "agent" | "assistant" | "tool" | "system" | "other" {
   switch (unit.kind) {
     case "human":
+      // nd-factory の仕組みが組んだ文は、人の発言と呼ばない
+      return unit.agent === undefined ? "human" : "agent";
     case "command":
       return "human";
     case "assistant":
@@ -824,7 +830,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     ...placed.tail.map((row) => ({
       key: row.key,
       mark: () => row.key,
-      node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], fromScreen: true, source: { lines: [] } }, row.mark, false),
+      node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], ...senderOf(row.origin), source: { lines: [] } }, row.mark, false),
     })),
   ];
   const tailKeys = placed.tail.map((row) => row.key).join(" ");
