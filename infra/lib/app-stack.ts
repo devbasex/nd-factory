@@ -81,6 +81,7 @@ import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
+const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
@@ -102,8 +103,16 @@ const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
   [HttpMethod.GET, "/userinfo"],
   [HttpMethod.GET, "/jwks"],
 ];
-// 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る
-const GITHUB_IDP_THROTTLE = { rate: 5, burst: 10 } as const;
+// 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る。クラウドの 1 時間の証明の公開の端点も同じ値で絞る
+const PUBLIC_ROUTE_THROTTLE = { rate: 5, burst: 10 } as const;
+
+// クラウドの 1 時間の証明の発行者の公開の端点（docs/nd-factory/detail/secrets.md の「発行者」）。
+// パスは公開の端点の関数（apps/api/src/modules/cloud-oidc）が照らすものと同じ
+const CLOUD_OIDC_PATH = "/oidc/cloud";
+const CLOUD_OIDC_ROUTES: readonly (readonly [HttpMethod, string])[] = [
+  [HttpMethod.GET, "/.well-known/openid-configuration"],
+  [HttpMethod.GET, "/jwks"],
+];
 
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
@@ -235,6 +244,8 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
+    // 書かない設置には、署名の鍵・公開の端点の関数・経路を作らない
+    if (s.cloud_federation) this.addCloudOidc(names, s.cloud_federation.signing_keys, api);
 
     this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, serviceVersion: props.serviceVersion });
 
@@ -759,7 +770,7 @@ export class AppStack extends Stack {
   }): void {
     const { github, api } = props;
     const issuer = `${api.apiEndpoint}${GITHUB_IDP_PATH}`;
-    const keys = this.addGithubSigningKeys(github.signingKeys);
+    const keys = this.addSigningKeys("GithubSigningKey", github.signingKeys);
     const fn = this.addGithubIdpFunction({
       names: props.names,
       github,
@@ -776,11 +787,11 @@ export class AppStack extends Stack {
   }
 
   // 署名の鍵は枠ごとに 1 本。枠の名前が同じ間は、構成の ID が同じで同じ鍵が残る。秘密鍵は KMS の外へ出ない。
-  // 公開鍵は利用者プールがその都度読むので、枠を消した鍵は残さない
-  private addGithubSigningKeys(slots: readonly string[]): { slot: string; key: Key }[] {
+  // 公開鍵は検証する側（利用者プールか利用者のクラウド）がその都度読むので、枠を消した鍵は残さない
+  private addSigningKeys(idPrefix: string, slots: readonly string[]): { slot: string; key: Key }[] {
     return slots.map((slot) => ({
       slot,
-      key: new Key(this, `GithubSigningKey-${slot}`, {
+      key: new Key(this, `${idPrefix}-${slot}`, {
         keySpec: KeySpec.RSA_2048,
         keyUsage: KeyUsage.SIGN_VERIFY,
         removalPolicy: RemovalPolicy.DESTROY,
@@ -828,7 +839,7 @@ export class AppStack extends Stack {
       api.addRoutes({ path: `${GITHUB_IDP_PATH}${path}`, methods: [method], integration }),
     );
     const routeKeys = GITHUB_IDP_ROUTES.map(([method, path]) => `${method} ${GITHUB_IDP_PATH}${path}`);
-    this.throttleRoutes(api, routeKeys, GITHUB_IDP_THROTTLE);
+    this.throttleRoutes(api, routeKeys, PUBLIC_ROUTE_THROTTLE);
     // ステージの経路ごとの設定は、経路ができた後でないと API Gateway が拒む
     api.defaultStage?.node.addDependency(...routes);
     return routes;
@@ -861,14 +872,39 @@ export class AppStack extends Stack {
     });
   }
 
-  // HTTP API の既定のステージの経路ごとの設定に、経路のスロットルを書く。経路のキーは . を含むので、
-  // addPropertyOverride の点で区切るパスを使わず、値をまとめて代入する
+  // クラウドの 1 時間の証明の発行者（署名の KMS の鍵・公開の端点の関数・2 つの経路）を作る。
+  // 証明に署名するのはマシンの API の関数（#1008 の作る順の 3）で、この関数は公開鍵を読むだけにする
+  private addCloudOidc(names: AppResourceNames, slots: readonly string[], api: HttpApi): void {
+    const keys = this.addSigningKeys("CloudSigningKey", slots);
+    const fn = nodeFunction(this, "CloudOidcFunction", {
+      functionName: names.cloudOidcFunction,
+      entry: CLOUD_OIDC_ENTRY,
+      // KMS の公開鍵の読みだけを待つ。控えが無い初めの読みでも数百ミリ秒で終わる見込み
+      timeout: Duration.seconds(10),
+      environment: {
+        CLOUD_OIDC_ISSUER: `${api.apiEndpoint}${CLOUD_OIDC_PATH}`,
+        CLOUD_SIGNING_KEYS: this.toJsonString(keys.map(({ slot, key }) => ({ slot, key_arn: key.keyArn }))),
+      },
+    });
+    // 認証の無い公開の端点なので、署名と復号の権限を持たせない
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["kms:GetPublicKey"], resources: keys.map(({ key }) => key.keyArn) }));
+    const integration = new HttpLambdaIntegration("CloudOidcIntegration", fn);
+    const routes = CLOUD_OIDC_ROUTES.flatMap(([method, path]) =>
+      api.addRoutes({ path: `${CLOUD_OIDC_PATH}${path}`, methods: [method], integration }),
+    );
+    this.throttleRoutes(api, CLOUD_OIDC_ROUTES.map(([method, path]) => `${method} ${CLOUD_OIDC_PATH}${path}`), PUBLIC_ROUTE_THROTTLE);
+    api.defaultStage?.node.addDependency(...routes);
+  }
+
+  // HTTP API の既定のステージの経路ごとの設定に、経路のスロットルを書く。前に書いた経路の設定は残す。
+  // 経路のキーは . を含むので、addPropertyOverride の点で区切るパスを使わず、値をまとめて代入する
   private throttleRoutes(api: HttpApi, routeKeys: readonly string[], limit: { rate: number; burst: number }): void {
     const stage = api.defaultStage?.node.defaultChild as CfnStage | undefined;
     if (!stage) throw new Error("API に既定のステージが無い");
-    stage.routeSettings = Object.fromEntries(
-      routeKeys.map((key) => [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }]),
-    );
+    stage.routeSettings = {
+      ...(stage.routeSettings as Record<string, unknown> | undefined),
+      ...Object.fromEntries(routeKeys.map((key) => [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }])),
+    };
   }
 
   // AZ を反映の時に Fn::GetAZs から 2 つ選ぶ。既定の getter は環境を明示したスタックで lookup を走らせ、
