@@ -268,14 +268,32 @@ export type ApprovalRow = ListRow<"approvals.list">;
 /** 「承認待ち」の組の 1 行。キューの行と承認の依頼の、どちらかだけのこともある */
 export type ApprovalEntry = { entry: QueueEntry; approval: ApprovalRow | null } | { entry: null; approval: ApprovalRow };
 
+/** キューの承認待ちの行と承認の依頼が、同じ Issue かリリースのものか。置き場（コンテナ）は見ない */
+export const isSameApproval = (entry: Pick<QueueEntry, "issue" | "repo">, row: Pick<ApprovalRow, "gate" | "issues" | "place">): boolean =>
+  entry.issue === null ? row.gate === "release" && sameRepository(row.place?.repository, entry.repo) : isAboutIssue(row, entry.repo, entry.issue);
+
 /** キューの承認待ちの行に、同じ Issue かリリースの承認の依頼を結ぶ。同じ依頼を 2 行にせず、キューに無い依頼は先に並べる */
 export function approvalEntries(entries: readonly QueueEntry[], waiting: readonly ApprovalRow[]): ApprovalEntry[] {
   const left = [...waiting];
   const paired = entries.map((entry) => {
-    const at = left.findIndex((row) => (entry.issue === null ? row.gate === "release" && sameRepository(row.place?.repository, entry.repo) : isAboutIssue(row, entry.repo, entry.issue)));
+    const at = left.findIndex((row) => isSameApproval(entry, row));
     return { entry, approval: at < 0 ? null : left.splice(at, 1)[0]! };
   });
   return [...left.map((approval) => ({ entry: null, approval })), ...paired];
+}
+
+/** キューが人の承認か回答を待つ Issue かリリース 1 つと、そのセッションのコンテナ。since は実行の最終更新で、実行が無ければ null */
+export type QueueAsking = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & { machine_id: string; session_id: string; repo: string | null; since: string | null };
+
+/**
+ * そのキューの、承認待ちの組の行（`ndf supervisor --status` の asking と、`ndf run --status` の waiting）。承認の依頼として登録されていなくても、
+ * 人の答えを待つことは変わらない。答えを受けて実行が動き出した（実行中か待機中になった）ものは、キューの行が変わる前でも除く
+ */
+export function askingOf({ machine_id, session_id, queue }: QueueRow, halted = false): QueueAsking[] {
+  const { groups } = queueView(queue, halted);
+  return groups.approval
+    .filter((entry) => entry.run?.result !== "running" && entry.run?.result !== "queued")
+    .map((entry) => ({ machine_id, session_id, repo: repoLabel(entry), name: entry.name, title: entry.title, issue: entry.issue, reason: entry.reason, since: entry.run?.updated_at ?? null }));
 }
 
 /** 中身の無い差し込みの跡（`{{null}}` など）と、NDF が添える、条件の行に印を付ける案内の 1 文。画面で読む人には要らない */

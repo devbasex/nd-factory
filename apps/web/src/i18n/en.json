@@ -477,7 +477,8 @@
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue",
-        "elsewhere": "You cannot act on this from the list. Check the run details or the conversation"
+        "elsewhere": "You cannot act on this from the list. Check the run details or the conversation",
+        "queue": "This Issue will not be merged or released until you answer. The conversation can continue"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
@@ -499,6 +500,8 @@
         "browserCare": "Approve only if you recognize this command. If you do not, open the conversation and stop it",
         "noReason": "No reason was received. Check the run details",
         "openRun": "Open the run details",
+        "openQueue": "Open the progress",
+        "queue": "This approval has not arrived as an approval request yet, so you cannot confirm it here. Open the conversation and answer as NDF's question says (for example with ndf supervisor --ask)",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
