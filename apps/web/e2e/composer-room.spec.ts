@@ -258,3 +258,13 @@ test.describe("幅の狭い画面", () => {
     await expect.poll(() => called("local_inputs.withdraw")).toBe(1);
   });
 });
+
+test("書きかけの文は、承認待ち・問い合わせへ移って戻っても、入力欄に残る（#1040）", async ({ page }) => {
+  await open(page, {}, [], {}, { idle: true });
+  await field(page).fill("書きかけの文");
+  await page.locator('[data-nav="waiting"]').filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/approvals/);
+  await expect(field(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(field(page)).toHaveValue("書きかけの文");
+});
