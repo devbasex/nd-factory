@@ -3,7 +3,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { tagOf } from "../offline/crypto.ts";
-import { DB_NAME, type DeviceDb, readOwner } from "../offline/db.ts";
+import { DB_NAME, type DeviceDb, readOwner, withDeviceDb } from "../offline/db.ts";
 import { deleteDeviceData, recordDiscardConfirmation, settleForSignout } from "../offline/erase.ts";
 import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { createPendingStore } from "../offline/pending-store.ts";
@@ -119,20 +119,11 @@ async function fingerprintOf(token: string): Promise<string | null> {
 // 開くと空のデータベースができるので、読むだけの所では先に有無を確かめる
 const deviceDbExists = async () => (await indexedDB.databases()).some((db) => db.name === DB_NAME);
 
-async function withDb<T>(deps: SignoutDeps, fn: (db: DeviceDb) => Promise<T>): Promise<T> {
-  const db = await deps.openDb();
-  try {
-    return await fn(db);
-  } finally {
-    db.close();
-  }
-}
-
 // 解除のキャッシュとサインアウトの証。無い・読めない・別のセッションのものは null
 async function readPending(deps: SignoutDeps, id: "signout-proof" | "unlink-item", fingerprint: string): Promise<unknown> {
   if (!(await deviceDbExists())) return null;
   try {
-    return await withDb(deps, async (db) => {
+    return await withDeviceDb(deps.openDb, async (db) => {
       const found = await createPendingStore({ db }).read(id);
       const keys = await readOwner(db);
       if (found === null || found === "unreadable" || keys === null) return null;
@@ -147,7 +138,7 @@ async function readPending(deps: SignoutDeps, id: "signout-proof" | "unlink-item
 // 書いた後に読み直して確かめる
 async function writePending(deps: SignoutDeps, id: "signout-proof" | "unlink-item", value: unknown, fingerprint: string): Promise<boolean> {
   try {
-    await withDb(deps, (db) => createPendingStore({ db }).put(id, value, fingerprint));
+    await withDeviceDb(deps.openDb, (db) => createPendingStore({ db }).put(id, value, fingerprint));
   } catch (error) {
     deps.log.warn("端末に保存できない", { id, error: errorName(error) });
     return false;
@@ -496,7 +487,7 @@ async function drive(deps: SignoutDeps, id: string): Promise<void> {
         await removePush(deps, flag);
         break;
       case 2:
-        if (await deviceDbExists()) await withDb(deps, (db) => settleForSignout(db, id));
+        if (await deviceDbExists()) await withDeviceDb(deps.openDb, (db) => settleForSignout(db, id));
         await record(deps, id, { step: 3 });
         break;
       case 3:
@@ -539,7 +530,7 @@ async function start(deps: SignoutDeps): Promise<string> {
   if (fingerprint === null) throw new Superseded();
   if ((await deviceDbExists()) && (await deps.loginStore.compareSession(fingerprint)) === "other") throw new Superseded();
   const flag = newSignoutFlag(fingerprint, deps.now());
-  if (deps.confirmedDiscards.length > 0) await withDb(deps, (db) => recordDiscardConfirmation(db, flag.id, deps.confirmedDiscards));
+  if (deps.confirmedDiscards.length > 0) await withDeviceDb(deps.openDb, (db) => recordDiscardConfirmation(db, flag.id, deps.confirmedDiscards));
   localStorage.setItem(SIGNOUT_FLAG_KEY, JSON.stringify(flag));
   deps.broadcast();
   return flag.id;
@@ -669,7 +660,7 @@ async function checkSession(deps: SignoutDeps, flag: Unlink, first?: string): Pr
   const messages: MessageKey[] =
     reason === null ? ["signout.unlink.unconfirmed", ...(pending ? (["signout.unlink.deletePending"] as const) : [])] : [reasonKey(reason)];
   await checkFlag(deps, "unlink", flag.id);
-  await withDb(deps, async (db) => {
+  await withDeviceDb(deps.openDb, async (db) => {
     const store = createPendingStore({ db });
     await store.remove("unlink-item");
     await store.remove("signout-proof");
