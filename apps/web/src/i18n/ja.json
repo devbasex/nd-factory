@@ -3142,7 +3142,7 @@
       "count_other": "{{count}} 件登録済み"
     },
     "ndf": {
-      "lead": "NDF の設定のうち、選んだ場所で今効いている値と、その値を決めたスコープです。ユーザー・所有PC・コンテナの値は、行を開くと変更できます。",
+      "lead": "NDF の設定のうち、選んだ場所で今効いている値と、その値を決めたスコープです。行を開くと変更できます。リポジトリの値は、Pull Request で変更します。",
       "place": "表示する場所",
       "pcOnly": "PC だけ",
       "sessionPlace": "ndfコンテナ: {{name}}",
@@ -3252,14 +3252,15 @@
         "concurrency": "所有PC の「同時実行の上限」を開く",
         "unavailable": "変更できる値を読み込めませんでした。画面を読み込み直してください。",
         "blocked": {
-          "later": "{{scope}}の値は、まだこの画面で変更できません。その場所のターミナルで ndf settings set --scope {{word}} を実行してください。",
           "unknown": "この場所の NDF に定義がないため、変更できません。",
           "notAllowed": "この設定は、{{scope}}には置けません。別のスコープを選択してください。",
           "noContainer": "「PC だけ」にはコンテナがありません。表示する場所で、変更するコンテナを選択してください。",
+          "noRepository": "{{scope}}の値は、セッションを選ぶと変更できます。表示する場所で、相談でないセッションを選択してください。",
           "managed": "この設定は、nd-factory が所有PC の「同時実行の上限」から決めます。",
           "pending": "NDF がまだ使わない設定のため、変更できません。",
           "runtime": "変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
           "runtimeContainer": "コンテナの値を変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
+          "runtimeRepository": "リポジトリの値を変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
           "class": "コマンドの実行や守りに関わる設定のため、この画面では変更できません。PC かリポジトリの設定ファイルを直接変更してください。",
           "form": "この設定は、1 つの入力欄で表せない形のため、この画面では変更できません。PC かリポジトリの設定ファイルを直接変更してください。"
         }
@@ -3279,6 +3280,47 @@
           "expired": "期限切れ"
         },
         "count": "反映済み {{done}} / {{total}} 台"
+      },
+      "repo": {
+        "lead": "{{repository}} の .ndf/ を Pull Request で変更します。マージすると効きます。",
+        "add": "変更に加える",
+        "again": "変更に加え直す",
+        "undo": "取り消す",
+        "draft": "Pull Request の作成前",
+        "draftSet": "{{value}} への変更を、まだ Pull Request にしていません。画面を閉じると消えます。",
+        "draftRemove": "値の削除を、まだ Pull Request にしていません。画面を閉じると消えます。",
+        "setting": "{{value}} に変更",
+        "removing": "値を削除",
+        "bar": "Pull Request にする変更",
+        "count_one": "リポジトリの変更 {{count}} 件",
+        "count_other": "リポジトリの変更 {{count}} 件",
+        "create": "Pull Request を作成",
+        "created": "変更を受け付けました。PC が Pull Request を作成します"
+      },
+      "pulls": {
+        "title": "リポジトリの変更",
+        "set": "{{key}} を {{value}} に変更",
+        "remove": "{{key}} を削除",
+        "status": {
+          "waiting": "Pull Request を作成中",
+          "open": "Pull Request で変更中",
+          "merged": "マージ済み",
+          "closed": "マージせずに終了",
+          "unchanged": "リポジトリの値が同じため作成なし",
+          "conflict": "変更前に値が変わったため未作成",
+          "failed": "Pull Request を作成できませんでした",
+          "withdrawn": "取り下げ",
+          "expired": "期限切れ"
+        },
+        "problems": {
+          "github_login_required": "PC の GitHub のログインが必要です。設定の「NDF の認証」で GitHub を許可してください。",
+          "repo_not_writable": "GitHub のログインに、このリポジトリへ書き込む権限がありません。",
+          "repo_not_allowed": "このリポジトリは、今はこのPC で使えません。プロジェクトの登録と、このPC で使用するチームを確認してください。",
+          "clone_failed": "リポジトリを取得できませんでした。",
+          "push_refused": "GitHub がブランチへの push を断りました。リポジトリのルールを確認してください。",
+          "setting_refused": "NDF が変更を断りました。",
+          "pull_request_failed": "GitHub で Pull Request を作成できませんでした。"
+        }
       }
     },
     "authSetup": {

@@ -32,6 +32,8 @@ import {
   ndfViewRow,
   ndfChangeKey,
   ndfChangeRow,
+  ndfPullKey,
+  ndfPullRow,
   ndfUserReceiptKey,
   ndfUserReceiptRow,
   ndfUserSettingsKey,
@@ -520,6 +522,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: ndfChangeKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, change_id: id("nsc", 9), user_id: USR, machine_id: id("mch", 9), key: "sample.limit", value: "3", expected: null, state: "pending", current: null, text: "", settings_version: null, created_at: AT, updated_at: AT, expire_at: 1_900_000_000 },
+  },
+  ndf_pull: {
+    schema: ndfPullRow,
+    keyOf: ndfPullKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, change_id: id("nsc", 9), user_id: USR, machine_id: id("mch", 9), project_id: PRJ, place: id("ses", 9), repository: "acme/web", changes: [{ key: "sample.limit", value: "3", expected: null }], state: "open", number: 42, conflicts: [], problem: null, text: "", created_at: AT, updated_at: AT, expire_at: 1_900_000_000 },
   },
   usage_month: {
     schema: usageMonthRow,

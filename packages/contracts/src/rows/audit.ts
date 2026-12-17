@@ -2,6 +2,7 @@ import { z } from "zod";
 import { rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
+import { NDF_PULL_CHANGES_MAX } from "./local.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
 // db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計のとおりで、
@@ -22,7 +23,7 @@ export const auditResult = z.strictObject({
   reasons: z.array(reasonCode),
 });
 
-export const auditSetting = z.strictObject({ scope: z.enum(["user", "pc", "container"]), key: z.string().min(1).max(200), action: z.enum(["add", "change", "remove"]) });
+export const auditSetting = z.strictObject({ scope: z.enum(["user", "pc", "container", "repo"]), key: z.string().min(1).max(200), action: z.enum(["add", "change", "remove"]) });
 export type AuditSetting = z.infer<typeof auditSetting>;
 
 // 操作の記録（PROJECT#・USER#・TEAM#・ANON#<UTC の年月日> / <時刻>#<ID>）。記録を残す日数で TTL
@@ -41,6 +42,8 @@ export const auditRow = auditRecordRow(1, {
   item_index: z.int().min(0).optional(),
   // ndf設定の変更（#752）で、どのスコープのどのキーを追加・変更・削除したか。値は書かない。成功した要素の行だけが持つ
   setting: auditSetting.optional(),
+  // 1 つの要素でまとめて変えるリポジトリの変更は、キーごとにここへ並べる
+  settings: z.array(auditSetting).max(NDF_PULL_CHANGES_MAX).optional(),
   result: auditResult,
   expire_at: expireAt,
 });

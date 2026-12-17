@@ -74,14 +74,13 @@ const reached = (page: Page) => page.evaluate(() => (window as unknown as { __re
 
 test("HTML を見た目のまま描き、仕込んだスクリプト・フォーム・外の資源は、どれも動かず届かない", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  const { world, body } = await openHtml(page);
+  const { body } = await openHtml(page);
   // 暗い配色でも、背景を書かない HTML は白の上に描く
   await expect(page.locator("iframe.nd-docs-html")).toHaveCSS("background-color", "rgb(255, 255, 255)");
   // 画面の差し替えより先に当たるよう、後から足して開き直す
   const urls = await outgoing(page);
   await page.reload();
   await expect(body.getByRole("heading", { name: "構成の題" })).toHaveCSS("color", "rgb(1, 2, 3)");
-  const before = world.calls.length;
   await body.getByRole("button", { name: "送る" }).click();
   await body.getByRole("button", { name: "消す" }).click();
   await body.getByText("罠").click();
@@ -89,8 +88,8 @@ test("HTML を見た目のまま描き、仕込んだスクリプト・フォー
   await expect(body.getByRole("heading", { name: "構成の題" })).toBeAttached();
   await expect(page).toHaveURL(/\/docs\?/);
   expect(await reached(page)).toBeUndefined();
+  // 仕込んだ送り先（外と API）はどれも urls が見る。画面も自分で API を呼ぶので、呼び出しの件数では比べない
   expect(urls).toEqual([]);
-  expect(world.calls.length).toBe(before);
 });
 
 test("HTML の枠は画面と別の origin で、Cookie・ストレージ・API・画面の DOM に届かない", async ({ page }) => {

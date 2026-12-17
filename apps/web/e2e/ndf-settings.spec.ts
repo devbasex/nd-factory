@@ -16,7 +16,8 @@ const CHANGE = "nsc_01935b4e-7c2a-7d10-8f3e-00000000f001";
 
 type Row = Record<string, unknown>;
 
-const changesOf = (changes: Row[] = [], over: Row = {}): Row => ({ ok: true, item: { machine_id: MACHINE, container_writable: true, user_values: [{ key: TURNS, value: "3" }], user_problems: [], changes, ...over } });
+const changesOf = (changes: Row[] = [], over: Row = {}): Row => ({ ok: true, item: { machine_id: MACHINE, container_writable: true, repository_writable: true, user_values: [{ key: TURNS, value: "3" }], user_problems: [], changes, pulls: [], ...over } });
+const pull = (over: Row = {}): Row => ({ change_id: CHANGE, repository: "acme/web", changes: [{ key: TURNS, value: "8" }], state: "open", number: 42, conflicts: [], problem: null, text: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
 const change = (over: Row = {}): Row => ({ change_id: CHANGE, scope: "pc", place: null, key: TURNS, value: "8", state: "pending", current: null, text: "", delivered: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
 
 const definition = (key: string, over: Row = {}): Row => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, ...over });
@@ -33,7 +34,7 @@ const reading = (over: Row = {}): Row => ({
     definition("test.command", { class: "command", scopes: ["repo"] }),
   ],
   values: [
-    value(TURNS, { scope: "repo", value: "5", path: ".ndf/config.toml", unused: [{ scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml", reason: "overridden" }], after_removal: [{ removed: "user", scope: "repo", value: "5", path: ".ndf/config.toml" }] }),
+    value(TURNS, { scope: "repo", value: "5", path: ".ndf/config.toml", unused: [{ scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml", reason: "overridden" }], after_removal: [{ removed: "user", scope: "repo", value: "5", path: ".ndf/config.toml" }, { removed: "repo", scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml" }] }),
     value(LONG, { value: JSON.stringify(["codex", "kiro", "claude", "a-very-long-reviewer-name-without-any-break-in-it"]) }),
     value("test.command", { scope: "repo", value: null, omitted: "command", path: ".ndf/config.toml" }),
   ],
@@ -67,6 +68,7 @@ async function serve(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld>
     "ndf_settings.list": listOf(rows),
     "ndf_setting_changes.get": changesOf(),
     "ndf_setting_changes.create": { ok: true, item: { change_id: CHANGE, state: "pending" } },
+    "ndf_setting_pulls.create": { ok: true, item: { change_id: CHANGE, state: "pending" } },
     "ndf_setting_changes.withdraw": { ok: true, item: { change_id: CHANGE, state: "withdrawn" } },
   };
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -286,6 +288,86 @@ test("行き違いは 2 つの値を見せて選び直せ、待っている変�
   await setting(page, "test.command").getByRole("button").click();
   await expect(setting(page, "test.command").locator("[data-blocked]")).toHaveAttribute("data-blocked", "notAllowed");
 });
+
+test("リポジトリの値の変更と削除をためて、1 つの Pull Request にする。マージするまで番号を出す（#752）", async ({ page }) => {
+  const MODE = "review.mode";
+  const world = await serve(page, [
+    reading({
+      definitions: [definition(TURNS, { unit: "回", settable: true, rule: { type: "integer", minimum: 1, maximum: 9 } }), definition(MODE, { settable: true, rule: { type: "string", enum: ["low", "high"] } })],
+      values: [value(TURNS, { scope: "repo", value: "5", after_removal: [{ removed: "repo", scope: "user", value: "3", path: null }] }), value(MODE, { value: '"low"' })],
+    }),
+  ]);
+  const sent = () => world.calls.filter((call) => call.name === "ndf_setting_pulls.create").map((call) => call.item);
+  await signIn(page, `/me/ndf-settings?scope=repo&key=${TURNS}`);
+  const edit = page.locator('[data-part="ndf-edit"]');
+  const bar = page.locator('[data-part="ndf-drafts"]');
+  await expect(edit).toContainText("acme/web の .ndf/ を Pull Request で変更します");
+  // 編集を加えて取り消し、削除に替える
+  await edit.getByLabel("値（回）").fill("8");
+  await edit.getByRole("button", { name: "変更に加える" }).click();
+  await expect(setting(page, TURNS)).toContainText("Pull Request の作成前");
+  await expect(bar).toContainText("リポジトリの変更 1 件");
+  await edit.getByRole("button", { name: "取り消す" }).click();
+  await expect(bar).not.toContainText("リポジトリの変更");
+  await expect(edit.getByLabel("値（回）")).toHaveValue("5");
+  await edit.getByRole("button", { name: "値を削除" }).click();
+  await expect(page.getByRole("dialog")).toContainText("ユーザーの値（3 回）が効きます");
+  await page.getByRole("dialog").getByRole("button", { name: "値を削除" }).click();
+  // 値の無いキーに足す
+  await setting(page, MODE).getByRole("button").first().click();
+  await setting(page, MODE).getByRole("combobox").selectOption('"high"');
+  await edit.getByRole("button", { name: "変更に加える" }).click();
+  await expect(bar).toContainText("リポジトリの変更 2 件");
+  expect(sent()).toEqual([]);
+  const changes = [{ key: TURNS, value: null }, { key: MODE, value: '"high"' }];
+  world.replies["ndf_setting_changes.get"] = changesOf([], { pulls: [pull({ changes, state: "handed", number: null })] });
+  await bar.getByRole("button", { name: "Pull Request を作成" }).click();
+  await expect.poll(sent).toMatchObject([{ project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011", machine_id: MACHINE, place: SES, changes: [{ key: TURNS, value: null, expected: "5" }, { key: MODE, value: '"high"', expected: null }] }]);
+  await expect(bar).not.toContainText("リポジトリの変更 2 件");
+  await expect(setting(page, MODE)).toContainText("Pull Request を作成中");
+  // PC が作ると、番号を出す
+  world.replies["ndf_setting_changes.get"] = changesOf([], { pulls: [pull({ changes })] });
+  await expect(setting(page, MODE)).toContainText("Pull Request で変更中", { timeout: 15_000 });
+  await expect(edit.getByRole("link", { name: "#42" })).toHaveAttribute("href", "https://github.com/acme/web/pull/42");
+  // 次の変更は、開いている Pull Request の値から始める
+  await expect(setting(page, MODE).getByRole("combobox")).toHaveValue('"high"');
+  await expect(page.locator('[data-part="ndf-pulls"]')).toContainText(`${TURNS} を削除`);
+});
+
+test("リポジトリの値の行き違いは今の値から選び直せ、作る前の変更は取り下げられる（#752）", async ({ page }) => {
+  const world = await serve(page);
+  world.replies["ndf_setting_changes.get"] = changesOf([], { pulls: [pull({ state: "pending", number: null, change_id: CHANGE.replace("f001", "f002"), changes: [{ key: LONG, value: "1" }] }), pull({ state: "conflict", number: null, conflicts: [{ key: TURNS, current: "6" }] })] });
+  await signIn(page, `/me/ndf-settings?scope=repo&key=${TURNS}`);
+  const edit = page.locator('[data-part="ndf-edit"]');
+  await expect(edit).toContainText("今の値は 6 回、保存しようとした値は 8 回");
+  await edit.getByRole("button", { name: "変更に加え直す" }).click();
+  await page.locator('[data-part="ndf-drafts"]').getByRole("button", { name: "Pull Request を作成" }).click();
+  await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_pulls.create")?.item).toMatchObject({ changes: [{ key: TURNS, value: "8", expected: "6" }] });
+  await page.locator('[data-part="ndf-pulls"]').getByRole("button", { name: "変更を取り下げる" }).click();
+  await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.withdraw")?.item).toEqual({ machine_id: MACHINE, change_id: CHANGE.replace("f001", "f002") });
+  // セッションでない場所には、変えるリポジトリが無い
+  await page.getByLabel("表示する場所").selectOption(`${MACHINE}/pc`);
+  await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "noRepository");
+});
+
+for (const width of [390, 834]) {
+  test(`幅 ${width} px で、リポジトリの変更の欄とためた変更の帯が、はみ出さず重ならない`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const world = await serve(page);
+    world.replies["ndf_setting_changes.get"] = changesOf([], { pulls: [pull({ changes: [{ key: LONG, value: '"a-very-long-value-without-any-break-in-it-a-very-long-value-without-any-break"' }], state: "failed", number: null, problem: "push_refused", text: "a-very-long-reason-without-any-break-in-it-a-very-long-reason-without-any-break-in-it" }), pull()] });
+    await signIn(page, `/me/ndf-settings?scope=repo&key=${TURNS}`);
+    const edit = page.locator('[data-part="ndf-edit"]');
+    await edit.getByLabel("値（回）").fill("7");
+    await edit.getByRole("button", { name: "変更に加える" }).click();
+    await expect(page.locator('[data-part="ndf-drafts"]').getByRole("button", { name: "Pull Request を作成" })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+    expect(await overflowingLabels(page)).toEqual([]);
+    expect((await new AxeBuilder({ page }).include('[data-settings="ndf"]').analyze()).violations).toEqual([]);
+    await page.screenshot({ path: `/tmp/ndf752-repo-${width}.png` });
+    await page.screenshot({ path: `/tmp/ndf752-repo-full-${width}.png`, fullPage: true });
+  });
+}
 
 for (const width of [390, 834]) {
   for (const [colorScheme, open] of [["light", LONG], ["dark", TURNS]] as const) {

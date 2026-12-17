@@ -1,6 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { CommandResult } from "../src/command.ts";
 import { createNdfSettingsReader, devSettingsRunner, readNdfSettings, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, type SettingsCommand, type SettingsQuery, type SettingsPlace, type SettingsRunner, shortPath } from "../src/ndf-settings.ts";
@@ -146,6 +148,21 @@ it("「PC だけ」で消した後の値を読むときは、そのスコープ�
   expect(calls[2]?.input).toBe("U");
   expect(calls[2]?.args.slice(0, 5)).toEqual(["exec", "--interactive", "c1", "sh", "-c"]);
   expect(calls[2]?.args.slice(7)).toEqual(["settings", "receive", "--scope", "user", "--by", "nd-factory"]);
+});
+
+it("リポジトリの値を消した後に効く値は、この作業場所だけの値を残し、ほかの .ndf/ を除いた一時の git のリポジトリで読む", async () => {
+  const work = await mkdtemp(join(tmpdir(), "nd-without-repo-"));
+  try {
+    for (const dir of ["bin", "repo/.ndf"]) await mkdir(join(work, dir), { recursive: true });
+    for (const name of ["settings.json", "settings.local.json"]) await writeFile(join(work, "repo/.ndf", name), "{}");
+    await writeFile(join(work, "bin/ndf"), '#!/bin/sh\nprintf "%s | %s | %s" "$*" "$(ls .ndf | tr "\\n" " ")" "$(git rev-parse --show-prefix)"\n', { mode: 0o755 });
+    const run = promisify(execFile);
+    const docker = async (args: readonly string[]): Promise<CommandResult> => ({ code: 0, stderr: "", stdout: (await run("sh", args.slice(3), { cwd: join(work, "repo"), env: { HOME: work, PATH: `${join(work, "bin")}:${process.env["PATH"] ?? ""}` } })).stdout });
+    expect((await devSettingsRunner(docker, "c1")("without-repo")).stdout).toBe("settings list | settings.local.json  | ");
+    expect(await readdir(join(work, "repo/.ndf"))).toHaveLength(2);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 });
 
 describe("createNdfSettingsReader", () => {

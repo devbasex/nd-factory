@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { containerId, NDF_CHANGES_SHOWN_MAX, NDF_PC_PLACE, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfChangeState, ndfDefinitions, type NdfSettingDefinition, ndfSettingKey, ndfSettingReading, type NdfSettingValue, ndfWritableScope, ndfWrittenSetting, ndfWrittenValue } from "../rows/local.ts";
+import { containerId, NDF_CHANGES_SHOWN_MAX, NDF_PC_PLACE, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfChangeState, ndfDefinitions, ndfHostScope, NDF_PULL_CHANGES_MAX, ndfPullOutcome, ndfPullState, ndfRepositoryChange, type NdfSettingDefinition, ndfSettingKey, ndfSettingReading, type NdfSettingValue, ndfWrittenSetting, ndfWrittenValue } from "../rows/local.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F39: ndf設定（#752。detail/ndf-settings.md）。持ち主が、自分の所有PC の見る場所 1 つで、NDF の今効いている値と決めたスコープを読み、
-// ユーザー・所有PC・コンテナのスコープの値を追加・編集・削除する。
+// ユーザー・所有PC・コンテナのスコープの値を追加・編集・削除し、リポジトリの値の変更を Pull Request にする。
 // 値・スコープ・重ね方は NDF の答えのままで、ここでは計算しない
 const { read, human } = ownedBy("#752");
 
@@ -50,7 +50,7 @@ const reading = { machine_id: MACHINE, ndf_version: "12.3.19", definitions: DEFI
 // 見ている PC が反映した時刻（まだなら null）
 const change = z.strictObject({
   change_id: idOf("nsc"),
-  scope: ndfWritableScope,
+  scope: ndfHostScope,
   // コンテナの変更の、見る場所。ほかのスコープでは null
   place: containerId.nullable(),
   key: ndfSettingKey,
@@ -62,16 +62,28 @@ const change = z.strictObject({
   created_at: at,
   updated_at: at,
 });
+// リポジトリの変更 1 回分（まとめて 1 つの Pull Request）。number は Pull Request の番号、conflicts は、宛て先の値が画面で見ていた値と違ったキーと今の値
+const pull = z.strictObject({
+  change_id: idOf("nsc"),
+  repository: z.string(),
+  changes: z.array(ndfRepositoryChange.omit({ expected: true })).max(NDF_PULL_CHANGES_MAX),
+  state: z.enum([...ndfPullState.options, "expired"]),
+  ...ndfPullOutcome,
+  created_at: at,
+  updated_at: at,
+});
 const changes = z.strictObject({
   machine_id: idOf("mch"),
-  // この PC の nd ランタイムが、コンテナの変更を受け取れる版か
+  // この PC の nd ランタイムが、コンテナの変更とリポジトリの変更を受け取れる版か
   container_writable: z.boolean(),
+  repository_writable: z.boolean(),
   // ユーザーの設定の正本。変更は、この値を見ていたものとして送る
   user_values: z.array(ndfWrittenSetting).max(NDF_SETTINGS_MAX),
   // ユーザーの設定を受け取れなかった PC と、その理由
   user_problems: z.array(z.strictObject({ machine_id: idOf("mch"), name: z.string(), text: z.string().max(NDF_SETTING_TEXT_MAX) })),
   // 新しい順
   changes: z.array(change).max(NDF_CHANGES_SHOWN_MAX),
+  pulls: z.array(pull).max(NDF_CHANGES_SHOWN_MAX),
 });
 const CHANGE = (n: number) => `nsc_${uuid(0xe600 + n)}` as const;
 const changeOf = (n: number, over: Partial<z.infer<typeof change>>): z.infer<typeof change> => ({
@@ -88,6 +100,20 @@ const changeOf = (n: number, over: Partial<z.infer<typeof change>>): z.infer<typ
   updated_at: "2026-01-02T23:58:30.000Z",
   ...over,
 });
+const pullOf = (n: number, over: Partial<z.infer<typeof pull>>): z.infer<typeof pull> => ({
+  change_id: CHANGE(n),
+  repository: "acme/web",
+  changes: [{ key: "relay.context_limit", value: "350000" }],
+  state: "open",
+  number: 42,
+  conflicts: [],
+  problem: null,
+  text: "",
+  created_at: "2026-01-02T23:58:00.000Z",
+  updated_at: "2026-01-02T23:58:30.000Z",
+  ...over,
+});
+const PULL_FIELDS = z.strictObject({ changes: z.array(ndfRepositoryChange).min(1).max(NDF_PULL_CHANGES_MAX) });
 // value が null なら、そのスコープの値を消す
 const VALUE_FIELDS = z.strictObject({ value: ndfWrittenValue.nullable() });
 
@@ -104,10 +130,10 @@ export const NDF_SETTING_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch") }),
     result: okItem(changes),
     examples: {
-      normal: [one({ machine_id: MACHINE, container_writable: true, user_values: [{ key: "relay.context_limit", value: "300000" }], user_problems: [], changes: [changeOf(2, { scope: "user", value: "300000", delivered: { done: 1, total: 2, here_at: "2026-01-02T23:58:30.000Z" } }), changeOf(5, { scope: "container", place: SESSION, value: "200000", state: "pending" }), changeOf(1, {})] })],
+      normal: [one({ machine_id: MACHINE, container_writable: true, repository_writable: true, user_values: [{ key: "relay.context_limit", value: "300000" }], user_problems: [], changes: [changeOf(2, { scope: "user", value: "300000", delivered: { done: 1, total: 2, here_at: "2026-01-02T23:58:30.000Z" } }), changeOf(5, { scope: "container", place: SESSION, value: "200000", state: "pending" }), changeOf(1, {})], pulls: [pullOf(6, {})] })],
       edge: [
-        one({ machine_id: MACHINE, container_writable: false, user_values: [], user_problems: [], changes: [] }),
-        one({ machine_id: MACHINE, container_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })] }),
+        one({ machine_id: MACHINE, container_writable: false, repository_writable: false, user_values: [], user_problems: [], changes: [], pulls: [] }),
+        one({ machine_id: MACHINE, container_writable: true, repository_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })], pulls: [pullOf(7, { state: "conflict", number: null, conflicts: [{ key: "relay.context_limit", current: "300000" }] }), pullOf(8, { state: "failed", number: null, problem: "push_refused", text: "remote rejected" })] }),
       ],
     },
   }),
@@ -116,7 +142,7 @@ export const NDF_SETTING_OPERATIONS = [
   // expected は、画面で見ていたそのスコープの値（無ければ null）。今の値と違えば変えない
   human("ndf_setting_changes.create", ["F39"], "ndf_setting_changes.get", { ...IDEMPOTENT, auditKeys: ["machine_id", "place", "change_id"] }, {
     fields: VALUE_FIELDS,
-    item: itemWith(VALUE_FIELDS, { machine_id: idOf("mch"), place: containerId.optional(), scope: ndfWritableScope, key: ndfSettingKey, expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(), idempotency_key: uuidValue }),
+    item: itemWith(VALUE_FIELDS, { machine_id: idOf("mch"), place: containerId.optional(), scope: ndfHostScope, key: ndfSettingKey, expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id", "scope", "key"],
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfChangeState })),
     reasons: [
@@ -128,12 +154,30 @@ export const NDF_SETTING_OPERATIONS = [
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ change_id: CHANGE(0x10 + k), state: "pending" })), edge: [one({ change_id: CHANGE(0x20), state: "applied" })] },
   }),
-  // PC に渡す前の変更を取り下げる
+  // PC に渡す前の変更（リポジトリの変更を含む）を取り下げる
   human("ndf_setting_changes.withdraw", ["F39"], "ndf_setting_changes.get", { auditKeys: ["machine_id", "change_id"] }, {
     item: z.strictObject({ machine_id: idOf("mch"), change_id: idOf("nsc") }),
     sameTarget: ["machine_id", "change_id"],
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfChangeState })),
     reasons: [{ code: "ndf_setting_change_started", when: "always", status: 409 }],
     examples: { normal: [one({ change_id: CHANGE(0x10), state: "withdrawn" })], edge: [] },
+  }),
+  // 見ているセッションのリポジトリの変更を、まとめて 1 つの Pull Request にする。PC が受け取ってから作る。効くのはマージの後
+  human("ndf_setting_pulls.create", ["F39"], "ndf_setting_changes.get", { ...IDEMPOTENT, auditKeys: ["project_id", "machine_id", "place", "change_id"] }, {
+    fields: PULL_FIELDS,
+    item: itemWith(PULL_FIELDS, { project_id: idOf("prj"), machine_id: idOf("mch"), place: idOf("ses"), idempotency_key: uuidValue }),
+    sameTarget: ["machine_id", "place"],
+    result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfPullState })),
+    reasons: [
+      { code: "ndf_setting_not_allowed", when: "always", status: 409 },
+      { code: "ndf_setting_invalid", when: "always", status: 409 },
+      { code: "ndf_setting_changed", when: "always", status: 409 },
+      { code: "ndf_setting_not_read", when: "always", status: 409 },
+      { code: "runtime_outdated", when: "always", status: 409 },
+      { code: "team_not_enabled", when: "always", status: 409 },
+      { code: "repo_not_in_project", when: "always", status: 409 },
+      { code: "project_transfer_in_progress", when: "always", status: 409 },
+    ],
+    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ change_id: CHANGE(0x30 + k), state: "pending" })), edge: [] },
   }),
 ] as const;

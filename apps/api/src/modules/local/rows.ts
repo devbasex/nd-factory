@@ -1,6 +1,7 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
+import type { RowKey } from "@nd-factory/contracts/rows/common";
 import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, readMarkCodec, statusCodec, tailCodec, type LocalSessionRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -8,6 +9,16 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Retention } from "./consultations.ts";
 
 // 手元の会話の行の読み取り。会話の本文（チャンクの行）は読まない。会話ごとの行はマシンのパーティション（MACHINE#<マシン>）に置く
+
+// 読んだ版を条件に列を書き換える。並んだ 2 つの書き換えの片方だけが通る
+export const patchedRow = (key: RowKey, version: number, patch: Readonly<Record<string, unknown>>, nowMs: number, onConflict: TransactItem["onConflict"]): TransactItem => ({
+  table: "local",
+  op: "update",
+  key,
+  update: [...Object.entries({ ...patch, updated_at: new Date(nowMs).toISOString() }).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+  condition: cond.and(cond.exists("pk"), cond.eq("version", version)),
+  onConflict,
+});
 
 // 会話の読み出しを見ている人がいるとみなす長さ（最終閲覧時刻からのミリ秒）
 export const WATCHING_WINDOW = 30_000;

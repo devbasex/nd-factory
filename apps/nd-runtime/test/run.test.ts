@@ -2130,7 +2130,7 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
-  it("ndf設定: 画面で変えた値を PC のファイルと、変える先のコンテナの NDF へ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。一時停止の間は受け取らない（#752）", async () => {
+  it("ndf設定: 画面で変えた値を PC のファイルと、変える先のコンテナの NDF へ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。リポジトリの変更は Pull Request にして番号を返す。一時停止の間は受け取らない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const fake = fakeDocker(await relayRoot(h), { ps: [] });
@@ -2139,11 +2139,12 @@ describe("runCommand: 会話の状態", () => {
     const written: string[] = [];
     const collector = createCollectorContext(
       async (args, opts) => {
+        if (args.includes("settings-pull")) return { code: 0, stdout: JSON.stringify({ state: "open", number: 42, conflicts: [] }), stderr: "" };
         if (!args.includes("settings") && !args.some((arg) => arg.includes("ndf"))) return await fake.run(args, opts);
         if (args.includes("receive")) return received.push([args[args.indexOf("--scope") + 1] ?? "", opts?.input]), output([]);
         if (args.includes("set")) return written.push(`${args[1]} ${args.slice(-2).join(" ")}`), output([]);
         if (args.at(-1) === "container") return output([]);
-        if (args.at(-1) === "schema") return output([{ kind: "setting-definition", key: "sample.limit", type: "integer", description: "見本", scopes: ["user", "pc", "container"], class: "normal", settable: true, pending: false }]);
+        if (args.at(-1) === "schema") return output([{ kind: "setting-definition", key: "sample.limit", type: "integer", description: "見本", scopes: ["user", "pc", "container", "repo"], class: "normal", settable: true, pending: false }]);
         return args.at(-1) === "list" ? output([{ kind: "setting", key: "sample.limit", value: received.length + 10 * written.length, scope: "pc", unused: [] }]) : { code: 1, stdout: "", stderr: "" };
       },
       {},
@@ -2152,18 +2153,20 @@ describe("runCommand: 会話の状態", () => {
     const sessionDocker: CommandRunner = async (args) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
-      return { code: args[0] === "image" ? 0 : 1, stdout: "", stderr: "" };
+      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
     };
     await writeFile(join(h.dir, "paused"), "");
+    const team = "team_01890a5d-ac96-774b-bcce-0000000000e1" as const;
     const inContainer = { change_id: "nsc_01890a5d-ac96-774b-bcce-0000000000a2" as const, place: id, key: "sample.limit", value: "9", expected: null };
-    h.server.settingChanges = { user: { version: 1, values: [{ key: "sample.limit", value: "4" }] }, changes: [{ change_id: "nsc_01890a5d-ac96-774b-bcce-0000000000a1", key: "sample.limit", value: "8", expected: null }, inContainer] };
+    h.server.settingChanges = { user: { version: 1, values: [{ key: "sample.limit", value: "4" }] }, changes: [{ change_id: "nsc_01890a5d-ac96-774b-bcce-0000000000a1", key: "sample.limit", value: "8", expected: null }, inContainer], repositories: { enabled_team_ids: [team], pulls: [{ change_id: "nsc_01890a5d-ac96-774b-bcce-0000000000a3", team_id: team, repository: "acme/web", number: null, changes: [{ key: "sample.limit", value: "7", expected: null }] }] } };
     h.start({ collector, sessionDocker });
     await h.runFor(70_000);
     expect(h.server.paths.some((p) => p.endsWith("/ndf_settings/list"))).toBe(false);
     await rm(join(h.dir, "paused"));
     const report = () => h!.server.settingReports.filter((r) => r.reading.place === id).at(-1);
-    await h.runUntil(() => h!.server.settingResults.length > 0 && report()?.reading.values[0]?.value === "12");
+    await h.runUntil(() => h!.server.settingResults.some((r) => r.pulls !== undefined) && report()?.reading.values[0]?.value === "12");
     expect(h.server.settingResults.flatMap((r) => r.results).map((r) => [r.change_id.slice(-2), r.state]).sort()).toEqual([["a1", "applied"], ["a2", "applied"]]);
+    expect(h.server.settingResults.flatMap((r) => r.pulls ?? [])).toMatchObject([{ state: "open", number: 42 }]);
     expect(written).toEqual([expect.stringMatching(new RegExp(`^nd-${id} sample.limit 9$`))]);
     expect(h.server.settingResults.flatMap((r) => r.user ?? [])).toEqual([{ version: 1, problem: null }]);
     const text = (scope: string): Promise<string> => readFile(join(h!.fake.home, ".config", "ndf", "settings", `${scope}.json`), "utf8");
