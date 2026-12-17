@@ -75,7 +75,7 @@ const PROJECTS = [
 const MACHINES = [machine(PC, "acme-pc")];
 
 function sourceOf(sessions: SessionRow[], over: Partial<BellSource> = {}): BellSource {
-  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], approvals: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
+  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], asking: [], settled: [], approvals: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
 }
 
 describe("ベルに並べるもの", () => {
@@ -373,5 +373,49 @@ describe("ベルの描き方", () => {
     expect(unread.querySelector('[data-bell="unread"]')).not.toBeNull();
     expect(unread.querySelector('[data-bell="empty"]')).toBeNull();
     expect(render(<Bell items={[]} open />).host.querySelector('[data-bell="empty"]')).not.toBeNull();
+  });
+});
+
+describe("キューが承認を待つもの（#983）", () => {
+  const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
+  const containers = [container("ses_1", { repository: "acme/web", state: "running", problem: null })];
+  const asking = (over: Partial<BellSource["asking"][number]> = {}) =>
+    ({ machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: "絞り込み", issue: 7, reason: "本番へのマージを承認するか", since: AT, ...over }) as BellSource["asking"][number];
+  const merge = (id: string, over: Partial<ApprovalRow> = {}) => approval(id, { gate: "merge", issues: ["acme/web#7"], place: { machine_id: PC, container_id: "ses_1", repository: "acme/web" }, ...over });
+  const itemsOf = (over: Partial<BellSource>) => bellItems(sourceOf([own], { containers, ...over }))!;
+
+  it("承認の依頼の無い Issue とリリースの承認待ちを、承認として並べ、会話を要対応にする", () => {
+    const release = asking({ name: "minor", title: null, issue: null, reason: "minor で出すか", since: null });
+    const source = sourceOf([own], { containers, asking: [asking(), release] });
+    const items = bellItems(source)!;
+    expect(items.map((item) => [item.kind, item.title, item.session, item.about])).toEqual([
+      ["approval", "web#7 絞り込み", "web", { type: "queue", reason: "本番へのマージを承認するか", release: false }],
+      ["approval", "web minor", "web", { type: "queue", reason: "minor で出すか", release: true }],
+    ]);
+    expect(items.map((item) => new URLSearchParams(item.to.split("?")[1]).get("panel"))).toEqual(["run", "queue"]);
+    expect(withAttention(source.rows, items).map((row) => row.state)).toEqual(["attention"]);
+  });
+
+  it("同じ Issue かリリースの承認の依頼があれば、依頼の行 1 つだけにする", () => {
+    const release = asking({ name: "minor", title: null, issue: null });
+    const items = itemsOf({ asking: [asking(), release], approvals: [merge("apr_merge"), merge("apr_release", { gate: "release", issues: [] })] });
+    expect(items.map((item) => [item.key, item.about.type])).toEqual([
+      ["approval:apr_merge", "approval"],
+      ["approval:apr_release", "approval"],
+    ]);
+  });
+
+  it("ほかのコンテナの依頼とは重ねず、別のものとして数える", () => {
+    const items = itemsOf({ asking: [asking()], approvals: [merge("apr_other", { place: { machine_id: PC, container_id: "ses_2", repository: "acme/web" } })] });
+    expect(items.map((item) => item.about.type).sort()).toEqual(["approval", "queue"]);
+  });
+
+  it("答えたか取り下げられた依頼は、キューの行が変わる前でも出さず、キューの承認待ちが無くなれば消える", () => {
+    expect(itemsOf({ asking: [asking()], settled: [merge("apr_merge")] })).toEqual([]);
+    expect(itemsOf({ asking: [] })).toEqual([]);
+  });
+
+  it("会話の無いコンテナと、ほかの人のマシンのものは出さない", () => {
+    expect(itemsOf({ asking: [asking({ session_id: "ses_9" }), asking({ machine_id: OTHER_PC })] })).toEqual([]);
   });
 });

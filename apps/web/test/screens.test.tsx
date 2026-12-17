@@ -725,6 +725,17 @@ describe("承認待ちの一覧（R16）", () => {
     expect(detail.querySelector('[data-part="conversation"]')?.getAttribute("href")).toBe("/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-0/sessions/organizer-1");
   });
 
+  it("承認の依頼の無いキューの承認待ちも承認として並べ、開くと NDF の質問の文・実行の詳細と会話へのリンクを出す（#983）", async () => {
+    const queued = waitingItem({ kind: "approval", key: "queue:s/web#7", title: "web#7 絞り込み", to: "/m/x/c/dev-0/sessions/organizer-1?panel=run&issue=7", about: { type: "queue", reason: "本番へのマージを承認するか", release: false } });
+    const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [queued] });
+    await until(() => expect(rowIdsIn(host, "waiting")).toEqual([queued.key]));
+    click(host.querySelector(`[data-row="${queued.key}"] a`));
+    const detail = host.querySelector('[data-part="detail"]')!;
+    expect(detail.textContent).toContain("本番へのマージを承認するか");
+    expect(detail.querySelector(`a[href="${queued.to}"]`)).not.toBeNull();
+    expect(detail.querySelector('[data-part="conversation"]')).not.toBeNull();
+  });
+
   it("待ち始めた時刻の無い会話の行は、時間を出さずに最後に並べ、ある行は待ち始めてからの時間を出す（#829）", async () => {
     const old = { ...permission, key: "permission:old", since: null };
     const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [old, browser, permission], now: Date.parse("2026-01-01T01:20:00.000Z") });

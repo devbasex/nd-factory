@@ -196,6 +196,17 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
           </p>
         </>
       ) : null}
+      {about.type === "queue" ? (
+        <>
+          {about.reason === null ? null : <p className="nd-plain">{about.reason}</p>}
+          <p className="nd-note">{t("screens.approvals.detail.queue")}</p>
+          <p>
+            <Link className="nd-link-block" to={item.to}>
+              {t(about.release ? "screens.approvals.detail.openQueue" : "screens.approvals.detail.openRun")}
+            </Link>
+          </p>
+        </>
+      ) : null}
       {about.type === "login" ? (
         <>
           <p>{t("screens.approvals.detail.login")}</p>
