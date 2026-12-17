@@ -1,12 +1,12 @@
 import { type RuntimeUpdateResponse, type RuntimeUpdateRequest } from "@nd-factory/contracts/machine-endpoint";
-import { machineKey, type MachineRow, type RuntimeUpdate } from "@nd-factory/contracts/rows/local";
-import { cond, type UpdateAction } from "@nd-factory/core/conditional-write";
+import { type MachineRow, type RuntimeUpdate } from "@nd-factory/contracts/rows/local";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { ownMachine } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
+import { machineWrite } from "./rows.ts";
 import { compareVersions } from "./version.ts";
 
 // nd ランタイムの更新（#700。machines.md の「画面からの更新」）。持ち主が求めた更新と、自動の更新と、nd ランタイムが知らせる段階を、マシンの行の
@@ -89,20 +89,6 @@ export async function wakeRequested(deps: MachineDeps, ctx: Parameters<Handler>[
 }
 
 const NOT_FOUND: HandlerOutput = { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
-
-// マシンの行だけを書き換える。ハートビートと並んだら組み直す
-function machineWrite(machine: MachineRow, actions: UpdateAction[]): HandlerOutput["writes"] {
-  return [
-    {
-      table: "local",
-      op: "update",
-      key: machineKey(machine),
-      update: [...actions, { kind: "increment", path: "version", by: 1 }],
-      condition: cond.and(cond.eq("version", machine.version), cond.ne("state", "deleted")),
-      onConflict: "rebuild",
-    },
-  ];
-}
 
 // 更新を求める。既に進めているときは、求め直さずに受ける
 export function machineRuntimeUpdateHandler(deps: Pick<MachineDeps, "release">): Handler {

@@ -1,10 +1,10 @@
 import type { ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
-import { type DevContainer, type DevContainerRequest, devContainersCodec, devContainersKey, type DevContainersRow, machineKey, type MachineRow } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { type DevContainer, type DevContainerRequest, devContainersCodec, devContainersKey, type DevContainersRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { readOwnerMachines, teamEnabled } from "../machines/rows.ts";
+import { machineWrite, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
 import { createProjectsOfTeams, load, loadProject, repositoriesOf } from "../projects/rows.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { documentPlaceOf } from "./containers.ts";
@@ -80,19 +80,6 @@ export const devContainersUpdateHandler: Handler = async (raw, ctx) => {
   const request: DevContainerRequest = { docker_container_id: item.docker_container_id, show: item.show, requested_at: ctx.clock.iso() };
   return {
     result: { ok: true, item: { machine_id: machine.machine_id, docker_container_id: item.docker_container_id, show: item.show } },
-    writes: [
-      {
-        table: "local",
-        op: "update",
-        key: machineKey(machine),
-        update: [
-          { kind: "set", path: "dev_container_requests", value: [...others, request] },
-          { kind: "increment", path: "version", by: 1 },
-        ],
-        // ハートビートと並んだら組み直す
-        condition: cond.and(cond.eq("version", machine.version), cond.ne("state", "deleted")),
-        onConflict: "rebuild",
-      },
-    ],
+    writes: machineWrite(machine, [{ kind: "set", path: "dev_container_requests", value: [...others, request] }]),
   };
 };
