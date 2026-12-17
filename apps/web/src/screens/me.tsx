@@ -25,7 +25,7 @@ import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, AskConfirm, AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskConfirm, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
@@ -806,44 +806,6 @@ export function Delegations({ client, io, frame, returnTo, onCount }: Delegation
   const active = rows === null ? null : rows.filter((d) => d.state === "active").length;
   useEffect(() => onCount?.(active), [active, onCount]);
   const lostActive = lost !== null && (rows ?? []).some((d) => d.delegation_id === lost && d.state === "active");
-  let list;
-  if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
-  else if (read.kind === "offline") list = <p className="nd-note">{t("state.offlineNotCached")}</p>;
-  else if (rows === null) {
-    list = (
-      <div role="alert">
-        <p>{t(reasonKey("unavailable"))}</p>
-        <Button onClick={read.reload}>{t("common.retry")}</Button>
-      </div>
-    );
-  } else if (rows.length === 0) list = <p className="nd-note">{t("screens.me.delegations.empty")}</p>;
-  else {
-    list = (
-      <ul className="nd-queue">
-        {rows.map((d) => (
-          <li key={d.delegation_id} data-delegation={d.delegation_id}>
-            <span>{d.client_name}</span>
-            <StatusBadge tone={DELEGATION_STATES[d.state].tone} labelKey={DELEGATION_STATES[d.state].key} />
-            <span className="nd-note">
-              {t(KIND_KEYS[d.kind])}・{d.project_ids.map((p) => projectNameOf(frame, p)).join("・")}
-            </span>
-            <span className="nd-note">
-              {t("screens.me.delegations.expires")} <TimeText iso={d.expires_at} mode="absolute" />
-            </span>
-            <span className="nd-note">
-              {t("screens.me.delegations.lastUsed")}{" "}
-              {d.last_used_at === null ? t("screens.me.delegations.unused") : <TimeText iso={d.last_used_at} mode="relative" />}
-            </span>
-            {d.state === "active" ? (
-              <Button needsConnection={!online} disabled={busy} onClick={() => setRevoking(d)}>
-                {t("screens.me.delegations.revoke")}
-              </Button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    );
-  }
 
   return (
     <section data-part="delegations">
@@ -863,7 +825,33 @@ export function Delegations({ client, io, frame, returnTo, onCount }: Delegation
           {t("screens.me.delegations.issue")}
         </Button>
       )}
-      {list}
+      <ReadList read={read} emptyKey="screens.me.delegations.empty">
+        {(rows) => (
+          <ul className="nd-queue">
+            {rows.map((d) => (
+              <li key={d.delegation_id} data-delegation={d.delegation_id}>
+                <span>{d.client_name}</span>
+                <StatusBadge tone={DELEGATION_STATES[d.state].tone} labelKey={DELEGATION_STATES[d.state].key} />
+                <span className="nd-note">
+                  {t(KIND_KEYS[d.kind])}・{d.project_ids.map((p) => projectNameOf(frame, p)).join("・")}
+                </span>
+                <span className="nd-note">
+                  {t("screens.me.delegations.expires")} <TimeText iso={d.expires_at} mode="absolute" />
+                </span>
+                <span className="nd-note">
+                  {t("screens.me.delegations.lastUsed")}{" "}
+                  {d.last_used_at === null ? t("screens.me.delegations.unused") : <TimeText iso={d.last_used_at} mode="relative" />}
+                </span>
+                {d.state === "active" ? (
+                  <Button needsConnection={!online} disabled={busy} onClick={() => setRevoking(d)}>
+                    {t("screens.me.delegations.revoke")}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ReadList>
       {issuing ? <IssueDialog frame={frame} now={io.clock.epochMs()} onIssue={(values) => issue(values)} onClose={() => setIssuing(false)} /> : null}
       {asked === null ? null : (
         <AskConfirm

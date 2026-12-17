@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatRelative } from "../../i18n/format.ts";
-import type { MessageKey } from "../../i18n/translate.ts";
+import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { Loading } from "../../ui/loading.tsx";
@@ -37,6 +37,20 @@ export function ListState({ rows, emptyKey, unreadKey, children }: ListStateProp
   if (rows === "unread") return <p className="nd-note">{t(unreadKey)}</p>;
   if (rows.length === 0) return <p className="nd-note">{t(emptyKey)}</p>;
   return <ul className="nd-queue">{children}</ul>;
+}
+
+// 設定の項目の中で読む一覧。読めた行が 1 件以上あるときだけ children で並べ、ほかは状態の文を出す
+export function ReadList<T>({ read, emptyKey, children }: { read: ScreenReadView<T[]>; emptyKey: MessageKey; children: (rows: T[]) => ReactNode }) {
+  const { t } = useI18n();
+  if (read.kind === "loading") return <p className="nd-note">{t("common.loading")}</p>;
+  if (read.kind === "offline") return <p className="nd-note">{t("state.offlineNotCached")}</p>;
+  if (read.kind === "rows" || read.kind === "empty") return read.value.length === 0 ? <p className="nd-note">{t(emptyKey)}</p> : children(read.value);
+  return (
+    <div role="alert">
+      <p>{t(reasonKey("unavailable"))}</p>
+      <Button onClick={read.reload}>{t("common.retry")}</Button>
+    </div>
+  );
 }
 
 export function ActionNotes({ action, online }: { action: SettingsAction; online: boolean }) {
