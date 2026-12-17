@@ -29,6 +29,7 @@ covers:
   - "apps/web/src/screens/held-list.tsx"
   - "apps/web/src/screens/shared/foreground-polling.ts"
   - "apps/web/src/screens/shared/read.ts"
+  - "apps/web/src/screens/shared/until-cleanup.ts"
   - "apps/web/src/screens/shared/use-writer.ts"
   - "apps/web/src/screens/shared/visible-reload.ts"
   - "apps/web/src/screens/shared/write.ts"
