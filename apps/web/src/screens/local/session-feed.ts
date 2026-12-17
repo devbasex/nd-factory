@@ -6,7 +6,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
@@ -186,12 +186,7 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
   const view = useScreenRead(spec, client, io);
   const { reload } = view;
   useVisibleReload(reload, io);
-  const first = useRef(ids);
-  useEffect(() => {
-    if (first.current === ids) return;
-    first.current = ids;
-    reload();
-  }, [ids, reload]);
+  useReloadOnChange(ids, reload);
   // 読み直すたびに中身の同じ新しい配列が来るので、中身が変わったときだけ値を替える（枠を描き直し続けないため）
   const rows = ids === null ? null : valueOf(view);
   const key = rows === null ? null : JSON.stringify(rows);
