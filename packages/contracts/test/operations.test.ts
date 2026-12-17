@@ -107,6 +107,7 @@ const SHAPED: readonly string[] = [
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
+  "session_containers.rename",
   "session_containers.delete",
   "session_runs.continue",
   "session_runs.dismiss",
@@ -209,12 +210,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 128 と自分向けの 29 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(128);
+  it("利用者向けの 129 と自分向けの 29 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(129);
     expect(SELF_ROUTES).toHaveLength(29);
-    expect(userOps).toHaveLength(128);
+    expect(userOps).toHaveLength(129);
     expect(selfOps).toHaveLength(29);
-    expect(OPERATIONS).toHaveLength(157);
+    expect(OPERATIONS).toHaveLength(158);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -389,6 +390,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "machine_registrations.confirm_code": ["machine_id"],
   "session_containers.stop": ["session_id"],
   "session_containers.resume": ["session_id"],
+  "session_containers.rename": ["session_id"],
   "session_containers.delete": ["session_id"],
   "session_runs.continue": ["session_id", "issue"],
   "session_runs.dismiss": ["session_id", "issue"],
@@ -470,9 +472,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 79 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 80 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(79);
+    expect(shapedWrites).toHaveLength(80);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

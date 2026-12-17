@@ -2906,6 +2906,16 @@
         "disconnected": "Disconnected",
         "done": "Finished working"
       }
+    },
+    "rename": {
+      "menu": "Name",
+      "label": "Session name",
+      "save": "Save name",
+      "auto": "Use automatic title",
+      "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
+      "saved": "Name changed",
+      "automatic": "Switched back to the automatic title",
+      "copyShortId": "Copy short session ID {{id}}"
     }
   },
   "externalLink": {

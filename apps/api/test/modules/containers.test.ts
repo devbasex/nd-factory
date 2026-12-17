@@ -187,6 +187,82 @@ describe("断る指示", () => {
 
 const OTHER_TEAM_ID = `team_${uuid(2)}` as Id<"team">;
 
+describe("短いセッション ID と名前の変更（#989）", () => {
+  const rename = (at: ReturnType<typeof setup>, session_id: string, name: string | null, principal = human(OWNER)) => at.call(principal, "session_containers.rename", { machine_id: MCH, session_id, name }, false);
+  const shortIds = async (at: ReturnType<typeof setup>) => Object.fromEntries((await at.list()).map((row) => [row["session_id"], row["short_id"]]));
+
+  it("始めたときに持ち主ごとの連番を 1 つ付け、停止・再開・名前の変更では変えない", async () => {
+    const at = setup();
+    const first = await at.running();
+    const second = await at.created();
+    expect(await shortIds(at)).toEqual({ [first]: 1, [second]: 2 });
+    await at.change("stop", first);
+    await at.report(first, { kind: "stopped" });
+    await rename(at, first, "ログインの改善");
+    await at.change("resume", first);
+    await at.report(first, { kind: "running" });
+    expect(await shortIds(at)).toEqual({ [first]: 1, [second]: 2 });
+  });
+
+  it("削除したセッションの番号を、次のセッションに使い回さない", async () => {
+    const at = setup();
+    const gone = await at.running();
+    await at.change("delete", gone);
+    await at.report(gone, { kind: "deleted" });
+    expect(await at.list()).toEqual([]);
+    const next = await at.created();
+    expect(await shortIds(at)).toEqual({ [next]: 2 });
+  });
+
+  it("番号の無い前からのセッションには、ハートビートで作った順に付け、その後に始めたものと重ねない", async () => {
+    const at = setup();
+    const older = `ses_${uuid(0x91)}` as Id<"ses">;
+    const newer = `ses_${uuid(0x92)}` as Id<"ses">;
+    at.session({ session_id: newer, created_at: "2026-01-02T00:00:00.000Z" });
+    at.session({ session_id: older, created_at: "2026-01-01T00:00:00.000Z" });
+    expect(await shortIds(at)).toEqual({ [older]: null, [newer]: null });
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    expect(await shortIds(at)).toEqual({ [older]: 1, [newer]: 2 });
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    const started = await at.created();
+    expect(await shortIds(at)).toEqual({ [older]: 1, [newer]: 2, [started]: 3 });
+  });
+
+  it("名前を変えると一覧に出て、null で外すと nd ランタイムの決めるタイトルへ戻る。同じ名前の 2 回目は何も書かない", async () => {
+    const at = setup();
+    const session = (await at.create({ name: "最初の名前" })).item["session_id"] as string;
+    expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true, item: { session_id: session, state: "preparing" } });
+    expect(await at.list()).toMatchObject([{ name: "ログインの改善" }]);
+    const version = (await at.list())[0]?.["updated_at"];
+    expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true });
+    expect((await at.list())[0]?.["updated_at"]).toBe(version);
+    expect(await rename(at, session, null)).toMatchObject({ ok: true });
+    expect(await at.list()).toMatchObject([{ name: null }]);
+    // マシンへの指示は増やさない
+    expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 1 }]);
+  });
+
+  it("止めたセッションと、マシンがつながっていないセッションも変えられる。削除の途中は断る", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    at.now.ms += 11 * 60_000;
+    expect(await rename(at, session, "止めたもの")).toMatchObject({ ok: true, item: { state: "stopped" } });
+    expect(await at.list()).toMatchObject([{ name: "止めたもの", state: "stopped" }]);
+    await at.change("delete", session);
+    expect(await rename(at, session, "消すもの")).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {
+    const at = setup();
+    const session = await at.created();
+    expect(await rename(at, session, "ほかの人", human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await rename(at, session, "委任", delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await at.list()).toMatchObject([{ name: null }]);
+  });
+});
+
 describe("使用するチーム", () => {
   const lostSeat = (at: ReturnType<typeof setup>) => at.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${OWNER}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
 

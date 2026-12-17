@@ -30,6 +30,7 @@ covers:
   - "packages/contracts/src/rows/projects.ts"
   - "packages/contracts/src/rows/teams.ts"
   - "packages/contracts/src/rows/users.ts"
+  - "packages/contracts/test/fixtures/rows.ts"
 ---
 # スキーマの正本（contracts）
 

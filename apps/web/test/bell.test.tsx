@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { Bell } from "../src/screens/frame/bell.tsx";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
+import { withGivenName } from "../src/screens/local/group-sessions.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
@@ -91,6 +92,17 @@ describe("ベルに並べるもの", () => {
       ["approval", "題 apr_1", "work", "acme-pc", "2026-01-02T10:00:00.000Z", `/m/${PC}/c/dev-0/sessions/work?panel=approval&id=apr_1`],
       ["question", null, "ask", "acme-pc", null, `/m/${PC}/c/dev-1/sessions/ask`],
     ]);
+  });
+
+  it("人が変えたセッションの名前を、自動のタイトルより先に出す。承認待ちの一覧も同じ項目を使う（#989）", () => {
+    const SES = "ses_00000000-0000-4000-8000-0000000000e1";
+    const asked = session("ask", "asking", { container_id: SES, place: { name: "web" }, title: "自動のタイトル" } as never);
+    const named = [container(SES, { state: "running", step: null, problem: null, name: "ログインの改善" } as never)];
+    const shown = (containers: ContainerRow[]) =>
+      bellItems(sourceOf([withGivenName(asked, containers)], { containers, approvals: [approval("apr_1", { place: { machine_id: PC, container_id: SES, repository: "acme/web" } } as never)] }))!.map((item) => [item.kind, item.session]);
+    expect(shown(named)).toEqual([["approval", "ログインの改善"], ["question", "ログインの改善"]]);
+    // 自動に戻すと、nd ランタイムのタイトルに戻る
+    expect(shown([{ ...named[0]!, name: null }])).toEqual([["approval", "自動のタイトル"], ["question", "自動のタイトル"]]);
   });
 
   it("端末の許可とブラウザーでの承認を並べ、期限の切れた承認と `ndf run` の会話の印は並べない（#763）", () => {

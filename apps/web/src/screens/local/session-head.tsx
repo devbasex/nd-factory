@@ -12,11 +12,12 @@ import { conversationsOf } from "./session-chain.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
+import { canRename, RenameForm, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
 import { withoutPanel } from "./side-panel.tsx";
 
-// 会話（R17）の見出し。名前・状態・置き場・ブランチと、「過去の会話」「ターミナル」を置く
+// 会話（R17）の見出し。名前・短いセッション ID・状態・置き場・ブランチと、「名前」「過去の会話」「ターミナル」を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -190,8 +191,12 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
         <h1>
           <SessionName data={data} />
         </h1>
+        <ShortIdCopy container={container} />
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
+          {container === null || !canRename(container) ? null : (
+            <Menu label={t("local.rename.menu")}>{() => <RenameForm client={client} io={io} container={container} shown={data.nameIsStartedAt ? "" : data.name} returnTo={sessionPath(session)} reload={reload} />}</Menu>
+          )}
           <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} container={container} onPick={close} />}</Menu>
           <Menu className="nd-terminal-menu" label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
           {control === null || control.kinds.length === 0 ? null : (

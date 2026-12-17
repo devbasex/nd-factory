@@ -1039,11 +1039,25 @@ textarea {
   background: var(--color-selected);
   box-shadow: inset 3px 0 0 var(--color-primary-bg);
 }
-/* 行の操作。一覧の列は狭く、重ねると端が切れるので、開いた中身は行の下に並べる */
-.nd-sessions li:has(> .nd-session-menu) {
+/* 行の操作。一覧の列は狭く、重ねると端が切れるので、開いた中身は行の下に並べる。短いセッション ID は、行の名前と操作の間に置く */
+.nd-sessions li:has(> .nd-session-menu),
+.nd-sessions li:has(> .nd-short-id) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: start;
+}
+/* 短いセッション ID。押すとコピーする。文字は小さく、枠を出さない */
+.nd-short-id {
+  inline-size: auto;
+  border-color: transparent;
+  background: none;
+  font-size: var(--font-size-note);
+  font-variant-numeric: tabular-nums;
+}
+/* 名前の変更の欄 */
+.nd-rename {
+  display: grid;
+  gap: var(--space-2);
 }
 .nd-control-buttons {
   display: flex;
