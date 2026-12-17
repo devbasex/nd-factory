@@ -441,6 +441,8 @@ export type ScreenReadView<T> = ReadState<T> & {
   reload(): void;
   // first で読んだ一覧の続きがあれば読み足す
   loadMore: (() => void) | null;
+  // 読み直しを頼んでから、その読み出しが終わるまでの間。読み直しの間も前の値を出し続けるので、古い値と見分けるのに使う
+  reloading: boolean;
 };
 
 /** 読み出しの応答の一覧の値を行の並びにする。配列でなければ 0 件 */
@@ -545,6 +547,8 @@ export function useScreenRead<R extends RouteId, T>(
   );
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
+  // 読み終えた回。round と違えば読み直している
+  const [settled, setSettled] = useState(-1);
 
   useEffect(() => {
     let alive = true;
@@ -560,6 +564,8 @@ export function useScreenRead<R extends RouteId, T>(
     };
     void run(specRef.current, client, io, generation, hold, innerRef, memory, depth.current.pages, order.current, set, () => alive, reload).catch(() => {
       if (alive && innerRef.current.state.kind === "loading") set({ ...LOADING, state: { kind: "error" } });
+    }).finally(() => {
+      if (alive) setSettled(round);
     });
     return () => {
       alive = false;
@@ -583,7 +589,7 @@ export function useScreenRead<R extends RouteId, T>(
   }, [outdated, current, reload]);
   const view = describe(inner, current, hold, spec.select);
   const loadMore = useMore(spec, client, io, generation, inner, setInner, () => depth.current.pages++);
-  return { ...view, reload, loadMore };
+  return { ...view, reload, loadMore, reloading: settled !== round };
 }
 
 // 内側の状態を描く状態へ。値の世代より今の世代が新しいか、世代を読めなければ、プロジェクトに属する値を描かない

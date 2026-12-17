@@ -1,5 +1,6 @@
 import installationsDoc from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import invitationsDoc from "@nd-factory/contracts/generated/dummy/invitations.list.json";
+import projectGetDoc from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
 import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
@@ -101,10 +102,10 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 });
 
-const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
+const frameOf = (role: Role, reloadPlaces: () => void, teams: FrameState["teams"] = [{ team_id: TEAM_ID, name: "acme", my_role: role }]): FrameState => ({
   projectNames: new Map(),
   projectTeams: new Map(),
-  teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
+  teams,
   // R9 はルートの teamId で役割を決める
   role: () => role,
   reloadPlaces,
@@ -144,12 +145,13 @@ function Where() {
   return <output data-path={location.pathname} data-search={location.search} />;
 }
 
-function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string } = {}) {
+function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"] } = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
       calls.push({ name, item: items[0]! });
-      return reply([handler(name, items[0]!)]);
+      // 応答を待たせる見本（Promise を返す）も受ける
+      return reply([await handler(name, items[0]!)]);
     },
   };
   const reloadPlaces = vi.fn();
@@ -159,7 +161,7 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
         client={client as unknown as RouteClient<"R9">}
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
         role="unknown"
-        frame={frameOf(options.role ?? "owner", reloadPlaces)}
+        frame={frameOf(options.role ?? "owner", reloadPlaces, options.teams)}
         self={options.self ?? null}
         params={{ teamId: TEAM_ID }}
       />
@@ -843,5 +845,160 @@ describe("アプリに組み込んだチーム（R9）", () => {
 
     await go("/signin");
     await shown(() => expect(buttonNamed(host, en("signin.idps.google"))).toBeDefined());
+  });
+});
+
+// 埋め込んだプロジェクトの作成・設定で書いた後、再読み込みをせずに一覧と枠の一覧が今の状態になる（#970）
+describe("チーム（R9）のプロジェクトの一覧の読み直し", () => {
+  const PROJECT_GET = normalItem(projectGetDoc);
+  const NEW_PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a099";
+  const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+  const EMPTY_TEXT = "このチームのプロジェクトはありません";
+
+  // 書き込みを受けて projects.list の行を変える、サーバーの代わり
+  function server(rows: Row[]) {
+    const find = (id: unknown) => rows.find((r) => r["project_id"] === id)!;
+    return handlerOf({
+      "projects.list": () => list(rows.map((r) => ({ ...r }))),
+      "projects.get": (item) => ({ ok: true, item: { ...PROJECT_GET, ...find(item["project_id"]) } }),
+      "repositories.list": () => list([]),
+      "projects.create": (item) => {
+        rows.push({ project_id: NEW_PROJECT, team_id: item["team_id"], name: item["name"] });
+        return { ok: true, item: { project_id: NEW_PROJECT, team_id: item["team_id"] } };
+      },
+      "projects.update": (item) => {
+        find(item["project_id"])["name"] = item["name"];
+        return { ok: true, item: { project_id: item["project_id"], version: 2 } };
+      },
+      "projects.archive": (item) => {
+        rows.splice(rows.indexOf(find(item["project_id"])), 1);
+        return { ok: true, item: { project_id: item["project_id"] } };
+      },
+      // 受け入れると、移してきたプロジェクトがこのチームの行になる
+      "project_transfers.accept": () => {
+        rows.push({ project_id: WAITING["project_id"], team_id: TEAM_ID, name: WAITING["project_name"] });
+        return { ok: true, item: { transfer_id: WAITING["transfer_id"] } };
+      },
+    });
+  }
+
+  const pane = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="projects"] .nd-settings-body')!;
+  const heading = (host: HTMLElement) => host.querySelector('[data-item="projects"] .nd-settings-name small')?.textContent;
+  const listed = (host: HTMLElement) => [...pane(host).querySelectorAll<HTMLElement>("[data-project]")].map((r) => r.textContent);
+  // リンクは取り消せる押下で押し、ルーターに移らせる（jsdom の文書の移動を起こさない）
+  const follow = (link: HTMLElement | null) => {
+    if (link === null) throw new Error("リンクが無い");
+    act(() => link.click());
+  };
+  const backToList = (host: HTMLElement) => follow(pane(host).querySelector('[data-part="back-to-list"]'));
+  const openSettings = async (host: HTMLElement, projectId: unknown) => {
+    follow(pane(host).querySelector(`[data-opens="${String(projectId)}"]`));
+    await until(() => expect(section(pane(host), "name")).not.toBeNull());
+  };
+  const listShown = (host: HTMLElement) =>
+    until(() => {
+      expect(section(pane(host), "projects")).not.toBeNull();
+      expect(pane(host).querySelector('[data-state="loading"]')).toBeNull();
+    });
+
+  it("作った後に一覧へ戻ると、再読み込みをせずに作ったプロジェクトが出て、見出しの値も名前になる。枠の一覧も読み直す", async () => {
+    const { host, reloadPlaces } = screen(server([]), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    expect(heading(host)).toBe(EMPTY_TEXT);
+    follow(pane(host).querySelector('[data-opens="new"]'));
+    await until(() => expect(pane(host).querySelector('[data-candidate="acme/web"]')).not.toBeNull());
+    type(pane(host).querySelector<HTMLInputElement>('[data-state="rows"] input:not([type])'), "acme-new");
+    click(pane(host).querySelector('[data-candidate="acme/web"] input[type="radio"]'));
+    click(buttonNamed(pane(host), "作成"));
+    await until(() => expect(where(host).dataset["search"]).toBe(`?item=projects&project=${NEW_PROJECT}`));
+    expect(reloadPlaces).toHaveBeenCalled();
+    backToList(host);
+    await listShown(host);
+    expect(listed(host)).toEqual([expect.stringContaining("acme-new")]);
+    expect(pane(host).textContent).not.toContain(EMPTY_TEXT);
+    expect(heading(host)).toBe("acme-new");
+  });
+
+  it("名前を変えて一覧へ戻ると、一覧と見出しの値が新しい名前になる", async () => {
+    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-old" }];
+    const { host, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    await openSettings(host, NEW_PROJECT);
+    type(section(pane(host), "name").querySelector("input"), "acme-renamed");
+    click(buttonNamed(section(pane(host), "name"), "名前を変更"));
+    await until(() => expect(heading(host)).toBe("acme-renamed"));
+    expect(reloadPlaces).toHaveBeenCalled();
+    backToList(host);
+    await listShown(host);
+    expect(listed(host)).toEqual([expect.stringContaining("acme-renamed")]);
+  });
+
+  it("アーカイブすると、一覧から消え、見出しの値が「ありません」に戻り、枠の一覧も読み直す", async () => {
+    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-gone" }];
+    const { host, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    await openSettings(host, NEW_PROJECT);
+    click(buttonNamed(section(pane(host), "danger"), "永久にアーカイブ"));
+    type(dialog(host)?.querySelector("input"), "acme-gone");
+    click(dialogButton(host, "永久にアーカイブ"));
+    await until(() => expect(heading(host)).toBe(EMPTY_TEXT));
+    expect(reloadPlaces).toHaveBeenCalled();
+  });
+
+  it("移管を頼むと、一覧と枠の一覧を読み直す", async () => {
+    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-moving" }];
+    const teams = [
+      { team_id: TEAM_ID, name: "acme", my_role: "owner" as const },
+      { team_id: TEAM_B, name: "acme-lab", my_role: "owner" as const },
+    ];
+    const { host, named, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects`, teams });
+    await rowsReady(host);
+    await openSettings(host, NEW_PROJECT);
+    const read = named("projects.list").length;
+    choose(section(pane(host), "assignment").querySelector("select"), TEAM_B);
+    click(buttonNamed(section(pane(host), "assignment"), "移管"));
+    click(dialogButton(host, "移管"));
+    await until(() => expect(named("project_transfers.create")).toHaveLength(1));
+    await until(() => expect(named("projects.list").length).toBeGreaterThan(read));
+    expect(reloadPlaces).toHaveBeenCalled();
+  });
+
+  it("移ってきた割り当てを受け入れると、一覧にそのプロジェクトが出て、枠の一覧も読み直す", async () => {
+    const { host, reloadPlaces } = screen(server([]), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    const row = section(pane(host), "transfers").querySelector<HTMLElement>(`[data-transfer="${String(WAITING["transfer_id"])}"]`)!;
+    click(buttonNamed(row, "受け入れる"));
+    click(dialogButton(host, "受け入れる"));
+    await until(() => expect(listed(host)).toEqual([expect.stringContaining(WAITING["project_name"] as string)]));
+    expect(heading(host)).toBe(WAITING["project_name"]);
+    expect(reloadPlaces).toHaveBeenCalled();
+  });
+
+  it("読み直している間は「ありません」を出さず、読み込み中を出す", async () => {
+    const rows: Row[] = [];
+    let release: () => void = () => {};
+    let held = false;
+    const base = server(rows);
+    const handler: Handler = (name, item) => {
+      if (name !== "projects.list" || !held) return base(name, item);
+      // 作った後の読み直しを、release を呼ぶまで返さない
+      return new Promise((resolve) => (release = () => resolve(base(name, item))));
+    };
+    const { host } = screen(handler, { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    follow(pane(host).querySelector('[data-opens="new"]'));
+    await until(() => expect(pane(host).querySelector('[data-candidate="acme/web"]')).not.toBeNull());
+    type(pane(host).querySelector<HTMLInputElement>('[data-state="rows"] input:not([type])'), "acme-new");
+    click(pane(host).querySelector('[data-candidate="acme/web"] input[type="radio"]'));
+    held = true;
+    click(buttonNamed(pane(host), "作成"));
+    await until(() => expect(where(host).dataset["search"]).toBe(`?item=projects&project=${NEW_PROJECT}`));
+    backToList(host);
+    await until(() => expect(section(pane(host), "projects")?.querySelector('[data-state="loading"]')).not.toBeNull());
+    expect(pane(host).textContent).not.toContain(EMPTY_TEXT);
+    expect(heading(host)).toBe("読み込んでいます");
+    await act(async () => release());
+    await listShown(host);
+    expect(heading(host)).toBe("acme-new");
   });
 });
