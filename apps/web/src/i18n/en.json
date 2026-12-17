@@ -2987,19 +2987,17 @@
       }
     },
     "past": {
-      "note": "All stopped sessions are listed here. You can select and delete sessions that can be resumed. Other conversation records disappear 30 days after the last update. Sessions cannot be selected while their machine is offline or cannot take requests.",
+      "note": "Stopped sessions whose containers remain are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",
       "search": "Search by name, machine, branch, and more",
       "filter": {
         "label": "Filter",
         "all": "All ({{count}})",
-        "resumable": "Sessions you can resume ({{count}})",
-        "unsaved": "With unsaved changes ({{count}})",
-        "record": "Conversation records you cannot resume ({{count}})",
-        "outside": "Conversations in other containers and on machines ({{count}})"
+        "unsaved": "With unsaved changes ({{count}})"
       },
       "noMatch": "No matching sessions",
+      "unreachable": "Cannot connect to machine {{name}} ({{count}}). Once it connects, its sessions appear here and can be deleted.",
       "select": "Select {{name}}",
-      "selectAll": "Select everything shown that can be deleted ({{count}})",
+      "selectAll": "Select everything shown ({{count}})",
       "delete": "Delete selected sessions ({{count}})",
       "sending": "Requesting deletion",
       "sent": "Deletions requested: {{count}}. Sessions found to have unsaved changes are kept and marked.",
