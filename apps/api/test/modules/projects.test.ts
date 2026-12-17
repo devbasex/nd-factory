@@ -227,6 +227,54 @@ describe("GitHub App の導入を結ぶ（#259）", () => {
   });
 });
 
+describe("GitHub App の導入を結び直す（#969）", () => {
+  type Shown = { installation_id: number; linked: boolean; repositories: { repository_id: number; name: string; linked: boolean; uses: unknown[] }[] };
+  const verifyIn = async (w: ReturnType<typeof world>, teamId: Id<"team">) => {
+    const { state } = (await w.one(human(OWNER), "github_installations.start", { team_id: teamId, idempotency_key: w.key() })).item;
+    const verified = await w.one(human(OWNER), "github_installations.verify", { team_id: teamId, state, code: "code-owner", installation_id: 1001, idempotency_key: w.key() });
+    return { state, installation: (verified.item.installations as unknown as Shown[])[0]! };
+  };
+  const byId = (shown: Shown, id: number) => shown.repositories.find((r) => r.repository_id === id)!;
+
+  it("初めて結ぶ導入は linked が偽で、どのリポジトリも結んでいない", async () => {
+    const w = world();
+    const { installation } = await verifyIn(w, TEAM);
+    expect(installation.linked).toBe(false);
+    expect(installation.repositories.filter((r) => r.linked)).toEqual([]);
+  });
+
+  it("結んだ 2 件を ID で示し、使っているプロジェクトを添える。1 件足して結ぶと 3 件になる", async () => {
+    const w = world();
+    expect(await w.link(human(OWNER), "owner", [2001, 2002])).toMatchObject({ ok: true });
+    expect(await w.create({ primary_repository: "acme/Web", sub_repositories: [] })).toMatchObject({ ok: true });
+    // 結んだ後に GitHub で名前が変わっても、ID で照らすので外れない
+    w.gh.installations.get(1001)!.repositories[1] = [2002, "acme/renamed"];
+    const { state, installation } = await verifyIn(w, TEAM);
+    expect(installation.linked).toBe(true);
+    expect(installation.repositories.filter((r) => r.linked).map((r) => r.repository_id)).toEqual([2001, 2002]);
+    expect(byId(installation, 2001).uses).toEqual([{ project: "acme-web", as: "repository" }]);
+    expect(byId(installation, 2002)).toMatchObject({ name: "acme/renamed", linked: true, uses: [] });
+    expect(byId(installation, 2003)).toMatchObject({ linked: false, uses: [] });
+
+    expect(await w.one(human(OWNER), "github_installations.link", { team_id: TEAM, state, installation_id: 1001, repository_ids: [2001, 2002, 2003], idempotency_key: w.key() })).toMatchObject({ ok: true });
+    expect(await w.one(human(OWNER), "github_installations.list", { team_id: TEAM })).toMatchObject({ items: [{ repositories: ["acme/Web", "acme/renamed", "acme/repo-2"] }] });
+  });
+
+  it("ほかのチームの結びとプロジェクトは、結び直しの候補に出さない", async () => {
+    const w = world();
+    w.seat(OTHER_TEAM, OWNER, "owner");
+    const { state } = (await w.one(human(OWNER), "github_installations.start", { team_id: OTHER_TEAM, idempotency_key: w.key() })).item;
+    await w.one(human(OWNER), "github_installations.verify", { team_id: OTHER_TEAM, state, code: "code-owner", installation_id: 1001, idempotency_key: w.key() });
+    expect(await w.one(human(OWNER), "github_installations.link", { team_id: OTHER_TEAM, state, installation_id: 1001, repository_ids: [2001, 2002, 2003], idempotency_key: w.key() })).toMatchObject({ ok: true });
+    expect(await w.one(human(OWNER), "projects.create", { team_id: OTHER_TEAM, name: "acme-other", primary_repository: "acme/Web", idempotency_key: w.key() })).toMatchObject({ ok: true });
+
+    const { installation } = await verifyIn(w, TEAM);
+    expect(installation.linked).toBe(false);
+    expect(installation.repositories.filter((r) => r.linked || r.uses.length > 0)).toEqual([]);
+    expect(w.lines.join("\n")).not.toContain("acme-other");
+  });
+});
+
 describe("プロジェクトとリポジトリ（I1・I3）", () => {
   it("プロジェクト・主とサブのリポジトリ・割り当てを 1 つのトランザクションで書き、読み返せる", async () => {
     const w = world();

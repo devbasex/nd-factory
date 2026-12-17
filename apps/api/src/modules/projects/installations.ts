@@ -8,7 +8,7 @@ import { READERS_MAX } from "@nd-factory/contracts/operations";
 import { failed, pageOf } from "../teams/rules.ts";
 import { type GithubApp, GithubContentsError, type Installation } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { load, loadAll, type Loaded, ownedTeam, personOf } from "./rows.ts";
+import { load, loadAll, type Loaded, loadProject, ownedTeam, personOf, repositoriesOf } from "./rows.ts";
 
 // GitHub App の導入の 4 操作。結ぶ流れは 始める → 戻りを確かめる → 結ぶ（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
 // ログには結果の種類だけを出す（認可コード・token・リポジトリの名前は出さない）
@@ -82,9 +82,17 @@ export const installationsVerifyHandler =
     if (installations === "too_many") return refuse("github_repositories_too_many");
     if (installations.length === 0) return refuse("github_installation_not_visible");
     const candidates = installations.map((i) => ({ installation_id: i.installation_id, repository_ids: i.repositories.map((r) => r.repository_id) }));
+    const person = personOf(ctx);
+    const [links, uses] = await Promise.all([linksOf(ctx.db, item.team_id, person), usesInTeam(deps, ctx, item.team_id)]);
+    const shown = installations.map((i) => {
+      const link = links.find((l) => l.row.installation_id === i.installation_id)?.row;
+      const allowed = new Set(link?.repository_ids);
+      const repositories = i.repositories.map((r) => ({ ...r, linked: allowed.has(r.repository_id), uses: uses.get(r.name.toLowerCase()) ?? [] }));
+      return { ...i, linked: link !== undefined, repositories };
+    });
     deps.log?.info("GitHub App の導入の戻りを確かめた", { result: "verified", installations: installations.length });
     return {
-      result: { ok: true, item: { state: item.state, installations } },
+      result: { ok: true, item: { state: item.state, installations: shown } },
       // 認可コードは 1 回だけ使えるため、外れても組み直さない（持ち主のままかは、結ぶ操作が照らす）
       writes: [replaceRead({ table: "projects", codec: githubFlowCodec, read: flow, next: { ...flow.row, candidates }, onConflict: "state_mismatch" })],
       conflicts: [FLOW_INVALID],
@@ -123,6 +131,22 @@ export const installationsLinkHandler =
   };
 
 const linksOf = (db: Db, teamId: string, person: string): Promise<Loaded<GithubInstallationRow>[]> => loadAll(db, githubInstallationCodec, `TEAM#${teamId}`, `GHINST#${person}#`);
+
+type Use = { readonly project: string; readonly as: "repository" | "shared_documents" };
+
+// そのチームのプロジェクトのうち呼び出した人に見えるものが、リポジトリをどう使うか。鍵は小文字の名前（登録は名前で持つ）
+async function usesInTeam(deps: ProjectModuleDeps, ctx: HandlerContext, teamId: string): Promise<ReadonlyMap<string, readonly Use[]>> {
+  const projects = await Promise.all((await deps.visibleProjects(ctx.principal)).map((id) => loadProject(ctx.db, id)));
+  const uses = new Map<string, Use[]>();
+  const add = (name: string, use: Use) => uses.set(name.toLowerCase(), [...(uses.get(name.toLowerCase()) ?? []), use]);
+  for (const project of projects) {
+    if (project?.row.current_team_id !== teamId) continue;
+    const { name, project_id: projectId, shared_documents: place } = project.row;
+    for (const { row } of await repositoriesOf(ctx.db, projectId)) add(row.github_repo, { project: name, as: "repository" });
+    if (place !== undefined) add(place.github_repo, { project: name, as: "shared_documents" });
+  }
+  return uses;
+}
 
 // 結んだ導入の、今の状態と、許したリポジトリの今の名前。GitHub で消えた導入は null
 async function currentOf(github: GithubApp, link: GithubInstallationRow): Promise<Installation | null> {
