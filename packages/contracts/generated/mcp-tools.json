@@ -2217,6 +2217,104 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "cloud_federation": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "issuer": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "subject": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "aws": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "role_arn": {
+                                    "type": "string",
+                                    "maxLength": 600,
+                                    "pattern": "^arn:aws:iam::\\d{12}:role\\/(?:[\\x21-\\x7e]+\\/)?[\\w+=,.@-]{1,64}$"
+                                  },
+                                  "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                      "always",
+                                      "ask"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "role_arn",
+                                  "delivery"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "gcp": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "maxLength": 300,
+                                    "pattern": "^\\/\\/iam\\.googleapis\\.com\\/projects\\/\\d+\\/locations\\/global\\/workloadIdentityPools\\/[a-z0-9-]{4,32}\\/providers\\/[a-z0-9-]{4,32}$"
+                                  },
+                                  "service_account": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 254,
+                                        "pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                      "always",
+                                      "ask"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "service_account",
+                                  "delivery"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "issuer",
+                          "subject",
+                          "aws",
+                          "gcp"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -2226,7 +2324,8 @@
                   "version",
                   "transfer",
                   "running_sessions",
-                  "shared_document_repository"
+                  "shared_document_repository",
+                  "cloud_federation"
                 ],
                 "additionalProperties": false
               }
@@ -13691,6 +13790,19 @@
                       ]
                     },
 
+                    "short_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 999999999
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+
                     "repository_facts": {
                       "anyOf": [
                         {
@@ -14152,6 +14264,7 @@
                     "repository",
                     "branch",
                     "name",
+                    "short_id",
                     "repository_facts",
                     "consultation",
                     "state",

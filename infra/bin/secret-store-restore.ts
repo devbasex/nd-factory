@@ -1,10 +1,10 @@
 import { resolve } from "node:path";
-import { parseArgs as parseNodeArgs } from "node:util";
 import { DescribeTableCommand, DynamoDBClient, RestoreTableToPointInTimeCommand } from "@aws-sdk/client-dynamodb";
 import { fromIni } from "@aws-sdk/credential-providers";
 import { DynamoDBDocumentClient, ScanCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { TABLES } from "@nd-factory/contracts/tables";
 import { UTC_DATE_TIME } from "@nd-factory/contracts/values";
+import { readOptions } from "../lib/command-options.ts";
 import { resourceName } from "../lib/naming.ts";
 import { planConfirmValue, planRestore, type Restore, restoredTableName, type SecretsRow, type Skipped } from "../lib/secret-store-restore.ts";
 import { loadSettingsFile } from "../lib/settings-file.ts";
@@ -48,24 +48,15 @@ function parseArgs(argv: string[]): Args | UsageError {
   const [sub, ...rest] = argv;
   const kind = COMMANDS.find((name) => name === sub);
   if (kind === undefined) return usage("restore・diff・copy のどれかを指定する");
-  let values;
-  try {
-    ({ values } = parseNodeArgs({
-      args: rest,
-      strict: true,
-      allowPositionals: false,
-      options: {
-        profile: { type: "string" },
-        settings: { type: "string" },
-        at: { type: "string" },
-        except: { type: "string", multiple: true },
-        confirm: { type: "string" },
-      },
-    }));
-  } catch (e) {
-    return usage((e as Error).message);
-  }
-  const { profile, settings, at, except = [], confirm } = values;
+  const read = readOptions(rest, {
+    profile: { type: "string" },
+    settings: { type: "string" },
+    at: { type: "string" },
+    except: { type: "string", multiple: true },
+    confirm: { type: "string" },
+  });
+  if (!read.ok) return usage(read.message);
+  const { profile, settings, at, except = [], confirm } = read.values;
   if (!profile || !settings || !at) return usage("--profile・--settings・--at が要る");
   // 復元したテーブルの名前に時点を入れるので、秒までにそろえる
   if (!UTC_DATE_TIME.test(at) || at.includes(".")) return usage("--at は秒までの UTC の日時にする（例 2026-01-02T03:04:05Z）");

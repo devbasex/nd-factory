@@ -76,58 +76,88 @@ export type SendView = {
 
 export type SendDecision = { kind: SendKind; atMs: number };
 
+type DueFlag = { [K in keyof SendView]: SendView[K] extends boolean ? K : never }[keyof SendView];
+type RequestKind = Exclude<SendKind, "wait">;
+/** 送るものがある印と、送る種類を、先に送る順に並べたもの */
+type SendOrder = readonly (readonly [DueFlag, RequestKind])[];
+
+/** 会話より先に送るもの。会話を送らない設定（`paused` が真）でも送る */
+const BEFORE_CONVERSATIONS: SendOrder = [
+  ["answerResultsDue", "answer_results"],
+  ["answersDue", "answers"],
+  ["sessionReportsDue", "session_reports"],
+  ["sessionSecretsDue", "session_secrets"],
+  ["sessionInstructionsDue", "session_instructions"],
+  // 画面の人が待っているので、承認資料より先に送る
+  ["authReportsDue", "auth_reports"],
+  ["authLoginsDue", "auth_logins"],
+  ["approvalDue", "approval"],
+  ["runtimeUpdateDue", "runtime_update"],
+  // 画面の人が待っている
+  ["settingResultsDue", "setting_results"],
+  ["settingChangesDue", "setting_changes"],
+  ["settingsAsked", "heartbeat"],
+  ["settingsDue", "settings"],
+];
+
+/** 会話を送る設定のときに、画面の人が待っているので、会話のチャンクより先に送るもの */
+const BEFORE_CHUNKS: SendOrder = [
+  ["resultsDue", "results"],
+  ["inputsDue", "inputs"],
+];
+
+const openAt = (s: SendView, kind: RequestKind): number => s.backoffs.get(kind)?.untilMs ?? 0;
+const isOpen = (s: SendView, kind: RequestKind, nowMs: number): boolean => nowMs >= openAt(s, kind);
+const firstDue = (s: SendView, order: SendOrder, nowMs: number): RequestKind | undefined => order.find(([due, kind]) => s[due] && isOpen(s, kind, nowMs))?.[1];
+/** 前の時刻から `ms` 後（前が無ければ今）。その種類を止めている間は、止め終わるまで延ばす */
+const nextAt = (s: SendView, kind: RequestKind, lastMs: number | null, ms: number, nowMs: number): number => Math.max(lastMs === null ? nowMs : lastMs + ms, openAt(s, kind));
+// 止めている種類を送ってよくなったら、選び直す
+const waitUntil = (s: SendView, atMs: number, nowMs: number): SendDecision => ({ kind: "wait", atMs: Math.min(atMs, ...[...s.backoffs.values()].map((b) => b.untilMs).filter((until) => until > nowMs)) });
+
 /** 次に送るものと、送ってよい時刻。`wait` 以外は `atMs` が今の時刻（すぐに送る） */
 export function nextSend(s: SendView, nowMs: number): SendDecision {
-  const openAt = (kind: Exclude<SendKind, "wait">): number => s.backoffs.get(kind)?.untilMs ?? 0;
-  const open = (kind: Exclude<SendKind, "wait">): boolean => nowMs >= openAt(kind);
-  // 止めている種類を送ってよくなったら、選び直す
-  const wait = (atMs: number): SendDecision => ({ kind: "wait", atMs: Math.min(atMs, ...[...s.backoffs.values()].map((b) => b.untilMs).filter((until) => until > nowMs)) });
-  const go = (kind: Exclude<SendKind, "wait">): SendDecision => ({ kind, atMs: nowMs });
-
   if (s.lastRequestAtMs !== null && nowMs < s.lastRequestAtMs + REQUEST_SPACING_MS) return { kind: "wait", atMs: s.lastRequestAtMs + REQUEST_SPACING_MS };
   if (nowMs < s.blockedUntilMs) return { kind: "wait", atMs: s.blockedUntilMs };
 
-  const heartbeatAfter = (ms: number): number => Math.max(s.lastHeartbeatAtMs === null ? nowMs : s.lastHeartbeatAtMs + ms, openAt("heartbeat"));
-  const nextHeartbeatAt = heartbeatAfter(HEARTBEAT_INTERVAL_MS);
-  const latestHeartbeatAt = heartbeatAfter(HEARTBEAT_MAX_DELAY_MS);
+  const heartbeat: HeartbeatTimes = {
+    nextAt: nextAt(s, "heartbeat", s.lastHeartbeatAtMs, HEARTBEAT_INTERVAL_MS, nowMs),
+    latestAt: nextAt(s, "heartbeat", s.lastHeartbeatAtMs, HEARTBEAT_MAX_DELAY_MS, nowMs),
+  };
+  const urgent = nowMs < heartbeat.latestAt ? firstDue(s, BEFORE_CONVERSATIONS, nowMs) : undefined;
+  if (urgent !== undefined) return { kind: urgent, atMs: nowMs };
+  if (s.paused) return nowMs >= heartbeat.nextAt ? { kind: "heartbeat", atMs: nowMs } : waitUntil(s, heartbeat.nextAt, nowMs);
+  return nextForConversations(s, nowMs, heartbeat);
+}
 
-  if (nowMs < latestHeartbeatAt) {
-    if (s.answerResultsDue && open("answer_results")) return go("answer_results");
-    if (s.answersDue && open("answers")) return go("answers");
-    if (s.sessionReportsDue && open("session_reports")) return go("session_reports");
-    if (s.sessionSecretsDue && open("session_secrets")) return go("session_secrets");
-    if (s.sessionInstructionsDue && open("session_instructions")) return go("session_instructions");
-    // 画面の人が待っているので、承認資料より先に送る
-    if (s.authReportsDue && open("auth_reports")) return go("auth_reports");
-    if (s.authLoginsDue && open("auth_logins")) return go("auth_logins");
-    if (s.approvalDue && open("approval")) return go("approval");
-    if (s.runtimeUpdateDue && open("runtime_update")) return go("runtime_update");
-    // 画面の人が待っている
-    if (s.settingResultsDue && open("setting_results")) return go("setting_results");
-    if (s.settingChangesDue && open("setting_changes")) return go("setting_changes");
-    if (s.settingsAsked && open("heartbeat")) return go("heartbeat");
-    if (s.settingsDue && open("settings")) return go("settings");
-  }
-  if (s.paused) return nowMs >= nextHeartbeatAt ? go("heartbeat") : wait(nextHeartbeatAt);
+/** ハートビートの、ふつうに送る時刻と、チャンクの後に回してよい限り */
+type HeartbeatTimes = { readonly nextAt: number; readonly latestAt: number };
 
-  if (!s.wsConnected && s.wsRetryAtMs !== null && nowMs >= s.wsRetryAtMs) return go("connect");
-  if (nowMs >= latestHeartbeatAt) return go("heartbeat");
-  // 画面の人が待っているので、会話のチャンクより先に送る
-  if (s.resultsDue && open("results")) return go("results");
-  if (s.inputsDue && open("inputs")) return go("inputs");
+/** 会話を送る設定のときに、つなぎ直し・ハートビート・画面からの入力・会話のチャンクから選ぶ */
+function nextForConversations(s: SendView, nowMs: number, heartbeat: HeartbeatTimes): SendDecision {
+  const go = (kind: RequestKind): SendDecision => ({ kind, atMs: nowMs });
+  const reconnectAt = !s.wsConnected && s.wsRetryAtMs !== null ? s.wsRetryAtMs : Number.POSITIVE_INFINITY;
+  if (nowMs >= reconnectAt) return go("connect");
+  if (nowMs >= heartbeat.latestAt) return go("heartbeat");
+  const input = firstDue(s, BEFORE_CHUNKS, nowMs);
+  if (input !== undefined) return go(input);
   const storageBlocked = nowMs < s.chunksBlockedUntilMs;
   // 送ってよいバイト列があるか。チャンクを止めている間は、無いものとしてハートビートを先に送る
-  const sendable = s.hasPending && !storageBlocked && open("chunk");
-  if (nowMs >= nextHeartbeatAt && !sendable) return go("heartbeat");
-  if (storageBlocked) return wait(Math.min(s.chunksBlockedUntilMs, nextHeartbeatAt));
-  if (s.lastRequestKind === "chunk" && s.roundRemaining && open("chunk")) return go("chunk");
-  if (s.wakePending && sendable) return go("chunk");
-  if ((s.wakePending || s.unreported) && open("heartbeat")) return go("heartbeat");
-  const nextRoundAt = Math.max(s.lastRoundAtMs === null ? nowMs : s.lastRoundAtMs + s.intervalMs, openAt("chunk"));
+  const sendable = s.hasPending && !storageBlocked && isOpen(s, "chunk", nowMs);
+  if (nowMs >= heartbeat.nextAt && !sendable) return go("heartbeat");
+  if (storageBlocked) return waitUntil(s, Math.min(s.chunksBlockedUntilMs, heartbeat.nextAt), nowMs);
+  const nextRoundAt = nextAt(s, "chunk", s.lastRoundAtMs, s.intervalMs, nowMs);
+  const early = beforeRound(s, nowMs, sendable);
+  if (early !== null) return go(early);
   if (nowMs >= nextRoundAt) return go("chunk");
-  const reconnectAt = !s.wsConnected && s.wsRetryAtMs !== null ? s.wsRetryAtMs : Number.POSITIVE_INFINITY;
   // 送っていないバイト列がある間は、ハートビートを 70 秒まで後に回す（60 秒の時点では、次の回のほうが先に来る）
-  return wait(Math.min(nextRoundAt, sendable ? latestHeartbeatAt : nextHeartbeatAt, reconnectAt));
+  return waitUntil(s, Math.min(nextRoundAt, sendable ? heartbeat.latestAt : heartbeat.nextAt, reconnectAt), nowMs);
+}
+
+/** 次の回の時刻を待たずに送るもの。前の回の続き・起こされた後・まだ知らせていないセッション。無ければ null */
+function beforeRound(s: SendView, nowMs: number, sendable: boolean): "chunk" | "heartbeat" | null {
+  if (s.lastRequestKind === "chunk" && s.roundRemaining && isOpen(s, "chunk", nowMs)) return "chunk";
+  if (s.wakePending && sendable) return "chunk";
+  return (s.wakePending || s.unreported) && isOpen(s, "heartbeat", nowMs) ? "heartbeat" : null;
 }
 
 export type BatchChunk = {

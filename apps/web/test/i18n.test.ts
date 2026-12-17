@@ -82,6 +82,11 @@ describe("ja の文言の言葉（#690）", () => {
     expect(texts(en).filter((text) => /delegat/i.test(text))).toEqual([]);
   });
 
+  it("「捨てる」を使わず「破棄」で出す（#1066）", () => {
+    const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
+    expect(texts(ja).filter((text) => text.includes("捨て"))).toEqual([]);
+  });
+
   it("オーナーが決めた名前で出す", () => {
     expect([t("screens.team.roles.owner"), t("settings.team.roles.owner")]).toEqual(["オーナー", "オーナー"]);
     expect([t("screens.projectNew.github.title"), t("settings.team.github"), t("screens.setup.steps.github.title")]).toEqual(["GitHub App 連携", "GitHub App 連携", "GitHub App 連携"]);

@@ -9,7 +9,7 @@ import { ApprovalBody, type ApprovalClient, useApproval } from "../shared/approv
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isAboutIssue, isAtSession } from "./session-place.ts";
@@ -48,12 +48,7 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
   useVisibleReload(reload, io);
-  const first = useRef(ids);
-  useEffect(() => {
-    if (first.current === ids) return;
-    first.current = ids;
-    reload();
-  }, [ids, reload]);
+  useReloadOnChange(ids, reload);
   // 枠の一覧で承認が増減したら、次の間隔を待たずに読み直す。ほかの所で答えたものが、会話にだけ残らない
   const { bell } = useContext(SessionFeedContext);
   const listed = bell === null ? null : bell.flatMap((item) => (item.about.type === "approval" ? [item.key] : [])).join();

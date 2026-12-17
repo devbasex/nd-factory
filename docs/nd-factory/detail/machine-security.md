@@ -22,8 +22,9 @@ covers:
 | 応答の署名の鍵と証明 | `infra/lib/response-keys.ts`・`infra/lib/response-key-chain.ts` | KMS の鍵と権限。反映のステージが応答キーを証明する |
 | 配布物の署名 | `infra/lib/runtime-release.ts`・`packages/core/src/auth/runtime-manifest.ts`・`apps/nd-runtime/src/runtime-update.ts` | 反映のステージが nd ランタイムの版と SHA-256 に署名し、nd ランタイムが入れる前に確かめる |
 | コマンド 1 つの登録 | `modules/machines/registrations.ts` | 登録コードと確認コードの発行・確認コードの出し直し・照合。流れは [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) |
+| マシンだけが読める包み | `packages/core/src/sealed-code.ts` | 認証コード・シークレット・[クラウドの 1 時間の証明](secrets.md#渡し方) を、マシンが作った 1 回だけの公開鍵で暗号化する。用途ごとに鍵の導出を分け、ある用途の暗号文を別の用途で開けないようにする |
 | マシンの経路 | `modules/machines/endpoint.ts` ほか | 登録・ハートビート・版の照合・量の上限。会話・承認・セッションのコンテナとキュー・開発コンテナの一覧の中身は、それぞれのモジュールへ渡す。持ち主が選んだ開発コンテナの会話の表示と、セッションごとと開発コンテナ向けの [共有文書の置き場](machines.md#共有文書を出す) は、ハートビートの応答に載せる |
-| マシンの行 | `modules/machines/rows.ts` | token の組・使い終えた要求の ID・止めたキーの記録 |
+| マシンの行 | `modules/machines/rows.ts` | token の組・使い終えた要求の ID・止めたキーの記録。持ち主が画面で変えるマシンの設定（使用するチーム・同時実行の上限など）も、ここの 1 つの関数で書く。読んだ版を条件にし、ハートビートの書き込みと重なったら読み直して組み直すので、互いの変更を消さない |
 
 ## 何から守るか
 

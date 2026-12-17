@@ -83,8 +83,10 @@ describe("新しいセッションのダイアログ", () => {
     vi.restoreAllMocks();
   });
   // auths はマシンの ID から認証の状態。null は読めない
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null) => {
+  // authsRead は、NDF の認証の答えを返すまで待たせる
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve()) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
+      if (name === "ndf_auths.get") await authsRead;
       if (name === "session_secrets.list") {
         const found = secrets(String(items[0]?.["repository"]));
         return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
@@ -194,6 +196,21 @@ describe("新しいセッションのダイアログ", () => {
     expect(reason?.textContent).toContain("acme-pc: 必須の NDF の認証");
     expect(reason?.querySelector("a")?.getAttribute("href")).toBe("/me/machines?machine=mch_acme-pc&item=auth");
     expect(await start()).toEqual([]);
+  });
+
+  it("マシンの NDF の認証を読んでいる間は「開始」を押せず、読み終えて選べるマシンがあれば押して始められる", async () => {
+    let finish = () => {};
+    const authsRead = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { host, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => READY, () => [], () => null, authsRead);
+    const confirm = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "開始");
+    expect(confirm()?.disabled).toBe(true);
+    await act(async () => {
+      finish();
+    });
+    expect(confirm()?.disabled).toBe(false);
+    expect(await start()).toEqual([expect.objectContaining({ machine_id: MACHINE, repository: "acme/web" })]);
   });
 
   it("前のセッションで NDF の設定が無いと分かったリポジトリでは、セットアップを勧める文を出す", async () => {

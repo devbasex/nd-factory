@@ -184,6 +184,23 @@ function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellConte
   });
 }
 
+// キューの項目を持つコンテナの今の会話と、その項目（実行があれば実行の詳細、無ければキュー）を開く URL。一覧に出す会話が無ければ null
+function conversationOfQueue(
+  own: readonly ListedSession[],
+  { machine_id, session_id, repo, issue }: Pick<QueueFailure, "machine_id" | "session_id" | "repo" | "issue">,
+): Pick<BellItem, "session" | "machine" | "to" | "sessionKey" | "place"> | null {
+  const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
+  const found = own.find(({ row }) => row === current);
+  if (found === undefined) return null;
+  return {
+    session: found.name,
+    machine: found.machine.name,
+    to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
+    sessionKey: found.key,
+    place: placeOf(found),
+  };
+}
+
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
   return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem }): BellItem[] => {
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
@@ -194,20 +211,15 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
     // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ。dismissed_items は、前の版が端末に残した写しには無い
     const item = run === null ? planned : null;
     if (item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true) return [];
-    const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
-    const found = own.find(({ row }) => row === current);
-    if (found === undefined) return [];
+    const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
+    if (conversation === null) return [];
     return [
       {
         kind: interrupted === null ? "failure" : "interrupted",
         key: `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`,
         title: `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
-        session: found.name,
-        machine: found.machine.name,
+        ...conversation,
         since,
-        to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
-        sessionKey: found.key,
-        place: placeOf(found),
         about: interrupted === null ? { type: "failure", reason, run, item } : { type: "interrupted", cause: interrupted, continueProblem, run, item },
       },
     ];
@@ -219,21 +231,16 @@ function queueAskingItems(asking: readonly QueueAsking[], known: readonly Approv
   return asking.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, since }): BellItem[] => {
     const entry = { issue, repo: repo ?? "-" };
     if (known.some((row) => row.place?.machine_id === machine_id && row.place.container_id === session_id && isSameApproval(entry, row))) return [];
-    const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
-    const found = own.find(({ row }) => row === current);
-    if (found === undefined) return [];
+    const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
+    if (conversation === null) return [];
     return [
       {
         kind: "approval",
         key: `queue:${machine_id}/${session_id}/${repo ?? ""}${name}`,
         // リリースの確認は Issue を持たないので、リポジトリと出すバージョンの種類を出す
         title: issue === null ? `${repo ?? ""} ${name}`.trim() : `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
-        session: found.name,
-        machine: found.machine.name,
+        ...conversation,
         since,
-        to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
-        sessionKey: found.key,
-        place: placeOf(found),
         about: { type: "queue", reason, release: issue === null },
       },
     ];

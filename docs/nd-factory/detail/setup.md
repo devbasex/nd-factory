@@ -1,6 +1,7 @@
 ---
 covers:
   - "infra/setup/**"
+  - "infra/lib/command-options.ts"
   - "infra/lib/settings-file.ts"
   - "infra/settings.example.json"
 ---
@@ -13,6 +14,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | コマンド | `setup/nd-setup.ts` | 引数・順・終了コード |
+| 引数の読み方 | `lib/command-options.ts` | 知らない引数と値の無い引数を断る。アプリ専用の bootstrap の準備と、シークレットを控えから戻すコマンドも使う |
 | AWS を読む | `setup/aws-reader.ts` | アカウント・リージョン・bootstrap の版・今の設定。書かない |
 | 足りない設定 | `setup/missing-settings.ts` | 設定していないために使えない機能の一覧 |
 | 設定のファイル | `lib/settings-file.ts`・`settings.example.json` | リポジトリの外のファイルを読み、形を確かめる |

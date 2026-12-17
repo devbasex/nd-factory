@@ -135,13 +135,9 @@ export function passwordCommandsRestriction(value: unknown): PasswordCommandsRes
   return "unreadable";
 }
 
-// 検証子を送ってよい設定か。返す文は誤りの文に載せ、値（設定の名前と分類）だけを持つ
-export function paramLogProblem(row: Record<string, unknown> | undefined): string | undefined {
-  if (row?.normal !== "0") return "log_parameter_max_length が 0 でない（クラスタのパラメータで 0 に置く）";
-  if (row?.on_error !== "0") return "log_parameter_max_length_on_error を 0 に置けなかった";
-  if (row?.print_plan !== "off") return "debug_print_plan を off に置けなかった";
-  if (row?.print_parse !== "off") return "debug_print_parse を off に置けなかった";
-  if (row?.print_rewritten !== "off") return "debug_print_rewritten を off に置けなかった";
+type SettingsRow = Record<string, unknown> | undefined;
+
+function statementsProblem(row: SettingsRow): string | undefined {
   const track = row?.stmts_track;
   if (track !== null && track !== undefined && typeof track !== "string") return "pg_stat_statements.track を読めない";
   const utility = row?.stmts_track_utility;
@@ -152,10 +148,18 @@ export function paramLogProblem(row: Record<string, unknown> | undefined): strin
   if (nested && utilityOn) {
     return "pg_stat_statements が入れ子の utility 文を追う（track が all で track_utility が on。役割の文の本文がクエリ統計に残る）";
   }
+  return undefined;
+}
+
+function explainProblem(row: SettingsRow): string | undefined {
   const explain = row?.explain_min_duration;
   if (explain !== null && explain !== undefined && (typeof explain !== "string" || explain.trim() !== "-1")) {
     return "auto_explain.log_min_duration が -1 でない（実行計画と引数の値がログに残る）";
   }
+  return undefined;
+}
+
+function auditProblem(row: SettingsRow): string | undefined {
   const param = row?.audit_parameter;
   if (param !== null && param !== undefined && typeof param !== "string") return "pgaudit.log_parameter を読めない";
   if (typeof param === "string" && param.trim() !== "" && !OFF.has(param.trim().toLowerCase())) {
@@ -166,12 +170,26 @@ export function paramLogProblem(row: Record<string, unknown> | undefined): strin
   const classes = typeof log === "string" ? auditClasses(log) : new Set<string>();
   if (classes === undefined) return "pgaudit.log を読めない";
   if (classes.has("role")) return "pgaudit.log が role の文を書く（役割の文の本文が監査のログに残る）";
+  return undefined;
+}
+
+function restrictionProblem(row: SettingsRow): string | undefined {
   const restriction = passwordCommandsRestriction(row?.restrict_password);
   if (restriction === "unreadable") return "rds.restrict_password_commands を読めない";
   if (restriction === "on" && row?.has_rds_password !== true) {
     return "rds.restrict_password_commands が有効で、管理の役割が rds_password を持たない（パスワードを書く文が拒まれる）";
   }
   return undefined;
+}
+
+// 検証子を送ってよい設定か。返す文は誤りの文に載せ、値（設定の名前と分類）だけを持つ
+export function paramLogProblem(row: SettingsRow): string | undefined {
+  if (row?.normal !== "0") return "log_parameter_max_length が 0 でない（クラスタのパラメータで 0 に置く）";
+  if (row?.on_error !== "0") return "log_parameter_max_length_on_error を 0 に置けなかった";
+  if (row?.print_plan !== "off") return "debug_print_plan を off に置けなかった";
+  if (row?.print_parse !== "off") return "debug_print_parse を off に置けなかった";
+  if (row?.print_rewritten !== "off") return "debug_print_rewritten を off に置けなかった";
+  return statementsProblem(row) ?? explainProblem(row) ?? auditProblem(row) ?? restrictionProblem(row);
 }
 
 // 返す列は真偽だけにし、検証子を応答に載せない

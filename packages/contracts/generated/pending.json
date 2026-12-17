@@ -116,6 +116,10 @@
     "owner": "#754"
   },
   {
+    "operation": "machine.cloud_tokens.list",
+    "owner": "#1019"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

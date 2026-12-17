@@ -71,6 +71,15 @@ async function loadSecret(ctx: HandlerContext, place: Place, secretId: string): 
   return read !== null && belongsTo(place, read.row) ? read : null;
 }
 
+// 変えるか消すシークレット。画面が見ていた版から変わっていれば断る
+async function secretToChange(ctx: HandlerContext, item: UpdateItem | DeleteItem): Promise<{ readonly ok: true; readonly place: Place; readonly read: Loaded<SecretRow> } | Extract<Found, { ok: false }>> {
+  const found = await writablePlace(ctx, item);
+  if (!found.ok) return found;
+  const read = await loadSecret(ctx, found.place, item.secret_id);
+  if (read === null) return { ok: false, refused: NOT_FOUND };
+  return read.row.version === item.version ? { ...found, read } : { ok: false, refused: refuse(409, "version_mismatch") };
+}
+
 const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
   secret_id: row.secret_id,
   holder_id: row.holder_id,
@@ -150,12 +159,9 @@ const updateHandler =
   (deps: SecretModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as UpdateItem;
-    const found = await writablePlace(ctx, item);
+    const found = await secretToChange(ctx, item);
     if (!found.ok) return found.refused;
-    const { place } = found;
-    const read = await loadSecret(ctx, place, item.secret_id);
-    if (read === null) return NOT_FOUND;
-    if (read.row.version !== item.version) return refuse(409, "version_mismatch");
+    const { place, read } = found;
     const refusal = item.value === undefined ? null : valueRefusal(item.value);
     if (refusal !== null) return refuse(400, refusal);
     const selectable = await selectableProjects(deps, ctx, item);
@@ -181,12 +187,9 @@ const updateHandler =
 // 暗号文も消し、名前・消した人・時刻だけを操作の記録と同じ期間残す
 const deleteHandler: Handler = async (raw, ctx) => {
   const item = raw as DeleteItem;
-  const found = await writablePlace(ctx, item);
+  const found = await secretToChange(ctx, item);
   if (!found.ok) return found.refused;
-  const { place } = found;
-  const read = await loadSecret(ctx, place, item.secret_id);
-  if (read === null) return NOT_FOUND;
-  if (read.row.version !== item.version) return refuse(409, "version_mismatch");
+  const { place, read } = found;
   const { holder_id, secret_id, name, team_id } = read.row;
   const named = { holder_id, secret_id, name, ...(team_id === undefined ? {} : { team_id }) };
   const value = await load(ctx.db, secretValueCodec, secretValueKey(named), "secrets");

@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { type MachineNdfChange, type NdfChangeResult, type NdfSettingResultsRequest, type NdfSettingsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_SETTING_VALUE_MAX, type NdfPcFileScope, ndfPcFileScope, type NdfSettingDefinition, type NdfSettingReading } from "@nd-factory/contracts/rows/local";
 import { ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
 import { redact } from "@nd-factory/core/redact";
 import { type ContainerSettings, isStaleWrite, type PcSettings, readContainerDefinitions, readContainerValue, readNdfSettings, type SettingsReceiver, type SettingsRunner, writeOutcomeOf } from "./ndf-settings.ts";
-import { isErrno, writeFileAtomic } from "./state.ts";
+import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // 画面で変えた ndf設定を PC のファイルかコンテナの NDF へ書き、PC の設定をコンテナの NDF へ渡す（docs/nd-factory/detail/ndf-settings.md の「正本と受け渡し」）。
 // API が乗っ取られても書ける範囲が広がらないよう、自分で読んだ定義で照らす。PC のファイルは、書く前に、一時のコンテナの NDF に全体を受け取らせて確かめる
@@ -44,15 +44,6 @@ function withValue(data: Data, at: readonly string[], value: unknown): Data {
   if (next === undefined || (value === undefined && isData(next) && Object.keys(next).length === 0)) return others;
   // 元のキーの並びを保つ
   return { ...data, [head]: next };
-}
-
-async function readText(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
 }
 
 // ---- 画面で変えた値を書く ----
@@ -114,7 +105,7 @@ export function createNdfSettingsWriter(deps: {
     const refused = user.values.find(({ key, value }) => definitionOf(key) !== undefined && ndfSettingRefusal(definitionOf(key), "user", value) !== null);
     if (refused !== undefined) return done(refused.key);
     const text = textOf(user.values.reduce<Data>((data, { key, value }) => withValue(data, key.split("."), JSON.parse(value)), { version: 1 }));
-    if ((await readText(deps.pathOf("user"))) !== text) {
+    if ((await readTextOrNull(deps.pathOf("user"))) !== text) {
       const outcome = await check({ user: text });
       if (outcome === null) return;
       if (outcome.refused !== null) return done(outcome.refused);
@@ -136,7 +127,7 @@ export function createNdfSettingsWriter(deps: {
     if (ndfSettingRefusal(definition, "pc", value) !== null) return { state: "failed" };
     const at = key.split(".");
     for (let tries = 0; tries < WRITE_TRIES; tries += 1) {
-      const before = await readText(deps.pathOf("pc"));
+      const before = await readTextOrNull(deps.pathOf("pc"));
       const data = parse(before ?? EMPTY);
       if (data === null) return { state: "failed", text: "pc.json" };
       const judged = judge(valueAt(data, at), change);
@@ -146,7 +137,7 @@ export function createNdfSettingsWriter(deps: {
       if (outcome === null) return null;
       if (outcome.refused !== null) return { state: "failed", text: outcome.refused };
       // 確かめている間に PC で変わっていたら、読み直して判定からやり直す
-      if ((await readText(deps.pathOf("pc"))) !== before) continue;
+      if ((await readTextOrNull(deps.pathOf("pc"))) !== before) continue;
       await save("pc", text);
       return { state: "applied" };
     }

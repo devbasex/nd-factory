@@ -6,7 +6,8 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { askingOf, failuresOf, isInterrupted, type QueueAsking, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
@@ -127,30 +128,16 @@ function useTeamPlaces({ client, io, online, teams, projects }: FeedSource, tick
   const attempt = repositories === null ? tick : 0;
   useEffect(() => {
     if (projects === null || !online) return;
-    let alive = true;
-    void readRepositories(client, projects).then(
-      (read) => {
-        if (alive && read !== null) setRepositories(read);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(readRepositories(client, projects), (read) => {
+      if (read !== null) setRepositories(read);
+    });
     // 端末のデータを開くと途中の送信が止まるので、開いた後にも読み直す
   }, [client, projects, online, device, attempt]);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("team-places", STATE_TARGET).then(
-      (found) => {
-        if (alive && found.kind === "value") setStored(found.value as TeamPlaces);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.readSnapshot("team-places", STATE_TARGET), (found) => {
+      if (found.kind === "value") setStored(found.value as TeamPlaces);
+    });
   }, [device]);
   useEffect(() => {
     if (device === null || teams === null || projects === null || repositories === null) return;
@@ -199,12 +186,7 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
   const view = useScreenRead(spec, client, io);
   const { reload } = view;
   useVisibleReload(reload, io);
-  const first = useRef(ids);
-  useEffect(() => {
-    if (first.current === ids) return;
-    first.current = ids;
-    reload();
-  }, [ids, reload]);
+  useReloadOnChange(ids, reload);
   // 読み直すたびに中身の同じ新しい配列が来るので、中身が変わったときだけ値を替える（枠を描き直し続けないため）
   const rows = ids === null ? null : valueOf(view);
   const key = rows === null ? null : JSON.stringify(rows);

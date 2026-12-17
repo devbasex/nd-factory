@@ -168,6 +168,24 @@ function clipBack(chunk: ChunkIn, to: number): ChunkIn | null {
   return { ...chunk, length: keep, body: chunk.body === null ? null : chunk.body.subarray(0, keep) };
 }
 
+// trim で古い側を落とした後の、持っているバイト列の始まり。rest は残った行
+function cutStart(state: FileState, rest: readonly Held[]): void {
+  // 残った最も古い行の始まりにする（そこは行の境目なので、頭の切れ端は無い）
+  state.start = rest[0]?.startOffset ?? (state.pending.length > 0 ? state.pendingStart : state.end);
+  state.head = null;
+  state.headComplete = false;
+}
+
+// trim で新しい側を落とした後の、受けたバイト列の終わり。rest は残った行
+function cutEnd(state: FileState, rest: readonly Held[]): void {
+  // 残った最も新しい行の終わりにする
+  const fallback = state.head !== null && state.headComplete ? state.headEnd : state.start;
+  state.end = rest.at(-1)?.endOffset ?? fallback;
+  if (rest.length === 0 && state.head !== null && !state.headComplete) state.head = EMPTY;
+  state.pending = EMPTY;
+  state.pendingStart = state.end;
+}
+
 function toSource(held: Held): SourceLine {
   // 同じ会話ログの書き換え（世代が進んだもの）の先頭は、会話の始まりではない
   const opens = held.continued && held.generation === 0 && held.startOffset === 0;
@@ -299,41 +317,29 @@ export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_
     return protectedRange !== null && item.line >= protectedRange.lo && item.line <= protectedRange.hi;
   }
 
-  function trim(keep: "newer" | "older"): { droppedBefore: number | null; droppedAfter: number | null } {
+  // 上限に収まるか、守る範囲に当たるまで、残さない側の端から行を落とす。返すのは落とした行
+  function dropOver(keep: "newer" | "older"): Held[] {
     let total = held.reduce((sum, item) => sum + item.bytes, 0);
-    if (total <= limits.maxBytes) return { droppedBefore: null, droppedAfter: null };
     const dropped: Held[] = [];
-    if (keep === "newer") {
-      while (total > limits.maxBytes && held[0] !== undefined && !isProtected(held[0])) {
-        const item = held.shift() as Held;
-        total -= item.bytes;
-        dropped.push(item);
-      }
-    } else {
-      for (let last = held.at(-1); total > limits.maxBytes && last !== undefined && !isProtected(last); last = held.at(-1)) {
-        held.pop();
-        total -= last.bytes;
-        dropped.push(last);
-      }
+    const edge = keep === "newer" ? () => held[0] : () => held.at(-1);
+    for (let item = edge(); total > limits.maxBytes && item !== undefined && !isProtected(item); item = edge()) {
+      if (keep === "newer") held.shift();
+      else held.pop();
+      total -= item.bytes;
+      dropped.push(item);
     }
+    return dropped;
+  }
+
+  function trim(keep: "newer" | "older"): { droppedBefore: number | null; droppedAfter: number | null } {
+    const dropped = dropOver(keep);
     if (dropped.length === 0) return { droppedBefore: null, droppedAfter: null };
     for (const fileId of new Set(dropped.map((item) => item.fileId))) {
       const state = states.get(fileId);
       if (state === undefined) continue;
       const rest = held.filter((item) => item.fileId === fileId);
-      if (keep === "newer") {
-        // 残った最も古い行の始まりを、持っているバイト列の始まりにする（そこは行の境目なので、頭の切れ端は無い）
-        state.start = rest[0]?.startOffset ?? (state.pending.length > 0 ? state.pendingStart : state.end);
-        state.head = null;
-        state.headComplete = false;
-      } else {
-        // 残った最も新しい行の終わりを、受けたバイト列の終わりにする
-        const fallback = state.head !== null && state.headComplete ? state.headEnd : state.start;
-        state.end = rest.at(-1)?.endOffset ?? fallback;
-        if (rest.length === 0 && state.head !== null && !state.headComplete) state.head = EMPTY;
-        state.pending = EMPTY;
-        state.pendingStart = state.end;
-      }
+      if (keep === "newer") cutStart(state, rest);
+      else cutEnd(state, rest);
     }
     // 境目のチャンクは丸ごと読み直すので、行を落としていない会話ログの ID とも重なる。どの ID でも重なった分を除く
     for (const state of states.values()) {
