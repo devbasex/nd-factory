@@ -11,7 +11,7 @@ const SUB = "example-user-sub";
 export const USER_ID = "usr_01935b4e-7c2a-7d10-8f3e-00000000b001";
 export const CREATED_AT = "2026-01-02T03:04:05.000Z";
 
-const SELF = {
+export const SELF = {
   user_id: USER_ID,
   display_name: "acme",
   locale: "ja",

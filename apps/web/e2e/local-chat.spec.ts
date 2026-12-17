@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
 import { closePanel } from "./support/panel.ts";
 
 // 会話の画面の読み方と入力（#618）。Enter での送信・変換中の Enter・補助パネルの開閉と読んでいた位置・下へ戻るボタン
@@ -189,19 +189,29 @@ test("見出しの「過去の会話」と「ターミナル」が、どの幅�
   }
 });
 
-test("セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（#1071）", async ({ page }) => {
-  const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
-  await serveLocal(page, newWorld({ session: sessionRow({ container_id }) }));
-  await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
-  const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
-  await page.locator(".nd-local-actions").getByRole("button", { name: "ターミナル" }).click();
-  await expect(panel).toContainText("F8 を押すと");
-  const at = (await panel.boundingBox())!;
-  expect(at.x).toBeGreaterThanOrEqual(0);
-  expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-  expect(await fits(page)).toBe(true);
-  expect(await smallTargets(page)).toEqual([]);
-});
+for (const [locale, name, shown] of [
+  ["ja", "ターミナル", "F8 を押すと"],
+  ["en", "Terminal", "Press F8"],
+] as const) {
+  test(`セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（${locale}・#1071）`, async ({ page }) => {
+    const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const world = newWorld({ session: sessionRow({ container_id }) });
+    world.replies["users.get"] = { ok: true, item: { ...SELF, locale } };
+    await serveLocal(page, world);
+    await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
+    const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
+    await page.locator(".nd-local-actions").getByRole("button", { name }).click();
+    await expect(panel).toContainText(shown);
+    const at = (await panel.boundingBox())!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    // 説明文が、開いた枠の中からもはみ出さない
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await fits(page)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("terminal.png") });
+  });
+}
 
 test("届いていない文に理由が出て、端末が回答を待っていれば、送った文が無くても上の帯の回答待ちに出る（#764）", async ({ page }) => {
   const pending = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: ["現状は？"], state: "pending", created_at: new Date(Date.now() - 60_000).toISOString() };
