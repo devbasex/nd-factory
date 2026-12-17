@@ -4,7 +4,7 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 渡せなかった文の送り直しと消す操作、入力欄の下の案内の高さ（#849）
+// 渡せなかった文の送り直しと消す操作、入力欄のまわりの案内（#849）
 
 type Row = Record<string, unknown>;
 const inputOf = (n: number, over: Row): Row => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000e90${n}`, question_id: null, answers: [`文 ${n}`], state: "failed", created_at: new Date().toISOString(), ...over });
@@ -30,6 +30,10 @@ test("渡せなかった文を、欄へ戻して送り直せ、消せる。消�
   await expect(messages(page).nth(1)).toContainText("届いたか確認できない");
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include(".nd-composer").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  // 1 行には先の文とボタンだけを出し、押すと 2 つとも読める
+  await page.locator(".nd-dock-line > details > summary").click();
+  await expect(messages(page).nth(1)).toBeVisible();
+  expect(await smallTargets(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("failed.png") });
 
   // 操作が届いた時に、その文の状態を移す。先に移すと、押す前の読み直しで行が消える
@@ -50,7 +54,7 @@ test("渡せなかった文を、欄へ戻して送り直せ、消せる。消�
   await expect(page.locator(".nd-composer textarea")).toHaveValue("");
   expect(named(world, "local_inputs.create").map((item) => item["answers"])).toEqual([["文 1"]]);
 
-  await messages(page).getByRole("button", { name: "消す" }).click();
+  await page.locator(".nd-composer").getByRole("button", { name: "消す" }).click();
   await expect(messages(page)).toHaveCount(0);
   expect(named(world, "local_inputs.withdraw").map((item) => item["input_id"])).toEqual(rows.map((row) => row["input_id"]));
   await page.reload();
@@ -62,20 +66,22 @@ test("渡せなかった文を、欄へ戻して送り直せ、消せる。消�
 for (const locale of ["ja-JP", "en-US"]) {
   test.describe(locale, () => {
     test.use({ locale });
-    test("入力欄の下の案内は、ふだんは出さず、作業中は 1 行に収まる。許可を待つ間だけ、答えにならないことと行き先を出す", async ({ page }) => {
+    test("渡る時の案内は欄の中の薄い文で出し、行を足さない。許可を待つ間に書き始めたときだけ、答えにならないことと行き先を 1 行で出す", async ({ page }) => {
       const at = new Date().toISOString();
       const world = await open(page, { session: sessionRow({ state: { kind: "waiting", at } }) });
-      const note = page.locator(".nd-composer > p[id$='-note']");
-      await expect(note).toHaveCount(0);
-      const approval = page.locator('.nd-composer [data-part="not-approval"]');
-      await expect(approval).toHaveCount(0);
+      const box = page.locator(".nd-composer textarea");
+      const before = await box.getAttribute("placeholder");
       world.session = sessionRow({ state: { kind: "working", at } });
-      await expect(note).toBeVisible();
-      expect(await note.evaluate((el) => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight))).toBeLessThan(1.5);
+      await expect(box).not.toHaveAttribute("placeholder", before!);
+      await expect(page.locator(".nd-dock-line, .nd-dock-text")).toHaveCount(0);
 
       world.session = sessionRow({ state: { kind: "waiting", at, terminal_waiting: true } });
-      await expect(approval).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('.nd-queue-band [data-group="answer"]')).toBeVisible({ timeout: 15_000 });
+      const approval = page.locator('[data-part="not-approval"]');
+      await expect(approval).toHaveCount(0);
+      await box.fill("ok");
       await expect(approval.getByRole("link")).toHaveAttribute("href", /^\/approvals/);
+      expect(await approval.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(44);
       expect(await smallTargets(page)).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: test.info().outputPath("waiting.png") });

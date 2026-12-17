@@ -71,10 +71,10 @@ test("会話の行・キューの承認待ちの行・実行の詳細・通知�
   await expect(card(page).getByRole("link", { name: "一覧で回答する" })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
   expect(await smallTargets(page)).toEqual([]);
   // 狭い幅では、末尾へ送るとページごとスクロールし、会話の上の押せる要素が上に固定した見出しの下へ隠れる。隠れる量は文字の形で
-  // 変わるので、target-size は、上に固定した見出しと重ならない行と承認待ちの帯で確かめる。大きさは smallTargets で全体を確かめている
+  // 変わるので、target-size は、上に固定した見出しと重ならない行と進捗の帯で確かめる。大きさは smallTargets で全体を確かめている
   const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
   expect((await new AxeBuilder({ page }).withTags(tags).disableRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
-  expect((await new AxeBuilder({ page }).include("[data-approval]").include(".nd-approval-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include("[data-approval]").include(".nd-queue-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   const same = async () => {
     await expect(page).toHaveURL(PANEL_URL);
     await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");

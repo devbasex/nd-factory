@@ -37,7 +37,8 @@
 | 補助パネル | — | Claude セッションの会話の横に開く欄。進捗・実行の詳細・承認資料・判断資料のどれか 1 つを出す | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 実行の詳細 | — | 補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出す。従量で払った実行には費用も出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 進捗 | — | 補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 進捗の帯 | — | Claude セッションの会話の見出しの下に留める、実行中・承認待ち・失敗・前工程待ち・待機中の件数と今の工程。押すと進捗のパネルを開く。実行の無いセッションでは、無いことを出す | キューの帯 | — | `docs/nd-factory/detail/local-conversation.md` |
+| 回答待ち | — | 1 つの会話で、人の答えを待っている承認・質問・ツールの許可・ブラウザーでの承認の合計。進捗の帯に件数を出す。失敗と中断は含めない | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 進捗の帯 | — | Claude セッションの会話の見出しの下に留める、実行中・回答待ち・失敗・前工程待ち・待機中の件数と今の工程。押すと進捗のパネルを、回答待ちを押すと答える所を開く。実行の無いセッションでは、無いことを出す | キューの帯 | — | `docs/nd-factory/detail/local-conversation.md` |
 | 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | セットアップ | — | サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める | — | — | `docs/nd-factory/detail/web-screens.md` |
 | 処理中の印 | — | マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す | — | — | `docs/nd-factory/detail/web-foundation.md` |

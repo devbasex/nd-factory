@@ -10,13 +10,12 @@ import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
-import { approvalKey, BELL_KINDS, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
-import { KIND_KEYS } from "../frame/bell.tsx";
+import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isAtSession, sameRepository } from "./session-place.ts";
 import { panelOfGate, withPanel } from "./side-panel.tsx";
 
-// 会話に残す承認と質問の行・人を待つものの帯と、補助パネルの承認資料・判断資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
+// 会話に残す承認と質問の行・回答待ちの並びと、補助パネルの承認資料・判断資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
 
 type LocalClient = RouteClient<"R17">;
 type ApprovalRow = ListRow<"approvals.list">;
@@ -108,23 +107,15 @@ function ApprovalLine({ row, waiting }: { row: ApprovalRow; waiting: boolean }) 
   );
 }
 
-/** 入力欄の上の帯。この会話で人を待っているものの件数と種類を出し、「承認待ち・問い合わせ」を開く。会話が止まっているなら、そう添える。
- * session は画面から始めたセッションか。ほかの会話には進捗の帯が無いので、承認を待つ間は進捗のパネルもここから開く */
-export function WaitingBand({ approvals, items, session }: { approvals: readonly ApprovalRow[]; items: readonly BellItem[]; session: boolean }) {
-  const { t } = useI18n();
-  const { search } = useLocation();
-  const count = approvals.length + items.length;
-  if (count === 0) return null;
-  const found = new Set([...approvals.map((row) => (row.gate === "ask" ? "question" : "approval")), ...items.map((item) => item.kind)]);
-  const kinds = BELL_KINDS.filter((kind) => found.has(kind)).map((kind) => t(KIND_KEYS[kind]));
-  const key = count > 1 ? undefined : (items[0]?.key ?? approvalKey(approvals[0]!.approval_id));
-  return (
-    <p className="nd-approval-band">
-      <Link to={waitingPath(key)}>{t("local.approval.band", { count, kinds: kinds.join("・") })}</Link>
-      {items.some(blocksConversation) ? <span className="nd-note">{t("local.approval.bandStopped")}</span> : null}
-      {session || approvals.length === 0 ? null : <Link to={{ search: withPanel(search, { panel: "queue" }) }}>{t("local.queue.band.open")}</Link>}
-    </p>
-  );
+/** この会話の回答待ち 1 つ。答える所と、文では答えにならない承認・許可か */
+export type Answerable = { path: string; approval: boolean };
+
+/** この会話の回答待ち。承認と質問と、答えるまで会話が止まる許可などを、答える所とともに並べる。items は枠の一覧の、承認のほかの行 */
+export function answerablesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[]): readonly Answerable[] {
+  return [
+    ...approvals.map((row) => ({ path: waitingPath(approvalKey(row.approval_id)), approval: row.gate !== "ask" })),
+    ...items.filter(blocksConversation).map((item) => ({ path: waitingPath(item.key), approval: item.kind !== "question" })),
+  ];
 }
 
 /** 承認資料と判断資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null。onSettled は、答えが確定したときに呼ぶ */

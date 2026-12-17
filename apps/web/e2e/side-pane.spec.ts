@@ -199,9 +199,11 @@ test("スマートフォンの幅では、一覧へ戻るボタンを画面の�
   await openConversation(page);
   const list = page.getByRole("link", { name: "セッションの一覧" });
   const box = (await list.boundingBox())!;
-  expect([box.x, box.width, box.y + box.height]).toEqual([0, 360, 780]);
-  const dock = await boxOf(page, ".nd-chat-dock");
-  expect(dock.y + dock.height).toBeLessThanOrEqual(box.y);
+  // 会話では、モデルとコンテキストの行の左に並べて 1 行にする（#951）
+  expect([box.x, box.y + box.height]).toEqual([0, 780]);
+  expect(box.width).toBeLessThan(180);
+  const field = await boxOf(page, ".nd-composer-box");
+  expect(field.y + field.height).toBeLessThanOrEqual(box.y + 1);
 
   // 補助パネルが画面を覆っている間は、資料に場所を譲る
   const url = new URL(page.url());

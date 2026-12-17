@@ -1,6 +1,7 @@
 import { contextUsage } from "@nd-factory/contracts/local-session-status";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import { DockLine } from "./dock-line.tsx";
 import { queueView, type SessionQueue } from "./queue-view.ts";
 
 // 会話の量が NDF の運用上限に達したことの知らせ（docs/nd-factory/detail/local-conversation.md の「会話の量の上限」）
@@ -12,6 +13,9 @@ type ContextLimitNoticeProps = {
   relayed: boolean;
 };
 
+/** 運用上限に達した会話か */
+export const isContextFull = (session: ContextLimitNoticeProps["session"]): boolean => contextUsage(session.status?.context)?.level === "reached";
+
 /** 上限に達していなければ描かない */
 export function ContextLimitNotice({ session, queue, relayed }: ContextLimitNoticeProps) {
   const { t } = useI18n();
@@ -21,17 +25,23 @@ export function ContextLimitNotice({ session, queue, relayed }: ContextLimitNoti
   const background = session.state?.kind === "waiting" ? session.state.background : undefined;
   const runs = queue === null ? [] : queueView(queue).groups.running.map(({ name }) => name);
   return (
-    <div className="nd-context-limit" role="status">
-      <p>
-        <strong>{t("local.contextLimit.title", { used: usage.text })}</strong>
-      </p>
-      <p>{t(relayed ? "local.contextLimit.relayed" : "local.contextLimit.other")}</p>
-      {background === undefined ? null : (
-        <p>
-          {t("local.contextLimit.waiting", { count: background.count })}
-          {runs.length === 0 ? null : t("local.contextLimit.runs", { runs: runs.join(t("local.activity.separator")) })}
-        </p>
-      )}
-    </div>
+    <DockLine
+      part="context-limit"
+      className="nd-context-limit"
+      role="status"
+      more={
+        <>
+          <p>{t(relayed ? "local.contextLimit.relayed" : "local.contextLimit.other")}</p>
+          {background === undefined ? null : (
+            <p>
+              {t("local.contextLimit.waiting", { count: background.count })}
+              {runs.length === 0 ? null : t("local.contextLimit.runs", { runs: runs.join(t("local.activity.separator")) })}
+            </p>
+          )}
+        </>
+      }
+    >
+      <strong>{t("local.contextLimit.title", { used: usage.text })}</strong>
+    </DockLine>
   );
 }

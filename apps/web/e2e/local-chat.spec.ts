@@ -39,7 +39,7 @@ const sent = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_
 
 test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の変換中の Enter では送らない", async ({ page }) => {
   const world = await openChat(page, 1);
-  await expect(page.locator(".nd-composer")).toContainText("処理が終わると渡されます");
+  await expect(field(page)).toHaveAttribute("placeholder", /処理の後に届きます/);
   const before = (await field(page).boundingBox())!.height;
   await field(page).focus();
   await page.keyboard.type("one");
@@ -181,7 +181,7 @@ test("見出しの「過去の会話」と「ターミナル」が、どの幅�
   }
 });
 
-test("届いていない文に理由が出て、端末が回答を待っていれば、送った文が無くてもターミナルへ案内する（#764）", async ({ page }) => {
+test("届いていない文に理由が出て、端末が回答を待っていれば、送った文が無くても上の帯の回答待ちに出る（#764）", async ({ page }) => {
   const pending = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: ["現状は？"], state: "pending", created_at: new Date(Date.now() - 60_000).toISOString() };
   const world = await openChat(page, 1, [pending]);
   const delay = page.locator('.nd-composer [data-part="delay"]');
@@ -195,7 +195,7 @@ test("届いていない文に理由が出て、端末が回答を待ってい�
   world.machine = { ...world.machine, state: "online" };
   world.replies["local_inputs.list"] = listOf([]);
   await expect(delay).toHaveCount(0);
-  await expect(page.locator('.nd-composer [role="status"]')).toContainText("見出しの「ターミナル」のコマンドで接続して回答してください");
+  await expect(page.locator(".nd-queue-band")).toHaveText("回答待ち 1");
 });
 
 test("渡した文は、会話に載るまで末尾に出て、載ると消える。同じ文をもう一度送ると、それが載るまで出る（#830）", async ({ page }) => {
@@ -230,7 +230,7 @@ const caret = (page: Page) => field(page).evaluate((el: HTMLTextAreaElement) => 
 test("上下キーで送った文をたどり、書きかけの文へ戻る。読み直してもたどれる（#771）", async ({ page }) => {
   const queued = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e304", question_id: null, answers: ["一行目\n二行目"], state: "pending", created_at: new Date().toISOString() };
   const world = await openChat(page, 2, [queued]);
-  await expect(page.locator('.nd-composer [data-message="pending"]')).toBeVisible();
+  await expect(page.locator('.nd-dock-line[data-part="sent"]')).toBeVisible();
   for (let round = 0; round < 2; round += 1) {
     await field(page).fill("書きかけ");
     for (const shown of ["一行目\n二行目", "発言 1", "発言 0", "発言 0"]) {
@@ -252,7 +252,7 @@ test("上下キーで送った文をたどり、書きかけの文へ戻る。�
     await expect(field(page)).toHaveValue("発言 1");
     if (round === 0) {
       await page.reload();
-      await expect(page.locator('.nd-composer [data-message="pending"]')).toBeVisible();
+      await expect(page.locator('.nd-dock-line[data-part="sent"]')).toBeVisible();
       await expect(flow(page)).toContainText("発言 1");
     }
   }
@@ -339,7 +339,7 @@ test("空の案内を出しても欄と案内が崩れず、自動で消える�
   await openChat(page, 1);
   const alert = page.locator(".nd-composer").getByRole("alert");
   const inView = async () => {
-    for (const part of [page.locator(".nd-composer-box"), page.locator(".nd-composer > p").last()]) {
+    for (const part of [page.locator(".nd-composer-box"), page.locator(".nd-chat-dock")]) {
       const at = (await part.boundingBox())!;
       expect(at.x).toBeGreaterThanOrEqual(0);
       expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -358,7 +358,7 @@ test("空の案内を出しても欄と案内が崩れず、自動で消える�
   await inView();
 });
 
-test("! で始まる文にだけ、コマンドとして実行されないと欄の下に出す。送ることは止めない（#782）", async ({ page }) => {
+test("! で始まる文にだけ、コマンドとして実行されないと欄の上の 1 行に出す。送ることは止めない（#782）", async ({ page }) => {
   const world = await openChat(page, 1);
   const note = page.locator(".nd-composer [data-part='not-command']");
   for (const text of ["直して! お願い", "1 行目\n! git status", "/clear"]) {
@@ -368,7 +368,7 @@ test("! で始まる文にだけ、コマンドとして実行されないと欄
   await field(page).fill("! git status");
   await expect(note).toHaveText("コマンドとしては実行されません。Claude に頼む文として送ります");
   const [box, at] = [(await page.locator(".nd-composer-box").boundingBox())!, (await note.boundingBox())!];
-  expect(at.y).toBeGreaterThanOrEqual(box.y + box.height);
+  expect(at.y).toBeLessThan(box.y);
   expect(await fits(page)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("not-command.png") });
   await field(page).press("Enter");

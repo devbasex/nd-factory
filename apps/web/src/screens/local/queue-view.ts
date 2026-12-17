@@ -177,11 +177,11 @@ export function queueView(queue: SessionQueue, halted = false): QueueView {
 }
 
 /** 会話の見出しの下の帯の件数。キューの無いセッションでは null。待機中は、読み取りに失敗したときか、待機を返さない前の NDF で、1 件も読めなければ、無いとは言えないので null。止まっていれば待つものは無い */
-export function queueCounts(queue: SessionQueue | null, halted = false): { approval: number; failed: number; running: number; paused: number; blocked: number; waiting: number | null } | null {
+export function queueCounts(queue: SessionQueue | null, halted = false): { failed: number; running: number; paused: number; blocked: number; waiting: number | null } | null {
   if (!hasQueue(queue)) return null;
   const { groups } = queueView(queue, halted);
   const unknown = !halted && groups.waiting.length === 0 && (queue.unread === true || !ndfListsQueuedRuns(queue.command));
-  return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, paused: groups.paused.length, blocked: groups.blocked.length, waiting: unknown ? null : groups.waiting.length };
+  return { failed: groups.failed.length, running: groups.running.length, paused: groups.paused.length, blocked: groups.blocked.length, waiting: unknown ? null : groups.waiting.length };
 }
 
 /** 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は実行の最終更新 */

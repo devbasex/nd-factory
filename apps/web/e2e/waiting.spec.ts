@@ -259,12 +259,8 @@ test("裏のコマンドがブラウザーでの承認を待つ間、会話は�
   await open(page, world, SECOND);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
   await expect(page.locator('.nd-local-top [data-state="attention"], .nd-local-top').first()).toContainText("要対応");
-  await expect(page.locator(".nd-approval-band")).toContainText("この会話は止まっています");
-  // 会話の末尾の知らせを押すと、一覧を開く帯へ移る
-  await page.locator(".nd-activity").getByRole("button", { name: "回答を待っています" }).click();
-  await expect(page.locator(".nd-approval-band > a").first()).toBeFocused();
-  await entry(page).click();
-  await row(page, "gh auth refresh").getByRole("link").click();
+  // 上の帯の「回答待ち」を 1 回押すと、答える所が開く
+  await page.getByRole("link", { name: "回答待ち 1" }).click();
   await expect(detail(page).getByRole("link", { name: approval.url })).toBeVisible();
   await expect(detail(page)).toContainText("ABCD-1234");
   await expect(detail(page).locator("time")).toHaveAttribute("datetime", expires);
@@ -319,7 +315,7 @@ test("一覧で答えると、会話を開かずに答えが渡って次の行�
   await page.goto(FIRST);
   await expect(page.locator(`[data-approval="${ASK_ID}"]`)).toBeVisible();
   await expect(page.locator(`[data-approval="${MERGE_ID}"]`)).toHaveCount(0);
-  await expect(page.locator(".nd-approval-band")).toContainText("1 件");
+  await expect(page.locator(".nd-queue-band")).toHaveText("回答待ち 1");
 });
 
 test("標準の質問にも一覧の中で答えられ、答えは質問の会話へ渡る", async ({ page }) => {
@@ -341,9 +337,8 @@ test("標準の質問にも一覧の中で答えられ、答えは質問の会�
 test("`ndf ask` の質問に答えていない間も、会話に送った文が渡り、返事が出る", async ({ page }) => {
   const world = worldOf([ASK_ID]);
   await open(page, world, FIRST);
-  const band = page.locator(".nd-approval-band");
-  await expect(band).toContainText("1 件");
-  await expect(band).not.toContainText("止まっています");
+  const band = page.locator(".nd-queue-band");
+  await expect(band).toHaveText("回答待ち 1");
   await page.locator(".nd-composer textarea").fill("先に README を直してください");
   await page.getByRole("button", { name: "送る", exact: true }).click();
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
@@ -354,7 +349,7 @@ test("`ndf ask` の質問に答えていない間も、会話に送った文が�
   ]);
   await expect(page.locator(".nd-chat-flow")).toContainText("README を直しました。", { timeout: 10_000 });
   // 質問は答えるまで残る
-  await expect(band).toContainText("1 件");
+  await expect(band).toHaveText("回答待ち 1");
 });
 
 test("PC で許していない開発コンテナの質問は、質問の文と PC で打つコマンドだけを出し、答える欄を出さない。会話でも入力欄を出さない（#794）", async ({ page }) => {

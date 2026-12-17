@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
@@ -20,11 +21,11 @@ import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { DevContainerInputNote, isInputRefused } from "../shared/dev-container-input.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
-import { ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals, WaitingBand } from "./approval-panel.tsx";
+import { answerablesOf, ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
-import { ContextLimitNotice } from "./context-limit.tsx";
+import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
@@ -39,11 +40,12 @@ import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
+import { DockLine } from "./dock-line.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
 import { activityOf } from "./session-activity.ts";
-import { SessionActivity } from "./session-activity-view.tsx";
+import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
 import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
@@ -122,6 +124,18 @@ const BRANCH_CHUNKS = 5;
 
 /** 送った文と答えを読む会話の数。切り替わる前の会話へ送ったものは、続きの会話へ渡るまでそのままの ID で残る */
 const INPUT_CONVERSATIONS = 3;
+
+/** 操作が確定したことの文言。エラーと、確定していないことの文言は含めない */
+const SETTLED_NOTES: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "local.answer.sent",
+  "local.answer.withdrawn",
+  "local.message.sent",
+  "local.message.stopping",
+  "local.message.withdrawn",
+  "local.message.returned",
+  "local.message.removed",
+  "result.confirmed",
+]);
 
 /** 1 つ以上と分かっている要求の並び */
 const itemsOf = <T,>(items: readonly T[]): readonly [T, ...T[]] => items as readonly [T, ...T[]];
@@ -499,19 +513,6 @@ function useSessionQueue(client: LocalClient, machineId: string, containerId: st
   return row;
 }
 
-// 人の答えを待っている所。問いのカード・承認と質問の行の順に探す。どちらも無ければ、端末が待っているときは「ターミナル」、ほかは一覧を開く帯にする
-const ANSWER_PLACES = [".nd-chat-flow .nd-question-card[data-answered=false]", ".nd-approval-line[data-waiting=true]"];
-
-/** 答える所を画面の中へ送り、フォーカスを移す */
-function goToAnswer(terminalWaiting: boolean): void {
-  const card = ANSWER_PLACES.map((selector) => [...document.querySelectorAll<HTMLElement>(selector)].at(-1)).find((found) => found !== undefined);
-  // カードと行は押せる要素でないので、フォーカスを受けられるようにする
-  if (card !== undefined) card.tabIndex = -1;
-  const target = card ?? document.querySelector<HTMLElement>(terminalWaiting ? ".nd-terminal-menu > button" : ".nd-approval-band > a");
-  target?.scrollIntoView?.({ block: "center" });
-  target?.focus({ preventScroll: true });
-}
-
 /** パネルの URL の値の、実行の詳細を指す値 */
 function runTarget(search: string): { repo: string | null; issue: number | null } {
   const params = new URLSearchParams(search);
@@ -673,9 +674,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     approvalsWaiting: approvals.waiting.length > 0,
     units: behind ? [] : units,
   };
+  const activity = activityOf(activitySource, io.clock.epochMs());
+  // 画面から送信も回答もできない会話では、ここへ進んでも答えられないので出さない
+  const listedAnswers = refused ? [] : answerablesOf(approvals.waiting, waitingItems);
+  // 枠の一覧をまだ読めていなくても、会話の状態で待っていると分かれば、一覧を開けるようにする
+  const answerables = !refused && listedAnswers.length === 0 && activity?.kind === "asking" ? [{ path: waitingPath(), approval: session.state?.terminal_waiting === true }] : listedAnswers;
+  const [answerable] = answerables;
   // 応答を止められるのは、nd ランタイムが端末を動かしている会話だけ
-  const activity = isSession ? activityOf(activitySource, io.clock.epochMs()) : null;
-  const canStop = activity?.kind === "thinking" || activity?.kind === "tool";
+  const canStop = isSession && (activity?.kind === "thinking" || activity?.kind === "tool");
   const stopRequested = stopId !== null && !stopListed;
   const stopResponse = () =>
     action.run("local_inputs.interrupt", {}, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.stopping", (item) => {
@@ -683,6 +689,33 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       // 途中と結果は、入力欄が読み直した値から出す
       action.setNote(null);
     });
+  const onOpenQueue = () => {
+    if (!narrow) pane.setClosed(false);
+  };
+  // 確定したことは画面の変わりで分かるので、読み上げだけで伝える
+  const settled = action.note !== null && SETTLED_NOTES.has(action.note.key);
+  const alert =
+    action.left === null && (action.note === null || settled) ? null : (
+      <DockLine
+        part="note"
+        role={action.note?.alert === true ? "alert" : "status"}
+        actions={
+          action.left === null ? null : (
+            <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
+              {t("write.resume.recheck")}
+            </Button>
+          )
+        }
+      >
+        {action.note === null ? null : t(action.note.key)}
+      </DockLine>
+    );
+  const full = !stopped && isCurrent && session.state?.kind !== "ended" && isContextFull(session);
+  const activityLine = full ? (
+    <ContextLimitNotice session={session} queue={beforeResume ? null : (queueRow?.queue ?? null)} relayed={isSession} />
+  ) : (
+    <SessionActivity source={activitySource} clock={io.clock} queueSearch={withPanel(location.search, { panel: "queue" })} onOpenQueue={onOpenQueue} />
+  );
   const composer = (
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
@@ -691,7 +724,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       runningPath={running === null ? null : sessionPath(running)}
       now={io.clock.epochMs()}
       delayReason={delayReasonOf(machine, session)}
-      terminalWaiting={online && machine?.state === "online" && session?.state?.terminal_waiting === true}
       preset={preset}
       inputs={s.inputs}
       landed={landed}
@@ -700,16 +732,15 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       busy={action.busy}
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", onSent)}
       withdraw={(inputId, done, onWithdrawn) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, done, onWithdrawn)}
-      approvalPath={approvals.waiting.some((row) => row.gate !== "ask") || session.state?.terminal_waiting === true || waitingItems.some((item) => item.kind === "browser") ? waitingPath() : null}
+      approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
       stop={canStop ? stopResponse : null}
       stopState={stopRequested ? "stopping" : responseStopOf(s.inputs, io.clock.epochMs())}
       covered={panel !== null && narrow}
       statusLine={statusLine}
+      alert={alert}
+      activity={activityLine}
     />
   );
-  const onOpenQueue = () => {
-    if (!narrow) pane.setClosed(false);
-  };
   const notices = machine === null ? [] : machineNotices(machine);
   const items = units.map((unit) => ({
     key: unit.key,
@@ -753,6 +784,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             search={location.search}
             session={isSession}
             onOpen={onOpenQueue}
+            answers={answerable === undefined ? null : { count: answerables.length, path: answerable.path }}
           />
         </div>
         {machine === null ? null : (
@@ -795,23 +827,21 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 items={!hasOlder && linked?.expired === true && units.length > 0 ? [expiredNote, ...items] : items}
                 dock={
                   <>
-                    <ActionNotes action={action} online={online} />
-                    <WaitingBand approvals={approvals.waiting} items={waitingItems} session={isSession} />
-                    {stopped || !isCurrent || session.state?.kind === "ended" ? null : <ContextLimitNotice session={session} queue={beforeResume ? null : (queueRow?.queue ?? null)} relayed={isSession} />}
-                    <SessionActivity
-                      source={activitySource}
-                      clock={io.clock}
-                      queueSearch={withPanel(location.search, { panel: "queue" })}
-                      onOpenQueue={onOpenQueue}
-                      onAnswer={() => goToAnswer(session.state?.terminal_waiting === true)}
-                    />
+                    <p className="nd-visually-hidden" role="status">
+                      {settled && action.note !== null ? t(action.note.key) : null}
+                    </p>
+                    <SessionActivitySpoken source={activitySource} clock={io.clock} />
                     {session.role === "conductor" ? (
                       <>
+                        {alert ?? activityLine}
                         <p className="nd-note">{t("local.session.readOnly")}</p>
                         {statusLine}
                       </>
                     ) : refused ? (
-                      statusLine
+                      <>
+                        {alert ?? activityLine}
+                        {statusLine}
+                      </>
                     ) : (
                       composer
                     )}

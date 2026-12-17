@@ -62,7 +62,9 @@ export function AppFrame({ view, teams, search, bell, side, sidePane, sideContro
             <Icon>
               <path d="M4 6h16M4 12h16M4 18h16" />
             </Icon>
-            <span>{t("nav.list")}</span>
+            <span data-label="long">{t("nav.list")}</span>
+            {/* 会話では、モデルとコンテキストの行と同じ 1 行に並べるので短くする */}
+            <span data-label="short">{t("nav.listShort")}</span>
           </Link>
         )}
       </header>

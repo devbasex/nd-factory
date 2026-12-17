@@ -87,7 +87,7 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   }
   expect(await smallTargets(page)).toEqual([]);
   await details(page).click();
-  await expect(shown(page)).toHaveText(["Opus 5.5", "effort high", "コンテキスト 252k / 350k", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k / 350k", "effort high", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   expect(await fits(page)).toBe(true);
 
   // 会話が進むと、再読み込みなしで置き換わる

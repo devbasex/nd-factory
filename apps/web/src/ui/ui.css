@@ -1382,7 +1382,7 @@ main > [data-part="signout"] {
   .nd-header > .nd-to-list:focus-visible {
     outline-color: var(--color-focus);
   }
-  .nd-to-list > span {
+  .nd-to-list > span[data-label="long"] {
     display: inline;
   }
   /* 補助パネルが画面を覆っている間は隠し、資料を読む高さを残す。パネルを閉じると戻る */
@@ -1710,18 +1710,84 @@ main > [data-part="signout"] {
   margin-inline-start: calc(-1 * var(--space-1));
   font-variant-numeric: tabular-nums;
 }
-.nd-activity > :is(a, button) {
+.nd-activity > a {
   color: var(--color-text);
   cursor: pointer;
 }
-.nd-activity > :is(a, button):hover {
+.nd-activity > a:hover {
   background: var(--color-hover);
+}
+/* 入力欄の上の 1 行。入りきらない文は省き、押すと全文を開く */
+.nd-dock-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--font-size-note);
+}
+/* 押せる範囲が入力欄の枠へ少し重なるので、ボタンの枠は描かない */
+.nd-dock-line > :not(details) .nd-button {
+  border-color: transparent;
+  font-size: inherit;
+  text-decoration: underline;
+}
+.nd-dock-line > :not(details) .nd-button:not([data-variant="primary"]) {
+  background: none;
+}
+.nd-dock-line > details {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-dock-line > details > summary {
+  overflow: hidden;
+  padding-inline: var(--space-2);
+  line-height: var(--size-target-min);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nd-dock-line > details:not([open]) > summary {
+  block-size: var(--size-target-min);
+}
+.nd-dock-line > details[open] > summary {
+  padding-block: var(--space-2);
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* 札を枠で囲むと、入りきらないときに丸ごと省かれ、行も高くなる。印と文字だけにする */
+.nd-dock-line > details > summary > .nd-badge {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* 開くと、下に並ぶ文ごとにボタンがある */
+.nd-dock-line:has(> details[open]) > .nd-sent-actions {
+  display: none;
+}
+/* つながっていない間にボタンへ添える理由は、枠の帯が出すので、行を高くせず読み上げだけに残す */
+.nd-composer .nd-button-box > .nd-note {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.nd-dock-text {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-block-size: var(--size-target-min);
+  margin: 0;
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-note);
+}
+.nd-dock-text > a {
+  display: inline-flex;
+  align-items: center;
 }
 .nd-chat-end {
   scroll-margin-block-end: var(--nd-chat-bottom);
-}
-.nd-composer > p {
-  margin-block: var(--space-1) 0;
 }
 .nd-composer-box {
   --nd-box-space: var(--space-2);
@@ -1753,6 +1819,7 @@ main > [data-part="signout"] {
 }
 .nd-composer textarea::placeholder {
   color: var(--color-muted);
+  white-space: nowrap;
 }
 .nd-composer-box .nd-button {
   display: inline-flex;
@@ -1788,10 +1855,6 @@ main > [data-part="signout"] {
   :root:has(.nd-composer) {
     --nd-bar-space: calc(var(--size-target-min) * 5 + var(--space-8));
   }
-  /* 動いていることの 1 行が出る間は、人を待つものの帯も並ぶことがある */
-  :root:has(.nd-activity) {
-    --nd-bar-space: calc(var(--size-target-min) * 7 + var(--space-8));
-  }
   .nd-answer-bar {
     position: sticky;
     inset-block-end: var(--nd-bar-height);
@@ -1803,39 +1866,45 @@ main > [data-part="signout"] {
   .nd-composer-box {
     --nd-box-space: var(--space-1);
   }
-  /* 上は会話の末尾の余白（下へ戻るボタンの下の余白も同じだけ空ける）へ、下は欄の枠の余白と線へはみ出す */
+  /* 下は欄の枠の余白と線へはみ出す */
   .nd-activity {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  .nd-activity > * {
+  .nd-activity > *,
+  .nd-dock-text,
+  .nd-dock-line:not(:has(> details[open])) {
     margin-block-end: calc(-1 * var(--space-1) - 1px);
   }
-  .nd-chat-jump + .nd-activity > * {
-    margin-block-start: calc(-1 * var(--space-3));
-  }
-  .nd-chat-jump:has(+ .nd-activity) {
-    padding-block-end: var(--space-3);
-  }
-  .nd-composer-box + .nd-status > button {
-    margin-block-start: calc(-1 * var(--space-1) - 1px);
-    /* はみ出した分だけ文字を下げ、隣の値と高さをそろえる */
-    padding-block-start: calc(var(--space-1) + 1px);
-  }
-  .nd-chat-dock:has(.nd-status) {
+  .nd-chat-dock {
     padding-block-end: 0;
   }
+  /* 項目の名前は、読み上げだけに残す */
+  .nd-status-name {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* 値が増えても、押せる高さの中に収める。開いた項目は、押した行の上に出す */
+  .nd-status {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .nd-status > .nd-status-line {
+    justify-content: flex-end;
+    max-block-size: var(--size-target-min);
+    overflow: hidden;
+    line-height: 1.4;
+  }
   /* 入力欄に触れている間（キーボードが出ている間）は、欄とボタンと、当たるときだけの知らせを残す */
-  :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-approval-band, .nd-context-limit, .nd-composer .nd-status) {
+  :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-context-limit, .nd-composer .nd-status) {
     display: none;
   }
   /* 欄の枠の線を、画面の下端で切らない */
   :root:has(.nd-composer textarea:focus) .nd-chat-dock {
     padding-block-end: var(--space-1);
-  }
-  /* 枠の下に案内があれば、線は下端に付かない。余白を重ねず、本文を広く残す */
-  :root:has(.nd-composer textarea:focus) .nd-chat-dock:has(.nd-composer > p) {
-    padding-block-end: 0;
   }
   /* 会話の流れの中にあるので、消すと会話が動く。場所を残して見えなくする */
   :root:has(.nd-composer textarea:focus) .nd-queue-band {
@@ -1848,6 +1917,31 @@ main > [data-part="signout"] {
   }
   :root:has(.nd-composer textarea:focus) .nd-to-list {
     display: none;
+  }
+  /* 会話では、一覧へ戻るボタンを、モデルとコンテキストの行の左に並べて 1 行にする */
+  :root:has(.nd-chat-dock):not(:has(.nd-panel)) {
+    --nd-list-width: 6rem;
+    --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  }
+  :root:has(.nd-chat-dock) .nd-to-list {
+    inset-inline-end: auto;
+    inline-size: var(--nd-list-width);
+    block-size: calc(var(--size-target-min) + env(safe-area-inset-bottom, 0px));
+    border-block-start: 0;
+    background: none;
+  }
+  :root:has(.nd-chat-dock) .nd-to-list > span[data-label="long"] {
+    display: none;
+  }
+  :root:has(.nd-chat-dock) .nd-to-list > span[data-label="short"] {
+    display: inline;
+  }
+  .nd-status > .nd-status-line {
+    margin-inline-start: calc(var(--nd-list-width) - var(--space-4));
+  }
+  /* 出す値が無くても、一覧へ戻るボタンの場所を空ける */
+  :root:not(:has(.nd-composer textarea:focus)) .nd-chat-dock:not(:has(.nd-status)) {
+    padding-block-end: var(--size-target-min);
   }
 }
 /* 横にしたスマートフォン。下端の固定の帯を本文の流れに戻して、本文の高さを残す */
@@ -1971,8 +2065,9 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-/* 会話の見出しの下のキューの件数の帯。全体が 1 つのボタンでパネルを開く */
+/* 会話の見出しの下の進捗の帯。回答待ちのほかは、どこを押しても進捗のパネルを開く */
 .nd-queue-band {
+  position: relative;
   display: flex;
   box-sizing: border-box;
   inline-size: 100%;
@@ -1984,7 +2079,10 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   border-block-end: 1px solid var(--color-border);
   background: var(--color-ground);
   color: var(--color-text);
-  text-decoration: none;
+}
+.nd-queue-open {
+  position: absolute;
+  inset: 0;
 }
 .nd-queue-band > [data-part="band-step"] {
   flex: 1 1 0;
@@ -1999,7 +2097,12 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-queue-band:hover {
   background: var(--color-hover);
 }
-.nd-queue-band > [data-group="approval"] {
+/* 帯の全体に重ねた、進捗を開くリンクの上に置く */
+.nd-queue-band > [data-group="answer"] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-block: calc(-1 * var(--space-1));
   color: var(--color-tone-waiting-text);
 }
 .nd-queue-band > [data-group="failed"] {
@@ -2227,16 +2330,12 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   .nd-panel {
     inset-inline-start: var(--nd-side);
   }
-  /* 入力欄の無い会話の下端の固定の領域（人を待つものの帯・動いていることの 1 行・ステータス行） */
+  /* 入力欄の無い会話の下端の固定の領域（動いていることの 1 行・ステータス行） */
   :root:has(.nd-chat-dock) {
     scroll-padding-block-end: calc(var(--nd-bar-height) + 10rem);
   }
   :root:has(.nd-composer) {
     scroll-padding-block-end: calc(var(--nd-bar-height) + 14rem);
-  }
-  /* 人を待つものの帯が出ると、下端の固定の領域がその 1 行だけ高くなる */
-  :root:has(.nd-composer):has(.nd-approval-band) {
-    scroll-padding-block-end: calc(var(--nd-bar-height) + 14rem + var(--size-target-min) + var(--space-4));
   }
 }
 /* 見出しと進捗の帯。会話のどこを見ていても進みが見えるよう、狭いか低い画面では、実行のある帯だけを 1 行で上に留める */
@@ -2255,8 +2354,8 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。中断・待機中・前工程待ちの件数は、実行中・承認待ち・失敗の件数があればパネルで読む。中断があれば、待機中と前工程待ちもパネルで読む */
-  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="approval"], [data-group="failed"]) ~ [data-group="paused"], :is([data-group="running"], [data-group="approval"], [data-group="failed"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
+  /* 今の工程の幅を残す。中断・待機中・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。中断があれば、待機中と前工程待ちもパネルで読む */
+  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="answer"], [data-group="failed"]) ~ [data-group="paused"], :is([data-group="running"], [data-group="answer"], [data-group="failed"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }
 }
@@ -2317,29 +2416,15 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   border-inline-start: 3px solid var(--color-border);
   overflow-wrap: anywhere;
 }
-.nd-approval-band {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-3);
-  margin-block: var(--space-1);
-}
 .nd-context-limit {
-  margin-block: var(--space-1);
-  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-base);
   background: var(--color-tone-stopped-bg);
   color: var(--color-tone-stopped-text);
-  font-size: var(--font-size-note);
   overflow-wrap: anywhere;
 }
-.nd-context-limit > p {
+.nd-context-limit p {
   margin: 0;
-}
-.nd-approval-band > a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--size-target-min);
+  padding: 0 var(--space-2) var(--space-1);
 }
 .nd-tabs {
   grid-template-columns: none;
@@ -2386,9 +2471,33 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-status {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   column-gap: var(--space-2);
   font-size: var(--font-size-note);
+}
+.nd-status-line,
+.nd-status-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.nd-status-line {
+  min-block-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+button.nd-status-line {
+  cursor: pointer;
+}
+/* 押すと開く印 */
+button.nd-status-line::after {
+  content: "▾" / "";
+}
+button.nd-status-line[aria-expanded="true"]::after {
+  content: "▴" / "";
 }
 .nd-status-item {
   overflow-wrap: anywhere;
@@ -2398,22 +2507,11 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   margin-inline-end: var(--space-2);
 }
 /* 閉じている間は、開くと読める項目を隠す */
-.nd-status[data-open="false"] > [data-folded="true"] {
+.nd-status[data-open="false"] > .nd-status-details {
   display: none;
 }
 .nd-status[data-stale="true"] {
   color: var(--color-muted);
-}
-.nd-status > button {
-  min-block-size: var(--size-target-min);
-  min-inline-size: var(--size-target-min);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
 }
 .nd-usage {
   display: inline-flex;

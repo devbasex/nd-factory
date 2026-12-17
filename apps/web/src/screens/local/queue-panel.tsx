@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import { Link } from "react-router";
@@ -54,23 +55,52 @@ function Wait({ wait }: { wait: WaitLabel }) {
   return <>{"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text}</>;
 }
 
+type QueueBandProps = {
+  queue: SessionQueue | null;
+  halted: boolean;
+  search: string;
+  // 画面から始めたセッションのコンテナか。ほかの会話は実行を読めない
+  session: boolean;
+  onOpen: () => void;
+  // この会話の回答待ちの件数と、押したときに開く答える所。無ければ null
+  answers: { count: number; path: string } | null;
+};
+
 /**
- * 実行中・承認待ち・失敗・中断・前工程待ち・待機中の件数と、最初の実行中の今の工程の帯。押すと進捗のパネルを開く。実行の無いセッションでは件数の代わりに
- * 無いことを出し、パネルで始め方を案内する。画面から始めたセッションのコンテナでなければ（実行を読めない）出さない
+ * 実行中・回答待ち・失敗・中断・前工程待ち・待機中の件数と、最初の実行中の今の工程の帯。回答待ちを押すと答える所へ進み、ほかの所を押すと進捗のパネルを開く。
+ * 実行の無いセッションでは件数の代わりに無いことを出し、パネルで始め方を案内する。実行を読めない会話では、回答待ちだけを出す
  */
-export function QueueBand({ queue, halted, search, session, onOpen }: { queue: SessionQueue | null; halted: boolean; search: string; session: boolean; onOpen: () => void }) {
+export function QueueBand({ queue, halted, search, session, onOpen, answers }: QueueBandProps) {
   const { t } = useI18n();
-  if (!session) return null;
-  const counts = queueCounts(queue, halted);
+  const counts = session ? queueCounts(queue, halted) : null;
+  if (!session && answers === null) return null;
+  const answer =
+    answers === null ? null : (
+      <Link to={answers.path} data-group="answer">
+        {t("local.queue.band.answer", { count: answers.count })}
+      </Link>
+    );
   return (
-    <Link className="nd-queue-band" to={{ search: panelSearch(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} data-part="queue-band" data-empty={counts === null}>
-      <strong>{t("local.panel.queue")}</strong>
-      {counts === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : <Counts counts={counts} first={queue === null ? undefined : queueView(queue, halted).groups.running[0]} />}
-    </Link>
+    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null}>
+      {session ? (
+        <>
+          <Link className="nd-queue-open" to={{ search: panelSearch(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} />
+          <strong>{t("local.panel.queue")}</strong>
+        </>
+      ) : null}
+      {counts === null ? (
+        <>
+          {session ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : null}
+          {answer}
+        </>
+      ) : (
+        <Counts counts={counts} first={queue === null ? undefined : queueView(queue, halted).groups.running[0]} answer={answer} />
+      )}
+    </div>
   );
 }
 
-function Counts({ counts, first }: { counts: NonNullable<ReturnType<typeof queueCounts>>; first: QueueEntry | undefined }) {
+function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<typeof queueCounts>>; first: QueueEntry | undefined; answer: ReactNode }) {
   const { t } = useI18n();
   const step = first?.run == null ? null : stepNow(first.run);
   return (
@@ -81,7 +111,7 @@ function Counts({ counts, first }: { counts: NonNullable<ReturnType<typeof queue
           {first.name} {step.label} {step.place === null ? null : t("local.queue.run.place", step.place)}
         </span>
       )}
-      {counts.approval > 0 ? <span data-group="approval">{t("local.queue.band.approval", { count: counts.approval })}</span> : null}
+      {answer}
       {counts.failed > 0 ? <span data-group="failed">{t("local.queue.band.failed", { count: counts.failed })}</span> : null}
       {counts.paused > 0 ? <span data-group="paused">{t("local.queue.band.paused", { count: counts.paused })}</span> : null}
       {counts.blocked > 0 ? <span data-group="blocked">{t("local.queue.band.blocked", { count: counts.blocked })}</span> : null}
