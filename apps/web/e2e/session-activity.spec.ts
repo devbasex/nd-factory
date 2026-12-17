@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { closePanel } from "./support/panel.ts";
 
 // 会話の末尾の、動いていることを示す 1 行（#762）。6 つの状態と、知らせが途切れたとき・裏の作業が終わったときの変わり方
 
@@ -83,7 +84,7 @@ test("会話に新しい行が無くても、裏の ndf run の数と経過時�
   await activity(page).getByRole("link").click();
   await expect(page).toHaveURL(/panel=queue/);
   await expect(page.getByRole("complementary", { name: "進捗" })).toContainText("#569");
-  await page.getByRole("complementary", { name: "進捗" }).getByRole("button", { name: "閉じる" }).click();
+  await closePanel(page);
 
   world.replies["session_queues.list"] = queueOf("done");
   await expect(activity(page)).toHaveCount(0, READ);

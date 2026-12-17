@@ -2661,6 +2661,12 @@
       "approval": "Approval material",
       "question": "Decision material"
     },
+    "sidePanel": {
+      "name": "Side panel",
+      "open": "Open the side panel",
+      "close": "Close the side panel",
+      "resize": "Side panel width"
+    },
     "approval": {
       "card": "Approval request: {{title}}",
       "read": "Read the approval material",

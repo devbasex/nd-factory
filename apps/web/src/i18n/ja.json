@@ -2661,6 +2661,12 @@
       "approval": "承認資料",
       "question": "判断資料"
     },
+    "sidePanel": {
+      "name": "補助パネル",
+      "open": "補助パネルを開く",
+      "close": "補助パネルを閉じる",
+      "resize": "補助パネルの幅"
+    },
     "approval": {
       "card": "承認の依頼: {{title}}",
       "read": "承認資料を読む",

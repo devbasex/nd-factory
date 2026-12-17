@@ -1194,6 +1194,43 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(panel((await openSession(rows)).host)).not.toBeNull();
   });
 
+  const toggleOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-part="panel-toggle"]')!;
+  const kindOf = (host: HTMLElement) => host.querySelector(".nd-panel")?.getAttribute("data-panel") ?? null;
+  const pressToggle = async (host: HTMLElement) => {
+    const toggle = toggleOf(host);
+    toggle.focus();
+    await act(async () => toggle.click());
+    expect(document.activeElement).toBe(toggle);
+    expect(toggleOf(host)).toBe(toggle);
+    return [toggle.getAttribute("aria-expanded"), kindOf(host)];
+  };
+
+  it("見出しのボタンで進捗を開閉し、フォーカスはボタンに残り、読み上げに開閉の状態を伝える。閉じたことを覚え、押すと戻る（#955）", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const { host } = await openSession(rows);
+    expect([toggleOf(host).getAttribute("aria-label"), toggleOf(host).getAttribute("aria-expanded")]).toEqual(["補助パネル", "true"]);
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    const again = (await openSession(rows)).host;
+    expect(kindOf(again)).toBeNull();
+    expect(await pressToggle(again)).toEqual(["true", "queue"]);
+    expect(kindOf((await openSession(rows)).host)).toBe("queue");
+  });
+
+  it("資料を閉じると、進捗に替わらずに閉じ、もう一度押すと同じ資料を開く。ほかの会話では進捗を開く（#955）", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const { host } = await openSession(rows, "/?panel=question&id=apr_1&tab=evidence");
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    expect(await pressToggle(host)).toEqual(["true", "question"]);
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    expect(await pressToggle((await openSession(rows)).host)).toEqual(["true", "queue"]);
+  });
+
+  it("進捗の帯の無い開発コンテナの会話にも、同じボタンを出す（#955）", async () => {
+    const { host } = await open(worldOf());
+    expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
+    expect(await pressToggle(host)).toEqual(["true", "queue"]);
+  });
+
   it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {
     const world = worldOf();
     const { host } = await open(world);
