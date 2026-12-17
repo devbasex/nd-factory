@@ -1,6 +1,5 @@
 ---
 covers:
-  - "apps/web/e2e/composer-room.spec.ts"
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
 ---
