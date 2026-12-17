@@ -6,7 +6,8 @@ import { z } from "zod";
 // nsc は ndf設定の変更の ID（#752）。thm はテーマの ID で、行を持たず、仕事のリポジトリの theme.md に書く（docs/nd-factory/detail/work-repository.md）
 // doc は共有文書の ID で、行を持たず、共有文書の置き場のフォルダの名前になる（docs/nd-factory/shared-documents.md の「置き場」）
 // clt は、クラウドへ渡す 1 時間の証明の ID（jti）。行を持たず、操作の記録だけが持つ
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt"] as const;
+// img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

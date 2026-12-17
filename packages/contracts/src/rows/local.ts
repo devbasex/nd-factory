@@ -447,7 +447,22 @@ export const localInputState = z.enum(["pending", "claimed", "delivered", "faile
 export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
 // 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
-export const localInputRow = overwriteRow(1, {
+
+// 会話の文に添える画像（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。種類と、1 枚・1 回の枚数・1 回の合計の上限。
+// 種類と 1 枚の上限は Claude の API が受ける範囲に合わせる
+const INPUT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+const INPUT_IMAGE_BYTES_MAX = 5 * 1024 * 1024;
+const INPUT_IMAGES_MAX = 5;
+const INPUT_IMAGES_BYTES_MAX = 20 * 1024 * 1024;
+// 画像 1 枚。ID はサーバーが決め、利用者の付けたファイル名は持たない。sha256 は nd ランタイムが取った画像と照らす
+const inputImage = z.strictObject({ image_id: idOf("img"), type: z.enum(INPUT_IMAGE_TYPES), bytes: z.int().min(1).max(INPUT_IMAGE_BYTES_MAX), sha256: sha256Hex });
+const inputImages = z
+  .array(inputImage)
+  .min(1)
+  .max(INPUT_IMAGES_MAX)
+  .refine((images) => images.reduce((sum, image) => sum + image.bytes, 0) <= INPUT_IMAGES_BYTES_MAX, { message: "画像の合計が上限を超える" });
+
+const localInputColumns = {
   machine_id: idOf("mch"),
   input_id: idOf("inp"),
   container_id: storedContainerId,
@@ -463,7 +478,11 @@ export const localInputRow = overwriteRow(1, {
   failure: inputFailure.optional(),
   created_at: utcDateTime,
   expire_at: expireAt,
-});
+};
+const localInputRowV1 = overwriteRow(1, localInputColumns);
+// 版 2 は、会話の文にだけ添えた画像（images）を持つ。版 1 の行は images を持たない。
+// 行の版を上げる 2 回の反映の 1 回目で、読み手だけが版 2 を読み、書き手は版 1 のまま書く（database.md の「行の版を上げる」）
+export const localInputRow = overwriteRow(2, { ...localInputColumns, images: inputImages.optional() });
 export type LocalInputRow = z.infer<typeof localInputRow>;
 export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
 
@@ -1043,7 +1062,22 @@ export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, w
 export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, writeVersion: 1, keyOf: tailKey });
 export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow }, writeVersion: 1, keyOf: statusKey });
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
-export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
+export const localInputCodec = rowCodec({
+  latest: { version: 2, schema: localInputRow },
+  previous: {
+    version: 1,
+    schema: localInputRowV1,
+    upgrade: (row) => ({ ...row, schema_version: 2 }),
+    // 画像を持つ行は版 1 で表せない。書き手が版 1 の間は、画像を持つ行を書かない（writeRow が value_lost で投げる）
+    downgrade: (row: LocalInputRow): z.infer<typeof localInputRowV1> => {
+      const { images, ...previous } = row;
+      void images;
+      return { ...previous, schema_version: 1 };
+    },
+  },
+  writeVersion: 1,
+  keyOf: localInputKey,
+});
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
 export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });

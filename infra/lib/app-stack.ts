@@ -43,7 +43,7 @@ import { AaaaRecord, ARecord, HostedZone, type IHostedZone, RecordTarget } from 
 import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
-import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from "aws-cdk-lib/aws-s3";
+import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, type IBucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
@@ -438,6 +438,7 @@ export class AppStack extends Stack {
     const key = this.addLocalKey();
     const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
     const download = this.addNdRuntimeDownload({ bucket: props.webBucket, webOrigin: props.webOrigin, bundlePath: props.ndRuntimeBundlePath });
+    const inputImages = this.addInputImages(props.webOrigin);
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
     // 権限は表 local・記録を書く関数への表 audit の行の追加・承認と割り当てを書く関数への grantShared の分にしか与えない
@@ -473,6 +474,10 @@ export class AppStack extends Stack {
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
     grantTables(userFunction, [local]);
     key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
+    // 画像の一時置き場（バケットの名前は、読む処理を足すときに環境変数で渡す）: api-fn は送り先の署名（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
+    // マシンの API の関数は取り出し先の署名（GetObject）と、渡した結果を記すときに消す（DeleteObject）。どちらもバケットの一覧は読めない
+    userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
@@ -609,6 +614,22 @@ export class AppStack extends Stack {
     if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
     this.addMetadata(RELEASE_METADATA, { version, sha256 });
     return { url: `${props.webOrigin}/${name}`, sha256 };
+  }
+
+  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。画面は期限付きの送り先へ直に送り、
+  // nd ランタイムは期限付きの取り出し先から取る。届けたときに API が消し、消しそこねたものと入力を作らずに残ったものは 1 日の後にライフサイクルが消す。
+  // 消したものが残らないようバージョニングは使わない。CORS は画面のオリジンからの POST（期限付きの送り先への送信）だけを許す。
+  // 名前は CloudFormation に任せる（実際の値をリポジトリに書かない）。ほかの置き場と同じく、スタックを消しても残す
+  private addInputImages(webOrigin: string): Bucket {
+    return new Bucket(this, "InputImagesBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: false,
+      lifecycleRules: [{ id: "expire-input-images", expiration: Duration.days(1), abortIncompleteMultipartUploadAfter: Duration.days(1) }],
+      cors: [{ allowedOrigins: [webOrigin], allowedMethods: [HttpMethods.POST], maxAge: Duration.hours(1).toSeconds() }],
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
   }
 
   // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る。domain があれば、

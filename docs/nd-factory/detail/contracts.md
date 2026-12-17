@@ -30,6 +30,7 @@ covers:
   - "packages/contracts/src/rows/projects.ts"
   - "packages/contracts/src/rows/teams.ts"
   - "packages/contracts/src/rows/users.ts"
+  - "packages/contracts/test/fixtures/rows.ts"
 ---
 # スキーマの正本（contracts）
 
@@ -175,6 +176,7 @@ API の操作は画面に合わせて切らず、エンティティと動詞か�
 | 生成物が古い | `generate:check` が落とし、作り直すコマンドを示す |
 | `data/*.json` の値が形に合わない | 読み込んだ時点で落ちる。誤った値のまま動かない |
 | 保存済みの行が 1 つ前の版 | 読むときに今の形へ直す。それより古い版は移行が要る |
+| 書き手が 1 つ前の版のままの間に、その版で表せない値（次の版で足した項目）を持つ行を書く | 書かずに落とす。値を黙って捨てた行を残さない。次の版で足した値を書く処理は、書き手を次の版に上げる反映に入れる（[行の版を上げる](database.md#行の版を上げる)） |
 | 知らないキーのある要求 | 形の検証が拒む。書き間違いを黙って捨てない |
 | 知らない項目のある応答 | 画面は、その項目を落として読む（[応答を読む側](#応答を読む側)） |
 

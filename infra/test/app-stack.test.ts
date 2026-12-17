@@ -860,8 +860,39 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     }
   });
 
-  it("本文の S3 の保存先を作らない（置き場は画面の配信のものだけ）", () => {
-    built.template.resourceCountIs("AWS::S3::Bucket", 1);
+  it("本文の S3 の保存先を作らない（置き場は画面の配信と、画像の一時置き場だけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 2);
+  });
+
+  // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machines.md の「画像で守ること」
+  const imagesBucket = () => soleResource(built.template, "InputImagesBucket", (r) => r.Type === "AWS::S3::Bucket" && JSON.stringify(r.Properties).includes("expire-input-images"));
+
+  it("画像の一時置き場は公開せず SSE-S3 で暗号化し、バージョニングを使わず、1 日の後に画像と途中の送信を消す", () => {
+    const { props } = imagesBucket();
+    expect(props["PublicAccessBlockConfiguration"]).toEqual({ BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true });
+    expect(props["BucketEncryption"]).toEqual({ ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] });
+    expect(props["VersioningConfiguration"]).toBeUndefined();
+    expect(props["LifecycleConfiguration"]).toEqual({ Rules: [{ Id: "expire-input-images", Status: "Enabled", ExpirationInDays: 1, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }] });
+  });
+
+  it("画像の一時置き場の CORS は、画面のオリジンからの POST だけを許す", () => {
+    const webOrigin = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] };
+    expect(imagesBucket().props["CorsConfiguration"]).toEqual({ CorsRules: [{ AllowedOrigins: [webOrigin], AllowedMethods: ["POST"], MaxAge: 3600 }] });
+  });
+
+  it("画像の一時置き場は HTTPS でない要求を拒む", () => {
+    const { id } = imagesBucket();
+    const policy = Object.values(resources(built.template)).find((r) => r.Type === "AWS::S3::BucketPolicy" && JSON.stringify(r.Properties?.["Bucket"]).includes(id));
+    expect(JSON.stringify(policy?.Properties?.["PolicyDocument"])).toContain('"aws:SecureTransport":"false"');
+  });
+
+  it("画像の一時置き場へ、api-fn は置く・読む・消す、マシンの API の関数は読む・消すだけができ、ほかの関数は触れない", () => {
+    const { id } = imagesBucket();
+    const can = (fn: FoundResource, action: string) => statementsFor(built.template, fn, `s3:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${id}"`));
+    const actions = ["PutObject", "GetObject", "DeleteObject", "ListBucket"];
+    expect(actions.map((a) => can(apiFunction(built.template), a))).toEqual([true, true, true, false]);
+    expect(actions.map((a) => can(functionNamed(built.template, "acme-test-machine-api"), a))).toEqual([false, true, true, false]);
+    for (const name of ["acme-test-machine-socket", "acme-test-local-purge"]) expect(actions.map((a) => can(functionNamed(built.template, name), a)), name).toEqual([false, false, false, false]);
   });
 
   it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
