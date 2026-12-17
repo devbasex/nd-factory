@@ -721,7 +721,7 @@ const noNeighborLine = (dir: string) => `staged-leak-scan: gitleaks の隣（${d
 const NO_PYTHON_LINE = "staged-leak-scan: tomllib を読み込める python3（3.11 以上）が無い";
 const LINUX_PYTHON_HINT = "  python3 の入れ方: 配布のパッケージか pyenv で 3.11 以上を入れ、python3 か python3.<番号> を置いたディレクトリを PATH に足す";
 const STOPPED_LINE = "staged-leak-scan: 検査の道具が足りないので commit を止めた。上の案内で入れてから commit し直す";
-const LINUX_X64_HINT = "  gitleaks の入れ方: tools/checks/install-gitleaks.sh <置く先> を打ち、置く先を PATH に足す";
+const LINUX_INSTALL_HINT = "  gitleaks の入れ方: tools/checks/install-gitleaks.sh <置く先> を打ち、置く先を PATH に足す";
 const releaseHint = (version: string, asset: string) =>
   `  gitleaks の入れ方: GitHub の gitleaks のリリース v${version} から gitleaks_${version}_${asset}.tar.gz と gitleaks_${version}_checksums.txt を取り、チェックサムを照合してから gitleaks を取り出す。同じタグの config/gitleaks.toml を gitleaks.default.toml の名前で同じディレクトリに置き、そのディレクトリを PATH に足す`;
 const UNSUPPORTED_HINT = (os: string, arch: string) =>
@@ -749,7 +749,7 @@ describe("check_tools の gitleaks が無いときと隣の設定が無いとき
       const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${pathWithoutGitleaks()}`);
       expect(result.status, result.stderr).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr.endsWith(`${NOT_INSTALLED_LINE}\n${NO_GITLEAKS_LINE}\n${LINUX_X64_HINT}\n${STOPPED_LINE}\n`), result.stderr).toBe(true);
+      expect(result.stderr.endsWith(`${NOT_INSTALLED_LINE}\n${NO_GITLEAKS_LINE}\n${LINUX_INSTALL_HINT}\n${STOPPED_LINE}\n`), result.stderr).toBe(true);
     },
     TIMEOUT,
   );
@@ -783,7 +783,7 @@ describe("check_tools の gitleaks が無いときと隣の設定が無いとき
       const root = stagedCleanRepo();
       const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${pathWithPythons(undefined, pathWithoutGitleaks())}`);
       expect(result.status, result.stderr).toBe(1);
-      expect(result.stderr.endsWith(`${NO_GITLEAKS_LINE}\n${LINUX_X64_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`), result.stderr).toBe(true);
+      expect(result.stderr.endsWith(`${NO_GITLEAKS_LINE}\n${LINUX_INSTALL_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`), result.stderr).toBe(true);
     },
     TIMEOUT,
   );
@@ -796,20 +796,19 @@ describe("check_tools の gitleaks が無いときと隣の設定が無いとき
       const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${dir}${delimiter}${process.env.PATH ?? ""}`);
       expect(result.status, result.stderr).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_X64_HINT}\n${STOPPED_LINE}\n`);
+      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_INSTALL_HINT}\n${STOPPED_LINE}\n`);
     },
     TIMEOUT,
   );
 
   it(
-    "隣の設定が無いと（Linux aarch64）、固定のバージョンを入れたリリースの案内を出す",
+    "隣の設定が無いと（Linux aarch64）、install-gitleaks.sh の案内を出す（#977）",
     () => {
       const root = stagedCleanRepo();
-      const version = pinnedVersionOf(root);
       const dir = gitleaksWithoutNeighborDir();
       const result = runStagedScan(root, `${fakeUnameDir("Linux", "aarch64")}${delimiter}${dir}${delimiter}${process.env.PATH ?? ""}`);
       expect(result.status, result.stderr).toBe(1);
-      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${releaseHint(version, "linux_arm64")}\n${STOPPED_LINE}\n`);
+      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_INSTALL_HINT}\n${STOPPED_LINE}\n`);
     },
     TIMEOUT,
   );
@@ -834,7 +833,7 @@ describe("check_tools の gitleaks が無いときと隣の設定が無いとき
       const dir = gitleaksWithoutNeighborDir();
       const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${dir}${delimiter}${pathWithPythons()}`);
       expect(result.status, result.stderr).toBe(1);
-      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_X64_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`);
+      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_INSTALL_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`);
     },
     TIMEOUT,
   );
@@ -850,7 +849,8 @@ function machineWithoutGitleaks({ os = "Linux", arch = "x86_64", tamper = "", on
   const root = hookedRepo();
   const assets = tempDir("gitleaks-assets-");
   const home = tempDir("gitleaks-home-");
-  const cache = join(home, ".cache", "nd-factory", "gitleaks");
+  const gitleaksCache = join(home, ".cache", "nd-factory", "gitleaks");
+  const cache = join(gitleaksCache, arch === "aarch64" || arch === "arm64" ? "linux_arm64" : "linux_x64");
   const target = join(cache, pinnedVersionOf(root));
   const fetched = join(assets, "fetched");
   writeFileSync(join(assets, "gitleaks"), `#!/usr/bin/env bash\nexec ${JSON.stringify(join(dirHolding("gitleaks"), "gitleaks"))} "$@"\n`, { mode: 0o755 });
@@ -859,8 +859,8 @@ function machineWithoutGitleaks({ os = "Linux", arch = "x86_64", tamper = "", on
 
   const installer = join(root, "tools/checks/install-gitleaks.sh");
   let body = readFileSync(installer, "utf8");
-  for (const [name, asset] of [["GITLEAKS_SHA256", "archive"], ["GITLEAKS_CONFIG_SHA256", "config"]] as const) {
-    if (asset !== tamper) body = body.replace(new RegExp(`^${name}=.*$`, "m"), `${name}=${sha256(join(assets, asset))}`);
+  for (const [name, asset] of [["GITLEAKS_SHA256_LINUX_[A-Z0-9]+", "archive"], ["GITLEAKS_CONFIG_SHA256", "config"]] as const) {
+    if (asset !== tamper) body = body.replace(new RegExp(`^(${name})=.*$`, "gm"), `$1=${sha256(join(assets, asset))}`);
   }
   writeFileSync(installer, body);
   commitAll(root, "installer");
@@ -872,21 +872,26 @@ case "$url" in *.tar.gz) asset=archive ;; *) asset=config ;; esac
 cp ${JSON.stringify(assets)}/"$asset" "$3"`);
   const env = { HOME: home, PATH: [curl, fakeUnameDir(os, arch), pathWithoutGitleaks()].join(delimiter) };
   const fetches = () => (existsSync(fetched) ? readFileSync(fetched, "utf8").trim().split("\n") : []);
-  return { root, env, cache, target, assets, fetches };
+  return { root, env, gitleaksCache, cache, target, assets, fetches };
 }
 
-describe("gitleaks の無い Linux x86_64 では、固定の版をキャッシュに置いて検査する（#892）", () => {
-  it(
-    "1 回目は置いてから検査が動き、2 回目は取得しない",
-    () => {
-      const { root, env, cache, target, fetches } = machineWithoutGitleaks();
+describe("gitleaks の無い Linux x86_64 と aarch64 では、固定の版をキャッシュに置いて検査する（#892 #977）", () => {
+  it.each([
+    { arch: "x86_64", asset: "linux_x64" },
+    { arch: "aarch64", asset: "linux_arm64" },
+  ])(
+    "$arch: 1 回目は $asset の資産を CPU ごとのキャッシュに置いてから検査が動き、2 回目は取得しない",
+    ({ arch, asset }) => {
+      const { root, env, gitleaksCache, cache, target, fetches } = machineWithoutGitleaks({ arch });
       const before = head(root);
       stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
       const blocked = commit(root, env);
       expectBlocked(root, before, blocked);
       expect(blocked.output).toContain("nd-aws-account-id");
+      expect(readdirSync(gitleaksCache)).toEqual([asset]);
       expect(readdirSync(cache)).toEqual([basename(target)]);
       expect(fetches()).toHaveLength(2);
+      expect(fetches()[0]).toMatch(new RegExp(`/gitleaks_[0-9.]+_${asset}\\.tar\\.gz$`));
 
       stage(root, { "src/settings.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root, env));
@@ -907,7 +912,7 @@ describe("gitleaks の無い Linux x86_64 では、固定の版をキャッシ�
       stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root, env);
       expectBlocked(root, before, result);
-      expect(result.output).toContain(LINUX_X64_HINT);
+      expect(result.output).toContain(LINUX_INSTALL_HINT);
       expect(fetches()).not.toHaveLength(0);
       expect(readdirSync(cache)).toEqual([]);
     },
@@ -948,18 +953,17 @@ if [[ "$url" != *.tar.gz ]]; then mkdir "$target"; cp "$(dirname "$3")/gitleaks"
   it.each([
     { os: "Darwin", arch: "arm64" },
     { os: "Darwin", arch: "x86_64" },
-    { os: "Linux", arch: "aarch64" },
   ])(
     "$os $arch では取得せずに commit を止める",
     ({ os, arch }) => {
-      const { root, env, cache, fetches } = machineWithoutGitleaks({ os, arch });
+      const { root, env, gitleaksCache, fetches } = machineWithoutGitleaks({ os, arch });
       const before = head(root);
       stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root, env);
       expectBlocked(root, before, result);
       expect(result.output).not.toContain(NOT_INSTALLED_LINE);
       expect(fetches()).toEqual([]);
-      expect(existsSync(cache)).toBe(false);
+      expect(existsSync(gitleaksCache)).toBe(false);
     },
     TIMEOUT,
   );

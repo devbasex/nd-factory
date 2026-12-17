@@ -5,7 +5,8 @@
 # Pull Request の leak-check と同じ 2 つの規則で leak-scan.sh dir に探させる。
 # 規則のファイルも index の内容を使う（ステージした規則の変更が効く）。秘密 LEAK_CHECK_PATTERN は読まず、渡さない。
 # leak-scan.sh の行は加工せずに標準エラーへ出す（--paths を渡しても、当たった値と行の残りは出ない）。
-# gitleaks が PATH に無い Linux x86_64 では、install-gitleaks.sh で利用者のキャッシュに固定のバージョンを置いて使う（#892）。
+# gitleaks が PATH に無い Linux の x86_64 と aarch64 では、install-gitleaks.sh で利用者のキャッシュに固定のバージョンを置いて使う（#892 #977）。
+# キャッシュは配布の資産（CPU）ごとに分ける（~/.cache/nd-factory/gitleaks/<資産>/<バージョン>）。
 # 検査の道具（gitleaks・隣の gitleaks.default.toml・tomllib を読める Python）が足りなければ、入れ方を出して止める。
 # 終了コード: 0 当たり無し（commit を続ける）、1 当たりがある・探し終えられない・ステージした内容を読めない（commit を止める）
 set -uo pipefail
@@ -53,9 +54,20 @@ pinned_version() {
   sed -n 's/^GITLEAKS_VERSION=\([0-9][0-9.]*\)$/\1/p' "$INSTALL_SCRIPT" 2>/dev/null | head -n 1
 }
 
-# install-gitleaks.sh が置ける OS と CPU か。引数: uname -s、uname -m
-is_linux_x64() {
-  [[ "$1/$2" == Linux/x86_64 || "$1/$2" == Linux/amd64 ]]
+# 手元の OS と CPU に合う gitleaks の配布の資産の名前を出す（合うものが無ければ 1）。引数: uname -s、uname -m
+gitleaks_asset() {
+  case "$1/$2" in
+    Linux/x86_64 | Linux/amd64) echo linux_x64 ;;
+    Linux/aarch64 | Linux/arm64) echo linux_arm64 ;;
+    Darwin/arm64) echo darwin_arm64 ;;
+    Darwin/x86_64) echo darwin_x64 ;;
+    *) return 1 ;;
+  esac
+}
+
+# install-gitleaks.sh が置ける資産か（Linux の資産だけ）。引数: 資産の名前
+is_installable() {
+  [[ "$1" == linux_* ]]
 }
 
 # 渡したディレクトリに、実行できる gitleaks と隣の設定がそろっているか
@@ -65,11 +77,11 @@ has_gitleaks() {
 
 # 固定のバージョンの gitleaks を利用者のキャッシュから PATH に足す。キャッシュに無ければ置いてから足す。
 # 並べて打った commit が途中まで置いたものを使わないよう、一時ディレクトリに置き終えてから、バージョンごとのディレクトリへ改名する。
-# 引数: 固定のバージョン。置けなければ 1
+# 引数: 固定のバージョン、配布の資産の名前。置けなければ 1
 use_cached_gitleaks() {
-  local version="$1" cache target
+  local version="$1" asset="$2" cache target
   [[ -n "$version" && -n "${HOME:-}" ]] || return 1
-  cache="$HOME/.cache/nd-factory/gitleaks"
+  cache="$HOME/.cache/nd-factory/gitleaks/$asset"
   target="$cache/$version"
   if ! has_gitleaks "$target"; then
     echo "staged-leak-scan: gitleaks が PATH に無いので、固定のバージョン $version を $target に置く" >&2
@@ -89,31 +101,27 @@ use_cached_gitleaks() {
 
 # gitleaks の入れ方の案内を、手元の OS と CPU に合わせて 1 行で出す。引数: uname -s、uname -m、固定のバージョン（空でもよい）
 gitleaks_hint() {
-  local os="$1" arch="$2" version="${3:-}" asset=""
+  local os="$1" arch="$2" version="${3:-}" asset
   [[ -z "$version" ]] && version="<バージョン。tools/checks/install-gitleaks.sh の GITLEAKS_VERSION を見る>"
-  if is_linux_x64 "$os" "$arch"; then
+  if ! asset="$(gitleaks_asset "$os" "$arch")"; then
+    echo "  gitleaks の入れ方: 手元の検査はこの OS と CPU（$os $arch）に対応していない。WSL2 か Linux か macOS で commit する" >&2
+    return 0
+  fi
+  if is_installable "$asset"; then
     echo "  gitleaks の入れ方: tools/checks/install-gitleaks.sh <置く先> を打ち、置く先を PATH に足す" >&2
     return 0
   fi
-  case "$os/$arch" in
-    Darwin/arm64) asset="darwin_arm64" ;;
-    Darwin/x86_64) asset="darwin_x64" ;;
-    Linux/aarch64 | Linux/arm64) asset="linux_arm64" ;;
-    *)
-      echo "  gitleaks の入れ方: 手元の検査はこの OS と CPU（$os $arch）に対応していない。WSL2 か Linux か macOS で commit する" >&2
-      return 0
-      ;;
-  esac
   echo "  gitleaks の入れ方: GitHub の gitleaks のリリース v${version} から gitleaks_${version}_${asset}.tar.gz と gitleaks_${version}_checksums.txt を取り、チェックサムを照合してから gitleaks を取り出す。同じタグの config/gitleaks.toml を gitleaks.default.toml の名前で同じディレクトリに置き、そのディレクトリを PATH に足す" >&2
 }
 
 # 検査の道具がそろっているかを調べる。gitleaks は、置ける OS と CPU なら置く。足りないものをすべて入れ方とともに出し終えてから 1 を返す
 check_tools() {
-  local missing=0 gitleaks_path gitleaks_problem="" os arch
+  local missing=0 gitleaks_path gitleaks_problem="" os arch asset
   os="$(uname -s)"
   arch="$(uname -m)"
-  if ! command -v gitleaks >/dev/null 2>&1 && is_linux_x64 "$os" "$arch"; then
-    use_cached_gitleaks "$(pinned_version)" || echo "staged-leak-scan: gitleaks を自動で置けなかった" >&2
+  asset="$(gitleaks_asset "$os" "$arch")" || asset=""
+  if ! command -v gitleaks >/dev/null 2>&1 && is_installable "$asset"; then
+    use_cached_gitleaks "$(pinned_version)" "$asset" || echo "staged-leak-scan: gitleaks を自動で置けなかった" >&2
   fi
   gitleaks_path="$(command -v gitleaks 2>/dev/null)" || gitleaks_path=""
   if [[ -z "$gitleaks_path" ]]; then
