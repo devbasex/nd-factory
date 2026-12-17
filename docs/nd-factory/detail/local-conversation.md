@@ -2,12 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/e2e/composer-room.spec.ts"
-  - "apps/web/e2e/local-chat.spec.ts"
-  - "apps/web/e2e/message-failed.spec.ts"
-  - "apps/web/e2e/response-stop.spec.ts"
-  - "apps/web/test/local-session.test.tsx"
-  - "apps/web/test/sent-rows.test.ts"
 ---
 # 手元の会話の画面
 
