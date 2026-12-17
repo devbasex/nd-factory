@@ -292,7 +292,7 @@
       "inference_not_allowed": "This inference option is not available",
       "currency_mismatch": "The spend and the cap are in different currencies",
       "local_readonly": "Issue run conversations are read-only",
-      "local_machine_read_only": "Conversations in this ndf container are view only. Run `nd-runtime dev-containers input on` on the machine to send and answer",
+      "local_machine_read_only": "Conversations in this container are view only. Run `nd-runtime dev-containers input on` on the machine to send and answer",
       "question_closed": "This question was already answered in the terminal or has closed",
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "primary_repository_missing": "Choose one primary repository",
@@ -478,7 +478,8 @@
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
-        "interrupted": "This issue does not continue until you act. The conversation can continue"
+        "interrupted": "This issue does not continue until you act. The conversation can continue",
+        "queue": "This Issue will not be merged or released until you answer. The conversation can continue"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
@@ -500,6 +501,8 @@
         "browserCare": "Approve only if you recognize this command. If you do not, open the conversation and stop it",
         "noReason": "No reason was received. Check the run details",
         "openRun": "Open the run details",
+        "openQueue": "Open the progress",
+        "queue": "This approval has not arrived as an approval request yet, so you cannot confirm it here. Open the conversation and answer as NDF's question says (for example with ndf supervisor --ask)",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
@@ -1053,7 +1056,14 @@
         "linked": "GitHub App connected",
         "cancelled": "The confirmation on GitHub was not completed. Start again",
         "requested": "An organization admin has been asked to approve the GitHub App. After approval, choose “Connect an installed App”",
-        "failed": "The GitHub App could not be connected"
+        "failed": "The GitHub App could not be connected",
+        "unlinked": "Not connected",
+        "losing": {
+          "title": "Remove repositories in use",
+          "body": "Unchecked repositories can no longer be used in this team. The following are affected",
+          "repository": "{{repository}}: a repository of the project “{{project}}”",
+          "shared_documents": "{{repository}}: the location for shared documents of the project “{{project}}”"
+        }
       }
     },
     "team": {
@@ -2341,7 +2351,7 @@
       "lastReceived": "Last received",
       "lastRead": "Last read",
       "readOnly": "An issue run conversation is read-only",
-      "devContainerReadOnly": "Conversations in this ndf container are view only. To also send messages and answer questions from the screen, run this command once in a terminal on the machine ({{machine}})",
+      "devContainerReadOnly": "Conversations in this container are view only. To also send messages and answer questions from the screen, run this command once in a terminal on the machine ({{machine}})",
       "empty": "No messages yet",
       "older": "Read older messages",
       "olderFailed": "Could not read older messages",
@@ -3053,21 +3063,22 @@
         "add": "Add"
       },
       "containers": "ndf containers",
-      "containersLead": "Containers whose conversations nd-factory handles: one created automatically for each new session, and the ones you created and set up.",
+      "containersLead": "Containers whose conversations you can read in nd-factory, and also send messages and answer questions from the screen: one created automatically for each new session, and the ones you created and allowed sending for.",
       "ownContainer": "created by you",
       "containersNone": "Created automatically when you start a session",
       "containersSummary": "{{total}} in total ・ {{own}} created by you",
       "devContainers": {
         "title": "Other containers",
-        "summary": "{{total}} not set up",
-        "none": "No containers with Claude Code left to set up",
+        "summary": "{{total}} in total",
+        "summaryViewOnly": "{{total}} in total ・ {{viewOnly}} view only",
+        "none": "No other containers with Claude Code besides the ndf containers",
         "notReported": "Not received from the machine yet",
         "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to the latest version to see it. Machines that are paused, or set not to send conversations, do not send the list.",
-        "lead": "Containers you created on this machine. Once set up, a container becomes an ndf container and nd-factory can handle its conversations. You do not need to recreate it.",
+        "lead": "Containers you created on this machine. In two steps, a container becomes an ndf container and nd-factory can handle its conversations. You do not need to recreate it.",
         "steps": {
-          "read": "Press \"Show conversations\" to make it an ndf container and read its Claude Code conversations.",
-          "send": "Then run this command once in a terminal on the machine to also send messages and answer questions from the screen (if the nd runtime is old, update it to the latest version first).",
-          "sendAllowed": "Sending is already allowed on this machine, so you can also send messages and answer questions from the screen."
+          "read": "Press \"Show conversations\" to read its Claude Code conversations (view only).",
+          "send": "Run `dev-containers input on` once in a terminal on the machine to make it an ndf container that can also send messages and answer questions from the screen. The command appears on the row of each container whose conversations are shown.",
+          "sendAllowed": "Sending and answering are already allowed on this machine, so pressing \"Show conversations\" makes it an ndf container."
         },
         "states": {
           "not_installed": "Running ・ conversations are not shown",
@@ -3083,11 +3094,13 @@
         "shownCount": "Running ・ showing {{count}} conversations",
         "shownNone": "Running ・ no conversations yet. They appear from the next message",
         "canSend": "can send",
-        "viewOnly": "view only",
+        "viewOnly": "Showing conversations (view only)",
+        "next": "Next: to also send messages and answer questions from the screen, run this command once in a terminal on the machine. The container then moves to \"ndf containers\" (if the nd runtime is old, update it to the latest version first).",
         "show": "Show conversations",
         "hide": "Stop showing",
         "showRequested": "Asked the machine to start showing conversations. The container is listed under \"ndf containers\"",
-        "hideRequested": "Asked the machine to stop showing conversations. The container goes back to \"Other containers\"",
+        "showRequestedViewOnly": "Asked the machine to start showing conversations. Until you allow sending and answering, the container stays under \"Other containers\" as view only",
+        "hideRequested": "Asked the machine to stop showing conversations. The container is listed under \"Other containers\" without its conversations",
         "requested": {
           "show": "Preparing… (if this does not finish, update the nd runtime to the latest version and check that the machine is not paused)",
           "hide": "Stopping…"
@@ -3103,8 +3116,7 @@
         },
         "input": {
           "title": "Sending and answering from the screen",
-          "on": "Allowed. Run `nd-runtime dev-containers input off` on the machine to go back to view only.",
-          "off": "View only for now. To also send messages and answer questions, run this command once in a terminal on the machine (if the nd runtime is old, update it to the latest version first)."
+          "on": "Allowed. Run `nd-runtime dev-containers input off` on the machine to go back to view only and move to \"Other containers\"."
         }
       },
       "limits": "Concurrency limit",
@@ -3164,7 +3176,7 @@
       "place": "Place",
       "pcOnly": "Machine only",
       "sessionPlace": "ndf container: {{name}}",
-      "devPlace": "ndf container (created by you): {{name}}",
+      "devPlace": "Created by you: {{name}}",
       "scope": "Scope",
       "scopes": {
         "default": "Default",

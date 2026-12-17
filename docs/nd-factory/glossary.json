@@ -436,6 +436,12 @@
       "source": "docs/nd-factory/detail/users-and-teams.md"
     },
     {
+      "term": "未接続のリポジトリ",
+      "context": "project",
+      "meaning": "GitHub App 連携でリポジトリを選び直すとき、もう接続した GitHub App の導入のリポジトリのうち、今の接続で許していないもの（接続の後に GitHub で増えたものを含む）。画面ではチェックを外した状態で「未接続」と印を付けて出す。比べるのはリポジトリの ID",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
       "term": "持ち込みのキー",
       "context": "execution",
       "meaning": "チームが登録した推論の API キー（`byok`）。値はシークレットにだけ置き、nd-factory の画面と記録には名前だけを出す。画面では「自分の API キー」と出す",
@@ -469,19 +475,19 @@
       "term": "開発コンテナ",
       "identifier": "dev_container",
       "context": "execution",
-      "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの。画面ではこの語を使わず、設定する前は「その他のコンテナ」、した後は「ndfコンテナ」と出す",
+      "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの。画面ではこの語を使わず、会話を表示して送信と回答も許したものは「ndfコンテナ」、ほか（表示のみのものを含む）は「その他のコンテナ」と出す",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "ndfコンテナ",
       "context": "execution",
-      "meaning": "画面の表記。nd-factory で会話を扱うコンテナで、「セッションのコンテナ」と、設定した（画面で「会話を表示する」を押したか、表示のラベルを付けた）「開発コンテナ」を合わせて指す",
+      "meaning": "画面の表記。nd-factory で会話を読めて、画面から送信と回答もできるコンテナで、「セッションのコンテナ」と、会話を表示し（画面で「会話を表示する」を押したか、表示のラベルを付けた）、PC で送信と回答を許した（マシンの dev_container_input が true）「開発コンテナ」を合わせて指す。許すのをやめると「その他のコンテナ」へ戻る",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "その他のコンテナ",
       "context": "execution",
-      "meaning": "画面の表記。利用者が自分で作り、まだ設定していない「開発コンテナ」。設定すると「ndfコンテナ」になり、「表示を終了する」を押すと戻る",
+      "meaning": "画面の表記。利用者が自分で作り、「ndfコンテナ」でない「開発コンテナ」。会話を表示していないものと、会話を表示しているが送信と回答を許していないもの（表示のみ）を含む。「会話を表示する」を押し、PC で送信と回答を許すと「ndfコンテナ」になり、「表示を終了する」を押すか許すのをやめると戻る",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {

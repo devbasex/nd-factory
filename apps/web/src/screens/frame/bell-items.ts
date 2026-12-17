@@ -6,7 +6,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
 import { stateKindOf } from "../local/group-sessions.ts";
-import type { QueueFailure } from "../local/queue-view.ts";
+import { isSameApproval, type QueueAsking, type QueueFailure } from "../local/queue-view.ts";
 import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
 import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
@@ -37,6 +37,8 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 /** 答えるのに要る値。`ndf ask` の質問は、承認と同じ依頼なので approval */
 type BellAbout =
   | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number }
+  // キューが承認か回答を待つのに、承認の依頼として登録されていないもの。reason は NDF の質問の文（答え方を含む）。release はリリースの確認か
+  | { type: "queue"; reason: string | null; release: boolean }
   // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
   | { type: "permission" }
@@ -73,6 +75,10 @@ export type BellSource = {
   containers: readonly ContainerRow[];
   // セッションのコンテナのキューの、失敗したか中断した Issue
   failures: readonly QueueFailure[];
+  // セッションのコンテナのキューの、人の承認か回答を待つ Issue とリリース
+  asking: readonly QueueAsking[];
+  // この画面で待っているのを見た後に、待つ一覧から外れた（答えたか取り下げられた）承認。キューの行が変わるまでの間、同じものを出さない
+  settled: readonly ApprovalRow[];
   // 待っている承認。読めていなければ null
   approvals: readonly ApprovalRow[] | null;
   // 席のあるチーム。読めていなければ null
@@ -208,6 +214,32 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
   });
 }
 
+// キューが承認か回答を待つもののうち、承認の依頼に無いもの。依頼があるもの（待っているか、答えた直後）は依頼の行 1 つにする
+function queueAskingItems(asking: readonly QueueAsking[], known: readonly ApprovalRow[], { own }: BellContext): BellItem[] {
+  return asking.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, since }): BellItem[] => {
+    const entry = { issue, repo: repo ?? "-" };
+    if (known.some((row) => row.place?.machine_id === machine_id && row.place.container_id === session_id && isSameApproval(entry, row))) return [];
+    const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
+    const found = own.find(({ row }) => row === current);
+    if (found === undefined) return [];
+    return [
+      {
+        kind: "approval",
+        key: `queue:${machine_id}/${session_id}/${repo ?? ""}${name}`,
+        // リリースの確認は Issue を持たないので、リポジトリと出すバージョンの種類を出す
+        title: issue === null ? `${repo ?? ""} ${name}`.trim() : `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
+        session: found.name,
+        machine: found.machine.name,
+        since,
+        to: `${sessionPath(found.row)}${withPanel("", issue === null ? { panel: "queue" } : { panel: "run", ...(repo === null ? {} : { repo }), issue: String(issue) })}`,
+        sessionKey: found.key,
+        place: placeOf(found),
+        about: { type: "queue", reason, release: issue === null },
+      },
+    ];
+  });
+}
+
 function loginItems(containers: readonly ContainerRow[], { machineName, heldProject }: BellContext): BellItem[] {
   return containers.flatMap((container): BellItem[] => {
     const machine = machineName.get(container.machine_id);
@@ -240,7 +272,7 @@ export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">):
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
  * PC で画面からの回答を許していない開発コンテナのものは出さない
  */
-export function bellItems({ rows, machines, containers, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
+export function bellItems({ rows, machines, containers, failures, asking, settled, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
   const held = new Set(teams.map((team) => team.team_id));
   const projectTeam = new Map(projects.map((project) => [project.project_id, project.team_id]));
@@ -262,6 +294,7 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
     ...approvalItems(approvalsOpen, context),
     ...sessionItems(asked, context),
     ...failureItems(failures, containers, context),
+    ...queueAskingItems(asking, [...approvals.filter((approval) => approval.state === "waiting"), ...settled], context),
     ...loginItems(containers, context),
   ];
   return items.sort(bySince);

@@ -17153,6 +17153,9 @@
                           "minLength": 1,
                           "maxLength": 39
                         },
+                        "linked": {
+                          "type": "boolean"
+                        },
                         "repositories": {
                           "maxItems": 1000,
                           "type": "array",
@@ -17167,11 +17170,41 @@
                               "name": {
                                 "type": "string",
                                 "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                              },
+                              "linked": {
+                                "type": "boolean"
+                              },
+                              "uses": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "project": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    },
+                                    "as": {
+                                      "type": "string",
+                                      "enum": [
+                                        "repository",
+                                        "shared_documents"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "project",
+                                    "as"
+                                  ],
+                                  "additionalProperties": false
+                                }
                               }
                             },
                             "required": [
                               "repository_id",
-                              "name"
+                              "name",
+                              "linked",
+                              "uses"
                             ],
                             "additionalProperties": false
                           }
@@ -17180,6 +17213,7 @@
                       "required": [
                         "installation_id",
                         "account",
+                        "linked",
                         "repositories"
                       ],
                       "additionalProperties": false

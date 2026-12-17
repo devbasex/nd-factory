@@ -34,7 +34,7 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931）・同時実行の上限・登録の解除を項目に並べる。
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931・#956）・同時実行の上限・登録の解除を項目に並べる。
 // 登録は R20 の画面で行う。コンテナの操作（#617）は、その課題がこの枠に項目を足す（web-screens.md の「設定」）。
 // 一覧は端末に写しを置き、つながらないときも読める。NDF の認証は写しに置かない。登録の後に状態が変わるので、間隔ごとに読み直す
 
@@ -192,7 +192,9 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       },
     ];
   } else if (value !== null && machine !== null) {
-    const { ndf, others } = splitContainers(machine, collectedPlaces(machine, value.sessions), devContainers.value?.items ?? []);
+    // このマシンの会話の数を、会話のコンテナの ID で数える
+    const conversations = (containerId: string) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length;
+    const { ndf, others, viewOnly } = splitContainers(machine, collectedPlaces(machine, value.sessions), devContainers.value?.items ?? []);
     items = [
       {
         id: "environment",
@@ -231,7 +233,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
             io={io}
             reload={devContainers.reload}
             rows={ndf}
-            conversations={(containerId) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length}
+            conversations={conversations}
           />
         ),
       },
@@ -239,8 +241,8 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         id: "dev-containers",
         title: "settings.machines.devContainers.title",
         state: null,
-        value: <OtherContainersSummary value={devContainers.value} others={others} />,
-        body: <OtherContainersPanel machine={machine} client={client} io={io} others={others} {...devContainers} />,
+        value: <OtherContainersSummary value={devContainers.value} others={others} viewOnly={viewOnly} />,
+        body: <OtherContainersPanel machine={machine} client={client} io={io} others={others} viewOnly={viewOnly} conversations={conversations} {...devContainers} />,
       },
       {
         id: "limits",

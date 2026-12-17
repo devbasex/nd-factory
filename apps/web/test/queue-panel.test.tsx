@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
-import { failuresOf, isInterrupted, isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
+import { askingOf, failuresOf, isInterrupted, isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
@@ -554,5 +554,29 @@ describe("1 件 2 行の一覧と、詳細の理由（#950）", () => {
     expect(host.textContent?.split("0.0.2 のリリース")).toHaveLength(2);
     // キューの無いセッションでも、承認待ちは出す
     expect(render(body(queueOf({ state: null }), waiting)).host.querySelectorAll("[data-entry]")).toHaveLength(3);
+  });
+});
+
+describe("キューが承認を待つもの（#983）", () => {
+  const rowOf = (queue: SessionQueue) => ({ machine_id: "mch_1", session_id: "ses_1", queue, received_at: "2026-01-02T23:00:00.000Z" }) as unknown as Parameters<typeof askingOf>[0];
+
+  it("Issue とリリースの承認待ちを返し、ほかの組は返さない", () => {
+    const queue = queueOf({
+      items: [
+        item("#1", "running"),
+        item("#6", "asking", { reason: "本番へのマージを承認するか", title: "絞り込み" }),
+        { kind: "release", repo: "acme-app", name: "minor", result: "asking", reason: "minor で出すか", title: null, position: null, waits: null },
+      ],
+      runs: [run(6, "waiting")],
+    });
+    expect(askingOf(rowOf(queue))).toEqual([
+      { machine_id: "mch_1", session_id: "ses_1", repo: "acme-app", name: "#6", title: "絞り込み", issue: 6, reason: "本番へのマージを承認するか", since: "2026-01-02T23:00:00.000Z" },
+      { machine_id: "mch_1", session_id: "ses_1", repo: "acme-app", name: "minor", title: null, issue: null, reason: "minor で出すか", since: null },
+    ]);
+  });
+
+  it("答えを受けて実行が動き出したものは、キューの行が asking のままでも返さない", () => {
+    const queue = queueOf({ items: [item("#6", "asking"), item("#7", "asking")], runs: [run(6, "running"), run(7, "queued")] });
+    expect(askingOf(rowOf(queue))).toEqual([]);
   });
 });

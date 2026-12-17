@@ -292,7 +292,7 @@
       "inference_not_allowed": "このモデルの利用方法は使えません",
       "currency_mismatch": "利用額と上限額の通貨が違います",
       "local_readonly": "Issue の実行の会話は閲覧のみできます",
-      "local_machine_read_only": "このndfコンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
+      "local_machine_read_only": "このコンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
       "question_closed": "この質問は、PC のターミナルで先に回答したか、閉じられています",
       "input_closed": "この回答は、渡せなかったか、すでに取り下げられています",
       "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
@@ -478,7 +478,8 @@
         "browser": "承認するか期限が切れるまで、コマンドと会話が止まります",
         "failure": "対処するまで、この Issue は進みません。会話は続けられます",
         "login": "ログインし直すまで、セッションを開始できません",
-        "interrupted": "対処するまで、この Issue は進みません。会話は続けられます"
+        "interrupted": "対処するまで、この Issue は進みません。会話は続けられます",
+        "queue": "回答するまで、この Issue のマージかリリースが進みません。会話は続けられます"
       },
       "notes": {
         "answered": "「{{title}}」は回答済みになりました",
@@ -500,6 +501,8 @@
         "browserCare": "このコマンドに覚えがあるときだけ承認してください。覚えがないときは、会話を開いて止めてください",
         "noReason": "失敗の理由は届いていません。実行の詳細を確認してください",
         "openRun": "実行の詳細を開く",
+        "openQueue": "進捗を開く",
+        "queue": "この承認はまだ承認の依頼として届いていないため、ここでは確定できません。会話を開き、NDF の質問の文にある方法（ndf supervisor --ask など）で回答してください",
         "login": "Claude か GitHub のログインが切れています。準備の画面で手順を確認し、ログインし直してください",
         "openLogin": "準備の画面を開く",
         "interrupted": {
@@ -1053,7 +1056,14 @@
         "linked": "GitHub App に接続しました",
         "cancelled": "GitHub での確認が完了していません。始め直してください",
         "requested": "組織の管理者に GitHub App の承認を依頼しました。承認の後に「GitHub App に接続」を押してください",
-        "failed": "GitHub App に接続できませんでした"
+        "failed": "GitHub App に接続できませんでした",
+        "unlinked": "未接続",
+        "losing": {
+          "title": "使っているリポジトリを接続から除きます",
+          "body": "チェックをオフにしたリポジトリは、このチームで使えなくなります。次のものに影響があります",
+          "repository": "{{repository}}: プロジェクト「{{project}}」のリポジトリ",
+          "shared_documents": "{{repository}}: プロジェクト「{{project}}」の共有文書の置き場"
+        }
       }
     },
     "team": {
@@ -2341,7 +2351,7 @@
       "lastReceived": "最終受信",
       "lastRead": "最終読み込み",
       "readOnly": "Issue の実行の会話は閲覧のみできます",
-      "devContainerReadOnly": "このndfコンテナの会話は表示のみです。画面から送信と回答もするには、PC（{{machine}}）のターミナルで次のコマンドを 1 回実行してください",
+      "devContainerReadOnly": "このコンテナの会話は表示のみです。画面から送信と回答もするには、PC（{{machine}}）のターミナルで次のコマンドを 1 回実行してください",
       "empty": "まだ発言がありません",
       "older": "以前のメッセージを読み込む",
       "olderFailed": "以前のメッセージを読み込めませんでした",
@@ -3053,21 +3063,22 @@
         "add": "追加"
       },
       "containers": "ndfコンテナ",
-      "containersLead": "nd-factory で会話を扱うコンテナです。新しいセッションごとに自動で作成されるものと、自分で作成して設定したものがあります。",
+      "containersLead": "nd-factory で会話を読めて、画面から送信と回答もできるコンテナです。新しいセッションごとに自動で作成されるものと、自分で作成して送信と回答を許したものがあります。",
       "ownContainer": "自分で作成",
       "containersNone": "セッションを開始すると、自動で作成されます",
       "containersSummary": "{{total}} 件 ・ うち自分で作成 {{own}} 件",
       "devContainers": {
         "title": "その他のコンテナ",
-        "summary": "未設定 {{total}} 件",
-        "none": "Claude Code の入った、未設定のコンテナはありません",
+        "summary": "{{total}} 件",
+        "summaryViewOnly": "{{total}} 件 ・ うち表示のみ {{viewOnly}} 件",
+        "none": "ndfコンテナのほかに、Claude Code の入ったコンテナはありません",
         "notReported": "PC からまだ届いていません",
         "notReportedHelp": "PC から一覧がまだ届いていません。nd ランタイムを最新のバージョンに更新すると、表示します。一時停止中の PC と、会話を送らない設定の PC からは届きません。",
-        "lead": "このPCで、自分で作成したコンテナです。設定すると「ndfコンテナ」になり、nd-factory で会話を扱えます。コンテナの再作成は不要です。",
+        "lead": "このPCで、自分で作成したコンテナです。次の 2 段で「ndfコンテナ」になり、nd-factory で会話を扱えます。コンテナの再作成は不要です。",
         "steps": {
-          "read": "「会話を表示する」を押すと「ndfコンテナ」になり、中の Claude Code の会話を読めます。",
-          "send": "続けて、PC のターミナルで次のコマンドを 1 回実行すると、画面からの送信と回答もできます（nd ランタイムが古いときは、先に最新のバージョンに更新してください）。",
-          "sendAllowed": "このPCでは許可済みなので、画面からの送信と回答もできます。"
+          "read": "「会話を表示する」を押すと、中の Claude Code の会話を読めます（表示のみ）。",
+          "send": "PC のターミナルで `dev-containers input on` を 1 回実行すると、画面から送信と回答もできる「ndfコンテナ」になります。コマンドは、会話を表示しているコンテナの行に出します。",
+          "sendAllowed": "このPCでは送信と回答を許可済みなので、「会話を表示する」を押すと「ndfコンテナ」になります。"
         },
         "states": {
           "not_installed": "起動中 ・ 会話は表示していません",
@@ -3083,11 +3094,13 @@
         "shownCount": "起動中 ・ 会話 {{count}} 件を表示中",
         "shownNone": "起動中 ・ 会話はまだありません。次の発言から表示します",
         "canSend": "送信できます",
-        "viewOnly": "表示のみ",
+        "viewOnly": "会話を表示中（表示のみ）",
+        "next": "次にすること: 画面から送信と回答もするには、PC のターミナルで次のコマンドを 1 回実行してください。実行すると「ndfコンテナ」へ移ります（nd ランタイムが古いときは、先に最新のバージョンに更新してください）。",
         "show": "会話を表示する",
         "hide": "表示を終了する",
         "showRequested": "PC に表示の開始を伝えました。このコンテナは「ndfコンテナ」に表示します",
-        "hideRequested": "PC に表示の終了を伝えました。このコンテナは「その他のコンテナ」に戻ります",
+        "showRequestedViewOnly": "PC に表示の開始を伝えました。送信と回答を許すまで、このコンテナは「その他のコンテナ」に表示のみで出ます",
+        "hideRequested": "PC に表示の終了を伝えました。このコンテナは「その他のコンテナ」に、会話を表示していないものとして出ます",
         "requested": {
           "show": "準備しています…（終わらないときは、nd ランタイムを最新のバージョンに更新し、PC が一時停止中でないかを確認してください）",
           "hide": "表示を終了しています…"
@@ -3103,8 +3116,7 @@
         },
         "input": {
           "title": "画面からの送信と回答",
-          "on": "許可しています。PC で `nd-runtime dev-containers input off` を実行すると、表示のみに戻ります。",
-          "off": "今は表示のみです。送信と回答もするには、PC のターミナルで次のコマンドを 1 回実行してください（nd ランタイムが古いときは、先に最新のバージョンに更新してください）。"
+          "on": "許可しています。PC で `nd-runtime dev-containers input off` を実行すると、表示のみに戻り、「その他のコンテナ」へ移ります。"
         }
       },
       "limits": "同時実行の上限",
@@ -3164,7 +3176,7 @@
       "place": "表示する場所",
       "pcOnly": "PC だけ",
       "sessionPlace": "ndfコンテナ: {{name}}",
-      "devPlace": "ndfコンテナ（自分で作成）: {{name}}",
+      "devPlace": "自分で作成したコンテナ: {{name}}",
       "scope": "スコープ",
       "scopes": {
         "default": "既定",

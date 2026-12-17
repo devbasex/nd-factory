@@ -594,16 +594,23 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   const reloadInvitations = invitationsRead.reload;
   const reloadProjects = projectsRead.reload;
   const reloadTransfers = transfersRead.reload;
-  // 書き込みの確定の後と拒まれた後は、どの組も読み直す
+  // 埋め込んだプロジェクトの作成・設定で書いたら、この画面のプロジェクトの一覧と、枠の一覧（左の一覧・新しいセッションの選択肢）を読み直す
+  const reloadPlaces = frame.reloadPlaces;
+  const projectsChanged = useCallback(() => {
+    reloadProjects();
+    reloadTransfers();
+    reloadPlaces?.();
+  }, [reloadProjects, reloadTransfers, reloadPlaces]);
+  // 書き込みの確定の後と拒まれた後は、どの組も読み直す。割り当ての受け入れでプロジェクトが増えるので、枠の一覧も読み直す
   const reload = useCallback(() => {
     reloadMain();
     reloadInvitations();
-    reloadProjects();
-    reloadTransfers();
-  }, [reloadMain, reloadInvitations, reloadProjects, reloadTransfers]);
+    projectsChanged();
+  }, [reloadMain, reloadInvitations, projectsChanged]);
   const transfers = rowsOf(transfersRead);
   const invitations = rowsOf(invitationsRead);
-  const projects = rowsOf(projectsRead);
+  // 読み直している間は、前に読んだ一覧（作る前の「ありません」など）を出さず、読み込み中にする
+  const projects = projectsRead.reloading ? "loading" : rowsOf(projectsRead);
   const installations = rowsOf(githubRead);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.team.states.failed", reload });
   const role = frame.role(null);
@@ -659,13 +666,13 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         id: "projects",
         title: "settings.team.projects",
         state: Array.isArray(projects) ? (projects.length === 0 ? "unset" : "done") : null,
-        value: Array.isArray(projects) ? (projects.length === 0 ? t("screens.team.empty.projects") : projects.map((p) => p.name).join(" ・ ")) : null,
+        value: Array.isArray(projects) ? (projects.length === 0 ? t("screens.team.empty.projects") : projects.map((p) => p.name).join(" ・ ")) : projects === "loading" ? t("common.loading") : null,
         body: (
           <div ref={projectsPane}>
             {openProject !== null ? (
-              <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} />
+              <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} onChanged={projectsChanged} />
             ) : creating ? (
-              <ProjectNewScreen {...routed} params={{ teamId }} />
+              <ProjectNewScreen {...routed} params={{ teamId }} onChanged={projectsChanged} />
             ) : (
               <>
                 <ProjectsSection teamId={teamId} projects={projects} owner={owner} />
