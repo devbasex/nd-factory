@@ -487,6 +487,10 @@ describe("止まった実行の対処（#865）", () => {
   });
 });
 
+/** NDF 12.4.4 のリリースが、本番のブランチを開発のブランチへ戻せずに止まったときの理由の形（src/ndf/domains/run/release.py の _sync_back）。値は作り物 */
+const NDF_RELEASE_REASON =
+  'リリースに失敗した: main を develop へ戻せない（https://github.com/acme/plugins/pull/10。直して同じコマンドを実行し直すと続きから進む）: PR をマージできない: gh: 405 merge conflicts (HTTP 405)\n{"message":"405 merge conflicts","documentation_url":"https://docs.github.com/rest/pulls/pulls#merge-a-pull-request","status":"405"}';
+
 describe("実行の無い止まった項目を対処済みにする（#974）", () => {
   const REASON = "本番のブランチを戻す PR が衝突した";
   const releaseOf = (reason: string) => ({ kind: "release", repo: "web", name: "patch", result: "stuck", reason, title: null, position: null, waits: null });
@@ -519,6 +523,17 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
     const at = await failed();
     expect(await at.dismiss(item)).toEqual(refusal(409, "state_mismatch"));
     expect(await at.row()).toMatchObject({ dismissed_items: [] });
+  });
+
+  it("NDF 12.4.4 の、別のリポジトリのリリースの失敗（PR の URL と 405 の JSON を含む複数行の理由）を、同じ名前の質問と並んでいても対処済みにできる（#1042）", async () => {
+    const at = await failed();
+    // NDF の `ndf supervisor --status` は、リリースの質問（asking）と失敗したリリース（stuck）を、同じリポジトリ・同じ種別の名前で並べる
+    const reason = NDF_RELEASE_REASON;
+    const asking = { kind: "release", repo: "plugins", name: "patch", result: "asking", reason: "patch を出すか", title: null, position: null, waits: null };
+    const stuck = { kind: "release", repo: "plugins", name: "patch", result: "stuck", reason, title: null, position: null, waits: null };
+    await queuesHeartbeat(at.db, MCH, [{ session_id: at.session, queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [asking, stuck], runs: [] } }], at.now.ms);
+    expect(await at.dismiss({ repo: "plugins", name: "patch", reason })).toMatchObject({ ok: true });
+    expect(await at.row()).toMatchObject({ dismissed_items: [{ repo: "plugins", name: "patch", reason }] });
   });
 
   it("持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {
