@@ -1,6 +1,6 @@
 import { INPUT_BATCH_MAX, inputResultsRequest, inputsRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { isSessionContainer, localInputCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { acceptsScreenInput, localInputCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -110,7 +110,7 @@ async function createInput(item: unknown, ctx: HandlerContext, input: SessionInp
   if (session === null || isExpired(session.expire_at, nowMs)) return { result: NOT_FOUND, writes: [] };
   if (session.role !== "organizer") return { result: { ok: false, status: 403, reason: "local_readonly" }, writes: [] };
   // 開発コンテナは PC の Docker まで操作できることがあるので、持ち主が PC で許すまで受けない（machines.md の「開発コンテナの守り」）
-  if (!isSessionContainer(session.container_id) && machine.dev_container_input !== true) return { result: { ok: false, status: 409, reason: "local_machine_read_only" }, writes: [] };
+  if (!acceptsScreenInput(machine, session.container_id)) return { result: { ok: false, status: 409, reason: "local_machine_read_only" }, writes: [] };
   const refused = await check(session, machine);
   if (refused !== null) return { result: refused, writes: [] };
   const inputId = newId("inp", ctx.clock);

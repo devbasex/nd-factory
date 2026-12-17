@@ -2319,7 +2319,8 @@
       "withdrawn": "回答を取り下げました",
       "actionFailed": "送れませんでした",
       "ask": "質問する",
-      "askDraft": "「{{question}}」について質問です。"
+      "askDraft": "「{{question}}」について質問です。",
+      "onTerminal": "回答は PC のターミナルで行います"
     },
     "session": {
       "flow": "セッション",

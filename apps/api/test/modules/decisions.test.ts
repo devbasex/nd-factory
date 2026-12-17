@@ -255,6 +255,14 @@ describe("セッションの承認", () => {
     expect(w.table.rows("decisions")).toEqual([]);
   });
 
+  it("開発コンテナの承認と質問では依頼を作らず、件数にも入れず、知らせも送らない（#952）", async () => {
+    const w = sessionWorld();
+    for (const step of ["approve_merge", "ask"]) expect(await w.requestApproval(merging({ container_id: "dev-0", step }))).toBe("closed");
+    expect(await listed(w)).toEqual([]);
+    expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 0, stopped: 0 });
+    expect(w.table.rows("notices")).toEqual([]);
+  });
+
   it("読んだ資料と要約値が違えば受けず、持ち主が答えると、待ちが解けるまで同じ指示を返す", async () => {
     const { w, id } = await made();
     expect(await answerTo(w, id, { answer: "approved", material_digest: CHANGED })).toMatchObject(refusal(409, "version_mismatch"));

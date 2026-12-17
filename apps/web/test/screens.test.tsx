@@ -501,7 +501,7 @@ const idOfWaiting = (row: Record<string, unknown>) => row["approval_id"] as stri
 const MINE = WAITING.filter((row) => row["place"] !== null);
 const OTHERS = WAITING.filter((row) => row["place"] === null);
 
-type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
+type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
@@ -525,7 +525,7 @@ function approvalsScreen(options: R16Options = {}) {
       );
     },
   } as unknown as RouteClient<"R16">;
-  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], reload: vi.fn() };
+  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, reload: vi.fn() };
   const view = render(
     <SessionFeedContext value={feed}>
       <ApprovalsScreen
@@ -576,6 +576,15 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row().textContent).toContain(approval["organizer_title"] as string);
     expect(row().querySelector("a")?.getAttribute("href")).toBe(`/approvals?item=${encodeURIComponent(`approval:${approval["approval_id"] as string}`)}`);
     expect(row().querySelector('[data-part="blocks"]')?.textContent).toContain("実装が始まりません");
+  });
+
+  it("画面から答えられない開発コンテナの承認は、件数にも別の節にも並べない。許すと並ぶ（#952）", async () => {
+    const machinesWith = (input: boolean) => [...new Set(MINE.map((row) => (row["place"] as { machine_id: string }).machine_id))].map((machine_id) => ({ machine_id, name: "acme-pc", dev_container_input: input }));
+    const refused = approvalsScreen({ machines: machinesWith(false) }).host;
+    await until(() => expect(rowIdsIn(refused, "others")).toEqual(OTHERS.map(idOfWaiting)));
+    expect(rowIdsIn(refused, "waiting")).toEqual([]);
+    const allowed = approvalsScreen({ machines: machinesWith(true) }).host;
+    await until(() => expect(rowIdsIn(allowed, "waiting")).toEqual(MINE.map(idOfWaiting)));
   });
 
   it("待ち時間は、画面の口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {

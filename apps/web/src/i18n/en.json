@@ -2319,7 +2319,8 @@
       "withdrawn": "Answer withdrawn",
       "actionFailed": "Could not send",
       "ask": "Ask about it",
-      "askDraft": "A question about \"{{question}}\": "
+      "askDraft": "A question about \"{{question}}\": ",
+      "onTerminal": "Answer in the terminal on your machine"
     },
     "session": {
       "flow": "Local conversation",

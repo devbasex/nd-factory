@@ -12,7 +12,7 @@ const ago = (seconds: number): string => new Date(NOW - seconds * 1000).toISOStr
 type State = NonNullable<ActivitySource["session"]["state"]>;
 const session = (state: Partial<State> | null, over: object = {}) =>
   ({ last_chunk_at: ago(600), state: state === null ? null : { kind: "waiting", at: ago(10), ...state }, ...over }) as ActivitySource["session"];
-const machine = (over: object = {}) => ({ state: "online", paused: false, last_heartbeat_at: ago(10), ...over }) as ActivitySource["machine"];
+const machine = (over: object = {}) => ({ state: "online", paused: false, last_heartbeat_at: ago(10), dev_container_input: true, ...over }) as ActivitySource["machine"];
 const run = (issue: number, over: Partial<QueueRun> = {}): QueueRun => ({
   repo: "acme-app", issue, result: "running", step: "check", reason: null, pr: null, usd: 0, started_at: ago(603), updated_at: ago(300),
   steps: [{ id: "check", label: "検査", state: "running", seconds: null, retries: 0, output: null }], ...over,
@@ -62,6 +62,13 @@ describe("状態ごとに出すもの", () => {
     expect(of({ session: session({ kind: "working", terminal_waiting: true }) })).toEqual({ kind: "asking" });
     expect(of({ approvalsWaiting: true })).toEqual({ kind: "asking" });
     expect(of({ approvalsWaiting: true, queue: queue([run(1)]) })).toMatchObject({ kind: "background" });
+  });
+
+  it("画面から答えられない開発コンテナの会話では、回答を待っていると出さない。裏の作業は出す（#952）", () => {
+    const refused = machine({ dev_container_input: false });
+    expect(of({ machine: refused, session: session({ kind: "asking" }) })).toBeNull();
+    expect(of({ machine: refused, session: session({ terminal_waiting: true, background: { count: 1, since: ago(30) } }) })).toMatchObject({ kind: "background" });
+    expect(of({ machine: refused, session: session({ kind: "asking" }, { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e952" }) })).toEqual({ kind: "asking" });
   });
 
   it("裏のコマンドがブラウザーでの承認を待つ間は、裏の作業でなく、人の答えを待っていると出す。期限が切れたら数えない", () => {
