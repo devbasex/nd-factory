@@ -126,18 +126,18 @@ const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).c
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("マシン別の一覧は、3 つのコンテナの行とマシンの知らせを出し、止まったコンテナを畳み、横にはみ出さない", async ({ page }) => {
+test("マシン別の一覧は、動いているコンテナの行とマシンの知らせを出し、止まった開発コンテナの会話は過去のセッションへ送り、横にはみ出さない", async ({ page }) => {
   await serveLocal(page, threePlaces());
   await signIn(page, "/");
   await byMachine(page);
   const machine = page.locator(".nd-sessions [data-machine]");
-  await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 5");
+  await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 4");
   await expect(machine.locator("[data-local-session]:visible")).toHaveCount(4);
   // 同じ名前のセッションは、置き場で見分けられる
   await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
   await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
-  await machine.getByText("停止中 1 件").click();
-  await expect(listed(page, "organizer-4")).toContainText("コンテナが停止中");
+  await expect(listed(page, "organizer-4")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "過去のセッション（1 件）" })).toBeVisible();
   for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
@@ -222,7 +222,7 @@ test("同じフォルダの 2 つのセッションが、それぞれのタイ�
   expect(await fits(page)).toBe(true);
 });
 
-test("停止中のセッションは件数だけを出し、開くと今までどおり読める", async ({ page }) => {
+test("終わった開発コンテナの会話は左ペインに出さず、過去のセッションから探して開くと今までどおり読める（#991）", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();
   world.session = sessionRow({ state: { kind: "ended", at } });
@@ -231,12 +231,18 @@ test("停止中のセッションは件数だけを出し、開くと今まで�
   await serveLocal(page, world);
   await signIn(page, "/");
   await expect(page.locator('[data-group="running"]')).toContainText("acme-working");
-  const ended = listed(page, "organizer-1");
-  await expect(ended).toBeHidden();
+  const ended = page.locator("main").locator('[data-local-session="organizer-1"]');
+  await expect(listed(page, "organizer-1")).toHaveCount(0);
   expect(await smallTargets(page)).toEqual([]);
-  await page.getByText("停止中 2 件").click();
+  await page.getByRole("link", { name: "過去のセッション（2 件）" }).click();
+  await expect(page).toHaveURL(/\/sessions$/);
+  await expect(page.locator("main [data-local-session]")).toHaveCount(2);
+  await expect(page.locator("main").locator('[data-local-session="organizer-4"]')).toContainText("コンテナが停止中");
+  await page.getByLabel("名前・PC・ブランチなどで検索").fill("dev-0 organizer");
+  await expect(page.locator("main [data-local-session]")).toHaveCount(1);
   await expect(ended).toContainText("会話は終了");
-  // 読み直しても、開いたままになる
+  expect(await smallTargets(page)).toEqual([]);
+  // 読み直しても、探した結果のままになる
   const lists = () => world.calls.filter((c) => c.name === "local_sessions.list").length;
   const before = lists();
   await expect.poll(lists, { timeout: 15_000 }).toBeGreaterThan(before + 1);
@@ -281,7 +287,7 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   const shown = page.locator(".nd-sessions [data-local-session]");
   await expect(shown).toHaveCount(1);
   await expect(shown).toContainText("run/7");
-  await expect(page.getByText("チームの分からないセッション 4 件は")).toBeVisible();
+  await expect(page.getByText("チームの分からないセッション 3 件は")).toBeVisible();
   await expect.poll(() => snapshotKinds(page)).toContain("selected-team");
   await page.reload();
   await expect(shown).toHaveCount(1);

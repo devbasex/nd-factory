@@ -330,12 +330,12 @@ test("作成の欄は「作成」と「キャンセル」を並べ、入力の�
   expect(await noSideScroll(page)).toBe(true);
   await button(page, "キャンセル").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("書きかけの入力を捨てますか");
+  await expect(dialog).toContainText("入力内容を破棄しますか");
   await page.screenshot({ path: testInfo.outputPath("project-new-discard.png") });
   await dialog.getByRole("button", { name: "入力を続ける", exact: true }).click();
   await expect(project.getByLabel("名前")).toHaveValue("acme-new");
   await button(page, "キャンセル").click();
-  await dialog.getByRole("button", { name: "入力を捨てる", exact: true }).click();
+  await dialog.getByRole("button", { name: "入力を破棄", exact: true }).click();
   await expect(page).toHaveURL(projectsUrl);
   await expect(dialog).toHaveCount(0);
   await expect(opener(page, "new")).toBeFocused();
@@ -459,7 +459,6 @@ test("R9 を招待のリンクから開くと招待を受ける操作だけを�
   await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
   // 加わったチームがアカウント欄の所属チームに出て、役割（メンバー）で出し分ける
-  if (page.viewportSize()!.width < 640) await page.locator('[data-nav="list"]').click();
   await page.locator(".nd-account > button").click();
   await expect(page.locator(".nd-account a", { hasText: "acme-guest-1" })).toHaveAttribute("href", `/t/${INVITED_TEAM}`);
   await page.locator(".nd-account a", { hasText: "acme-guest-1" }).click();
@@ -828,7 +827,7 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
 // 長い名前のリポジトリでも、横にはみ出さないことを確かめる（#860）。幅は project の 360・768・1280 px
 test("共有文書の置き場は、非公開のリポジトリだけを、GitHub で読める人の数を見てから決め、外せる。はみ出さない（#860）", async ({ page }) => {
   const place = `acme/${"shared-documents-".repeat(4)}a`;
-  const project = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null as string | null };
+  const project = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null as string | null, cloud_federation: null };
   await stubNetwork(page, {
     loginReady: true,
     finishLogin: true,

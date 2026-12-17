@@ -466,6 +466,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "短いセッション ID",
+      "context": "execution",
+      "meaning": "画面から始めたセッションに、始めたときに 1 つ付ける持ち主ごとの連番。`S12` の形で書き、一覧と会話の見出しに出る。停止・再開・名前の変更・会話の切り替えで変わらず、削除したセッションの番号は使い回さない。コンテナの名前に使う長い ID（`ses_…`）とは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "開発コンテナ",
       "identifier": "dev_container",
       "context": "execution",
@@ -512,6 +518,12 @@
       "term": "1 時間の証明",
       "context": "project",
       "meaning": "nd-factory が、連携を設定したプロジェクトのセッションへ出す、期限 1 時間の OIDC の ID token。利用者の AWS アカウントか Google Cloud のプロジェクトが、信頼の設定に従って自分のロールの 1 時間の権限に替える。保管する値は無い",
+      "source": "docs/nd-factory/detail/secrets.md"
+    },
+    {
+      "term": "クラウドの連携",
+      "context": "project",
+      "meaning": "利用者の AWS のロールか Google Cloud のプロバイダを、プロジェクトの設定で nd-factory に結び、長く使えるキーを預けずにセッションから使えるようにする設定。渡すのは 1 時間の証明だけ。決めるのはチームの持ち主",
       "source": "docs/nd-factory/detail/secrets.md"
     },
     {
@@ -707,6 +719,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "画像の一時置き場",
+      "context": "local",
+      "meaning": "画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える。状態用 S3 バケットとは別のもの（設計のみで、まだ作っていない）",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "セッションファイル",
       "context": "local",
       "meaning": "nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない",
@@ -788,6 +806,12 @@
       "term": "停止中",
       "context": "local",
       "meaning": "Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "過去のセッション",
+      "context": "local",
+      "meaning": "停止中の Claude セッションと会話の記録をすべて並べる画面。左ペインに残さないものを、検索と絞り込みで探し、まとめて削除する",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -942,7 +966,13 @@
     {
       "term": "リリースの確認",
       "context": "judgment",
-      "meaning": "スーパーバイザーがリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
+      "meaning": "スーパーバイザーが、バージョンを出すかを決める前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "リリースの PR のマージの承認",
+      "context": "judgment",
+      "meaning": "バージョンを出すと決まった後、スーパーバイザーがリリースの PR（NDF の言う版上げの PR）を本番へマージする前に止まって求める承認。バージョンを出すかを決めるリリースの確認とは別の区分で、資料にバージョン・含まれる PR・マージ先を添える",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -1152,6 +1182,12 @@
       "context": "project",
       "meaning": "プロジェクトの共有文書を置く、専用の非公開リポジトリの中のフォルダ。プロジェクトの持ち主が決める。文書ビューアの「文書の置き場」とは別のもの",
       "source": "docs/nd-factory/shared-documents.md"
+    },
+    {
+      "term": "試験用アカウント",
+      "context": "identity",
+      "meaning": "開発役が検証環境の画面を確認するためだけに使う、専用の GitHub アカウントと、それでサインインする利用者。実際のチームの席と組織のリポジトリの権限を持たない。利用者の「アカウント」とは別に、nd-factory 自体の開発で使う",
+      "source": "docs/nd-factory/verification-browser.md"
     }
   ]
 }

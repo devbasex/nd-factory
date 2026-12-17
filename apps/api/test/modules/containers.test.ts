@@ -114,6 +114,16 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.list()).toMatchObject([{ state: "stopping" }]);
   });
 
+  it("停止したときに残っていた未保存の変更を一覧で返し、再開すると消す（#991）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped", unsaved: UNSAVED });
+    expect(await at.list()).toMatchObject([{ state: "stopped", unsaved: UNSAVED }]);
+    await at.change("resume", session);
+    expect(await at.list()).toMatchObject([{ state: "resuming", unsaved: null }]);
+  });
+
   it("未保存の変更を知らされたら消さず、人が確かめた中身を添えた削除だけを渡す。消し終えたら行も消す", async () => {
     const at = setup();
     const session = await at.running();
@@ -186,6 +196,82 @@ describe("断る指示", () => {
 });
 
 const OTHER_TEAM_ID = `team_${uuid(2)}` as Id<"team">;
+
+describe("短いセッション ID と名前の変更（#989）", () => {
+  const rename = (at: ReturnType<typeof setup>, session_id: string, name: string | null, principal = human(OWNER)) => at.call(principal, "session_containers.rename", { machine_id: MCH, session_id, name }, false);
+  const shortIds = async (at: ReturnType<typeof setup>) => Object.fromEntries((await at.list()).map((row) => [row["session_id"], row["short_id"]]));
+
+  it("始めたときに持ち主ごとの連番を 1 つ付け、停止・再開・名前の変更では変えない", async () => {
+    const at = setup();
+    const first = await at.running();
+    const second = await at.created();
+    expect(await shortIds(at)).toEqual({ [first]: 1, [second]: 2 });
+    await at.change("stop", first);
+    await at.report(first, { kind: "stopped" });
+    await rename(at, first, "ログインの改善");
+    await at.change("resume", first);
+    await at.report(first, { kind: "running" });
+    expect(await shortIds(at)).toEqual({ [first]: 1, [second]: 2 });
+  });
+
+  it("削除したセッションの番号を、次のセッションに使い回さない", async () => {
+    const at = setup();
+    const gone = await at.running();
+    await at.change("delete", gone);
+    await at.report(gone, { kind: "deleted" });
+    expect(await at.list()).toEqual([]);
+    const next = await at.created();
+    expect(await shortIds(at)).toEqual({ [next]: 2 });
+  });
+
+  it("番号の無い前からのセッションには、ハートビートで作った順に付け、その後に始めたものと重ねない", async () => {
+    const at = setup();
+    const older = `ses_${uuid(0x91)}` as Id<"ses">;
+    const newer = `ses_${uuid(0x92)}` as Id<"ses">;
+    at.session({ session_id: newer, created_at: "2026-01-02T00:00:00.000Z" });
+    at.session({ session_id: older, created_at: "2026-01-01T00:00:00.000Z" });
+    expect(await shortIds(at)).toEqual({ [older]: null, [newer]: null });
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    expect(await shortIds(at)).toEqual({ [older]: 1, [newer]: 2 });
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    const started = await at.created();
+    expect(await shortIds(at)).toEqual({ [older]: 1, [newer]: 2, [started]: 3 });
+  });
+
+  it("名前を変えると一覧に出て、null で外すと nd ランタイムの決めるタイトルへ戻る。同じ名前の 2 回目は何も書かない", async () => {
+    const at = setup();
+    const session = (await at.create({ name: "最初の名前" })).item["session_id"] as string;
+    expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true, item: { session_id: session, state: "preparing" } });
+    expect(await at.list()).toMatchObject([{ name: "ログインの改善" }]);
+    const version = (await at.list())[0]?.["updated_at"];
+    expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true });
+    expect((await at.list())[0]?.["updated_at"]).toBe(version);
+    expect(await rename(at, session, null)).toMatchObject({ ok: true });
+    expect(await at.list()).toMatchObject([{ name: null }]);
+    // マシンへの指示は増やさない
+    expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 1 }]);
+  });
+
+  it("止めたセッションと、マシンがつながっていないセッションも変えられる。削除の途中は断る", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    at.now.ms += 11 * 60_000;
+    expect(await rename(at, session, "止めたもの")).toMatchObject({ ok: true, item: { state: "stopped" } });
+    expect(await at.list()).toMatchObject([{ name: "止めたもの", state: "stopped" }]);
+    await at.change("delete", session);
+    expect(await rename(at, session, "消すもの")).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {
+    const at = setup();
+    const session = await at.created();
+    expect(await rename(at, session, "ほかの人", human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await rename(at, session, "委任", delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await at.list()).toMatchObject([{ name: null }]);
+  });
+});
 
 describe("使用するチーム", () => {
   const lostSeat = (at: ReturnType<typeof setup>) => at.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${OWNER}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
@@ -487,6 +573,10 @@ describe("止まった実行の対処（#865）", () => {
   });
 });
 
+/** NDF 12.4.4 のリリースが、本番のブランチを開発のブランチへ戻せずに止まったときの理由の形（src/ndf/domains/run/release.py の _sync_back）。値は作り物 */
+const NDF_RELEASE_REASON =
+  'リリースに失敗した: main を develop へ戻せない（https://github.com/acme/plugins/pull/10。直して同じコマンドを実行し直すと続きから進む）: PR をマージできない: gh: 405 merge conflicts (HTTP 405)\n{"message":"405 merge conflicts","documentation_url":"https://docs.github.com/rest/pulls/pulls#merge-a-pull-request","status":"405"}';
+
 describe("実行の無い止まった項目を対処済みにする（#974）", () => {
   const REASON = "本番のブランチを戻す PR が衝突した";
   const releaseOf = (reason: string) => ({ kind: "release", repo: "web", name: "patch", result: "stuck", reason, title: null, position: null, waits: null });
@@ -519,6 +609,17 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
     const at = await failed();
     expect(await at.dismiss(item)).toEqual(refusal(409, "state_mismatch"));
     expect(await at.row()).toMatchObject({ dismissed_items: [] });
+  });
+
+  it("NDF 12.4.4 の、別のリポジトリのリリースの失敗（PR の URL と 405 の JSON を含む複数行の理由）を、同じ名前の質問と並んでいても対処済みにできる（#1042）", async () => {
+    const at = await failed();
+    // NDF の `ndf supervisor --status` は、リリースの質問（asking）と失敗したリリース（stuck）を、同じリポジトリ・同じ種別の名前で並べる
+    const reason = NDF_RELEASE_REASON;
+    const asking = { kind: "release", repo: "plugins", name: "patch", result: "asking", reason: "patch を出すか", title: null, position: null, waits: null };
+    const stuck = { kind: "release", repo: "plugins", name: "patch", result: "stuck", reason, title: null, position: null, waits: null };
+    await queuesHeartbeat(at.db, MCH, [{ session_id: at.session, queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [asking, stuck], runs: [] } }], at.now.ms);
+    expect(await at.dismiss({ repo: "plugins", name: "patch", reason })).toMatchObject({ ok: true });
+    expect(await at.row()).toMatchObject({ dismissed_items: [{ repo: "plugins", name: "patch", reason }] });
   });
 
   it("持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {

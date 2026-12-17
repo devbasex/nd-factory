@@ -104,6 +104,10 @@ async function until(check: () => void): Promise<void> {
   check();
 }
 
+// 画面から始めたセッションのコンテナ（F30）
+const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+const heldContainer = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SES, project_id: "prj_a", repository: "acme/web", branch: null, state: "stopped", step: null, problem: null, unsaved: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", ...over });
+
 // Ready と同じく、読み出しと一覧を 1 つずつ置く
 function Probe({ client, device, teams, projects, writer }: { client: unknown; device: ScreenDevice | null; teams: Team[]; projects: Project[]; writer: boolean }) {
   const [source] = useState(() => ({ client: client as RouteClient<"R2">, io: io(device), online: true, teams: teams as never, projects: projects as never }));
@@ -150,22 +154,21 @@ describe("枠のセッションの一覧", () => {
     expect([...host.querySelectorAll('[data-part="folder"]')].map((e) => e.textContent)).toEqual(["acme-organizer", "acme-organizer"]);
   });
 
-  it("状態別は、要対応・実行中・アイドル・状態が分からないの順に出し、停止中は畳んで件数だけを出す（受け入れ条件 1）", async () => {
-    const stopped = inContainer("dev-1-a1b2c3", "dev-1", { session_id: "container", place_state: "stopped", state: { kind: "waiting", at: AT }, last_chunk_at: "2026-01-02T00:00:00.000Z" });
-    const { host } = show({ sessions: [inState("ended"), sessionRow({ session_id: "old" }), inState("waiting"), stopped, inState("working"), inState("asking")] });
-    await until(() => expect(rowLinks(host)).toHaveLength(6));
+  it("状態別は、要対応・実行中・アイドル・状態が分からないの順に出し、停止中は再開できるものを畳んで件数だけを出す（受け入れ条件 1）", async () => {
+    const stopped = inContainer(SES, "web", { session_id: "container", place_state: "stopped", state: { kind: "waiting", at: AT }, last_chunk_at: "2026-01-02T00:00:00.000Z" });
+    const { host } = show({ sessions: [inState("ended"), sessionRow({ session_id: "old" }), inState("waiting"), stopped, inState("working"), inState("asking")], containers: [heldContainer()] });
+    await until(() => expect(rowLinks(host)).toHaveLength(5));
     expect(groups(host)).toEqual([
       ["attention", ["asking"]],
       ["running", ["working"]],
       ["idle", ["waiting"]],
       ["unknown", ["old"]],
-      ["stopped", ["ended", "container"]],
+      ["stopped", ["container"]],
     ]);
     expect([...host.querySelectorAll("[data-group] h2 .nd-badge")].map((e) => e.textContent)).toEqual(["◆要対応", "▶実行中", "◌アイドル", "○状態が分からない"]);
     const folded = host.querySelector<HTMLDetailsElement>('[data-group="stopped"]')!;
-    expect([folded.open, folded.querySelector("summary")!.textContent]).toEqual([false, "停止中 2 件"]);
-    // 畳んだ中でも、止まったコンテナと、会話が終わっただけのものを見分けられる
-    expect([...folded.querySelectorAll('[data-part="stopped-by"]')].map((e) => e.textContent)).toEqual(["会話は終了", "コンテナが停止中 （2026/02/01 まで読めます）"]);
+    expect([folded.open, folded.querySelector("summary")!.textContent]).toEqual([false, "停止中 1 件"]);
+    expect([...folded.querySelectorAll('[data-part="stopped-by"]')].map((e) => e.textContent)).toEqual(["コンテナが停止中 （2026/02/01 まで読めます）"]);
   });
 
   it("キューに実行中の Issue があるセッションを実行中に出し、会話のまだ無いセッションも準備の途中として並べる（#667）", async () => {
@@ -211,16 +214,72 @@ describe("枠のセッションの一覧", () => {
     expect(rowLinks(host)[0]!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
   });
 
+  describe("名前と短いセッション ID（#989）", () => {
+    const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const held = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SES, project_id: "prj_a", repository: "acme/web", branch: null, name: "ログインの改善", short_id: 12, state: "running", step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT, ...over });
+    const talk = inContainer(SES, "web", { session_id: "talk", title: "自動のタイトル", state: { kind: "waiting", at: AT } });
+    const row = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-local-session="talk"]')!;
+
+    it("人が付けた名前を自動のタイトルより先に出し、短いセッション ID を押すとコピーできる", async () => {
+      const written: string[] = [];
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void written.push(text) } });
+      const { host } = show({ sessions: [talk], containers: [held()] });
+      await until(() => expect(row(host).querySelector(".nd-session-name")?.textContent).toBe("ログインの改善"));
+      const copy = row(host).querySelector<HTMLButtonElement>(".nd-short-id")!;
+      expect([copy.textContent, copy.getAttribute("aria-label")]).toEqual(["S12", "短いセッション ID S12 をコピー"]);
+      click(copy);
+      await until(() => expect(written).toEqual(["S12"]));
+      // 名前を外すと、自動のタイトルに戻る
+      const auto = show({ sessions: [talk], containers: [held({ name: null })] });
+      await until(() => expect(row(auto.host).querySelector(".nd-session-name")?.textContent).toBe("自動のタイトル"));
+    });
+
+    it("短いセッション ID の無い前からのセッションには、ボタンを出さない", async () => {
+      const { host } = show({ sessions: [talk], containers: [held({ short_id: null })] });
+      await until(() => expect(row(host).querySelector(".nd-session-name")?.textContent).toBe("ログインの改善"));
+      expect(row(host).querySelector(".nd-short-id")).toBeNull();
+    });
+
+    it.each([
+      ["動いているセッション", held(), machineRow()],
+      ["止めたセッション", held({ state: "stopped" }), machineRow()],
+      ["PC がオフラインのセッション", held({ state: "stopped" }), machineRow({ state: "offline" })],
+    ])("一覧の「⋯」から%sの名前を変え、「自動に戻す」を出す", async (_name, container, machine) => {
+      const { host } = show({ machines: [machine], sessions: [talk], containers: [container], writer: true });
+      await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(host).querySelector(".nd-session-menu button"));
+      const form = row(host).querySelector<HTMLFormElement>('[data-part="rename"]')!;
+      expect(form.querySelector("input")!.value).toBe("ログインの改善");
+      const auto = form.querySelector<HTMLButtonElement>('[data-part="rename-auto"]')!;
+      expect([auto.textContent, auto.disabled]).toEqual(["自動に戻す", false]);
+      // 書き換えるまでは保存を押せない
+      expect(buttonNamed(form, "名前を保存")!.disabled).toBe(true);
+    });
+
+    it("名前を付けていないセッションには「自動に戻す」を出さず、削除の途中は名前を変えさせない", async () => {
+      const auto = show({ sessions: [talk], containers: [held({ name: null })], writer: true });
+      await until(() => expect(row(auto.host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(auto.host).querySelector(".nd-session-menu button"));
+      const form = row(auto.host).querySelector('[data-part="rename"]')!;
+      expect([form.querySelector("input")!.value, form.querySelector('[data-part="rename-auto"]')]).toEqual(["自動のタイトル", null]);
+      const deleting = show({ sessions: [talk], containers: [held({ state: "deleting" })], writer: true });
+      await until(() => expect(row(deleting.host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(deleting.host).querySelector(".nd-session-menu button"));
+      expect(row(deleting.host).querySelector('[data-part="rename"]')).toBeNull();
+    });
+  });
+
   it("マシン別は、マシンごとに起動中の数と全体の数・状態のバッジを出し、停止中を畳む", async () => {
     const { host } = show({
       machines: [machineRow({ machine_id: OTHER, name: "other-pc" }), machineRow()],
-      sessions: [inState("waiting"), inState("ended"), inState("asking"), inState("working", { machine_id: OTHER })],
+      sessions: [inState("waiting"), inContainer(SES, "web", { session_id: "halted", place_state: "stopped" }), inState("asking"), inState("working", { machine_id: OTHER })],
+      containers: [heldContainer()],
     });
     await until(() => expect(rowLinks(host)).toHaveLength(4));
     click(buttonNamed(host, "PC 別"));
     const machines = [...host.querySelectorAll("[data-machine]")];
     expect(machines.map((m) => m.querySelector("h2")!.textContent)).toEqual(["● acme-pc 起動中 2 / 全体 3", "● other-pc 起動中 1 / 全体 1"]);
-    expect(idsIn(machines[0]!)).toEqual(["asking", "waiting", "ended"]);
+    expect(idsIn(machines[0]!)).toEqual(["asking", "waiting", "halted"]);
     expect(machines[0]!.querySelector('[data-local-session="asking"] .nd-badge')!.textContent).toBe("◆要対応");
     expect(machines[0]!.querySelector('details[data-group="stopped"] summary')!.textContent).toBe("停止中 1 件");
   });

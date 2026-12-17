@@ -267,14 +267,26 @@ type InstallOptions = {
   sessionTitles?: boolean | null;
 };
 
-export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
-  let dir: string;
+/** 状態ディレクトリ。対応していない OS なら、理由を出して null */
+function stateDirOrTell(io: Io): string | null {
   try {
-    dir = stateDir(io.platform, io.env, io.home);
+    return stateDir(io.platform, io.env, io.home);
   } catch (error) {
     io.err(errorMessage(error));
-    return 1;
+    return null;
   }
+}
+
+/** 出した手順を行ってよいか。`--yes` が無ければ聞き、やめたらそう出して false */
+async function proceeds(opts: { yes: boolean }, io: Io): Promise<boolean> {
+  if (opts.yes || (await confirmed(io, "続けますか? [y/N] "))) return true;
+  io.out("キャンセルしました。何も変更していません");
+  return false;
+}
+
+export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
   const state = await readState(dir);
   if (!isRegistered(state)) {
     io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
@@ -313,10 +325,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   io.out("次を行います（管理者の権限は使いません）:");
   showSteps(io, steps);
   if (configChanged) io.out(`  - 会話の状況を表すタイトルの自動作成を${sessionTitles ? "開始する" : "停止する"}`);
-  if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
-    io.out("キャンセルしました。何も変更していません");
-    return 1;
-  }
+  if (!(await proceeds(opts, io))) return 1;
 
   // 反映のステップを行う回は、先に印を置く。途中で失敗したら印が残り、次の回で読み直しと起こし直しをやり直す
   const pendingPath = join(dir, APPLY_PENDING_FILE);
@@ -398,13 +407,8 @@ async function findToolDir(io: Io, name: string): Promise<string | null> {
 }
 
 export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, io: Io): Promise<number> {
-  let dir: string;
-  try {
-    dir = stateDir(io.platform, io.env, io.home);
-  } catch (error) {
-    io.err(errorMessage(error));
-    return 1;
-  }
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
   const steps = await uninstallPlan(io, dir, opts.purge);
   if (steps.length === 0) {
     io.out("nd ランタイムのサービスはインストールされていません。やることはありません");
@@ -412,10 +416,7 @@ export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, i
   }
   io.out("次を行います:");
   showSteps(io, steps);
-  if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
-    io.out("キャンセルしました。何も変更していません");
-    return 1;
-  }
+  if (!(await proceeds(opts, io))) return 1;
   const result = await runSteps(steps, io);
   if (!result.ok) return 1;
   io.out(opts.purge ? "nd ランタイムをアンインストールし、状態ディレクトリも削除しました" : `nd ランタイムのサービスをアンインストールしました（状態ディレクトリ ${dir} は残しています。削除するなら --purge）`);

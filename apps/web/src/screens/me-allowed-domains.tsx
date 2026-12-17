@@ -2,14 +2,13 @@ import { allowedDomainOf } from "@nd-factory/contracts/allowed-domain";
 import { useContext, useEffect, useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { AllowedDomainsContext } from "../ui/external-link.ts";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 
 // R14 の許可されたドメイン（#770）。登録したドメインのリンクは、確認せずに新しいタブで開く
 
@@ -55,37 +54,24 @@ export function AllowedDomainList({ client, io, onCount }: Props) {
   };
   const remove = (domain: string) => action.run("allowed_domains.delete", undefined, { ids: { domain } }, "screens.me.domains.removed");
 
-  let list;
-  if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
-  else if (read.kind === "offline") list = <p className="nd-note">{t("state.offlineNotCached")}</p>;
-  else if (domains === null) {
-    list = (
-      <div role="alert">
-        <p>{t(reasonKey("unavailable"))}</p>
-        <Button onClick={read.reload}>{t("common.retry")}</Button>
-      </div>
-    );
-  } else if (domains.length === 0) list = <p className="nd-note">{t("screens.me.domains.empty")}</p>;
-  else {
-    list = (
-      <ul className="nd-queue" aria-label={t("settings.me.domains")}>
-        {domains.map(({ domain }) => (
-          <li key={domain} data-domain={domain}>
-            <code>{domain}</code>
-            <Button needsConnection={!online} disabled={action.busy} aria-label={t("screens.me.domains.removeOf", { domain })} onClick={() => remove(domain)}>
-              {t("screens.me.domains.remove")}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-
   return (
     <section data-part="allowed-domains">
       <p className="nd-note">{t("screens.me.domains.help")}</p>
       <ActionNotes action={action} online={online} />
-      {list}
+      <ReadList read={read} emptyKey="screens.me.domains.empty">
+        {(domains) => (
+          <ul className="nd-queue" aria-label={t("settings.me.domains")}>
+            {domains.map(({ domain }) => (
+              <li key={domain} data-domain={domain}>
+                <code>{domain}</code>
+                <Button needsConnection={!online} disabled={action.busy} aria-label={t("screens.me.domains.removeOf", { domain })} onClick={() => remove(domain)}>
+                  {t("screens.me.domains.remove")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ReadList>
       <TextField label={t("fields.allowed_domains_create.domain.label")} value={text} onChange={setText} errorKey={errors["domain"]} />
       <p className="nd-note">{t("screens.me.domains.wildcard")}</p>
       <p>

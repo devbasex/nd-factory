@@ -342,7 +342,7 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
     expect(before[0]?.approvals.map(({ issue, step }) => [issue, step])).toEqual([
       [7, "approve_merge"],
       [8, "supervisor_ask"],
-      [null, "release"],
+      [null, "release_pull"],
     ]);
     const { process } = await setup(ndf.runner);
     expect(await process()(answerOf(await digestOf(ndf, "#8"), 8))).toEqual([]);

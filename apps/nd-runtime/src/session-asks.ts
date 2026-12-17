@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs } from "@nd-factory/contracts/ndf-run";
-import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { type AskMaterial, askMaterial, clipAskExcerpt } from "@nd-factory/contracts/rows/decisions";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { type Approval, canonical, cut } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
+import { failureOf } from "./ndf-runs.ts";
 import { isErrno } from "./state.ts";
 
 // セッションのコンテナの中の会話が `ndf ask` で出した、回答を待つ質問を読み、回答を渡す
@@ -50,7 +50,6 @@ const questionSchema = z.looseObject({
   session: z.string().nullish(),
 });
 const listOutput = z.looseObject({ items: z.array(z.unknown()) });
-const failureSchema = z.looseObject({ cause: z.looseObject({ kind: z.string(), detail: z.string().nullish() }).nullish(), summary: z.string().nullish() });
 
 /** 質問の中身。状態と回答は、待つ間に変わるので要約値に入れない */
 const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", "options", "recommendation", "changes_if", "reversible", "asked_at"] as const;
@@ -129,15 +128,8 @@ export async function answerAsk(ndf: CommandRunner, path: string, answer: Parame
   try {
     const result = await ndf(ndfAskAnswerArgs(answer), { cwd: path, timeoutMs: ASK_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code === 0) return { state: "ok", text: null };
-    let failure: z.infer<typeof failureSchema> | undefined;
-    try {
-      failure = failureSchema.safeParse(JSON.parse(result.stdout)).data;
-    } catch {
-      failure = undefined;
-    }
-    const said = failure?.cause?.detail ?? failure?.summary ?? null;
-    const text = said === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(said) as string, STOP_TEXT_MAX);
-    return { state: failure?.cause?.kind === "precondition" ? "closed" : "failed", text };
+    const { kind, text } = failureOf(result);
+    return { state: kind === "precondition" ? "closed" : "failed", text };
   } catch (error) {
     signal?.throwIfAborted();
     return { state: "failed", text: isErrno(error, "ETIMEDOUT") ? "ndf が時間内に戻らなかった" : "ndf を起動できなかった" };

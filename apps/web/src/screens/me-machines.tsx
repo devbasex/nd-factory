@@ -32,6 +32,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts"
 import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931・#956）・同時実行の上限・登録の解除を項目に並べる。
@@ -71,14 +72,7 @@ function useMissingAuths(client: RouteClient<"R19">, io: ScreenIo, machines: rea
   const online = io.online();
   useEffect(() => {
     if (!online || key === "") return;
-    let alive = true;
-    void readNdfAuths(client, key.split(",")).then(
-      (found) => alive && setAuths(found),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(readNdfAuths(client, key.split(",")), setAuths);
   }, [client, online, key]);
   return useMemo(() => (own === null ? [] : missingAuths(own, machines.flatMap((m) => (m.machine_id === own.machine_id ? [] : (auths.get(m.machine_id) ?? []))))), [own, machines, auths]);
 }

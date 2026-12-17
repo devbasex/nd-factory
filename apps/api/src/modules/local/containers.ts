@@ -32,11 +32,12 @@ import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine } from "./inputs.ts";
+import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）。持ち主の 11 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
+// セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）と、名前の変更（#989）。持ち主の 12 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
 // 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）
 
 // 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
@@ -121,13 +122,14 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, repository_facts, consultation, push, continued_run, dismissed_runs, dismissed_items, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, continued_run, dismissed_runs, dismissed_items, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
       repository,
       branch,
       name: name ?? null,
+      short_id: short_id ?? null,
       repository_facts: repository_facts ?? null,
       consultation: consultation === undefined ? null : { ...consultation, push: push ?? null },
       continued_run: continued_run ?? null,
@@ -178,9 +180,11 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   return addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }) });
 };
 
-// 行を作り、マシンへ始める指示を残す
+// 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）
 async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids">): Promise<HandlerOutput> {
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const numbered = await readSessionNumber(ctx.db, machine.user_id);
+  const shortId = nextSessionNumber(numbered);
   const now = ctx.clock.iso();
   const row: Omit<SessionContainerRow, "incarnation" | "schema_version"> = {
     version: 1,
@@ -190,6 +194,7 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
     // GitHub の綴りにそろえる
     repository: can.repository.github_repo,
     ...over,
+    short_id: shortId,
     state: "preparing",
     step: "image",
     problem: null,
@@ -200,10 +205,11 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
     created_at: now,
     updated_at: now,
   };
-  return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), ...can.checks]);
+  return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), sessionNumberWrite(machine.user_id, numbered, shortId, "rebuild"), ...can.checks]);
 }
 
-type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
+// name は、名前の変更では新しい名前（null で外す）、キューの項目の操作では項目の名前
+type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string | null; readonly reason?: string | null };
 type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
@@ -337,15 +343,34 @@ const dismissRun: Change = async (row, ctx, _machine, item) => {
 };
 
 // 実行の無いキューの項目（リリースの失敗など）を、対処済みにして「承認待ち・問い合わせ」から外す。画面が見せた理由と今の理由が違えば、
-// 新しい失敗を見ていないので断る。同じ項目の前の印は、新しい理由のものに置き換える
+// 新しい失敗を見ていないので断る。同じ項目の前の印は、新しい理由のものに置き換える。
+// 同じリポジトリ・名前の項目は 2 つ並びうる（NDF は、失敗したリリースと、同じ種別を出すかの質問を同じ名前で返す）ので、理由まで同じものを指す
 const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = null }) => {
   const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
-  const shown = queue?.queue.items.find((item) => item.repo === repo && item.name === name) ?? null;
-  if (shown === null || shown.reason !== reason) return STATE_MISMATCH;
+  const shown = queue?.queue.items.find((item) => item.repo === repo && item.name === name && item.reason === reason) ?? null;
+  if (shown === null) return STATE_MISMATCH;
   const before = row.dismissed_items ?? [];
   if (before.some((d) => d.repo === shown.repo && d.name === shown.name && d.reason === reason)) return accepted(row);
   const rest = before.filter((d) => d.repo !== shown.repo || d.name !== shown.name);
   return accepted(row, [patched(row, { dismissed_items: [...rest, { repo: shown.repo, name: shown.name, reason }].slice(-DISMISSED_RUNS_MAX) }, ctx.clock.iso())]);
+};
+
+// 名前（タイトル）を変える。マシンへの指示を残さず、世代も進めないので、止めたセッションとマシンがつながっていないセッションも変えられる。
+// null は人の決めた名前を外し、nd ランタイムが決める会話のタイトルへ戻す。削除の途中は断る。同じ名前の 2 回目は何も書かない
+const rename: Change = (row, ctx, _machine, { name = null }) => {
+  if (row.state === "deleting") return STATE_MISMATCH;
+  if ((row.name ?? null) === name) return accepted(row);
+  const update = name === null ? { kind: "remove" as const, path: "name" } : { kind: "set" as const, path: "name", value: name };
+  return accepted(row, [
+    {
+      table: "local",
+      op: "update",
+      key: sessionContainerKey(row),
+      update: [update, { kind: "set", path: "updated_at", value: ctx.clock.iso() }, { kind: "increment", path: "version", by: 1 }],
+      condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
+      onConflict: "state_mismatch",
+    },
+  ]);
 };
 
 // 人が確かめた中身（confirmed）だけを渡す。マシンが数え直し、違っていれば消さずに知らせ直す
@@ -361,6 +386,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_containers.create": createHandler(deps),
   "session_containers.stop": changeHandler((row, ctx) => stop(row, ctx.clock.iso())),
   "session_containers.resume": changeHandler(resume(deps)),
+  "session_containers.rename": changeHandler(rename),
   "session_containers.delete": changeHandler(remove),
   "session_runs.continue": changeHandler(continueRun),
   "session_runs.dismiss": changeHandler(dismissRun),
@@ -383,9 +409,13 @@ async function seatlessSessions(db: Db, userId: Id<"usr">, rows: readonly Sessio
 }
 
 // 持ち主が席を失ったチームのセッションを止め、マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。
+// 短いセッション ID の無い行（付ける前に作ったもの）には番号を付ける。並んだ採番に外れたら、次の回に付ける。
 // sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
 export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number): Promise<boolean> {
-  const rows = await readContainers(db, machineId);
+  const unnumbered = await readContainers(db, machineId);
+  const backfill = unnumbered.some((row) => row.short_id === undefined) ? backfillWrites(userId, await readSessionNumber(db, userId), unnumbered) : [];
+  if (backfill.length > 0) await writeAtomically(db, backfill);
+  const rows = backfill.length === 0 ? unnumbered : await readContainers(db, machineId);
   const now = new Date(nowMs).toISOString();
   const seatless = await seatlessSessions(db, userId, rows);
   for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
@@ -479,7 +509,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
     case "running":
       return row.instruction === "start" ? { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }) } : null;
     case "stopped":
-      return row.instruction === "stop" ? { ...ENDED, state: "stopped" } : null;
+      return row.instruction === "stop" ? { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null } : null;
     case "deleted":
       return row.instruction === "delete" ? "deleted" : null;
     case "unsaved":

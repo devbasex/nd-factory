@@ -27,6 +27,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 送った文の行 | — | 会話の画面から送った文を、押した時点で会話の末尾に出す行。送信中・送りました・Claude が読みましたと状態だけを移し、会話ログに載った後も同じ行のまま、その発言に印を添える | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 応答の停止 | — | 画面から、手元の会話の今の応答だけを止める操作。端末の Esc と同じで、会話と裏の作業は続く。Claude セッションのコンテナを止める「停止」とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 共有ディレクトリ | — | 名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く。開発コンテナでは、そのコンテナの中の `/opt/nd-runtime/relay/` の下に作り、会話ログは移さない | — | — | `docs/nd-factory/detail/machines.md` |
+| 画像の一時置き場 | — | 画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える。状態用 S3 バケットとは別のもの（設計のみで、まだ作っていない） | — | — | `docs/nd-factory/detail/machines.md` |
 | セッションファイル | — | nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない | — | — | `docs/nd-factory/detail/machines.md` |
 | 会話ログ | — | Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは利用者の権限で読むだけで、書かない | — | — | `docs/nd-factory/detail/machines.md` |
 | チャンク | — | nd ランタイムが 1 回に送る、会話ログの続いたバイト列。256 KB まで。送っていないバイト列のうち最後の改行までを 256 KB ごとに切り、1 行が 256 KB を超えるときはその行をバイトで切って複数のチャンクにする。中身は読まない。本文はテーブル `local` の項目に置く | — | — | `docs/nd-factory/detail/machines.md` |
@@ -40,6 +41,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 今の状況のタイトル | — | nd ランタイムが、直近の発言と返答から一番軽いモデルで作る会話のタイトル。話題が変わると変わる | — | — | `docs/nd-factory/detail/machines.md` |
 | アイドル | — | Claude セッションが、次の指示を待っている状態。キューの中の Issue がスロットの空きを待つ「待機中」とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 停止中 | — | Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 過去のセッション | — | 停止中の Claude セッションと会話の記録をすべて並べる画面。左ペインに残さないものを、検索と絞り込みで探し、まとめて削除する | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。リポジトリの値だけは Pull Request で変える。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/ndf-settings.md` |

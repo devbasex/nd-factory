@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 
 /** 設定の「チーム」でチームを替えたときに、ヘッダーで選ぶチーム。「すべてのチーム」のままなら替えない（セッションの一覧が急に絞られるため） */
 export const headerAfterSettings = (selected: string | null, opened: string): string | null => (selected === null ? null : opened);
@@ -15,17 +16,10 @@ export function useSelectedTeam(device: ScreenDevice | null): readonly [string |
   const [stored, setStored] = useState<string | null>(null);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("selected-team", STATE_TARGET).then(
-      (found) => {
-        const value = found.kind === "value" ? (found.value as { team_id?: unknown } | null) : null;
-        if (alive && typeof value?.team_id === "string") setStored(value.team_id);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(device.readSnapshot("selected-team", STATE_TARGET), (found) => {
+      const value = found.kind === "value" ? (found.value as { team_id?: unknown } | null) : null;
+      if (typeof value?.team_id === "string") setStored(value.team_id);
+    });
   }, [device]);
   useEffect(() => {
     if (device !== null && picked !== undefined) void device.remember("selected-team", { team_id: picked });

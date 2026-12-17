@@ -9,6 +9,7 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import type { BellItem } from "./frame/bell-items.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
+import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
 import { connectCommand } from "./local/session-head.tsx";
 import { sessionPath } from "./local/session-nav.tsx";
@@ -86,6 +87,8 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids: { machine_id, container_id, session_id } }, "local.answer.sent", onSent),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id, input_id: inputId } }, "local.answer.withdrawn"),
       draft: null,
+      // 書きかけを残すのは会話の画面だけ（#1040）
+      kept: NO_KEPT_DRAFTS,
     }),
     [openQuestions, inputs, online, action, machine_id, container_id, session_id, onSent],
   );

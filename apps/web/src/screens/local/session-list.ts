@@ -78,6 +78,8 @@ export type ListedSession = SessionData & {
   containerStopped: boolean;
   // セッションのコンテナ。停止・再開・削除の対象。画面から始めたものでなければ null
   container: ContainerRow | null;
+  // そのコンテナの今の会話か（会話のまだ無いセッションを含む）。停止中なら、再開できるセッションである
+  isCurrent: boolean;
   // キューに実行中の Issue があるか
   queueRunning: boolean;
   // 状態がいつのものかを添える時刻。今の状態なら null
@@ -148,6 +150,7 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
         machine,
         containerStopped,
         container,
+        isCurrent,
         queueRunning: queueIsRunning,
         state: listStateOf(row, { containerStopped, container: isCurrent ? container : null, queueRunning: queueIsRunning, refused: isInputRefused(machine, row.container_id) }),
         asOf: containerStopped ? null : stateAsOf(machine, row, now),
@@ -193,7 +196,7 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       continues: null,
     };
     const facts = { containerStopped: STOPPED_STATES.includes(container.state), container, queueRunning: queueRunning.has(containerKey(container)), refused: false };
-    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, containerStopped: facts.containerStopped, container, queueRunning: facts.queueRunning, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];
+    return [{ ...dataOf(row, new Map(), new Map()), branch, machine, containerStopped: facts.containerStopped, container, isCurrent: true, queueRunning: facts.queueRunning, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];
   });
 }
 

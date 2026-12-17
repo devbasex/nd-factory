@@ -53,6 +53,11 @@ async function runNdf(ndf: CommandRunner, path: string, args: readonly string[],
     return { state: "failed", text: isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった" };
   }
   if (result.code === 0) return { state: "ok", text: null };
+  return { state: result.code === USAGE_ERROR_CODE ? "unusable" : "failed", text: failureOf(result).text };
+}
+
+/** 0 でない終了コードで終わった `ndf` の、原因の種類（読めなければ null）と、人へ見せる理由の文 */
+export function failureOf(result: CommandResult): { kind: string | null; text: string } {
   let failure: z.infer<typeof failureSchema> | undefined;
   try {
     failure = failureSchema.safeParse(JSON.parse(result.stdout)).data;
@@ -61,7 +66,7 @@ async function runNdf(ndf: CommandRunner, path: string, args: readonly string[],
   }
   // 理由の文は訳さずに添える。伏せてから切る（切ってから伏せると、秘密の形が崩れて当たらない）
   const text = failure?.cause?.detail ?? failure?.summary ?? null;
-  return { state: result.code === USAGE_ERROR_CODE ? "unusable" : "failed", text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
+  return { kind: failure?.cause?.kind ?? null, text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
 }
 
 /** セッションのコンテナの中のクローンで、待っている承認。読めないか、知らない版なら null */

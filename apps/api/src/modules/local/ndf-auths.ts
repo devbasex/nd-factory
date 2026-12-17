@@ -1,10 +1,11 @@
 import { authReportsRequest, type AuthReport, type MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
-import { AUTH_LOGIN_TTL_SECONDS, authLoginCodec, authLoginKey, type AuthLoginRow, authStatesCodec, authStatesKey, type AuthStatesRow, machineKey, NDF_AUTHS_MAX, type NdfAuthKind, SEALED_AUTH_KINDS, type SealedCode, type UnusedAuth } from "@nd-factory/contracts/rows/local";
+import { AUTH_LOGIN_TTL_SECONDS, authLoginCodec, authLoginKey, type AuthLoginRow, authStatesCodec, authStatesKey, type AuthStatesRow, NDF_AUTHS_MAX, type NdfAuthKind, SEALED_AUTH_KINDS, type SealedCode, type UnusedAuth } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { machineWrite } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { countActiveContainers } from "./containers.ts";
@@ -143,20 +144,7 @@ const updateHandler: Handler = async (raw, ctx) => {
   const unused = (item.unused ? [...others, auth] : others).slice(-NDF_AUTHS_MAX);
   return {
     result: { ok: true, item: { machine_id: machine.machine_id, unused } },
-    writes: [
-      {
-        table: "local",
-        op: "update",
-        key: machineKey(machine),
-        update: [
-          { kind: "set", path: "unused_auths", value: unused },
-          { kind: "increment", path: "version", by: 1 },
-        ],
-        // ハートビートと並んだら組み直す
-        condition: cond.and(cond.eq("version", machine.version), cond.ne("state", "deleted")),
-        onConflict: "rebuild",
-      },
-    ],
+    writes: machineWrite(machine, [{ kind: "set", path: "unused_auths", value: unused }]),
   };
 };
 

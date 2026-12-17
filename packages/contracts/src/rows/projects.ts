@@ -2,8 +2,10 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
+import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../cloud-federation.ts";
 import { gitBranch, githubRepo, utcDateTime } from "../values.ts";
 import { expireAt, identifier, overwriteRow, type RowKey, seqKey, uuid, versionlessRow } from "./common.ts";
+import { secretDelivery } from "./secrets.ts";
 
 // db-projects の行（プロジェクト・割り当て・リポジトリ・メインの控え・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
 // プロジェクトと割り当ては全体の設計の列のまま
@@ -44,6 +46,13 @@ export const projectRow = overwriteRow(1, {
   gh_token_generation: z.int().min(0),
   // 共有文書の置き場（#860）。プロジェクトのリポジトリの行には足さない。別のチームへ移すと消す
   shared_documents: z.looseObject({ github_repo: githubRepo, installation_id: z.int().min(1) }).optional(),
+  // クラウドの連携の設定（#1019）。前のチームのクラウドを使わせないよう、別のチームへ移すかアーカイブすると消す
+  cloud_federation: z
+    .looseObject({
+      aws: z.looseObject({ role_arn: awsRoleArn, delivery: secretDelivery }).optional(),
+      gcp: z.looseObject({ provider: gcpProvider, service_account: gcpServiceAccount.optional(), delivery: secretDelivery }).optional(),
+    })
+    .optional(),
   created_at: utcDateTime,
 });
 export type ProjectRow = z.infer<typeof projectRow>;
