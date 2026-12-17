@@ -5,6 +5,7 @@ import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { createByteCache } from "./byte-cache.ts";
 import { issueCandidatesListHandler } from "./candidates.ts";
+import { cloudFederationsUpdateHandler } from "./cloud-federation.ts";
 import { createDocumentHandlers } from "./documents.ts";
 import { executionSettingsGetHandler, executionSettingsUpdateHandler } from "./execution-settings.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
@@ -18,7 +19,7 @@ import { sharedDocumentPlacesUpdateHandler } from "./shared-document-place.ts";
 import { createThemeHandlers } from "./themes.ts";
 import { workRepositoriesCreateHandler } from "./work-repository.ts";
 
-// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューアと共有文書）・F43（仕事のリポジトリとテーマ）と、F17 の実行の場所の設定の操作のハンドラーを組む
+// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューアと共有文書）・F43（仕事のリポジトリとテーマ）・F44 のクラウドの連携と、F17 の実行の場所の設定の操作のハンドラーを組む
 
 const CACHE_BYTES = 32 * 1024 * 1024;
 
@@ -31,6 +32,8 @@ export type ProjectModuleDeps = {
   readonly visibleProjects: (principal: Principal) => Promise<readonly ProjectId[]>;
   // リポジトリが非公開と確かめられたときだけ真
   readonly isPrivateRepository: PrivateRepositoryCheck;
+  // クラウドの 1 時間の証明の発行者の URL。設定のファイルに cloud_federation を書かない設置では無い
+  readonly cloudIssuer?: string;
   readonly log?: Logger;
 };
 
@@ -45,6 +48,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "projects.create": projectsCreateHandler(deps),
     "projects.update": projectsUpdateHandler(deps),
     "shared_document_places.update": sharedDocumentPlacesUpdateHandler(deps),
+    "cloud_federations.update": cloudFederationsUpdateHandler(deps),
     "github_installations.list": installationsListHandler(deps),
     "github_installations.start": installationsStartHandler(deps),
     "github_installations.verify": installationsVerifyHandler(deps),

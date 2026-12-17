@@ -3,6 +3,7 @@ import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
 import type { ListRow, RouteClient, RouteReply } from "../../app/operations.ts";
 import type { NdfAuths } from "../me-ndf-auths.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type SetupProgress, setupActive, setupProgress } from "./setup-steps.ts";
 
 // セットアップ（R18）のステップを決める値の読み出し。枠の一覧と同じく、ログインの間に 1 つだけ置き、左の列・最初の画面（R2）・R18 が同じ値を使う。
@@ -36,14 +37,11 @@ function useFinishedOnce(device: ScreenDevice | null, opening: boolean, sessions
   const [read, setRead] = useState<{ device: ScreenDevice; done: boolean } | null>(null);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("setup-done", STATE_TARGET).then(
-      (found) => alive && setRead({ device, done: found.kind === "value" }),
-      () => alive && setRead({ device, done: false }),
+    return untilCleanup(
+      device.readSnapshot("setup-done", STATE_TARGET),
+      (found) => setRead({ device, done: found.kind === "value" }),
+      () => setRead({ device, done: false }),
     );
-    return () => {
-      alive = false;
-    };
   }, [device]);
   // 自分のセッションを一度でも読めたら、終えた印を置く
   const seen = sessions !== null && sessions > 0;
@@ -95,32 +93,22 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
   const machineKey = (machines ?? []).map((m) => m.machine_id).join(",");
   useEffect(() => {
     if (!reading || !online || ownedKey === null) return;
-    let alive = true;
-    void Promise.all(
-      idsOf(ownedKey).map(async (team_id) => {
-        const reply = await client.call("github_installations.list", [{ team_id }]);
-        const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-        return first?.ok === true ? first.items : [];
-      }),
-    ).then(
-      (lists) => alive && setInstallations(lists.flat()),
+    return untilCleanup(
+      Promise.all(
+        idsOf(ownedKey).map(async (team_id) => {
+          const reply = await client.call("github_installations.list", [{ team_id }]);
+          const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+          return first?.ok === true ? first.items : [];
+        }),
+      ),
+      (lists) => setInstallations(lists.flat()),
       // 読めなければ、導入は無いものとして GitHub との接続を勧める
-      () => alive && setInstallations([]),
+      () => setInstallations([]),
     );
-    return () => {
-      alive = false;
-    };
   }, [client, reading, online, ownedKey, asked, location]);
   useEffect(() => {
     if (!reading || !online) return;
-    let alive = true;
-    void readNdfAuths(client, idsOf(machineKey)).then(
-      (read) => alive && setAuths(read),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(readNdfAuths(client, idsOf(machineKey)), setAuths);
   }, [client, reading, online, machineKey, asked, location]);
   const progress = useMemo(
     () => (reading ? setupProgress({ teams, installations, machines, auths, sessions }) : null),

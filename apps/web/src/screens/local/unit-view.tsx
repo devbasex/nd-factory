@@ -5,10 +5,12 @@ import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
+import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { LinkedText } from "./question-option.tsx";
-import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolOutput } from "./tool-view.tsx";
+import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolGroupCard, ToolOutput } from "./tool-view.tsx";
 
 // 表示単位 1 つの描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
 // HTML の文字列を作らず、すべて React の要素として描く。文は文字（pre-wrap）か、構文木の許した節だけの Markdown で出す
@@ -32,14 +34,7 @@ function SourceView({ source, sources }: { source: SourceRef; sources: SourceLoa
   const [lines, setLines] = useState<readonly string[] | null | undefined>(undefined);
   useEffect(() => {
     if (!open) return;
-    let alive = true;
-    sources.load(source).then(
-      (found) => alive && setLines(found),
-      () => alive && setLines(null),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(sources.load(source), setLines, () => setLines(null));
   }, [open, source, sources]);
   return (
     <div className="nd-source">
@@ -113,9 +108,17 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
         </>
       );
     case "assistant": {
-      const asks = unit.blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
+      const asks = unit.asks ?? unit.blocks.some(isQuestionCall);
       return unit.blocks.map((block, i) => <Block key={i} block={block} images={images} subagents={subagents} asks={asks} />);
     }
+    case "tool_group":
+      return (
+        <ToolGroupCard units={unit.units}>
+          {unit.units.map((inner) => (
+            <UnitView key={inner.key} unit={inner} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
+          ))}
+        </ToolGroupCard>
+      );
     case "tool_result":
       return <ToolOutput result={unit.result} images={images} />;
     case "command":
@@ -219,9 +222,9 @@ function copyTextOf(unit: DisplayUnit): string | null {
 
 // 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・中継が送った文）。時刻と元の行は、開いたときだけ出す
 function isQuiet(unit: DisplayUnit): boolean {
-  if (unit.kind === "internal" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
+  if (unit.kind === "internal" || unit.kind === "tool_group" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
   if (unit.kind !== "assistant") return false;
-  const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && block.name !== "AskUserQuestion"));
+  const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && !isQuestionCall(block)));
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");
 }
 

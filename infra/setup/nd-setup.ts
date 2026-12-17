@@ -2,10 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs as parseNodeArgs } from "node:util";
 import { EXIT } from "@nd-factory/contracts/exit-codes";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { assemblyDigest } from "../lib/assembly-digest.ts";
+import { readOptions } from "../lib/command-options.ts";
 import {
   STACK_KEYS,
   type StackKey,
@@ -103,23 +103,14 @@ function usage(message: string): UsageError {
 export function parseArgs(argv: string[]): DiffArgs | DeployArgs | UsageError {
   const [sub, ...rest] = argv;
   if (sub === "diff") {
-    let values;
-    try {
-      ({ values } = parseNodeArgs({
-        args: rest,
-        strict: true,
-        allowPositionals: false,
-        options: {
-          profile: { type: "string" },
-          settings: { type: "string" },
-          out: { type: "string" },
-          stack: { type: "string", multiple: true },
-        },
-      }));
-    } catch (e) {
-      return usage((e as Error).message);
-    }
-    const { profile, settings, out, stack } = values;
+    const read = readOptions(rest, {
+      profile: { type: "string" },
+      settings: { type: "string" },
+      out: { type: "string" },
+      stack: { type: "string", multiple: true },
+    });
+    if (!read.ok) return usage(read.message);
+    const { profile, settings, out, stack } = read.values;
     if (!profile || !settings || !out) return usage("diff には --profile・--settings・--out が要る");
     if (stack === undefined) return { kind: "diff", profile, settings, out, stacks: null };
     const bad = stack.filter((k) => !isStackKey(k));
@@ -130,22 +121,13 @@ export function parseArgs(argv: string[]): DiffArgs | DeployArgs | UsageError {
     if (rest.some((a) => a === "--stack" || a.startsWith("--stack="))) {
       return usage("deploy は --stack を受けない。反映するスタックは diff で選んだ一覧に従う");
     }
-    let values;
-    try {
-      ({ values } = parseNodeArgs({
-        args: rest,
-        strict: true,
-        allowPositionals: false,
-        options: {
-          profile: { type: "string" },
-          assembly: { type: "string" },
-          confirm: { type: "string" },
-        },
-      }));
-    } catch (e) {
-      return usage((e as Error).message);
-    }
-    const { profile, assembly, confirm } = values;
+    const read = readOptions(rest, {
+      profile: { type: "string" },
+      assembly: { type: "string" },
+      confirm: { type: "string" },
+    });
+    if (!read.ok) return usage(read.message);
+    const { profile, assembly, confirm } = read.values;
     if (!profile || !assembly || !confirm) return usage("deploy には --profile・--assembly・--confirm が要る");
     return { kind: "deploy", profile, assembly, confirm };
   }

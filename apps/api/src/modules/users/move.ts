@@ -24,9 +24,9 @@ const usersRow =
     return "other";
   };
 
-// db-local: マシン・登録の途中・接続・削除待ちは PC。マシンの数と最終閲覧時刻は中身を持たないので止めない
+// db-local: マシン・登録の途中・接続・削除待ちは PC。マシンの数・短いセッション ID の採番・最終閲覧時刻は中身を持たないので止めない
 const localRow: Classify = (sk) => {
-  if (sk === "MACHINE_COUNT" || sk === "LOCAL_READ") return null;
+  if (sk === "MACHINE_COUNT" || sk === "SESSION_NUMBER" || sk === "LOCAL_READ") return null;
   if (sk.startsWith("MACHINE#") || sk.startsWith("REGISTRATION#") || sk.startsWith("CONNECTION#") || sk === "PURGE_USER") return "machines";
   return "other";
 };

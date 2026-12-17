@@ -193,6 +193,9 @@
     },
     "ndfSettings": {
       "title": "NDF settings"
+    },
+    "pastSessions": {
+      "title": "Past sessions"
     }
   },
   "state": {
@@ -300,6 +303,7 @@
       "repository_already_added": "This repository is already added",
       "organizers_not_ended": "The project cannot be archived while organizers are active. End them first",
       "github_app_unconfigured": "This service has no GitHub App configured. Ask the operator to set it up",
+      "cloud_federation_unconfigured": "This service has no cloud federation configured. Ask the operator to set it up",
       "github_flow_invalid": "Connecting the GitHub App is no longer valid. Start again",
       "github_code_rejected": "The confirmation on GitHub has expired. Start again",
       "github_installation_not_visible": "Your GitHub account cannot see any installation. Install the GitHub App and start again",
@@ -1722,6 +1726,27 @@
       "refused": "“{{repository}}” cannot be registered because it is the location for shared documents of {{project}}. Choose another repository, or change the location for shared documents in the project settings",
       "refusedUnknown": "The chosen repositories ({{repositories}}) include a location for shared documents, so they cannot be registered. Choose another repository, or change the location for shared documents in the project settings",
       "open": "Open the settings of “{{project}}”"
+    },
+    "cloudFederation": {
+      "title": "Cloud federation",
+      "lead": "Lets sessions use your own AWS or Google Cloud without stored keys. Only a token that expires in one hour is passed. Changes apply the next time a session starts or resumes",
+      "risk": "The AI and code in a session can use every permission of the role set here. Start with read-only access",
+      "none": "Not set",
+      "clouds": {
+        "aws": "AWS",
+        "gcp": "Google Cloud"
+      },
+      "guide": "How to prepare your cloud",
+      "guides": {
+        "aws": "Run these commands in order in your AWS account. Replace <…> with your own values. Enter the ARN printed by the second command in the field below",
+        "gcp": "Run these commands in order in Google Cloud. Replace <…> with your own values. Enter the name printed by the last command in the field below"
+      },
+      "save": "Save",
+      "remove": "Remove",
+      "saved": "Saved the cloud federation",
+      "removed": "Removed the cloud federation",
+      "removeNote": "Removing this keeps the role and trust settings in your cloud. Delete them there if you no longer need them",
+      "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain"
     }
   },
   "fields": {
@@ -2223,6 +2248,30 @@
         "required": "Choose a repository",
         "invalid": "Choose the repository again"
       }
+    },
+    "cloud_federations_update": {
+      "role_arn": {
+        "label": "Role ARN",
+        "required": "Enter the role ARN",
+        "tooLong": "The role ARN is too long",
+        "invalid": "Enter a role ARN that starts with arn:aws:iam::"
+      },
+      "provider": {
+        "label": "Provider name",
+        "required": "Enter the provider name",
+        "tooLong": "The provider name is too long",
+        "invalid": "Enter a name that starts with //iam.googleapis.com/projects/ and uses the project number"
+      },
+      "service_account": {
+        "label": "Service account (optional)",
+        "tooLong": "The service account is too long",
+        "invalid": "Enter the email address of a service account"
+      },
+      "delivery": {
+        "label": "When to pass",
+        "required": "Choose when to pass it",
+        "invalid": "Choose when to pass it again"
+      }
     }
   },
   "write": {
@@ -2296,6 +2345,10 @@
       "toolOk": "Succeeded",
       "toolError": "Error",
       "toolWaiting": "Waiting for the result",
+      "toolGroup": "Tool calls: {{count}} ({{tools}})",
+      "toolGroupSeparator": ", ",
+      "toolGroupRunning": "Running",
+      "toolGroupFailed": "{{count}} failed",
       "toolInput": "Input",
       "toolResult": "Result",
       "editBefore": "Before",
@@ -2389,7 +2442,8 @@
       "pastEmpty": "There are no ended conversations in the same place",
       "pastFailed": "Could not load past conversations",
       "terminal": "Terminal",
-      "terminalAttach": "Run this command in a terminal on the machine to attach to this session. To detach, press Ctrl+B and then D",
+      "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
+      "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
       "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
       "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
       "stopped": "Stopped"
@@ -2462,7 +2516,14 @@
       "otherAttention_other": "{{count}} other sessions need attention",
       "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
       "unassigned_other": "{{count}} sessions with no known team are listed under \"All teams\"",
-      "showAll": "Show all teams"
+      "showAll": "Show all teams",
+      "past": "{{title}} ({{count}})",
+      "unsaved_one": "{{count}} with unsaved changes",
+      "unsaved_other": "{{count}} with unsaved changes",
+      "pin": "Pin to the left pane",
+      "unpin": "Unpin",
+      "pinned": "Pinned",
+      "remove": "Hide from the left pane"
     },
     "start": {
       "title": "New session",
@@ -2878,7 +2939,7 @@
         "deleting": "Checking for unsaved changes and deleting"
       },
       "unsaved": {
-        "kept": "Not deleted because there are unsaved changes. To delete, press “Delete” again and check the counts.",
+        "kept": "There are unsaved changes. To delete, press “Delete” and check the counts.",
         "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
@@ -2919,6 +2980,40 @@
         "disconnected": "Disconnected",
         "done": "Finished working"
       }
+    },
+    "past": {
+      "note": "All stopped sessions are listed here. You can select and delete sessions that can be resumed. Other conversation records disappear 30 days after the last update. Sessions cannot be selected while their machine is offline or cannot take requests.",
+      "search": "Search by name, machine, branch, and more",
+      "filter": {
+        "label": "Filter",
+        "all": "All ({{count}})",
+        "resumable": "Sessions you can resume ({{count}})",
+        "unsaved": "With unsaved changes ({{count}})",
+        "record": "Conversation records you cannot resume ({{count}})",
+        "outside": "Conversations in other containers and on machines ({{count}})"
+      },
+      "noMatch": "No matching sessions",
+      "select": "Select {{name}}",
+      "selectAll": "Select everything shown that can be deleted ({{count}})",
+      "delete": "Delete selected sessions ({{count}})",
+      "sending": "Requesting deletion",
+      "sent": "Deletions requested: {{count}}. Sessions found to have unsaved changes are kept and marked.",
+      "notSent": "Deletions that could not be requested: {{count}}. Delete them again.",
+      "confirm": {
+        "title": "Delete selected sessions? ({{count}})",
+        "body": "This deletes the containers and the work in them, and cannot be undone. A session whose unsaved changes differ from the counts shown here is kept.",
+        "unsaved": "Sessions with unsaved changes that will also be deleted: {{count}}. The following changes will be lost."
+      }
+    },
+    "rename": {
+      "menu": "Name",
+      "label": "Session name",
+      "save": "Save name",
+      "auto": "Use automatic title",
+      "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
+      "saved": "Name changed",
+      "automatic": "Switched back to the automatic title",
+      "copyShortId": "Copy short session ID {{id}}"
     }
   },
   "externalLink": {

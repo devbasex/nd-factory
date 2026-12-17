@@ -18,6 +18,7 @@ import { scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
 import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
 
@@ -54,20 +55,14 @@ function useLastPlace(io: ScreenIo, opening: boolean): string | null | undefined
   const [last, setLast] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (device === null) return;
-    let alive = true;
-    const done = (value: string | null) => {
-      if (alive) setLast(value);
-    };
-    void device.readSnapshot("last-conversation", STATE_TARGET).then(
+    return untilCleanup(
+      device.readSnapshot("last-conversation", STATE_TARGET),
       (found) => {
         const value = found.kind === "value" ? (found.value as { machine_id?: unknown; container_id?: unknown } | null) : null;
-        done(typeof value?.machine_id === "string" && typeof value.container_id === "string" ? `${value.machine_id}/${value.container_id}` : null);
+        setLast(typeof value?.machine_id === "string" && typeof value.container_id === "string" ? `${value.machine_id}/${value.container_id}` : null);
       },
-      () => done(null),
+      () => setLast(null),
     );
-    return () => {
-      alive = false;
-    };
   }, [device]);
   if (device === null) return opening ? undefined : null;
   return last;

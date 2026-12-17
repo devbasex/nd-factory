@@ -62,9 +62,16 @@ const httpStage = (b: Built): CfnResource => {
   return found[0]![1];
 };
 
-// 公開の端点の関数の役割のインラインの方針の文
-function cloudStatements(b: Built): Statement[] {
-  const role = (cloudFunction(b)[1].Properties?.Role as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+function functionNamed(b: Built, name: string): CfnResource {
+  const found = ofType(b, "AWS::Lambda::Function").filter(([, r]) => r.Properties?.FunctionName === name);
+  expect(found, name).toHaveLength(1);
+  return found[0]![1];
+}
+const variablesOf = (fn: CfnResource) => (fn.Properties?.Environment as { Variables: Record<string, unknown> }).Variables;
+
+// 関数の役割のインラインの方針の文。既定は公開の端点の関数
+function cloudStatements(b: Built, fn: CfnResource = cloudFunction(b)[1]): Statement[] {
+  const role = (fn.Properties?.Role as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
   return ofType(b, "AWS::IAM::Policy")
     .filter(([, r]) => json(r.Properties?.Roles).includes(`"${role}"`))
     .flatMap(([, r]) => (r.Properties?.PolicyDocument as { Statement: Statement[] }).Statement);
@@ -79,6 +86,8 @@ describe("AppStack の cloud_federation の無い設置（#1018 の受け入れ�
     expect(cloudKeys(b)).toEqual([]);
     expect(ofType(b, "AWS::Lambda::Function").map(([, r]) => r.Properties?.FunctionName)).not.toContain("acme-test-cloud-oidc");
     expect(cloudRoutes(b)).toEqual([]);
+    // どの関数にも、発行者と署名の環境変数を渡さない
+    expect(json(b.resources)).not.toContain("CLOUD_OIDC_ISSUER");
     const github = settings.login.github ? Object.fromEntries(GITHUB_ROUTES.map((key) => [key, THROTTLE])) : undefined;
     expect(httpStage(b).Properties?.RouteSettings).toEqual(github);
   });
@@ -87,9 +96,9 @@ describe("AppStack の cloud_federation の無い設置（#1018 の受け入れ�
     const before = build(withGithub(BASE_SETTINGS)).resources;
     const after = build(withCloud(withGithub(BASE_SETTINGS), { signing_keys: ["k1"], active_signing_key: "k1" })).resources;
     expect(Object.keys(before).filter((id) => !(id in after))).toEqual([]);
-    // 中身が変わるのは、経路の設定を足す API のステージだけ
+    // 中身が変わるのは、経路の設定を足す API のステージと、環境変数か権限を足す 2 つの API の関数だけ
     const changed = Object.keys(before).filter((id) => json(before[id]) !== json(after[id]));
-    expect(changed.map((id) => before[id]!.Type)).toEqual(["AWS::ApiGatewayV2::Stage"]);
+    expect(changed.map((id) => before[id]!.Type).sort()).toEqual(["AWS::ApiGatewayV2::Stage", "AWS::IAM::Policy", "AWS::Lambda::Function", "AWS::Lambda::Function"]);
   });
 });
 
@@ -116,6 +125,17 @@ describe("AppStack の cloud_federation のある設置", () => {
     const statements = cloudStatements(b);
     expect(statements.flatMap((s) => [s.Action].flat())).toEqual(["kms:GetPublicKey"]);
     expect(json(statements[0]?.Resource)).toContain(cloudKey(b, "k1"));
+  });
+
+  it("証明に署名するのはマシンの API の関数だけで、api-fn には発行者の URL だけを渡す", () => {
+    const machine = functionNamed(b, "acme-test-machine-api");
+    expect(variablesOf(machine)).toMatchObject({ CLOUD_OIDC_ISSUER: variablesOf(cloudFunction(b)[1]).CLOUD_OIDC_ISSUER, CLOUD_ACTIVE_SIGNING_KEY: "k1" });
+    const keyId = cloudKey(b, "k1");
+    const onKey = (fn: CfnResource) => cloudStatements(b, fn).filter((s) => json(s.Resource).includes(keyId));
+    expect(onKey(machine).flatMap((s) => s.Action)).toEqual(["kms:Sign", "kms:GetPublicKey"]);
+    const user = functionNamed(b, "acme-test-api-fn");
+    expect(Object.keys(variablesOf(user)).filter((name) => name.startsWith("CLOUD_"))).toEqual(["CLOUD_OIDC_ISSUER"]);
+    expect(onKey(user)).toEqual([]);
   });
 
   it("2 つの経路が公開の端点の関数へつながり、認可が付かない", () => {
@@ -150,6 +170,10 @@ describe("AppStack の cloud_federation の枠が 2 つ", () => {
     const resources = json(cloudStatements(two).map((s) => s.Resource));
     expect(resources).toContain(cloudKey(two, "k1"));
     expect(resources).toContain(cloudKey(two, "k2"));
+    // マシンの API の関数が署名できるのは、今の枠のキーだけ
+    const machine = json(cloudStatements(two, functionNamed(two, "acme-test-machine-api")).map((s) => s.Resource));
+    expect(machine).toContain(cloudKey(two, "k2"));
+    expect(machine).not.toContain(cloudKey(two, "k1"));
     const one = build(withCloud(BASE_SETTINGS, { signing_keys: ["k1"], active_signing_key: "k1" }));
     expect(cloudKey(one, "k1")).toBe(cloudKey(two, "k1"));
   });

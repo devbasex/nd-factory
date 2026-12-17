@@ -281,7 +281,7 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     const projectId = await w.created(["acme/repo-1"]);
     const rows = w.table.transactions.at(-2)!.concat(w.table.transactions.at(-1)!).filter((i) => i.table === "projects" && i.op === "put").map((i) => i.key.sk?.split("#")[0]);
     expect(rows.sort()).toEqual(["ASSIGN", "PRIMARY", "PROJECT", "REPO", "REPO"]);
-    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null } });
+    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null, cloud_federation: null } });
     const repositories = (await w.one(human(MEMBER), "repositories.list", { project_id: projectId })).items;
     expect(repositories.map((r) => [r.github_repo, r.primary]).sort()).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
     expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web", shared_document_repository: null }], next_cursor: null });

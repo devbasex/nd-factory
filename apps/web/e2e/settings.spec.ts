@@ -827,7 +827,7 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
 // 長い名前のリポジトリでも、横にはみ出さないことを確かめる（#860）。幅は project の 360・768・1280 px
 test("共有文書の置き場は、非公開のリポジトリだけを、GitHub で読める人の数を見てから決め、外せる。はみ出さない（#860）", async ({ page }) => {
   const place = `acme/${"shared-documents-".repeat(4)}a`;
-  const project = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null as string | null };
+  const project = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null as string | null, cloud_federation: null };
   await stubNetwork(page, {
     loginReady: true,
     finishLogin: true,

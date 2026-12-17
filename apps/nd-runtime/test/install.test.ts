@@ -758,6 +758,30 @@ describe("PC の Claude Code の設定（settings.json）", () => {
   });
 });
 
+// 現状固定: 始められないときと、やめたときの文
+describe("installCommand と uninstallCommand の、何もしないで終わるとき", () => {
+  const COMMANDS = [
+    ["install", (io: Io) => installCommand({ yes: false }, io)],
+    ["uninstall", (io: Io) => uninstallCommand({ yes: false, purge: false }, io)],
+  ] as const;
+
+  it.each(COMMANDS)("%s: 対応していない OS なら、理由を出して終了コード 1", async (_name, run) => {
+    const f = fakeIo();
+    expect(await run({ ...f.io, platform: "win32" })).toBe(1);
+    expect(f.err).toEqual(["対応していない OS です: win32"]);
+    expect(real(f.calls)).toEqual([]);
+  });
+
+  it.each(COMMANDS)("%s: 確認を受けなければ、キャンセルしたと出す", async (name, run) => {
+    await writeState(stateDirOf(), registered);
+    if (name === "uninstall") await installCommand({ yes: true }, fakeIo().io);
+    const f = fakeIo({ answers: ["n"] });
+    expect(await run(f.io)).toBe(1);
+    expect(f.out.at(-1)).toBe("キャンセルしました。何も変更していません");
+    expect(real(f.calls)).toEqual([]);
+  });
+});
+
 describe("uninstallCommand", () => {
   async function installed(): Promise<void> {
     await writeState(stateDirOf(), registered);
