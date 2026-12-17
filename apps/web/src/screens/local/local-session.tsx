@@ -92,6 +92,7 @@ function unitLabelKey(unit: DisplayUnit): "human" | "assistant" | "tool" | "syst
       return "human";
     case "assistant":
       return "assistant";
+    case "tool_group":
     case "tool_result":
       return "tool";
     case "system":
@@ -120,7 +121,8 @@ export function markOf(unit: DisplayUnit): string {
 function followKeyOf(units: readonly DisplayUnit[]): string | null {
   const last = units.at(-1);
   if (last === undefined) return null;
-  const size = last.kind === "assistant" ? last.blocks.length + last.blocks.filter((b) => b.type === "tool_use" && b.result !== null).length : 0;
+  const blocks = last.kind === "assistant" ? last.blocks : last.kind === "tool_group" ? last.units.flatMap((unit) => unit.blocks) : [];
+  const size = blocks.length + blocks.filter((b) => b.type === "tool_use" && b.result !== null).length;
   return `${units.length}:${last.key}:${size}`;
 }
 
