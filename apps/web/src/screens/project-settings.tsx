@@ -23,6 +23,7 @@ import { availableRepositories, installationsSpec } from "./project-new-github.t
 import { SecretList } from "./secrets.tsx";
 import { PaneHeading } from "./settings/settings-pane.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
+import { isPlaceRefusal, PlaceList, PlaceRefusal, projectNames, useDocumentPlaces } from "./shared/document-places.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -186,7 +187,13 @@ function AddRepository({
   const online = io.online();
   const spec = useMemo(() => installationsSpec(project.team_id, returnTo), [project.team_id, returnTo]);
   const installations = useScreenRead(spec, client, io);
-  const [repo, setRepo] = useState("");
+  const places = useDocumentPlaces(client, io, returnTo, action);
+  const isPlace = (repository: string) => places.projectsOf(repository).length > 0;
+  const [chosen, setRepo] = useState("");
+  // 選んだ後に共有文書の置き場になったものは、選んでいないものとして扱う
+  const repo = isPlace(chosen) ? "" : chosen;
+  // 最後に送ったリポジトリ。断られた理由に名前を出す
+  const [sent, setSent] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   useUnsaved(repo !== "");
   const candidates =
@@ -202,15 +209,26 @@ function AddRepository({
       return;
     }
     setErrors({});
+    setSent(repo);
     action.run("repositories.add", values, { ids: { project_id: project.project_id } }, "screens.projectSettings.states.added", () => setRepo(""));
   };
 
-  if (installations.kind === "loading") return null;
-  if (candidates === null) return <p className="nd-note">{t("screens.projectSettings.items.unread")}</p>;
-  if (candidates.length === 0) {
+  if (installations.kind === "loading" || places.loading) return null;
+  const refusal = <PlaceRefusal repositories={[sent]} places={places} />;
+  if (candidates === null) {
+    return (
+      <>
+        {refusal}
+        <p className="nd-note">{t("screens.projectSettings.items.unread")}</p>
+      </>
+    );
+  }
+  if (candidates.every(isPlace)) {
     return (
       <div data-part="no-candidates">
-        <p className="nd-note">{t("screens.projectSettings.empty.candidates")}</p>
+        {refusal}
+        <p className="nd-note">{t(candidates.length === 0 ? "screens.projectSettings.empty.candidates" : "screens.projectSettings.empty.places")}</p>
+        {candidates.length === 0 ? null : <PlaceList repositories={candidates} places={places} />}
         <Link className="nd-link-block" to={githubSettingsPath(project.team_id)}>
           {t("screens.projectNew.actions.addRepositories")}
         </Link>
@@ -219,10 +237,11 @@ function AddRepository({
   }
   return (
     <div data-part="add">
+      {refusal}
       <SelectField
         label={t("fields.repositories_add.github_repo.label")}
         value={repo}
-        options={[{ value: "", label: "—" }, ...candidates.map((c) => ({ value: c, label: c }))]}
+        options={[{ value: "", label: "—" }, ...candidates.map((c) => (isPlace(c) ? { value: c, label: `${c} ・ ${t("screens.documentPlaces.of", { project: projectNames(places.projectsOf(c)) })}`, disabled: true } : { value: c, label: c }))]}
         onChange={setRepo}
       />
       {errors["github_repo"] === undefined ? null : (
@@ -544,7 +563,8 @@ export function ProjectSettingsScreen({ client, io, frame, params, onChanged }: 
             {t("screens.projectSettings.states.created")}
           </p>
         ) : null}
-        <ActionNotes action={action} online={online} />
+        {/* 共有文書の置き場だからと断られた理由は、リポジトリを追加する欄が対象と次の操作を添えて出す */}
+        {isPlaceRefusal(action) ? null : <ActionNotes action={action} online={online} />}
         <NameSection key={`${project.project_id}:${project.version}`} project={project} owner={owner} action={action} online={online} />
         <RepositoriesSection project={project} repositories={detail.repositories} owner={owner} action={action} client={client} io={io} returnTo={returnTo} />
         <SharedDocumentsSection project={project} repositories={detail.repositories} owner={owner} action={action} client={client} io={io} returnTo={returnTo} />

@@ -19,6 +19,7 @@ covers:
   - "apps/web/src/app/allowed-domains.ts"
   - "apps/web/src/app/github-flow.ts"
   - "apps/web/src/screens/project-new-github.tsx"
+  - "apps/web/src/screens/shared/document-places.tsx"
   - "apps/web/src/screens/shared/private-repository.tsx"
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/team-create.tsx"
@@ -39,7 +40,7 @@ covers:
 | プロジェクト | `modules/projects/` | プロジェクトを作る・リポジトリを登録する・GitHub App の導入を結ぶ・[共有文書の置き場](#共有文書の置き場)を決める・割り当てを移す・プロジェクトを永久にアーカイブする |
 | 利用者 | `modules/users/` の一部 | 設定を読む・変える |
 | 許可されたドメイン | `modules/allowed-domains/`・`app/allowed-domains.ts`・`screens/me-allowed-domains.tsx` | 登録の一覧・追加・削除と、ログインの間の読み出し。照合は contracts の `allowed-domain.ts`、開き方は `ui/external-link.ts` が持つ |
-| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx`・`screens/project-new-github.tsx`・`screens/shared/private-repository.tsx` | 設定の「チーム」と「アカウント」の区分、チームを作るダイアログ、導入を結ぶ欄、非公開リポジトリを 1 つ選ぶ欄（仕事のリポジトリと共有文書の置き場で使う） |
+| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx`・`screens/project-new-github.tsx`・`screens/shared/private-repository.tsx`・`screens/shared/document-places.tsx` | 設定の「チーム」と「アカウント」の区分、チームを作るダイアログ、導入を結ぶ欄、非公開リポジトリを 1 つ選ぶ欄（仕事のリポジトリと共有文書の置き場で使う）、共有文書の置き場を選べない理由と断られた理由の部品 |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
 
@@ -176,6 +177,9 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | 選べるもの | 本人が結んだ導入で許したリポジトリ（409 `repository_not_allowed`）のうち、サーバーが GitHub に聞いて `private` と確かめたもの（409 `repository_not_private`） |
 | 選べないもの | 本人の仕事のリポジトリ（409 `repository_is_work`）と、本人に見えるプロジェクトに登録したもの（409 `repository_in_project`）。ほかのプロジェクトの置き場は選べる。1 つのリポジトリを、フォルダを分けて複数のプロジェクトで使うためである |
 | 逆の向き | 本人に見えるプロジェクトの置き場を、プロジェクトのリポジトリにも仕事のリポジトリにも登録できない（409 `repository_is_document_place`）。見えないプロジェクトの置き場かどうかは答えない |
+| 登録の前の知らせ | プロジェクトを作る欄とサブを追加する欄は、見える置き場を、チームが違っても「（プロジェクトの名前）の共有文書の置き場」と添えて選べなくする。押してから断られると、どのプロジェクトの設定を変えればよいか分からないためである。置き場の名前は `projects.list` が返す。プロジェクトごとに読まずに済む。選べるものが無いときの出し方は [設定](web-screens.md#設定) にある |
+| 画面を開いた後に置き場になったとき | サーバーが断る。画面は置き場を読み直し、どのリポジトリがどのプロジェクトの置き場かと、その設定へのリンクを出す。置き場になったものは選びから外し、ほかの入力は残す |
+| 置き場を読めないとき | 置き場が無いものとして選ばせる。登録できるかはサーバーが決めるので、読めないことで作成を止めない。断られたら、送ったリポジトリの名前をすべて挙げる |
 | 並んだ要求 | プロジェクトの行の版を条件にする。同じプロジェクトへのリポジトリの登録も同じ版を上げるので、片方だけが通る |
 | 移したとき | 受け入れの書き込みで空に戻す。前のチームの文書を、新しいチームに黙って見せない。移すときの確認にも出す。GitHub の文書は残る |
 | 画面 | 設定の「チーム」の「プロジェクト」で開く、プロジェクトの設定に置く。メンバーには置き場の名前だけを出す。非公開でないものと、このプロジェクトに登録したものは、理由を添えて選べなくする。ほかの理由は、サーバーが断ったときに出す |

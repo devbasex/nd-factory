@@ -101,6 +101,8 @@ const handlerOf =
         return list(REPOSITORIES);
       case "github_installations.list":
         return list(INSTALLATIONS);
+      case "projects.list":
+        return list([]);
       case "projects.create":
         return { ok: true, item: { project_id: CREATED, team_id: TEAM_A } };
       default:
@@ -692,6 +694,126 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["閉じる"]);
     click(buttonNamed(host, "閉じる"));
     expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe("/?item=projects");
+  });
+
+  describe("共有文書の置き場にしているリポジトリ（#1064）", () => {
+    const settingsOf = (id: string, team = TEAM_A) => `/t/${team}?item=projects&project=${id}`;
+    const placeOf = (repo: string, id: string, name: string, team_id = TEAM_A) => ({ project_id: id, team_id, name, shared_document_repository: repo });
+    const candidate = (host: HTMLElement, repo: string) => host.querySelector(`[data-candidate="${repo}"]`);
+    const hrefs = (el: Element | null) => [...(el?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
+
+    it("見えるプロジェクトの置き場は、チームが違っても、メインもサブも選べず、プロジェクトの名前を添える", async () => {
+      const { host } = newScreen(handlerOf({ "projects.list": () => list([placeOf("ACME/docs", "prj_a", "acme-web"), placeOf("acme/docs", "prj_b", "acme-lab-web", TEAM_B), placeOf("acme/ui", "prj_c", "acme-ui")]) }));
+      await rowsReady(host);
+      for (const [repo, label] of [["acme/docs", "acme-web ・ acme-lab-web の共有文書の置き場"], ["acme/ui", "acme-ui の共有文書の置き場"]] as const) {
+        expect(radio(host, repo).disabled).toBe(true);
+        expect(sub(host, repo).disabled).toBe(true);
+        expect(candidate(host, repo)?.textContent).toContain(label);
+      }
+      expect(radio(host, "acme/web").disabled).toBe(false);
+      expect(candidate(host, "acme/web")?.textContent).not.toContain("共有文書の置き場");
+    });
+
+    it.each([
+      ["置き場だけ", [], "どれも共有文書の置き場のため、登録できません"],
+      ["置き場とほかのプロジェクトのメインだけ", ["acme/web"], "どれも既にほかのプロジェクトのメインか、共有文書の置き場です"],
+    ])("使えるリポジトリが%sなら、理由と、どのプロジェクトの置き場かと、次に開く所を出す", async (_name, primaries, reason) => {
+      const repositories = ["acme/docs", ...primaries];
+      const { host } = newScreen(
+        handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories }]), "projects.list": () => list([placeOf("acme/docs", "prj_a", "acme-web")]) }),
+        "owner",
+        {},
+        feedOf(primaries),
+      );
+      const empty = () => host.querySelector('[data-state="empty"]');
+      await until(() => expect(empty()?.textContent).toContain(reason));
+      expect(empty()?.querySelector('[data-place="acme/docs"]')?.textContent).toContain("acme-web の共有文書の置き場");
+      expect(hrefs(empty())).toEqual([settingsOf("prj_a"), `/t/${TEAM_A}?item=github`]);
+    });
+
+    it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で出し、選び直して作れる", async () => {
+      let placed = false;
+      const { host, named } = newScreen(
+        handlerOf({
+          "projects.list": () => list(placed ? [placeOf("acme/docs", "prj_a", "acme-web")] : []),
+          "projects.create": (item) => {
+            if (item["primary_repository"] !== "acme/docs") return { ok: true, item: { project_id: CREATED, team_id: TEAM_A } };
+            placed = true;
+            return { ok: false, status: 409, reason: "repository_is_document_place" };
+          },
+        }),
+      );
+      await rowsReady(host);
+      typeName(host, "acme-new");
+      click(radio(host, "acme/docs"));
+      click(buttonNamed(host, "作成"));
+      const alert = () => host.querySelector('[role="alert"]');
+      await until(() => expect(alert()?.textContent).toContain("「acme/docs」は acme-web の共有文書の置き場のため、登録できません"));
+      expect(alert()?.className).toBe("nd-error");
+      expect(hrefs(alert())).toEqual([settingsOf("prj_a")]);
+      expect(radio(host, "acme/docs").checked).toBe(false);
+      click(radio(host, "acme/web"));
+      click(buttonNamed(host, "作成"));
+      await until(() => expect(named("projects.create")).toHaveLength(2));
+      expect(named("projects.create")[1]!.item).toMatchObject({ name: "acme-new", primary_repository: "acme/web" });
+    });
+
+    it("断られた後に置き場を読み直せなくても、送ったリポジトリの名前と、設定を変える場所を出す", async () => {
+      const { host } = newScreen(handlerOf({ "projects.list": () => ({ ok: false, status: 503, reason: "unavailable" }), "projects.create": () => ({ ok: false, status: 409, reason: "repository_is_document_place" }) }));
+      await rowsReady(host);
+      typeName(host, "acme-new");
+      click(radio(host, "acme/docs"));
+      click(sub(host, "acme/ui"));
+      click(buttonNamed(host, "作成"));
+      await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/acme\/docs, acme\/ui.*プロジェクトの設定の「共有文書の置き場」/));
+    });
+
+    it("ほかの理由で断られた文も、誤りの見た目で出す", async () => {
+      const { host } = newScreen(handlerOf({ "projects.create": () => ({ ok: false, status: 409, reason: "repository_is_work" }) }));
+      await rowsReady(host);
+      typeName(host, "acme-new");
+      click(radio(host, "acme/docs"));
+      click(buttonNamed(host, "作成"));
+      await until(() => expect(host.querySelector('[role="alert"]')?.className).toBe("nd-error"));
+    });
+
+    describe("サブを追加する欄", () => {
+      const add = (host: HTMLElement) => section(host, "repositories").querySelector('[data-part="add"]');
+      const option = (host: HTMLElement, repo: string) => add(host)?.querySelector<HTMLOptionElement>(`option[value="${repo}"]`);
+
+      it("ほかのプロジェクトの置き場は選べず、プロジェクトの名前を添える", async () => {
+        const { host } = settingsScreen(handlerOf({ "projects.list": () => list([placeOf("acme/docs", "prj_b", "acme-api")]) }));
+        await until(() => expect(option(host, "acme/docs")?.disabled).toBe(true));
+        expect(option(host, "acme/docs")?.textContent).toContain("acme-api の共有文書の置き場");
+        expect(option(host, "acme/api")?.disabled).toBe(false);
+      });
+
+      it("追加できるものが置き場だけなら、理由と次に開く所を出す", async () => {
+        const { host } = settingsScreen(handlerOf({ "projects.list": () => list([placeOf("acme/docs", "prj_b", "acme-api"), placeOf("acme/api", "prj_b", "acme-api")]) }));
+        const empty = () => section(host, "repositories")?.querySelector('[data-part="no-candidates"]') ?? null;
+        await until(() => expect(empty()?.textContent).toContain("どれも共有文書の置き場です"));
+        expect(hrefs(empty())).toEqual([settingsOf("prj_b"), `/t/${TEAM_A}?item=github`]);
+      });
+
+      it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で 1 か所だけに出す", async () => {
+        let placed = false;
+        const { host } = settingsScreen(
+          handlerOf({
+            "projects.list": () => list(placed ? [placeOf("acme/docs", "prj_b", "acme-api")] : []),
+            "repositories.add": () => ((placed = true), { ok: false, status: 409, reason: "repository_is_document_place" }),
+          }),
+          { device: deviceOf().device },
+        );
+        await until(() => expect(add(host)).not.toBeNull());
+        choose(add(host)?.querySelector("select"), "acme/docs");
+        click(buttonNamed(section(host, "repositories"), "追加"));
+        await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("「acme/docs」は acme-api の共有文書の置き場のため、登録できません"));
+        const alerts = host.querySelectorAll('[role="alert"]');
+        expect(alerts).toHaveLength(1);
+        expect(alerts[0]!.className).toBe("nd-error");
+        expect(hrefs(alerts[0]!)).toEqual([settingsOf("prj_b")]);
+      });
+    });
   });
 
   describe("GitHub App を結ぶ（#259。設定の「チーム」の GitHub との接続）", () => {

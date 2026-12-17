@@ -39,15 +39,21 @@ export function ListState({ rows, emptyKey, unreadKey, children }: ListStateProp
   return <ul className="nd-queue">{children}</ul>;
 }
 
+// 書き込みの結果の文言。拒まれた理由と失敗は、補足でなく誤りの見た目で出す
+export function ActionNote({ action: { note } }: { action: SettingsAction }) {
+  const { t } = useI18n();
+  return note === null ? null : (
+    <p className={note.alert ? "nd-error" : "nd-note"} role={note.alert ? "alert" : "status"} data-part="note">
+      {t(note.key)}
+    </p>
+  );
+}
+
 export function ActionNotes({ action, online }: { action: SettingsAction; online: boolean }) {
   const { t } = useI18n();
   return (
     <>
-      {action.note === null ? null : (
-        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
-          {t(action.note.key)}
-        </p>
-      )}
+      <ActionNote action={action} />
       {action.left === null ? null : (
         <p>
           <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>

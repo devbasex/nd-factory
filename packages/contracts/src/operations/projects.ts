@@ -35,6 +35,9 @@ const projectListRow = z.strictObject({
   project_id: idOf("prj"),
   team_id: idOf("team"),
   name: z.string().min(1),
+  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null。
+  // リポジトリを選ぶ画面が、登録できないものを選ぶ前に示すために読む
+  shared_document_repository: githubRepo.nullable(),
 });
 
 // 割り当てを移す途中の状態（rows/projects.ts の transfer）。画面は移す先と状態だけを読む。
@@ -54,8 +57,6 @@ const projectDetail = z.strictObject({
   version,
   transfer: transferView.nullable(),
   running_sessions: z.int().min(0),
-  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null
-  shared_document_repository: githubRepo.nullable(),
 });
 type ProjectDetail = z.infer<typeof projectDetail>;
 
@@ -302,14 +303,14 @@ export const PROJECT_OPERATIONS = [
         {
           ok: true,
           items: [
-            { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web" },
-            { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api" },
+            { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", shared_document_repository: null },
+            { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", shared_document_repository: null },
           ],
           next_cursor: null,
         },
       ],
-      edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200) }], next_cursor: null }],
-      after: { "projects.create": CREATED_PROJECTS.map(({ project_id, team_id, name }) => ({ project_id, team_id, name })) },
+      edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200), shared_document_repository: `${"o".repeat(39)}/${"r".repeat(100)}` }], next_cursor: null }],
+      after: { "projects.create": CREATED_PROJECTS.map(({ project_id, team_id, name, shared_document_repository }) => ({ project_id, team_id, name, shared_document_repository })) },
     },
   }),
   read("projects.get", ["F4"], {
