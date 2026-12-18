@@ -2,16 +2,16 @@
 
 この文書は `docs/nd-factory/glossary.json` から作る。手で直さない。索引は `docs/nd-factory/glossary.md` にある。
 
-キュー・Issue の実行・実行の場所・推論の手段・進捗の事象
+キュー・Issue の実行・実行の場所・進捗の事象
 
 | 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | SSOT |
 | --- | --- | --- | --- | --- | --- |
 | 実行の場所 | — | Issue の実行を動かす所。手元のマシンだけで、サービスが実行の場所を立てる形は 2026-12-18 に廃した。画面では「実行環境」と出す | — | — | `docs/nd-factory/design.md` |
 | 手元のマシン | — | オーナーが登録し、nd ランタイムがセッションのコンテナを動かす利用者のマシン。画面では「PC」と出し、設定の区分の名前は「所有PC」。サーバーも登録できる | — | — | `docs/nd-factory/design.md` |
-| 推論の手段 | — | 実行の claude が推論を呼ぶ手段。サービスの推論（`managed`）か持ち込みのキー（`byok`）。画面では「モデルの利用方法」と出す | — | — | `docs/nd-factory/design.md` |
+| 推論の手段 | — | 実行の claude が推論を呼ぶ手段（サービスの推論か持ち込みのキー）を選ぶこと。2026-12-18 に廃した。推論は、手元のマシンの持ち主の Claude のログインで行う | — | — | `docs/nd-factory/requirements.md` |
 | 進行テーブルの DB | — | NDF 11 の進行テーブルを置く前提で用意した PostgreSQL。プロジェクトごとに分ける。ndf run は使わず、使い方は NDF が記録を DB に置く形が決まった後に決める | — | — | `docs/nd-factory/design.md` |
-| 持ち込みのキー | — | チームが登録した推論の API キー（`byok`）。値はシークレットにだけ置き、nd-factory の画面と記録には名前だけを出す。画面では「自分の API キー」と出す | — | — | `docs/nd-factory/detail/users-and-teams.md` |
-| 実行の設定 | — | チームが決める、既定の推論の手段と使う持ち込みのキーの組。チームの行に置く。オーガナイザーは、始める時に推論の手段だけを写す。使う持ち込みのキーは写さない | — | — | `docs/nd-factory/detail/users-and-teams.md` |
+| 持ち込みのキー | — | チームが登録した推論の API キー。2026-12-18 に推論の手段とともに廃した。nd-factory は推論のキーを預からない | — | — | `docs/nd-factory/requirements.md` |
+| 実行の設定 | — | チームが決める、既定の推論の手段と使う持ち込みのキーの組。2026-12-18 に推論の手段とともに廃した | — | — | `docs/nd-factory/requirements.md` |
 | 端末キー | — | nd ランタイムが初期化（`nd-runtime init`）か、コマンド 1 つの登録（`nd-runtime setup`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないとき（`--key-storage file` で選んだときを含む）は状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 推論の中継 | — | claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。オーガナイザーの実行と、隔離した実行で使う | — | — | `docs/nd-factory/detail/machine-security.md` |
 | セッションのコンテナ | — | 画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの。画面では、設定した開発コンテナと合わせて「ndfコンテナ」と出す | — | — | `docs/nd-factory/detail/machines.md` |

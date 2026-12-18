@@ -6,7 +6,7 @@ import { overwriteRow, type RowKey } from "./common.ts";
 
 // db-usage の行（費用の記録）。セッションと Issue の組ごとに 1 件を持ち、NDF の累計の額で上書きする（足すと二重になる）
 
-export const usageKind = z.enum(["compute", "inference", "byok_inference", "machine_time"]);
+export const usageKind = z.enum(["compute", "inference", "machine_time"]);
 
 export const usageQuantity = z.strictObject({
   unit: z.enum(["seconds", "tokens_in", "tokens_out", "tokens_cache"]),

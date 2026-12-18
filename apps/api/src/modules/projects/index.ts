@@ -7,7 +7,6 @@ import { createByteCache } from "./byte-cache.ts";
 import { issueCandidatesListHandler } from "./candidates.ts";
 import { cloudFederationsUpdateHandler } from "./cloud-federation.ts";
 import { createDocumentHandlers } from "./documents.ts";
-import { executionSettingsGetHandler, executionSettingsUpdateHandler } from "./execution-settings.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { GithubApp } from "./github-app.ts";
 import { installationsLinkHandler, installationsListHandler, installationsStartHandler, installationsVerifyHandler } from "./installations.ts";
@@ -19,7 +18,7 @@ import { sharedDocumentPlacesUpdateHandler } from "./shared-document-place.ts";
 import { createThemeHandlers } from "./themes.ts";
 import { workRepositoriesCreateHandler } from "./work-repository.ts";
 
-// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューアと共有文書）・F43（仕事のリポジトリとテーマ）・F44 のクラウドの連携と、F17 の実行の場所の設定の操作のハンドラーを組む
+// プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューアと共有文書）・F43（仕事のリポジトリとテーマ）・F44 のクラウドの連携の操作のハンドラーを組む
 
 const CACHE_BYTES = 32 * 1024 * 1024;
 
@@ -67,7 +66,5 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     ...withSharedDocuments(deps, cache, createDocumentHandlers(deps, cache)),
     "work_repositories.create": workRepositoriesCreateHandler(deps),
     ...createThemeHandlers(deps, cache),
-    "execution_settings.get": executionSettingsGetHandler,
-    "execution_settings.update": executionSettingsUpdateHandler,
   };
 }

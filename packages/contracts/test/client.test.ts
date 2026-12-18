@@ -1241,7 +1241,7 @@ describe("pickDummy", () => {
     expect(Object.keys(secretRecord).sort()).toEqual(["fingerprint", "result"]);
     const again = pickDummy(doc("fixture_reviews.answer"), secret, answerItem("approved"), pickOf({ replay: () => secretRecord }), { fingerprint: await itemFingerprintOf(answerItem("approved")) });
     expect(again).toEqual({ status: 200, body: { ok: true, item: { review_id: REVIEW_ID, version: 7 } } });
-    for (const name of ["model_keys.create", "notification_targets.create", "logins.create"]) expect(OPERATIONS.find((o) => o.name === name)?.secretInput).toBe(true);
+    for (const name of ["notification_targets.create", "logins.create"]) expect(OPERATIONS.find((o) => o.name === name)?.secretInput).toBe(true);
   });
 
   it("アイテムの指紋は、鍵の順を除いた JSON を UTF-8 にした SHA-256 で、日本語を含むアイテムも標準の SHA-256 と同じ値になる", async () => {
