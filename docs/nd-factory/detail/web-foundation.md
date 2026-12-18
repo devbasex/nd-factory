@@ -21,6 +21,7 @@ covers:
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
   - "apps/web/src/screens/frame/**"
+  - "apps/web/test/bell.test.tsx"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
 ---

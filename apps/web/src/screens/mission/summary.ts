@@ -52,7 +52,10 @@ export function isUrgent(item: Pick<BellItem, "about" | "place">, queues: readon
   return queue !== undefined && queue.movable === 0;
 }
 
-type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "state" | "last_heartbeat_at">;
+type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "state" | "last_heartbeat_at">;
+
+/** つながらない PC 1 台。動いているもの（順調の Issue か、動いている会話）があるのに、3 分を超えて届いていないもの。lastAt は最後に届いた時刻 */
+export type UnreachableMachine = { machineId: string; name: string; lastAt: string | null };
 
 export type MissionSource = {
   // 「承認待ち・問い合わせ」に並べるもの。読めていなければ null
@@ -72,6 +75,8 @@ export type MissionStatus = {
   state: "calm" | "attention" | "unknown";
   waiting: readonly BellItem[];
   abnormal: readonly BellItem[];
+  // つながらない PC。異常として出す。キューの値が届かず急ぎかを決められないので、急ぎにはしない（isUrgent の「決められなければまとめて」と同じ）
+  unreachable: readonly UnreachableMachine[];
   urgent: readonly BellItem[];
   steady: number;
   // 動いているもの（順調の Issue か、動いている会話）があるか
@@ -98,7 +103,8 @@ export function missionStatus({ bell, queues, machines, rows, now }: MissionSour
   const isFresh = (m: MachineRow) => m.state === "online" && m.last_heartbeat_at !== null && now - Date.parse(m.last_heartbeat_at) <= STATE_FRESH_MS;
   const stale = active.filter((m) => !isFresh(m));
   const heard = machines.flatMap((m) => m.last_heartbeat_at ?? []);
-  const base = { waiting, abnormal, urgent, steady, moving: active.length > 0 || steady > 0 };
+  const unreachable = stale.map((m) => ({ machineId: m.machine_id, name: m.name, lastAt: m.last_heartbeat_at }));
+  const base = { waiting, abnormal, unreachable, urgent, steady, moving: active.length > 0 || steady > 0 };
   if (items.length > 0) return { ...base, state: "attention", lastAt: latest(heard) };
   if (bell === null || queues === null || stale.length > 0) {
     return { ...base, state: "unknown", lastAt: stale.length > 0 ? earliest(stale.flatMap((m) => m.last_heartbeat_at ?? [])) : latest(heard) };

@@ -455,7 +455,9 @@
         "continueRun": "Continue the run",
         "dismissRun": "Remove from list",
         "askConversation": "Ask the conversation to fix it",
-        "markDone": "Mark as handled"
+        "markDone": "Mark as handled",
+        "sendAsk": "Send this request",
+        "cancelAsk": "Cancel the request"
       },
       "items": {
         "waiting": "Waiting for you",
@@ -550,7 +552,8 @@
         "again": {
           "stopped": "You continued the run, but it stopped again. Stopped at:",
           "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
-        }
+        },
+        "askDraft": "Message to the conversation (you can edit it before sending)"
       }
     },
     "decision": {
@@ -1768,7 +1771,25 @@
       "noRuns": "Nothing has been handed off",
       "band": "Urgent decision: {{title}}",
       "bandMore": "{{count}} more",
-      "unknownBlocks": "It is not known what this blocks"
+      "unknownBlocks": "It is not known what this blocks",
+      "anomaly": {
+        "happened": "What happened",
+        "ifLeft": "If left alone",
+        "recommend": "Recommended action",
+        "openDetail": "Open details",
+        "recommends": {
+          "failure": "Read the reason, and continue the run if the cause is fixed. If the cause is unclear, ask the conversation to investigate and fix it",
+          "interrupted": "Continue the run. If the session is stopped, resume it first",
+          "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
+          "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
+        },
+        "unreachable": {
+          "title": "Cannot reach {{machine}}",
+          "happened": "Something is running, but nothing has arrived from {{machine}} for more than 3 minutes",
+          "blocks": "It is not known whether the runs on this PC are progressing. If it has stopped, none of them progress",
+          "open": "Open your machines"
+        }
+      }
     }
   },
   "fields": {
