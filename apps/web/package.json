@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "e2e": "playwright test",
     "e2e:speed": "playwright test --config playwright.speed.config.ts",
+    "e2e:screens": "playwright test --config playwright.screens.config.ts",
     "e2e:verify": "playwright test --config playwright.verify.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },

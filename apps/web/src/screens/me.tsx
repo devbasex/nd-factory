@@ -89,6 +89,8 @@ export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & {
   onSettings?: (settings: DisplaySettings) => void;
   // 2 つの入口が端末の保存先を自分で持つ（本番）。偽なら、端末のデータを使えないときに押せなくする
   ownStorage?: boolean;
+  // 退会が確定した後に呼ぶ。本番はサインアウトの手順を始める（端末のデータを消し、サインインの画面へ移る）
+  onDeleted?: () => void;
 };
 
 type SelfRow = {
@@ -190,7 +192,7 @@ function noteOf(outcome: WriteOutcome): MessageKey | null {
   }
 }
 
-export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage = false }: MeProps) {
+export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage = false, onDeleted }: MeProps) {
   const { t } = useI18n();
   // 項目を開くと検索の値（?item=）が変わるので、読み直さないよう戻り先は path だけにする
   const returnTo = useLocation().pathname;
@@ -315,6 +317,13 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             value: t(row.work_project_id === undefined ? "settings.me.workNone" : "settings.me.workRegistered"),
             body: <MyWork {...{ client, io, frame, reload }} projectId={row.work_project_id ?? null} />,
           },
+          {
+            id: "delete",
+            title: "settings.me.deleteAccount",
+            state: null,
+            value: t("settings.me.deleteAccountValue"),
+            body: <DeleteAccount {...{ client, io, frame, row }} {...(onDeleted === undefined ? {} : { onDeleted })} />,
+          },
         ];
 
   return (
@@ -405,6 +414,54 @@ function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">
         onConfirm={leave}
         onClose={() => setLeaving(null)}
       />
+      <AskDialog action={action} />
+    </section>
+  );
+}
+
+// ---- 退会 ----
+
+// 退会（users.delete。users-and-teams.md の「退会とチームの削除」）。消すものと残すものの一覧を出し、確認の後に消す。
+// オーナーが自分だけのチームがあれば API が 409 last_owner で断るので、持ち主のチームを先に挙げて、先にすることを書く。
+// 確定したら onDeleted（本番はサインアウトの手順）を呼ぶ。つながっていないときは押せない（取り消せない操作を確定待ちに置かない）
+function DeleteAccount({ client, io, frame, row, onDeleted }: Pick<MeProps, "client" | "io" | "frame" | "onDeleted"> & { row: SelfRow }) {
+  const { t } = useI18n();
+  const returnTo = useLocation().pathname;
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed" });
+  const online = io.online();
+  const [asking, setAsking] = useState(false);
+  const teams = frame.teams ?? [];
+  const owned = teams.filter((team) => team.my_role === "owner");
+  const remove = () => {
+    setAsking(false);
+    action.run("users.delete", {}, { ids: {}, check: { version: row.version } }, "settings.me.deleted", () => onDeleted?.());
+  };
+  const items = (
+    <ul data-part="delete-list">
+      <li>{t("settings.me.deleteItems.profile")}</li>
+      <li>{t("settings.me.deleteItems.logins", { labels: row.logins.map((l) => l.account_label).join(" ・ ") })}</li>
+      <li>{teams.length === 0 ? t("settings.me.deleteItems.noTeams") : t("settings.me.deleteItems.teams", { names: teams.map((team) => team.name).join(" ・ ") })}</li>
+      <li>{t("settings.me.deleteItems.machines")}</li>
+      <li>{t("settings.me.deleteItems.others")}</li>
+    </ul>
+  );
+  return (
+    <section data-section="delete-account">
+      <ActionNotes action={action} online={online} />
+      <p>{t("settings.me.deleteLead")}</p>
+      {items}
+      <p className="nd-note">{t("settings.me.deleteKept")}</p>
+      {owned.length > 0 ? (
+        <p className="nd-note" role="note" data-part="owned-teams">
+          {t("settings.me.deleteOwned", { names: owned.map((team) => team.name).join(" ・ ") })}
+        </p>
+      ) : null}
+      <Button needsConnection={!online} disabled={action.busy} onClick={() => setAsking(true)}>
+        {t("settings.me.deleteAction")}
+      </Button>
+      <ConfirmDialog open={asking} danger title={t("settings.me.deleteTitle")} body={t("settings.me.deleteBody")} confirmLabel={t("settings.me.deleteAction")} onConfirm={remove} onClose={() => setAsking(false)}>
+        {items}
+      </ConfirmDialog>
       <AskDialog action={action} />
     </section>
   );

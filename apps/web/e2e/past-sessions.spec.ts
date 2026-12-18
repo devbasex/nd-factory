@@ -67,3 +67,38 @@ test("古いものは過去のセッションにだけ並び、固定すると�
   const sent = world.calls.filter((c) => c.name === "session_containers.delete").map((c) => c.item);
   expect(sent.map((item) => [item["session_id"], item["confirmed"]])).toEqual(expect.arrayContaining([[sesOf(2), undefined], [sesOf(3), UNSAVED]]));
 });
+
+test("最初の描画は動いているセッションだけを読み、過去のセッションは一覧の下端まで読み進めたときと開いたときに読む（#1267）", async ({ page }) => {
+  // 1 ページの上限（100 件）を超える数の、止まった置き場の会話
+  const ended = Array.from({ length: 120 }, (_, n) => sessionRow({ container_id: `old-place-${n}`, place: { name: `old-place-${n}` }, place_state: "stopped", session_id: `ended-${n}`, title: `ended-${n}`, started_at: ago(20), last_chunk_at: ago(20) }));
+  // 左の列の下端が最初は見えないだけの、動いている会話
+  const live = Array.from({ length: 40 }, (_, n) => sessionRow({ container_id: `live-place-${n}`, place: { name: `live-place-${n}` }, place_state: "running", session_id: `live-${n}`, title: `live-${n}`, started_at: ago(0), last_chunk_at: ago(0) }));
+  const world = newWorld({ session: live[0]!, others: [...live.slice(1), ...ended, talk("old", 2, 20)] });
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
+  world.replies["repositories.list"] = listOf([]);
+  world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner", version: 1 }]);
+  world.replies["session_queues.list"] = listOf([]);
+  world.replies["session_containers.list"] = listOf([container(2, 20)]);
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  const statesRead = () => world.calls.filter((c) => c.name === "local_sessions.list" && c.item["session_id"] === undefined).map((c) => c.item["state"] ?? "all");
+  const endedReads = () => statesRead().filter((state) => state === "ended").length;
+  await signIn(page, "/");
+  const edge = page.locator('[data-part="past-edge"]').first();
+  await expect(edge).toBeAttached({ timeout: 10_000 });
+  // 最初の描画の読み出しは、動いているセッションの 1 回で、5 秒ごとの読み直しも動いているセッションだけを読む
+  expect(statesRead()[0]).toBe("active");
+  await expect.poll(() => statesRead().filter((state) => state === "active").length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  expect(endedReads()).toBe(0);
+  expect(statesRead()).not.toContain("all");
+
+  // 一覧の下端まで読み進めると読む
+  await edge.scrollIntoViewIfNeeded();
+  await expect.poll(endedReads, { timeout: 10_000 }).toBe(1);
+
+  // 過去のセッションを開くと読み、止まった会話の名前で並ぶ
+  await page.goto("/sessions");
+  await expect.poll(endedReads, { timeout: 10_000 }).toBe(2);
+  await expect(page.locator('main [data-local-session="old"]')).toBeVisible({ timeout: 10_000 });
+  expect(statesRead()).not.toContain("all");
+});

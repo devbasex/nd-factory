@@ -114,6 +114,14 @@ describe("parseSettings", () => {
     expect(ok({ issuer_url: ISSUER })).toBe(false);
   });
 
+  it("セッションのイメージの置き場は ECR Public の public.ecr.aws/<登録の別名>/<名前> に限る（#1263）", () => {
+    const ok = (session_image: unknown) => parseSettings({ ...base(), pipeline: { repository: "example-org/example-app", branch: "main", session_image } }).ok;
+    expect(ok({ repository: "public.ecr.aws/example/nd-session" })).toBe(true);
+    expect(ok({ repository: "public.ecr.aws/example/team/nd-session" })).toBe(true);
+    for (const repository of ["public.ecr.aws/example", "ghcr.io/example/nd-session", "public.ecr.aws/example/nd-session:latest", "public.ecr.aws/Example/nd-session"]) expect(ok({ repository }), repository).toBe(false);
+    expect(ok({})).toBe(false);
+  });
+
   it("オブジェクトでない入力を最上位の誤りにする", () => {
     expect(parseSettings([])).toEqual({ ok: false, issues: [expect.stringMatching(/^\(最上位\): /)] });
   });

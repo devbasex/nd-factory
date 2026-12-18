@@ -384,7 +384,9 @@
       "run_not_started": "続きを始められませんでした。出力を読み、原因を直してから、もう一度「続きから実行」を押してください",
       "repository_is_document_place": "このリポジトリは、共有文書の置き場です。ほかの用途には登録できません",
       "shared_document_place_unset": "このプロジェクトには、共有文書の置き場がまだ設定されていません",
-      "shared_document_deleted": "この文書は削除されました"
+      "shared_document_deleted": "この文書は削除されました",
+      "too_many_teams": "所属チームが多すぎて、一度に退会できません。いくつかのチームから先に抜けてください",
+      "team_has_projects": "チームにプロジェクトが残っています。先にプロジェクトを永久にアーカイブするか、別のチームへ移管してください"
     }
   },
   "held": {
@@ -421,7 +423,9 @@
     "project_transfers_accept": "移管を受け入れる",
     "project_transfers_delete": "移管を取り消す",
     "projects_archive": "プロジェクトを永久にアーカイブする",
-    "unknown": "操作"
+    "unknown": "操作",
+    "users_delete": "退会する",
+    "teams_delete": "チームを消す"
   },
   "result": {
     "confirmed": "確定しました",
@@ -1196,7 +1200,8 @@
         "created": "チームを作成しました",
         "joined": "チームに参加しました",
         "linkCopied": "リンクをコピーしました",
-        "failed": "処理できませんでした"
+        "failed": "処理できませんでした",
+        "deleted": "チームを消しました"
       },
       "defaults": {
         "name": "マイチーム"
@@ -3190,7 +3195,24 @@
       "left": "チームから抜けました",
       "work": "自分の仕事",
       "workNone": "未登録",
-      "workRegistered": "登録済み"
+      "workRegistered": "登録済み",
+      "deleteAccount": "退会",
+      "deleteAccountValue": "アカウントと個人のデータを消します",
+      "deleteLead": "退会すると、次のものを消します。元に戻せません。",
+      "deleteItems": {
+        "profile": "表示名・言語・タイムゾーンなどの設定",
+        "logins": "サインイン方法と、受け取ったメールアドレス（{{labels}}）",
+        "teams": "所属チームのメンバーの登録（{{names}}）",
+        "noTeams": "所属チームのメンバーの登録（ありません）",
+        "machines": "登録した PC と、PC の会話の記録",
+        "others": "通知先・許可されたドメイン・シークレット"
+      },
+      "deleteKept": "チームのプロジェクトと監査ログは残ります。監査ログからは、あなたの名前とメールアドレスを読めなくなります。",
+      "deleteOwned": "オーナーが自分だけのチームがあると退会できません。{{names}} は、先に別の人をオーナーにするか、チームを消してください。",
+      "deleteAction": "退会する",
+      "deleteTitle": "退会する",
+      "deleteBody": "次のものを消します。元に戻せません。同じアカウントでサインインし直すと、新しい利用者として始まり、前のチームと PC は見えません。",
+      "deleted": "退会しました。サインアウトします"
     },
     "machines": {
       "choose": "設定する PC",
@@ -3419,7 +3441,21 @@
       "auditMember": "自分の操作だけを表示します",
       "solo": "1 人だけのチーム",
       "soloMembers": "このチームは 1 人だけのチームです。仕事のリポジトリがほかの人に見えないように、招待も、プロジェクトの移管もできません",
-      "backToWork": "「自分の仕事」に戻って、リポジトリを選ぶ"
+      "backToWork": "「自分の仕事」に戻って、リポジトリを選ぶ",
+      "delete": "チームを消す",
+      "deleteValue": "チームとメンバーの登録を消します",
+      "deleteLead": "{{name}} を消すと、次のものを消します。元に戻せません。",
+      "deleteItems": {
+        "seats": "メンバーの登録（{{count}} 人）",
+        "invitations": "招待（{{count}} 件）",
+        "github": "GitHub との接続（{{count}} 件）",
+        "others": "チームのシークレットと利用量の記録"
+      },
+      "deleteKept": "監査ログは残ります。",
+      "deleteBlocked": "プロジェクトが残っているため、チームを消せません。{{names}} を、先に永久にアーカイブするか、別のチームへ移管してください。",
+      "deleteAction": "チームを消す",
+      "deleteTitle": "チームを消す",
+      "deleteBody": "{{name}} と次のものを消します。元に戻せません。メンバー全員がこのチームを見られなくなります。"
     },
     "secrets": {
       "title": "シークレット",

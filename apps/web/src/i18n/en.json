@@ -384,7 +384,9 @@
       "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
       "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use",
       "shared_document_place_unset": "No shared document repository has been set for this project yet",
-      "shared_document_deleted": "This document was deleted"
+      "shared_document_deleted": "This document was deleted",
+      "too_many_teams": "You belong to too many teams to delete your account at once. Leave some teams first",
+      "team_has_projects": "The team still has projects. Archive them permanently or move them to another team first"
     }
   },
   "held": {
@@ -421,7 +423,9 @@
     "project_transfers_accept": "Accept an assignment",
     "project_transfers_delete": "Withdraw a move",
     "projects_archive": "Archive a project permanently",
-    "unknown": "Operation"
+    "unknown": "Operation",
+    "users_delete": "Delete account",
+    "teams_delete": "Delete a team"
   },
   "result": {
     "confirmed": "Confirmed",
@@ -1196,7 +1200,8 @@
         "created": "Created the team",
         "joined": "Joined the team",
         "linkCopied": "Link copied",
-        "failed": "Could not process"
+        "failed": "Could not process",
+        "deleted": "The team was deleted"
       },
       "defaults": {
         "name": "My team"
@@ -3190,7 +3195,24 @@
       "left": "You left the team",
       "work": "My work",
       "workNone": "Not registered",
-      "workRegistered": "Registered"
+      "workRegistered": "Registered",
+      "deleteAccount": "Delete account",
+      "deleteAccountValue": "Delete your account and personal data",
+      "deleteLead": "Deleting your account removes the following. This cannot be undone.",
+      "deleteItems": {
+        "profile": "Your display name, language, time zone, and other settings",
+        "logins": "Your sign-in methods and the email addresses they provided ({{labels}})",
+        "teams": "Your memberships in your teams ({{names}})",
+        "noTeams": "Your memberships in your teams (none)",
+        "machines": "Your registered PCs and their conversation records",
+        "others": "Notification targets, allowed domains, and secrets"
+      },
+      "deleteKept": "Your teams' projects and the audit log remain. The audit log can no longer be traced to your name or email address.",
+      "deleteOwned": "You cannot delete your account while you are the only owner of a team. For {{names}}, make someone else an owner or delete the team first.",
+      "deleteAction": "Delete account",
+      "deleteTitle": "Delete your account",
+      "deleteBody": "The following will be deleted. This cannot be undone. If you sign in again with the same account, you start as a new user and cannot see your previous teams or PCs.",
+      "deleted": "Your account was deleted. Signing out."
     },
     "machines": {
       "choose": "Machine to set up",
@@ -3419,7 +3441,21 @@
       "auditMember": "Records of your own operations",
       "solo": "Just you",
       "soloMembers": "This team is for one person only. To keep your work repository out of other people's sight, you cannot invite anyone or transfer projects",
-      "backToWork": "Go back to My work and choose a repository"
+      "backToWork": "Go back to My work and choose a repository",
+      "delete": "Delete team",
+      "deleteValue": "Delete the team and its memberships",
+      "deleteLead": "Deleting {{name}} removes the following. This cannot be undone.",
+      "deleteItems": {
+        "seats": "Memberships ({{count}})",
+        "invitations": "Invitations ({{count}})",
+        "github": "GitHub connections ({{count}})",
+        "others": "The team's secrets and usage records"
+      },
+      "deleteKept": "The audit log remains.",
+      "deleteBlocked": "You cannot delete the team while it has projects. Archive {{names}} permanently or move them to another team first.",
+      "deleteAction": "Delete team",
+      "deleteTitle": "Delete the team",
+      "deleteBody": "{{name}} and the following will be deleted. This cannot be undone. No member will be able to see this team."
     },
     "secrets": {
       "title": "Secrets",

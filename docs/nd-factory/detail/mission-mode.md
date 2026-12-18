@@ -1,8 +1,6 @@
 ---
 covers:
   - "apps/web/src/screens/mission/**"
-  - "apps/web/test/mission-summary.test.ts"
-  - "apps/web/e2e/mission.spec.ts"
 ---
 # ミッションモードの最初の画面と切り替え
 

@@ -34,7 +34,8 @@ const localRow: Classify = (sk) => {
 // db-notices: 通知と通知先はどちらも利用者が残したもの
 const noticesRow: Classify = () => "notices";
 
-async function partitionRows(db: Db, table: TableName, pk: string): Promise<StoredRow[]> {
+// 区切りの行を、頁を最後まで強い整合で読む（退会の delete.ts も使う）
+export async function partitionRows(db: Db, table: TableName, pk: string): Promise<StoredRow[]> {
   const rows: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {

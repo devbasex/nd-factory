@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { Duration, Stack, type StackProps } from "aws-cdk-lib";
-import { BuildSpec, ComputeType, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
+import { BuildSpec, ComputeType, LinuxArmBuildImage, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
 import {
   Artifact,
   ExecutionMode,
@@ -70,6 +70,51 @@ const INFRA_DIR = '"$CODEBUILD_SRC_DIR/infra"';
 
 // 準備と反映のプロジェクトの実行の環境
 const BUILD_ENVIRONMENT = { buildImage: LinuxBuildImage.STANDARD_7_0, computeType: ComputeType.SMALL };
+
+// セッションのイメージの段の変数の名前空間。準備の設定から #{SessionImage.SESSION_IMAGE} で読む
+const SESSION_IMAGE_NAMESPACE = "SessionImage";
+// ECR Public の置き場と認証は us-east-1 にだけある
+const ECR_PUBLIC_REGION = "us-east-1";
+// セッションのイメージを組み立てる CPU ごとの実行の環境（apps/nd-runtime/scripts/session-image.ts の CPU の名前）。docker を使うので特権で動かす
+const IMAGE_ENVIRONMENTS = {
+  arm64: { buildImage: LinuxArmBuildImage.AMAZON_LINUX_2023_STANDARD_3_0, computeType: ComputeType.SMALL, privileged: true },
+  amd64: { buildImage: LinuxBuildImage.STANDARD_7_0, computeType: ComputeType.SMALL, privileged: true },
+} as const;
+type ImageArch = keyof typeof IMAGE_ENVIRONMENTS;
+// 置き場の名前を受ける環境変数。手順に値を書かない
+const IMAGE_REPOSITORY_ENV = "SESSION_IMAGE_REPOSITORY";
+const SESSION_IMAGE_SCRIPT = "apps/nd-runtime/scripts/session-image.ts";
+
+// ECR Public の置き場の名前（public.ecr.aws/<登録の別名>/ の後）。IAM の資源の ARN に使う
+function ecrPublicRepositoryName(repository: string): string {
+  return repository.split("/").slice(2).join("/");
+}
+
+// セッションのイメージの段の手順。CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめてダイジェストを出す（publish）
+function sessionImageBuildSpec(step: ImageArch | "publish"): BuildSpec {
+  const command =
+    step === "publish"
+      ? `SESSION_IMAGE="$(node ${SESSION_IMAGE_SCRIPT} publish "$${IMAGE_REPOSITORY_ENV}")"`
+      : `node ${SESSION_IMAGE_SCRIPT} build "$${IMAGE_REPOSITORY_ENV}" ${step}`;
+  return BuildSpec.fromObject({
+    version: "0.2",
+    env: { shell: "bash", ...(step === "publish" ? { "exported-variables": ["SESSION_IMAGE"] } : {}) },
+    phases: {
+      install: {
+        "runtime-versions": { nodejs: 22 },
+        // 束ねずに .ts をそのまま打つ。手順は Node の組み込みだけを使うので npm ci を要らない
+        commands: ['n "$(cat .node-version)"', "node --version"],
+      },
+      build: {
+        commands: [
+          `aws ecr-public get-login-password --region ${ECR_PUBLIC_REGION} | docker login --username AWS --password-stdin public.ecr.aws`,
+          command,
+          ...(step === "publish" ? ['echo "セッションのイメージ $SESSION_IMAGE"'] : []),
+        ],
+      },
+    },
+  });
+}
 
 // 反映のアクションが入れる CDK の CLI の版。最上位の package.json の版に揃え、手元の設置のコマンドと同じ CLI で反映する
 export function cdkCliVersion(): string {
@@ -285,12 +330,15 @@ export class PipelineStack extends Stack {
     const source = new Artifact("Source");
     const assembly = new Artifact("Assembly");
 
+    const imageActions = p.session_image ? this.createSessionImageActions(s, p.session_image.repository, source) : null;
     const prepareAction = new CodeBuildAction({
       actionName: "Prepare",
       project: prepareProject,
       input: source,
       outputs: [assembly],
       variablesNamespace: PREPARE_NAMESPACE,
+      // 束ねる nd ランタイムに、置いたセッションのイメージを入れる。PC はそれを取り、組み立てない
+      ...(imageActions ? { environmentVariables: { ND_SESSION_IMAGE: { value: imageActions.publish.variable("SESSION_IMAGE") } } } : {}),
     });
 
     // 反映の直前の検査は始まり方が push のトリガーの実行だけを通すため、ソースの変更の検知は使わない
@@ -318,6 +366,7 @@ export class PipelineStack extends Stack {
       ],
       stages: [
         { stageName: "Source", actions: [sourceAction] },
+        ...(imageActions ? [{ stageName: "SessionImage", actions: imageActions.all }] : []),
         { stageName: "Prepare", actions: [prepareAction] },
         {
           stageName: "Deploy",
@@ -347,6 +396,55 @@ export class PipelineStack extends Stack {
     if (p.check_role) addCheckRole(this, s, p.check_role, props.appStackName);
 
     applyTags(this, s);
+  }
+
+  // セッションのイメージの段（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。CPU ごとに組み立てて置き、
+  // 両方が済んだら 1 つのタグにまとめる。権限は、この置き場へ置くことだけにする
+  private createSessionImageActions(s: Settings, repository: string, source: Artifact): { all: CodeBuildAction[]; publish: CodeBuildAction } {
+    const names = pipelineResourceNames(s);
+    const repositoryArn = `arn:${this.partition}:ecr-public::${this.account}:repository/${ecrPublicRepositoryName(repository)}`;
+    const project = (step: ImageArch | "publish", id: string): PipelineProject => {
+      const made = new PipelineProject(this, id, {
+        projectName: names.imageProjects[step],
+        buildSpec: sessionImageBuildSpec(step),
+        environment: step === "publish" ? { ...BUILD_ENVIRONMENT, privileged: true } : IMAGE_ENVIRONMENTS[step],
+        environmentVariables: { [IMAGE_REPOSITORY_ENV]: { value: repository } },
+        timeout: Duration.minutes(60),
+      });
+      made.addToRolePolicy(new PolicyStatement({ actions: ["ecr-public:GetAuthorizationToken"], resources: ["*"] }));
+      made.addToRolePolicy(
+        new PolicyStatement({
+          actions: ["sts:GetServiceBearerToken"],
+          resources: ["*"],
+          conditions: { StringEquals: { "sts:AWSServiceName": "ecr-public.amazonaws.com" } },
+        }),
+      );
+      made.addToRolePolicy(
+        new PolicyStatement({
+          actions: [
+            "ecr-public:BatchCheckLayerAvailability",
+            "ecr-public:InitiateLayerUpload",
+            "ecr-public:UploadLayerPart",
+            "ecr-public:CompleteLayerUpload",
+            "ecr-public:PutImage",
+          ],
+          resources: [repositoryArn],
+        }),
+      );
+      return made;
+    };
+    const builds = [
+      new CodeBuildAction({ actionName: "Build-arm64", project: project("arm64", "SessionImageArm64Project"), input: source, runOrder: 1 }),
+      new CodeBuildAction({ actionName: "Build-amd64", project: project("amd64", "SessionImageAmd64Project"), input: source, runOrder: 1 }),
+    ];
+    const publish = new CodeBuildAction({
+      actionName: "Publish",
+      project: project("publish", "SessionImagePublishProject"),
+      input: source,
+      runOrder: 2,
+      variablesNamespace: SESSION_IMAGE_NAMESPACE,
+    });
+    return { all: [...builds, publish], publish };
   }
 
   // 準備のプロジェクトと、その権限

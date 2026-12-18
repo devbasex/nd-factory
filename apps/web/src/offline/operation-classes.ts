@@ -37,6 +37,9 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "seats.update": ONLINE,
   "seats.delete": ONLINE,
   "seats.leave": ONLINE,
+  // 取り消せない削除（#131）。つながっていないときは確定させない
+  "teams.delete": ONLINE,
+  "users.delete": ONLINE,
   "invitations.create": ONLINE,
   "invitations.accept": ONLINE,
   "invitations.delete": ONLINE,
